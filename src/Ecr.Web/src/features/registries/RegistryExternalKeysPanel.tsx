@@ -6,7 +6,7 @@ import { DataSourcesQueryKey } from '@/features/integration/dataSourcesKey';
 import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { TruncatedListNote } from '@/shared/ui/TruncatedListNote';
 import {
@@ -70,6 +70,8 @@ export function RegistryExternalKeysPanel({
   });
 
   const items = links.data?.items ?? [];
+  const linksRead = keptRead(links);
+  const sourcesRead = keptRead(sources);
 
   return (
     <Stack gap="xs" mt="md" data-registry-external-keys>
@@ -78,9 +80,10 @@ export function RegistryExternalKeysPanel({
         {t('registries.externalKeysHint')}
       </Text>
 
-      {links.error !== null ? (
-        <ErrorAlert error={links.error} onRetry={() => void links.refetch()} />
-      ) : links.isPending ? (
+      {linksRead.notice}
+      {linksRead.lost !== null ? (
+        linksRead.lost
+      ) : links.data === undefined ? (
         <Skeleton height={48} radius="sm" />
       ) : items.length === 0 ? (
         <Text size="sm">{t('registries.externalKeysEmpty')}</Text>
@@ -123,8 +126,9 @@ export function RegistryExternalKeysPanel({
       )}
       <TruncatedListNote list={links.data} />
 
-      {sources.error !== null ? (
-        <ErrorAlert error={sources.error} onRetry={() => void sources.refetch()} />
+      {sourcesRead.notice}
+      {sourcesRead.lost !== null ? (
+        sourcesRead.lost
       ) : (
         <Group align="flex-end" gap="xs">
           <Select

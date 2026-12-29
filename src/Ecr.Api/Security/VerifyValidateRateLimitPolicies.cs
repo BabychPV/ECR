@@ -124,12 +124,34 @@ public sealed class DocumentValidateRateLimitPolicy
 /// перевірки коштують 13 дозволів, як 13 окремих <c>validate</c>.
 /// </summary>
 /// <param name="configuration">Конфігурація застосунку (межа — <see cref="DocumentValidateRateLimitPolicy.PermitKey"/>).</param>
-public sealed class DocumentValidateBudget(IConfiguration configuration)
+/// <param name="time">Clock; <c>null</c> - that of the system.</param>
+/// <remarks>
+/// I20: a number and a moment for each user instead of a limiter of the framework, which has a timer of its own and can't be dropped safely while
+/// another request holds it. Not <c>BoundedCache</c>: a full one forgets everybody, also those at the limit.
+/// </remarks>
+public sealed class DocumentValidateBudget(IConfiguration configuration, TimeProvider? time = null)
 {
     private readonly int _permit = (configuration ?? throw new ArgumentNullException(nameof(configuration)))
         .GetValue(DocumentValidateRateLimitPolicy.PermitKey, UserPerMinuteRateLimitPolicy.DefaultPermitPerMinute);
 
-    private readonly System.Collections.Concurrent.ConcurrentDictionary<string, RateLimiter> _limiters = new(StringComparer.Ordinal);
+    private static readonly TimeSpan Window = TimeSpan.FromMinutes(1);
+
+    private readonly TimeProvider _time = time ?? TimeProvider.System;
+    private readonly object _gate = new();
+    private readonly Dictionary<string, (long Start, int Used)> _minutes = new(StringComparer.Ordinal);
+    private long _forgotAt = (time ?? TimeProvider.System).GetTimestamp();
+
+    /// <summary>How many users it keeps now.</summary>
+    public int Count
+    {
+        get
+        {
+            lock (_gate)
+            {
+                return _minutes.Count;
+            }
+        }
+    }
 
     /// <summary>Ключ розділу: користувач із заявки; анонім — один закритий розділ.</summary>
     /// <param name="httpContext">Запит.</param>
@@ -142,7 +164,7 @@ public sealed class DocumentValidateBudget(IConfiguration configuration)
 
     /// <summary>Лічильник розділу — обгортка, яку обмежувач ASP.NET не може звільнити (лічильник спільний).</summary>
     /// <param name="key">Ключ розділу.</param>
-    public RateLimiter LimiterFor(string key) => new Shared(Inner(key));
+    public RateLimiter LimiterFor(string key) => new Shared(this, key);
 
     /// <summary>Доплата <paramref name="permits"/> дозволів із лічильника користувача запиту; <c>false</c> — межу вичерпано.</summary>
     /// <param name="httpContext">Запит.</param>
@@ -154,27 +176,91 @@ public sealed class DocumentValidateBudget(IConfiguration configuration)
             return true;
         }
 
-        using var lease = Inner(PartitionKeyOf(httpContext)).AttemptAcquire(Math.Min(permits, _permit));
+        using var lease = Take(PartitionKeyOf(httpContext), Math.Min(permits, _permit));
         return lease.IsAcquired;
     }
 
-    private RateLimiter Inner(string key) => _limiters.GetOrAdd(key, _ => new FixedWindowRateLimiter(new FixedWindowRateLimiterOptions
+    /// <summary>Takes permits of the running minute of the user; the first request after it begins a new one.</summary>
+    private Lease Take(string key, int permits)
     {
-        PermitLimit = _permit,
-        Window = TimeSpan.FromMinutes(1),
-        QueueLimit = 0,
-        AutoReplenishment = true,
-    }));
+        lock (_gate)
+        {
+            var now = _time.GetTimestamp();
+            Forget(now);
+            if (!_minutes.TryGetValue(key, out var minute) || _time.GetElapsedTime(minute.Start, now) >= Window)
+            {
+                minute = (now, 0);
+            }
 
-    private sealed class Shared(RateLimiter inner) : RateLimiter
+            if (minute.Used + permits > _permit)
+            {
+                return new Lease(Window - _time.GetElapsedTime(minute.Start, now));
+            }
+
+            _minutes[key] = (minute.Start, minute.Used + permits);
+            return new Lease(null);
+        }
+    }
+
+    /// <summary>
+    /// Once a minute the users whose minute is over go: the next request of such a user begins a new minute anyway, so nobody who is being limited is
+    /// forgotten. What stays are the users of the last two minutes.
+    /// </summary>
+    private void Forget(long now)
     {
-        public override TimeSpan? IdleDuration => null;
+        if (_time.GetElapsedTime(_forgotAt, now) < Window)
+        {
+            return;
+        }
 
-        public override RateLimiterStatistics? GetStatistics() => inner.GetStatistics();
+        _forgotAt = now;
+        foreach (var key in _minutes.Where(m => _time.GetElapsedTime(m.Value.Start, now) >= Window).Select(m => m.Key).ToList())
+        {
+            _minutes.Remove(key);
+        }
+    }
 
-        protected override RateLimitLease AttemptAcquireCore(int permitCount) => inner.AttemptAcquire(permitCount);
+    /// <summary>For how long nothing limits the user; <c>null</c> - his minute runs.</summary>
+    private TimeSpan? IdleSince(string key)
+    {
+        lock (_gate)
+        {
+            if (!_minutes.TryGetValue(key, out var minute))
+            {
+                return TimeSpan.MaxValue;
+            }
+
+            var elapsed = _time.GetElapsedTime(minute.Start);
+            return elapsed >= Window ? elapsed : null;
+        }
+    }
+
+    /// <summary>ASP.NET Core keeps one for each user and drops it when it is idle; it holds no counter.</summary>
+    private sealed class Shared(DocumentValidateBudget budget, string key) : RateLimiter
+    {
+        public override TimeSpan? IdleDuration => budget.IdleSince(key);
+
+        public override RateLimiterStatistics? GetStatistics() => null;
+
+        protected override RateLimitLease AttemptAcquireCore(int permitCount) => budget.Take(key, permitCount);
 
         protected override ValueTask<RateLimitLease> AcquireAsyncCore(int permitCount, CancellationToken cancellationToken)
-            => inner.AcquireAsync(permitCount, cancellationToken);
+            => new(budget.Take(key, permitCount));
+    }
+
+    /// <summary>The answer; <paramref name="retryAfter"/> - refused, and when to try again.</summary>
+    private sealed class Lease(TimeSpan? retryAfter) : RateLimitLease
+    {
+        private static readonly string[] Names = [MetadataName.RetryAfter.Name];
+
+        public override bool IsAcquired => retryAfter is null;
+
+        public override IEnumerable<string> MetadataNames => retryAfter is null ? [] : Names;
+
+        public override bool TryGetMetadata(string metadataName, out object? metadata)
+        {
+            metadata = metadataName == MetadataName.RetryAfter.Name ? retryAfter : null;
+            return metadata is not null;
+        }
     }
 }

@@ -468,10 +468,13 @@ public sealed partial class PatchCellsHandler
             .Where(c => !c.IsDeleted && c.DataType is CellDataType.Decimal or CellDataType.Int)
             .Select(c => c.Id)
             .ToHashSet();
+
+        var columns = context.Table.Columns.ToDictionary(c => c.Id);
         var writes = changes.Upserts
             .Where(u => PermitMonthCoverage.HasData(u.Value) && u.Value.ValueNumeric is not null
                         && (monthOf.Count > 0 ? monthOf.ContainsKey(u.Address.ColumnDefId) : numeric.Contains(u.Address.ColumnDefId))
-                        && !(previous.TryGetValue(u.Address, out var was) && was == u.Value))
+                        && Permits.History.SharedMonthRule.AsksForParts(
+                            columns[u.Address.ColumnDefId], previous.GetValueOrDefault(u.Address), u.Value))
             .ToList();
         if (writes.Count == 0)
         {
@@ -494,18 +497,21 @@ public sealed partial class PatchCellsHandler
         var bounds = monthOf.Count > 0
             ? null
             : await periods.FindPeriodBoundsAsync(context.Instance.DocumentId, context.PeriodKey.Value, ct).ConfigureAwait(false);
-        Permits.History.PermitSplitUnit UnitOf(int columnId)
-            => monthOf.TryGetValue(columnId, out var m)
+        var yearNumbers = await YearNumbersAsync(context, ct).ConfigureAwait(false);
+        Permits.History.PermitSplitUnit UnitOf(CellAddress cell)
+            => monthOf.TryGetValue(cell.ColumnDefId, out var m)
                 ? Permits.History.PermitSplitUnit.Month(new DateOnly(year, m, 1))
+                : PartMonthOf(yearNumbers, context, changes, cell.TableRowId) is var ofRow && ofRow != context.PeriodKey.Value
+                    ? Permits.History.PermitSplitUnit.Month(new DateOnly(year, ofRow % 100, 1))
                 : bounds is not null
                     ? Permits.History.PermitSplitUnit.OfPeriod(context.PeriodKey, bounds)
                     : Permits.History.PermitSplitUnit.Month(new DateOnly(year, context.PeriodKey.Sequence, 1));
 
         var hits = writes
-            .Select(w => (Write: w, Unit: UnitOf(w.Address.ColumnDefId),
+            .Select(w => (Write: w, Unit: UnitOf(w.Address),
                           History: history.FirstOrDefault(h => h.Key.RowId == w.Address.TableRowId
                               && Permits.History.PermitTimeline.IsShared(
-                                  Permits.History.PermitHistoryCoverage.SpansOf(0, h.Value), UnitOf(w.Address.ColumnDefId)))))
+                                  Permits.History.PermitHistoryCoverage.SpansOf(0, h.Value), UnitOf(w.Address)))))
             .Where(h => h.History.Value is not null)
             .ToList();
         if (hits.Count == 0)
@@ -564,6 +570,30 @@ public sealed partial class PatchCellsHandler
     }
 
     /// <summary>
+    /// F05: where the numbers of a table that a year sheet keeps once are divided; <c>null</c> - in the month of the cell. The routing of the write has
+    /// asked the router for the document and the calendar already, so there is no command here.
+    /// </summary>
+    private async Task<Permits.History.YearNumbers?> YearNumbersAsync(RequestContext context, CancellationToken ct)
+    {
+        if (monthRouter is not { Enabled: true } || context.Instance.SheetCopyId is not null
+            || !Domain.Entities.Configuration.RowMonths.Has(context.Table) || !monthRouter.AppliesToTable(context.Table)
+            || await monthRouter.GetDocumentAsync(context.Instance.DocumentId, ct).ConfigureAwait(false) is not { } document)
+        {
+            return null;
+        }
+
+        return Permits.History.YearNumbers.Of(
+            context.Snapshot, context.PeriodKey,
+            await monthRouter.YearPeriodKeysAsync(document.ProjectId, context.PeriodKey.Year, ct).ConfigureAwait(false));
+    }
+
+    /// <summary>The month whose parts a number without a month column has: that of its row (F05), else the period of the cell.</summary>
+    private static int PartMonthOf(Permits.History.YearNumbers? yearNumbers, RequestContext context, CellChangeLists changes, long rowId)
+        => yearNumbers is not null && changes.RowKeyById.TryGetValue(rowId, out var rowKey)
+            ? yearNumbers.MonthOf(context.Table, context.Instance.SheetCopyId, rowKey)
+            : context.PeriodKey.Value;
+
+    /// <summary>
     /// Feature (j) P2: parts of the cells this batch clears (deleted or explicitly empty), in rows with a permit history —
     /// removed in the write transaction. Rows without history cost nothing (no segment, no query of parts).
     /// </summary>
@@ -588,7 +618,6 @@ public sealed partial class PatchCellsHandler
 
         var cleared = changes.Deletes
             .Concat(changes.Upserts.Where(u => u.Value.IsEmpty).Select(u => u.Address))
-            .Where(a => a.TableRowId > 0)
             .ToList();
         if (cleared.Count == 0)
         {
@@ -605,11 +634,12 @@ public sealed partial class PatchCellsHandler
         var year = context.PeriodKey.Year;
 
         // ✎ C-10: ключ частин колонки без місяця — сам PeriodKey комірки (= YYYYMM у місячному проєкті, як досі).
+        var yearNumbers = await YearNumbersAsync(context, ct).ConfigureAwait(false);
         var rowsWithHistory = history.Keys.Select(k => k.RowId).ToHashSet();
         var keys = cleared
             .Where(a => rowsWithHistory.Contains(a.TableRowId) && changes.RowKeyById.ContainsKey(a.TableRowId))
             .Select(a => (
-                PartKey: monthOf.TryGetValue(a.ColumnDefId, out var m) ? (year * 100) + m : context.PeriodKey.Value,
+                PartKey: monthOf.TryGetValue(a.ColumnDefId, out var m) ? (year * 100) + m : PartMonthOf(yearNumbers, context, changes, a.TableRowId),
                 RowKey: changes.RowKeyById[a.TableRowId],
                 a.ColumnDefId))
             .ToHashSet();

@@ -18,7 +18,7 @@ import { approverRolesKey } from "@/features/approvalRoutes/approvalRouteModel";
 import { fetchApproverRoles } from "@/features/approvalRoutes/approvalRoutesApi";
 import { t } from "@/shared/i18n";
 import { can, useSession } from "@/shared/session/useSession";
-import { ErrorAlert } from "@/shared/ui/ErrorAlert";
+import { keptRead } from '@/shared/ui/keptRead';
 import { listPartOption } from "@/shared/ui/listPart";
 import { showApiError, showDone } from "@/shared/ui/notify";
 import {
@@ -142,20 +142,21 @@ export function RolloverRecipientsEditor({
     </Title>
   );
 
-  if (view.isPending) {
+  const { lost, notice } = keptRead(view);
+  if (lost !== null) {
     return (
       <Stack gap="sm">
         {title}
-        <Skeleton height={120} radius="sm" data-rollover-recipients="pending" />
+        {lost}
       </Stack>
     );
   }
 
-  if (view.isError) {
+  if (view.data === undefined) {
     return (
       <Stack gap="sm">
         {title}
-        <ErrorAlert error={view.error} onRetry={() => void view.refetch()} />
+        <Skeleton height={120} radius="sm" data-rollover-recipients="pending" />
       </Stack>
     );
   }
@@ -228,6 +229,7 @@ export function RolloverRecipientsEditor({
       component="section"
     >
       {title}
+      {notice}
       <Text size="sm" c="dimmed">
         {projectId === undefined
           ? t("projectRollover.recipients.defaultsHint")
@@ -358,7 +360,8 @@ export function RolloverRecipientsEditor({
       <Group>
         <Button
           onClick={() => save.mutate(rows)}
-          disabled={!dirty}
+          // F322: the server keeps no version of it, so what is shown could be written over a newer edit unseen.
+          disabled={!dirty || notice !== null}
           loading={locked}
         >
           {t("projectRollover.recipients.save")}

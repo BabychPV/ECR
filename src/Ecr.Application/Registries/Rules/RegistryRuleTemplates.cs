@@ -14,7 +14,8 @@ namespace Ecr.Application.Registries.Rules;
 /// <item><c>RequiredWhen</c> — <c>{"field":"X"}</c>;</item>
 /// <item><c>CrossRegistry</c> — <c>{"field":"X","registry":"R","key":"PK"}</c>;</item>
 /// <item><c>Expression</c> із шаблоном «Сума дочірніх» —
-/// <c>{"template":"childSum","child":"GAS_COMPOSITION","field":"MOL_PCT","target":100,"tolerance":0.5}</c>.</item>
+/// <c>{"template":"childSum","child":"GAS_COMPOSITION","field":"MOL_PCT","target":100,"tolerance":0.5}</c>, and optionally
+/// <c>"incompleteBelow":90</c>.</item>
 /// </list>
 ///
 /// ⛔ Вираз шаблону ГЕНЕРУЄТЬСЯ з параметрів під час збереження опису, а не пишеться руками: сітка
@@ -46,6 +47,12 @@ public static class RegistryRuleTemplates
 
     /// <summary>Параметр «допуск» (<c>childSum</c>).</summary>
     public const string ToleranceParameter = "tolerance";
+
+    /// <summary>
+    /// The sum below which the parts are probably incomplete (<c>childSum</c>, may be absent). It only marks what is outside the tolerance already and is not
+    /// a part of the condition.
+    /// </summary>
+    public const string IncompleteBelowParameter = "incompleteBelow";
 
     /// <summary>Рядковий параметр; <c>null</c> — немає, порожній або не рядок.</summary>
     /// <param name="parametersJson">JSON-об'єкт параметрів.</param>
@@ -100,6 +107,19 @@ public static class RegistryRuleTemplates
             ? 0m
             : Number(parametersJson, ToleranceParameter) is { } number && number >= 0m ? number : null;
     }
+
+    /// <summary>Whether the parameter <see cref="IncompleteBelowParameter"/> is there, whatever it holds.</summary>
+    /// <param name="parametersJson">Parameters of the rule.</param>
+    public static bool NamesIncompleteBelow(string? parametersJson)
+    {
+        using var parsed = Parse(parametersJson);
+        return parsed is not null && parsed.RootElement.TryGetProperty(IncompleteBelowParameter, out _);
+    }
+
+    /// <summary>The sum below which the parts are probably incomplete; <c>null</c> - not named, or not a number above zero and below the target.</summary>
+    /// <param name="parametersJson">Parameters of the rule.</param>
+    public static decimal? IncompleteBelow(string? parametersJson)
+        => Number(parametersJson, IncompleteBelowParameter) is { } limit && limit > 0m && limit < Number(parametersJson, TargetParameter) ? limit : null;
 
     /// <summary>Шаблон конструктора, з якого зроблено правило; <c>null</c> — вираз написано руками.</summary>
     /// <param name="parametersJson">JSON-об'єкт параметрів.</param>

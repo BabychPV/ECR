@@ -17,7 +17,6 @@ import {
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { DialogFooter, fieldProblem, FormModal } from '@/shared/ui/FormModal';
 import { Hint } from '@/shared/ui/Hint';
 import { Timestamp } from '@/shared/ui/Timestamp';
@@ -37,6 +36,7 @@ import { ChannelRolesField } from './ChannelRolesField';
 import { showProbeResult } from './probeResult';
 import { TransportSource } from './TransportSource';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
+import { keptRead } from '@/shared/ui/keptRead';
 
 /**
  * Notification channels (`BE-33`, screen `/admin/notifications`).
@@ -163,6 +163,8 @@ export function ChannelsPanel(): JSX.Element {
 
   const testLoading = usePendingLoading(test.isPending);
 
+  const { lost, notice } = keptRead(channels);
+
   return (
     <Stack gap="sm">
       <Group justify="space-between" align="center">
@@ -181,15 +183,13 @@ export function ChannelsPanel(): JSX.Element {
         configured", and the administrator creates a channel that already exists — and on the
         neighbouring tab the same failure also takes away the axis of the rules matrix.
       */}
-      {channels.error !== null && (
-        <ErrorAlert error={channels.error} onRetry={() => void channels.refetch()} />
-      )}
+      {lost ?? notice}
 
-      {channels.error === null && channels.isPending && (
+      {lost === null && channels.data === undefined && (
         <Skeleton height={120} radius="sm" data-channels="pending" />
       )}
 
-      {channels.error === null && !channels.isPending && channels.data.length === 0 && (
+      {lost === null && channels.data !== undefined && channels.data.length === 0 && (
         <Stack gap="xs">
           <Text c="dimmed">{t('notifications.noChannels')}</Text>
           <Text size="sm" c="dimmed">
@@ -198,7 +198,7 @@ export function ChannelsPanel(): JSX.Element {
         </Stack>
       )}
 
-      {channels.error === null && !channels.isPending && channels.data.length > 0 && (
+      {lost === null && channels.data !== undefined && channels.data.length > 0 && (
         // ⛔ `X-19`: five columns + four action buttons made the row wider than the
         // page at 1280 px, and it scrolled HORIZONTALLY AS A WHOLE — together
         // with the heading and the "Add channel" button above the table. `KIT.md` §6.5:

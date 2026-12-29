@@ -16,7 +16,7 @@ namespace Ecr.Api.Tests;
 /// A formula reads a column with <c>[Period:-1]</c>, and the column is kept once a year: by the layout of the version, or by the setting
 /// <c>Collection:MonthColumnRouting</c>. The page of the month before shows the value of the month that keeps it, so every later month reads that value.
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorMovedFormulaTests
 {
     private const string OffsetColumn = "PREV";
 
@@ -106,7 +106,7 @@ public sealed partial class MonthMirrorRowsApiTests
 
             // A person calculates the whole project: this is where the value of every month comes from.
             await AskForCalculationAsync(s, app, client, "project").ConfigureAwait(false);
-            await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(false);
+            await QuietAsync(s).ConfigureAwait(false);
             var before = await OffsetNumbersAsync(s, ofYear).ConfigureAwait(false);
             Assert.True(
                 Enumerable.Range(2, 11).All(m => before[m] == 5m),
@@ -133,7 +133,7 @@ public sealed partial class MonthMirrorRowsApiTests
             var (outOfDate, page) = await OffsetPageAsync(client, s).ConfigureAwait(false);
             var state = await StateAsync(s).ConfigureAwait(false);
             await AskForCalculationAsync(s, app, client, "project").ConfigureAwait(false);
-            await UntilAsync(() => NothingRunsAsync(s)).ConfigureAwait(false);
+            await QuietAsync(s).ConfigureAwait(false);
             var pressed = await OffsetNumbersAsync(s, ofYear).ConfigureAwait(false);
 
             var text = $"""

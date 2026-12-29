@@ -123,4 +123,9 @@ public interface IRegistrySnapshot
     /// помилку.
     /// </remarks>
     public ExpressionValue GetField(long entryId, string fieldCode);
+
+    /// <summary>The registry an entry belongs to.</summary>
+    /// <param name="entryId">Entry.</param>
+    /// <returns>Code of the registry; <c>null</c> - not known, or the snapshot has no such entry.</returns>
+    public string? RegistryOf(long entryId) => null;
 }

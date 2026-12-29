@@ -1,7 +1,9 @@
 // tests/Ecr.Api.Tests/ReportDatasetCalcSubjectApiTests.cs
 using System.Net;
 using System.Net.Http.Json;
+using System.Reflection;
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Security;
@@ -12,6 +14,7 @@ using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -119,6 +122,40 @@ public sealed class ReportDatasetCalcSubjectApiTests(SqlServerFixture sql)
         Assert.Contains("rds.check.calcSubjectShadow", check, StringComparison.Ordinal);
         Assert.Contains(compared.Code, check, StringComparison.Ordinal);
         Assert.DoesNotContain("rds.check.calcSubjectUnknown", check, StringComparison.Ordinal);
+    }
+
+    /// <summary>H11: the stream becomes a shadow after the check and before the publication is written: refused with the stream to choose.</summary>
+    [Fact]
+    public async Task A_stream_marked_as_a_shadow_after_the_check_is_not_published()
+    {
+        var compared = await SeedAsync().ConfigureAwait(true);
+        var shadow = await SeedAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql)
+        {
+            ExtraServices = services =>
+            {
+                var registered = services.Last(d => d.ServiceType == typeof(IReportDatasetStore));
+                services.Remove(registered);
+                services.AddScoped(sp => BeforeThePublication.Wrap(
+                    (IReportDatasetStore)ActivatorUtilities.CreateInstance(sp, registered.ImplementationType!),
+                    () => ExecuteAsync($"""
+                        UPDATE calc.CalcSubject SET ShadowOfId = (SELECT Id FROM calc.CalcSubject WHERE Code = N'{compared.Code}') WHERE Code = N'{shadow.Code}'
+                        """)));
+            },
+        };
+        using var client = await SignedInAsync(app, Author).ConfigureAwait(true);
+        var created = await JsonAsync(
+            await client.PostAsJsonAsync(Root, Spec("Late" + shadow.Code[^8..], shadow.Code)).ConfigureAwait(true)).ConfigureAwait(true);
+        var datasetId = created.GetProperty("datasetId").GetInt32();
+        var rowVersion = created.GetProperty("rowVersion").GetString();
+
+        using var published = await client.PostAsJsonAsync(At(datasetId, "draft/publish"), new { rowVersion, reason = "calc stream" }).ConfigureAwait(true);
+        var text = await published.Content.ReadAsStringAsync().ConfigureAwait(true);
+        Assert.True(published.StatusCode == HttpStatusCode.UnprocessableEntity, $"{published.StatusCode}: {text}");
+        Assert.Contains("rds.check.calcSubjectShadow", text, StringComparison.Ordinal);
+        Assert.Contains(compared.Code, text, StringComparison.Ordinal);
+        Assert.Equal(1, await ScalarAsync(
+            $"SELECT COUNT(*) FROM cfg.ReportDatasetRevision WHERE DatasetId = {datasetId} AND PublishedAt IS NULL").ConfigureAwait(true));
     }
 
     private sealed record Subject(string Code, string MethodologyCode);
@@ -248,5 +285,38 @@ public sealed class ReportDatasetCalcSubjectApiTests(SqlServerFixture sql)
         Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
 
         return client;
+    }
+}
+
+/// <summary>The real store; the hook runs right before a draft is published, after all checks of the request.</summary>
+#pragma warning disable CA1852 // DispatchProxy derives from it at run time.
+internal class BeforeThePublication : DispatchProxy
+#pragma warning restore CA1852
+{
+    private IReportDatasetStore _inner = null!;
+    private Func<Task> _hook = null!;
+
+    public static IReportDatasetStore Wrap(IReportDatasetStore inner, Func<Task> hook)
+    {
+        var proxy = Create<IReportDatasetStore, BeforeThePublication>();
+        var self = (BeforeThePublication)(object)proxy;
+        self._inner = inner;
+        self._hook = hook;
+        return proxy;
+    }
+
+    /// <inheritdoc />
+    protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
+    {
+        ArgumentNullException.ThrowIfNull(targetMethod);
+        return targetMethod.Name == nameof(IReportDatasetStore.PublishDraftAsync)
+            ? AfterHookAsync(targetMethod, args)
+            : targetMethod.Invoke(_inner, args);
+    }
+
+    private async Task<ReportDatasetRevisionInfo?> AfterHookAsync(MethodInfo method, object?[]? args)
+    {
+        await _hook().ConfigureAwait(false);
+        return await ((Task<ReportDatasetRevisionInfo?>)method.Invoke(_inner, args)!).ConfigureAwait(false);
     }
 }

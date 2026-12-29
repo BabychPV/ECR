@@ -156,7 +156,7 @@ public sealed partial class DocumentPermitHistoryTests
 
         // fx-names-in-validation: the refusal calls the column by its name; the code stays a parameter of the answer.
         var refusal = JsonDocument.Parse(forced.Body).RootElement;
-        Assert.Contains("the marked cell Fuel volume cannot", refusal.GetProperty("detail").GetString(), StringComparison.Ordinal);
+        Assert.Contains("the marked cell \"Fuel volume\" cannot", refusal.GetProperty("detail").GetString(), StringComparison.Ordinal);
         Assert.Equal(s.DataColumnCode, refusal.GetProperty("columnCode").GetString());
         Assert.Equal("old", await CellOfAsync(s, other).ConfigureAwait(true));
 

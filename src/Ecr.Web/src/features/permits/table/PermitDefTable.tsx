@@ -4,6 +4,7 @@ import { SegmentedControl, VisuallyHidden } from '@mantine/core';
 import { formatDate } from '@/shared/format/datetime';
 import { columnGrouping, formatDecimalReadable, formatNumber, type DecimalGrouping } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
+import { HiddenCaption } from '@/shared/ui/HiddenCaption';
 import { isEmptyCell, type PermitCellValue, type PermitColumn, type PermitRow } from '../lib/columns';
 import {
   collapsedForMode,
@@ -275,7 +276,7 @@ export function PermitDefTable({
 
       <div className="pm-tw" role="region" aria-label={caption} tabIndex={0} ref={regionRef}>
         <table className="pm-t" ref={tableRef}>
-          <caption className="mantine-visually-hidden">{caption}</caption>
+          <HiddenCaption>{caption}</HiddenCaption>
           <thead>
             {hasGroups && (
               <tr className="pm-grp">

@@ -52,7 +52,7 @@ public sealed class ArchiveLeastPrivilegeTests(SqlServerFixture sql)
         Assert.True(before > 0);
 
         await ExecuteAsLowPrivilegeAsync(
-            $"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = 202702, @ToPeriodKey = 202702;");
+            $"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = 202702, @ToPeriodKey = 202702;");
 
         Assert.Equal(0, await CountAsync("doc.CellValue", 202702));
         Assert.Equal(before, await CountAsync("arc.CellValue", 202702));
@@ -63,7 +63,7 @@ public sealed class ArchiveLeastPrivilegeTests(SqlServerFixture sql)
             + "WHERE name IN (N'FK_CellValue_Row', N'FK_TableRow_Instance') AND is_not_trusted = 0"));
 
         await ExecuteAsLowPrivilegeAsync(
-            $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = 202702, @ToPeriodKey = 202702;");
+            $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = 202702, @ToPeriodKey = 202702;");
 
         Assert.Equal(before, await CountAsync("doc.CellValue", 202702));
         Assert.Equal(0, await CountAsync("arc.CellValue", 202702));

@@ -58,6 +58,8 @@ export function warningText(kind: WarningKind, args?: PermitPreviewWarning['args
             // The server writes the sheets by their names in every language they have: `months` is English, `months@ru` and so on.
             months: args[`months@${language()}`] ?? args.months,
           });
+    case 'firstMonthHeld':
+      return t('permits.sheetBinding.warning.firstMonthHeld', { count: args?.count ?? '', month: args?.month ?? '' });
     case 'sheetLocked':
       return t('permits.sheetBinding.warning.sheetLocked');
     case 'periodUnknown':

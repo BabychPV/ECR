@@ -3,6 +3,11 @@ using System.Data;
 using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.External;
+using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -254,6 +259,7 @@ internal static class MaterializationTargets
     /// <param name="periodStartNotAfter">Грубий фільтр: період починається не пізніше цієї дати.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="documentId">Only this document; its cell bindings too.</param>
+    /// <param name="fieldMapId">Only what this mapping writes itself, without cell bindings.</param>
     public static async Task<List<MaterializationTarget>> FindAsync(
         EcrDbContext db,
         int? sourceEntityId,
@@ -262,9 +268,16 @@ internal static class MaterializationTargets
         DateOnly? periodEndNotBefore,
         DateOnly? periodStartNotAfter,
         CancellationToken ct,
-        long? documentId = null)
+        long? documentId = null,
+        int? fieldMapId = null)
     {
         ArgumentNullException.ThrowIfNull(db);
+
+        var maps = db.EntityFieldMaps.AsNoTracking();
+        if (fieldMapId is { } onlyMap)
+        {
+            maps = maps.Where(m => m.Id == onlyMap);
+        }
 
         // ⚠ Мапінги без `TargetRowKey` не матеріалізуються — і це легальний
         // стан (`D-118`): тег може збиратися для звірки, а не для форми.
@@ -273,7 +286,7 @@ internal static class MaterializationTargets
         // екземпляр» існує, лише коли сутність має мапінг саме в таблицю
         // екземпляра.
         var direct =
-            from m in db.EntityFieldMaps.AsNoTracking()
+            from m in maps
             from c in db.ColumnDefs.AsNoTracking()
             where m.IsActive
                   && m.TargetRowKey != null
@@ -304,7 +317,7 @@ internal static class MaterializationTargets
         // у шкалі проєкту якого версія мапінгу починається ПІЗНІШЕ за період екземпляра. Тією самою командою (UNION ALL);
         // проєкт без переносу цією гілкою нічого не отримує. Колонку версії екземпляра знаходить задача матеріалізації.
         var foreign =
-            from m in db.EntityFieldMaps.AsNoTracking()
+            from m in maps
             from c in db.ColumnDefs.AsNoTracking()
             where m.IsActive
                   && m.TargetRowKey != null
@@ -383,6 +396,10 @@ internal static class MaterializationTargets
                 x.SourceEntityId, x.ProjectId, x.DocumentId, x.TableInstanceId,
                 x.PeriodKeyValue, x.PeriodStart, x.PeriodEnd, x.TimeZoneId, x.State, x.TableDefId))
             .ToList();
+        if (fieldMapId is not null)
+        {
+            return targets;
+        }
 
         await AddBindingTargetsAsync(
                 db, targets, sourceEntityId, projectId, periodKeys, periodEndNotBefore, periodStartNotAfter, documentId, ct)
@@ -410,12 +427,19 @@ internal static class MaterializationTargets
         DateOnly? periodEndNotBefore,
         DateOnly? periodStartNotAfter,
         long? documentId,
-        CancellationToken ct)
+        CancellationToken ct,
+        List<int>? bindingIds = null)
     {
+        var bindings = db.CellSourceBindings.AsNoTracking().Where(b => b.IsActive);
+        if (bindingIds is not null)
+        {
+            bindings = bindings.Where(b => bindingIds.Contains(b.Id));
+        }
+
         var bound =
-            from b in db.CellSourceBindings.AsNoTracking()
+            from b in bindings
             join m in db.EntityFieldMaps.AsNoTracking() on b.EntityFieldMapId equals m.Id
-            where b.IsActive && m.IsActive
+            where m.IsActive
             join t in db.TableInstances.AsNoTracking().OriginalOnly() on b.TableDefId equals t.TableDefId
             join d in db.Documents.AsNoTracking() on t.DocumentId equals d.Id
             join p in db.Periods.AsNoTracking()
@@ -513,6 +537,116 @@ internal static class MaterializationTargets
         }
     }
 
+    /// <summary>The open months in which these cell bindings of one table have a window, the newest first.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="bindingIds">Bindings.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<List<MaterializationTarget>> FindOpenOfBindingsAsync(
+        EcrDbContext db, IReadOnlyCollection<int> bindingIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(bindingIds);
+
+        var ids = bindingIds.ToList();
+        var months = await (
+                from b in db.CellSourceBindings.AsNoTracking()
+                where ids.Contains(b.Id)
+                join c in db.ColumnDefs.AsNoTracking() on b.ColumnDefId equals c.Id
+                select c.IsMonthColumn ? c.MonthNumber : null)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        List<MaterializationTarget> targets = [];
+        await AddBindingTargetsAsync(db, targets, null, null, null, null, null, documentId: null, ct, ids).ConfigureAwait(false);
+
+        // A month column outside the period has no window there: the rule of the job itself.
+        return [.. targets
+            .Where(t => t.State is PeriodState.Open or PeriodState.Grace
+                        && months.Exists(m => CellWindowRule.Resolve(t.PeriodStart, t.PeriodEnd, m, spec: null, TimeZoneInfo.Utc) is not null))
+            .OrderByDescending(t => t.PeriodKey)];
+    }
+
+    /// <summary>The open months into which a field mapping writes, by itself or through its cell bindings, the newest first.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="fieldMapId">Mapping.</param>
+    /// <param name="collectedInItOnly">
+    /// Only the months whose window reaches between the first and the last point in the declared unit of the source. The window is that of the
+    /// binding: one from the 26th to the 26th has points of the month before.
+    /// </param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<List<MaterializationTarget>> FindOpenOfFieldMapAsync(
+        EcrDbContext db, int fieldMapId, bool collectedInItOnly, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+
+        var found = (await FindAsync(db, null, null, null, null, null, ct, fieldMapId: fieldMapId).ConfigureAwait(false))
+            .FindAll(t => t.State is PeriodState.Open or PeriodState.Grace);
+        var reads = found.ConvertAll(t => (Target: t, Window: t.UtcBounds()));
+        var bindings = await (
+                from b in db.CellSourceBindings.AsNoTracking()
+                where b.EntityFieldMapId == fieldMapId && b.IsActive
+                join c in db.ColumnDefs.AsNoTracking() on b.ColumnDefId equals c.Id
+                select new { Binding = b, Month = c.IsMonthColumn ? c.MonthNumber : null })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (bindings.Count > 0)
+        {
+            var bound = await FindOpenOfBindingsAsync(db, [.. bindings.Select(b => b.Binding.Id)], ct).ConfigureAwait(false);
+            found.AddRange(bound);
+            reads.AddRange(
+                from t in bound
+                from b in bindings
+                where b.Binding.TableDefId == t.TableDefId
+                let window = WindowOf(t, b.Binding, b.Month)
+                where window != null
+                select (t, window.Value));
+        }
+
+        if (collectedInItOnly && reads.Count > 0)
+        {
+            // Bounded by the windows of the open months: the archive of a field can hold years of points.
+            var start = reads.Min(r => r.Window.StartUtc);
+            var span = await (
+                    from m in db.EntityFieldMaps.AsNoTracking()
+                    where m.Id == fieldMapId
+                    join p in db.RawDataPoints.AsNoTracking()
+                        on new { m.SourceEntityId, Path = m.SourceField } equals new { p.SourceEntityId, Path = p.SourcePath }
+                    where p.Timestamp >= start && p.UnitId == m.SourceUnitId
+                    group p by p.SourceEntityId into g
+                    select new { First = g.Min(p => p.Timestamp), Last = g.Max(p => p.Timestamp) })
+                .FirstOrDefaultAsync(ct)
+                .ConfigureAwait(false);
+            found = span is null
+                ? []
+                : [.. reads.Where(r => r.Window.StartUtc <= span.Last && span.First < r.Window.EndUtc).Select(r => r.Target).Distinct()];
+        }
+
+        return [.. found.OrderByDescending(t => t.PeriodKey)];
+    }
+
+    /// <summary>
+    /// The window of a bound cell in the month of the target; <c>null</c> - it has none there. A cell without a month column goes by the month of
+    /// the period, as in the job. A row changed past the domain has the month of the calendar: the job itself tells what is wrong with it.
+    /// </summary>
+    private static Domain.Entities.Documents.Period.UtcRange? WindowOf(MaterializationTarget target, CellSourceBinding binding, int? columnMonth)
+    {
+        var oneMonth = target.PeriodStart.Year == target.PeriodEnd.Year && target.PeriodStart.Month == target.PeriodEnd.Month;
+        var zone = Domain.ValueObjects.SiteTimeZone.Create(target.TimeZoneId).ToTimeZoneInfo();
+        CellWindowSpec? spec;
+        try
+        {
+            spec = binding.Window;
+        }
+        catch (DomainException)
+        {
+            spec = null;
+        }
+
+        return CellWindowRule.Resolve(
+            target.PeriodStart, target.PeriodEnd, columnMonth ?? (oneMonth ? target.PeriodStart.Month : null), spec, zone);
+    }
+
     /// <summary>
     /// Лишає адресатів закритих періодів лише тоді, коли в сутності є сирі точки
     /// в межах періоду; решту адресатів повертає без змін.
@@ -589,6 +723,10 @@ internal static class MaterializationTargets
         // матеріалізувати» вона й не потрібна.
         // ✎ D-603: «матеріалізований» — і мапінг-якір чинної прив'язки комірки (значення PI закритого періоду
         // зберігається, відповідь 11).
+        // One pair at a time, each step by a key: the paths of its entity, for each path its first point in the period. TOP (1) in an APPLY
+        // keeps that order. As an EXISTS over a join the server could first work out the points of every mapped path of every entity, once for all
+        // pairs, however few were asked for. The times have the type of the column, so that they are part of the search. The key of the points has no
+        // name here: one key only serves entity + path + time, and its index may be made anew under another name (RawDataReader, plan R2b).
         var hits = await db.Database
             .SqlQueryRaw<RawPointHit>("""
                 SELECT b.SourceEntityId, b.ProjectId, b.PeriodKey
@@ -596,20 +734,21 @@ internal static class MaterializationTargets
                      WITH (SourceEntityId int '$.e',
                            ProjectId int '$.p',
                            PeriodKey int '$.k',
-                           StartUtc datetime2(7) '$.s',
-                           EndUtc datetime2(7) '$.t') AS b
-                WHERE EXISTS (SELECT 1
-                              FROM ext.EntityFieldMap AS m
-                              JOIN ext.RawDataPoint AS r
-                                ON r.SourceEntityId = m.SourceEntityId
-                               AND r.SourcePath = m.SourceField
+                           StartUtc datetime2(3) '$.s',
+                           EndUtc datetime2(3) '$.t') AS b
+                CROSS APPLY (SELECT TOP (1) m.Id
+                               FROM ext.EntityFieldMap AS m WITH (FORCESEEK (UQ_EntityFieldMap (SourceEntityId)))
+                              CROSS APPLY (SELECT TOP (1) r.Id
+                                             FROM ext.RawDataPoint AS r WITH (FORCESEEK)
+                                            WHERE r.SourceEntityId = m.SourceEntityId
+                                              AND r.SourcePath = m.SourceField
+                                              AND r.[Timestamp] >= b.StartUtc
+                                              AND r.[Timestamp] < b.EndUtc) AS point
                               WHERE m.SourceEntityId = b.SourceEntityId
                                 AND m.IsActive = 1
                                 AND ((m.TargetRowKey IS NOT NULL AND m.TargetColumnDefId IS NOT NULL)
-                                     OR EXISTS (SELECT 1 FROM ext.CellSourceBinding AS cb
-                                                 WHERE cb.EntityFieldMapId = m.Id AND cb.IsActive = 1))
-                                AND r.[Timestamp] >= b.StartUtc
-                                AND r.[Timestamp] < b.EndUtc)
+                                     OR EXISTS (SELECT 1 FROM ext.CellSourceBinding AS cb WITH (FORCESEEK (IX_CellSourceBinding_Map (EntityFieldMapId)))
+                                                 WHERE cb.EntityFieldMapId = m.Id AND cb.IsActive = 1))) AS hit
                 """,
                 pairsJson)
             .ToListAsync(ct)

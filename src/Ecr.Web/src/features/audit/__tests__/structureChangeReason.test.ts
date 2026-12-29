@@ -34,6 +34,7 @@ describe('structureChangeReasonText', () => {
     'integrationAudit.rowWindowDeleted',
     // D-603: binding of a cell to PI
     'integrationAudit.cellBindingCreated',
+    'integrationAudit.cellBindingCarried',
     'integrationAudit.cellBindingChanged',
     'integrationAudit.cellBindingRemoved',
     'integrationAudit.sourceEntityCreated',
@@ -57,6 +58,9 @@ describe('structureChangeReasonText', () => {
     'audit.reason.permitDraftDeleted',
     'audit.reason.permitRenewed',
     'audit.reason.projectCloned',
+    // F187
+    'audit.reason.versionPath',
+    'audit.reason.versionPathCut',
     'audit.reason.projectRolledOver',
     'audit.reason.projectArchived',
     'audit.reason.projectAutoArchived',

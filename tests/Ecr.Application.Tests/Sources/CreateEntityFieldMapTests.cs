@@ -118,6 +118,39 @@ public sealed class CreateEntityFieldMapTests
         await _sources.Received(1).AddFieldMapAsync(Arg.Any<EntityFieldMap>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// The mapping that fills the cell was saved after the check and before the transaction. One of the same field is the duplicate, as when it
+    /// comes later; one of another field is named as what fills the cell.
+    /// </summary>
+    /// <remarks>Mutation: leave out the last argument of <c>HoldFreeAsync</c> - the first one is red.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "D-3")]
+    [InlineData(true, CreateEntityFieldMapHandler.DuplicateKey)]
+    [InlineData(false, "err.ECR-INT-0409.cellFilledByMapping")]
+    public async Task A_mapping_saved_after_the_check_is_refused_as_one_saved_before_it(bool sameField, string messageKey)
+    {
+        var saved = false;
+        _sources.FieldMapExistsAsync(SourceEntityId, "Flare_01_CO", Arg.Any<CancellationToken>()).Returns(_ => saved && sameField);
+        var fillers = Substitute.For<ICellFillers>();
+        fillers.HoldAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            saved = true;
+            return Task.CompletedTask;
+        });
+        fillers.FindAsync(Arg.Any<IReadOnlyCollection<int>>(), "R1", Arg.Any<CancellationToken>())
+            .Returns([new CellFiller(100, "CO", "R1", CellFillerKind.Mapping)]);
+        var handler = new CreateEntityFieldMapHandler(_sources, _access, _user, _uow, _audit, _clock, fillers: fillers);
+
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(() => handler.HandleAsync(
+            SourceEntityId,
+            new CreateEntityFieldMapCommand("Flare_01_CO", FieldTargetKind.Column, 100, null, null, null, "R1", AggregationKind.Sum),
+            CancellationToken.None));
+
+        Assert.Equal((ErrorCodes.EntityFieldMapStateConflict, messageKey), (refusal.ErrorCode, refusal.Details!["messageKey"]));
+        await _sources.DidNotReceiveWithAnyArgs().AddFieldMapAsync(default!, default);
+    }
+
     /// <summary>A new mapping may not write a retired registry field; the answer is read under the registry row lock.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]

@@ -11,7 +11,7 @@ import { PermitsPaths } from '../shell/permitPaths';
  * ⛔ The permit state (`Draft/Active/Expired`) and `endsInDays` are computed by the server for the `asOf` date; the client only reads them.
  */
 
-/** The mockup's "expiring within 120 days" indicator (`expiring`). */
+/** The mockup's "expiring within 120 days" indicator (`expiring`). "My tasks" asks later, 30 days before: `ListMyPermitTasksHandler.DaysAhead`. */
 export const EndingSoonDays = 120;
 
 /** Strip indicators that filter the list (`?stat=`). */

@@ -159,7 +159,7 @@ public sealed class SourceEventMapStore(EcrDbContext db) : ISourceEventMapStore
                     join d in db.Documents.AsNoTracking() on m.DocumentId equals d.Id
                     join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
                     where filter.MapIds.Contains(l.SourceEventMapId)
-                    select new { Link = l, m.DocumentId, d.BusinessKey, d.ProjectId, p.TimeZoneId };
+                    select new { Link = l, m.DocumentId, d.BusinessKey, d.ProjectId, p.TimeZoneId, p.PeriodKind };
 
         if (filter.Statuses.Count > 0)
         {
@@ -218,7 +218,7 @@ public sealed class SourceEventMapStore(EcrDbContext db) : ISourceEventMapStore
         var rows = await page.Take(limit + 1).ToListAsync(ct).ConfigureAwait(false);
 
         return new SourceEventLinkPage(
-            [.. rows.Select(x => new SourceEventLinkRow(x.Link, x.DocumentId, x.BusinessKey, x.ProjectId, x.TimeZoneId))],
+            [.. rows.Select(x => new SourceEventLinkRow(x.Link, x.DocumentId, x.BusinessKey, x.ProjectId, x.TimeZoneId, x.PeriodKind))],
             total);
     }
 

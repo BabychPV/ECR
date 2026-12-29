@@ -13,9 +13,9 @@ import { sheetDenialText } from '../sheetDenial';
  */
 
 const Strings = {
-  'err.ECR-ACCS-0403.approveDenied': 'Лист {sheetDefId} нельзя утвердить или вернуть в работу: {reason}.',
-  'err.ECR-ACCS-0403.submitDenied': 'Лист {sheetDefId} нельзя подать: {reason}.',
-  'err.ECR-ACCS-0403.reopenDenied': 'Лист {sheetDefId} нельзя вернуть в работу: {reason}.',
+  'err.ECR-ACCS-0403.approveDenied': 'Лист «{sheetDefId}» нельзя утвердить или вернуть в работу: {reason}.',
+  'err.ECR-ACCS-0403.submitDenied': 'Лист «{sheetDefId}» нельзя подать: {reason}.',
+  'err.ECR-ACCS-0403.reopenDenied': 'Лист «{sheetDefId}» нельзя вернуть в работу: {reason}.',
   'deny.InsufficientGrantLevel': 'Недостаточный уровень доступа.',
   'deny.PeriodClosed': 'Период закрыт.',
   'deny.NoGrant': 'У вас нет права редактировать эту ячейку.',
@@ -51,7 +51,7 @@ function denial(messageKey: string, extra: Record<string, unknown> = {}, errorCo
   return new EcrApiError({
     title: 'Forbidden',
     status: 403,
-    detail: 'Лист 2 нельзя …',
+    detail: 'Лист «2» нельзя …',
     errorCode,
     correlationId: 'c-1',
     extensions2: { messageKey, sheetDefId: '2', ...extra },
@@ -179,9 +179,9 @@ describe('sheetDenialText: відмова називає аркуш назвою
       const reopen = sheetDenialText(denial('err.ECR-ACCS-0403.reopenDenied', { reason: 'NoGrant' }), sheetName);
 
       expect(approve).toBe(
-        'Лист 2 нельзя утвердить или вернуть в работу: нет права утверждать или отклонять листы в этом проекте.',
+        'Лист «2» нельзя утвердить или вернуть в работу: нет права утверждать или отклонять листы в этом проекте.',
       );
-      expect(reopen).toBe('Лист 2 нельзя вернуть в работу: нет права вернуть этот лист в работу.');
+      expect(reopen).toBe('Лист «2» нельзя вернуть в работу: нет права вернуть этот лист в работу.');
     }
   });
 

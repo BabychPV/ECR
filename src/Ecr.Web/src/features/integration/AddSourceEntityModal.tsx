@@ -30,6 +30,7 @@ import {
 } from '@/features/mapping/piafCatalogApi';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { Hint } from '@/shared/ui/Hint';
 import { useDebouncedFilter } from '@/shared/ui/useDebouncedFilter';
 import { DataSourcesQueryKey } from './dataSourcesKey';
@@ -339,10 +340,8 @@ function CatalogLevel({
     })),
   });
 
-  const failed = pages.find((page) => page.isError);
-  if (failed !== undefined) {
-    return <ErrorAlert error={failed.error} onRetry={() => void failed.refetch()} />;
-  }
+  const { lost, notice } = keptRead(...pages);
+  if (lost !== null) return lost;
 
   const items = pages.flatMap((page) => page.data?.items ?? []);
   const last = pages[pages.length - 1];
@@ -360,6 +359,7 @@ function CatalogLevel({
 
   return (
     <Stack gap="xs" data-catalog-level={path ?? ''}>
+      {notice}
       {items.map((item) => {
         // ⛔ The "first N shown" marker is not an item: no choice, no opening, no badge.
         if (isTruncatedMarker(item)) {

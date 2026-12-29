@@ -291,6 +291,60 @@ public sealed class RelationRollupRecalculationTests(SqlServerFixture sql)
         Assert.Equal(34m, await NumericAsync(pair.Target, pair.Target.RowIds[0], TotalCol));
     }
 
+    /// <summary>
+    /// A person has typed 20 into the target. The rollup leaves it alone, what reads the cell goes by it, and the journal does not say that the sum came
+    /// instead - also when the target has lost its formula and only the relation is left.
+    /// </summary>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "P61")]
+    public async Task A_rollup_leaves_a_typed_number_alone(bool ownFormula, bool withReader)
+    {
+        var pair = await ArrangeAsync();
+        var (period, row, column) = (pair.Target.PeriodKey.Value, pair.Target.RowIds[0], pair.Target.ColumnDefIds[FormulaCol]);
+        await ExecuteAsync(
+            "INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty) VALUES " +
+            $"({period}, {row}, {column}, {pair.Target.TableDefId}, 20, 0, 0); " +
+            "INSERT INTO doc.CellFormulaOverride (PeriodKey, TableRowId, ColumnDefId, TableInstanceId, Reason, SetAt, SetByUserId, SourceKind) VALUES " +
+            $"({period}, {row}, {column}, {pair.Target.TableInstanceId}, N'measured', '2026-02-01', 1, 0);");
+
+        for (var pass = 0; pass < 2; pass++)
+        {
+            await using var db = CreateContext([]);
+            await Build(db, pair, flag: true, withRollup: true, withHook: true, withColumnFormula: ownFormula, withTargetFormula: withReader, withMarks: true)
+                .RecalculateAllAsync(pair.Target.DocumentId, pair.Target.PeriodKey, CancellationToken.None);
+        }
+
+        Assert.Equal(20m, await NumericAsync(pair.Target, row, FormulaCol));
+        Assert.Equal(withReader ? 40m : null, await NumericAsync(pair.Target, row, TotalCol));
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM aud.CellChange WHERE DocumentId = {pair.Target.DocumentId} AND ColumnDefId = {column}"));
+    }
+
+    /// <summary>P61: a version in which formulas fill every calculated column costs a calculation nothing. Only for one without a formula it asks what else fills it.</summary>
+    [Theory]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "P61")]
+    public async Task A_version_with_all_its_formulas_pays_nothing_for_numbers_without_one(bool allFilled, int commands)
+    {
+        var pair = await ArrangeAsync();
+        var executed = new List<string>();
+        await using var db = CreateContext(executed);
+
+        await Build(db, pair, flag: false, withRollup: false, withHook: false, withColumnFormula: true, withMarks: true, allFilled: allFilled)
+            .RecalculateAllAsync(pair.Target.DocumentId, pair.Target.PeriodKey, CancellationToken.None);
+
+        Assert.NotEmpty(executed);
+        Assert.Equal(commands, executed.Count(c => c.Contains("CalculationBinding", StringComparison.Ordinal)));
+    }
+
     private async Task<Pair> ArrangeAsync()
     {
         var source = await new TestDocumentBuilder(sql.ConnectionString)
@@ -318,7 +372,7 @@ public sealed class RelationRollupRecalculationTests(SqlServerFixture sql)
     private static RecalculationService Build(
         EcrDbContext db, Pair pair, bool flag, bool withRollup, bool withHook, bool withColumnFormula,
         ITemplateVersionStore? versionsOverride = null, bool withTargetFormula = false,
-        string? targetOwnExpression = null)
+        string? targetOwnExpression = null, bool withMarks = false, bool allFilled = false)
     {
         var target = pair.Target;
         var bulk = new BulkCellLoader(db.Database.GetConnectionString()!, 1000);
@@ -392,14 +446,17 @@ public sealed class RelationRollupRecalculationTests(SqlServerFixture sql)
         var cells = new NormalizedCellStore(db);
         IRelationRecalculator? hook = withHook ? new RelationRecalculator(versions, cells) : null;
 
+        var metadata = Metadata(pair, flag, withColumnFormula, withTargetFormula, targetOwnExpression, allFilled);
         return new RecalculationService(
-            cells, rows, periods, Metadata(pair, flag, withColumnFormula, withTargetFormula, targetOwnExpression), versions,
+            cells, rows, periods, withMarks ? new LoadingCache(metadata) : metadata, versions,
             new RealFormulaEngine(), units, Substitute.For<IRegistryStore>(), headers,
-            new AuditWriter(db), clock, new UnitOfWork(db), new SheetEditGate(db), hook);
+            new AuditWriter(db), clock, new UnitOfWork(db), new SheetEditGate(db), hook,
+            formulaOverrides: withMarks ? new FormulaOverrideStore(db) : null);
     }
 
     private static IMetadataCache Metadata(
-        Pair pair, bool flag, bool withColumnFormula, bool withTargetFormula = false, string? targetOwnExpression = null)
+        Pair pair, bool flag, bool withColumnFormula, bool withTargetFormula = false, string? targetOwnExpression = null,
+        bool allFilled = false)
     {
         var target = pair.Target;
         var sheet = new SheetDef(target.TemplateVersionId, EcrCode.Create(target.SheetCode), Name("Sheet"), 1);
@@ -415,7 +472,7 @@ public sealed class RelationRollupRecalculationTests(SqlServerFixture sql)
             foreach (var (index, code, type) in new[]
                      {
                          (StringCol, "CSTR", CellDataType.String), (DecimalCol, "CDEC", CellDataType.Decimal),
-                         (TotalCol, "CTOT", CellDataType.Decimal), (FormulaCol, "CFRM", CellDataType.Formula),
+                         (TotalCol, "CTOT", CellDataType.Decimal), (FormulaCol, "CFRM", allFilled && doc == pair.Source ? CellDataType.Decimal : CellDataType.Formula),
                      })
             {
                 var def = new ColumnDef(doc.TableDefId, EcrCode.Create(code), Name(code), index + 1, type);
@@ -508,6 +565,19 @@ public sealed class RelationRollupRecalculationTests(SqlServerFixture sql)
         await using var command = connection.CreateCommand();
         command.CommandText = statement;
         await command.ExecuteNonQueryAsync();
+    }
+
+    /// <summary>What is derived from a version is read every time; the rest is as in the other tests.</summary>
+    internal sealed class LoadingCache(IMetadataCache inner) : IMetadataCache
+    {
+        public Task<TemplateVersionSnapshot> GetAsync(int templateVersionId, CancellationToken ct) => inner.GetAsync(templateVersionId, ct);
+
+        public Task InvalidateAsync(int templateVersionId, CancellationToken ct) => Task.CompletedTask;
+
+        public Task<T> GetDerivedAsync<T>(
+            int templateVersionId, string kind, Func<CancellationToken, Task<T>> load, CancellationToken ct, Func<T, bool>? shortLived = null)
+            where T : class
+            => load(ct);
     }
 
     private sealed class FixedClock(DateTime utcNow) : IClock

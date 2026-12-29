@@ -4,13 +4,8 @@ import { fireEvent, render, screen, within } from '@testing-library/react';
 import { chooseOption } from '@/test/mantineSelect';
 import { MantineProvider } from '@mantine/core';
 import type { RegistryDefinitionDto, RegistryHistoryEntryDto } from '@/api/types';
-import {
-  RegistryFields,
-  RegistryHistory,
-  RegistryMappings,
-  RegistryRelations,
-  RegistryRules,
-} from '@/features/registries/RegistryConstructor';
+import { RegistryHistory, RegistryMappings, RegistryRelations, RegistryRules } from '@/features/registries/RegistryConstructor';
+import { RegistryFields } from '@/features/registries/RegistryFields';
 import {
   RuleKinds,
   buildSaveRequest,
@@ -493,8 +488,8 @@ describe('Збереження опису довідника', () => {
     // ⛔ Порожній предикат — не «правило без умови», а правило, яке не
     // спрацює ніколи і виглядатиме при цьому налаштованим.
     expect(isComplete(emptyRule('Expression'))).toBe(false);
-    expect(isComplete({ ...emptyRule('Expression'), code: 'A' })).toBe(false);
-    expect(isComplete({ ...emptyRule('Expression'), code: 'A', expression: '[X] > 0' })).toBe(true);
+    expect(isComplete({ ...emptyRule('Expression'), code: 'A', message: 'M' })).toBe(false);
+    expect(isComplete({ ...emptyRule('Expression'), code: 'A', expression: '[X] > 0', message: 'M' })).toBe(true);
 
     // Вид поза переліком із чотирьох не проходить теж: `H-10`.
     expect(
@@ -502,6 +497,7 @@ describe('Збереження опису довідника', () => {
         ...emptyRule('Expression'),
         code: 'A',
         expression: '[X] > 0',
+        message: 'M',
         ruleKind: 'ValidityWindow',
       }),
     ).toBe(false);

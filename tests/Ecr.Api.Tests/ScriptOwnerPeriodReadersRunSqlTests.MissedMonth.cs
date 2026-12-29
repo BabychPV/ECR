@@ -142,7 +142,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     {
         var world = await ArrangeReadersAsync(change, Library.None);
         await CalculateYearAsync(world);
-        await using var press = await ChangeAsync(world, change);
+        await using var press = await ChangeAsync(world, change, keepsRuns: true);
         var before = await RunsAsync(world);
 
         await press.RunAsync(world, periodKey: Period(2));
@@ -157,7 +157,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.Empty(press.Passes);
     }
 
-    /// <summary>How many runs January, February and March have had.</summary>
+    /// <summary>How many runs January, February and March have; those that were replaced count while the harness keeps them.</summary>
     private static async Task<int[]> RunsAsync(World world)
     {
         await using var db = world.Builder.CreateContext();
@@ -193,7 +193,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>Changes the number of February from 20 to 60; the answer is the harness of the press that follows.</summary>
-    private async Task<Harness> ChangeAsync(World world, Change change)
+    private async Task<Harness> ChangeAsync(World world, Change change, bool keepsRuns = false)
     {
         if (change == Change.NewVersion)
         {
@@ -209,7 +209,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             Assert.Contains(Period(2), await OutOfDateMonthsAsync(world));
         }
 
-        var press = new Harness(sql.ConnectionString, Now.AddMinutes(10));
+        var press = new Harness(sql.ConnectionString, Now.AddMinutes(10), keepsRuns: keepsRuns);
         await press.RefreshRegistryAsync();
         return press;
     }

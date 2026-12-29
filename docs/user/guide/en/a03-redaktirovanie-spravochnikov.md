@@ -7,7 +7,7 @@ The sub-screens of a registry (entries, designer, the “master — subordinate�
 
 ## A3.1. Registries
 
-![Registries for the administrator: the “Switch master source” and “New registry” buttons, the “Used in” and “State” columns](img/admin/admin_registries.webp)
+![Registries for the administrator: the “Switch master source” and “New registry” buttons, the “In templates” and “State” columns](img/admin/admin_registries.webp)
 
 The buttons: “Switch master source” and “New registry”. Extra columns compared with the user view: “In templates” (how many template columns refer to the registry) and “State” (“Published”). In the indicators, instead of the number of registries with a validity period, there is the number of template columns that use registries.
 
@@ -48,7 +48,7 @@ What you need to know:
 
 ![Units for the administrator: the “Check a conversion” and “New unit” buttons, the “Used in” column](img/admin/admin_units.webp)
 
-The buttons: “Check a conversion” and “New unit”. An extra indicator: “not used anywhere” (44 in the example). The extra “Used in” column shows how many template columns and registry fields refer to the unit. A new unit is added by someone who has the right to the unit catalog.
+The buttons: “Check a conversion” and “New unit”. An extra indicator: “not used anywhere”. The extra “Used in” column shows how many template columns and registry fields refer to the unit. A new unit is added by someone who has the right to the unit catalog.
 
 ## A3.6. Gas composition
 
@@ -57,7 +57,7 @@ The buttons: “Check a conversion” and “New unit”. An extra indicator: �
 Streams, their calculation cases and versions of the gas composition. The calculation takes the version that is valid in its period.
 
 - The “New stream” button.
-- Indicators: the number of streams (523 in the example), streams with a sum that is not 100 %, with a sum below 90 %, and without a composition.
+- Indicators: the number of streams (523 in the example), streams with a sum that is not 100 %, with a sum below the limit of the sum rule (90 % if the rule does not set another), and without a composition.
 - Filters: “Search” (name, number or Id), “Location”, “Gas type”.
 - Columns: “Number”, “Name” (with the location and gas type under it), “Cases”, “Versions”, “Latest version from”, “Σ check” (“OK” or the warning “NOT 100 %”).
 

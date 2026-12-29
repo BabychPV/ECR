@@ -130,8 +130,34 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                     && (EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(version.ScriptText), Binary), "%REGFIELD%")
                         || EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(version.ScriptText), Binary), "%ROW[^A-Z0-9_]%")
                         || EF.Functions.Like(EF.Functions.Collate(EcrDbContext.SqlUpper(version.ScriptText), Binary), "%IMPORT%")),
-                    version.Status == TemplateVersionStatus.Published))
+                    version.Status == TemplateVersionStatus.Published,
+                    owner.Kind == MethodologyKind.Library))
             .ToListAsync(ct).ConfigureAwait(false);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlySet<int>> ListImporterVersionsAsync(int libraryMethodologyId, CancellationToken ct)
+        => (await RegistryUseStore.ImportersOfAsync(db, libraryMethodologyId, ct).ConfigureAwait(false)).Keys.ToHashSet();
+
+    /// <inheritdoc />
+    public async Task<ILookup<int, int>> ListImportsAsync(CancellationToken ct)
+        => (await (
+                from import in db.MethodologyImports.AsNoTracking()
+                join version in db.MethodologyVersions.AsNoTracking() on import.MethodologyVersionId equals version.Id
+                where version.Status != TemplateVersionStatus.Draft
+                select new { import.MethodologyVersionId, import.ImportedMethodologyId })
+            .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(i => i.MethodologyVersionId, i => i.ImportedMethodologyId);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<FormulaText>> ListFormulaTextsAsync(
+        IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct)
+        => await IdPortions.ReadAsync(
+            methodologyVersionIds,
+            portion => db.MethodologyFormulas.AsNoTracking()
+                .Where(f => portion.Contains(f.MethodologyVersionId))
+                .OrderBy(f => f.Id)
+                .Select(f => new FormulaText(f.Id, f.MethodologyVersionId, f.Code, f.Expression)),
+            ct).ConfigureAwait(false);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ScriptSource>> ListScriptSourcesAsync(
@@ -273,6 +299,45 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<UsageItemDto>> ListRecordedWholeUsesAsync(
+        int registryDefId, IReadOnlyDictionary<int, string> methodologyVersions, CancellationToken ct)
+    {
+        var ids = methodologyVersions.Keys.ToList();
+        var methodology = await (
+                from use in db.RegistryUses.AsNoTracking()
+                where use.SourceKind == RegistryUse.MethodologyVersionSource && use.RegistryDefId == registryDefId && use.FieldPath == null
+                      && use.FormulaCode != null && !use.FormulaCode.StartsWith(RegistryReadReasons.Mark) && ids.Contains(use.SourceId)
+                join version in db.MethodologyVersions.AsNoTracking() on use.SourceId equals version.Id
+                join owner in db.Methodologies.AsNoTracking() on version.MethodologyId equals owner.Id
+                select new
+                {
+                    use.FormulaCode, version.Id, version.MethodologyId, version.Version, owner.Code,
+                    IsScript = version.Engine == MethodologyEngine.Script,
+                })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var rules = await (
+                from use in db.RegistryUses.AsNoTracking()
+                where use.SourceKind == RegistryUse.RegistryRuleSource && use.RegistryDefId == registryDefId && use.FieldPath == null
+                join rule in db.RegistryRuleDefs.AsNoTracking() on use.SourceId equals rule.Id
+                where rule.IsActive
+                join owner in db.RegistryDefs.AsNoTracking() on rule.RegistryDefId equals owner.Id
+                where owner.IsActive
+                select new { rule.Id, Owner = owner.Code, Rule = rule.Code })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return
+        [
+            .. methodology.Select(m => new UsageItemDto(
+                UsageKinds.MethodologyFormula, Text(m.Id) + (m.IsScript ? string.Empty : ":" + m.FormulaCode),
+                $"{m.Code} v{m.Version}" + (m.IsScript ? string.Empty : "." + m.FormulaCode) + methodologyVersions[m.Id],
+                "/admin/methodologies/" + Text(m.MethodologyId) + "/versions")),
+            .. rules.Select(r => new UsageItemDto(
+                UsageKinds.RegistryRule, Text(r.Id), r.Owner + "." + r.Rule, "/admin/registries/" + r.Owner + "/definition")),
+        ];
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<(string OwnerCode, RegistryRuleDef Rule)>> ListFieldRulesAsync(CancellationToken ct)
     {
         var rules = await (
@@ -305,11 +370,12 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                                                              && a.PeriodKey == period.PeriodKeyValue
                                                              && a.Status == DocumentStatus.Approved
                                                              && a.SheetCopyId == (s.CopyOfId == null ? (long?)null : s.Id))))
-                select new { document.ProjectId, document.TemplateId, period.PeriodKeyValue, period.PeriodStart })
+                join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
+                select new { document.ProjectId, document.TemplateId, period.PeriodKeyValue, period.PeriodStart, period.PeriodEnd, project.PeriodKind })
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
 
-        return [.. months.Select(m => new UnapprovedMonth(m.ProjectId, m.TemplateId, m.PeriodKeyValue, m.PeriodStart))];
+        return [.. months.Select(m => new UnapprovedMonth(m.ProjectId, m.TemplateId, m.PeriodKeyValue, m.PeriodStart, m.PeriodEnd, m.PeriodKind))];
     }
 
     /// <inheritdoc />
@@ -330,6 +396,7 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
                     document.TemplateId,
                     period.PeriodKeyValue,
                     period.PeriodStart,
+                    period.PeriodEnd,
                     // The same rule as in ListUnapprovedMonthsAsync.
                     Approved = db.DocumentSheets.Any(s => s.DocumentId == document.Id && s.IsIncluded)
                                && !db.DocumentSheets.Any(s => s.DocumentId == document.Id && s.IsIncluded
@@ -343,7 +410,7 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
         return
         [
             .. months.Select(m => new DocumentMonth(
-                new UnapprovedMonth(m.ProjectId, m.TemplateId, m.PeriodKeyValue, m.PeriodStart), m.Approved)),
+                new UnapprovedMonth(m.ProjectId, m.TemplateId, m.PeriodKeyValue, m.PeriodStart, m.PeriodEnd), m.Approved)),
         ];
     }
 
@@ -432,7 +499,7 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListCurrentTemplateVersionsAsync(
+    public async Task<IReadOnlyDictionary<int, IReadOnlyList<KindedPeriod>>> ListCurrentTemplateVersionsAsync(
         IReadOnlyCollection<UnapprovedMonth> months, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(months);
@@ -440,8 +507,11 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
         var used = await DocumentDependencies.DependencyGraphProvider
             .VersionsOfMonthsAsync(db, [.. months.Select(m => (m.ProjectId, m.TemplateId, m.PeriodKey)).Distinct()], ct)
             .ConfigureAwait(false);
+        var kinds = months.GroupBy(m => m.ProjectId).ToDictionary(g => g.Key, g => g.First().Kind);
         var result = used.GroupBy(v => v.VersionId).ToDictionary(
-            g => g.Key, g => (IReadOnlyList<int>)[.. g.Select(v => v.PeriodKey).Distinct().Order()]);
+            g => g.Key,
+            g => (IReadOnlyList<KindedPeriod>)
+                [.. g.Select(v => new KindedPeriod(v.PeriodKey, kinds[v.ProjectId])).Distinct().OrderBy(p => p.PeriodKey).ThenBy(p => p.Kind)]);
 
         // What a new project or a new step would take: the newest published version of each template.
         var published = await db.TemplateVersions.AsNoTracking()

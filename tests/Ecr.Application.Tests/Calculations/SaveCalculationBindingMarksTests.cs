@@ -96,7 +96,8 @@ public sealed class SaveCalculationBindingMarksTests
                     _marked.Add([.. m.Select(x => x.DocumentId)]);
                 }
             }),
-            Arg.Any<CancellationToken>());
+            Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyList<CalculatedTableMonth>>().Count);
         _audit.WriteStructureChangeAsync(Arg.Do<StructureChangeRecord>(r =>
         {
             _operations.Add(r.Operation);
@@ -276,6 +277,34 @@ public sealed class SaveCalculationBindingMarksTests
         Assert.Equal([100L, 200L], _marked[^1]);
         Assert.Equal([100L, 200L], _jobs.Select(j => j.DocumentId).Order());
         await _months.Received(1).RunOverlapsAsync(Arg.Is<IReadOnlyCollection<int>>(t => t.Single() == TableDefId), _records[0].ChangedAt, !reachedBefore, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// F233: the first calculation of a month goes on while the binding changes. The month is not among the calculated ones, and what the run ends with was made with
+    /// the old binding: it is marked in the transaction of the change and queued after it, but not in a month before the methodology is in force.
+    /// </summary>
+    /// <remarks>Mutation: list only the calculated months - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Finding", "F233")]
+    public async Task First_calculation_that_goes_on_is_marked_with_the_change_and_queued()
+    {
+        _months.ListCalculatedDuringAsync(
+                Arg.Is<IReadOnlyCollection<int>>(t => t.Single() == TableDefId), Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+            .Returns([Month(100, 202609), Month(200, 202512)]);
+        var inside = -1;
+        _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                await call.Arg<Func<CancellationToken, Task>>()(CancellationToken.None);
+                inside = _marked.Count;
+            });
+
+        await SaveAsync();
+
+        Assert.Equal(1, inside);
+        Assert.Equal([100L], Assert.Single(_marked));
+        Assert.Equal([202609], Assert.Single(_jobs).Periods);
     }
 
     /// <summary>A job that could not be queued does not undo the saved binding.</summary>

@@ -103,8 +103,12 @@ export interface ServerOptions {
   readonly lookupStatus?: number;
   /** Pages of the `STREAM` target registry by cursor (`null` - the first one); by default one page with one entry. */
   readonly lookupPage?: (cursor: string | null) => RegistryRowsPage;
+  /** Who reads the changed values (`GET …/value-readers`); by default - nobody. */
+  readonly readers?: { readonly total: number; readonly mayRead: number; readonly namesShown: boolean; readonly items: unknown[] };
   /** A "through the user's eyes" simulation session (`/me.isSimulation`). */
   readonly simulation?: boolean;
+  /** A `Unit` field is added after the others, and these are the units of the catalog; by default - no such field. */
+  readonly units?: readonly { readonly id: number; readonly code: string }[];
 }
 
 const json = (body: unknown): Response =>
@@ -156,7 +160,11 @@ export function mockServer(options: ServerOptions = {}): SentBatch[] {
         if (!batch.dryRun) committed = true;
         return json((options.batch ?? passed)(batch));
       }
-      if (url.includes('/definition')) return json(definition);
+      if (url.includes('/value-readers')) return json(options.readers ?? { total: 0, mayRead: 0, namesShown: true, items: [] });
+      if (url.includes('/definition')) {
+        const withUnit = { ...definition, fields: [...definition.fields, fieldDto(14, 'UNIT', 'Unit', 'Unit', false)] };
+        return json(options.units === undefined ? definition : withUnit);
+      }
       if (url.includes('/api/v1/registries/FLARE/rows')) {
         if (options.lookupStatus !== undefined && options.lookupStatus >= 400) {
           return new Response(JSON.stringify({ title: 'Forbidden', status: options.lookupStatus, errorCode: 'ECR-AUTH-0403' }), {
@@ -175,7 +183,7 @@ export function mockServer(options: ServerOptions = {}): SentBatch[] {
         return json({ items, nextCursor: null, totalCount: items.length });
       }
       if (url.endsWith('/api/v1/registries')) return json(registries);
-      if (url.includes('/api/v1/units')) return json([]);
+      if (url.includes('/api/v1/units')) return json(options.units ?? []);
 
       return json(null);
     }),

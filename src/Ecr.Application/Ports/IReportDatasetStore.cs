@@ -22,7 +22,40 @@ public sealed record ReportDatasetListItem(
     int? PublishedRevision,
     DateTime? PublishedAt,
     bool HasDraft,
-    IReadOnlyList<string> Templates);
+    IReadOnlyList<string> Templates)
+{
+    /// <summary>
+    /// Since when (UTC) the report views of one of its templates are being built again: until this ends, new documents may be missing.
+    /// <c>null</c> - they are not.
+    /// </summary>
+    public DateTime? ViewsRebuildingSince { get; init; }
+
+    /// <summary>
+    /// When (UTC) the last rebuild of these views ended without finishing: new documents may be missing until it is repeated. <c>null</c> - it
+    /// finished, or runs now.
+    /// </summary>
+    public DateTime? ViewsRebuildFailedAt { get; init; }
+}
+
+/// <summary>The report views of a template are behind (<c>rpt.fn_ReportViewRebuilds</c>); a template that is not named is current.</summary>
+/// <param name="TemplateCode">Template.</param>
+/// <param name="RebuildingSince">Since when they are being built again (UTC); <c>null</c> - they are not.</param>
+/// <param name="FailedAt">When the last rebuild ended without finishing (UTC); <c>null</c> - it runs now.</param>
+public sealed record ReportViewRebuild(string TemplateCode, DateTime? RebuildingSince, DateTime? FailedAt)
+{
+    /// <summary>What a data set that reads these templates has to say.</summary>
+    /// <param name="rebuilds">The templates that are behind.</param>
+    /// <param name="templates">Codes of the templates the data set reads.</param>
+    /// <returns>The earliest running rebuild; only without one - the latest that did not finish.</returns>
+    public static (DateTime? Since, DateTime? FailedAt) Of(IReadOnlyList<ReportViewRebuild> rebuilds, IEnumerable<string?> templates)
+    {
+        ArgumentNullException.ThrowIfNull(rebuilds);
+        var codes = templates.OfType<string>().ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var mine = rebuilds.Where(r => codes.Contains(r.TemplateCode)).ToList();
+        var since = mine.Min(r => r.RebuildingSince);
+        return (since, since is null ? mine.Max(r => r.FailedAt) : null);
+    }
+}
 
 /// <summary>Редакція набору разом з описом.</summary>
 /// <param name="DatasetId">Набір.</param>
@@ -51,6 +84,10 @@ public sealed record ReportDatasetRevisionInfo(
 /// <summary>Сховище описів звітних наборів (<c>cfg.ReportDataset*</c>).</summary>
 public interface IReportDatasetStore
 {
+    /// <summary>Templates whose report views are behind; empty - all are current. One cheap read of the queue.</summary>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<ReportViewRebuild>> ViewRebuildsAsync(CancellationToken ct);
+
     /// <summary>Список наборів.</summary>
     /// <param name="templateCode">Лише набори, що читають цей шаблон; <c>null</c> — усі.</param>
     /// <param name="includeArchived"><c>false</c> — архівні набори (<c>IsActive = false</c>) у переліку не показувати.</param>
@@ -95,7 +132,7 @@ public interface IReportDatasetStore
         int datasetId, ReportDatasetSpec spec, byte[]? rowVersion, DateTime utcNow, CancellationToken ct);
 
     /// <summary>Публікує чернетку: вона стає діючою, попередня діюча — заміненою. Одна транзакція.</summary>
-    /// <returns>Опублікована редакція; <c>null</c> — чернетку тим часом змінено чи опубліковано.</returns>
+    /// <returns>Опублікована редакція; <c>null</c> — чернетку тим часом змінено чи опубліковано, або її потік став тінню.</returns>
     public Task<ReportDatasetRevisionInfo?> PublishDraftAsync(
         int datasetId, byte[] rowVersion, int userId, string reason, DateTime utcNow, CancellationToken ct);
 
@@ -164,11 +201,17 @@ public sealed record DatasetArchiveResult(string Action, IReadOnlyList<string> D
 /// <param name="ViewName">Імʼя вʼюхи без схеми.</param>
 /// <param name="PublishedRevision">Номер опублікованої редакції.</param>
 /// <param name="ViewRevision">Редакція, з якої збудована вʼюха; <c>null</c> — вʼюхи немає або вона чужа.</param>
-/// <param name="State"><c>Current</c>, <c>Missing</c>, <c>Stale</c> або <c>Foreign</c>.</param>
+/// <param name="State"><c>Current</c>, <c>Missing</c>, <c>Stale</c>, <c>Foreign</c>, <c>Rebuilding</c> or <c>RebuildFailed</c>.</param>
 public sealed record DatasetViewState(string ViewName, int PublishedRevision, int? ViewRevision, string State)
 {
     /// <summary>Вʼюха відповідає опублікованій редакції.</summary>
     public bool IsCurrent => State == "Current";
+
+    /// <summary>The view is the published one, but the report views it reads are being built again.</summary>
+    public bool IsRebuilding => State == "Rebuilding";
+
+    /// <summary>The view is the published one, but the last rebuild of the report views it reads did not finish.</summary>
+    public bool IsRebuildFailed => State == "RebuildFailed";
 }
 
 /// <summary>Рядки з даними поза межею джерел діючої редакції: місяць вʼюхи-джерела, якого не читає жодна гілка набору.</summary>
@@ -176,7 +219,14 @@ public sealed record DatasetViewState(string ViewName, int PublishedRevision, in
 /// <param name="ViewName">Стабільна вʼюха джерела.</param>
 /// <param name="PeriodKey">Місяць <c>yyyymm</c>.</param>
 /// <param name="Rows">Кількість рядків із даними.</param>
-public sealed record DatasetOutOfRangeRows(int SourceOrdinal, string ViewName, int PeriodKey, long Rows);
+public sealed record DatasetOutOfRangeRows(int SourceOrdinal, string ViewName, int PeriodKey, long Rows)
+{
+    /// <summary>
+    /// <c>PeriodKind</c> of the projects that have the template of the source, for the name of <see cref="PeriodKey"/>. Empty - the source is
+    /// one of months (its months are columns, or it is an external calculation).
+    /// </summary>
+    public IReadOnlyList<string> PeriodKinds { get; init; } = [];
+}
 
 /// <summary>Підсумок останньої нічної перевірки «рядки поза межею» для одного набору.</summary>
 /// <param name="CheckedAt">Коли завершилась нічна перевірка (UTC); <c>null</c> — набір ще не перевірявся.</param>
@@ -187,7 +237,16 @@ public sealed record DatasetRangeCheck(DateTime? CheckedAt, IReadOnlyList<Datase
 /// <summary>Рядки перегляду набору.</summary>
 /// <param name="Columns">Імена колонок.</param>
 /// <param name="Rows">Значення за порядком колонок.</param>
-public sealed record DatasetPreview(IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<object?>> Rows);
+public sealed record DatasetPreview(IReadOnlyList<string> Columns, IReadOnlyList<IReadOnlyList<object?>> Rows)
+{
+    /// <summary>
+    /// Since when (UTC) the report views the rows come from are being built again: new documents may be missing here. <c>null</c> - they are not.
+    /// </summary>
+    public DateTime? ViewsRebuildingSince { get; init; }
+
+    /// <summary>When (UTC) the last rebuild of these views ended without finishing. <c>null</c> - it finished, or runs now.</summary>
+    public DateTime? ViewsRebuildFailedAt { get; init; }
+}
 
 /// <summary>
 /// Вʼюхи звітних наборів у базі. Реалізація лише ВИКЛИКАЄ процедури <c>rpt.usp_*Dataset*</c> (<c>EXECUTE AS OWNER</c>):

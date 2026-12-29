@@ -106,7 +106,7 @@ public sealed class ContractIntegrityTests
     /// операції в <c>PatchPresentationHandler</c>. Саме так цей список і має
     /// коротшати — не правкою «щоб зелене», а виконаною вимогою.
     ///
-    /// ✎ P-1124-3 (D-NEW, людина 24.11): коди <c>ECR-RPT-*</c> прибрано з каталогу разом із конструктором звітів і зрізами.
+    /// ✎ P-1124-3 (D-609, людина 24.11): коди <c>ECR-RPT-*</c> прибрано з каталогу разом із конструктором звітів і зрізами.
     /// </remarks>
     private static readonly string[] ReservedCodes =
         ["ECR-CELL-4222"];

@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { ActionIcon, Badge, Button, Group, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { monthError } from './monthError';
@@ -17,10 +17,11 @@ import {
 import { sourceTitle } from './MappingMatrix';
 import { neutralBadgeProps } from './neutralBadge';
 import { YearMonthInput } from './YearMonthInput';
+import { lazyPart } from '@/shared/ui/lazyPart';
 // The join and row filter dialogs open on demand — as separate chunks (route budget D-132).
-const JoinsModal = lazy(async () => ({ default: (await import('./JoinsModal')).JoinsModal }));
-const AddSourceModal = lazy(async () => ({ default: (await import('./AddSourceModal')).AddSourceModal }));
-const SourceFilterModal = lazy(async () => ({ default: (await import('./SourceFilterModal')).SourceFilterModal }));
+const JoinsModal = lazyPart(async () => ({ default: (await import('./JoinsModal')).JoinsModal }));
+const AddSourceModal = lazyPart(async () => ({ default: (await import('./AddSourceModal')).AddSourceModal }));
+const SourceFilterModal = lazyPart(async () => ({ default: (await import('./SourceFilterModal')).SourceFilterModal }));
 
 function issueText(issue: TimelineIssue): string {
   switch (issue.kind) {

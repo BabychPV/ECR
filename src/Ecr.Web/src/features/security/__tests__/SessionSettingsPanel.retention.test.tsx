@@ -161,4 +161,34 @@ describe('SessionSettingsPanel — строк зберігання спроб в
     expect(((await screen.findByTestId('audit-retention')) as HTMLInputElement).disabled).toBe(true);
     expect(document.querySelector('button[type="submit"]')).toBeNull();
   });
+
+  it('F322: a number being typed stays when the settings could not be read again', async () => {
+    serve([]);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    render(
+      <MantineProvider theme={testTheme}>
+        <QueryClientProvider client={client}>
+          <SessionSettingsPanel canManage />
+        </QueryClientProvider>
+      </MantineProvider>,
+    );
+    const user = userEvent.setup();
+    const input = await screen.findByTestId<HTMLInputElement>('technical-log-retention');
+    await user.clear(input);
+    await user.type(input, '365');
+
+    vi.stubGlobal('fetch', vi.fn(() => Promise.reject(new TypeError('Failed to fetch'))));
+    await client.invalidateQueries();
+
+    await waitFor(() => expect(document.querySelector('[data-not-read-again]')).not.toBeNull());
+    expect(screen.getByTestId('technical-log-retention')).toBe(input);
+    expect(input.value).toContain('365');
+    // The server keeps no version of these settings: they are saved only after they were read again.
+    expect(submit().disabled).toBe(true);
+
+    serve([]);
+    await client.invalidateQueries();
+    await waitFor(() => expect(submit().disabled).toBe(false));
+    expect(input.value).toContain('365');
+  });
 });

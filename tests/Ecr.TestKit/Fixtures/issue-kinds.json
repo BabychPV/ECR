@@ -1,0 +1,28 @@
+{
+  "about": "What one issue of each kind adds to the number of a document: [errors, warnings]. Read by documentIssuesListParity.test.ts (the Issues panel) and by DocumentListYearIssuesTests.Parity.cs (the list of documents): one file, so the two cannot drift apart. A new kind is red in both until it stands here.",
+  "situations": {"open": "nothing else in the month", "submitted": "the sheet is submitted", "emptyCell": "the row also has an empty required cell", "formulaError": "a cell of the row also has a formula error"},
+  "kinds": [
+    {"kind": "NoMatchingRule", "from": "row", "open": [0, 1], "submitted": [0, 1], "emptyCell": [1, 0], "formulaError": [1, 1]},
+    {"kind": "CategoryRuleRejected", "from": "row", "open": [0, 1], "submitted": [0, 1], "emptyCell": [1, 0], "formulaError": [1, 1]},
+    {"kind": "MissingInputs", "from": "row", "open": [0, 1], "submitted": [0, 0], "emptyCell": [1, 0], "formulaError": [1, 1]},
+    {"kind": "InputsByMonth", "from": "row", "stored": "MissingInputs", "open": [0, 1], "submitted": [0, 0], "emptyCell": [1, 0], "formulaError": [1, 1]},
+    {"kind": "StepError", "from": "row", "open": [1, 0], "submitted": [1, 0], "emptyCell": [2, 0], "formulaError": [1, 0]},
+    {"kind": "RowInactive", "from": "row", "open": [0, 0], "submitted": [0, 0], "emptyCell": [1, 0], "formulaError": [1, 0]},
+    {"kind": "YearResultHeld", "from": "row", "open": [0, 1], "submitted": [0, 1], "emptyCell": [1, 1], "formulaError": [1, 1]},
+    {"kind": "CompositionSum", "from": "composition", "open": [0, 1], "submitted": [0, 1], "emptyCell": [1, 1], "formulaError": [1, 1]},
+    {"kind": "YearResultMissing", "from": "row", "open": [0, 1], "submitted": [0, 1], "emptyCell": [1, 1], "formulaError": [1, 1], "list": {"test": "tests/Ecr.Api.Tests/YearResultInApprovedMonthTests.Marks.cs"}},
+    {"kind": "YearResultOutdated", "from": "row", "open": [0, 1], "submitted": [0, 1], "emptyCell": [1, 1], "formulaError": [1, 1], "list": {"test": "tests/Ecr.Api.Tests/YearResultInApprovedMonthTests.Marks.cs"}},
+    {"kind": "Error", "from": "formula", "open": [1, 0], "submitted": [1, 0]},
+    {"kind": "Blocked", "from": "formula", "open": [1, 0], "submitted": [1, 0]},
+    {"kind": "#APPROVED", "from": "formula", "open": [0, 1], "submitted": [0, 1]},
+    {"kind": "#NOTCALCULATED", "from": "formula", "open": [0, 1], "submitted": [0, 1]},
+    {"kind": "#YEARAPPROVED", "from": "formula", "open": [0, 1], "submitted": [0, 1]},
+    {"kind": "SourceMonthNotApproved", "from": "source", "open": [1, 0], "list": {"test": "tests/Ecr.Infrastructure.Tests/Persistence/DocumentListSourceIssuesTests.cs"}},
+    {"kind": "SourceProjectMissing", "from": "source", "open": [1, 0], "list": {"test": "tests/Ecr.Infrastructure.Tests/Persistence/DocumentListSourceIssuesTests.cs"}},
+    {"kind": "SourceChangedAfterCalculation", "from": "source", "open": [1, 0], "list": {"test": "tests/Ecr.Infrastructure.Tests/Persistence/DocumentListSourceIssuesTests.cs"}},
+    {"kind": "SourceMonthEmpty", "from": "source", "open": [0, 1], "list": {"test": "tests/Ecr.Infrastructure.Tests/Persistence/DocumentListSourceIssuesTests.cs"}},
+    {"kind": "SourceStreamAmbiguous", "from": "source", "open": [0, 1], "list": {"test": "tests/Ecr.Infrastructure.Tests/Persistence/DocumentListSourceIssuesTests.cs"}},
+    {"kind": "SourceChangedInClosedMonth", "from": "source", "open": [0, 1], "list": {"test": "tests/Ecr.Infrastructure.Tests/Persistence/DocumentListSourceIssuesTests.cs"}},
+    {"kind": "SourceChangedAfterApproval", "from": "source", "open": [0, 0], "list": {"notCounted": "D-616: shown in the panel and not counted; the row of the list has its own mark for it"}}
+  ]
+}

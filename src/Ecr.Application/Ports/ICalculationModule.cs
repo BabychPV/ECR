@@ -200,6 +200,11 @@ public sealed record CalculationBindingContext(
     public Ecr.Expressions.Evaluation.IReferenceStreamLookup? ReferenceStreams { get; init; }
 
     /// <summary>
+    /// The columns whose unit differs from the unit of the result (<see cref="CalculationInput.TableDefId"/> names the table); <c>null</c> - none.
+    /// </summary>
+    public Ecr.Application.Calculations.OutputColumnUnits? OutputUnits { get; init; }
+
+    /// <summary>
     /// What <see cref="Registries"/> went through so that the reads of a wrong gas composition are noted; a snapshot that a row takes on a date
     /// of its own goes through it too. <c>null</c> - nobody listens.
     /// </summary>
@@ -553,6 +558,9 @@ public sealed record CalculationInput(
     /// simulation, parity and other callers get the trace as before.
     /// </summary>
     public bool OmitTraceDetail { get; init; }
+
+    /// <summary>Table of the row, for the unit of its columns; <c>null</c> - the row is of no document (a test case, a comparison).</summary>
+    public int? TableDefId { get; init; }
 }
 
 /// <summary>One calculation argument — a <c>calc.CalculationInput</c> row.</summary>

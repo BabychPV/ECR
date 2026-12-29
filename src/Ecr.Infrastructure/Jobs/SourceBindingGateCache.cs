@@ -21,6 +21,12 @@ public sealed record SourceBindingGate(
     IReadOnlyList<SourceLink> Links, IReadOnlyDictionary<int, int> SourceTemplateOfVersion, int MaxVersionId)
 {
     /// <summary>
+    /// The sources whose readers take approved months only (the same switch of the recalculation). Kept apart from <see cref="Links"/>: a write in such a
+    /// source concerns nobody, but for a number of an approved month that stands on the open page of another one.
+    /// </summary>
+    public IReadOnlyList<SourceLink> ApprovedLinks { get; init; } = [];
+
+    /// <summary>
     /// Ворота з бази: джерела (<see cref="SourceLinks"/>, один запит без графа), без
     /// активних — більше нічого, інакше версії джерел і найбільший Id версії.
     /// </summary>
@@ -29,15 +35,14 @@ public sealed record SourceBindingGate(
     public static async Task<SourceBindingGate> LoadAsync(EcrDbContext db, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        var links = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
-            .Where(l => l.State == DocumentSourceState.Any && l.RecalculateDependents)
-            .ToList();
-        if (links.Count == 0)
+        var active = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false)).Where(l => l.RecalculateDependents).ToList();
+        var links = active.Where(l => l.State == DocumentSourceState.Any).ToList();
+        if (active.Count == 0)
         {
             return new SourceBindingGate(links, new Dictionary<int, int>(), int.MaxValue);
         }
 
-        var templates = links.Select(b => b.SourceTemplateId).Distinct().ToList();
+        var templates = active.Select(b => b.SourceTemplateId).Distinct().ToList();
         var versions = await db.TemplateVersions.AsNoTracking()
             .Where(v => templates.Contains(v.TemplateId))
             .Select(v => new { v.Id, v.TemplateId })
@@ -45,7 +50,10 @@ public sealed record SourceBindingGate(
             .ConfigureAwait(false);
         var maxVersion = await db.TemplateVersions.AsNoTracking().MaxAsync(v => (int?)v.Id, ct).ConfigureAwait(false) ?? 0;
 
-        return new SourceBindingGate(links, versions, maxVersion);
+        return new SourceBindingGate(links, versions, maxVersion)
+        {
+            ApprovedLinks = [.. active.Where(l => l.State == DocumentSourceState.ApprovedOnly)],
+        };
     }
 }
 

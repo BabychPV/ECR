@@ -14,6 +14,8 @@ export interface ScopeStepProps {
   readonly fields: AirScopeFields | undefined;
   readonly codes: AirScopeCodes | undefined;
   readonly failure: unknown;
+  /** F322: the fields are from before, a new reading failed. */
+  readonly notice?: JSX.Element | null;
   readonly onRetry: () => void;
   readonly draft: ImportDraft;
   readonly onChange: (patch: Partial<ImportDraft>) => void;
@@ -98,7 +100,7 @@ function MissingRegistry({ field }: { readonly field: AirScopeField }): JSX.Elem
  * Step 1 "Region and site" (like "Import Parameters" in Excel: permit number, region, site). The fields are the REGION and
  * AREA columns of the AIR type (`GET /air-limits/scope-fields`); Area is shown only for a region with sites and only the sites of this region.
  */
-export function ScopeStep({ permitNumber, fields, codes, failure, onRetry, draft, onChange, problem }: ScopeStepProps): JSX.Element {
+export function ScopeStep({ permitNumber, fields, codes, failure, notice = null, onRetry, draft, onChange, problem }: ScopeStepProps): JSX.Element {
   if (failure !== null && failure !== undefined) return <ErrorAlert error={failure} onRetry={onRetry} />;
   if (fields === undefined || codes === undefined) return <Skeleton height={160} role="status" aria-label={t('common.loading')} />;
 
@@ -107,6 +109,7 @@ export function ScopeStep({ permitNumber, fields, codes, failure, onRetry, draft
 
   return (
     <div className="pi-grid">
+      {notice !== null && <div className="pi-wide">{notice}</div>}
       <TextInput label={t('permits.air.import.permitNumber')} value={permitNumber} readOnly />
       <ScopeInput
         field={fields.region}

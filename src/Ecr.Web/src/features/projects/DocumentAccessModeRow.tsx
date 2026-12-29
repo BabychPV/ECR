@@ -2,7 +2,8 @@ import { useState, type JSX } from 'react';
 import { Alert, Anchor, Button, List, Modal, Stack, Text } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { formatMonthName, formatPeriodKey } from '@/shared/format';
+import { periodNameOf } from '@/features/documents/documentPeriod';
+import { formatMonthName } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { showDone } from '@/shared/ui/notify';
 import { problemText } from '@/shared/ui/problemText';
@@ -18,10 +19,13 @@ import { monthQuery } from '@/shared/documentMonth';
  */
 export function DocumentAccessModeRow({
   projectId,
+  periodKind,
   mode,
   canChange,
 }: {
   readonly projectId: number;
+  /** `PeriodKind` of the project; without it the periods are named as months. */
+  readonly periodKind?: string | undefined;
   readonly mode: DocumentAccessMode;
   readonly canChange: boolean;
 }): JSX.Element {
@@ -70,7 +74,7 @@ export function DocumentAccessModeRow({
                         <Anchor component={Link} to={busyHref(item)} size="sm">
                           {item.documentKey}
                         </Anchor>{' '}
-                        {busyText(item)}
+                        {busyText(item, periodKind)}
                       </List.Item>
                     ))}
                   </List>
@@ -107,11 +111,11 @@ function busyHref(item: AccessModeBusyItem): string {
 }
 
 /** Key literals, not a template: the catalog guards look for `t('…')` statically. */
-function busyText(item: AccessModeBusyItem): string {
+function busyText(item: AccessModeBusyItem, kind: string | undefined): string {
   const place = [
     item.sheetCode,
     item.tableCode,
-    item.periodKey === null ? null : formatPeriodKey(item.periodKey),
+    item.periodKey === null ? null : periodNameOf(item.periodKey, kind),
     item.monthNumber === null ? null : formatMonthName(item.monthNumber),
   ]
     .filter((part): part is string => part !== null && part !== '')

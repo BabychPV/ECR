@@ -73,4 +73,20 @@ public sealed class CalculatedResultMatchingTests
         Assert.True(CalculatedResultMatching.IsCatchAll("{ }"));
         Assert.False(CalculatedResultMatching.IsCatchAll("""{"7":"gas"}"""));
     }
+
+    /// <summary>F200: a number is divided only when it is one result whose table is known; otherwise the reason is named.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F200")]
+    public void The_origin_of_a_number_is_its_one_result_or_why_there_is_none()
+    {
+        var binding = new ColumnResultBinding(1, 2, 7, "x", "{}", [5]);
+
+        Assert.Equal(
+            new ResultOrigin(7, "X", 3), CalculatedResultMatching.OriginOf(binding, [Row(9m, null, 4), Row(2m, Own, 3), Row(2m, Own, 3), Row(1m, Foreign, 6)], Own));
+        Assert.Equal(new ResultOrigin(7, "X", null), CalculatedResultMatching.OriginOf(binding, [Row(2m, Own)], Own));
+        Assert.Equal(ResultWhole.SeveralResults, CalculatedResultMatching.OriginOf(binding, [Row(2m, Own, 1), Row(3m, Own, 2)], Own).Whole);
+        Assert.Equal(ResultWhole.SeveralResults, CalculatedResultMatching.OriginOf(binding, [Row(2m, Own), Row(3m, Own, 2)], Own).Whole);
+        Assert.Equal(ResultWhole.PlaceUnknown, CalculatedResultMatching.OriginOf(binding, [Row(2m, null, 1), Row(7m, Foreign, 1)], Own).Whole);
+    }
 }

@@ -89,6 +89,20 @@ const finding = (partial: Partial<ValidationFindingDto>): ValidationFindingDto =
 });
 
 describe('buildDocumentIssues', () => {
+  it('F12: "and 37 more numbers are not listed" counts as 37, as in the document list', () => {
+    const { items } = buildDocumentIssues(
+      sources({
+        messages: [
+          finding({ ruleCode: 'UNIT-LIMIT' }),
+          finding({ ruleCode: 'UNIT-LIMIT', rowKey: null, columnCode: null, messageKey: 'validation.unit.more', numbers: 37 }),
+        ],
+      }),
+    );
+
+    expect(items.map((item) => item.count).sort((a, b) => a - b)).toEqual([1, 37]);
+    expect(issueTotals(buildDocumentIssues(sources({ messages: [finding({ rowKey: null, columnCode: null, numbers: 37 })] })), null).documentErrors).toBe(37);
+  });
+
   it('fx-approved-month-mark: numbers of an approved month that would be others today — one WARNING, counted by cells, apart from errors', () => {
     const mark = (rowKey: string, rowNumber: number): FormulaErrorIssue => ({
       ...hse400Error(rowKey, rowNumber),

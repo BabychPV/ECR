@@ -1,5 +1,6 @@
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Ecr.Application.Documents.Dto;
 using Ecr.Application.Ports;
 using Microsoft.EntityFrameworkCore;
@@ -31,8 +32,8 @@ public sealed class DocumentListSummaryStore(
     private static FormattableString WithSheetRule(FormattableString query)
     {
         var format = query.Format
-            .Replace("@@PSS_VER_MONTH@@", PeriodSheetScope.SqlMonthVersionTable("@pssPeriod"), StringComparison.Ordinal)
-            .Replace("@@PSS_VER_YEAR@@", PeriodSheetScope.SqlYearVersionTable("@pssFrom", "@pssTo"), StringComparison.Ordinal)
+            .Replace("@@PSS_VER_MONTH@@", PeriodSheetScope.SqlMonthVersionTableOfProjects("@pssPeriod", "@pssProjects"), StringComparison.Ordinal)
+            .Replace("@@PSS_VER_YEAR@@", PeriodSheetScope.SqlYearVersionTable("@pssFrom", "@pssTo", "@pssProjects"), StringComparison.Ordinal)
             .Replace("@@PSS_STATE_MONTH@@", PeriodSheetScope.SqlStateSheetDefIdMonthTable("s", "d"), StringComparison.Ordinal)
             .Replace("@@PSS_STATE_YEAR@@", PeriodSheetScope.SqlStateSheetDefIdYearTable("s", "d", "p.PeriodKey"), StringComparison.Ordinal);
         return FormattableStringFactory.Create(format, query.GetArguments());
@@ -58,7 +59,6 @@ public sealed class DocumentListSummaryStore(
         // ⛔ Схований від читача аркуш не вносить стан (LEFT JOIN нижче його не бачить), а документ
         // проєкту зі звуженням не потрапляє у «З зауваженнями»: збережений підсумок перевірки —
         // по ВСЬОМУ документу, тож рахувати по ньому значить розкрити помилки схованого.
-        var (hiddenJson, narrowedJson) = RestrictionsJson(restrictions);
 
         // Фільтр за проєктом і межа грантів зводяться в ОДИН перелік: сирий
         // запит не вміє «параметр або NULL» без явного типу параметра.
@@ -72,26 +72,19 @@ public sealed class DocumentListSummaryStore(
         IReadOnlyCollection<int>? issueProjects = allowed is null
             ? null
             : [.. allowed.Union((restrictions?.OwnedProjects ?? []).Where(id => projectId is null || id == projectId))];
-        var projectsJson = JsonSerializer.Serialize(allowed ?? []);
+        var (lists, limited) = Lists(allowed, restrictions);
 
         // ✎ D-444 (AN-131): документи учасника — ДОДАТКОВО до проєктів (поза забороненими й у межах фільтра проєкту),
         // кожен зі СВОЇМИ схованими аркушами. Без учасника — порожні масиви: та сама кількість запитів.
-        var participants = restrictions?.Participants;
-        var participantDocsJson = JsonSerializer.Serialize(participants?.DocumentIds ?? []);
-        var participantDeniedJson = JsonSerializer.Serialize(participants?.DeniedProjectIds ?? []);
-        var participantHiddenJson = JsonSerializer.Serialize(
-            (participants?.HiddenSheets ?? []).Select(h => new { d = h.DocumentId, c = h.SheetCode }));
-        var participantProject = projectId ?? 0;
-
         // ✎ P45 (борг D-446): «З зауваженнями» для документа-надання — за ВЛАСНИМИ межами (рядок переліку показує
         // `errorCount` лише без схованої таблиці, колонки чи аркуша складу); решта документів — за правилом проєкту.
-        var participantIssueJson = JsonSerializer.Serialize(participants?.IssueDocumentIds ?? []);
+        var participants = restrictions?.Participants;
+        var participantProject = projectId ?? 0;
 
         // ✎ P-1129-ACCESS (3a): власні документи читача в проєктах режиму власника — як «повний» проєкт, але лише свої.
         // Без них (Legacy) — порожній масив: та сама кількість запитів і ті самі рядки.
-        var ownedJson = JsonSerializer.Serialize(restrictions?.OwnedProjects ?? []);
         var ownedReader = currentUserId ?? 0;
-        var (rsProjects, rsSheets, rsOwned, rsReader) = DocumentRoleScopeQuery.Json(restrictions?.RoleScope);
+        var rsReader = restrictions?.RoleScope?.ReaderUserId ?? 0;
 
         // ✎ B147 (B75): документ, чия версія шаблону за період — без подання й затвердження, має ВЛАСНИЙ стан
         // «без погодження»: у п'ять плиток стану й у лічильники аркушів не входить (старі стани після переносу версії
@@ -112,44 +105,29 @@ public sealed class DocumentListSummaryStore(
                 -- (виконавець із 200 документами — 11 с на смугу).
                 SET NOCOUNT ON;
                 DECLARE @pssPeriod int = {periodKey};   -- B2 L1: період для правила аркуша версії періоду (PeriodSheetScope)
+                -- F330: everything the reader's limits are made of, in one table with a key, k as in `Lists`. A table variable for each list was
+                -- twelve of them, and most of the time of the strip went into making them. JSON is never read in the condition of a row.
+                -- A look-up names the whole key, unused parts too: only then the server knows that at most one row answers.
+                DECLARE @list TABLE (k tinyint NOT NULL, a bigint NOT NULL, b int NOT NULL, m int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL,
+                                     PRIMARY KEY (k, a, b, m, c));
+                INSERT INTO @list (k, a, b, m, c)
+                SELECT DISTINCT l.k, ISNULL(l.a, 0), ISNULL(l.b, 0), 0, ISNULL(l.c, N'') COLLATE DATABASE_DEFAULT
+                FROM OPENJSON({lists}) WITH (k tinyint '$.K', a bigint '$.A', b int '$.B', c nvarchar(200) '$.C') l
+                UNION ALL
+                SELECT 8, CAST(wi.value AS bigint), 0, 0, N'' FROM OPENJSON({issuesJson}) wi;
+                -- Hidden sheets apart: asked for every sheet, and most readers have none. The server must see the table empty: from the common one it
+                -- expects nearly no sheet to be left, and then goes through all approvals for each cell.
+                DECLARE @hidden TABLE (k tinyint NOT NULL, a bigint NOT NULL, b int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (k, a, b, c));
+                INSERT INTO @hidden (k, a, b, c) SELECT k, a, b, c FROM @list WHERE k IN (10, 11);
+                -- F330: only the projects the documents below can be of, as for a year: a small project does not pay for the others.
+                DECLARE @pssProjects TABLE (v int NOT NULL PRIMARY KEY);
+                INSERT INTO @pssProjects (v)
+                SELECT CAST(a AS int) FROM @list WHERE k = 1
+                UNION SELECT CAST(a AS int) FROM @list WHERE k = 2
+                UNION SELECT dp.ProjectId FROM @list pdp JOIN doc.Document dp ON dp.Id = pdp.a WHERE pdp.k = 6
+                UNION SELECT pra.Id FROM doc.Project pra WHERE {restrict} = 0;
                 -- perf-live-doc96: версія періоду — раз на пару (проєкт, шаблон), а не функцією на кожну пару «рядок складу × аркуш».
                 @@PSS_VER_MONTH@@
-                DECLARE @hidden TABLE (p int NOT NULL, t int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (p, t, c));   -- t = -1: документ без шаблону
-                INSERT INTO @hidden (p, t, c)
-                SELECT DISTINCT h.p, h.t, h.c COLLATE DATABASE_DEFAULT
-                FROM OPENJSON({hiddenJson}) WITH (p int '$.p', t int '$.t', c nvarchar(200) '$.c') h
-                WHERE h.p IS NOT NULL AND h.t IS NOT NULL AND h.c IS NOT NULL;
-                DECLARE @participantHidden TABLE (d bigint NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (d, c));
-                INSERT INTO @participantHidden (d, c)
-                SELECT DISTINCT h.d, h.c COLLATE DATABASE_DEFAULT
-                FROM OPENJSON({participantHiddenJson}) WITH (d bigint '$.d', c nvarchar(200) '$.c') h
-                WHERE h.d IS NOT NULL AND h.c IS NOT NULL;
-                -- ✎ P-1201-LIMITS (R3), b25: пари області звуженої ролі — раз у табличну змінну (c = NULL — будь-який аркуш проєкту).
-                DECLARE @roleSheets TABLE (p int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NULL, INDEX ix_p (p));
-                INSERT INTO @roleSheets (p, c)
-                SELECT DISTINCT r.p, r.code COLLATE DATABASE_DEFAULT
-                FROM OPENJSON({rsSheets}) WITH (p int '$.p', code nvarchar(200) '$.c') r
-                WHERE r.p IS NOT NULL;
-                -- ✎ b29 role-scope-lows (AC-1): переліки межі читача — раз у табличні змінні з ключем; доти OPENJSON стояв у
-                -- предикаті КОЖНОГО рядка документа (IN/NOT IN/EXISTS), і план міг розбирати JSON на кожен документ.
-                DECLARE @projects TABLE (v int NOT NULL PRIMARY KEY);
-                INSERT INTO @projects (v) SELECT DISTINCT CAST(j.value AS int) FROM OPENJSON({projectsJson}) j WHERE j.value IS NOT NULL;
-                DECLARE @owned TABLE (v int NOT NULL PRIMARY KEY);
-                INSERT INTO @owned (v) SELECT DISTINCT CAST(o.value AS int) FROM OPENJSON({ownedJson}) o WHERE o.value IS NOT NULL;
-                DECLARE @participantDocs TABLE (v bigint NOT NULL PRIMARY KEY);
-                INSERT INTO @participantDocs (v) SELECT DISTINCT CAST(pd.value AS bigint) FROM OPENJSON({participantDocsJson}) pd WHERE pd.value IS NOT NULL;
-                DECLARE @participantDenied TABLE (v int NOT NULL PRIMARY KEY);
-                INSERT INTO @participantDenied (v) SELECT DISTINCT CAST(dn.value AS int) FROM OPENJSON({participantDeniedJson}) dn WHERE dn.value IS NOT NULL;
-                DECLARE @participantIssue TABLE (v bigint NOT NULL PRIMARY KEY);
-                INSERT INTO @participantIssue (v) SELECT DISTINCT CAST(pix.value AS bigint) FROM OPENJSON({participantIssueJson}) pix WHERE pix.value IS NOT NULL;
-                DECLARE @narrowed TABLE (p int NOT NULL, t int NOT NULL, PRIMARY KEY (p, t));
-                INSERT INTO @narrowed (p, t) SELECT DISTINCT n.p, n.t FROM OPENJSON({narrowedJson}) WITH (p int '$.p', t int '$.t') n WHERE n.p IS NOT NULL AND n.t IS NOT NULL;
-                DECLARE @withIssues TABLE (v bigint NOT NULL PRIMARY KEY);
-                INSERT INTO @withIssues (v) SELECT CAST(wi.value AS bigint) FROM OPENJSON({issuesJson}) wi;
-                DECLARE @rsProjects TABLE (v int NOT NULL PRIMARY KEY);
-                INSERT INTO @rsProjects (v) SELECT DISTINCT CAST(rp.value AS int) FROM OPENJSON({rsProjects}) rp WHERE rp.value IS NOT NULL;
-                DECLARE @rsOwned TABLE (v int NOT NULL PRIMARY KEY);
-                INSERT INTO @rsOwned (v) SELECT DISTINCT CAST(ro.value AS int) FROM OPENJSON({rsOwned}) ro WHERE ro.value IS NOT NULL;
                 SELECT
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Rejected = 0 AND x.Submitted = 0 AND x.Approved = 0 THEN 1 ELSE 0 END), 0) AS Draft,
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Rejected = 0 AND x.Draft > 0 AND x.Submitted + x.Approved > 0 THEN 1 ELSE 0 END), 0) AS PartlySubmitted,
@@ -168,22 +146,23 @@ public sealed class DocumentListSummaryStore(
                            COALESCE(SUM(CASE WHEN a.Status = 1 THEN 1 ELSE 0 END), 0) AS Submitted,
                            COALESCE(SUM(CASE WHEN a.Status = 2 THEN 1 ELSE 0 END), 0) AS Approved,
                            COALESCE(SUM(CASE WHEN a.Status = 3 THEN 1 ELSE 0 END), 0) AS Rejected,
-                           CASE WHEN d.Id IN (SELECT v FROM @withIssues)
-                              AND ((d.Id NOT IN (SELECT v FROM @participantDocs)
-                                    AND NOT EXISTS (SELECT 1 FROM @narrowed n WHERE n.p = d.ProjectId AND n.t = ISNULL(d.TemplateId, -1))
+                           CASE WHEN d.Id IN (SELECT a FROM @list WHERE k = 8 AND b = 0 AND m = 0 AND c = N'')
+                              AND ((d.Id NOT IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 6 AND b = 0 AND m = 0 AND c = N'')
+                                    AND NOT EXISTS (SELECT 1 FROM @list n WHERE {limited} = 1 AND n.k = 9 AND n.a = d.ProjectId AND n.b = ISNULL(d.TemplateId, -1) AND n.m = 0 AND n.c = N'')
                                     AND ({restrict} = 0
-                                         OR d.ProjectId IN (SELECT v FROM @projects)
+                                         OR d.ProjectId IN (SELECT a FROM @list WHERE k = 1 AND b = 0 AND m = 0 AND c = N'')
                                          OR (d.CreatedByUserId = {ownedReader}
-                                             AND d.ProjectId IN (SELECT v FROM @owned))))
-                                   OR (d.Id IN (SELECT v FROM @participantIssue)
+                                             AND d.ProjectId IN (SELECT a FROM @list WHERE k = 2 AND b = 0 AND m = 0 AND c = N''))))
+                                   OR (d.Id IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 7 AND b = 0 AND m = 0 AND c = N'')
                                        AND NOT EXISTS (SELECT 1
                                                        FROM doc.DocumentSheet si
                                                        JOIN cfg.SheetDef sdi ON sdi.Id = si.SheetDefId
-                                                       JOIN @participantHidden hi
-                                                         ON hi.d = d.Id AND hi.c = sdi.Code COLLATE DATABASE_DEFAULT
+                                                       JOIN @hidden hi
+                                                         ON hi.k = 11 AND hi.a = d.Id AND hi.b = 0 AND hi.c = sdi.Code COLLATE DATABASE_DEFAULT
                                                        WHERE si.DocumentId = d.Id AND si.IsIncluded = 1)))
                                 THEN 1 ELSE 0 END AS HasIssues
-                    FROM doc.Document d
+                    FROM @pssProjects pj   -- from the asked projects, not from all documents: the OR below is no way into an index
+                    JOIN doc.Document d ON d.ProjectId = pj.v
                     LEFT JOIN OPENJSON({noneJson}) WITH (p int '$.p', t int '$.t') nk   -- B147: документ без погодження (ключі — лише цього періоду)
                       ON nk.p = d.ProjectId
                      AND (nk.t = d.TemplateId OR (nk.t IS NULL AND d.TemplateId IS NULL))
@@ -193,32 +172,32 @@ public sealed class DocumentListSummaryStore(
                      AND NOT EXISTS (SELECT 1
                                      FROM cfg.SheetDef sd
                                      JOIN @hidden h
-                                       ON h.p = d.ProjectId AND h.t = ISNULL(d.TemplateId, -1) AND h.c = sd.Code COLLATE DATABASE_DEFAULT
+                                       ON h.k = 10 AND h.a = d.ProjectId AND h.b = ISNULL(d.TemplateId, -1) AND h.c = sd.Code COLLATE DATABASE_DEFAULT
                                      WHERE sd.Id = s.SheetDefId)
                      AND NOT EXISTS (SELECT 1
                                      FROM cfg.SheetDef sdp
-                                     JOIN @participantHidden hp
-                                       ON hp.d = d.Id AND hp.c = sdp.Code COLLATE DATABASE_DEFAULT
+                                     JOIN @hidden hp
+                                       ON hp.k = 11 AND hp.a = d.Id AND hp.b = 0 AND hp.c = sdp.Code COLLATE DATABASE_DEFAULT
                                      WHERE sdp.Id = s.SheetDefId)
                     LEFT JOIN wf.ApprovalState a
                       ON a.DocumentId = s.DocumentId AND a.SheetDefId = @@PSS_STATE_MONTH@@ AND a.PeriodKey = {periodKey}
                      AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))
                     WHERE ({restrict} = 0
-                       OR d.ProjectId IN (SELECT v FROM @projects)
+                       OR d.ProjectId IN (SELECT a FROM @list WHERE k = 1 AND b = 0 AND m = 0 AND c = N'')
                        OR (d.CreatedByUserId = {ownedReader}
-                           AND d.ProjectId IN (SELECT v FROM @owned))
-                       OR (d.Id IN (SELECT v FROM @participantDocs)
+                           AND d.ProjectId IN (SELECT a FROM @list WHERE k = 2 AND b = 0 AND m = 0 AND c = N''))
+                       OR (d.Id IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 6 AND b = 0 AND m = 0 AND c = N'')
                            AND ({participantProject} = 0 OR d.ProjectId = {participantProject})
-                           AND d.ProjectId NOT IN (SELECT v FROM @participantDenied)))
+                           AND d.ProjectId NOT IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 3 AND b = 0 AND m = 0 AND c = N'')))
                       -- ✎ P-1201-LIMITS (R3): чужий документ проєкту звуженої ролі — лише з аркушем області в складі (`DocumentRoleScopeQuery`).
-                      AND (d.ProjectId NOT IN (SELECT v FROM @rsProjects)
-                           OR (d.CreatedByUserId = {rsReader} AND d.ProjectId IN (SELECT v FROM @rsOwned))
-                           OR d.Id IN (SELECT v FROM @participantDocs)
+                      AND (d.ProjectId NOT IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 4 AND b = 0 AND m = 0 AND c = N'')
+                           OR (d.CreatedByUserId = {rsReader} AND d.ProjectId IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 5 AND b = 0 AND m = 0 AND c = N''))
+                           OR d.Id IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 6 AND b = 0 AND m = 0 AND c = N'')
                            OR EXISTS (SELECT 1
                                       FROM doc.DocumentSheet rs
                                       JOIN cfg.SheetDef rsd ON rsd.Id = rs.SheetDefId AND rsd.IsDeleted = 0
-                                      JOIN @roleSheets rk
-                                        ON rk.p = d.ProjectId AND (rk.c IS NULL OR rk.c = rsd.Code COLLATE DATABASE_DEFAULT)
+                                      JOIN @list rk
+                                        ON rk.k = 12 AND rk.a = d.ProjectId AND (rk.b = 1 OR rk.c = rsd.Code COLLATE DATABASE_DEFAULT)
                                       WHERE rs.DocumentId = d.Id AND rs.IsIncluded = 1))
                     GROUP BY d.Id, d.ProjectId, d.TemplateId, d.CreatedByUserId, nk.p
                 ) x
@@ -387,8 +366,6 @@ public sealed class DocumentListSummaryStore(
         var from = year * 100;
         var to = (year + 1) * 100;
 
-        var (hiddenJson, narrowedJson) = RestrictionsJson(restrictions);
-
         IEnumerable<int>? allowed = visibleProjectIds;
         if (projectId is { } single)
         {
@@ -399,21 +376,15 @@ public sealed class DocumentListSummaryStore(
         IReadOnlyCollection<int>? issueProjects = allowed is null
             ? null
             : [.. allowed.Union((restrictions?.OwnedProjects ?? []).Where(id => projectId is null || id == projectId))];
-        var projectsJson = JsonSerializer.Serialize(allowed ?? []);
+        var (lists, limited) = Lists(allowed, restrictions);
 
         var participants = restrictions?.Participants;
-        var participantDocsJson = JsonSerializer.Serialize(participants?.DocumentIds ?? []);
-        var participantDeniedJson = JsonSerializer.Serialize(participants?.DeniedProjectIds ?? []);
-        var participantHiddenJson = JsonSerializer.Serialize(
-            (participants?.HiddenSheets ?? []).Select(h => new { d = h.DocumentId, c = h.SheetCode }));
         var participantProject = projectId ?? 0;
-        var participantIssueJson = JsonSerializer.Serialize(participants?.IssueDocumentIds ?? []);
 
         // ✎ P-1129-ACCESS (3a): власні документи читача в проєктах режиму власника — як «повний» проєкт, але лише свої.
         // Без них (Legacy) — порожній масив: та сама кількість запитів і ті самі рядки.
-        var ownedJson = JsonSerializer.Serialize(restrictions?.OwnedProjects ?? []);
         var ownedReader = currentUserId ?? 0;
-        var (rsProjects, rsSheets, rsOwned, rsReader) = DocumentRoleScopeQuery.Json(restrictions?.RoleScope);
+        var rsReader = restrictions?.RoleScope?.ReaderUserId ?? 0;
 
         // ✎ B147 (B75): рік — ПО ПЕРІОДАХ. Клітинки періоду, де версія документа без подання й затвердження, у правило
         // п'яти станів не входять (версія може змінитися посеред року: місяці з погодженням рахуються як завжди).
@@ -421,7 +392,9 @@ public sealed class DocumentListSummaryStore(
         // поза п'ятьма плитками, у `NoApproval`. Те саме правило — `DocumentStore.WhereYearState`.
         // ⚠ Такий документ клітинок не має зовсім, тож із п'яти плиток потрапив би лише в «чернетки» (жодної поданої
         // клітинки) — саме там і стоїть `x.IsNone = 0`; решта чотири без клітинок його не рахують і так.
-        var noneJson = (await WorkflowNoneScope.ForYearAsync(db, year, ct).ConfigureAwait(false)).Json;
+        var none = await WorkflowNoneScope.ForYearAsync(db, year, ct).ConfigureAwait(false);
+        var noneJson = none.Json;
+        var anyNone = none.IsEmpty ? 0 : 1;   // Asked for every cell: without such a month the look-up is left out.
         var issuesJson = await DocumentIssueCounts
             .WithIssuesJsonAsync(
                 db, exclusion, graph is null ? null : new DocumentSourceNotes(db, graph, mentions), issueProjects, participants?.DocumentIds ?? [], IssueMonths.Year(year), ct).ConfigureAwait(false);
@@ -432,51 +405,34 @@ public sealed class DocumentListSummaryStore(
                 -- b25: сховане — у табличні змінні з ключем: OPENJSON у корельованій перевірці розбирався на КОЖЕН рядок складу
                 -- (виконавець із 200 документами — 11 с на смугу).
                 SET NOCOUNT ON;
+                -- F330: everything the reader's limits are made of, in one table with a key, k as in `Lists`. A table variable for each list was
+                -- twelve of them, and most of the time of the strip went into making them. JSON is never read in the condition of a row.
+                -- A look-up names the whole key, unused parts too: only then the server knows that at most one row answers.
+                DECLARE @list TABLE (k tinyint NOT NULL, a bigint NOT NULL, b int NOT NULL, m int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL,
+                                     PRIMARY KEY (k, a, b, m, c));
+                INSERT INTO @list (k, a, b, m, c)
+                SELECT DISTINCT l.k, ISNULL(l.a, 0), ISNULL(l.b, 0), 0, ISNULL(l.c, N'') COLLATE DATABASE_DEFAULT
+                FROM OPENJSON({lists}) WITH (k tinyint '$.K', a bigint '$.A', b int '$.B', c nvarchar(200) '$.C') l
+                UNION ALL
+                SELECT 8, CAST(wi.value AS bigint), 0, 0, N'' FROM OPENJSON({issuesJson}) wi
+                UNION ALL
+                SELECT DISTINCT 13, n.p, ISNULL(n.t, -1), ISNULL(n.k, 0), N''
+                FROM OPENJSON({noneJson}) WITH (p int '$.p', t int '$.t', k int '$.k') n;
+                -- Hidden sheets apart: asked for every sheet, and most readers have none. The server must see the table empty: from the common one it
+                -- expects nearly no sheet to be left, and then goes through all approvals for each cell.
+                DECLARE @hidden TABLE (k tinyint NOT NULL, a bigint NOT NULL, b int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (k, a, b, c));
+                INSERT INTO @hidden (k, a, b, c) SELECT k, a, b, c FROM @list WHERE k IN (10, 11);
                 -- perf-live-doc96: версія КОЖНОГО періоду року — раз на пару (проєкт, шаблон), а не функцією на кожну клітинку.
+                -- F304: only for the projects the documents below can be of; a small project does not pay for the others.
+                DECLARE @pssProjects TABLE (v int NOT NULL PRIMARY KEY);
+                INSERT INTO @pssProjects (v)
+                SELECT CAST(a AS int) FROM @list WHERE k = 1
+                UNION SELECT CAST(a AS int) FROM @list WHERE k = 2
+                UNION SELECT dp.ProjectId FROM @list pdp JOIN doc.Document dp ON dp.Id = pdp.a WHERE pdp.k = 6
+                UNION SELECT pra.Id FROM doc.Project pra WHERE {restrict} = 0;
                 DECLARE @pssFrom int = {from};
                 DECLARE @pssTo int = {to};
                 @@PSS_VER_YEAR@@
-                DECLARE @hidden TABLE (p int NOT NULL, t int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (p, t, c));   -- t = -1: документ без шаблону
-                INSERT INTO @hidden (p, t, c)
-                SELECT DISTINCT h.p, h.t, h.c COLLATE DATABASE_DEFAULT
-                FROM OPENJSON({hiddenJson}) WITH (p int '$.p', t int '$.t', c nvarchar(200) '$.c') h
-                WHERE h.p IS NOT NULL AND h.t IS NOT NULL AND h.c IS NOT NULL;
-                DECLARE @participantHidden TABLE (d bigint NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (d, c));
-                INSERT INTO @participantHidden (d, c)
-                SELECT DISTINCT h.d, h.c COLLATE DATABASE_DEFAULT
-                FROM OPENJSON({participantHiddenJson}) WITH (d bigint '$.d', c nvarchar(200) '$.c') h
-                WHERE h.d IS NOT NULL AND h.c IS NOT NULL;
-                -- ✎ P-1201-LIMITS (R3), b25: пари області звуженої ролі — раз у табличну змінну (c = NULL — будь-який аркуш проєкту).
-                DECLARE @roleSheets TABLE (p int NOT NULL, c nvarchar(200) COLLATE DATABASE_DEFAULT NULL, INDEX ix_p (p));
-                INSERT INTO @roleSheets (p, c)
-                SELECT DISTINCT r.p, r.code COLLATE DATABASE_DEFAULT
-                FROM OPENJSON({rsSheets}) WITH (p int '$.p', code nvarchar(200) '$.c') r
-                WHERE r.p IS NOT NULL;
-                -- ✎ b29 role-scope-lows (AC-1): переліки межі читача — раз у табличні змінні з ключем; доти OPENJSON стояв у
-                -- предикаті КОЖНОГО рядка документа (IN/NOT IN/EXISTS), і план міг розбирати JSON на кожен документ.
-                DECLARE @projects TABLE (v int NOT NULL PRIMARY KEY);
-                INSERT INTO @projects (v) SELECT DISTINCT CAST(j.value AS int) FROM OPENJSON({projectsJson}) j WHERE j.value IS NOT NULL;
-                DECLARE @owned TABLE (v int NOT NULL PRIMARY KEY);
-                INSERT INTO @owned (v) SELECT DISTINCT CAST(o.value AS int) FROM OPENJSON({ownedJson}) o WHERE o.value IS NOT NULL;
-                DECLARE @participantDocs TABLE (v bigint NOT NULL PRIMARY KEY);
-                INSERT INTO @participantDocs (v) SELECT DISTINCT CAST(pd.value AS bigint) FROM OPENJSON({participantDocsJson}) pd WHERE pd.value IS NOT NULL;
-                DECLARE @participantDenied TABLE (v int NOT NULL PRIMARY KEY);
-                INSERT INTO @participantDenied (v) SELECT DISTINCT CAST(dn.value AS int) FROM OPENJSON({participantDeniedJson}) dn WHERE dn.value IS NOT NULL;
-                DECLARE @participantIssue TABLE (v bigint NOT NULL PRIMARY KEY);
-                INSERT INTO @participantIssue (v) SELECT DISTINCT CAST(pix.value AS bigint) FROM OPENJSON({participantIssueJson}) pix WHERE pix.value IS NOT NULL;
-                DECLARE @narrowed TABLE (p int NOT NULL, t int NOT NULL, PRIMARY KEY (p, t));
-                INSERT INTO @narrowed (p, t) SELECT DISTINCT n.p, n.t FROM OPENJSON({narrowedJson}) WITH (p int '$.p', t int '$.t') n WHERE n.p IS NOT NULL AND n.t IS NOT NULL;
-                DECLARE @withIssues TABLE (v bigint NOT NULL PRIMARY KEY);
-                INSERT INTO @withIssues (v) SELECT CAST(wi.value AS bigint) FROM OPENJSON({issuesJson}) wi;
-                DECLARE @rsProjects TABLE (v int NOT NULL PRIMARY KEY);
-                INSERT INTO @rsProjects (v) SELECT DISTINCT CAST(rp.value AS int) FROM OPENJSON({rsProjects}) rp WHERE rp.value IS NOT NULL;
-                DECLARE @rsOwned TABLE (v int NOT NULL PRIMARY KEY);
-                INSERT INTO @rsOwned (v) SELECT DISTINCT CAST(ro.value AS int) FROM OPENJSON({rsOwned}) ro WHERE ro.value IS NOT NULL;
-                DECLARE @none TABLE (p int NOT NULL, k int NOT NULL, t int NOT NULL, PRIMARY KEY (p, k, t));   -- t = -1: документ без шаблону
-                INSERT INTO @none (p, k, t)
-                SELECT DISTINCT n.p, n.k, ISNULL(n.t, -1)
-                FROM OPENJSON({noneJson}) WITH (p int '$.p', t int '$.t', k int '$.k') n
-                WHERE n.p IS NOT NULL AND n.k IS NOT NULL;
                 SELECT
                     COALESCE(SUM(CASE WHEN x.IsNone = 0 AND x.Rejected = 0 AND x.Submitted = 0 AND x.Approved = 0 THEN 1 ELSE 0 END), 0) AS Draft,
                     COALESCE(SUM(CASE WHEN x.Rejected = 0 AND x.Draft > 0 AND x.Submitted + x.Approved > 0 THEN 1 ELSE 0 END), 0) AS PartlySubmitted,
@@ -494,75 +450,77 @@ public sealed class DocumentListSummaryStore(
                                  AND NOT EXISTS (SELECT 1 FROM doc.Period pl
                                                  WHERE pl.ProjectId = d.ProjectId AND pl.PeriodKey > {from} AND pl.PeriodKey < {to} AND pl.State <> 0
                                                    AND NOT EXISTS (SELECT 1
-                                                                   FROM @none nl
-                                                                   WHERE nl.p = d.ProjectId AND nl.k = pl.PeriodKey
-                                                                     AND nl.t = ISNULL(d.TemplateId, -1)))
+                                                                   FROM @list nl
+                                                                   WHERE {anyNone} = 1 AND nl.k = 13 AND nl.a = d.ProjectId AND nl.m = pl.PeriodKey
+                                                                     AND nl.b = ISNULL(d.TemplateId, -1) AND nl.c = N''))
                                 THEN 1 ELSE 0 END AS IsNone,
                            COUNT(p.PeriodKey) AS Cells,
                            COALESCE(SUM(CASE WHEN p.PeriodKey IS NOT NULL AND COALESCE(a.Status, 0) = 0 THEN 1 ELSE 0 END), 0) AS Draft,
                            COALESCE(SUM(CASE WHEN a.Status = 1 THEN 1 ELSE 0 END), 0) AS Submitted,
                            COALESCE(SUM(CASE WHEN a.Status = 2 THEN 1 ELSE 0 END), 0) AS Approved,
                            COALESCE(SUM(CASE WHEN a.Status = 3 THEN 1 ELSE 0 END), 0) AS Rejected,
-                           CASE WHEN d.Id IN (SELECT v FROM @withIssues)
-                                 AND ((d.Id NOT IN (SELECT v FROM @participantDocs)
-                                       AND NOT EXISTS (SELECT 1 FROM @narrowed n WHERE n.p = d.ProjectId AND n.t = ISNULL(d.TemplateId, -1))
+                           CASE WHEN d.Id IN (SELECT a FROM @list WHERE k = 8 AND b = 0 AND m = 0 AND c = N'')
+                                 AND ((d.Id NOT IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 6 AND b = 0 AND m = 0 AND c = N'')
+                                       AND NOT EXISTS (SELECT 1 FROM @list n WHERE {limited} = 1 AND n.k = 9 AND n.a = d.ProjectId AND n.b = ISNULL(d.TemplateId, -1) AND n.m = 0 AND n.c = N'')
                                        AND ({restrict} = 0
-                                            OR d.ProjectId IN (SELECT v FROM @projects)
+                                            OR d.ProjectId IN (SELECT a FROM @list WHERE k = 1 AND b = 0 AND m = 0 AND c = N'')
                                          OR (d.CreatedByUserId = {ownedReader}
-                                             AND d.ProjectId IN (SELECT v FROM @owned))))
-                                      OR (d.Id IN (SELECT v FROM @participantIssue)
+                                             AND d.ProjectId IN (SELECT a FROM @list WHERE k = 2 AND b = 0 AND m = 0 AND c = N''))))
+                                      OR (d.Id IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 7 AND b = 0 AND m = 0 AND c = N'')
                                           AND NOT EXISTS (SELECT 1
                                                           FROM doc.DocumentSheet si
                                                           JOIN cfg.SheetDef sdi ON sdi.Id = si.SheetDefId
-                                                          JOIN @participantHidden hi
-                                                            ON hi.d = d.Id AND hi.c = sdi.Code COLLATE DATABASE_DEFAULT
+                                                          JOIN @hidden hi
+                                                            ON hi.k = 11 AND hi.a = d.Id AND hi.b = 0 AND hi.c = sdi.Code COLLATE DATABASE_DEFAULT
                                                           WHERE si.DocumentId = d.Id AND si.IsIncluded = 1)))
                                 THEN 1 ELSE 0 END AS HasIssues
-                    FROM doc.Document d
-                    LEFT JOIN doc.DocumentSheet s
+                    FROM @pssProjects pj   -- F304: from the asked projects, not from all documents: the OR below is no way into an index
+                    JOIN doc.Document d ON d.ProjectId = pj.v
+                    LEFT JOIN doc.DocumentSheet s WITH (FORCESEEK)   -- F304: else the sheets of all documents are read, and each is written to a worktable
                       ON s.DocumentId = d.Id AND s.IsIncluded = 1
                      AND NOT EXISTS (SELECT 1
                                      FROM cfg.SheetDef sd
                                      JOIN @hidden h
-                                       ON h.p = d.ProjectId AND h.t = ISNULL(d.TemplateId, -1) AND h.c = sd.Code COLLATE DATABASE_DEFAULT
+                                       ON h.k = 10 AND h.a = d.ProjectId AND h.b = ISNULL(d.TemplateId, -1) AND h.c = sd.Code COLLATE DATABASE_DEFAULT
                                      WHERE sd.Id = s.SheetDefId)
                      AND NOT EXISTS (SELECT 1
                                      FROM cfg.SheetDef sdp
-                                     JOIN @participantHidden hp
-                                       ON hp.d = d.Id AND hp.c = sdp.Code COLLATE DATABASE_DEFAULT
+                                     JOIN @hidden hp
+                                       ON hp.k = 11 AND hp.a = d.Id AND hp.b = 0 AND hp.c = sdp.Code COLLATE DATABASE_DEFAULT
                                      WHERE sdp.Id = s.SheetDefId)
-                    LEFT JOIN doc.Period p
-                      ON s.SheetDefId IS NOT NULL AND p.ProjectId = d.ProjectId
+                    OUTER APPLY (SELECT p.PeriodKey, st.SheetDefId   -- F304: the sheet of the month is looked up once for a cell
+                                 FROM doc.Period p CROSS APPLY (SELECT @@PSS_STATE_YEAR@@ AS SheetDefId) st
+                     WHERE s.SheetDefId IS NOT NULL AND p.ProjectId = d.ProjectId
                      AND p.PeriodKey > {from} AND p.PeriodKey < {to} AND p.State <> 0
-                     AND @@PSS_STATE_YEAR@@ IS NOT NULL   -- B2 L1: клітинка — лише там, де аркуш є у версії ЦЬОГО періоду
+                     AND st.SheetDefId IS NOT NULL   -- B2 L1: клітинка — лише там, де аркуш є у версії ЦЬОГО періоду
                      AND NOT EXISTS (SELECT 1   -- B147: період без погодження клітинок не дає
-                                     FROM @none nk
-                                     WHERE nk.p = d.ProjectId AND nk.k = p.PeriodKey
-                                       AND nk.t = ISNULL(d.TemplateId, -1))
+                                     FROM @list nk
+                                     WHERE {anyNone} = 1 AND nk.k = 13 AND nk.a = d.ProjectId AND nk.m = p.PeriodKey
+                                       AND nk.b = ISNULL(d.TemplateId, -1) AND nk.c = N'')) p
                     LEFT JOIN wf.ApprovalState a
-                      ON a.DocumentId = s.DocumentId AND a.SheetDefId = @@PSS_STATE_YEAR@@ AND a.PeriodKey = p.PeriodKey
+                      ON a.DocumentId = s.DocumentId AND a.SheetDefId = p.SheetDefId AND a.PeriodKey = p.PeriodKey
                      AND a.PeriodKey > {from} AND a.PeriodKey < {to}
                      AND (a.SheetCopyId = s.Id OR (a.SheetCopyId IS NULL AND s.CopyOfId IS NULL))
                     WHERE ({restrict} = 0
-                       OR d.ProjectId IN (SELECT v FROM @projects)
+                       OR d.ProjectId IN (SELECT a FROM @list WHERE k = 1 AND b = 0 AND m = 0 AND c = N'')
                        OR (d.CreatedByUserId = {ownedReader}
-                           AND d.ProjectId IN (SELECT v FROM @owned))
-                       OR (d.Id IN (SELECT v FROM @participantDocs)
+                           AND d.ProjectId IN (SELECT a FROM @list WHERE k = 2 AND b = 0 AND m = 0 AND c = N''))
+                       OR (d.Id IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 6 AND b = 0 AND m = 0 AND c = N'')
                            AND ({participantProject} = 0 OR d.ProjectId = {participantProject})
-                           AND d.ProjectId NOT IN (SELECT v FROM @participantDenied)))
+                           AND d.ProjectId NOT IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 3 AND b = 0 AND m = 0 AND c = N'')))
                       -- ✎ g2 (макет 08.11): рік — лише документи проєктів із періодом у цьому році (та сама межа, що
                       -- в переліку, `DocumentStore.WhereProjectYear`); раніше рік без проєктів рахував чужі документи Draft.
                       AND EXISTS (SELECT 1 FROM doc.Period py
                                   WHERE py.ProjectId = d.ProjectId AND py.PeriodKey > {from} AND py.PeriodKey < {to})
                       -- ✎ P-1201-LIMITS (R3): чужий документ проєкту звуженої ролі — лише з аркушем області в складі (`DocumentRoleScopeQuery`).
-                      AND (d.ProjectId NOT IN (SELECT v FROM @rsProjects)
-                           OR (d.CreatedByUserId = {rsReader} AND d.ProjectId IN (SELECT v FROM @rsOwned))
-                           OR d.Id IN (SELECT v FROM @participantDocs)
+                      AND (d.ProjectId NOT IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 4 AND b = 0 AND m = 0 AND c = N'')
+                           OR (d.CreatedByUserId = {rsReader} AND d.ProjectId IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 5 AND b = 0 AND m = 0 AND c = N''))
+                           OR d.Id IN (SELECT a FROM @list WHERE {limited} = 1 AND k = 6 AND b = 0 AND m = 0 AND c = N'')
                            OR EXISTS (SELECT 1
                                       FROM doc.DocumentSheet rs
                                       JOIN cfg.SheetDef rsd ON rsd.Id = rs.SheetDefId AND rsd.IsDeleted = 0
-                                      JOIN @roleSheets rk
-                                        ON rk.p = d.ProjectId AND (rk.c IS NULL OR rk.c = rsd.Code COLLATE DATABASE_DEFAULT)
+                                      JOIN @list rk
+                                        ON rk.k = 12 AND rk.a = d.ProjectId AND (rk.b = 1 OR rk.c = rsd.Code COLLATE DATABASE_DEFAULT)
                                       WHERE rs.DocumentId = d.Id AND rs.IsIncluded = 1))
                     GROUP BY d.Id, d.ProjectId, d.TemplateId, d.CreatedByUserId
                 ) x
@@ -623,12 +581,39 @@ public sealed class DocumentListSummaryStore(
         return rows.ToDictionary(r => new DocumentSlice(r.ProjectId, r.TemplateId), r => r.DocumentId);
     }
 
-    /// <summary>Сховане й звужене читача для обох зведень: зріз «проєкт × шаблон», шаблон <c>-1</c> — документ без шаблону.</summary>
-    private static (string Hidden, string Narrowed) RestrictionsJson(SummaryRestrictions? restrictions)
-        => (JsonSerializer.Serialize((restrictions?.HiddenSheets ?? [])
-                .Select(h => new { p = h.Slice.ProjectId, t = h.Slice.TemplateId ?? -1, c = h.SheetCode })),
-            JsonSerializer.Serialize((restrictions?.NarrowedSlices ?? [])
-                .Select(s => new { p = s.ProjectId, t = s.TemplateId ?? -1 })));
+    /// <summary>
+    /// The limits of the reader as one JSON list for <c>@list</c>. <c>k</c>, the kind: 1 project, 2 project of which only the own documents are seen,
+    /// 3 project no grant opens, 4 project with a narrowed role, 5 the same with the own documents seen anyway, 6 document of a participant,
+    /// 7 such a document whose issues may be counted, 9 narrowed project and template, 10 hidden sheet of those, 11 hidden sheet of a participant's
+    /// document, 12 sheet of a narrowed role (<c>b = 1</c>: every sheet). The query adds 8, a document with issues, and for a year 13, a month
+    /// without approval (<c>m</c>).
+    /// <c>a</c> is the project or the document, <c>b</c> the template (<c>-1</c>: none), <c>c</c> the code of the sheet.
+    /// <c>Limited</c> is 0 when there is nothing of the kinds 3 to 9: most readers, and then their look-ups are left out for every document.
+    /// </summary>
+    private static (string Json, int Limited) Lists(IEnumerable<int>? allowed, SummaryRestrictions? restrictions)
+    {
+        var participants = restrictions?.Participants;
+        var role = restrictions?.RoleScope;
+        List<ListRow> rows =
+        [
+            .. (allowed ?? []).Select(p => new ListRow(1, p)),
+            .. (restrictions?.OwnedProjects ?? []).Select(p => new ListRow(2, p)),
+            .. (participants?.DeniedProjectIds ?? []).Select(p => new ListRow(3, p)),
+            .. (role?.ProjectIds ?? []).Select(p => new ListRow(4, p)),
+            .. (role?.OwnedProjectIds ?? []).Select(p => new ListRow(5, p)),
+            .. (participants?.DocumentIds ?? []).Select(d => new ListRow(6, d)),
+            .. (participants?.IssueDocumentIds ?? []).Select(d => new ListRow(7, d)),
+            .. (restrictions?.NarrowedSlices ?? []).Select(s => new ListRow(9, s.ProjectId, s.TemplateId ?? -1)),
+            .. (restrictions?.HiddenSheets ?? []).Select(h => new ListRow(10, h.Slice.ProjectId, h.Slice.TemplateId ?? -1, h.SheetCode)),
+            .. (participants?.HiddenSheets ?? []).Select(h => new ListRow(11, h.DocumentId, 0, h.SheetCode)),
+            .. (role?.Sheets ?? []).Select(s => new ListRow(12, s.ProjectId, s.SheetCode is null ? 1 : 0, s.SheetCode)),
+        ];
+        return (JsonSerializer.Serialize(rows, ListOptions), rows.Exists(r => r.K is >= 3 and <= 9) ? 1 : 0);
+    }
+
+    private static readonly JsonSerializerOptions ListOptions = new() { DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingDefault };
+
+    private readonly record struct ListRow(int K, long A, int B = 0, string? C = null);
 
     /// <summary>Рядок агрегату; імена колонок — імена властивостей.</summary>
     public sealed record SummaryRow(

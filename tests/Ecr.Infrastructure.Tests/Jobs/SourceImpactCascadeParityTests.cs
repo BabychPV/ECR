@@ -180,6 +180,37 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql,
         Assert.Null(impact.WholeYearReason);
     }
 
+    /// <summary>
+    /// A22: the readers take only approved months of the source. The number of March stands on the page of January, which is open. When March is approved and
+    /// changed there, the dialog names March of the reader, and just that is calculated. A month that is not approved is named by nobody.
+    /// </summary>
+    [Theory]
+    [InlineData(3, true, true)]
+    [InlineData(3, false, false)]
+    [InlineData(1, true, false)]
+    [Trait("Requirement", "A22")]
+    public async Task An_approved_March_changed_on_the_open_page_of_January_is_foretold(int edited, bool marchApproved, bool told)
+    {
+        var (source, consumer, sheetDefId, bindingId) = await JanuaryPageWithMarchAsync(DocumentSourceState.ApprovedOnly);
+        if (marchApproved)
+        {
+            await new SourceDependencyWorld(Sql).SetSheetAsync(source, 3, DocumentStatus.Approved);
+        }
+
+        var impact = await AssessAsync(source, sheetDefId, [edited]);
+
+        if (!told)
+        {
+            Assert.Empty(impact.Consumers);
+            return;
+        }
+
+        var executed = await ExecuteAsync(source, consumer, bindingId, edited);
+        Assert.Equal([SourceDependencyWorld.Period(3)], executed);
+        Assert.Equal(executed, Recalculated(impact, consumer));
+        Assert.Equal([3], impact.CascadeMonths);
+    }
+
     /// <summary>A formula without a month in the second column of the source; it reads the column of this month.</summary>
     private static async Task TotalAsync(EcrDbContext db, TestDocument source, int ofMonth)
     {
@@ -336,7 +367,12 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql,
                     CancellationToken.None);
         }
 
-        // (3) Задачі зв'язки → задача каскаду споживача.
+        return await CascadedAsync(consumer, bindingId);
+    }
+
+    /// <summary>(3) Задачі зв'язки → задача каскаду споживача; її <c>cascadePeriods</c>.</summary>
+    private async Task<int[]> CascadedAsync(TestDocument consumer, int bindingId)
+    {
         foreach (var parent in await RowsAsync($"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-"))
         {
             await using var host = NewHost();
@@ -370,8 +406,9 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql,
         return await db.JobProgresses.AsNoTracking().Where(p => p.TargetKey!.StartsWith(prefix)).ToListAsync();
     }
 
-    internal static RecalculationJob NewJob(EcrDbContext db, IRecalculationCompletionHook? hook = null)
-        => new(db, new NoopRunner(), RunHandler(), FormulaService(), new TestClock(Now), completionHook: hook);
+    internal static RecalculationJob NewJob(
+        EcrDbContext db, IRecalculationCompletionHook? hook = null, RunCalculationHandler? runs = null)
+        => new(db, new NoopRunner(), runs ?? RunHandler(), FormulaService(), new TestClock(Now), completionHook: hook);
 
     private static CalculationTrigger Trigger(EcrDbContext db, IBackgroundJobScheduler jobs)
         => new(jobs, new PeriodStore(db), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db));
@@ -379,7 +416,7 @@ public sealed partial class SourceImpactCascadeParityTests(SqlServerFixture sql,
     private static DbBackgroundJobScheduler Scheduler(Host host)
         => new(host.Queue, new QuartzJobScheduler(null, new JobProgressStore(host.Db), new SystemClock()), new JobQueueSignal());
 
-    private static RecalculationService FormulaService()
+    internal static RecalculationService FormulaService()
     {
         var rows = Substitute.For<IRowStore>();
         rows.GetTableInstancesAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())

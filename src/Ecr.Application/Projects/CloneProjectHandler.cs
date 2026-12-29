@@ -90,12 +90,13 @@ public sealed class CloneProjectHandler(
         // Рік зсувається на один: клон робиться заради наступного звітного
         // періоду, і залишити ті самі дати означало б два проєкти з однаковими
         // PeriodKey — тобто конфлікт у партиційному ключі (R-A6).
+        var mainVersionId = source.TemplateVersionId;
         Project Build() => new(
             EcrCode.Create(newCode),
             source.NameL10n,
             source.PeriodStart.AddYears(1),
             source.PeriodEnd.AddYears(1),
-            source.TemplateVersionId,
+            mainVersionId,
             source.PeriodKind,
             source.PeriodPolicyId,
             source.TimeZoneId,
@@ -110,16 +111,21 @@ public sealed class CloneProjectHandler(
 
         // ✎ access-med AC-4: клон бере ті самі шаблони й той самий (зсунутий) період — шаблон з лімітом на рік у багаторічному
         // проєкті відхиляється так само, як у приєднанні (AttachProjectTemplateHandler).
+        var versionIds = source.Templates.Select(t => t.CurrentTemplateVersionId).ToList();
         if (templateStore is not null && source.PeriodStart.Year != source.PeriodEnd.Year)
         {
-            foreach (var attached in source.Templates)
+            foreach (var versionId in versionIds)
             {
-                if (await templateStore.FindTemplateOfVersionAsync(attached.CurrentTemplateVersionId, ct).ConfigureAwait(false) is { } found)
+                if (await templateStore.FindTemplateOfVersionAsync(versionId, ct).ConfigureAwait(false) is { } found)
                 {
                     AttachProjectTemplateHandler.EnsureLimitFitsYears(spansMultipleYears: true, found, sourceProjectId);
                 }
             }
         }
+
+        // F250: a copy is a new project. The source, made before the rule, stays as it is. The main version too: a project of before the list of
+        // templates has no other.
+        await MonthColumnGuard.EnsureFitsAsync(templateStore, source.PeriodKind, [mainVersionId, .. versionIds], ct).ConfigureAwait(false);
 
         // ⚠ Помилка введення (код) — до транзакції, а не всередині неї.
         _ = Build();

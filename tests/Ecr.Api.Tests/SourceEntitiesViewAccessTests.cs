@@ -26,6 +26,10 @@ public sealed class SourceEntitiesViewAccessTests(SqlServerFixture sql)
         "kind", "ownerEntityId",
         // PI-FLOW-C2 (AC-8): атрибут бізнес-ключа — назва атрибута PI, не секрет; потрібен вкладці Entities.
         "keyAttribute",
+        // F294: the gap is older than the look-back; where the entity writes.
+        "gapOverDays", "target",
+        // F294: two yes/no words about the gap the viewer already sees (oldestGap): a mass deletion waits for a person; the schedule is off.
+        "removalBlocked", "scheduleOff",
     ];
 
     [Fact]

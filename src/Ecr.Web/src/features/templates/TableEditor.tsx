@@ -4,6 +4,7 @@ import type { TableDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { DialogFooter } from '@/shared/ui/FormModal';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
+import { layoutKindLabel, rowModeLabel } from './enumLabels';
 import {
   TableLayoutKinds,
   TableRowModes,
@@ -120,41 +121,6 @@ export function TableEditor({
       </DialogFooter>
     </Stack>
   );
-}
-
-/**
- * The layout label.
- *
- * ⛔ A `switch` with explicit keys, not an assembled `t(\`tableDef.layout${kind}\`)`:
- * an assembled key is invisible to the catalog guard (`D2-172`).
- */
-function layoutKindLabel(kind: TableDto['layoutKind']): string {
-  switch (kind) {
-    case 'MonthsInColumns':
-      return t('tableDef.layoutMonthsInColumns');
-    case 'MonthsInRows':
-      return t('tableDef.layoutMonthsInRows');
-    case 'Static':
-      return t('tableDef.layoutStatic');
-    case 'PerPeriodInstance':
-      return t('tableDef.layoutPerPeriodInstance');
-    default:
-      return kind;
-  }
-}
-
-/** The row forming method label; the same reason for the written-out `switch`. */
-function rowModeLabel(mode: TableDto['rowMode']): string {
-  switch (mode) {
-    case 'Fixed':
-      return t('tableDef.rowModeFixed');
-    case 'Dynamic':
-      return t('tableDef.rowModeDynamic');
-    case 'Mixed':
-      return t('tableDef.rowModeMixed');
-    default:
-      return mode;
-  }
 }
 
 /** The label of the reason why saving is not possible yet. */

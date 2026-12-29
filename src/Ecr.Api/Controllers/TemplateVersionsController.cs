@@ -335,7 +335,8 @@ public sealed class TemplateVersionsController(
         // invariant is still true — on a published version.
         if (!dto.IsEditable)
         {
-            var etag = $"\"v{dto.TemplateVersionId}:r{dto.PresentationRevision}\"";
+            // The symbols of the units are in the language of the reader, as in the unit catalogue.
+            var etag = $"\"v{dto.TemplateVersionId}:r{dto.PresentationRevision}:{currentUser.Language}\"";
             Response.Headers[HeaderNames.ETag] = etag;
 
             if (UiStringResolver.IsNotModified(Request.Headers[HeaderNames.IfNoneMatch], etag))

@@ -1,11 +1,12 @@
-import { lazy, Suspense, useEffect, useId, useMemo, useRef, useState, type JSX, type MouseEvent, type ReactNode, type RefObject } from 'react';
+import { Suspense, useEffect, useId, useMemo, useRef, useState, type JSX, type MouseEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Button, Menu, Text, UnstyledButton } from '@mantine/core';
 import type { InputClosedMark } from './sheetCopies/sheetGroups';
 import { useDocumentMenuItems } from './documentMenuItems';
 import { exportFormatOptions, type ExportFormat } from '@/features/export/exportFormat';
-import { decisionLabel, periodLabel, RecalculateKbd, submitLabel, useSheetActions, type SheetActionsModel } from '@/features/workflow/SheetActions';
+import { decisionLabel, RecalculateKbd, submitLabel, useSheetActions, type SheetActionsModel } from '@/features/workflow/SheetActions';
 import { Hint } from '@/shared/ui/Hint';
+import { usePeriodName, type PeriodName } from './documentPeriod';
 import type { DocumentLock } from './documentLock';
 import { useQueryClient } from '@tanstack/react-query';
 import { useWorkflowHistory, workflowHistoryQuery } from '@/features/workflow/api';
@@ -27,15 +28,17 @@ import { publishIssueReopenAction } from './issues/issueReopenAction';
 import { publishIssueRecalcAction } from './issues/issueRecalcAction';
 import { SourceRefreshItem, SourceRefreshLine } from './sourceRefresh/SourceRefresh';
 import { t } from '@/shared/i18n';
+import { InlineNotLoaded, PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 // ⚠ `import()` — the same chunk as before in `DocumentPage` (`D-132`): the import
 // is not needed at the moment of the first paint of the page.
-const ImportPanel = lazy(async () => ({ default: (await import('@/features/import/ImportPanel')).ImportPanel }));
+const ImportPanel = lazyPart(async () => ({ default: (await import('@/features/import/ImportPanel')).ImportPanel }), PanelNotLoaded);
 // ✎ DOCUX L4: calculation state chip (instead of the «Calculation results are out of date» banner) — a separate chunk (`D-132`).
-const CalcStatusChip = lazy(async () => ({ default: (await import('./calcStatus/CalcStatusChip')).CalcStatusChip }));
+const CalcStatusChip = lazyPart(async () => ({ default: (await import('./calcStatus/CalcStatusChip')).CalcStatusChip }), InlineNotLoaded);
 // Export (task, polling, toast with a link) — a separate chunk, loaded with the first run (`D-132`).
 const loadExportButton = () => import('@/features/export/ExportButton');
-const ExportButton = lazy(async () => ({ default: (await loadExportButton()).ExportButton }));
+const ExportButton = lazyPart(async () => ({ default: (await loadExportButton()).ExportButton }), InlineNotLoaded);
 
 /** What the page knows about the document and the sheet for the actions row. */
 interface DocumentActionBarProps {
@@ -88,6 +91,8 @@ interface DocumentActionBarProps {
   readonly decideMonth?: number | null;
   /** The month chosen in the address of the page (yearly document); absent — the bar keeps its own choice. */
   readonly monthInAddress?: MonthInAddress | null;
+  /** The month the header names (year document): a table of source events shows the same one. */
+  readonly onShownMonth?: ((periodKey: number) => void) | undefined;
   /** ✎ D-6: `?decide` was applied (or the sheet changed) — the page removes it from the address. */
   readonly onDecideConsumed?: () => void;
   /** ✎ B143 (B75): a template without submission and approval — no state chip and no process row («Nothing to do»). */
@@ -145,6 +150,7 @@ export function DocumentActionBar({
   yearLayout = false,
   decideMonth = null,
   monthInAddress = null,
+  onShownMonth,
   onDecideConsumed,
   workflowOff = false,
   periods = NoPeriods,
@@ -153,6 +159,7 @@ export function DocumentActionBar({
 }: DocumentActionBarProps): JSX.Element {
   // ✎ perf-live-doc96 (D-132 budget): «More» items from the page's lazy `DocumentMenuActionsHost` — after the passed ones.
   const publishedItems = useDocumentMenuItems();
+  const periodLabel = usePeriodName();
   const actions = useSheetActions({
     documentId,
     sheetDefId,
@@ -227,6 +234,9 @@ export function DocumentActionBar({
       actions.monthBanner?.periodKey ??
       (actions.monthStates.some((m) => m.periodKey === periodKey) ? periodKey : (actions.monthStates[0]?.periodKey ?? null)))
     : periodKey;
+  useEffect(() => {
+    if (month.active && shownMonth !== null) onShownMonth?.(shownMonth);
+  }, [month.active, shownMonth, onShownMonth]);
   const shownStatus: string | null = month.active
     ? (actions.monthStates.find((m) => m.periodKey === shownMonth)?.status ?? null)
     : state;
@@ -384,7 +394,7 @@ export function DocumentActionBar({
             <Menu.Item
               key={`export-${option.value}`}
               onClick={() => startExport.start(option.value)}
-              onPointerEnter={() => void loadExportButton()}
+              onPointerEnter={() => preloadPart(loadExportButton)}
             >
               {option.label}
             </Menu.Item>
@@ -400,12 +410,12 @@ export function DocumentActionBar({
         data-testid="document-submit-other"
         data-period-key={eff.submit.periodKey}
       >
-        {month.active ? t('document.submit') : submitLabel(eff.submit.periodKey)}
+        {month.active ? t('document.submit') : submitLabel(eff.submit.periodKey, periodLabel)}
       </Menu.Item>
     ) : null,
     // ✎ doc-head-a2 (defect 8): instead of ▾ next to the primary action — another month here (for the keyboard and rare cases); the item only
     // SELECTS the month (the primary button names it), the person confirms the action itself with the button, as before.
-    ...otherMonthItems(month.active, eff, acceptsSubmit),
+    ...otherMonthItems(month.active, eff, acceptsSubmit, periodLabel),
     actions.recalculate !== null || eff.recall.length > 0 ? <Menu.Divider key="workflow-divider" /> : null,
     actions.recalculate !== null ? (
       <Menu.Item
@@ -480,7 +490,7 @@ export function DocumentActionBar({
         data-period-key={recall.periodKey ?? undefined}
         aria-describedby={`menu-document-recall-hint-${String(recall.periodKey ?? 'sheet')}`}
       >
-        <Text size="sm">{decisionLabel('recall', labelPeriod(recall.periodKey))}</Text>
+        <Text size="sm">{decisionLabel('recall', labelPeriod(recall.periodKey), periodLabel)}</Text>
         <Text size="xs" c="dimmed" maw={280} id={`menu-document-recall-hint-${String(recall.periodKey ?? 'sheet')}`}>
           {t('workflow.recallMenuHint')}
         </Text>
@@ -763,11 +773,12 @@ export function DocumentActionBar({
  * whole label stays in the hint and for the screen reader.
  */
 function DecisionWord({ action, periodKey }: { readonly action: 'approve' | 'reject' | 'reopen'; readonly periodKey: number | null }): JSX.Element {
-  const label = decisionLabel(action, periodKey);
+  const periodLabel = usePeriodName();
+  const label = decisionLabel(action, periodKey, periodLabel);
   if (periodKey === null) return <>{label}</>;
 
   return (
-    <span className="ecr-head-action" data-short={decisionLabel(action, null)} title={label}>
+    <span className="ecr-head-action" data-short={decisionLabel(action, null, periodLabel)} title={label}>
       {label}
     </span>
   );
@@ -855,6 +866,7 @@ function SubmitAction({
   // and the model's `run` sends nothing itself. ⚠ `Hint` — always (only `disabled`), not a conditional wrapper: that one
   // would remount the button on every toggle, and keyboard focus would fall to `body` (WCAG 2.4.3).
   // ⚠ `data-period-key` — only a confirmed target: there is no attribute during the check.
+  const periodLabel = usePeriodName();
   const checking = submit.checking;
   // ✎ D-6 (item 11): the server will reject submission of this period (the HSE400 source month is not approved, own recalculation is running) —
   // the button is in place but unavailable, and the hint (and the description for the reader) say why.
@@ -891,7 +903,7 @@ function SubmitAction({
         data-blocked={blocked || undefined}
         data-blocked-by={blockedByHeader ? 'requiredHeader' : blockedByServerRule ? 'server' : undefined}
       >
-        {monthFirst ? t('document.submit') : submitLabel(submit.periodKey)}
+        {monthFirst ? t('document.submit') : submitLabel(submit.periodKey, periodLabel)}
       </Button>
     </Hint>
   );
@@ -912,7 +924,7 @@ interface MonthTargets {
  * only outside the yearly layout (there the month is chosen in the strip). The item SELECTS the month (the same `pick` as ▾ before); the primary
  * button names it, and the person confirms the action with it.
  */
-function otherMonthItems(yearStrip: boolean, eff: MonthTargets, acceptsSubmit: (key: number) => boolean): JSX.Element[] {
+function otherMonthItems(yearStrip: boolean, eff: MonthTargets, acceptsSubmit: (key: number) => boolean, periodLabel: PeriodName): JSX.Element[] {
   if (yearStrip) return [];
   const items: JSX.Element[] = [];
   const submit = eff.submit;
@@ -937,14 +949,14 @@ function otherMonthItems(yearStrip: boolean, eff: MonthTargets, acceptsSubmit: (
     for (const key of approveOthers) {
       items.push(
         <Menu.Item key={`approve-pick-${String(key)}`} onClick={() => approve?.pick(key)} data-testid="document-approve-pick" data-period-key={key}>
-          {decisionLabel('approve', key)}
+          {decisionLabel('approve', key, periodLabel)}
         </Menu.Item>,
       );
     }
     for (const key of reopenOthers) {
       items.push(
         <Menu.Item key={`reopen-pick-${String(key)}`} onClick={() => reopen?.pick(key)} data-testid="document-reopen-pick" data-period-key={key}>
-          {decisionLabel('reopen', key)}
+          {decisionLabel('reopen', key, periodLabel)}
         </Menu.Item>,
       );
     }

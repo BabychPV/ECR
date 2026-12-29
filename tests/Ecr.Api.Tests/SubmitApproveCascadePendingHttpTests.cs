@@ -180,6 +180,56 @@ public sealed class SubmitApproveCascadePendingHttpTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// The recalculation after the opening of a period could not be queued: the refusal of the approval names that period as the project counts
+    /// its periods. The handler of the running application is asked, so its list of dependencies is part of the proof.
+    /// </summary>
+    /// <remarks>
+    /// Mutation: in <c>ApproveSheetHandler</c> hand over <c>null</c> instead of the names, or leave the periods out of its factory - the two
+    /// kinds that are not months are red.
+    /// </remarks>
+    [Theory]
+    [InlineData(PeriodKind.Monthly, "-")]
+    [InlineData(PeriodKind.Yearly, null)]
+    [InlineData(PeriodKind.Custom, "-P")]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F82")]
+    public async Task The_refusal_of_an_approval_names_the_period_as_the_project_counts_them(PeriodKind kind, string? beforeTheNumber)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var author = await SignInAsync(app, s.AuthorName).ConfigureAwait(true);
+        using var approver = await SignInAsync(app, s.ApproverName).ConfigureAwait(true);
+        await ExpectAsync(app, HttpStatusCode.NoContent, WorkflowAsync(author, s, "submit")).ConfigureAwait(true);
+
+        await using var db = s.Builder.CreateContext();
+        Assert.Equal(1, await db.Projects.Where(p => p.Id == s.Document.ProjectId)
+            .ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, kind)).ConfigureAwait(true));
+        var intent = RecalcIntents.ForOpenedPeriods(s.Document.ProjectId, [s.PeriodKey]);
+        Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
+            VALUES ({intent.Kind}, {intent.DedupKey}, {intent.PayloadJson}, SYSUTCDATETIME(), DATEADD(hour, 1, SYSUTCDATETIME()), 3)
+            """).ConfigureAwait(true));
+        string body;
+        try
+        {
+            body = await ExpectAsync(
+                app, HttpStatusCode.UnprocessableEntity, ApproveAsync(approver, s, approved: true, reason: null)).ConfigureAwait(true);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync($"DELETE FROM itg.RecalcOutbox WHERE DedupKey = {intent.DedupKey}").ConfigureAwait(true);
+        }
+
+        var year = (s.PeriodKey / 100).ToString(CultureInfo.InvariantCulture);
+        var number = (s.PeriodKey % 100).ToString("00", CultureInfo.InvariantCulture);
+        using var answer = System.Text.Json.JsonDocument.Parse(body);
+        Assert.Equal(
+            beforeTheNumber is null ? year : year + beforeTheNumber + number, answer.RootElement.GetProperty("months").GetString());
+        Assert.Equal(DocumentStatus.Submitted, await StatusAsync(s).ConfigureAwait(true));
+    }
+
     private static void AssertCascadeRefusal(string body)
     {
         Assert.Contains("ECR-SUB-4221", body, StringComparison.Ordinal);

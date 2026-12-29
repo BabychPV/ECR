@@ -16,7 +16,7 @@ namespace Ecr.Api.Tests;
 /// fx-common-column-added-mid-year: the next version adds a column that people fill in, and the calculated column the document has already
 /// reads it. The approved months don't have the new column, but they do show the calculated number.
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorMovedFormulaTests
 {
     private const string TypedColumn = "NEWX";
 

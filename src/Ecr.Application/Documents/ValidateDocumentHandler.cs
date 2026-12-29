@@ -67,8 +67,14 @@ public sealed class ValidateDocumentHandler(
     // F82: the cells a source fills in, for the text of a finding. `null` - tests.
     ICellSourceCatalog? cellSources = null,
 
+    // The texts of the refusals of a submission: the page shows this answer as it is. `null` - tests, the text in the code.
+    IUiStringCatalog? uiStrings = null,
+
     // The sheets of the document, for the months a finding names; `null` - tests.
-    IDocumentStore? documents = null)
+    IDocumentStore? documents = null,
+
+    // F200: the numbers of methodologies, only where parts of them are stored. `null` - tests.
+    Calculations.ShownResults? shownResults = null)
 {
     /// <summary>✎ Огляд H4: стеля знахідок порожніх входів методологій у результаті «Перевірити» (як перелік при відкритті).</summary>
     public const int MaxRequiredInputMessages = 5000;
@@ -117,14 +123,31 @@ public sealed class ValidateDocumentHandler(
         // ✎ integ-issues-stale-consistency AC-3: знахідка рівня аркуша (`sheetTableIds`) — на першу видиму таблицю аркуша.
         var shown = HiddenValidationIssues.ForViewer(messages, m => HiddenValidationIssues.CanSee(readable!, m));
 
-        // ✎ D-584: заголовок колонки мовою читача (лише у відповіді; збережений підсумок — без нього).
-        if (instances.Count == 0 || shown.Count == 0)
+        if (shown.Count == 0)
         {
             return shown;
         }
 
+        // The page shows these texts until it reads the stored check, so both say the same: with the period, in the language of the reader.
+        // The catalogue lives in memory.
+        var language = currentUser.Language;
+        var catalog = uiStrings is not null && shown.Exists(m => m.MessageKey is not null)
+            ? await uiStrings.GetAsync(language, ct).ConfigureAwait(false)
+            : null;
+        if (instances.Count == 0)
+        {
+            return catalog is null ? shown : shown.ConvertAll(m => ValidationMessageTemplates.Localize(m, language, catalog));
+        }
+
+        // ✎ D-584: заголовок колонки мовою читача (лише у відповіді; збережений підсумок — без нього).
         var shownSnapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
-        return ValidationColumnHeaders.With(shown, shownSnapshot, currentUser.Language);
+        if (catalog is not null)
+        {
+            var columnName = ValidationColumnHeaders.Reader(shownSnapshot, language);
+            shown = shown.ConvertAll(m => ValidationMessageTemplates.Localize(m, language, catalog, columnName(m)));
+        }
+
+        return ValidationColumnHeaders.With(shown, shownSnapshot, language);
     }
 
     /// <summary>
@@ -235,6 +258,10 @@ public sealed class ValidateDocumentHandler(
         // лишаються текстом автора запуску.
         var messages = new List<ValidationMessage>();
 
+        // F335: a rule over a methodology's result gets the number the grid shows. Read only if there is such a rule.
+        var resultsInRules = await ResultsInRules
+            .ReadAsync(shownResults, engine, documentId, periodKey, toValidate, rowIdsByInstance, cellsByInstance, ct).ConfigureAwait(false);
+
         foreach (var (instance, table, snapshot) in toValidate)
         {
             var rowIds = rowIdsByInstance.TryGetValue(instance.TableInstanceId, out var foundRows)
@@ -243,27 +270,34 @@ public sealed class ValidateDocumentHandler(
 
             // ✎ C-5 (рішення PO 11.11, 02b §6.3): правила рядка/таблиці й «обов'язкове заповнено» бачать дефолт
             // незаповненої комірки — той самий, що формули. Явна порожнеча лишається порожньою.
-            var cells = (await columnDefaults.ForVersionAsync(instance.TemplateVersionId, ct).ConfigureAwait(false))
+            var defaults = await columnDefaults.ForVersionAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
+            var cells = defaults
                 .Complete(
                     cellsByInstance.TryGetValue(instance.TableInstanceId, out var found) ? found : [],
                     table.Id, rowIds, periodKey);
 
+            // F334: in a year document each month answers for its own cells only, as its submission does.
+            var scope = await UnitLimitScope.ForAsync(monthRouter, documentId, periodKey, table, ct).ConfigureAwait(false);
+
             if (table.ValidationRules.Count > 0)
             {
+                var ruleCells = resultsInRules.TryGetValue(instance.TableInstanceId, out var shown)
+                    ? defaults.Complete(shown, table.Id, rowIds, periodKey)
+                    : cells;
                 messages.AddRange(await TableValidation
-                    .RunAsync(engine, registries, snapshot, table, cells, rowIds, headerValues, currentUser.Language, ct)
+                    .RunAsync(engine, registries, snapshot, table, ruleCells, rowIds, headerValues, currentUser.Language, ct, scope)
                     .ConfigureAwait(false));
             }
 
             var late = month.LateColumnsOf(instance.TableInstanceId);
             messages.AddRange(TableValidation.MissingRequiredColumnMessages(
-                table, [.. table.Columns.Where(c => !c.IsDeleted && c.IsRequired && !late.Contains(c.Id))], cells, rowIds, currentUser.Language));
+                table, [.. table.Columns.Where(c => !c.IsDeleted && c.IsRequired && !late.Contains(c.Id))], cells, rowIds, currentUser.Language,
+                (column, rowKey) => scope.Includes(snapshot, column, rowKey)));
 
             if (unitLimits.Applies(table))
             {
                 messages.AddRange(await unitLimits.FindAsync(
-                    snapshot, table, cellsByInstance.GetValueOrDefault(instance.TableInstanceId) ?? [], rowIds,
-                    await UnitLimitScope.ForAsync(monthRouter, documentId, periodKey, table, ct).ConfigureAwait(false),
+                    snapshot, table, cellsByInstance.GetValueOrDefault(instance.TableInstanceId) ?? [], rowIds, scope,
                     currentUser.Language, ct).ConfigureAwait(false));
             }
         }
@@ -321,9 +355,11 @@ public sealed class ValidateDocumentHandler(
                 var rowIds = rowIdsByInstance.TryGetValue(id, out var r)
                     ? r
                     : extraRows.GetValueOrDefault(id) ?? new Dictionary<string, long>(StringComparer.Ordinal);
+                var answers = (await UnitLimitScope
+                    .ForAsync(instance.SheetCopyId is null ? monthRouter : null, documentId, periodKey, table, ct).ConfigureAwait(false)).Answers(snapshot, table);
                 var found = RequiredInputs.RequiredInputsScanner.Scan(
                     plan, table, snapshot.ColumnsById, cells, rowIds, currentUser.Language,
-                    Math.Max(0, MaxRequiredInputMessages - listed), m => m.Severity != Domain.Enums.ValidationSeverity.Info, out var tableTotal,
+                    Math.Max(0, MaxRequiredInputMessages - listed), m => m.Severity != Domain.Enums.ValidationSeverity.Info && answers(m), out var tableTotal,
                     (cellsByInstance.ContainsKey(id) ? month : extra).LateColumnsOf(id));
                 messages.AddRange(found);
                 listed += found.Count;
@@ -367,7 +403,8 @@ public sealed class ValidateDocumentHandler(
         // D-230: зв'язки Check (ПРИПУЩЕННЯ схеми, `RelationSpec.cs`). Читаються після таблиць із
         // правилами, бо мають власну вибірку таблиць (джерело й приймач зв'язку).
         messages.AddRange(await RelationCheckRunner
-            .RunAsync(templateVersions, cellStore, rowStore, metadata, instances, periodKey, currentUser.Language, ct, columnDefaults)
+            .RunAsync(templateVersions, cellStore, rowStore, metadata, instances, periodKey, currentUser.Language, ct, columnDefaults, monthRouter,
+                shownResults)
             .ConfigureAwait(false));
 
         // ✎ Rule (h4): rows (and the header) whose permit does not cover the months with data.
@@ -376,7 +413,8 @@ public sealed class ValidateDocumentHandler(
             var permitSnapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
             messages.AddRange(await PermitCoverageIssues
                 .RunAsync(permitTargets, registries, cellStore, rowStore, periods, headers, dataMonths,
-                    permitSnapshot, documentId, instances, periodKey, currentUser.Language, ct, permitHistory, columnMapper)
+                    permitSnapshot, documentId, instances, periodKey, currentUser.Language, ct, permitHistory, columnMapper, shownResults,
+                    monthRouter)
                 .ConfigureAwait(false));
         }
 
@@ -453,11 +491,12 @@ public sealed class ValidateDocumentHandler(
         CancellationToken ct)
     {
         // ✎ P-1204-ISSUES-ONE-SOURCE (live b39 A): тимчасові ворота — та сама функція, що перераховує їх при читанні Issues.
+        var names = new Workflow.PeriodNames(periods, documentId);
         messages.AddRange(await Issues.SheetMonthState
             .LiveGatesAsync(
                 sourceMonthGate, cascadeGate, documentId, periodKey.Value, ct,
                 token => RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, periodKey, token),
-                SourceDocumentNames.For(access, profile), NamedMonths.For(access, profile, documents))
+                SourceDocumentNames.For(access, profile), NamedMonths.For(access, profile, documents), names)
             .ConfigureAwait(false) ?? []);
 
         var orphans = await Workflow.SubmitBlockChecks
@@ -479,10 +518,12 @@ public sealed class ValidateDocumentHandler(
         // Збережений підсумок — не для читача: зауваження на першій таблиці аркуша; читачеві його перекріплює читання.
         var snapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
         messages.AddRange(await Issues.SheetMonthState.LiveStaleMessagesAsync(
-                new Issues.StaleCheckDependencies(methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow, documents),
+                new Issues.StaleCheckDependencies(
+                    methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow, names, documents),
                 snapshot, instances[0].TemplateVersionId, instances.Select(i => i.TableDefId).ToHashSet(),
                 documentId, periodKey.Value, ct)
             .ConfigureAwait(false));
         Issues.SheetMonthState.DropCoveredOverdueWarning(messages);
+        ResultsInRules.LeaveOldNumbers(messages, snapshot, engine);
     }
 }

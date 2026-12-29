@@ -6,7 +6,7 @@ import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { calendarLocale } from '@/shared/dates/calendarLocale';
-import { formatPeriodKey } from '@/shared/format';
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { language, t } from '@/shared/i18n';
 import { untilTextInZone } from '@/shared/siteMoment';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
@@ -44,7 +44,7 @@ export function DocumentPeriodReopenDialog({
   const queryClient = useQueryClient();
   const [reason, setReason] = useState('');
   const [until, setUntil] = useState<Date | null>(() => new Date(defaultOpenUntil));
-  const period = formatPeriodKey(periodKey);
+  const period = usePeriodName()(periodKey);
 
   const mutation = useMutation({
     // The dialog shows the refusal itself (ErrorAlert), so the global toast must stay silent.

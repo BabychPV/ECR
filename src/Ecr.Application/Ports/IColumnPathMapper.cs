@@ -51,6 +51,16 @@ public interface IColumnPathMapper
     public Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> LineageAsync(
         IReadOnlyCollection<int> columnIds, long? documentId, CancellationToken ct);
 
+    /// <summary><see cref="LineageAsync"/> that also names the ids of which the moves of the project leave it open, for the log of changes.</summary>
+    /// <param name="columnIds">Columns.</param>
+    /// <param name="documentId">Document; <c>null</c> - the renames of all projects.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>For each column the certain ids as there, and those in doubt; a column without a doubt may be absent from the second.</returns>
+    /// <remarks>The default implementation knows no doubt; the real one is <c>ColumnPathMapper</c>. The same commands as <see cref="LineageAsync"/>.</remarks>
+    public async Task<(IReadOnlyDictionary<int, IReadOnlyList<int>> Certain, IReadOnlyDictionary<int, IReadOnlyList<int>> InDoubt)> LineageWithDoubtAsync(
+        IReadOnlyCollection<int> columnIds, long? documentId, CancellationToken ct)
+        => (await LineageAsync(columnIds, documentId, ct).ConfigureAwait(false), new Dictionary<int, IReadOnlyList<int>>());
+
     /// <summary>
     /// ✎ B102: «родовід» таблиць — Id ТІЄЇ САМОЇ таблиці (шлях «аркуш → таблиця») в усіх версіях її шаблону плюс
     /// таблиці, з яких пари <c>cfg.ColumnRename</c> ведуть у колонки будь-якої з них (перейменування таблиці при

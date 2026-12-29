@@ -1004,6 +1004,82 @@ public sealed class AccessDecisionService(
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// The order of <see cref="CanReadDocumentAsync(AccessProfile, long, int?, CancellationToken)"/>: roles, the scope of a narrowed role,
+    /// assignments. Each of them is read once for all the people.
+    /// </remarks>
+    public async Task<IReadOnlyList<EditDecision>> CanReadDocumentOfManyAsync(
+        IReadOnlyList<AccessProfile> profiles, long documentId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profiles);
+
+        if (profiles.Count == 0)
+        {
+            return [];
+        }
+
+        var (projectId, ownerUserId) = await ProjectAndOwnerAsync(documentId, ct).ConfigureAwait(false);
+        var result = new EditDecision[profiles.Count];
+        for (var i = 0; i < profiles.Count; i++)
+        {
+            result[i] = ReadDecision(profiles[i], projectId, ownerUserId, participates: false);
+        }
+
+        if (Closed(p => p.HasDocumentRoleScopeIn(projectId)) is { Count: > 0 } narrowed)
+        {
+            var codes = await db.DocumentSheets
+                .AsNoTracking()
+                .Where(s => s.DocumentId == documentId && s.IsIncluded)
+                .Join(db.SheetDefs.Where(sd => !sd.IsDeleted), s => s.SheetDefId, sd => sd.Id, (s, sd) => sd.Code)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+            foreach (var i in narrowed.Where(i => profiles[i].SeesWithinRoleScope(projectId, codes, period: null)))
+            {
+                result[i] = EditDecision.Allow();
+            }
+        }
+
+        if (Closed(p => p.HasDocumentParticipations && !p.IsIntegrationWriter && !p.DeniesProject(projectId)) is { Count: > 0 } assigned)
+        {
+            var now = clock.UtcNow;
+            var many = await EditAssignmentFactsReader
+                .LoadManyAsync(db, documentId, [.. assigned.Select(i => profiles[i].UserId)], now, ct)
+                .ConfigureAwait(false);
+            if (many is not null)
+            {
+                var active = await ActiveOfManyAsync(documentId, many, now, ct).ConfigureAwait(false);
+                foreach (var i in assigned.Where(i => active[profiles[i].UserId].Count > 0))
+                {
+                    result[i] = EditDecision.Allow();
+                }
+            }
+        }
+
+        return result;
+
+        List<int> Closed(Func<AccessProfile, bool> asked)
+            => [.. Enumerable.Range(0, profiles.Count).Where(i => !result[i].IsAllowed && asked(profiles[i]))];
+    }
+
+    /// <summary>
+    /// The assignments of each person that are in force. The rights of who gave them don't depend on who has them, so they are checked once,
+    /// for all assignments of the document.
+    /// </summary>
+    private async Task<IReadOnlyDictionary<int, IReadOnlyList<ParticipationGrant>>> ActiveOfManyAsync(
+        long documentId, EditAssignmentFactsReader.ManyFacts many, DateTime now, CancellationToken ct)
+    {
+        var checkedShared = await WithDelegatorRightsAsync(
+                documentId, many.OwnerUserId,
+                [.. many.Shared.Select(f => f with { MyProgress = AssigneeProgress.Assigned })], now, ct)
+            .ConfigureAwait(false);
+
+        return many.ByUser.ToDictionary(
+            u => u.Key,
+            u => DocumentParticipation.Active(
+                u.Value.Select((f, index) => f.MyProgress is null ? f : f with { DelegatorActive = checkedShared[index].DelegatorActive }), now));
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlySet<long>> DocumentsWithinRoleScopeAsync(
         AccessProfile profile, IReadOnlyCollection<long> documentIds, int? periodKey, CancellationToken ct)
     {
@@ -1376,6 +1452,46 @@ public sealed class AccessDecisionService(
     {
         ArgumentNullException.ThrowIfNull(profile);
 
+        var (projectId, ownerUserId, snapshot) = await ReadBasisAsync(documentId, ct).ConfigureAwait(false);
+
+        // ✎ D-443: межі документа з наданнями учасника саме в ньому (лише для профілю-учасника; заборона проєкту
+        // перемагає — тоді межі як за ролями, тобто закриті).
+        var grants = profile.DeniesProject(projectId)
+            ? NoGrants
+            : await ParticipationGrantsAsync(profile, [documentId], ct).ConfigureAwait(false);
+
+        return DocumentReadScope.ForParticipant(
+            profile, projectId, snapshot, grants.TryGetValue(documentId, out var mine) ? mine : null, ownerUserId);
+    }
+
+    /// <inheritdoc />
+    /// <remarks>The document, its structure and the assignments are read once for all the people.</remarks>
+    public async Task<IReadOnlyList<DocumentReadScope>> ReadScopeOfManyAsync(
+        IReadOnlyList<AccessProfile> profiles, long documentId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profiles);
+
+        if (profiles.Count == 0)
+        {
+            return [];
+        }
+
+        var (projectId, ownerUserId, snapshot) = await ReadBasisAsync(documentId, ct).ConfigureAwait(false);
+        var assigned = profiles
+            .Where(p => p.HasDocumentParticipations && !p.IsIntegrationWriter && !p.DeniesProject(projectId)).Select(p => p.UserId).ToHashSet();
+        var now = clock.UtcNow;
+        var many = assigned.Count == 0
+            ? null
+            : await EditAssignmentFactsReader.LoadManyAsync(db, documentId, assigned, now, ct).ConfigureAwait(false);
+        var active = many is null ? null : await ActiveOfManyAsync(documentId, many, now, ct).ConfigureAwait(false);
+
+        return [.. profiles.Select(p => DocumentReadScope.ForParticipant(
+            p, projectId, snapshot, assigned.Contains(p.UserId) ? active?.GetValueOrDefault(p.UserId) : null, ownerUserId))];
+    }
+
+    /// <summary>What the scope of any reader of the document is made from: its project, its owner and the structure of its versions.</summary>
+    private async Task<(int ProjectId, int OwnerUserId, TemplateVersionSnapshot Snapshot)> ReadBasisAsync(long documentId, CancellationToken ct)
+    {
         var scope = await db.Documents
             .AsNoTracking()
             .Where(d => d.Id == documentId)
@@ -1402,15 +1518,7 @@ public sealed class AccessDecisionService(
 
         var snapshot = await ProjectReadSnapshotAsync(scope.ProjectId, scope.TemplateVersionId, scope.Multi, ct).ConfigureAwait(false);
 
-        // ✎ D-443: межі документа з наданнями учасника саме в ньому (лише для профілю-учасника; заборона проєкту
-        // перемагає — тоді межі як за ролями, тобто закриті).
-        var grants = profile.DeniesProject(scope.ProjectId)
-            ? NoGrants
-            : await ParticipationGrantsAsync(profile, [documentId], ct).ConfigureAwait(false);
-
-        return DocumentReadScope.ForParticipant(
-            profile, scope.ProjectId, snapshot, grants.TryGetValue(documentId, out var mine) ? mine : null,
-            scope.CreatedByUserId);
+        return (scope.ProjectId, scope.CreatedByUserId, snapshot);
     }
 
     /// <summary>
@@ -2250,7 +2358,7 @@ public sealed class AccessDecisionService(
     /// </param>
     /// <param name="newRow">
     /// ✎ B79: рішення про комірку НОВОГО рядка — правило залежних місяців (<c>DependentMonthsLocked</c>) до нього не
-    /// застосовується, діє річний агрегат (D-NEW-6).
+    /// застосовується, діє річний агрегат (D-540).
     /// </param>
     /// <remarks>
     /// ⚠ Спільне для наявних і для нових рядків. Різниця між ними — рівно два
@@ -3458,7 +3566,7 @@ public sealed class AccessDecisionService(
         {
             if (instance.SheetCopyId is not null
                 || snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId) is not { } table
-                || !Application.Documents.FormulaOverride.FormulaOverridePolicy.For(table).HasTargets)
+                || !Application.Documents.FormulaOverride.FormulaOverridePolicy.For(table).CanHoldTyped)
             {
                 continue;
             }
@@ -3628,12 +3736,21 @@ public sealed class AccessDecisionService(
         => snapshot.Sheets.FirstOrDefault(s => s.Id == sheetDefId)?.TemplateVersionId ?? snapshot.TemplateVersionId;
 
     /// <summary>✎ B79 (квіз 16.11): аркуш документа → Id його КОПІЙ (включених) — для замків аркушів-читачів. Один запит.</summary>
+    /// <remarks>
+    /// By the code of the sheet, in every version of its template: after a move from a later year on the copies name the sheets
+    /// of the new version, and the earlier months stand on the old one. A sheet without the same code there is not found.
+    /// </remarks>
     private async Task<Dictionary<int, IReadOnlyList<long>>> SheetCopiesAsync(long documentId, CancellationToken ct)
     {
-        var rows = await db.DocumentSheets
-            .AsNoTracking()
-            .Where(s => s.DocumentId == documentId && s.CopyOfId != null && s.IsIncluded)
-            .Select(s => new { s.SheetDefId, s.Id })
+        var rows = await (
+                from copy in db.DocumentSheets.AsNoTracking()
+                where copy.DocumentId == documentId && copy.CopyOfId != null && copy.IsIncluded
+                join named in db.SheetDefs.AsNoTracking() on copy.SheetDefId equals named.Id
+                join current in db.TemplateVersions.AsNoTracking() on named.TemplateVersionId equals current.Id
+                join version in db.TemplateVersions.AsNoTracking() on current.TemplateId equals version.TemplateId
+                join sheet in db.SheetDefs.AsNoTracking()
+                    on new { TemplateVersionId = version.Id, named.Code } equals new { sheet.TemplateVersionId, sheet.Code }
+                select new { SheetDefId = sheet.Id, copy.Id })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
@@ -5614,22 +5731,10 @@ public sealed class AccessDecisionService(
             return;
         }
 
-        // Права делегаторів не залежать від виконавця: перевіряються раз, на «умовно призначених» фактах (кандидат — будь-який
-        // факт із станом виконавця), а результат переноситься на факти кожного, у кого стан є.
-        var checkedShared = await WithDelegatorRightsAsync(
-                documentId, many.OwnerUserId,
-                [.. many.Shared.Select(f => f with { MyProgress = AssigneeProgress.Assigned })], now, ct)
-            .ConfigureAwait(false);
-
+        var active = await ActiveOfManyAsync(documentId, many, now, ct).ConfigureAwait(false);
         foreach (var i in eligible)
         {
-            var facts = many.ByUser[profiles[i].UserId]
-                .Select((f, index) => f.MyProgress is null ? f : f with { DelegatorActive = checkedShared[index].DelegatorActive })
-                .ToList();
-
-            contexts[i] = await ApplyParticipationAsync(
-                    documentId, contexts[i], DocumentParticipation.Active(facts, now), ct)
-                .ConfigureAwait(false);
+            contexts[i] = await ApplyParticipationAsync(documentId, contexts[i], active[profiles[i].UserId], ct).ConfigureAwait(false);
         }
     }
 

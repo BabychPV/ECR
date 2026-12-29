@@ -59,6 +59,9 @@ public sealed record VersionMigrationRunResult(
 {
     /// <summary>F183: the columns with typed numbers the next load may replace; <c>null</c> - none.</summary>
     public IReadOnlyList<string>? TypedNotRecognised { get; init; }
+
+    /// <summary>B09: paused mappings of the sources that stay on the columns of the old version: the new one does not have them.</summary>
+    public int PausedMappingsLeft { get; init; }
 }
 
 /// <summary>Стадії переносу, які сховище називає приймачу прогресу.</summary>

@@ -257,10 +257,13 @@ internal sealed class SourceDependencyWorld(SqlServerFixture sql)
         };
 
     /// <summary>Справжній граф залежностей (без вікна ревізії — свіжі дані тесту видно одразу).</summary>
-    public static IDependencyGraphProvider Graph(EcrDbContext db)
+    /// <remarks>Jobs of one process share <paramref name="memory"/>, as in the product. Without it each call reads the graph of the whole database anew.</remarks>
+    public static IDependencyGraphProvider Graph(EcrDbContext db, IMemoryCache? memory = null)
         => new ScopedGraph(new DependencyGraphProvider(
-            db, new MemoryCache(new MemoryCacheOptions()), new RealFormulaEngine(), new MethodologyRegistryEdges(db),
+            db, memory ?? NewMemory(), new RealFormulaEngine(), new MethodologyRegistryEdges(db),
             new CacheLifetimes(TimeSpan.FromMinutes(30), TimeSpan.FromMinutes(30), TimeSpan.Zero)));
+
+    public static IMemoryCache NewMemory() => new MemoryCache(new MemoryCacheOptions());
 
     private sealed class ScopedGraph(IDependencyGraphProvider inner) : IDependencyGraphProvider
     {

@@ -35,7 +35,7 @@ namespace Ecr.Api.Tests;
 /// <see cref="Без_права_403_View_лише_читає_404_на_відсутню_таблицю"/>.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CellSourceBindingsApiTests(SqlServerFixture sql)
+public sealed partial class CellSourceBindingsApiTests(SqlServerFixture sql)
 {
     private const string Password = "Cell-Binding-Api-2026!";
     private static readonly Uri Bindings = new("/api/v1/cell-bindings", UriKind.Relative);
@@ -452,9 +452,10 @@ public sealed class CellSourceBindingsApiTests(SqlServerFixture sql)
     }
 
     /// <summary>Користувач із заданими функціональними правами і, якщо задано, грантом на проєкт.</summary>
-    private async Task<HttpClient> SignedInAsync(EcrApiFactory app, string[] permissions, int? projectId, GrantLevel? level)
+    private async Task<HttpClient> SignedInAsync(
+        EcrApiFactory app, string[] permissions, int? projectId, GrantLevel? level, HttpClient? client = null)
     {
-        var client = app.CreateClient();
+        client ??= app.CreateClient();
         var name = $"csb_{Guid.NewGuid():N}"[..20];
 
         await using (var db = NewDb())

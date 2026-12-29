@@ -117,6 +117,47 @@ public sealed class ApprovalRouteHttpTests(SqlServerFixture sql)
         Assert.False(await ReadRouteAsAdminAsync(stand.ProjectId).ConfigureAwait(true));
     }
 
+    /// <summary>J02: whoever sees the project reads its name in the refusal; whoever does not reads the number only, nowhere the name.</summary>
+    /// <remarks>Mutation: the check of the level taken out of <c>ReadableNames</c> - the second half is red.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "J02")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_refusal_has_the_name_of_the_project_only_for_who_sees_it(bool sees)
+    {
+        var stand = await ArrangeAsync(1).ConfigureAwait(true);
+        var other = await ArrangeAsync(1).ConfigureAwait(true);
+        var name = $"North field {Guid.NewGuid():N}";
+        await using (var db = Db())
+        {
+            var json = $$"""{"en":"{{name}}"}""";
+            var changed = await db.Database
+                .ExecuteSqlAsync($"UPDATE doc.Project SET NameL10n = {json} WHERE Id = {stand.ProjectId}")
+                .ConfigureAwait(true);
+            Assert.Equal(1, changed);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var reader = await SignedInAsync(app, ["Project.Manage"], sees ? stand.ProjectId : other.ProjectId, GrantLevel.Read)
+            .ConfigureAwait(true);
+        using var put = await reader.PutAsJsonAsync(RouteOf(stand.ProjectId), new { roleIds = stand.RoleIds }).ConfigureAwait(true);
+
+        // A project the person does not see answers as one that does not exist (S17).
+        var refusal = sees
+            ? await RefusalAsync(app, put, HttpStatusCode.Forbidden, "ECR-AUTH-0403").ConfigureAwait(true)
+            : await RefusalAsync(app, put, HttpStatusCode.NotFound, "ECR-PRJ-0404").ConfigureAwait(true);
+        Assert.Equal(sees, refusal.Body.Contains(name, StringComparison.Ordinal));
+        if (sees)
+        {
+            using var problem = JsonDocument.Parse(refusal.Body);
+            var detail = problem.RootElement.GetProperty("detail").GetString();
+            Assert.Contains($"\"{name}\"", detail, StringComparison.Ordinal);
+            Assert.Contains("administrator", detail, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

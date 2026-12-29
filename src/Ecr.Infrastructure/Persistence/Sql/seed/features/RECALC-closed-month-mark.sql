@@ -16,7 +16,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'sheet.inputClosedMonth', N'ru', N'{month}: пересчитано после закрытия ввода'),
     (N'sheet.inputClosedMonth', N'kz', N'{month}: жабылғаннан кейін қайта есептелді'),
     (N'sheet.inputClosedYearTotal', N'ru', N'Данные за год изменил {cause}'),
-    (N'sheet.inputClosedYearTotal', N'kz', N'Жыл деректерін өзгерткен ай: {cause}'),
+    (N'sheet.inputClosedYearTotal', N'kz', N'Жыл деректерін өзгерткен кезең: {cause}'),
     (N'sheet.inputClosedYearTotalHint', N'ru', N'данные за весь год, например итог, хранятся в месяце, закрытом для ввода: {month}. Числа самого этого месяца не изменились.'),
     (N'sheet.inputClosedYearTotalHint', N'kz', N'бүкіл жылдың деректері, мысалы қорытындысы, енгізу жабылған айда сақталады: {month}. Осы айдың өз сандары өзгерген жоқ.'),
     (N'sheet.inputClosedYearTotalOther', N'ru', N'Данные за год изменились после закрытия ввода'),

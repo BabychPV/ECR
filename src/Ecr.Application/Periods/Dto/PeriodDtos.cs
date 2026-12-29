@@ -43,6 +43,7 @@ namespace Ecr.Application.Periods.Dto;
 /// розкрило б приховане (R-8, <c>SheetVisibility</c>). Лічильника пізніх правок немає навмисно: індексу по
 /// <c>aud.CellChange.IsLateEdit</c> немає.
 /// </param>
+/// <param name="PeriodStart">First calendar day of the period: it does not follow from the key in a project of quarters.</param>
 public sealed record PeriodDto(
     int Id,
     int PeriodKey,
@@ -55,7 +56,8 @@ public sealed record PeriodDto(
     bool IsCurrent,
     DateTimeOffset? ReopenedUntil,
     DateOnly PeriodEnd,
-    int? NotSubmittedSheets = null);
+    int? NotSubmittedSheets = null,
+    DateOnly? PeriodStart = null);
 
 /// <summary>Календар проєкту.</summary>
 /// <remarks>

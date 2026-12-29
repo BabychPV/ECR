@@ -16,7 +16,7 @@ const spec = JSON.parse(readFileSync(resolve(process.cwd(), '../../contracts/ope
 /** Action → the modules that react to its success. */
 const ChangesData: Readonly<Record<string, readonly string[]>> = {
   // Typing, paste, fill, clear, undo/redo, formula override and restore, «restore my edits» - all are this one request.
-  'PATCH /cells': ['features/grid/useCellPatch.ts', 'features/grid/autosave.ts'],
+  'PATCH /cells': ['features/grid/useCellPatch.ts', 'features/grid/documentPending.ts'],
   'POST /rows': ['features/grid/useAddRow.ts'],
   'DELETE /tables/{}/rows/{}': ['features/grid/useDeleteRow.ts'],
   'POST /import/apply': ['features/import/ImportPanel.tsx', 'features/import/followImportJob.ts'],

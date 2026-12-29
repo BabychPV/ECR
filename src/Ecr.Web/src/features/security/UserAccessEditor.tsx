@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type JSX } from 'react';
+import { Suspense, useEffect, useRef, useState, type JSX } from 'react';
 import { Button, Combobox, Group, MultiSelect, Stack, Text, TextInput } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -24,6 +24,7 @@ import { isAdministratorRole, isDocumentRole } from './roleScope';
 import { scopeProblem } from './roleScope';
 import { DatedRoleNotices } from './DatedRoleNotices';
 import { roleLabel } from './roleLabel';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /*
  * ⛔ Do not remove as an "unused export" (D-132, measured 2026-10-24). Rollup places a module in a shared chunk by the SET of
@@ -38,7 +39,7 @@ export { Select as SelectChunkAnchor } from '@mantine/core';
 
 // ⚠ The effective-access breakdown (FR-6.16) is a separate chunk: it is not visible in the dialog until the administrator
 // presses the button, so the security page does not pay a single byte for it.
-const EffectiveAccessPanel = lazy(async () => ({
+const EffectiveAccessPanel = lazyPart(async () => ({
   default: (await import('./EffectiveAccessPanel')).EffectiveAccessPanel,
 }));
 

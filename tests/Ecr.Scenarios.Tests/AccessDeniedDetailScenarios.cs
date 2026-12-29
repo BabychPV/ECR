@@ -56,7 +56,9 @@ public sealed class AccessDeniedDetailScenarios(SqlServerFixture sql)
         // каталогом (англійською — єдина мова, для якої сьогодні заповнений
         // сам ключ) І несе код права — а не залишається сирим українським
         // реченням обробника.
-        Assert.Equal("Requires permission Document.View", detail);
+        // J03: the right has its name, the code stays in brackets for the administrator, and the person reads whom to ask.
+        Assert.Equal(
+            "This needs the permission \"View documents (Document.View)\". Ask your administrator to give it to you.", detail);
         Assert.DoesNotContain("Потрібне", detail, StringComparison.Ordinal);
 
         // Структурована подробиця (Q-238-style Extensions) несе той самий

@@ -65,14 +65,15 @@ internal static class MirroredRowCreation
     /// <param name="approved">
     /// R4: leaves out the months approved before these rows; reopening such a month adds them. <c>null</c> - every month gets them.
     /// </param>
-    /// <returns>Непорожні набори і наявні рядки цих ключів по екземплярах (<c>TableInstanceId</c> → ключ → <c>TableRow.Id</c>).</returns>
-    public static async Task<(List<RowCreationBatch> Batches, Dictionary<long, Dictionary<string, long>> Present)> BatchesAsync(
+    /// <returns>Непорожні набори і наявні рядки цих ключів по екземплярах (<c>TableInstanceId</c> → ключ → <c>TableRow.Id</c>). <c>Closed</c> - the approved months that do not count the rows, the first month too, although it holds them.</returns>
+    public static async Task<(List<RowCreationBatch> Batches, Dictionary<long, Dictionary<string, long>> Present, IReadOnlySet<int> Closed)> BatchesAsync(
         IRowStore rows, IReadOnlyList<TableInstanceRef> instances, IReadOnlyList<RowKey> keys, int ordinal, CancellationToken ct,
         ApprovedMonths? approved = null)
     {
+        IReadOnlySet<int> closed = NoMonths;
         if (approved is not null && instances.Count > 0)
         {
-            var closed = await rows
+            closed = await rows
                 .MonthsApprovedBeforeNewRowsAsync(
                     instances[0].DocumentId, approved.SheetDefId, [.. instances.Select(i => i.PeriodKey)], ct)
                 .ConfigureAwait(false);
@@ -115,6 +116,8 @@ internal static class MirroredRowCreation
             }
         }
 
-        return (batches, present);
+        return (batches, present, closed);
     }
+
+    private static readonly IReadOnlySet<int> NoMonths = new HashSet<int>();
 }

@@ -24,7 +24,7 @@ namespace Ecr.Api.Tests;
 /// </remarks>
 public sealed partial class DocumentVersionMigrationTests
 {
-    private static Task<HttpResponseMessage> PostRangeAsync(
+    internal static Task<HttpResponseMessage> PostRangeAsync(
         HttpClient client, Scenario s, bool dryRun, string range, int? fromPeriodKey, string mode = "Safe", object? renames = null)
         => client.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Doc.DocumentId.ToString(System.Globalization.CultureInfo.InvariantCulture)}/migrate-version", UriKind.Relative),
@@ -387,7 +387,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// The views of a template version. The job of the host over all templates makes the same views and may take a template over; the generator then
     /// asks to come again later (<see cref="Ecr.Infrastructure.Jobs.JobDeferredException"/>), as the queue does. After the last attempt its reason is the failure.
     /// </summary>
-    private static async Task GenerateViewsAsync(Ecr.Infrastructure.Reporting.ReportViewGenerator generator, int templateVersionId)
+    internal static async Task GenerateViewsAsync(Ecr.Infrastructure.Reporting.ReportViewGenerator generator, int templateVersionId)
     {
         const int attempts = 10;
         for (var attempt = 1; ; attempt++)

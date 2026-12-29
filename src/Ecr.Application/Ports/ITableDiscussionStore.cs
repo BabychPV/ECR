@@ -138,8 +138,11 @@ public interface ITableDiscussionStore
     /// <summary>Імена активних і неактивних користувачів за id.</summary>
     public Task<IReadOnlyDictionary<int, string>> UserNamesAsync(IReadOnlyCollection<int> userIds, CancellationToken ct);
 
-    /// <summary>Непрочитані згадки користувача, найновіші першими (до <paramref name="take"/>).</summary>
-    public Task<IReadOnlyList<TableDiscussionMentionRow>> MyMentionsAsync(int userId, int take, CancellationToken ct);
+    /// <summary>
+    /// Непрочитані згадки користувача, найновіші першими (до <paramref name="take"/>); <paramref name="beforeMessageId"/> - only those older than
+    /// this message, <c>null</c> - from the newest one.
+    /// </summary>
+    public Task<IReadOnlyList<TableDiscussionMentionRow>> MyMentionsAsync(int userId, long? beforeMessageId, int take, CancellationToken ct);
 
     // ── запис (у транзакції викликача) ─────────────────────────────────────────────
 

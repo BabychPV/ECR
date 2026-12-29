@@ -184,7 +184,7 @@ test.describe('Projects 08.11', () => {
     const archive = page.getByRole('button', { name: 'Archive project…' });
     await expect(archive).toBeVisible({ timeout: 60_000 });
     await expect(archive).toBeDisabled();
-    await expect(page.locator('[data-lifecycle-reason="archive"]')).toContainText('All months must be locked; open:');
+    await expect(page.locator('[data-lifecycle-reason="archive"]')).toContainText('All periods must be locked; open:');
     await expect(page.locator('[data-lifecycle-reason="activate"]')).toHaveText('Already active.');
     // ✎ fx-lifecycle-not-submitted-grouped (огляд #1257): повернуте на доопрацювання — рядок на документ; аркуші приходять запитом відкритої групи.
     const groups = page.getByTestId('archive-returned-document');
@@ -254,7 +254,7 @@ test.describe('Projects 08.11', () => {
     const row = page.locator(`[data-document-row="${card.businessKey}"]`);
     await expect(row).toBeVisible({ timeout: 60_000 });
     await expect(page.locator('[data-documents-month]')).toHaveCount(0);
-    await expect(page.getByRole('combobox', { name: /^Month$/ })).toHaveCount(0);
+    await expect(page.getByRole('combobox', { name: /^(Month|Period)$/ })).toHaveCount(0);
 
     const calendars = await Promise.all(
       (await ok<{ items: { id: number }[] }>(await page.request.get('/api/v1/projects?limit=500'), 'projects')).items.map(async (p) =>

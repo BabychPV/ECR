@@ -85,6 +85,9 @@ public sealed class CalcSubjectStreamService(
     /// <summary>Ключ: код зайнятий.</summary>
     public const string CodeTakenKey = "err.ECR-CALC-0409.calcSubjectCodeTaken";
 
+    /// <summary>D04: the code of a stream does not change after its creation.</summary>
+    public const string CodeFixedKey = "err.ECR-CALC-0422.calcSubjectCodeFixed";
+
     /// <summary>✎ project-window (етап 4, §7.3): дати проєктів прив'язок потоку перетинаються.</summary>
     public const string ProjectOverlapKey = "err.ECR-CALC-0409.calcSubjectStreamProjectOverlap";
 
@@ -165,7 +168,16 @@ public sealed class CalcSubjectStreamService(
     public async Task<CalcSubjectStreamDto> UpdateAsync(int id, CalcSubjectStreamDto config, CancellationToken ct)
     {
         _ = await RequireWriteAsync(ct).ConfigureAwait(false);
-        _ = await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
+        var stored = await admin.LoadAsync(id, ct).ConfigureAwait(false) ?? throw NotStream(id);
+        if (!string.Equals(config.Code?.Trim(), stored.Code, StringComparison.Ordinal))
+        {
+            // The store never writes the code of a stream that exists: "Saved" with the old code would be untrue.
+            throw new BusinessRuleException(
+                "ECR-CALC-0422",
+                $"The code of stream {stored.Code} cannot be changed.",
+                new Dictionary<string, object?> { ["messageKey"] = CodeFixedKey, ["field"] = "code", ["code"] = stored.Code });
+        }
+
         await ValidateAsync(id, config, ct).ConfigureAwait(false);
         await admin.SaveAsync(id, config, ct).ConfigureAwait(false);
         await ApplyScheduleAsync(id, config, ct).ConfigureAwait(false);

@@ -4,7 +4,8 @@ import { act, render, screen, fireEvent } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { TableSliceDto } from '@/api/types';
-import { cancelAutosave, useDocumentPending } from '../autosave';
+import { cancelAutosave } from '../autosave';
+import { useDocumentPending } from '../documentPending';
 import { resetPending } from '../pendingStore';
 import { DocumentGrid } from '../DocumentGrid';
 // The grid loads it when it mounts; here it must be ready at the first paste.

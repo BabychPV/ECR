@@ -49,15 +49,12 @@ public sealed class RegistryImpactRunPagesTests(ITestOutputHelper output)
                 ? "UPDATE STATISTICS calc.CalculationRun WITH ROWCOUNT = 1, PAGECOUNT = 1; ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;"
                 : "UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN; ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;");
 
-            // The lowest of a few: the first ones also pay for the plans.
-            var pages = long.MaxValue;
-            for (var i = 0; i < 4; i++)
+            var (pages, _) = await PagesOf.SmallestAsync(db, async () =>
             {
-                var start = await PagesAsync(db);
                 var rows = await new RegistryImpactStore(db).ListImpactedAsync(registry, null, 1_000, CancellationToken.None);
-                pages = Math.Min(pages, await PagesAsync(db) - start);
                 Assert.Equal(Documents, rows.Count);
-            }
+                return rows.Count;
+            });
 
             // A month: its run and its row, and the run of the whole project, 3 pages each; twice that for the rest and for what the run recorded.
             var numbers = $"{pages} pages for {Documents} months beside {OldRuns} old runs";
@@ -68,13 +65,6 @@ public sealed class RegistryImpactRunPagesTests(ITestOutputHelper output)
         {
             await own.DisposeAsync();
         }
-    }
-
-    private static async Task<long> PagesAsync(EcrDbContext db)
-    {
-        await using var command = db.Database.GetDbConnection().CreateCommand();
-        command.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-        return Convert.ToInt64(await command.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
     }
 
     /// <summary>Documents of one project, each with a table that reads the registry, a current run of another sheet and many old runs.</summary>

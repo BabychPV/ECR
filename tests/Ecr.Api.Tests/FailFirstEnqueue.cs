@@ -87,9 +87,10 @@ internal class FailFirstEnqueue : DispatchProxy
         {
             services.RemoveAll<IRecalcOutbox>();
 
-            // The publish handler writes its parts to the outbox, so without the outbox it cannot be built.
+            // These two write to the outbox themselves, so without the outbox they cannot be built.
             services.RemoveAll<IRecalcIntentHandler>();
             services.RemoveAll<Ecr.Application.Calculations.MethodologyPublishedIntentHandler>();
+            services.RemoveAll<Ecr.Application.Calculations.ChangedSettingsIntentHandler>();
 
             // Stores the months of a reopened or migrated document in the outbox; the sites of these tests do not ask for it.
             services.RemoveAll<IUnlockedMonthRecalculation>();

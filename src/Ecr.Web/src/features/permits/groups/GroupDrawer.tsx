@@ -6,7 +6,6 @@ import { language, t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { DetailDrawer, useDetailPanel } from '@/shared/ui/DetailDrawer';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { problemText } from '@/shared/ui/problemText';
@@ -37,6 +36,7 @@ import { focusAfterDelete, neighbourOf, rowOf } from './focusAfterDelete';
 import { LocalizedTextarea } from './LocalizedTextarea';
 import { useDirtyDrawerExit } from './useDirtyDrawerExit';
 import { useCreateGroup, useDeleteGroup, useReplaceGroupTypes, useUpdateGroup } from './useGroups';
+import { keptRead } from '@/shared/ui/keptRead';
 
 const FormId = 'permit-group-form';
 
@@ -269,6 +269,8 @@ export function GroupDrawer({ group, canEdit, onDirtyChange, switchRequested = f
   const title = isNew ? t('permits.groups.drawer.newTitle') : groupName({ code: group.code, nameL10n: draft.name }, lang);
   const readOnly = !canEdit;
 
+  const typesRead = keptRead(types);
+
   return (
     <DetailDrawer
       panelId={panelId}
@@ -359,9 +361,9 @@ export function GroupDrawer({ group, canEdit, onDirtyChange, switchRequested = f
             data-group-field="active"
           />
 
-          {types.error !== null && <ErrorAlert error={types.error} onRetry={() => void types.refetch()} />}
-          {types.error === null && types.isPending && <Skeleton height={60} radius="sm" data-group-types="pending" />}
-          {types.error === null && !types.isPending && (
+          {typesRead.lost ?? typesRead.notice}
+          {typesRead.lost === null && types.data === undefined && <Skeleton height={60} radius="sm" data-group-types="pending" />}
+          {typesRead.lost === null && types.data !== undefined && (
             <MultiSelect
               label={t('permits.groups.field.types')}
               description={t('permits.groups.field.typesHint')}

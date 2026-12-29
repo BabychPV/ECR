@@ -1,7 +1,7 @@
 ﻿import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, it, expect, vi, afterEach } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { HealthPage, withDbDescription } from '@/pages/admin/HealthPage';
@@ -39,7 +39,7 @@ function respond(body: unknown, status = 200): void {
   );
 }
 
-function show(): void {
+function show(): QueryClient {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
   render(
@@ -49,6 +49,8 @@ function show(): void {
       </QueryClientProvider>
     </MantineProvider>,
   );
+
+  return client;
 }
 
 afterEach(() => {
@@ -314,5 +316,28 @@ describe('Дашборд здоров’я: 503 від /health/ready (аудит
     expect(alerts.length).toBeGreaterThan(0);
     expect(screen.queryByText('⟦health.notReady⟧')).toBeNull();
     expect(screen.queryByText('Database is unreachable.')).toBeNull();
+  });
+
+  it('F322: a poll that fails leaves the last report, but its states look old, not green', async () => {
+    let down = false;
+    stubReady(() =>
+      down
+        ? Promise.reject(new TypeError('Failed to fetch'))
+        : Promise.resolve(new Response(JSON.stringify({ ...sample, status: 'Healthy' }), { status: 200, headers: { 'Content-Type': 'application/json' } })),
+    );
+    const client = show();
+    await screen.findByText(sample.checks[0]!.description);
+    const badges = (): number => document.querySelectorAll('.mantine-Badge-root').length;
+    await waitFor(() => expect(badges()).toBeGreaterThan(1));
+    expect(document.querySelector('[data-old-state]')).toBeNull();
+
+    down = true;
+    await client.invalidateQueries({ queryKey: ['health', 'ready'] });
+
+    await waitFor(() => expect(document.querySelector('[data-not-read-again]')).not.toBeNull());
+    expect(screen.getByText(sample.checks[0]!.description)).toBeDefined();
+    // The summary and every check: a muted text with the time in place of the badge.
+    expect(document.querySelectorAll('[data-old-state]')).toHaveLength(sample.checks.length + 1);
+    expect(badges()).toBe(0);
   });
 });

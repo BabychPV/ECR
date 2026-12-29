@@ -17,7 +17,7 @@ export interface ConflictColumn {
 /**
  * Both values of a conflict as text.
  *
- * ⚠ A list entry by its name, a unit by its code, a date without the midnight hour, yes/no in the reader's language: the
+ * ⚠ A list entry by its name, a unit by its name, a date without the midnight hour, yes/no in the reader's language: the
  * identifiers and records of the store say nothing to the person who decides. A number keeps every digit (`cellText`): rounded
  * as in the cell, two different numbers could read as one.
  */

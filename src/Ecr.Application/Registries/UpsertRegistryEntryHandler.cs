@@ -30,7 +30,9 @@ public sealed class UpsertRegistryEntryHandler(
     Rules.IRegistryRuleEngine? rules = null,
     IRegistryHierarchyStore? hierarchy = null,
     Nae.NaeTreeNodePolicy? nae = null,
-    FlaringRegistryLock? flaring = null)
+    FlaringRegistryLock? flaring = null,
+    IRegistryRowsQuery? rows = null,
+    IUiStringCatalog? texts = null)
 {
     // ⚠ `nae` (типи вузлів НАЕ, людина 03.11) — правила дерева НАЕ: назва en, похідні RegionCode/AreaCode, унікальність номера
     // в області. Контейнер підставляє його завжди; без нього (ручні тести) дерево НАЕ пишеться як звичайний довідник.
@@ -85,6 +87,10 @@ public sealed class UpsertRegistryEntryHandler(
     /// Код зайнятий або невалідний; <c>422 ECR-REG-4221</c> — порушено правило рівня <c>Error</c>
     /// (власне правило запису або правило батька композиції), запис відкочено.
     /// </exception>
+    /// <exception cref="ConcurrencyConflictException">
+    /// <c>409 ECR-REG-4093 entryFieldsChanged</c>: a field of this save was changed by somebody else after <c>dto.BaseVersion</c> was
+    /// read; nothing is written. Changes of other fields stay, and this save is made on top of them.
+    /// </exception>
     public async Task<RegistryEntryUpsertResult> HandleWithWarningsAsync(
         RegistryEntryUpsertDto dto, string? registryCode, CancellationToken ct)
     {
@@ -124,6 +130,15 @@ public sealed class UpsertRegistryEntryHandler(
         // ⛔ D-211: записи External-довідника — лише синком з AF. Гард → запис → правила.
         ExternalRegistryGuard.EnsureManualEditAllowed(definition);
 
+        // ⛔ D01: the version is read BEFORE the record is loaded for the first time and compared again under the locks: a save that
+        // commits in between is never written over with what was loaded before it.
+        RegistryRowsSlice? now = null;
+        if (dto.Id is { } versioned && dto.BaseVersion is not null)
+        {
+            var query = rows ?? throw new InvalidOperationException("IRegistryRowsQuery is required to compare the version of a record.");
+            now = await query.ReadRowsAsync([versioned], asOfUtc: null, ct).ConfigureAwait(false);
+        }
+
         // ✎ DESIGN-sg-flaring §5.7 (C4): довідник факелів — GasComposition.Edit і замкнені періоди вікна запису. Upsert вікна
         // не змінює: наявний запис — зміна на всьому його вікні, новий — вставка без меж (D5: новий код дозволено).
         async Task<IReadOnlyCollection<FlaringRegistryEdit>> FlaringEditsAsync()
@@ -132,6 +147,11 @@ public sealed class UpsertRegistryEntryHandler(
                 : [FlaringRegistryEdit.Insert(null)];
 
         await ExternalRegistryGuard.EnsureFlaringEditAllowedAsync(definition, FlaringEditsAsync, flaring, ct).ConfigureAwait(false);
+
+        if (now is not null)
+        {
+            dto = await OnTopOfOthersAsync(definition, dto, now, ct).ConfigureAwait(false);
+        }
 
         // ⛔ L1-13: батько з тіла запиту — живий запис ЦЬОГО довідника (ієрархія). Раніше не звірявся: запис
         // чужого довідника ставав батьком, неіснуючий id — 500 на зовнішньому ключі (оракул існування id).
@@ -249,6 +269,13 @@ public sealed class UpsertRegistryEntryHandler(
         await uow.ExecuteInTransactionAsync(
             async token =>
             {
+                if (now is not null)
+                {
+                    await RegistryEntryVersionCheck
+                        .EnsureStillAsync(rows!, registries, definition, entry, now.Versions.GetValueOrDefault(entry.Id), token)
+                        .ConfigureAwait(false);
+                }
+
                 // N2: the placement was validated before the transaction; take the tree lock (the row move/retire write) and
                 // validate once more on fresh data, so a concurrent move cannot slip a cycle or a wrong level past the check.
                 if (placement is { } p && hierarchy is not null)
@@ -278,6 +305,119 @@ public sealed class UpsertRegistryEntryHandler(
             ct).ConfigureAwait(false);
 
         return new RegistryEntryUpsertResult(entry.Id, check.Warnings);
+    }
+
+    /// <summary>
+    /// D01: what this person changed, on top of what others have saved since the form was opened. A name, parent or value the form only
+    /// carries along is left out, so it does not go back over a newer one.
+    /// </summary>
+    /// <param name="definition">Registry.</param>
+    /// <param name="dto">The save; <c>BaseVersion</c> is given.</param>
+    /// <param name="now">Values and version as they are now.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="ConcurrencyConflictException"><c>ECR-REG-4093</c>: the same fields were changed.</exception>
+    private async Task<RegistryEntryUpsertDto> OnTopOfOthersAsync(
+        RegistryDef definition, RegistryEntryUpsertDto dto, RegistryRowsSlice now, CancellationToken ct)
+    {
+        var id = dto.Id!.Value;
+        if (!now.Versions.TryGetValue(id, out var current))
+        {
+            return dto; // No such record: the load below says so.
+        }
+
+        var readable = Rows.RegistryRowVersion.TryDecode(dto.BaseVersion, out var opened);
+        if (readable && opened == current)
+        {
+            return dto;
+        }
+
+        var entry = await LoadAsync(id, definition, ct).ConfigureAwait(false);
+        var then = readable ? await rows!.FindEntryAsOfAsync(id, opened, ct).ConfigureAwait(false) : null;
+        if (then is null)
+        {
+            throw RegistryEntryVersionCheck.Changed(entry);
+        }
+
+        var labels = new List<string>();
+        var display = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase);
+        var renamed = false;
+        foreach (var (language, text) in dto.Display?.Values ?? new Dictionary<string, string>())
+        {
+            var (typed, before, stored) = (NullIfBlank(text), NameIn(then.DisplayL10n, language), NameIn(entry.DisplayL10n, language));
+            if (typed == before || typed == stored)
+            {
+                continue;
+            }
+
+            display[language] = text;
+            renamed |= before != stored;
+        }
+
+        if (renamed)
+        {
+            labels.Add("registries.name");
+        }
+
+        var parent = dto.ParentEntryId;
+        if (then.ParentEntryId != entry.ParentEntryId || then.LevelId != entry.LevelId)
+        {
+            if (dto.LevelCode is not null || (parent != then.ParentEntryId && parent != entry.ParentEntryId))
+            {
+                labels.Add("registries.parent");
+            }
+
+            parent = entry.ParentEntryId;
+        }
+
+        var valuesThen = (await rows!.ReadRowsAsync([id], opened, ct).ConfigureAwait(false)).Values.ToDictionary(v => v.RegistryFieldDefId);
+        var valuesNow = now.Values.ToDictionary(v => v.RegistryFieldDefId);
+        var typedValues = RegistryUserNumbers.Parse(definition, dto.Values, Localization.NumberCulture.ForLanguage(currentUser.Language));
+        var fields = definition.Fields
+            .Where(f => typedValues.TryGetValue(f.Code, out var typed)
+                && Held(valuesNow.GetValueOrDefault(f.Id), f.DataType) is var stored
+                && !Equals(Held(valuesThen.GetValueOrDefault(f.Id), f.DataType), stored)
+                && !IsTyped(f, typed, stored))
+            .ToList();
+
+        if (labels.Count > 0 || fields.Count > 0)
+        {
+            throw await RegistryEntryVersionCheck.SameFieldsAsync(entry, labels, fields, texts, currentUser, ct).ConfigureAwait(false);
+        }
+
+        return dto with { Display = new LocalizedText(display), ParentEntryId = parent };
+    }
+
+    private static string? NullIfBlank(string? text) => string.IsNullOrWhiteSpace(text) ? null : text;
+
+    private static string? NameIn(LocalizedText name, string language)
+        => NullIfBlank(name.Values.FirstOrDefault(v => string.Equals(v.Key, language, StringComparison.OrdinalIgnoreCase)).Value);
+
+    /// <summary>The value of a field; <c>null</c> - not filled (a cleared value keeps its row).</summary>
+    private static object? Held(RegistryRowValue? value, CellDataType type)
+    {
+        if (value is null)
+        {
+            return null;
+        }
+
+        return (object?)value.Numeric ?? value.Text ?? (object?)value.Date ?? (object?)value.Bool ?? (object?)value.RefEntryId
+            ?? (type == CellDataType.Unit ? value.UnitId : null);
+    }
+
+    /// <summary>Whether the typed value is the one that is stored already, compared as it would be written.</summary>
+    private static bool IsTyped(RegistryFieldDef field, object? typed, object? stored)
+    {
+        var value = new RegistryValue(0L, field.Id);
+        try
+        {
+            value.Set(field.DataType, Documents.CellValueReader.Normalize(typed), field.UnitId);
+        }
+        catch (Domain.Abstractions.DomainException)
+        {
+            return false; // Not a value of this field: the refusal of the conflict comes first.
+        }
+
+        return Equals(RegistryEntryWriter.RawValue(value, field.DataType), stored);
     }
 
     /// <summary>

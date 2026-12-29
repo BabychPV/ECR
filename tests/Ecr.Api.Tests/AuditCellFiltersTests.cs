@@ -6,6 +6,7 @@ using System.Text.Json;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -312,6 +313,134 @@ public sealed class AuditCellFiltersTests(SqlServerFixture sql)
            + "&limit=50"
            + (filters.Length == 0 ? string.Empty : "&" + filters);
 
+    /// <summary>
+    /// Versions 1 = B, 2 = A, 3 = A and B; the project started on 2, moved to 1 with A renamed to B, back to 2, where A was typed, and on to 3. Whether the
+    /// entry belongs to A or to B of today is not certain: the history of A does not list it and has to say so. A column no rename concerns says nothing.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183L1")]
+    public async Task The_history_of_a_cell_says_that_an_entry_before_the_moves_may_be_missing()
+    {
+        using var app = new EcrApiFactory(sql);
+        var (arranged, secondA) = await ArrangeMovesAsync(app, renamedTo: 2);
+        await WriteChangeAsync(arranged.DocumentId, "R1", secondA, author: 1, UserEdit, late: false);
+
+        Assert.Equal((0, true), await SaidAsync(app, arranged, $"&rowKey=R1&columnDefId={C(1)}"));
+        Assert.Equal((0, false), await SaidAsync(app, arranged, $"&rowKey=R1&columnDefId={C(3)}"));
+    }
+
+    /// <summary>
+    /// The same moves, read as the log of the whole document. With B in the version of today the entry is listed under B and nothing is missing; without B
+    /// (it is column 5 of the former version) no column of today surely owns it: it is not listed, and the log says so. Not for another column alone.
+    /// </summary>
+    [Theory]
+    [InlineData(2, 1, false)]
+    [InlineData(5, 0, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183L1")]
+    public async Task The_log_of_a_document_says_that_an_entry_before_the_moves_may_be_missing(int renamedTo, int entries, bool mayMiss)
+    {
+        using var app = new EcrApiFactory(sql);
+        var (arranged, secondA) = await ArrangeMovesAsync(app, renamedTo);
+        await WriteChangeAsync(arranged.DocumentId, "R1", secondA, author: 1, UserEdit, late: false);
+
+        Assert.Equal((entries, mayMiss), await SaidAsync(app, arranged, string.Empty));
+        Assert.Equal((0, false), await SaidAsync(app, arranged, $"&columnDefId={C(3)}"));
+    }
+
+    /// <summary>
+    /// The same moves, read in the log of the sheet, in the changes since its submission and in the file: each of them says that an entry may be missing.
+    /// </summary>
+    [Theory]
+    [InlineData(2, false)]
+    [InlineData(5, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F183L1")]
+    public async Task The_log_of_a_sheet_the_changes_since_submission_and_the_file_say_that_an_entry_may_be_missing(int renamedTo, bool mayMiss)
+    {
+        using var app = new EcrApiFactory(sql);
+        var (arranged, secondA) = await ArrangeMovesAsync(app, renamedTo);
+        await WriteChangeAsync(arranged.DocumentId, "R1", secondA, author: 1, UserEdit, late: false);
+        int sheetId;
+        await using (var db = Context())
+        {
+            var column = C(1);
+            sheetId = await db.TableDefs.Where(t => db.ColumnDefs.Any(c => c.Id == column && c.TableDefId == t.Id))
+                .Select(t => t.SheetDefId).SingleAsync();
+            var state = new ApprovalState(arranged.DocumentId, sheetId, 202601);
+            state.Submit(1, DateTime.UtcNow);
+            db.ApprovalStates.Add(state);
+            await db.SaveChangesAsync();
+        }
+
+        var sheet = $"/api/v1/documents/{arranged.DocumentId}/sheets/{sheetId}";
+        Assert.Equal(mayMiss, await MayMissAsync(app, arranged.Client, $"{sheet}/activity?periodKey=202601&includeSystem=true&limit=50"));
+        Assert.Equal(mayMiss, await MayMissAsync(app, arranged.Client, $"{sheet}/changes-since-submission?periodKey=202601&limit=50"));
+
+        using var file = await arranged.Client.GetAsync(
+            new Uri(Url($"documentId={arranged.DocumentId}").Replace("/audit/cells?", "/audit/cells/export.csv?", StringComparison.Ordinal), UriKind.Relative));
+        Assert.True(file.IsSuccessStatusCode, $"{file.StatusCode}: {app.ErrorsText}");
+        Assert.Equal(
+            mayMiss,
+            file.Content.Headers.ContentDisposition?.ToString().Contains("-entries-may-be-missing.csv", StringComparison.Ordinal));
+    }
+
+    private static async Task<bool> MayMissAsync(EcrApiFactory app, HttpClient client, string url)
+    {
+        using var response = await client.GetAsync(new Uri(url, UriKind.Relative));
+        Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode} {url}: {app.ErrorsText}");
+        var page = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return page.TryGetProperty("mayMissEntries", out var said) && said.GetBoolean();
+    }
+
+    /// <summary>Version 1 has the column <paramref name="renamedTo"/>, version 2 has column 1; the project moved from 2 to 1 with this rename.</summary>
+    private async Task<(Arrangement Arranged, int SecondA)> ArrangeMovesAsync(EcrApiFactory app, int renamedTo)
+    {
+        var (first, secondA) = (0, 0);
+        var arranged = await ArrangeAsync(app, ["Security.ViewAudit", "Document.View"], async (db, templateId) =>
+        {
+            first = await FormerColumnAsync(db, templateId, "0.1.0.0", renamedTo);
+            secondA = await FormerColumnAsync(db, templateId, "0.2.0.0", 1);
+        });
+        await using var context = Context();
+        var projectId = await context.Documents.Where(d => d.Id == arranged.DocumentId).Select(d => d.ProjectId).SingleAsync();
+        context.ColumnRenames.Add(new ColumnRename(secondA, first));
+        context.ColumnRenameProjects.Add(new ColumnRenameProject(secondA, first, projectId));
+        await context.SaveChangesAsync();
+        return (arranged, secondA);
+    }
+
+    private static async Task<(int Entries, bool MayMiss)> SaidAsync(EcrApiFactory app, Arrangement arranged, string filter)
+    {
+        var response = await arranged.Client.GetAsync(new Uri(Url($"documentId={arranged.DocumentId}{filter}"), UriKind.Relative));
+        Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {app.ErrorsText}");
+        var page = await response.Content.ReadFromJsonAsync<JsonElement>();
+        return (page.GetProperty("items").GetArrayLength(), page.TryGetProperty("mayMissEntries", out var said) && said.GetBoolean());
+    }
+
+    /// <summary>A former version of the template with the table of the document and one of its columns.</summary>
+    private async Task<int> FormerColumnAsync(EcrDbContext db, int templateId, string number, int column)
+    {
+        var version = new TemplateVersion(templateId, number, 1, DateTime.UtcNow);
+        db.TemplateVersions.Add(version);
+        await db.SaveChangesAsync();
+        var sheet = new SheetDef(version.Id, EcrCode.Create($"AUDSH_{_tag}"), Text("Sheet"), 1);
+        db.SheetDefs.Add(sheet);
+        await db.SaveChangesAsync();
+        var table = new TableDef(
+            sheet.Id, EcrCode.Create($"AUDTB_{_tag}"), Text("Table"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+        db.TableDefs.Add(table);
+        await db.SaveChangesAsync();
+        var former = new ColumnDef(table.Id, EcrCode.Create($"AUDC{column}_{_tag}"), Text($"Col {column}"), column, CellDataType.Decimal);
+        db.ColumnDefs.Add(former);
+        await db.SaveChangesAsync();
+        return former.Id;
+    }
+
     /// <summary>Читає сторінку журналу й падає з текстом сервера на будь-якому не-200.</summary>
     private static async Task<List<JsonElement>> ReadAsync(
         HttpClient client, EcrApiFactory app, string filters)
@@ -371,13 +500,18 @@ public sealed class AuditCellFiltersTests(SqlServerFixture sql)
     /// <c>CanReadDocumentAsync</c> на кожному запиті з <c>documentId</c>
     /// (Q-177). Без нього кожен тест тут отримував би 403 і доводив би не те.
     /// </remarks>
-    private async Task<Arrangement> ArrangeAsync(EcrApiFactory app, string[] permissions)
+    private async Task<Arrangement> ArrangeAsync(
+        EcrApiFactory app, string[] permissions, Func<EcrDbContext, int, Task>? formerVersions = null)
     {
         await using var db = Context();
 
         var template = new Template(EcrCode.Create($"AUD_{_tag}"), Text("Template"), 1, DateTime.UtcNow);
         db.Templates.Add(template);
         await db.SaveChangesAsync().ConfigureAwait(false);
+        if (formerVersions is not null)
+        {
+            await formerVersions(db, template.Id).ConfigureAwait(false);
+        }
 
         var version = new TemplateVersion(template.Id, "1.0.0.0", 1, DateTime.UtcNow);
         db.TemplateVersions.Add(version);

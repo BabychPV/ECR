@@ -6,7 +6,7 @@ using Xunit;
 namespace Ecr.Api.Tests;
 
 /// <summary>F130: the calculations after an approval replace the one the approved number is known from.</summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorSharedNumberWaysTests
 {
     /// <summary>
     /// Only February is approved. The document is two hours old, the registry changed after that, the calculation of the approved number an hour ago.

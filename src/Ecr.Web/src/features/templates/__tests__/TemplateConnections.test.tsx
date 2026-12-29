@@ -47,7 +47,27 @@ const Plan: TemplateConnectionsDto = {
       methodologies: [],
     },
   ],
+  mixedUnits: [],
 };
+
+const MixedUnits = [
+  {
+    sheetNameL10n: name('Waste'),
+    tableNameL10n: name('Totals'),
+    namesL10n: ['A', 'B'].map(name),
+    formulas: 3,
+    unitsL10n: ['kg', 't'].map(name),
+    chosenInRows: false,
+  },
+  {
+    sheetNameL10n: name('Losses'),
+    tableNameL10n: name('Losses'),
+    namesL10n: [name('Total')],
+    formulas: 1,
+    unitsL10n: [],
+    chosenInRows: true,
+  },
+];
 
 function Harness({ children }: { readonly children: JSX.Element }): JSX.Element {
   const [client] = useState(() => new QueryClient());
@@ -103,6 +123,26 @@ describe('TemplateConnections', () => {
       </Harness>,
     );
     expect(fetchMock).not.toHaveBeenCalled();
+  });
+
+  it('names the formulas that combine amounts in different units: sheet, table, column, units, and what to do', async () => {
+    fetchMock.mockResolvedValue({ connectedColumns: 0, leftColumns: 0, connected: [], left: [], mixedUnits: MixedUnits } as never);
+    render(
+      <Harness>
+        <TemplateConnectionsNote templateVersionId={42} enabled />
+      </Harness>,
+    );
+
+    expect(await screen.findByText('Formulas combine or compare amounts in different units: 4')).toBeTruthy();
+    const lines = [...document.querySelectorAll('[data-mixed-units] li')].map((line) => line.textContent ?? '');
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('Waste · Totals: A, B, and 1 more');
+    expect(lines[0]).toContain('kg, t');
+    expect(document.querySelector('[data-mixed-units]')?.textContent).toContain('CONVERT');
+    expect(lines[1]).toContain('Losses: Total');
+    expect(lines[1]).toContain('chosen in each row');
+    expect(document.querySelector('[data-connected], [data-left]')).toBeNull();
+    expect(document.body.textContent).not.toContain('⟦');
   });
 
   it('says in one line that the check failed', async () => {

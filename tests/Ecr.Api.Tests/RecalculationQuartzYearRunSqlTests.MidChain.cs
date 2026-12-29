@@ -150,6 +150,54 @@ public sealed partial class RecalculationQuartzYearRunSqlTests
         }
     }
 
+    /// <summary>
+    /// The first calculation of the year is at January when the methodology of March is switched off. March has no run yet, so the change marks nobody:
+    /// March has to be calculated without the methodology.
+    /// </summary>
+    /// <remarks>Mutation: keep the bindings of the first month for the whole chain - March has results of the methodology and looks current.</remarks>
+    [Fact]
+    [Trait("Finding", "G09")]
+    public async Task Binding_changed_during_the_first_calculation_of_a_year_counts_for_the_later_months()
+    {
+        var world = await ArrangeAsync();
+        await using var provider = Provider();
+        await provider.GetRequiredService<ITemplateLayoutRegistry>().RefreshAsync(CancellationToken.None);
+        var press = new HookProgress((step, formulasDone) => step == 1 && formulasDone, () => ExecuteAsync(
+            """
+            UPDATE cfg.CalculationBinding SET IsActive = 0 WHERE TableDefId = @table AND OutputCode = @output;
+            IF @@ROWCOUNT <> 1 THROW 50000, N'no binding', 1;
+            """,
+            ("@table", world.Doc.TableDefId), ("@output", Code("M", 3))));
+
+        await RunAsync(provider, YearRequest(world), press);
+
+        Assert.True(press.Fired);
+        Assert.Equal(Code("M", 3) + "|", await ResultAsync(world, 3));
+        Assert.Equal(ExpectedResults(4), await ResultAsync(world, 4));
+    }
+
+    /// <summary>
+    /// The same change together with two others: the ids of the bindings switched on have the same sum of squares as the id of the one switched off.
+    /// </summary>
+    /// <remarks>Mutation: compare a sum over the ids instead of the bindings - March has results of the methodology.</remarks>
+    [Fact]
+    [Trait("Finding", "G09")]
+    public async Task Bindings_changed_with_an_equal_sum_of_squared_ids_count_for_the_later_months()
+    {
+        var world = await ArrangeAsync();
+        await ExecuteAsync(SquareSumBindings.ArrangeSql, ("@table", world.Doc.TableDefId), ("@output", Code("M", 3)));
+        await using var provider = Provider();
+        await provider.GetRequiredService<ITemplateLayoutRegistry>().RefreshAsync(CancellationToken.None);
+        var press = new HookProgress((step, formulasDone) => step == 1 && formulasDone, () => ExecuteAsync(
+            SquareSumBindings.SwitchSql, ("@table", world.Doc.TableDefId), ("@output", Code("M", 3))));
+
+        await RunAsync(provider, YearRequest(world), press);
+
+        Assert.True(press.Fired);
+        Assert.Equal(Code("M", 3) + "|", await ResultAsync(world, 3));
+        Assert.Equal(ExpectedResults(4), await ResultAsync(world, 4));
+    }
+
     private static async Task RunAsync(ServiceProvider provider, object payload, IJobProgress progress)
     {
         await using var scope = provider.CreateAsyncScope();

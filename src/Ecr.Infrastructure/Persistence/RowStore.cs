@@ -109,6 +109,9 @@ public sealed class RowStore(
                                       && db.ApprovedLateColumns.Any(late => late.ApprovalStateId == approval.Id)
                                 select approval.Id)
                             .Any(),
+                        HasApprovedSheet = db.ApprovalStates.Any(
+                            a => a.DocumentId == instance.DocumentId && a.PeriodKey == instance.PeriodKeyValue && a.SheetCopyId == null
+                                 && a.Status == Domain.Enums.DocumentStatus.Approved),
                     },
                 r => r.TableInstanceId,
                 ct).ConfigureAwait(false))
@@ -201,8 +204,7 @@ public sealed class RowStore(
     /// <c>TableInstanceId IN (…)</c>), і сторож <c>WR-05</c>
     /// (<c>PartitionKeyQueryTests</c>) бере його як будь-яку публічну фабрику.
     ///
-    /// ⚠ Архівний фолбек (F-13) — ті самі три читання <c>arc.*</c>, лише на
-    /// порожньому гарячому результаті. Гарячий шлях платить одним запитом.
+    /// The archive (F-13) is asked only when no live row was found: one more command.
     /// </remarks>
     public async Task<IReadOnlyList<RowState>> GetRowsAsync(
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
@@ -242,41 +244,40 @@ public sealed class RowStore(
                         r.RowKeyValue, r.Id, Convert.ToBase64String(r.RowVersion), r.IsOrphaned))]);
         }
 
-        var result = new Dictionary<long, IReadOnlyList<RowState>>();
-        foreach (var tableInstanceId in tableInstanceIds.Distinct())
+        // The archive keeps no version of a row: an empty text, which matches nothing that is sent for an edit.
+        var archived = await archive.ReadArchivedRowsAsync(tableInstanceIds, periodKey, ct).ConfigureAwait(false);
+        return tableInstanceIds
+            .Distinct()
+            .Where(archived.Contains)
+            .ToDictionary(
+                id => id,
+                IReadOnlyList<RowState> (id) =>
+                    [.. archived[id].Select(r => new RowState(r.RowKey, r.Id, string.Empty, r.IsOrphaned))]);
+    }
+
+    /// <summary>The archived rows of one month by table and key; the tables in the order they were asked for, one without rows is left out.</summary>
+    private static Dictionary<long, IReadOnlyDictionary<string, T>> ArchivedByKey<T>(
+        ILookup<(int PeriodKey, long TableInstanceId), ArchivedRowKey> archived, int period, IEnumerable<long> tableInstanceIds, Func<ArchivedRowKey, T> value)
+        => tableInstanceIds
+            .Distinct()
+            .Where(id => archived.Contains((period, id)))
+            .ToDictionary(
+                id => id,
+                IReadOnlyDictionary<string, T> (id) => archived[(period, id)].ToDictionary(r => r.RowKey, value, StringComparer.Ordinal));
+
+    /// <summary>Of months without live rows, those the archive may hold (<see cref="ArchiveAwareCellReader.MayHaveArchivedAsync"/>).</summary>
+    private static async Task<List<int>> MonthsOfArchiveAsync(ArchiveAwareCellReader archive, IEnumerable<int> periods, CancellationToken ct)
+    {
+        var result = new List<int>();
+        foreach (var period in periods)
         {
-            var archived = await ReadArchivedRowsAsync(archive, tableInstanceId, periodKey, ct).ConfigureAwait(false);
-            if (archived.Count > 0)
+            if (await archive.MayHaveArchivedAsync(new PeriodKey(period), ct).ConfigureAwait(false))
             {
-                result[tableInstanceId] = archived;
+                result.Add(period);
             }
         }
 
         return result;
-    }
-
-    /// <summary>Рядки заархівованого екземпляра — три читання <c>arc.*</c> (F-13).</summary>
-    private static async Task<IReadOnlyList<RowState>> ReadArchivedRowsAsync(
-        ArchiveAwareCellReader archive, long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
-    {
-        var ids = await archive.ReadArchivedRowIdsAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false);
-        if (ids.Count == 0)
-        {
-            return [];
-        }
-
-        var versions = (await archive.ReadArchivedRowVersionsAsync(tableInstanceId, periodKey, ct)
-                .ConfigureAwait(false))
-            .ToDictionary(r => r.RowKey, r => r.RowVersion, StringComparer.Ordinal);
-        var orphans = (await archive.ReadArchivedOrphanFlagsAsync(tableInstanceId, periodKey, ct)
-                .ConfigureAwait(false))
-            .ToDictionary(r => r.Id, r => r.IsOrphaned);
-
-        return [.. ids.Select(r => new RowState(
-            r.RowKey,
-            r.Id,
-            versions.GetValueOrDefault(r.RowKey, string.Empty),
-            orphans.GetValueOrDefault(r.Id)))];
     }
 
     /// <summary>Живі рядки одного екземпляра таблиці в його періоді.</summary>
@@ -345,24 +346,9 @@ public sealed class RowStore(
                         g.ToDictionary(r => r.RowKeyValue, r => r.Id, StringComparer.Ordinal));
         }
 
-        // Гарячий запит порожній для ВСІХ переданих екземплярів — типовий
-        // слід заархівованого періоду (F-13). Батч тут не найгарячіший шлях
-        // (перегляд/експорт заархівованого документа, не PATCH), а його
-        // розмір обмежений кількістю таблиць одного документа (~90),
-        // тому цикл по екземплярах прийнятний
-        // — і не дублює SQL, уже написаний у ReadArchivedRowIdsAsync.
-        var result = new Dictionary<long, IReadOnlyDictionary<string, long>>();
-        foreach (var tableInstanceId in tableInstanceIds)
-        {
-            var archived = await archive.ReadArchivedRowIdsAsync(tableInstanceId, periodKey, ct)
-                .ConfigureAwait(false);
-            if (archived.Count > 0)
-            {
-                result[tableInstanceId] = archived.ToDictionary(r => r.RowKey, r => r.Id, StringComparer.Ordinal);
-            }
-        }
-
-        return result;
+        // No live row of any of the tables: the month may be archived (F-13).
+        var archived = await archive.ReadArchivedRowKeysAsync(tableInstanceIds.Select(id => (periodKey.Value, id)), ct).ConfigureAwait(false);
+        return ArchivedByKey(archived, periodKey.Value, tableInstanceIds, r => r.Id);
     }
 
     /// <inheritdoc />
@@ -389,19 +375,9 @@ public sealed class RowStore(
                             r => r.RowKeyValue, r => Convert.ToBase64String(r.RowVersion), StringComparer.Ordinal));
         }
 
-        // Той самий слід архівації, що й у GetRowIdsBatchAsync поруч.
-        var result = new Dictionary<long, IReadOnlyDictionary<string, string>>();
-        foreach (var tableInstanceId in tableInstanceIds)
-        {
-            var archived = await archive.ReadArchivedRowVersionsAsync(tableInstanceId, periodKey, ct)
-                .ConfigureAwait(false);
-            if (archived.Count > 0)
-            {
-                result[tableInstanceId] = archived.ToDictionary(r => r.RowKey, r => r.RowVersion, StringComparer.Ordinal);
-            }
-        }
-
-        return result;
+        // As in GetRowIdsBatchAsync; the archive keeps no version of a row.
+        var archived = await archive.ReadArchivedRowKeysAsync(tableInstanceIds.Select(id => (periodKey.Value, id)), ct).ConfigureAwait(false);
+        return ArchivedByKey(archived, periodKey.Value, tableInstanceIds, _ => string.Empty);
     }
 
     /// <inheritdoc />
@@ -839,25 +815,17 @@ public sealed class RowStore(
     {
         // RS: копії аркушів теж тут (з SheetCopyId), але ПІСЛЯ оригіналів (NULL першим): споживач, що шукає «перший
         // екземпляр таблиці», отримує оригінал.
-        var hot = await TableInstancesQuery(db, documentId, periodKey)
-            .OrderBy(t => t.SheetCopyId)
-            .ThenBy(t => t.Id)
-            .Join(db.Documents, t => t.DocumentId, d => d.Id, (t, d) => new { t, d.ProjectId, d.TemplateId, d.CreatedByUserId })
-            .Join(db.Projects, x => x.ProjectId, p => p.Id,
-                  (x, p) => new TableInstanceRef(
-                      x.t.Id, x.t.DocumentId, x.t.TableDefId,
-                      // ✎ B74 P2: шкала шаблону документа напряму; NULL TemplateId — основний шаблон (як досі).
-                      x.TemplateId == null
-                          ? EcrDbContext.VersionOf(x.ProjectId, x.t.PeriodKeyValue)
-                          : EcrDbContext.TemplateVersionOf(x.ProjectId, x.TemplateId.Value, x.t.PeriodKeyValue),
-                      x.t.PeriodKeyValue,
-                      x.t.SheetCopyId,
-
-                      // ✎ C-1: прапорець «є стан помилок формул» — EXISTS у тій самій команді.
-                      db.FormulaErrors.Any(e => e.PeriodKey == x.t.PeriodKeyValue && e.TableInstanceId == x.t.Id),
-                      x.ProjectId,
-                      x.CreatedByUserId))
-            .ToListAsync(ct)
+        var hot = await LiveTableInstancesAsync(
+                documentId,
+                """
+                DECLARE @approved bit = CASE WHEN EXISTS (
+                    SELECT 1 FROM [wf].[ApprovalState] AS a
+                     WHERE a.DocumentId = @doc AND a.PeriodKey = @period AND a.SheetCopyId IS NULL AND a.Status = @status) THEN 1 ELSE 0 END;
+                """,
+                "@approved",
+                "t.PeriodKey = @period",
+                new Microsoft.Data.SqlClient.SqlParameter("@period", periodKey.Value),
+                ct)
             .ConfigureAwait(false);
 
         if (hot.Count > 0 || archive is null)
@@ -868,10 +836,56 @@ public sealed class RowStore(
         return await archive.ReadArchivedTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false);
     }
 
+    /// <summary>The live tables of a document, in the order: month, original before the copies, id.</summary>
+    /// <remarks>
+    /// Whether a month has an approved sheet is read before the tables, in the same command. Asked in the query of the tables, in whatever
+    /// form, the server may ask it again for each of them: it chose so by the statistics (9 -> 450 pages for 150 tables).
+    /// </remarks>
+    private async Task<List<TableInstanceRef>> LiveTableInstancesAsync(
+        long documentId, string approvedFirst, string approved, string ofPeriods, Microsoft.Data.SqlClient.SqlParameter periods, CancellationToken ct)
+    {
+        // Only constants are put together here; the values are parameters.
+        var sql = approvedFirst + $"""
+
+            SELECT t.Id AS TableInstanceId, t.DocumentId, t.TableDefId,
+                   -- B74 P2: the versions of the template of the document; without one - of the main template.
+                   CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, t.PeriodKey)
+                        ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, t.PeriodKey) END AS TemplateVersionId,
+                   t.PeriodKey, t.SheetCopyId,
+                   CAST(CASE WHEN EXISTS (SELECT 1 FROM calc.FormulaError AS e WHERE e.PeriodKey = t.PeriodKey AND e.TableInstanceId = t.Id)
+                             THEN 1 ELSE 0 END AS bit) AS HasFormulaErrors,
+                   d.ProjectId, d.CreatedByUserId AS DocumentOwnerUserId, {approved} AS HasApprovedSheet
+              FROM [doc].[TableInstance] AS t
+              JOIN doc.Document AS d ON d.Id = t.DocumentId
+             WHERE {ofPeriods} AND t.DocumentId = @doc
+             ORDER BY t.PeriodKey, t.SheetCopyId, t.Id;
+            """;
+        var rows = await db.Database
+            .SqlQueryRaw<LiveTableInstance>(
+                sql,
+                new Microsoft.Data.SqlClient.SqlParameter("@doc", documentId),
+                new Microsoft.Data.SqlClient.SqlParameter("@status", System.Data.SqlDbType.TinyInt) { Value = (byte)Domain.Enums.DocumentStatus.Approved },
+                periods)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return
+        [
+            .. rows.Select(r => new TableInstanceRef(
+                r.TableInstanceId, r.DocumentId, r.TableDefId, r.TemplateVersionId, r.PeriodKey, r.SheetCopyId, r.HasFormulaErrors, r.ProjectId,
+                r.DocumentOwnerUserId) { HasApprovedSheet = r.HasApprovedSheet }),
+        ];
+    }
+
+    /// <summary>One row of <see cref="LiveTableInstancesAsync"/>.</summary>
+    private sealed record LiveTableInstance(
+        long TableInstanceId, long DocumentId, int TableDefId, int TemplateVersionId, int PeriodKey, long? SheetCopyId, bool HasFormulaErrors,
+        int ProjectId, int? DocumentOwnerUserId, bool HasApprovedSheet);
+
     /// <inheritdoc />
     /// <remarks>
     /// ⚡ b31 issues-sql: той самий гарячий запит, що й у <see cref="GetTableInstancesAsync"/> (порядок: копія, Id; стеля на
-    /// період), але на всі періоди разом; період без гарячих екземплярів — фолбек на архів ТИМ САМИМ методом.
+    /// період), але на всі періоди разом; період без гарячих екземплярів — з архіву.
+    /// The months of the archive are one more command, however many there are (F116).
     /// </remarks>
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<TableInstanceRef>>> GetTableInstancesOfPeriodsAsync(
         long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
@@ -883,33 +897,27 @@ public sealed class RowStore(
             return result;
         }
 
-        var hot = await db.TableInstances
-            .AsNoTracking()
-            .Where(t => keys.Contains(t.PeriodKeyValue) && t.DocumentId == documentId)
-            .OrderBy(t => t.PeriodKeyValue)
-            .ThenBy(t => t.SheetCopyId)
-            .ThenBy(t => t.Id)
-            .Join(db.Documents, t => t.DocumentId, d => d.Id, (t, d) => new { t, d.ProjectId, d.TemplateId, d.CreatedByUserId })
-            .Join(db.Projects, x => x.ProjectId, p => p.Id,
-                  (x, p) => new TableInstanceRef(
-                      x.t.Id, x.t.DocumentId, x.t.TableDefId,
-                      x.TemplateId == null
-                          ? EcrDbContext.VersionOf(x.ProjectId, x.t.PeriodKeyValue)
-                          : EcrDbContext.TemplateVersionOf(x.ProjectId, x.TemplateId.Value, x.t.PeriodKeyValue),
-                      x.t.PeriodKeyValue,
-                      x.t.SheetCopyId,
-                      db.FormulaErrors.Any(e => e.PeriodKey == x.t.PeriodKeyValue && e.TableInstanceId == x.t.Id),
-                      x.ProjectId,
-                      x.CreatedByUserId))
-            .ToListAsync(ct)
+        var hot = await LiveTableInstancesAsync(
+                documentId,
+                """
+                DECLARE @approved TABLE (PeriodKey int NOT NULL PRIMARY KEY);
+                INSERT @approved (PeriodKey)
+                SELECT DISTINCT a.PeriodKey FROM [wf].[ApprovalState] AS a
+                 WHERE a.DocumentId = @doc AND a.SheetCopyId IS NULL AND a.Status = @status;
+                """,
+                "CAST(CASE WHEN EXISTS (SELECT 1 FROM @approved AS a WHERE a.PeriodKey = t.PeriodKey) THEN 1 ELSE 0 END AS bit)",
+                "t.PeriodKey IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@periods) AS j)",
+                new Microsoft.Data.SqlClient.SqlParameter("@periods", System.Text.Json.JsonSerializer.Serialize(keys)),
+                ct)
             .ConfigureAwait(false);
 
+        var live = hot.ToLookup(r => r.PeriodKey);
+        var cold = keys.Where(key => !live.Contains(key)).ToList();
+        var archived = (archive is null ? [] : await archive.ReadArchivedTableInstancesOfPeriodsAsync(documentId, cold, ct).ConfigureAwait(false))
+            .ToLookup(r => r.PeriodKey);
         foreach (var key in keys)
         {
-            var own = hot.Where(r => r.PeriodKey == key).ToList();
-            result[key] = own.Count > 0 || archive is null
-                ? own
-                : await GetTableInstancesAsync(documentId, new PeriodKey(key), ct).ConfigureAwait(false);
+            result[key] = [.. live.Contains(key) ? live[key] : archived[key]];
         }
 
         return result;
@@ -963,7 +971,8 @@ public sealed class RowStore(
     /// <inheritdoc />
     /// <remarks>
     /// ⚡ b31 issues-sql: ті самі живі рядки, що й <see cref="GetRowIdsBatchAsync"/>, але для всіх періодів разом (ключ
-    /// партиції — у предикаті); період, у якому гарячих рядків немає, — фолбек на архів ТИМ САМИМ методом.
+    /// партиції — у предикаті); період, у якому гарячих рядків немає, — з архіву.
+    /// The months of the archive are one more command, however many tables and months there are (F116).
     /// </remarks>
     public async Task<IReadOnlyDictionary<int, IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>>>> GetRowIdsOfPeriodsAsync(
         IReadOnlyDictionary<int, IReadOnlyList<long>> tableInstanceIdsByPeriod, CancellationToken ct)
@@ -986,15 +995,14 @@ public sealed class RowStore(
             .Select(r => new { r.PeriodKeyValue, r.TableInstanceId, r.RowKeyValue, r.Id })
             .ToListAsync(ct).ConfigureAwait(false);
 
+        var cold = new List<int>();
         foreach (var period in periods)
         {
             var wanted = tableInstanceIdsByPeriod[period].ToHashSet();
             var own = rows.Where(r => r.PeriodKeyValue == period && wanted.Contains(r.TableInstanceId)).ToList();
-            if (own.Count == 0 && archive is not null)
+            if (own.Count == 0)
             {
-                result[period] = await GetRowIdsBatchAsync(tableInstanceIdsByPeriod[period], new PeriodKey(period), ct)
-                    .ConfigureAwait(false);
-                continue;
+                cold.Add(period);
             }
 
             result[period] = own
@@ -1003,6 +1011,18 @@ public sealed class RowStore(
                     g => g.Key,
                     IReadOnlyDictionary<string, long> (g) =>
                         g.ToDictionary(r => r.RowKeyValue, r => r.Id, StringComparer.Ordinal));
+        }
+
+        if (archive is not null && cold.Count > 0)
+        {
+            cold = await MonthsOfArchiveAsync(archive, cold, ct).ConfigureAwait(false);
+            var archived = await archive
+                .ReadArchivedRowKeysAsync(cold.SelectMany(period => tableInstanceIdsByPeriod[period].Select(id => (period, id))), ct)
+                .ConfigureAwait(false);
+            foreach (var period in cold)
+            {
+                result[period] = ArchivedByKey(archived, period, tableInstanceIdsByPeriod[period], r => r.Id);
+            }
         }
 
         return result;
@@ -1056,35 +1076,66 @@ public sealed class RowStore(
 
         var wantedOf = asked.GroupBy(w => w.PeriodKey)
             .ToDictionary(g => g.Key, g => g.Select(w => (w.TableInstanceId, w.RowKey)).ToHashSet());
-        foreach (var (period, ids) in live)
+
+        // SQL matches keys with the column collation, so two spellings of one key return the same row twice: keep one hit per row.
+        var found = hits.DistinctBy(h => (h.PeriodKey, h.TableInstanceId, h.Id)).ToLookup(h => h.PeriodKey);
+        foreach (var month in found)
         {
-            if (!wantedOf.TryGetValue(period, out var keys))
-            {
-                continue;
-            }
-
-            // SQL matches keys with the column collation, so two spellings of one key return the same row twice: keep one hit per row.
-            var own = hits.Where(h => h.PeriodKey == period).DistinctBy(h => (h.TableInstanceId, h.Id)).ToList();
-            IEnumerable<WantedRowHit> found = own;
-            if (own.Count == 0 && archive is not null && await archive.MayHaveArchivedAsync(new PeriodKey(period), ct).ConfigureAwait(false)
-                && !await RowsBatchQuery(db, ids, new PeriodKey(period)).AnyAsync(ct).ConfigureAwait(false))
-            {
-                // No hot live row of any instance of the period: the period may be archived - the same archive read as the full path.
-                var archived = await GetRowIdsBatchAsync(ids, new PeriodKey(period), ct).ConfigureAwait(false);
-                found = archived.SelectMany(
-                        a => a.Value.Select(r => new WantedRowHit(period, a.Key, r.Key, r.Value)))
-                    .Where(h => keys.Contains((h.TableInstanceId, h.RowKey)))
-                    .DistinctBy(h => (h.TableInstanceId, h.Id));
-            }
-
-            result[period] = found
+            result[month.Key] = month
                 .GroupBy(h => h.TableInstanceId)
                 .ToDictionary(
                     g => g.Key,
                     IReadOnlyDictionary<string, long> (g) => g.ToDictionary(h => h.RowKey, h => h.Id, StringComparer.Ordinal));
         }
 
+        var missed = wantedOf.Keys.Where(period => !found.Contains(period)).ToList();
+        if (archive is null || missed.Count == 0)
+        {
+            return result;
+        }
+
+        // No live row of any table of the month: it may be archived. Only the tables with a wanted key are read there.
+        missed = await MonthsOfArchiveAsync(archive, missed, ct).ConfigureAwait(false);
+        var alive = await MonthsWithLiveRowsAsync(missed.SelectMany(period => live[period].Select(id => (period, id))), ct).ConfigureAwait(false);
+        var cold = missed
+            .Where(period => !alive.Contains(period))
+            .ToDictionary(period => period, period => live[period].Intersect(wantedOf[period].Select(k => k.TableInstanceId)).ToList());
+        var archived = await archive
+            .ReadArchivedRowKeysAsync(cold.SelectMany(month => month.Value.Select(id => (month.Key, id))), ct)
+            .ConfigureAwait(false);
+        foreach (var (period, ids) in cold)
+        {
+            result[period] = ids
+                .Select(id => (Id: id, Rows: archived[(period, id)].Where(r => wantedOf[period].Contains((id, r.RowKey))).ToList()))
+                .Where(table => table.Rows.Count > 0)
+                .ToDictionary(
+                    table => table.Id,
+                    IReadOnlyDictionary<string, long> (table) => table.Rows.ToDictionary(r => r.RowKey, r => r.Id, StringComparer.Ordinal));
+        }
+
         return result;
+    }
+
+    /// <summary>The months in which at least one of the tables has a live row: one command, a seek for each table up to its first row.</summary>
+    private async Task<IReadOnlySet<int>> MonthsWithLiveRowsAsync(IEnumerable<(int PeriodKey, long TableInstanceId)> tables, CancellationToken ct)
+    {
+        var asked = tables.Select(t => new { p = t.PeriodKey, i = t.TableInstanceId }).ToList();
+        if (asked.Count == 0)
+        {
+            return new HashSet<int>();
+        }
+
+        var json = System.Text.Json.JsonSerializer.Serialize(asked);
+        var months = await db.Database
+            .SqlQuery<int>($"""
+                SELECT DISTINCT asked.p AS [Value]
+                  FROM OPENJSON({json}) WITH (p int '$.p', i bigint '$.i') AS asked
+                 CROSS APPLY (SELECT TOP (1) 1 AS One FROM doc.TableRow AS r WITH (FORCESEEK, INDEX(UQ_TableRow_Key))
+                               WHERE r.PeriodKey = asked.p AND r.TableInstanceId = asked.i AND r.IsDeleted = 0) AS live
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return months.ToHashSet();
     }
 
     /// <inheritdoc />
@@ -1137,6 +1188,13 @@ public sealed class RowStore(
                     await (structureGate ?? new SheetEditGate(db))
                         .EnterStructureAsync(documentId, exclusive: false, token)
                         .ConfigureAwait(false);
+
+                    // F328: the question above was asked without a lock; the year may have been archived since.
+                    if (await ArchivedProjectLock.IsArchivedAsync(db, documentId, token).ConfigureAwait(false))
+                    {
+                        return;
+                    }
+
                     (created, materialized) = await CreateMissingTableInstancesAsync(documentId, periodKey, token).ConfigureAwait(false);
                 },
                 ct).ConfigureAwait(false);
@@ -1894,6 +1952,13 @@ public sealed class RowStore(
                 });
     }
 
+    /// <inheritdoc />
+    public Task<IReadOnlyList<SheetPeriod>> SheetsOfFirstOpeningAsync(
+        long documentId, int tableDefId, PeriodKey periodKey, CancellationToken ct)
+        => permits is null
+            ? Task.FromResult<IReadOnlyList<SheetPeriod>>([])
+            : permits.MonthsToEnterAsync(documentId, periodKey, [tableDefId], ct);
+
     /// <summary>
     /// Заводить рядки щойно створених екземплярів за описами
     /// <c>cfg.RowDef</c>.
@@ -2044,13 +2109,14 @@ public sealed class RowStore(
     /// через <see cref="FindTableInstancesAsync{TResult}"/>, яка для таких
     /// (і для неіснуючих) <c>Id</c> повторює колишній пошук без ключа.
     /// </remarks>
+    /// <param name="tables">Where the instances are read, with a hint of the caller; <c>null</c> - the table itself.</param>
     public static IQueryable<TableInstance> TableInstancesByIdQuery(
-        EcrDbContext db, IReadOnlyCollection<long> tableInstanceIds)
+        EcrDbContext db, IReadOnlyCollection<long> tableInstanceIds, IQueryable<TableInstance>? tables = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(tableInstanceIds);
 
-        return db.TableInstances
+        return (tables ?? db.TableInstances)
             .AsNoTracking()
             .Where(t => db.Periods.Select(p => p.PeriodKeyValue).Contains(t.PeriodKeyValue)
                         && tableInstanceIds.Contains(t.Id));
@@ -2071,13 +2137,14 @@ public sealed class RowStore(
     /// <see cref="TableInstancesByIdQuery"/> на 90 <c>Id</c> робить 24 × 90
     /// seek'ів (4 321 читання) — дорожче за скан, який він мав прибрати.
     /// </remarks>
+    /// <param name="tables">Where the instances are read, with a hint of the caller; <c>null</c> - the table itself.</param>
     public static IQueryable<TableInstance> TableInstancesInPeriodQuery(
-        EcrDbContext db, IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey)
+        EcrDbContext db, IReadOnlyCollection<long> tableInstanceIds, PeriodKey periodKey, IQueryable<TableInstance>? tables = null)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(tableInstanceIds);
 
-        return db.TableInstances
+        return (tables ?? db.TableInstances)
             .AsNoTracking()
             .Where(t => t.PeriodKeyValue == periodKey.Value && tableInstanceIds.Contains(t.Id));
     }

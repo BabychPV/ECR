@@ -224,6 +224,7 @@ public static class DependencyInjection
         services.AddScoped<IRowChangeAudit, RowChangeAudit>();
         services.AddScoped<IWorkflowStore, WorkflowStore>();
         services.AddScoped<IApprovedContentStore, ApprovedContentStore>();
+        services.AddScoped<IApprovalOrder, ApprovalOrder>();
         services.AddSingleton(new ApprovedBindingSetCache(
             Math.Max(0, ReadInt(configuration, ApprovedBindingSetCache.LimitKey, ApprovedBindingSetCache.DefaultMaxItems))));
         services.AddScoped<ISheetEditGate, SheetEditGate>();
@@ -236,6 +237,7 @@ public static class DependencyInjection
         });
         services.AddScoped<IDocumentVersionStore, DocumentVersionStore>();
         services.AddScoped<IDocumentVersionMigrationStore, DocumentVersionMigrationStore>();
+        services.AddScoped<IApprovedMarkForecast, ApprovedMarkForecast>();
         services.AddScoped<IPeriodStore, PeriodStore>();
         services.AddScoped<IDocumentPeriodReopenStore, DocumentPeriodReopenStore>();
         services.AddScoped<ArchiveReadinessStore>();  // project-window (етап 7)
@@ -257,9 +259,11 @@ public static class DependencyInjection
         services.AddScoped<IDocumentStore, DocumentStore>();
         services.AddScoped<IDocumentAccessModeStore, DocumentAccessModeStore>(); // P-1129-ACCESS (порція 4)
         services.AddScoped<IProjectTemplateStore, ProjectTemplateStore>();   // B74 P3 (D-576)
+        services.AddScoped<IThingNameStore, ThingNameStore>(); // names for a refusal, by number
         services.AddScoped<IProjectWindowStore, ProjectWindowStore>();       // project-window (етап 2)
         services.AddScoped<IProjectRolloverStore, ProjectRolloverStore>();   // project-window (етап 5)
         services.AddScoped<IProjectRolloverRecipientStore, Notifications.ProjectRolloverRecipientStore>(); // етап 6
+        services.AddScoped<IPermitTaskStore, PermitTaskStore>(); // F295: "My tasks"
         services.AddScoped<IMyProjectTasksStore, MyProjectTasksStore>(); // етап 6: «Мої завдання»
         services.AddScoped<IArchiveNoticeStore, Notifications.ArchiveNoticeStore>(); // етап 7, порція 2 (P2)
         services.AddScoped<IDocumentDeletionStore, DocumentDeletionStore>();
@@ -454,6 +458,7 @@ public static class DependencyInjection
         services.AddSingleton<IAccessProfileInvalidator>(sp => sp.GetRequiredService<Caching.AccessProfileCache>());
         services.AddSingleton<Caching.MonthMoveMemory>();
         services.AddSingleton<IRegistryEntryCache>(_ => new Caching.RegistryEntryCache(TimeProvider.System));
+        services.AddSingleton<IPermitTaskPlacesCache>(_ => new Caching.PermitTaskPlacesCache(TimeProvider.System));
         // ⛔ V-06: назовні — обгортка, що підставляє профіль суб'єкта під час
         // симуляції. `SimulationService` отримує САМУ службу: обгортці він
         // потрібен, і через обгортку утворилося б коло залежностей.
@@ -605,8 +610,11 @@ public static class DependencyInjection
         services.AddScoped<IRecalcIntentHandler, Jobs.OpenedPeriodIntentHandler>(); // A2
         services.AddScoped<IRecalcIntentHandler>(sp => sp.GetRequiredService<Application.Calculations.MethodologyPublishedIntentHandler>()); // A3
         services.AddScoped<IRecalcIntentHandler, Jobs.MethodologyDocumentIntentHandler>(); // A3: one document and year
+        services.AddScoped<IRecalcIntentHandler>(sp => sp.GetRequiredService<Application.Calculations.ChangedSettingsIntentHandler>()); // a binding or a row filter
+        services.AddScoped<IRecalcIntentHandler>(sp => sp.GetRequiredService<Application.Templates.TemplateConnectedIntentHandler>()); // new result columns of a template
         services.AddScoped<IRecalcIntentHandler, Jobs.SourceApprovalIntentHandler>(); // A4
         services.AddScoped<IRecalcIntentHandler, Jobs.SourceStateIntentHandler>(); // another state of a source
+        services.AddScoped<IRecalcIntentHandler, Jobs.MonthSwitchedIntentHandler>(); // a calculation that ended after its switch
         services.AddScoped<IRecalcIntentHandler, Jobs.DocumentPeriodsIntentHandler>(); // A1: rows changed without formulas; unlocked months
         services.AddScoped<IRecalcIntentHandler, Jobs.RegistryMonthMarkIntentHandler>(); // fx-registry-change-month-without-run
 
@@ -735,7 +743,7 @@ public static class DependencyInjection
         services.AddScoped<Jobs.SubmissionSnapshotRetentionJob>();
         services.AddScoped<Jobs.SupersededResultsSweepJob>();
 
-        // D-476 / D-NEW: разовий імпорт складу газу FLERT → STREAM/STREAM_CASE/GAS_COMPOSITION (власник — ECR).
+        // D-476 / D-610: разовий імпорт складу газу FLERT → STREAM/STREAM_CASE/GAS_COMPOSITION (власник — ECR).
         services.AddScoped<Jobs.FlertRegistryProvisioner>();
         services.AddSingleton(_ => new Jobs.FlaringRegistrySeedSource(null, Jobs.FlaringSeedDefaults.From(key => configuration[key]))); // fx-flert-stream-ids: рядки факелів — локальний файл поза git
         services.AddScoped<Jobs.FlaringRegistryProvisioner>(); // SGF-flaring §5.7: FLARE_LOCATION, LP_SOUR_SPLIT, TOX_GAS_STREAM
@@ -843,7 +851,7 @@ public static class DependencyInjection
         // ✎ integ-flert-ui (AC-4): перерахунок суб'єктів за зміною складу — маркер (постановка після правки складу) і клас (розклад).
         services.AddScoped<Jobs.CalcSubjectCompositionJob>();
         services.AddScoped<Application.Calculations.Subjects.ICalcSubjectCompositionJob, Jobs.CalcSubjectCompositionJob>();
-        services.AddScoped<IFlertCompositionSyncJob, Jobs.FlertCompositionSyncJob>(); // D-NEW: «Імпортувати з FLERT» (разово)
+        services.AddScoped<IFlertCompositionSyncJob, Jobs.FlertCompositionSyncJob>(); // D-610: «Імпортувати з FLERT» (разово)
         services.AddScoped<IFlertSyncStatusReader, Jobs.FlertSyncStatusReader>();
         services.AddScoped<IRegistryImpactRecalculationJob, Jobs.RegistryImpactRecalculationJob>(); // RT-25: батьківська задача перерахунку зачеплених
 
@@ -876,6 +884,7 @@ public static class DependencyInjection
         services.AddScoped<IExcelExportJob, Jobs.ExcelExportJob>();
         services.AddScoped<IExcelImportJob, Jobs.ExcelImportJob>();
         services.AddScoped<IMigrateDocumentVersionJob, Jobs.MigrateDocumentVersionJob>();
+        services.AddScoped<IUnarchiveProjectJob, Jobs.UnarchiveProjectJob>();
 
         // Сховища Етапу 5.
         services.AddScoped<IJobProgressStore, JobProgressStore>();
@@ -885,10 +894,13 @@ public static class DependencyInjection
         services.AddScoped<ICollectionStore, CollectionStore>();
         services.AddScoped<ISourceDryRunStore, SourceDryRunStore>(); // integ-pi-source-wizard lane 4
         services.AddScoped<ISourceEventMapStore, SourceEventMapStore>();
+        services.AddScoped<IMonthlyEventTables, MonthlyEventTablesReader>(); // F337
         services.AddScoped<IRowWindowMapStore, RowWindowMapStore>(); // HSE301 A1
         services.AddScoped<ICellSourceBindingStore, CellSourceBindingStore>(); // D-603
         services.AddScoped<IFieldMapConversionStore, FieldMapConversionStore>(); // D-603 крок 10
+        services.AddScoped<IProjectVersionPath, ProjectVersionPaths>(); // F187
         services.AddScoped<ICellFillers, CellFillers>();
+        services.AddScoped<ICellBindingCarryStore, CellBindingCarryStore>(); // F342
         services.AddScoped<ICollectionScheduleStore, CollectionScheduleStore>();
         services.AddScoped<IDataSourceStore, DataSourceStore>();
         services.AddScoped<ICollectionRunReader, CollectionRunReader>();

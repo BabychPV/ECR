@@ -118,13 +118,17 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     /// watermark of the March run that finished in parallel. It must still block the "unchanged" mark of the next March step,
     /// so that a chain cancelled after March leaves April to be woken by the next press.
     /// </summary>
-    /// <remarks>MUTATION: drop the submit-recalculation branch in <c>MarkNumbersUnchangedAsync</c> — red.</remarks>
+    /// <remarks>
+    /// MUTATION: drop the submit-recalculation branch in <c>MarkNumbersUnchangedAsync</c> — red. The entry is written as the product writes it: the origin of
+    /// every recalculation, and the submission told by the correlation.
+    /// </remarks>
     [Fact]
     public async Task Запис_перерахунку_подання_до_межі_прогону_не_робить_місяць_незміненим()
     {
         // Written before the baseline March run (Id at or below its watermark), 10 minutes before its end.
         var (builder, document) = await ArrangeAsync(beforeBaseline: d => CellChangeAsync(
-            d, 202603, d.ColumnDefIds[2], CellChangeOrigins.SubmitRecalculationCorrelation, Baseline.AddMinutes(-10)));
+            d, 202603, d.ColumnDefIds[2], CellChangeOrigins.Recalculation, Baseline.AddMinutes(-10),
+            CellChangeOrigins.SubmitRecalculationCorrelation));
         await CrossReadAsync(document, kind: 5, offset: 3);
 
         await using (var host = NewHost())

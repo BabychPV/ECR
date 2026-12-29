@@ -327,6 +327,41 @@ public sealed partial class CalcSubjectRowViewTests(SqlServerFixture sql, ITestO
     }
 
     /// <summary>
+    /// F248: both views open the values of a row as JSON, and a text that is none would stop them for every row. The sync writes that text only with
+    /// <c>CalcSubjectValues.ToJson</c>, so whatever the source sends (broken characters, brackets, quotes, long texts) can be opened and keeps its number.
+    /// </summary>
+    /// <remarks>Mutation: join the text by hand in <c>CalcSubjectValues.ToJson</c> - error 13609 or a lost row.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F248")]
+    public async Task No_text_of_a_source_stops_the_views_of_a_stream()
+    {
+        string[] texts = ["\ud83d", "a\udc00b", "\0\u0001\u001f", "\"\\/", "}{][,:", "\u2028\ufeff", "", new string('x', 9000) + "\""];
+        var kit = await ArrangeAsync(withMethodology: true);
+        await using (var db = Context())
+        {
+            for (var i = 0; i < texts.Length; i++)
+            {
+                var row = new CalcSubjectSourceRow(kit.SubjectId, $"odd{i}");
+                var json = CalcSubjectValues.ToJson([new("EventId", $"odd{i}"), new("Loc", texts[i]), new("Vol", 100m + i), new("N" + texts[i][..Math.Min(5, texts[i].Length)], 1m)]);
+                row.Set($"odd{i}", new DateTime(2026, 2, 11, 0, 0, 0, DateTimeKind.Utc), 202602, null, null, json, CalcSubjectValues.Hash(json), Now);
+                db.CalcSubjectSourceRows.Add(row);
+            }
+
+            await db.SaveChangesAsync();
+        }
+
+        Assert.Equal(6 + texts.Length, (await RowsAsync(kit.SubjectId)).Count);
+
+        Assert.Contains(await GenerateAsync(kit.SubjectId), r => r.Action == "Created" && r.ViewName == kit.ViewName);
+        var (_, data) = await ReadViewAsync(kit.ViewName);
+        Assert.Equal(
+            Enumerable.Range(0, texts.Length).Select(i => 100m + i),
+            Enumerable.Range(0, texts.Length).Select(i => (decimal)data[$"odd{i}"]["Volume"]));
+    }
+
+    /// <summary>
     /// ✎ AC-L (міграція CalcSubjectReferenceStreams): довідковий потік без методології має рядки, дозвіл і вʼюху <c>rpt.cs_*</c>
     /// (вихідна колонка порожня — прогонів немає).
     /// </summary>

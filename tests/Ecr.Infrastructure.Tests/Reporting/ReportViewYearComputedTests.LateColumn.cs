@@ -241,6 +241,12 @@ public sealed partial class ReportViewYearComputedTests
             var generator = new ReportViewGenerator(db);
             await generator.GenerateVersionViewsAsync(version.VersionId, default);
             await generator.GenerateStableViewsAsync(templateId, version.VersionId, default);
+            // As the job does: the older versions whose views change with this one come last.
+            foreach (var other in await generator.OtherVersionsAsync([version.VersionId], default))
+            {
+                await generator.GenerateVersionViewsAsync(other, default);
+            }
+
             return version;
         }
     }

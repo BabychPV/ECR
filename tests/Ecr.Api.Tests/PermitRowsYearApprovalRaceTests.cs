@@ -146,7 +146,83 @@ public sealed class PermitRowsYearApprovalRaceTests(SqlServerFixture sql, ITestO
         }
     }
 
+    /// <summary>
+    /// A sheet that reads the rows shows them too, and so does each copy of it: all of them are locked in the months that could be approved. Also when the
+    /// project has moved from a later year on: the sheets of the document name the version of that year, and this year stands on the old one.
+    /// </summary>
+    /// <remarks>Mutation: find the copies by the id of the sheet.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Finding", "B14")]
+    public async Task Copies_of_a_sheet_that_reads_the_rows_are_locked_with_it(bool moved)
+    {
+        var reader = 0;
+        var s = await ArrangeAsync(withValues: true, beforePublish: async (db, doc) => reader = await AddReaderAsync(db, doc).ConfigureAwait(false))
+            .ConfigureAwait(true);
+        List<int> versions = [s.Doc.TemplateVersionId];
+        await using var context = Context();
+        try
+        {
+            context.DocumentSheets.Add(new DocumentSheet(s.Doc.DocumentId, reader));
+            await context.SaveChangesAsync().ConfigureAwait(true);
+            var (copy, _) = await new DocumentSheetCopyStore(context).AddCopyAsync(s.Doc.DocumentId, reader, CancellationToken.None).ConfigureAwait(true);
+            if (moved)
+            {
+                var version = await new TemplateVersionStore(context).CloneAsync(
+                    s.Doc.TemplateVersionId, FormattableString.Invariant($"7.{Guid.NewGuid().GetHashCode() & 0xFFFFFF}.0.1"), 1, Before, CancellationToken.None)
+                    .ConfigureAwait(true);
+                versions.Add(version);
+                Assert.Equal(3, await context.Database.ExecuteSqlAsync($"""
+                    UPDATE d SET SheetDefId = there.Id
+                      FROM doc.DocumentSheet AS d
+                      JOIN cfg.SheetDef AS here ON here.Id = d.SheetDefId
+                      JOIN cfg.SheetDef AS there ON there.TemplateVersionId = {version} AND there.Code = here.Code
+                     WHERE d.DocumentId = {s.Doc.DocumentId}
+                    """).ConfigureAwait(true));
+            }
+
+            using var app = new EcrApiFactory(sql);
+            await using var scope = app.Services.CreateAsyncScope();
+            var held = await scope.ServiceProvider.GetRequiredService<IPermitBindingService>()
+                .MonthsToEnterAsync(s.Doc.DocumentId, new PeriodKey(January), [s.Doc.TableDefId], CancellationToken.None).ConfigureAwait(true);
+
+            var ofOriginal = MonthsOf(null);
+            Assert.Contains(March, ofOriginal);
+            Assert.Equal(ofOriginal, MonthsOf(copy));
+
+            List<int> MonthsOf(long? of) => [.. held.Where(h => h.SheetDefId == reader && h.SheetCopyId == of).Select(h => h.PeriodKey)];
+        }
+        finally
+        {
+            await YearLayoutCleanup.ResetAsync(context, versions).ConfigureAwait(true);
+        }
+    }
+
     // -- helpers ----------------------------------------------------------
+
+    /// <summary>Another sheet with a formula that reads the first column of the table with the rows.</summary>
+    private static async Task<int> AddReaderAsync(EcrDbContext db, TestDocument doc)
+    {
+        var tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
+        var sheet = new SheetDef(doc.TemplateVersionId, EcrCode.Create($"READS{tag}"), Name("Reads"), 90);
+        db.SheetDefs.Add(sheet);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        var table = new TableDef(sheet.Id, EcrCode.Create($"READT{tag}"), Name("Reads"), 1, TableLayoutKind.MonthsInColumns, TableRowMode.Fixed);
+        db.TableDefs.Add(table);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        var column = new ColumnDef(table.Id, EcrCode.Create($"SUM{tag}"), Name("Sum"), 1, CellDataType.Formula);
+        db.ColumnDefs.Add(column);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        var formula = new FormulaDef(table.Id, FormulaScope.Column, "1", ExpressionDialect.Template);
+        formula.AssignColumn(column.Id);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+            formula.Id, dependsOnKind: 0, doc.TableDefId, rowKey: null, doc.ColumnDefIds[1], filterJson: null, periodOffset: null, sortOrder: 0));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return sheet.Id;
+    }
 
     private sealed record Scenario(TestDocument Doc, string UserName);
 
@@ -260,7 +336,7 @@ public sealed class PermitRowsYearApprovalRaceTests(SqlServerFixture sql, ITestO
     }
 
     /// <summary>A year document: January is open without rows of the permit, nobody has opened March, March is submitted.</summary>
-    private async Task<Scenario> ArrangeAsync(bool withValues, bool opened = true)
+    private async Task<Scenario> ArrangeAsync(bool withValues, bool opened = true, Func<EcrDbContext, TestDocument, Task>? beforePublish = null)
     {
         var tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
         var type = $"AIR{tag}";
@@ -302,6 +378,11 @@ public sealed class PermitRowsYearApprovalRaceTests(SqlServerFixture sql, ITestO
         var version = await db.TemplateVersions.SingleAsync(v => v.Id == sheet.Doc.TemplateVersionId).ConfigureAwait(false);
         db.Entry(version).Property(v => v.Layout).CurrentValue = TemplateLayout.YearWithMonthColumns;
         await db.SaveChangesAsync().ConfigureAwait(false);
+        if (beforePublish is not null)
+        {
+            await beforePublish(db, sheet.Doc).ConfigureAwait(false);
+        }
+
         version.Publish(1, Before);
 
         var project = new Project(

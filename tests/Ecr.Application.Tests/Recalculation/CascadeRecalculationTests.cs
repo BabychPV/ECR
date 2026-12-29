@@ -536,6 +536,61 @@ public sealed class CascadeRecalculationTests
         Assert.Equal(0m, Assert.Single(Applied()).Value.ValueNumeric);
     }
 
+    /// <summary>F13: r3 was added after the approval of the month. Its sum leaves the row out until the month is returned to work.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "F13")]
+    [InlineData(true, 100)]
+    [InlineData(false, 125)]
+    public async Task A_sum_of_an_approved_month_leaves_out_the_rows_added_later(bool approved, int expected)
+    {
+        ArrangePredicateScenario();
+        IReadOnlySet<long> late = approved ? new HashSet<long> { 2003 } : new HashSet<long>();
+        _rows.GetLateRowIdsAsync(
+                Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<PeriodKey>(), Arg.Any<Ecr.Application.Security.LateRowsOf>(), Arg.Any<CancellationToken>())
+            .Returns(late);
+
+        await Service(approvedMonth: approved).RecalculateAllAsync(DocumentId, Period, CancellationToken.None, writeApproved: true);
+
+        Assert.Equal((decimal?)expected, Assert.Single(Applied()).Value.ValueNumeric);
+    }
+
+    /// <summary>F13: a copy of a sheet reads the original of another sheet, so its sum leaves the late row out like the original does.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Requirement", "F13")]
+    public async Task The_sum_on_a_copy_of_a_sheet_leaves_out_the_late_rows_like_the_one_on_the_original()
+    {
+        const long copyInstance = 512;
+        const long copyRow = 3002;
+        var s = ArrangePredicateScenario(ownSheet: true);
+        var tables = await _rows.GetTableInstancesAsync(DocumentId, Period, CancellationToken.None);
+        var rows = await _rows.GetRowIdsBatchAsync([], Period, CancellationToken.None);
+        var cells = await _cells.ReadSlicesAsync([], Period, CancellationToken.None);
+        IReadOnlyList<TableInstanceRef> withCopy =
+            [.. tables, tables.Single(t => t.TableInstanceId == s.SummaryInstance) with { TableInstanceId = copyInstance, SheetCopyId = 77 }];
+        IReadOnlyDictionary<long, IReadOnlyDictionary<string, long>> rowsWithCopy =
+            new Dictionary<long, IReadOnlyDictionary<string, long>>(rows) { [copyInstance] = new Dictionary<string, long> { ["totals"] = copyRow } };
+        IReadOnlyDictionary<long, IReadOnlyList<CellRecord>> cellsWithCopy =
+            new Dictionary<long, IReadOnlyList<CellRecord>>(cells) { [copyInstance] = [] };
+        _rows.GetTableInstancesAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(withCopy);
+        _rows.GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(rowsWithCopy);
+        _cells.ReadSlicesAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(cellsWithCopy);
+        IReadOnlySet<long> late = new HashSet<long> { 2003 };
+        _rows.GetLateRowIdsAsync(
+                Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<PeriodKey>(), Arg.Any<Ecr.Application.Security.LateRowsOf>(), Arg.Any<CancellationToken>())
+            .Returns(late);
+
+        await Service(approvedMonth: true).RecalculateAllAsync(DocumentId, Period, CancellationToken.None, writeApproved: true);
+
+        var sums = _cells.ReceivedCalls()
+            .Where(c => c.GetMethodInfo().Name == nameof(ICellStore.ApplyBatchAsync))
+            .SelectMany(c => (IReadOnlyCollection<CellChangeSet>)c.GetArguments()[0]!)
+            .SelectMany(set => set.Upserts)
+            .ToDictionary(c => c.Address.TableRowId, c => c.Value.ValueNumeric);
+        Assert.Equal((2, (decimal?)100m, (decimal?)100m), (sums.Count, sums.GetValueOrDefault(3001), sums.GetValueOrDefault(copyRow)));
+    }
+
     /// <summary>Ідентифікатори, зібрані <see cref="ArrangePredicateScenario"/>.</summary>
     private sealed record PredicateScenario(
         long ItemsInstance, int ItemsTableId, int WasteTypeId, int AmountId, long Row1Id,
@@ -550,7 +605,7 @@ public sealed class CascadeRecalculationTests
     /// між ними синхронне, не крос-аркушне (`IsCrossSheet` тут ні до чого).
     /// </summary>
     private PredicateScenario ArrangePredicateScenario(
-        string row1WasteType = "W-01", string row3WasteType = "W-01")
+        string row1WasteType = "W-01", string row3WasteType = "W-01", bool ownSheet = false)
     {
         const long itemsInstance = 510;
         const long summaryInstance = 511;
@@ -566,13 +621,13 @@ public sealed class CascadeRecalculationTests
         var wasteType = builder.Column(items, "WasteType", CellDataType.Lookup);
         var amount = builder.Column(items, "Amount");
 
-        var summary = builder.Table(sheet, "Summary");
+        var summary = builder.Table(ownSheet ? builder.Sheet("Totals") : sheet, "Summary");
         builder.Row(summary, "totals", 1);
         var total = builder.Column(summary, "TotalW01");
 
         var formula = new FormulaDef(
             summary.Id, FormulaScope.Column,
-            "SUM([Items].[WHERE [WasteType] = 'W-01'].[Amount])", ExpressionDialect.Template);
+            (ownSheet ? "SUM([Waste]." : "SUM(") + "[Items].[WHERE [WasteType] = 'W-01'].[Amount])", ExpressionDialect.Template);
         typeof(Ecr.Domain.Abstractions.Entity<int>).GetProperty("Id")!.SetValue(formula, 200);
         typeof(FormulaDef).GetProperty(nameof(FormulaDef.ColumnDefId))!.SetValue(formula, total.Id);
         summary.AddFormula(formula);
@@ -650,7 +705,7 @@ public sealed class CascadeRecalculationTests
         return dirty;
     }
 
-    private RecalculationService Service(CancellationTokenSource? cancelOnPeriod = null)
+    private RecalculationService Service(CancellationTokenSource? cancelOnPeriod = null, bool approvedMonth = false)
     {
         _units.GetAsync(Arg.Any<CancellationToken>()).Returns(UnitCatalogSnapshot.Empty);
 
@@ -668,6 +723,12 @@ public sealed class CascadeRecalculationTests
                 cancelOnPeriod?.Cancel();
                 return new PeriodBounds(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31));
             });
+
+        if (approvedMonth)
+        {
+            periods.FindEvaluationStateAsync(DocumentId, Period.Value, Arg.Any<CancellationToken>())
+                .Returns(new PeriodEvaluationState(PeriodState.Open, AwaitingOpen: false, HasApprovedSheet: true));
+        }
 
         // ⛔ `DAT-02` п. 4 (`S-04`): запис і аудит перерахунку тепер ідуть
         // через `IUnitOfWork.ExecuteInTransactionAsync`. Без цього налаштування

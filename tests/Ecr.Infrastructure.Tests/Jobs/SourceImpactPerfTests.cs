@@ -111,21 +111,26 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
         Assert.Equal(oneTrips, allTrips);
     }
 
-    /// <summary>The second of two reads: the first one pays for the plans.</summary>
+    /// <summary>The pages without those of compiling.</summary>
     private async Task<(int Trips, int Found, string Cost)> ApprovedMonthsAsync(IEnumerable<long> documents)
     {
         List<(long, int)> months = [.. documents.SelectMany(d => Enumerable.Range(1, 12).Select(m => (d, SourceDependencyWorld.Period(m))))];
         await using var db = Sql.CreateContext();
         await db.Database.OpenConnectionAsync();
         var connection = (Microsoft.Data.SqlClient.SqlConnection)db.Database.GetDbConnection();
-        await FullyApprovedMonths.FindAsync(db, months, CancellationToken.None);
-        var (readsBefore, cpuBefore) = await SessionAsync(connection);
-        connection.StatisticsEnabled = true;
-        connection.ResetStatistics();
-        var found = await FullyApprovedMonths.FindAsync(db, months, CancellationToken.None);
-        var trips = (int)(long)connection.RetrieveStatistics()["ServerRoundtrips"]!;
-        var (readsAfter, cpuAfter) = await SessionAsync(connection);
-        return (trips, found.Count, $"logical reads={readsAfter - readsBefore}, cpu={cpuAfter - cpuBefore} ms");
+        var cpu = 0L;
+        var (reads, (found, trips)) = await PagesOf.SmallestAsync(db, async () =>
+        {
+            var cpuBefore = await CpuAsync(connection);
+            connection.StatisticsEnabled = true;
+            connection.ResetStatistics();
+            var answer = await FullyApprovedMonths.FindAsync(db, months, CancellationToken.None);
+            var sent = (int)(long)connection.RetrieveStatistics()["ServerRoundtrips"]!;
+            connection.StatisticsEnabled = false;
+            cpu = await CpuAsync(connection) - cpuBefore;
+            return (answer.Count, sent);
+        });
+        return (trips, found, $"logical reads={reads}, cpu={cpu} ms");
     }
 
     private async Task<(int Trips, long Ms, SourceImpact Impact, SessionCost Cost)> MeasureAsync(TestDocument source, bool withPlan)
@@ -135,25 +140,33 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
         var connection = (Microsoft.Data.SqlClient.SqlConnection)db.Database.GetDbConnection();
         var graph = SourceDependencyWorld.Graph(db);
         await graph.GetAsync(CancellationToken.None); // знімок графа — кеш процесу, у вимір не входить
-        var jobs = new DbBackgroundJobScheduler(
-            new DbJobQueue(db, new SystemClock()), new QuartzJobScheduler(null, new JobProgressStore(db), new SystemClock()), new JobQueueSignal());
-        var assessor = new SourceImpactAssessor(
-            db, graph,
-            new RecalculationJob(db, new NoopRunner(), RunHandler(), FormulaService(), new TestClock(Now)),
-            new CalculationTrigger(jobs, new PeriodStore(db), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db)),
-            periodStore: new PeriodStore(db, new TestClock(Now)));
-        var (readsBefore, cpuBefore) = await SessionAsync(connection);
-        connection.StatisticsEnabled = true;
-        connection.ResetStatistics();
-        var watch = Stopwatch.StartNew();
-        var period = SourceDependencyWorld.Period(3);
-        var impact = withPlan
-            ? await assessor.AssessAsync(source.DocumentId, source.SheetDefId, period, SourceApprovalChange.Approved, null, CancellationToken.None)
-            : await assessor.AssessAsync(source.DocumentId, source.SheetDefId, period, SourceApprovalChange.Approved, CancellationToken.None);
-        watch.Stop();
-        var trips = (int)(long)connection.RetrieveStatistics()["ServerRoundtrips"]!;
-        var (readsAfter, cpuAfter) = await SessionAsync(connection);
-        return (trips, watch.ElapsedMilliseconds, impact, new SessionCost(readsAfter - readsBefore, cpuAfter - cpuBefore));
+        var watch = new Stopwatch();
+        var cpu = 0L;
+        var (reads, (impact, trips)) = await PagesOf.SmallestAsync(db, async () =>
+        {
+            db.ChangeTracker.Clear();
+            var jobs = new DbBackgroundJobScheduler(
+                new DbJobQueue(db, new SystemClock()), new QuartzJobScheduler(null, new JobProgressStore(db), new SystemClock()), new JobQueueSignal());
+            var assessor = new SourceImpactAssessor(
+                db, graph,
+                new RecalculationJob(db, new NoopRunner(), RunHandler(), FormulaService(), new TestClock(Now)),
+                new CalculationTrigger(jobs, new PeriodStore(db), new WorkflowStore(db), new DocumentStore(db), new DocumentSheetCopyStore(db)),
+                periodStore: new PeriodStore(db, new TestClock(Now)));
+            var cpuBefore = await CpuAsync(connection);
+            connection.StatisticsEnabled = true;
+            connection.ResetStatistics();
+            watch.Restart();
+            var period = SourceDependencyWorld.Period(3);
+            var found = withPlan
+                ? await assessor.AssessAsync(source.DocumentId, source.SheetDefId, period, SourceApprovalChange.Approved, null, CancellationToken.None)
+                : await assessor.AssessAsync(source.DocumentId, source.SheetDefId, period, SourceApprovalChange.Approved, CancellationToken.None);
+            watch.Stop();
+            var sent = (int)(long)connection.RetrieveStatistics()["ServerRoundtrips"]!;
+            connection.StatisticsEnabled = false;
+            cpu = await CpuAsync(connection) - cpuBefore;
+            return (found, sent);
+        });
+        return (trips, watch.ElapsedMilliseconds, impact, new SessionCost(reads, cpu));
     }
 
     private sealed record SessionCost(long Reads, long CpuMs)
@@ -161,14 +174,12 @@ public sealed class SourceImpactPerfTests(SqlServerFixture sql, ITestOutputHelpe
         public override string ToString() => $"logical reads={Reads}, cpu={CpuMs} ms";
     }
 
-    /// <summary>Logical reads and CPU of the session so far, as the server counts them.</summary>
-    private static async Task<(long Reads, long CpuMs)> SessionAsync(Microsoft.Data.SqlClient.SqlConnection connection)
+    /// <summary>CPU of the session so far, as the server counts it.</summary>
+    private static async Task<long> CpuAsync(Microsoft.Data.SqlClient.SqlConnection connection)
     {
         await using var command = connection.CreateCommand();
-        command.CommandText = "SELECT s.logical_reads, CAST(s.cpu_time AS bigint) FROM sys.dm_exec_sessions s WHERE s.session_id = @@SPID;";
-        await using var reader = await command.ExecuteReaderAsync();
-        await reader.ReadAsync();
-        return (reader.GetInt64(0), reader.GetInt64(1));
+        command.CommandText = "SELECT CAST(s.cpu_time AS bigint) FROM sys.dm_exec_sessions s WHERE s.session_id = @@SPID;";
+        return (long)(await command.ExecuteScalarAsync())!;
     }
 
     /// <summary>More tables on the sheet of the consumer template, with an instance for every month of every consumer.</summary>

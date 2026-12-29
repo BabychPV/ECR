@@ -78,4 +78,60 @@ public sealed partial class RowWindowFetchJobTests
         Assert.Null(later!.TriedSince);
         Assert.Equal(1, later.Repeat);
     }
+
+    /// <summary>
+    /// Three rows by two in a portion, and all of them are being edited. The pass asks for each and ends; one repeat waits a little. Before, the row that
+    /// did not fit was asked for at once, then one of the others did not fit, and so on without a pause while the editing lasted.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "G21")]
+    public async Task Rows_that_are_all_being_edited_are_asked_for_again_after_a_pause()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        for (var n = 0; n < 3; n++)
+        {
+            await AddRowAsync(stand, $"R{n + 1}", LocalStart.AddHours(-n), LocalEnd.AddHours(-n));
+        }
+
+        var source = new FakeWindowSource(Result(5m));
+        var key = DbBackgroundJobScheduler.TargetKeyOf<IRowWindowFetchJob>(RowWindowFetchTarget.Of(stand.InstanceId));
+        object? payload = new RowWindowFetchRequest(stand.InstanceId, 202601);
+        RowWindowFetchRequest? later = null;
+        var runs = 0;
+        try
+        {
+            while (later is null && runs < 6)
+            {
+                await using (var scope = stand.Provider.CreateAsyncScope())
+                {
+                    var services = scope.ServiceProvider;
+                    var clock = Substitute.For<IClock>();
+                    clock.UtcNow.Returns(Now.AddSeconds(runs++));
+                    var context = services.GetRequiredService<EcrDbContext>();
+                    await new RowWindowFetchJob(
+                            context, [source], RowIsBeingChanged(), services.GetRequiredService<IntegrationActor>(), clock, QueueOf(context)) { RowsPerRun = 2 }
+                        .ExecuteAsync(payload, Substitute.For<IJobProgress>(), CancellationToken.None);
+                }
+
+                await using var db = sql.CreateContext();
+                var next = Assert.Single(await db.JobProgresses.AsNoTracking().Where(j => j.TargetKey == key)
+                    .Select(j => new { j.Payload, j.AvailableAt }).ToListAsync());
+                payload = next.Payload;
+                later = next.AvailableAt > DateTime.UtcNow.AddSeconds(1) ? RowWindowFetchRequest.Parse(payload) : null;
+                await db.JobProgresses.Where(j => j.TargetKey == key).ExecuteDeleteAsync();
+            }
+        }
+        finally
+        {
+            await using var db = sql.CreateContext();
+            await db.JobProgresses.Where(j => j.TargetKey == key).ExecuteDeleteAsync();
+        }
+
+        Assert.Equal(3, source.Requests.Select(r => r.FromUtc).Distinct().Count());
+        Assert.Equal(2, runs);
+        Assert.Null(later!.TriedSince);
+        Assert.Equal(1, later.Repeat);
+    }
 }

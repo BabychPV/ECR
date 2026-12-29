@@ -595,6 +595,111 @@ public sealed partial class RestoreYearTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// F200: a part of a number of a methodology goes into the archive and comes back with the result it names. A live part that names another result is
+    /// another part, whatever its value: the return stops and the archive stays as it was.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F200")]
+    public async Task Parts_of_results_go_to_the_archive_and_come_back_with_the_result_they_name()
+    {
+        const int period = 202712;
+        var doc = await DocumentAsync(period);
+        await CellAsync(doc, 0, 1, 12m);
+        var entryId = await PermitEntryAsync();
+        await PartsAsync(doc, period, entryId);
+        await ExecuteAsync($"""
+            UPDATE doc.CellPermitPart SET MethodologyId = 7, OutputCode = N'OUT', SubstanceEntryId = CASE PartNo WHEN 2 THEN 9 END
+             WHERE PeriodKey = {period} AND DocumentId = {doc.DocumentId};
+            """);
+        const string expected = "1=5.5000000000000000/7/OUT/-; 2=6.5000000000000000/7/OUT/9";
+
+        await ArchiveAsync(doc.ProjectId, period, period);
+
+        Assert.Equal(0, await PartCountAsync("doc", period, doc));
+        Assert.Equal(expected, await OriginsAsync("arc"));
+
+        await ExecuteAsync($"""
+            INSERT INTO doc.CellPermitPart (PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo,
+                                            ValueNumeric, MethodologyId, OutputCode, SubstanceEntryId)
+            SELECT PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric, 8, OutputCode, SubstanceEntryId
+              FROM arc.CellPermitPart WHERE PeriodKey = {period} AND DocumentId = {doc.DocumentId} AND PartNo = 1;
+            """);
+        Assert.Equal(50011, (await Assert.ThrowsAsync<SqlException>(() => RestoreAsync(doc.ProjectId, period, period))).Number);
+        Assert.Equal(expected, await OriginsAsync("arc"));
+
+        await DropPartsAsync(doc, period);
+        await RestoreAsync(doc.ProjectId, period, period);
+
+        Assert.Equal(expected, await OriginsAsync("doc"));
+        Assert.Equal(0, await PartCountAsync("arc", period, doc));
+        await DropPartsAsync(doc, period);
+
+        Task<string> OriginsAsync(string schema)
+            => ScalarAsync<string>($"""
+                SELECT STRING_AGG(CONCAT(PartNo, N'=', CONVERT(nvarchar(60), ValueNumeric), N'/', MethodologyId, N'/', OutputCode, N'/',
+                                         ISNULL(CONVERT(nvarchar(12), SubstanceEntryId), N'-')), N'; ') WITHIN GROUP (ORDER BY PartNo)
+                  FROM {schema}.CellPermitPart WHERE PeriodKey = {period} AND DocumentId = {doc.DocumentId}
+                """);
+    }
+
+    /// <summary>
+    /// F200: after a way back the older version archives a year whose divisions wait in doc.KeptResultPart. The next update puts them into doc.*, and the
+    /// archive stays as it was, or the nightly check would find a change nobody made. The return of the year keeps them, the next archive takes them.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F200")]
+    public async Task Parts_kept_while_the_older_version_archived_their_year_survive_its_return()
+    {
+        const int period = 202712;
+        var doc = await DocumentAsync(period);
+        await CellAsync(doc, 0, 1, 12m);
+        await PartsAsync(doc, period, await PermitEntryAsync());
+        await ExecuteAsync($"""
+            UPDATE doc.CellPermitPart SET MethodologyId = 7, OutputCode = N'OUT', SubstanceEntryId = CASE PartNo WHEN 2 THEN 9 END
+             WHERE PeriodKey = {period} AND DocumentId = {doc.DocumentId};
+            """);
+        var expected = await PartsOfAsync("doc");
+        Assert.NotEmpty(expected);
+
+        await ExecuteAsync(CellPermitPartResultMigrationSql.Keep);
+        await ArchiveAsync(doc.ProjectId, period, period);
+        var archive = await ArchiveAsItIsAsync();
+        await ExecuteAsync(CellPermitPartResultMigrationSql.TakeBack);
+
+        Assert.Equal(expected, await PartsOfAsync("doc"));
+        Assert.Equal(archive, await ArchiveAsItIsAsync());
+
+        await RestoreAsync(doc.ProjectId, period, period);
+        Assert.Equal(expected, await PartsOfAsync("doc"));
+        Assert.Equal(12m, await ValueAsync(doc, 0, 1));
+
+        await ArchiveAsync(doc.ProjectId, period, period);
+        Assert.Equal(expected, await PartsOfAsync("arc"));
+        Assert.Equal(0, await PartCountAsync("doc", period, doc));
+        await RestoreAsync(doc.ProjectId, period, period);
+        await DropPartsAsync(doc, period);
+
+        Task<string> PartsOfAsync(string schema)
+            => ScalarAsync<string>($"""
+                SELECT ISNULL(STRING_AGG(CONCAT(PartNo, N'=', CONVERT(nvarchar(60), ValueNumeric), N'/', MethodologyId, N'/', OutputCode, N'/', SubstanceEntryId),
+                                         N'; ') WITHIN GROUP (ORDER BY PartNo), N'')
+                  FROM {schema}.CellPermitPart WHERE PeriodKey = {period} AND DocumentId = {doc.DocumentId}
+                """);
+
+        // What the nightly check compares with the numbers written down when the year was archived.
+        Task<string> ArchiveAsItIsAsync()
+            => ScalarAsync<string>($"""
+                SELECT STRING_AGG(CONCAT(x.Kind, N'=', x.N, N'/', x.S), N'; ') WITHIN GROUP (ORDER BY x.Kind)
+                  FROM (SELECT h.Kind, COUNT_BIG(*) AS N, CONVERT(varchar(40), SUM(CAST(h.RowHash AS decimal(38, 0)))) AS S
+                          FROM arc.ArchiveRowHash AS h WHERE h.PeriodKey = {period} GROUP BY h.Kind) AS x
+                """);
+    }
+
+    /// <summary>
     /// Прибирає частини цього документа з гарячої схеми: тест «Архівація_і_розархівація_переносять_частини…» у тому
     /// самому періоді рахує частини періоду ЦІЛКОМ, а процедури переносять партицію разом із чужими документами.
     /// </summary>
@@ -669,7 +774,7 @@ public sealed partial class RestoreYearTests(SqlServerFixture sql)
             await ArchiveAsync(doc.ProjectId, opened, owner);
             Assert.Equal(0, await ScalarAsync<int>($"SELECT COUNT(*) FROM doc.CellFormulaOverride WHERE ColumnDefId = {column}"));
 
-            await using (var db = builder.CreateContext())
+            await using (var db = PartOfYearInterceptor.Context(sql.ConnectionString))
             {
                 var capabilities = NSubstitute.Substitute.For<Ecr.Application.Ports.ISqlCapabilities>();
                 NSubstitute.SubstituteExtensions.Returns(capabilities.ArchiveBatchSize, 500_000);
@@ -728,13 +833,13 @@ public sealed partial class RestoreYearTests(SqlServerFixture sql)
             """).ConfigureAwait(false);
 
         await ExecuteAsync(
-            $"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, "
+            $"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @PartOfYear = 1, "
             + $"@FromPeriodKey = {from}, @ToPeriodKey = {to}").ConfigureAwait(false);
     }
 
     private Task RestoreAsync(int projectId, int from, int to, int batchSize = 500000)
         => ExecuteAsync(
-            $"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, "
+            $"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @PartOfYear = 1, "
             + $"@FromPeriodKey = {from}, @ToPeriodKey = {to}, @BatchSize = {batchSize}");
 
     private Task<int> CountAsync(string table, int periodKey)

@@ -20,10 +20,24 @@ public sealed partial class PermitBindingService
     public async Task<bool> EnterMonthsAsync(
         long documentId, PeriodKey periodKey, IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
     {
+        var months = await MonthsToEnterAsync(documentId, periodKey, tableDefIds, ct).ConfigureAwait(false);
+        if (months.Count == 0)
+        {
+            return false;
+        }
+
+        await sheetGate.EnterSheetsAsync(documentId, months, ct).ConfigureAwait(false);
+        return true;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<SheetPeriod>> MonthsToEnterAsync(
+        long documentId, PeriodKey periodKey, IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+    {
         ArgumentNullException.ThrowIfNull(tableDefIds);
         if (tableDefIds.Count == 0 || !await bindings.AnyActiveRowsAsync(tableDefIds, ct).ConfigureAwait(false))
         {
-            return false;
+            return [];
         }
 
         var tables = await db.TableDefs
@@ -49,11 +63,7 @@ public sealed partial class PermitBindingService
             locks.UnionWith(sheets.SelectMany(s => months.Select(m => new SheetPeriod(s.SheetDefId, s.CopyId, m))));
         }
 
-        await sheetGate
-            .EnterSheetsAsync(
-                documentId, [.. locks.OrderBy(l => l.SheetDefId).ThenBy(l => l.SheetCopyId ?? 0).ThenBy(l => l.PeriodKey)], ct)
-            .ConfigureAwait(false);
-        return true;
+        return [.. locks.OrderBy(l => l.SheetDefId).ThenBy(l => l.SheetCopyId ?? 0).ThenBy(l => l.PeriodKey)];
     }
 
     /// <summary>Other sheets whose formulas read the tables, with the copies of them the document has: they show the new rows too.</summary>
@@ -76,10 +86,14 @@ public sealed partial class PermitBindingService
             return [];
         }
 
-        var copies = await db.DocumentSheets
-            .AsNoTracking()
-            .Where(s => s.DocumentId == documentId && s.CopyOfId != null && s.IsIncluded && readers.Contains(s.SheetDefId))
-            .Select(s => new { s.SheetDefId, s.Id })
+        // B14: after a move from a later year the document names the sheets of the new version; the code tells the copy there (MonthColumnReads.CopiedSheets).
+        var copies = await (
+                from copy in db.DocumentSheets.AsNoTracking()
+                where copy.DocumentId == documentId && copy.CopyOfId != null && copy.IsIncluded
+                join named in db.SheetDefs.AsNoTracking() on copy.SheetDefId equals named.Id
+                join sheet in db.SheetDefs.AsNoTracking() on named.Code equals sheet.Code
+                where readers.Contains(sheet.Id)
+                select new { SheetDefId = sheet.Id, copy.Id })
             .ToListAsync(ct)
             .ConfigureAwait(false);
         return [.. readers.Select(r => (r, (long?)null)).Concat(copies.Select(c => (c.SheetDefId, (long?)c.Id)))];

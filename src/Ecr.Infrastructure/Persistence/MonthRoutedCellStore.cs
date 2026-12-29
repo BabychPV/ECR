@@ -113,6 +113,9 @@ public sealed class MonthRoutedCellStore(
         return new OwnerSession(this, prefetchYear);
     }
 
+    /// <inheritdoc />
+    public void ForgetOwnerReads() => _ownerCache?.Clear();
+
     /// <summary>Скільки разів сесія ходила до бази за комірками власників (для тестів/діагностики).</summary>
     public int OwnerQueryCount { get; private set; }
 
@@ -1317,9 +1320,10 @@ public sealed class MonthRoutedCellStore(
 
     /// <summary>
     /// PR3: keeps the session cache equal to the database after a write of the session (the job's own writes). The cache holds
-    /// INPUT cells of owners only: a calculated cell written over a cached input address removes it (the owner query would no
-    /// longer return it), a deleted cell is removed, an input value replaces the cached one in place. An input cell new to the
-    /// slot evicts the slot (whether the owner query returns it depends on the month/anchor rule — the next read reloads).
+    /// INPUT cells of owners only: a calculated cell written over a cached input address and a deleted cell evict the slot (C05: the
+    /// session outlives the transaction of the write, and after a rollback the input is there again), an input value replaces the cached
+    /// one in place. An input cell new to the slot evicts the slot too (whether the owner query returns it depends on the month/anchor
+    /// rule — the next read reloads).
     /// A write to an instance never read in the session clears the whole cache.
     /// </summary>
     /// <remarks>
@@ -1344,9 +1348,11 @@ public sealed class MonthRoutedCellStore(
             return;
         }
 
-        foreach (var address in changes.Deletes)
+        if (changes.Deletes.Any(a => slot.Cells.ContainsKey((a.TableRowId, a.ColumnDefId)))
+            || changes.Upserts.Any(u => u.Value.IsCalculated && slot.Cells.ContainsKey((u.Address.TableRowId, u.Address.ColumnDefId))))
         {
-            slot.Cells.Remove((address.TableRowId, address.ColumnDefId));
+            cache.Remove(slotKey);
+            return;
         }
 
         foreach (var upsert in changes.Upserts)
@@ -1354,7 +1360,6 @@ public sealed class MonthRoutedCellStore(
             var at = (upsert.Address.TableRowId, upsert.Address.ColumnDefId);
             if (upsert.Value.IsCalculated)
             {
-                slot.Cells.Remove(at);
                 continue;
             }
 

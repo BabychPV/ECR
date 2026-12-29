@@ -19,6 +19,7 @@ describe('requestLane', () => {
   it('класи: картка, перелік таблиць і зріз — головні; решта GET документа — другорядні; зміни й поза документом — вільні', () => {
     expect(laneOf('/api/v1/documents/96?periodKey=202601', 'GET')).toBe('critical');
     expect(laneOf('/api/v1/documents/96', undefined)).toBe('critical');
+    expect(laneOf('/api/v1/documents/96/opening', 'GET')).toBe('critical');
     expect(laneOf('/api/v1/documents/96/tables?periodKey=202601', 'GET')).toBe('critical');
     expect(laneOf('/api/v1/documents/96/tables/56613/compact', 'GET')).toBe('critical');
     expect(laneOf('/api/v1/documents/93/tables/55273/compact?rows=100', 'GET')).toBe('critical');

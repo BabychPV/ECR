@@ -2,6 +2,7 @@ import { useMemo, type JSX } from 'react';
 import { Anchor, Group, Select, Text, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { Link, useSearchParams } from 'react-router-dom';
+import { useProjectPeriodName, type ProjectPeriodName } from '@/features/projects/projectPeriodName';
 import { formatNumber } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
@@ -11,7 +12,6 @@ import { getPermitUsages, type PermitUsageItem } from '../api/usagesApi';
 import {
   fieldLabel,
   parsePeriodParam,
-  periodLabel,
   periodOptions,
   placeCount,
   summaryText,
@@ -27,7 +27,7 @@ export function permitUsagesKey(permitId: number, periodKey: number | null) {
   return ['permits', 'usages', permitId, periodKey ?? 'all'] as const;
 }
 
-function columns(filterPeriod: number | null): readonly DataTableColumn<PermitUsageItem>[] {
+function columns(filterPeriod: number | null, periodName: ProjectPeriodName): readonly DataTableColumn<PermitUsageItem>[] {
   return [
     {
       key: 'document',
@@ -50,7 +50,7 @@ function columns(filterPeriod: number | null): readonly DataTableColumn<PermitUs
       key: 'period',
       label: t('permits.usage.col.period'),
       sortValue: (item) => item.periodKey,
-      render: (item) => (item.periodKey === null ? null : periodLabel(item.periodKey)),
+      render: (item) => (item.periodKey === null ? null : periodName(item.periodKey, item)),
     },
     {
       key: 'where',
@@ -97,15 +97,16 @@ export function PermitUsageTab({ permitId }: PermitUsageTabProps): JSX.Element {
     enabled: periodKey !== null,
   });
   const current = periodKey === null ? all : filteredQuery;
+  const periodName = useProjectPeriodName();
 
   const options = useMemo(() => {
-    const known = periodOptions(all.data?.items ?? []);
+    const known = periodOptions(all.data?.items ?? [], periodName);
     if (periodKey !== null && !known.some((option) => option.value === String(periodKey))) {
-      known.unshift({ value: String(periodKey), label: periodLabel(periodKey) });
+      known.unshift({ value: String(periodKey), label: periodName(periodKey, null) });
     }
 
     return [{ value: '', label: t('permits.usage.allPeriods') }, ...known];
-  }, [all.data, periodKey]);
+  }, [all.data, periodKey, periodName]);
 
   const setPeriod = (value: string | null): void => {
     const next = new URLSearchParams(params);
@@ -157,7 +158,7 @@ export function PermitUsageTab({ permitId }: PermitUsageTabProps): JSX.Element {
       )}
 
       <DataTable<PermitUsageItem>
-        columns={columns(periodKey)}
+        columns={columns(periodKey, periodName)}
         rows={data?.items}
         rowKey={usageKey}
         isPending={current.isPending}

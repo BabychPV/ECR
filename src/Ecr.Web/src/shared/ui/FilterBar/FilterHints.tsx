@@ -77,4 +77,5 @@ const visuallyHidden: CSSProperties = {
   whiteSpace: 'nowrap',
 };
 
-export const readerOnlyDescription = { description: visuallyHidden } as const;
+// ⚠ Mantine keeps a margin between the field and its description also when the description takes no place: that field stood higher (F292).
+export const readerOnlyDescription = { description: visuallyHidden, wrapper: { marginBlock: 0 } } as const;

@@ -881,10 +881,11 @@ public sealed class GetDocumentHandler(
     /// (<c>GET /documents/{id}</c>); решта споживачів цього обробника (історія, версії, активність) платити не мусять.
     /// </param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="known">C06: the reader's profile the caller has already read in this request; <c>null</c> - it is read here.</param>
     public async Task<DocumentSummary?> HandleAsync(
-        long documentId, int? periodKey, bool includeStepApprovers, CancellationToken ct)
+        long documentId, int? periodKey, bool includeStepApprovers, CancellationToken ct, AccessProfile? known = null)
     {
-        var profile = await ListDocumentsHandler
+        var profile = known ?? await ListDocumentsHandler
             .ProfileAsync(access, currentUser, ListDocumentsHandler.Permission, ct)
             .ConfigureAwait(false);
 

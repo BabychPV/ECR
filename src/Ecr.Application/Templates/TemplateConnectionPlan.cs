@@ -11,7 +11,14 @@ namespace Ecr.Application.Templates;
 /// <param name="Methodology">Methodology version that gives the result.</param>
 /// <param name="OutputCode">Result.</param>
 /// <param name="WithTemplate">Every such script names the table together with its template.</param>
-public sealed record ColumnFit(int ColumnDefId, string TableCode, MethodologyVersionInfo Methodology, string OutputCode, bool WithTemplate);
+public sealed record ColumnFit(int ColumnDefId, string TableCode, MethodologyVersionInfo Methodology, string OutputCode, bool WithTemplate)
+{
+    /// <summary>The result is in a unit of another dimension than the column.</summary>
+    public bool IsOfOtherUnit { get; init; }
+
+    /// <summary>Unit of the column; <c>null</c> - it has none.</summary>
+    public int? ColumnUnitId { get; init; }
+}
 
 /// <summary>The decision about one column.</summary>
 /// <param name="Column">Column.</param>
@@ -36,7 +43,8 @@ public sealed record TemplateConnectionPlan(
     public IReadOnlyList<ColumnConnection> Connected { get; } = [.. Columns.Where(c => c.Reason is null)];
 
     /// <summary>The answer in names, for the dialog.</summary>
-    public TemplateConnectionsDto ToDto()
+    /// <param name="mixedUnits">Formulas of the version that combine different units.</param>
+    public TemplateConnectionsDto ToDto(IReadOnlyList<MixedUnitsDto> mixedUnits)
     {
         var left = Columns.Where(c => c.Reason is not null).ToList();
         return new TemplateConnectionsDto(
@@ -55,16 +63,19 @@ public sealed record TemplateConnectionPlan(
                         g.Key.Reason!.Value, g.First().Column.SheetNameL10n, g.First().Column.TableNameL10n,
                         [.. g.Take(MaxNames).Select(c => c.Column.ColumnNameL10n)], g.Count(),
                         [.. Methodologies(g.First()).Select(m => m.NameL10n)])),
-            ]);
+            ],
+            mixedUnits);
     }
 
     /// <summary>What was connected, for the journal of publications; <c>null</c> - nothing.</summary>
+    /// <remarks>⛔ <c>tableDefIds</c> is read when a project opens again: its months are older than the connection of these tables.</remarks>
     public string? ToJournal()
         => Connected.Count == 0
             ? null
             : JsonSerializer.Serialize(new
             {
                 connectedColumns = Connected.Count,
+                tableDefIds = Connected.Select(c => c.Column.TableDefId).Distinct().Order(),
                 connected = Connected
                     .GroupBy(c => (c.Column.TableCode, c.Fits[0].Methodology.Code, c.Fits[0].OutputCode))
                     .Select(g => new { table = g.Key.TableCode, methodology = g.Key.Code, output = g.Key.OutputCode, columns = g.Count() }),

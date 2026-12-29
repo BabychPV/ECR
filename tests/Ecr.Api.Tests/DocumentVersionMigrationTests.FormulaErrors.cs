@@ -132,6 +132,39 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>
+    /// A sum that a relation writes has no formula. The mark that the sum of an approved month would be another number today moves with its cell.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-7.5")]
+    [Trait("Task", "B23-MARKS")]
+    public async Task The_mark_of_an_approved_sum_moves_to_the_new_version()
+    {
+        var s = await ArrangeAsync(Target.OnlyLabels, submitted: true, approved: true).ConfigureAwait(true);
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var row = await db.TableRows.AsNoTracking().SingleAsync(r => r.Id == s.Doc.RowIds[0]).ConfigureAwait(true);
+        db.FormulaErrors.Add(new FormulaError(
+            s.Doc.DocumentId, s.Doc.PeriodKey.Value, row.TableInstanceId, s.Doc.TableDefId, sheetCopyId: null, row.Id, row.RowKeyValue,
+            s.Doc.ColumnDefIds[1], formulaDefId: 0, FormulaError.BlockedKind, FormulaError.ApprovedCode, inputsJson: null, sourcePeriodKey: null,
+            sourceTableDefId: null, sourceRowKey: null, sourceColumnDefId: null, new DateTime(2026, 1, 17, 9, 0, 0, DateTimeKind.Utc)));
+        await db.SaveChangesAsync().ConfigureAwait(true);
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        using var response = await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(true);
+        Assert.True(
+            response.StatusCode == HttpStatusCode.OK,
+            $"{response.StatusCode}: {await response.Content.ReadAsStringAsync().ConfigureAwait(true)} {app.ErrorsText}");
+
+        var mark = Assert.Single(
+            await db.FormulaErrors.AsNoTracking().Where(e => e.DocumentId == s.Doc.DocumentId).ToListAsync().ConfigureAwait(true));
+        Assert.Equal(
+            (s.TargetTableDefId, s.TargetColumns["C2"], 0, FormulaError.ApprovedCode),
+            (mark.TableDefId, mark.ColumnDefId, mark.FormulaDefId, mark.ErrorCode));
+    }
+
+    /// <summary>
     /// The inputs of an error (<c>InputsJson</c>) carry table/column ids of the version that recorded it. The migration
     /// rewrites them with the same maps as the row itself — otherwise the Issues reader takes every input for a closed
     /// column and hides the formula and the inputs until the next run (found 2026-12-03 on a stand copy).

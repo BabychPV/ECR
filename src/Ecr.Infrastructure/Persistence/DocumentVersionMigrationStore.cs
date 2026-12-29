@@ -778,7 +778,10 @@ public sealed partial class DocumentVersionMigrationStore(
                         values = [];
                     }
 
-                    values!.Add(new NonMonthConflictValue(reader.GetInt32(4), AnchorValueText(reader)));
+                    values!.Add(new NonMonthConflictValue(reader.GetInt32(4), AnchorValueText(reader))
+                    {
+                        RegistryEntryId = reader.IsDBNull(9) ? null : reader.GetInt32(9),
+                    });
                 }
 
                 if (current is { } last && values is not null)
@@ -3148,7 +3151,7 @@ public sealed partial class DocumentVersionMigrationStore(
             INSERT @formulaTables (Id)
             SELECT o FROM @tableMap UNION SELECT n FROM @tableMap UNION SELECT t FROM @columnMap UNION SELECT t FROM @monthColumnMap;
 
-            -- The table of the formulas has no index by table: it is read once.
+            -- Sought by table (IX_FormulaDef_Table), or read once if the server finds that cheaper; either way no formula is compared with all others.
             DECLARE @formulas TABLE (Id int PRIMARY KEY, TableDefId int NOT NULL, Scope tinyint NOT NULL, ColumnDefId int NOT NULL, RowDefId int NOT NULL,
                                      IsDeleted bit NOT NULL);
             INSERT @formulas (Id, TableDefId, Scope, ColumnDefId, RowDefId, IsDeleted)
@@ -3517,6 +3520,7 @@ public sealed partial class DocumentVersionMigrationStore(
         -- ✎ R3 F2 AC-18: current formula errors (calc.FormulaError) follow their cells too. Left on the source version they were
         -- invisible to the slice, Issues and the approval refusal, and the next full run closed them with a false «resolved».
         -- A cell that has no column, row or formula in the target version is not calculated any more — its error goes.
+        -- 0 is no formula: a sum that a relation writes (RelationSums.NoFormula). It has no pair, and its mark follows the cell.
 
         """ + FormulaMapSql + """
 
@@ -3527,12 +3531,13 @@ public sealed partial class DocumentVersionMigrationStore(
         LEFT JOIN @columnMap cm      ON cm.o = e.ColumnDefId
         WHERE  COALESCE(mm.n, cm.n) IS NULL
            OR  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = i.TableDefId)
-           OR  NOT EXISTS (SELECT 1 FROM @formulaMap f WHERE f.o = e.FormulaDefId AND f.m IN (0, e.PeriodKey % 100))
+           OR  e.FormulaDefId <> 0 AND NOT EXISTS (SELECT 1 FROM @formulaMap f WHERE f.o = e.FormulaDefId AND f.m IN (0, e.PeriodKey % 100))
            OR  NOT EXISTS (SELECT 1 FROM doc.TableRow r WHERE r.PeriodKey = e.PeriodKey AND r.Id = e.TableRowId AND r.IsDeleted = 0);
 
         UPDATE e
         SET    e.TableDefId = COALESCE(mm.t, cm.t), e.ColumnDefId = COALESCE(mm.n, cm.n),
-               e.FormulaDefId = (SELECT MIN(f.n) FROM @formulaMap f WHERE f.o = e.FormulaDefId AND f.m IN (0, e.PeriodKey % 100)),
+               e.FormulaDefId = CASE WHEN e.FormulaDefId = 0 THEN 0
+                                     ELSE (SELECT MIN(f.n) FROM @formulaMap f WHERE f.o = e.FormulaDefId AND f.m IN (0, e.PeriodKey % 100)) END,
                e.SourceTableDefId = COALESCE(smm.t, scm.t, st.n, e.SourceTableDefId),
                e.SourceColumnDefId = COALESCE(smm.n, scm.n, e.SourceColumnDefId)
         FROM   calc.FormulaError e
@@ -3747,10 +3752,12 @@ public sealed partial class DocumentVersionMigrationStore(
         -- мапою). Частини місяця партиціоновані — лише періоди переносу (@periods, як екземпляри): у режимі «з місяця»
         -- частини періодів до X лишаються на старих Id разом зі своїми екземплярами. Сегменти й шапка не періодні — як
         -- HeaderSql, вони переїжджають і в режимі «з місяця» (та сама межа, що вже діє для шапки).
+        -- F308: the key of the parts may be the month of the column and no period of the project: they go with the period that keeps the number.
         DELETE p
         FROM   doc.CellPermitPart p
         JOIN   @docs d ON d.Id = p.DocumentId
-        WHERE  p.PeriodKey IN (SELECT PeriodKey FROM @periods)
+        CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+        WHERE  h.PeriodKey IN (SELECT PeriodKey FROM @periods)
           AND  NOT EXISTS (SELECT 1 FROM @columnMap c WHERE c.o = p.ColumnDefId)
           AND  NOT EXISTS (SELECT 1 FROM @monthColumnMap mm WHERE mm.o = p.ColumnDefId AND mm.m = p.PeriodKey % 100);
 
@@ -3759,7 +3766,8 @@ public sealed partial class DocumentVersionMigrationStore(
         FROM   doc.CellPermitPart p
         JOIN   @docs d      ON d.Id = p.DocumentId
         JOIN   @columnMap c ON c.o = p.ColumnDefId
-        WHERE  p.PeriodKey IN (SELECT PeriodKey FROM @periods);
+        CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+        WHERE  h.PeriodKey IN (SELECT PeriodKey FROM @periods);
 
         -- ✎ LAND-YEAR L3: частини місяця немісячної колонки — у місячну колонку свого місяця (як комірки).
         UPDATE p
@@ -3767,7 +3775,8 @@ public sealed partial class DocumentVersionMigrationStore(
         FROM   doc.CellPermitPart p
         JOIN   @docs d      ON d.Id = p.DocumentId
         JOIN   @monthColumnMap mm ON mm.o = p.ColumnDefId AND mm.m = p.PeriodKey % 100
-        WHERE  p.PeriodKey IN (SELECT PeriodKey FROM @periods);
+        CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+        WHERE  h.PeriodKey IN (SELECT PeriodKey FROM @periods);
 
         DELETE g
         FROM   doc.PermitSegment g

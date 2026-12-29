@@ -204,25 +204,18 @@ public sealed partial class SourceRefreshTests
              CROSS JOIN (VALUES (N'-q-', 'Queued', N'ICollectionJob~'), (N'-e-', 'Succeeded', N'ICollectionJob~')) AS s(Mark, [State], Kind);
             """);
 
-        // The least of three after the first: the session counts the pages of a compilation too.
         async Task<long> PagesAsync()
         {
             var lookup = new SourceJobLookup(db, inDatabase: true);
-            var pages = long.MaxValue;
-            for (var i = 0; i < 4; i++)
+            var (pages, _) = await PagesOf.SmallestAsync(db, async () =>
             {
-                var before = await SessionAsync();
                 Assert.Equal(mark + "-q-0", (await lookup.FindAsync(key, knownJobId: null, CancellationToken.None))?.JobId);
                 Assert.Equal(mark + "-e-0", (await lookup.FindAsync(key + "-none", mark + "-e-0", CancellationToken.None))?.JobId);
                 Assert.Equal(0, await lookup.WaitingRefreshesAsync(CancellationToken.None));
-                pages = i == 0 ? pages : Math.Min(pages, await SessionAsync() - before);
-            }
-
+                return true;
+            });
             return pages;
         }
-
-        Task<long> SessionAsync()
-            => db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
     }
 
     private async Task AnotherWindowRowAsync(EcrDbContext db, World w, int number)

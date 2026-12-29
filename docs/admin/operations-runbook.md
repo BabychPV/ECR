@@ -30,7 +30,7 @@ Invoke-WebRequest http://localhost:5000/health/ready -UseBasicParsing  # 200 = �
 1. Очікування БД (до 10 спроб по 3 с).
 2. Проба редакції SQL Server (`Database:EditionMode`).
 3. Перевірка схеми (`Schema:StartupMode`, `SchemaValidator`).
-4. Сід `09-seed.sql`. Його виконує **сам застосунок** на кожному старті, а не скрипти
+4. Сід (`Sql/seed/`). Його виконує **сам застосунок** на кожному старті, а не скрипти
    розгортання.
 5. Генерація вʼюх `rpt.v_*` (збій — лише Warning і картка `reportviews`, п. 12).
 6. Запис `bootstrap` (`admin-guide.md` §2.2).
@@ -760,8 +760,13 @@ OpenTelemetry Collector). За замовчуванням **вимкнено**: 
 UTC+5) і не UTC (тригери Quartz без `InTimeZone`). Якщо на сервері виставлено UTC, «02:15»
 настає о 07:15 за Атирау. Це стосується і вбудованих задач, і cron розкладів збору. Задачі SQL
 Server Agent ідуть за локальним часом сервера SQL. Тики, що припали на час, коли служба
-стояла, після старту не наздоганяються (сховище Quartz у пам'яті); виняток — `PeriodStateJob`,
-він виконується один раз на старті.
+стояла, після старту не наздоганяються (сховище Quartz у пам'яті), крім двох випадків:
+
+- `PeriodStateJob` виконується один раз на старті;
+- нічне обслуговування: `SupersededResultsSweepJob`, `PartitionCheckJob`, `ReportRetentionJob`, `SubmissionSnapshotRetentionJob`,
+  `DatasetRangeCheckJob` і `ConsistencyCheckJob` стають у чергу на старті, якщо їхня остання відмітка в `itg.MaintenanceRun` старша за добу.
+  `ConsistencyCheckJob` - лише всередині нічного вікна й лише якщо його власний розклад цієї ночі вже минув. Задача без жодної відмітки (нова база) чекає
+  свого розкладу. Вимикає це `Jobs:NightlyCatchUp:Enabled=false`.
 
 | Коли | Задачі |
 |---|---|
@@ -992,7 +997,9 @@ Server Agent немає — завдання обслуговування НЕ �
   точки). `RebuildAfter` без права `ALTER` — пропуск з `rebuildSkipped=true`; перебудову виконує DBA.
 - `MaintenanceRun` `superseded-results-sweep`, `DetailsJson`: `mode` (`delete`/`dryRun`/`disabled`/`aborted`),
   `deleteDeferred`, `statusHistogram`, `runCandidates`, `candidates` (dry-run) / `deleted` (за таблицями й
-  `calc.CalculationRun`), `batches`, `complete`, `stopReason` (`maxBatches`/`windowEnd`/`logFull`/`logBackupRequired`/`logUnknown`/`submissionGoingOn` — один із прогонів саме потрібен поданню, що триває; решту прибрано),
+  `calc.CalculationRun`), `resultsOfDeletedTables` (прибрані числа видалених копій листів), `resultsOfDeletedTablesKept` і `keptIn`
+  (такі самі числа, що лишились, бо в їхньому місяці є затверджений аркуш; перші 20 «документ × місяць»: повернути аркуші місяця в роботу —
+  наступна ніч їх прибере), `batches`, `complete`, `stopReason` (`maxBatches`/`windowEnd`/`logFull`/`logBackupRequired`/`logUnknown`/`submissionGoingOn` — один із прогонів саме потрібен поданню, що триває; решту прибрано),
   `elapsedSeconds`, `recoveryModel`, `runIndexes`, `checkpointSkipped`, `rebuildSkipped`. Журнал Api: прогін прибрано
   (Information), підсумок проходу (Warning).
 - `runIndexes=false` — у базі немає індексів `*_Run` (не виконано `07-partition-tables.sql` цієї версії): прохід
@@ -1097,7 +1104,7 @@ calc.CalculationStep WHERE …` — кроки до `D-565` лежать у `Tra
 `tools/land-test-doc` і `tools/land/postcheck` для таких методологій пишуть «not evaluable», а не 0. Користувач бачить те
 саме в панелі «Calculation problems» документа (пояснення або кнопка «show step»).
 
-### 4.3. Склад газу: власник ECR, разовий імпорт із FLERT (`FlertCompositionSyncJob`, `D-476`, D-NEW 24.11)
+### 4.3. Склад газу: власник ECR, разовий імпорт із FLERT (`FlertCompositionSyncJob`, `D-476`, D-610 24.11)
 
 Склад газу (потоки, кейси, версії мол.% компонентів) з 24.11 веде **ECR** — сторінка **Configure → Gas composition**
 (`/admin/gas-composition`, права `GasComposition.View` / `GasComposition.Edit`). Дані лежать у довідниках
@@ -1190,7 +1197,7 @@ ALTER ROLE [ecr_legacy_reader] ADD MEMBER [ecr_flert_reader];
 **Що змінилось для оператора.**
 
 - **Кнопка «Перерахувати» річного документа** рахує лише місяці зі зміненими входами й місяць на екрані (`D-564a`);
-  у підсумку задачі — «Unchanged months kept their current results: …». Усі відкриті місяці — пункт **«Full
+  у підсумку задачі — «Unchanged periods kept their current results: …». Усі відкриті місяці — пункт **«Full
   recalculation»**, лише з правом `Calculation.Recalculate`. Нове натискання, поки рік рахується, не повертає ланцюжок на
   січень: решта йде далі, дописуються лише змінені вже пораховані місяці (`D-564b`).
 - **Одна стеля важких перерахунків** `Jobs:Recalculation:MaxConcurrent` (типово **5**): скільки задач лейна `recalc`
@@ -1293,7 +1300,7 @@ SELECT COUNT(CASE WHEN m.[value] LIKE '%:right' OR m.[value] LIKE '%:unknown' OR
 Видалене з'єднання, сутність чи потік лежить у кошику `Sources:DeleteRetentionDays` днів, потім щогодинна задача стирає
 його дані порціями. Якщо за цей час з'явилось те, що блокує (погоджений місяць, архів, опублікована методологія зі
 `STREAMVALUE`, перенесення року в архів, що зараз іде), стирання зупиняється: запис кошика переходить у стан
-`PurgeBlocked` (`ext.SourceDeletion.State = 5`), причина — у колонці «Deleted» сторінки «Sources» і в
+`PurgeBlocked` (`ext.SourceDeletion.State = 5`), причина — у кошику («Trash») сторінки «Sources» і в
 `BlockedJson`. Картка `sourcetrash` на `/health/ready` і `/admin/health` жовта, доки є хоч один такий запис; у тексті —
 скільки їх, з якого моменту, скільки вже **стерто частково** (`partial` — стирання почалося, частина рядків уже зникла,
 відновлення неможливе) і коди.
@@ -1335,6 +1342,7 @@ SELECT COUNT(CASE WHEN m.[value] LIKE '%:right' OR m.[value] LIKE '%:unknown' OR
 | `EnsurePartitions` `Degraded` з `refused`, або в `partition-check` `"edgeWarning":true` (`edgeRows`) | є рядки за останньою межею (документ «далекого» року, дозволено до 2100) чи до першої (історичні роки — дозволені, рішення людини 20.11 №6) | п. 7.5: запит, що це за періоди; вибір — видалити помилковий документ або SPLIT у вікні обслуговування. `edgeWarning` статусу не псує й щоночі у зведення не йде |
 | `partition-check` `Failed` щоночі, у помилці — відмова в `EXECUTE` на `usp_EnsureAuditPartitions` | службовому акаунту не видано `EXECUTE` (`deploy-ecr.ps1` `GRANT` не робить) | DBA: `GRANT EXECUTE` (п. 7.4). Поки не видано, не виконуються ні архівація аудиту, ні перевірка запасу партицій |
 | `db` Unhealthy: RCSI | базу відновили або створили без `06-rcsi.sql` | виконати `06-rcsi.sql`. Перезапуск не потрібен: перевірка читає RCSI щоразу, а не з проби старту |
+| на SQL Server 2025 перші кілька відкриттів того самого звіту тривають по 7-12 с, далі швидко | у базі увімкнено `CE_FEEDBACK_FOR_EXPRESSIONS` (типово для 2025): сервер компілює той самий запит кілька разів. `/health/db` показує його полем `ceFeedbackForExpressions` (лише довідково, стану не змінює; на старіших версіях поля немає) | вимкнути: `06-rcsi.sql` (це робить кожне розгортання) або `ALTER DATABASE SCOPED CONFIGURATION SET CE_FEEDBACK_FOR_EXPRESSIONS = OFF;`. Увімкнути назад - те саме з `ON`, до наступного розгортання. Потрібне право `ALTER ANY DATABASE SCOPED CONFIGURATION` (`db_owner` його має). Кожна зміна очищує кеш планів бази. Подробиці - `11-install-guide.md` п. 2.10 |
 | служба не стартує: «Недійсна конфігурація — служба не стартує» | значення ключа не того типу чи поза межами (`"60s"` замість `60`, друкарська помилка в `Database:EditionMode`) | виправити названий ключ у `appsettings.Production.json` або в `ECR_…` змінній служби. Той самий текст — у журналі подій (джерело `ECR`) і в лозі |
 | `sources` Unhealthy | PI/SQL-джерело недоступне або змінився секрет | стан на `/admin/sources`, помилка в `GET /api/v1/jobs/{id}`, секрет `ECR_Secrets__<ім'я>` |
 | `jobs` Degraded, `schedulerStopped: true` (✎ 2026-09-28, U7: було Unhealthy; `/health/ready` більше не 503 — тло не виводить інстанс із ротації) | планувальник зупинився: API працює, фонові задачі — ні | лог за `Quartz`, перезапуск служби |
@@ -1344,6 +1352,7 @@ SELECT COUNT(CASE WHEN m.[value] LIKE '%:right' OR m.[value] LIKE '%:unknown' OR
 | оновлення: `Msg 50148 … Передперевірка D148` на `migration.sql` | у базі до 2026-09-20 є значення з модулем ≥ 1e12 | п. 8.1 |
 | оновлення: `Msg 50301 … Передперевірка U1` на `migration.sql` | колонка шаблону чи поле довідника посилається на видалену одиницю | п. 8.2 |
 | перерахунок падає, у лозі `Msg 8622` або `Msg 8618` («could not produce a query plan») | немає або вимкнено індекс, за яким запит шукає обов'язково. Для перевірки версій методологій це `UQ_MethodologyVersion` (`MethodologyId, Version`), `UQ_MethodologyImport` (`MethodologyVersionId, ImportedMethodologyId`), `UQ_MethodologySubstance` (`MethodologyVersionId, SubstanceEntryId`), `UQ_MethodologyOutput`, `UQ_MethodologyFormula`, `UQ_MethodologyRule` (усі три `MethodologyVersionId, Code`) і первинні ключі `calc.Methodology`, `calc.MethodologyVersion` | виконує DBA. Вимкнені: `SELECT OBJECT_SCHEMA_NAME(object_id), OBJECT_NAME(object_id), name FROM sys.indexes WHERE is_disabled = 1;`, кожен увімкнути: `ALTER INDEX <індекс> ON <схема>.<таблиця> REBUILD;`. Немає в `sys.indexes`: `CREATE UNIQUE INDEX <індекс> ON calc.<таблиця> (<колонки з дужок>);`. Потім повторити перерахунок; індекси ECR не вимикати й не видаляти (п. 4.2) |
+| `rpt.v_DocumentCells`, таблиці шаблонів або звіт за дозволами (`rpt.v_DocumentNumbersByPermit`, `rpt.v_DocumentCellsByPermit`, `rpt.v_CalculationResult`, `rpt.v_CalculationResultByPermit`) падає з `Msg 8622`, `1934`, `315` або `308` | вʼюхи шукають лише за індексами `UQ_PermitSegment_Row` і `UQ_PermitSegment_Header` (`doc.PermitSegment`) та `UQ_TableRow_Key` (`doc.TableRow`); обидві вʼюхи результатів ще й за `IX_ColumnDef_TableLookup` (`cfg.ColumnDef`), `UQ_RowDef` (`cfg.RowDef`), `UQ_DocumentSheet` (`doc.DocumentSheet`) і `UQ_RegistryValue` (`dic.RegistryValue`); усі чотири - в архіві за `IX_arc_TableInstance_Document` (`arc.TableInstance`), `IX_arc_TableRow_Instance` (`arc.TableRow`) і `IX_arc_CellValue_Row` (`arc.CellValue`); `rpt.v_CalculationResultByPermit` також за `IX_CellPermitPart_Result` (`doc.CellPermitPart`) і `IX_arc_CellPermitPart_Result` (`arc.CellPermitPart`). `rpt.v_DocumentCells` і таблиці шаблонів (`rpt.v_<Шаблон>_<Аркуш>_<Таблиця>`) так само падають без `IX_StructureChange_Recalc` (`aud.StructureChange`). `8622` — вимкнено чи немає одного з двох індексів `doc.PermitSegment`; `315` — вимкнено, `308` — немає одного з решти (індекс названо в тексті помилки). `8622` або `1934` за справних індексів — зʼєднання звіту має не ті параметри `SET`: потрібні `QUOTED_IDENTIFIER`, `ANSI_NULLS`, `ANSI_PADDING`, `ANSI_WARNINGS`, `CONCAT_NULL_YIELDS_NULL` — `ON`, `NUMERIC_ROUNDABORT` — `OFF` (`1934` називає неправильний, `8622` — ні) | індекси перевіряє DBA: `SELECT name, is_disabled FROM sys.indexes WHERE name IN (N'UQ_PermitSegment_Row', N'UQ_PermitSegment_Header', N'UQ_TableRow_Key', N'IX_ColumnDef_TableLookup', N'UQ_RowDef', N'UQ_DocumentSheet', N'UQ_RegistryValue', N'IX_CellPermitPart_Result', N'IX_arc_CellPermitPart_Result', N'IX_arc_TableInstance_Document', N'IX_arc_TableRow_Instance', N'IX_arc_CellValue_Row', N'IX_StructureChange_Recalc');` — мають бути всі тринадцять з `is_disabled = 0`, останній двічі: на `aud.StructureChange` і на `arc.AuditStructureChange`. Вимкнений: `ALTER INDEX <індекс> ON <схема>.<таблиця> REBUILD;`. Немає: чотири індекси `IX_arc_…` створить повторний запуск `12-archive-tables.sql`, `IX_StructureChange_Recalc` - повторний запуск `11-audit-tables.sql` і `12-archive-tables.sql`; для решти виконайте окремо їхній `CREATE … INDEX` з `migration.sql`, саме останній у файлі (пізніша міграція могла змінити індекс), бо повторний запуск усього файлу пропустить уже застосовану міграцію; `IX_ColumnDef_TableLookup` і `UQ_RegistryValue` там записані як текст у лапках, тож ось їхні команди: `CREATE INDEX IX_ColumnDef_TableLookup ON cfg.ColumnDef (TableDefId, DataType, IsDeleted, Ordinal) INCLUDE (Code, LookupRegistryDefId, IsMonthColumn, MonthNumber);`, `CREATE UNIQUE INDEX UQ_RegistryValue ON dic.RegistryValue (RegistryEntryId, RegistryFieldDefId) INCLUDE (ValueNumeric, ValueString, ValueDate, ValueBool, ValueRefEntryId, ValueUnitId, ChangedByUserId, PeriodStart, PeriodEnd);`. Індекси справні: виправити `SET` у запиті чи зʼєднанні звіту; `sqlcmd` запускати з `-I`, без нього `QUOTED_IDENTIFIER` вимкнено |
 | `404` на `GET /api/v1/jobs/…` | задачі немає (видалена ретенцією) або ідентифікатор старого формату з `#` | нові ідентифікатори (`Тип-guid`, `Тип~ціль~guid`, `Тип:відбиток`) кодування не потребують; старий `#` кодувати `%23` |
 | розклад збору є, але збір за ним не йде, у журналі покриття «Очікує залежності» (`SkippedDependency`) | розклад-залежність не відпрацював успішно після останнього прогону цього розкладу | `/admin/sources` → журнал прогонів залежності: якщо `Failed` — усунути причину (часто `401/403`) або зняти залежність. Після 48 год без успіху залежності збір піде сам (`admin-guide.md` §5.2) |
 | вкладка «Розклад»: «не поставлено» (`LastError`) | на старті cron виявився недійсним (рядок записано в обхід API), сутність — власна форма ECR, або планувальник відмовив | виправити cron чи вимкнути розклад; текст причини — у вкладці й у лозі (`RecurringScheduleService`) |
@@ -1524,8 +1533,9 @@ attempt of this first deployment (skip)» на кроці бази (майсте
 
 ## 7. Архівація років
 
-`arc.usp_ArchiveYear @ProjectId, @FromPeriodKey, @ToPeriodKey, @BatchSize = 500000`
-(`03-archive-proc.sql`) переносить дані з `DATA_HOT` в `DATA_ARCHIVE`.
+`arc.usp_ArchiveYear @ProjectId, @FromPeriodKey, @ToPeriodKey, @BatchSize = 500000, @RemoveResults = 1`
+(`03-archive-proc.sql`) переносить дані з `DATA_HOT` в `DATA_ARCHIVE`. Застосунок передає `@RemoveResults = 0`: живі копії результатів
+розрахунку потім порціями прибирає `arc.usp_PurgeArchivedCalcResults` (нижче в цьому розділі). Виклик руками без цього параметра прибирає їх одразу.
 Копія в `arc.*` іде пакетами по `@BatchSize` рядків (аудит L10-14; застосунок
 передає 500 000 на Standard і 2 000 000 на Enterprise — `ArchiveBatchSize` на
 `/health/db`); звірка сум — по всьому періоду після копії.
@@ -1542,6 +1552,10 @@ attempt of this first deployment (skip)» на кроці бази (майсте
 `EXECUTE` на процедуру. Перевірено тестом під користувачем без логіна з єдиним
 правом `EXECUTE` (`ArchiveLeastPrivilegeTests`).
 
+**`arc.usp_RestoreArchiveConstraints` запускає адміністратор бази даних, поза робочим часом** (застосунок її не викликає).
+Повертаючи ключ, сервер перевіряє всю таблицю (`WITH CHECK`), і доки перевірка триває, комірки ніхто не прочитає й не
+збереже. Якщо обидва ключі на місці, процедура нічого не змінює. Блокування вона чекає до 5 с, далі відмовляє з `50024`.
+
 | Помилка | Значення |
 |---|---|
 | 50012 | у діапазоні є періоди проєктів, які ще не архівовано (`Status <> 4`) |
@@ -1551,31 +1565,50 @@ attempt of this first deployment (skip)» на кроці бази (майсте
 | 50014 | прогалина або зміна вмісту (контрольна сума) в діапазоні |
 | 50015 | `@BatchSize` не додатний (нічого не змінено) |
 | 50022 | таблиці документів були зайняті 30 хвилин поспіль (звіт, імпорт, розрахунок; спроба чекає до 1 с на кожну з шести таблиць, далі пауза 5 с): рік не вилучено, копія в архіві повна, рік читається з `doc.*`, прогін `Failed`. Запустіть перенесення ще раз, коли роботи менше |
-| 50023 | у базі немає зовнішнього ключа, який перенесення знімає й повертає (`FK_CellValue_Row` або `FK_TableRow_Instance`; назва — у тексті; перевірка до копіювання, без очікування, нічого не змінено). Виконайте `EXEC arc.usp_RestoreArchiveConstraints` і повторіть |
-| 50019 | гарячі результати розрахунку (`calc.CalculationResult`) не збіглися зі знімком `arc.CalculationResult` (F-11, див. нижче): нічого не видалено, весь крок 2 відкочено, прогін `Failed`, знахідка `ARCHIVE_GAP` на `/admin/consistency`. Розберіть розбіжність (який рядок змінився після копії) і повторіть |
-| 50016 | діапазон перекриває вже заархівовані дані без оригіналу в `doc.*` (у тексті — перелік періодів; архів не змінено). Звузьте діапазон до незаархівованих періодів або спершу поверніть перелічені (`usp_RestoreYear`). Залишок незавершеного прогону (рядки `arc.*`, оригінали яких ще в `doc.*`) повтор прибирає сам (аудит 09.10c, U1-01) |
+| 50023 | у базі немає зовнішнього ключа, який перенесення знімає й повертає (`FK_CellValue_Row` або `FK_TableRow_Instance`; назва — у тексті). Перевірка йде до копіювання (нічого не змінено) і ще раз перед кожною спробою вилучити рік (тоді копія в архіві повна, рік читається з `doc.*`, прогін `Failed`). Адміністратор бази виконує `EXEC arc.usp_RestoreArchiveConstraints` поза робочим часом, потім повторіть перенесення |
+| 50024 | `usp_RestoreArchiveConstraints` не дочекалася таблиць документів (хтось пише або читає); ключ, названий у тексті, не повернуто, дані не змінено. Запустіть її ще раз, коли ніхто не працює. Якщо текст називає дві причини (таблиця, на яку вказує ключ, зайнята або втратила первинний ключ `(PeriodKey, Id)`) і відмова повторюється, коли ніхто не працює, спершу поверніть первинний ключ: `SELECT name FROM sys.key_constraints WHERE parent_object_id = OBJECT_ID(N'doc.TableRow') AND type = 'PK';` (для ключа `FK_TableRow_Instance` - `doc.TableInstance`) нічого не покаже, якщо його немає |
+| 50019 | гарячі результати розрахунку (`calc.CalculationResult`) не збіглися зі знімком `arc.CalculationResult` (F-11, див. нижче) або актуальний прогін змінився після копії: нічого не видалено, весь крок 2 відкочено, прогін `Failed`, знахідка `ARCHIVE_GAP` на `/admin/consistency`. Розберіть розбіжність (який рядок змінився після копії) і повторіть |
+| 50025 | в іншому сеансі вже йде перенесення в архів, повернення або прибирання результатів заархівованих місяців: нічого не змінено, запису в журналі немає. Повторіть, коли воно скінчиться; після обриву сеансу чекати нічого не треба. Нічне повернення тоді саме чекає наступної ночі (`restoreDeferred`), спроба не рахується; лист про це один на всю низку таких ночей, тож крок `restoreDeferred` кілька ночей поспіль — привід знайти, хто тримає. Скасований або прострочений виклик тримає блокування, доки його з'єднання не закриють чи не використають знову; хто тримає: `SELECT s.session_id, s.status, s.program_name, s.host_name, s.last_request_end_time FROM sys.dm_tran_locks AS l JOIN sys.dm_exec_sessions AS s ON s.session_id = l.request_session_id WHERE l.resource_type = N'APPLICATION' AND l.request_status = N'GRANT' AND l.resource_description LIKE N'%arc.transfer%';` (у базі ECR). Лише якщо `status = sleeping` і нічого не йде - `KILL <session_id>`; `running` - перенесення працює, чекайте |
+| 50016 | діапазон перекриває вже заархівовані дані без оригіналу в `doc.*` (у тексті — перелік періодів; архів не змінено). Звузьте діапазон до всіх незаархівованих періодів року або спершу поверніть рік (`usp_RestoreYear`). Залишок незавершеного прогону (рядки `arc.*`, оригінали яких ще в `doc.*`) повтор прибирає сам (аудит 09.10c, U1-01) |
+| 50026 | діапазон - лише частина року: після виклику частина місяців року була б в архіві, а частина - ні. Нічого не змінено, запису в журналі немає. У тексті - місяці, яких бракує, і виклик, який треба виконати натомість. Перенести або повернути решту вже поділеного року можна |
 
 Повернення: `arc.usp_RestoreYear @ProjectId, @FromPeriodKey, @ToPeriodKey, @BatchSize = 500000`
-(50011 — не збіглася кількість рядків; 50015 — `@BatchSize` не додатний).
+(50011 — не збіглася кількість рядків; 50015 — `@BatchSize` не додатний; 50025 і 50026 — як у таблиці вище: рік повертають цілком).
+
+**Рік, що лежить в архіві лише частково**, нічне перенесення не чіпає, доки його не доведено до кінця. Такий рік називає правило
+`ARCHIVE_PART_OF_YEAR` на `/admin/consistency`: місяці в архіві, місяці поза ним і виклик, який це виправляє (решта року переноситься, якщо
+всі її проєкти заархівовано й місяці йдуть підряд; інакше рік повертається). Знахідка зникає після наступної нічної перевірки.
+
+Повернутий рік щоночі з колишнім архівом не порівнюється: архіву вже немає. Повернення звіряє ключі, кількості й суми до того, як прибирає архів
+(розбіжність - 50011, архів лишається), а далі це живі дані, які нічна перевірка дивиться так само, як решту.
 
 **Результати розрахунку заархівованого року (✎ 2026-12-17, F-11, рішення власника «прибирати без жодних втрат»).**
-Крок 1 копіює результати актуальних прогонів документів у знімок `arc.CalculationResult` (P4). Крок 2 у тій самій
-транзакції, що звільнення партицій і маркер `arc.CalcSnapshotPeriod`, видаляє їхні гарячі копії з
-`calc.CalculationResult` процедурою `arc.usp_PurgeArchivedCalcResults` — **лише рядки з тотожним двійником в архіві**
-(той самий ключ `PeriodKey, Id`, рівні всі колонки; звірка порядкова, під `UPDLOCK, HOLDLOCK`). Хоч один рядок без
-двійника — 50019 і нічого не змінено. Лишаються живими: результати суб'єктів розрахунку, замінених/невдалих прогонів
-і років без знімка (архів до P4). Читачі заархівованого року (зріз, рік, експорт, панель результатів,
-`rpt.v_CalculationResult`, архівні гілки згенерованих вʼюх) беруть числа зі знімка (`arc.v_CalcResultEff`).
-`usp_RestoreYear` повертає рядки знімка в `calc.CalculationResult` з тими самими `Id` (крок 1, пакетами, `NOT EXISTS`)
-і прибирає знімок лише коли кожен рядок має в гарячій таблиці тотожного двійника (інакше 50011, архів цілий).
-Рік, перенесений до цієї версії (знімок є, гарячі копії лишилися), дочищає повторний виклик `usp_ArchiveYear` на тому
-ж діапазоні (гілка «вже заархівовано») або вручну: `EXEC arc.usp_PurgeArchivedCalcResults @FromPeriodKey, @ToPeriodKey;`.
-⚠ Видалення — одна транзакція на діапазон: на великому році (мільйони результатів) журнал транзакцій росте на їхній
-обсяг; заміряйте на обсязі замовника разом із кроком 2.
+Крок 1 копіює результати актуальних прогонів документів у знімок `arc.CalculationResult` (P4). Крок 2 в одній транзакції
+звіряє їх порядково (кожен живий рядок має в архіві тотожного: той самий ключ `PeriodKey, Id`, рівні всі колонки; прогони й
+кількості ті самі, інакше 50019 і нічого не змінено), звільняє партиції, ставить маркер `arc.CalcSnapshotPeriod` і пише в
+журнал `Completed`. З цієї миті числа місяця для всіх (зріз, рік, експорт, панель результатів, `rpt.v_CalculationResult`,
+архівні гілки згенерованих вʼюх) - зі знімка (`arc.v_CalcResultEff`).
 
-**Наслідки для SSRS** (R-1, `D-498`). Заархівований рік лишається видимим у стабільних вʼюхах
-`rpt.v_<Шаблон>_<Аркуш>_<Таблиця>` і в `rpt.v_DocumentCells` / `rpt.v_DocumentCellsByPermit` з `_IsArchived` /
-`IsArchived = 1`; у вʼюхах `_v<Версія>` він зникає; зрізи `rpt.ReportSnapshot` лишаються. Крок 2 архівації тримає
+**Живі копії прибираються потім, порціями по 2000 рядків (✎ 2026-12-27, H04)** - процедура
+`arc.usp_PurgeArchivedCalcResults`, кожна порція окремою транзакцією: ні читачі, ні перерахунки інших місяців на неї не
+чекають, журнал транзакцій звільняється між порціями (модель `FULL` - з копією журналу). Застосунок запускає її в нічній
+задачі `archive-transfer` після паузи й не раніше ніж за хвилину після маркера (інші процеси до 30 с пам'ятають, що місяць ще
+живий), крок `resultsRemoved` у `itg.MaintenanceRun`. Зупинка будь-де нічого не псує: архів повний, живі рядки такого місяця
+ніхто не читає, решту прибирає наступна ніч, також коли переносити нічого. Крок `resultsNotRemoved` (`Failed`): номер 50019 -
+живий рядок відрізняється від архівного, його місяць лишається до розбору; 229 - службі не видано `EXECUTE` на процедуру.
+Вручну, коли від перенесення минула хвилина: `EXEC arc.usp_PurgeArchivedCalcResults @FromPeriodKey, @ToPeriodKey;`. Виклик
+`usp_ArchiveYear` вручну прибирає копії одразу; щоб лишити їх нічній задачі - `@RemoveResults = 0`.
+Лишаються живими: результати суб'єктів розрахунку, замінених/невдалих прогонів і років без знімка (архів до P4).
+`usp_RestoreYear` повертає рядки знімка в `calc.CalculationResult` з тими самими `Id` (крок 1, порціями до 2000 рядків, кожна
+окремою транзакцією, тож перерахунки інших місяців не чекають; `NOT EXISTS` - тож і посеред прибирання чи після зупинки: додаються
+лише ті, яких бракує) і прибирає знімок лише коли кожен рядок має в гарячій таблиці тотожного
+двійника (інакше 50011, архів цілий).
+
+**Наслідки для SSRS** (R-1, `D-498`). Заархівований рік лишається видимим з `_IsArchived = 1` у стабільних вʼюхах
+`rpt.v_<Шаблон>_<Аркуш>_<Таблиця>` і вʼюхах версій `…_v<Версія>` (разом з їхніми
+`…_m` і `…_p`) та у вʼюхах наборів даних, з `IsArchived = 1` — у `rpt.v_DocumentCells`,
+`rpt.v_DocumentCellsByPermit`, `rpt.v_DocumentNumbersByPermit`, `rpt.v_CalculationResult`,
+`rpt.v_CalculationResultByPermit` і `rpt.v_CalculationRowStatus`. Крок 2 архівації тримає
 блокування зміни схеми (Sch-M) на `doc.CellValue` / `doc.TableRow` до кінця перевірки обмежень `WITH CHECK` (скан
 усієї таблиці): усі читання й записи, зокрема SSRS, на цей час чекають — виконуйте лише у вікні обслуговування
 (`D-117`). Обрив `usp_ArchiveYear` до блоку `CATCH` (розрив зʼєднання, зупинка сервера) лишає запис журналу `Running` і
@@ -1689,6 +1722,8 @@ attempt of this first deployment (skip)» на кроці бази (майсте
   Розбіжність — знахідка `ARCHIVE_CHECKSUM` з сутністю `arc.Period` (ідентифікатор — `PeriodKey`), вага 3:
   «архівні дані періоду змінилися після архівації». Кількості «було/зараз» у тексті підказують, що саме:
   інша кількість — рядки вставлено/видалено, та сама — змінено значення.
+- **F200:** результат, який ділить частина (`MethodologyId`, `OutputCode`, `SubstanceEntryId`), - окремий вид 12 тих самих рядків `arc.CellPermitPart`
+  (в еталоні `pn`, `pnh`). Еталон без нього звіряється без нього й доповнюється так само.
 - **Роки, заархівовані до оновлення**, еталона не мають. Перший прохід після оновлення записує **базовий**
   еталон із поточного стану (`"origin":"baseline"`) і знахідки не дає; підсумок прогону
   `consistency-check` показує `archiveBaselinesRecorded`. ⚠ Зміну, зроблену до цього проходу, так не
@@ -1958,7 +1993,7 @@ ALTER PARTITION SCHEME ps_ByPeriodKey NEXT USED [DATA_HOT]; ALTER PARTITION FUNC
 (`finally`); якщо служба впала посеред ночі, прострочений стан (`expiresAtUtc`) вважається відсутнім. Перемикач —
 «Archive settings…» на сторінці проєктів (`Projects.Archive.Transfer.Enabled`, рядка немає — увімкнено).
 
-**Повернення з архіву.** Носій права `Project.Unarchive` (нікому не видається автоматично — додайте роль явно) на
+**Повернення з архіву.** Носій права `Project.Unarchive` (з вбудованих ролей його має `SystemAdministrator`; іншій ролі додайте явно) на
 вкладці Lifecycle заархівованого проєкту натискає «Return from archive…», вказує причину й новий останній день вікна
 (≥ сьогодні + 7 днів). Якщо рік ще не переносився — проєкт одразу в роботі. Якщо перенесено — рядок
 `itg.ArchiveTransferRequest` (`Direction = Restore`, `Status = Pending`) і позначка «Return scheduled for tonight»;
@@ -1989,10 +2024,16 @@ ALTER PARTITION SCHEME ps_ByPeriodKey NEXT USED [DATA_HOT]; ALTER PARTITION FUNC
 скасований запит. Запит, що чекає повтору, скасовується так само («Cancel return»); новий запит, поки він чекає, — 409.
 
 **Журнал.** `itg.MaintenanceRun` з `JobCode = 'archive-transfer'`, кроки: `plan`, `restoreSkipped` (запит скасовано), `restored`, `unarchived`,
-`restoreRefused` (запобіжник процедури відмовив до запису), `restoreFailed` (процедура чи завершальна транзакція впала;
+`restoreRefused` (запобіжник процедури відмовив до запису), `restoreDeferred` (50025: архів зайнятий іншим сеансом; нічого не змінено, запит
+лишається `Pending`, спроба не рахується, ніч іде далі), `restoreFailed` (процедура чи завершальна транзакція впала;
 ✎ restore-retry: у `DetailsJson` — `attempt` (номер спроби) і `retryNextNight`; поки спроб менше 3 — запит лишається
 `Pending` на повтор, лист «буде повтор»; третій збій — запит закрито `Failed`, лист «повернення не вдалося», проєкт лишається
-в архіві), далі кроки перенесення.
+в архіві), далі кроки перенесення й прибирання живих копій результатів, які вже в архіві:
+
+| Крок | Що означає | `DetailsJson` | Що робити |
+|---|---|---|---|
+| `resultsRemoved` | живі копії результатів місяця прибрано | `period`, `rows` | нічого; кілька ночей після оновлення так само прибираються роки, перенесені раніше |
+| `resultsNotRemoved` (`Failed`) | копії лишилися й займають місце; числа правильні, місяць читається з архіву | `period`, `errorNumber`, `error` | `229` - службі бракує права: `GRANT EXECUTE ON OBJECT::arc.usp_PurgeArchivedCalcResults TO [<SERVICE_ACCOUNT>];`. `50019` - живий результат не збігається з архівним; нічого не прибрано, місяць чекає на людину: текст помилки в журналі служби каже, що порівняти. Інше - причина в журналі служби; наступна ніч пробує знову |
 
 ```sql
 -- Чекаючі й останні запити повернення
@@ -2070,10 +2111,10 @@ SELECT TOP (50) Id, StartedAt, Status, JSON_VALUE(DetailsJson, '$.step') AS Step
 01-filegroups → 02-partitions → міграція EF (migration.sql, idempotent)
 → 11-audit-tables → 07-partition-tables → 08-system-tables → 12-archive-tables
 → 13-cache-table → 03-archive-proc → 04-partition-maintenance → 05-rpt-views
-→ 15-cell-tvp → 10-triggers → 06-rcsi   [+ 14-agent-jobs лише з -FirstDeployment]
+→ 17-rpt-datasets → 18-document-issue-counts → 15-cell-tvp → 10-triggers → 06-rcsi   [+ 14-agent-jobs лише з -FirstDeployment]
 ```
 
-`09-seed.sql` виконує застосунок на старті. Скрипти запускати не треба.
+Сід (`Sql/seed/`: `00-prelude.sql`, `features/*.sql`, `99-epilogue.sql`) виконує застосунок на старті. Скрипти запускати не треба.
 
 ⚠ ✎ 2026-11-16 (пентест PT-3, B141): **оновлення Windows на сервері ECR — не нижче вересня 2024**
 (CVE-2024-38014: до них Windows сама підвищувала відновлення пакета, запущене звичайним користувачем). Пакет
@@ -2160,6 +2201,12 @@ required.» Оновлення Windows лишається обов'язкови�
 ідемпотентні), не `-SkipSchema`: з таким штампом `-SkipSchema` відмовляє, а Api й `EcrWorker` не стартують
 (`ECR-SYS-5031`), бо частину `Sql/*.sql` не накочено (на першому релізі зі штампом без цього новий код ставав
 на недокочену схему). DBA, що докотив скрипти вручну, ставить штамп версії, як вище.
+
+✎ 2026-12-26 (F205): **статистика таблиць налаштувань.** Після останнього скрипта крок 2 виконує `UPDATE STATISTICS` для кожної непорожньої
+таблиці схеми `cfg` і друкує, скільки їх оновлено. Таблиця чекає на замок щонайбільше 5 с, після 60 с нова не починається. Що не вдалося,
+названо в попередженні; оновлення через це не зупиняється: виконайте команду для цих таблиць вручну. З `-SkipSchema` крок не виконується, це
+робить DBA після своїх скриптів. Статистику документів (`doc`, `wf`, `calc`, `arc`) скрипт не чіпає: якщо в базі вимкнено її автоматичне
+оновлення, вона має бути в плані обслуговування, без неї звіти лишаються повільними й зі свіжими налаштуваннями.
 
 ⛔ ✎ 2026-10-10 (аудит R8-Z7-03): **якщо крок 2 упав** — будь-яка помилка `sqlcmd`: передперевірка
 міграції (`Msg 50148`, `50301`, `50222`, `50401`, `50708`, `50801`, п. 8.1–8.7), брак місця в журналі
@@ -2350,7 +2397,7 @@ Msg 50148 … Передперевірка D148: оновлення зупине
    |---|---|
    | `doc.CellValue.ValueNumeric` | `PeriodKey, TableRowId, ColumnDefId` |
    | `doc.DocumentIndexValue.ValueNumeric` | `Id` |
-   | `rpt.ReportRow.ValueNumeric` | `SnapshotId, RowNo, ColumnCode` |
+   | `rpt.ReportRow.ValueNumeric` (таблиця є лише в базах до міграції `20261124194915`) | `SnapshotId, RowNo, ColumnCode` |
    | `ext.RawDataPoint.ValueNumeric` | `Id` |
    | `dic.RegistryValue.ValueNumeric` | `Id` |
    | `calc.CalculationResult.Value` | `PeriodKey, Id` |
@@ -2519,25 +2566,31 @@ Enterprise; Standard і Express переписують таблицю. Коже�
 |---|---|---|---|---|
 | `IX_CalculationResult_DocRun` (R5-Q1-02, `47e92166`, після RC16) | `07-partition-tables.sql` | `(PeriodKey, DocumentId, CalculationRunId)` з INCLUDE (`MethodologyVersionId`, `OutputCode`, `SourceRowKey`, `Value`, `UnitId`, `SubstanceEntryId`), вирівняний по `ps_ByPeriodKey`: за обсягом близький до самої таблиці | **офлайн** (гілки `ONLINE` у скрипті немає) | офлайн |
 | `IX_CalculationResult_DocRun`, ключ CRY01 (✎ 2026-11-12) | `07-partition-tables.sql` | `DROP_EXISTING` у `(PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId)`, INCLUDE без `TableInstanceId`: **перебудова** наявного індексу — один раз на кожній базі, оновлюваній з версії до CRY01 (заміняє перебудову D-401) | **офлайн** | офлайн |
+| `IX_CalculationResult_DocRun`, документ перший (✎ 2026-12-28, пачка 23) | `07-partition-tables.sql` | `DROP_EXISTING` у `(DocumentId, PeriodKey, CalculationRunId, Kind, TableInstanceId)`, INCLUDE той самий: **перебудова** наявного індексу - один раз на кожній базі, оновлюваній з пачки 22 чи старішої (база до CRY01 перебудовується відразу сюди, теж один раз). Звіт за документом без місяця більше не читає всю таблицю. На час перебудови потрібне місце на другий такий індекс, а в `tempdb` - на сортування | **офлайн** | офлайн |
 | `IX_CalculationResult_Version` (`f7eda9da`, є в RC16) | `07-partition-tables.sql` | `(MethodologyVersionId, PeriodKey)` з INCLUDE (`CalculationRunId`, `DocumentId`), вирівняний по `ps_ByPeriodKey` | **офлайн** | офлайн |
 | `IX_CalculationResult_Run`, `IX_CalculationStep_Run`, `IX_CalculationInput_Run` (✎ 2026-11-20, `D-560`, PSS-01) | `07-partition-tables.sql` | `(CalculationRunId)` на трьох таблицях, вирівняні по `ps_ByPeriodKey`, PAGE: видалення прогону й перевірка FK при видаленні рядка `calc.CalculationRun` (п. 4.2). Вузькі (~20 байт на рядок), але побудова читає всю таблицю: стенд Land — `calc.CalculationStep` 45,9 ГБ / 11,7 млн рядків | `ONLINE = ON` (гілка за `EngineEdition` 3, 5, 8) | офлайн: запис у таблицю чекає до кінця побудови |
 | `IX_CalculationResult_Substance`, `IX_CalculationStep_Substance` (✎ 2026-11-30, calc-speedup-2 AC-3) | `07-partition-tables.sql` | `(SubstanceEntryId)` з фільтром `SubstanceEntryId IS NOT NULL`, вирівняні по `ps_ByPeriodKey`, PAGE: перевірка посилань при видаленні довідника. Побудова один раз читає всю таблицю (на стенді Land `calc.CalculationStep` — найбільша таблиця бази). Фільтрований індекс: запис у ці таблиці з `sqlcmd` — лише з `-I` | `ONLINE = ON` (гілка за `EngineEdition` 3, 5, 8) | офлайн: запис у таблицю чекає до кінця побудови |
 | PAGE-стиснення порожніх партицій `calc.CalculationResult/Step/Input` (✎ 2026-11-20, `D-560`) | `07-partition-tables.sql` | `ALTER INDEX ALL … REBUILD PARTITION = n WITH (DATA_COMPRESSION = PAGE)` лише для партицій без рядків (метадані, мілісекунди; `LOCK_TIMEOUT` 30 с — зайняту пропускає з PRINT). Непорожні не чіпає — PRINT їх переліку, крок DBA (п. 4.2) | те саме | те саме |
 | `IX_arc_CellValue_Row` (✎ 2026-11-14, R-1 аудиту 2026-11, `D-498`, #898) | `12-archive-tables.sql` | `(PeriodKey, TableRowId, ColumnDefId)` на `arc.CellValue`, файлова група `DATA_ARCHIVE`: seek архівної гілки вʼюх SSRS | **офлайн** | офлайн |
-| `IX_arc_TableRow_Instance` (✎ 2026-11-14, R-1, `D-498`, #898) | `12-archive-tables.sql` | `(PeriodKey, TableInstanceId)` на `arc.TableRow`, `DATA_ARCHIVE` | **офлайн** | офлайн |
+| `IX_arc_TableRow_Instance` (✎ 2026-11-14, R-1, `D-498`, #898; ✎ 2026-12-27, E09: додано `RowKey` та `INCLUDE (Id, IsDeleted)`, наявний індекс перебудовується один раз) | `12-archive-tables.sql` | `(PeriodKey, TableInstanceId, RowKey)` на `arc.TableRow`, `DATA_ARCHIVE` | **офлайн** | офлайн |
+| `IX_arc_TableInstance_Document` (✎ 2026-12-27, E09) | `12-archive-tables.sql` | `(DocumentId, TableDefId, PeriodKey)` на `arc.TableInstance`, `DATA_ARCHIVE`: дозвіл архівного рядка в інших місяцях року | **офлайн** | офлайн |
 
 На відміну від U1, B18 і `IX_CellChange_LateEdit`, `07-partition-tables.sql` редакції сервера не
 визначає для `IX_CalculationResult_DocRun`/`IX_CalculationResult_Version`: `CREATE NONCLUSTERED INDEX` іде без
 `WITH (ONLINE = ON)` і на Enterprise теж (виняток — три індекси `*_Run` `D-560`, з гілкою `ONLINE`). Кожен індекс
 будується **один раз** — на першому оновленні бази, де його ще немає (`IF NOT EXISTS`):
-`IX_CalculationResult_DocRun` — на кожній базі, оновлюваній з RC16 чи старішої версії;
+`IX_CalculationResult_DocRun` — на кожній базі, оновлюваній з RC16 чи старішої версії (його перебудови - окремі рядки таблиці);
 `IX_CalculationResult_Version` — лише на базі, старішій за RC16; індекси `*_Run` — на кожній базі, оновлюваній з
 версії до `D-560`. До `D-560` історія прогонів не видалялася (ЗБР-1), тож таблиці тримають усю історію, і
 тривалість росте з її обсягом; після першого прибирання (п. 4.2) вони в рази менші. `sqlcmd` кроку 2
 запускається без тайм-ауту запиту (`-t` немає): скрипт чекає до кінця побудови, служби весь цей час
 зупинені.
 
-⛔ **Тривалість не заміряна** ні на якій базі. До вікна:
+✎ 2026-12-28: перебудову `IX_CalculationResult_DocRun` (документ перший) заміряно на копії робочої бази: 754 704 рядки, індекс 17,5 МБ - близько 9 с, майже
+весь простій пачки 23. Решта її індексів: `IX_ColumnDef_CascadeFromColumnId` (149 617 рядків) 0,2 с, `IX_ColumnDef_TableLookup` 0,1 с, інші - до 0,13 с кожен;
+разом близько 10 с. `ONLINE` тривалості майже не змінює: `IX_CalculationResult_DocRun` 8,3-8,8 с проти 8,6-9,2 с.
+
+⛔ Для інших індексів цієї таблиці **тривалість не заміряна**, а на більшій базі чи повільнішому диску й наведена буде іншою. До вікна:
 1. Обсяг таблиці:
    ```sql
    SELECT SUM(row_count) AS row_count, SUM(used_page_count) * 8 / 1024 AS used_mb
@@ -2581,7 +2634,11 @@ index»). Тому обидва індекси будуються **офлайн
   ```
   Місце у файловій групі `DATA_ARCHIVE` і в журналі — із запасом понад `used_mb`.
 
-⛔ **Тривалість на архіві реального обсягу не заміряна** — так само, як для `calc.CalculationResult` вище:
+✎ 2026-12-28: на вигаданих рядках `IX_arc_TableRow_Instance` будувався 1,8 с на 1,04 млн рядків, `IX_arc_TableInstance_Document` - 0,3 с на 108 000,
+`IX_arc_CellPermitPart_Result` міряли лише на порожній таблиці.
+Без `ONLINE` на будь-якій редакції будуються й `IX_arc_TableInstance_Document` та `IX_arc_CellPermitPart_Result`: їхні таблиці теж мають columnstore-індекс.
+
+⛔ **Тривалість на архіві реального обсягу не заміряна**:
 пробний прогін `setup-dev-db.ps1 -Upgrade` на відновленій копії бази з наповненим архівом дає число для вікна.
 Ті самі індекси трохи сповільнюють крок 1 `arc.usp_ArchiveYear` (масова копія в `arc.*`); і це, і час звітів
 SSRS за заархівований рік — відкритий замір R-1 (звіт `docs/build/audit-2026-11-10/07-archive-reporting.md`,
@@ -2945,7 +3002,7 @@ Msg 50801 … Передперевірка AN-80 N2-02: оновлення зу�
 
 | Індекс | Таблиця | Навіщо | Чим створюється |
 |---|---|---|---|
-| `IX_CalculationRun_Running (StartedAt) WHERE [Status] = 'Running'` | `calc.CalculationRun` (мільйони прогонів) | прибиральник покинутих прогонів щохвилини шукав `Running` скануючи всю таблицю (Q1-04) | міграція EF |
+| `IX_CalculationRun_Running (StartedAt) INCLUDE (ProjectId, PeriodKey, DocumentId) WHERE [Status] = 'Running'` | `calc.CalculationRun` (мільйони прогонів) | прибиральник покинутих прогонів щохвилини шукав `Running` скануючи всю таблицю (Q1-04) | міграція EF |
 | `IX_ApprovalEvent_DocumentAt (DocumentId, At DESC) INCLUDE (Action, ByUserId)` | `wf.ApprovalEvent` | «хто затвердив» у переліку документів (X6-03) | міграція EF |
 | `IX_StructureChange_Entity (EntityType, EntityId, ChangedAt)` | `aud.StructureChange` і дзеркало `arc.AuditStructureChange` | історія сутності конфігурації й перемикання наборів довідників читали весь журнал (Q1-05) | `Sql/11-audit-tables.sql` і `Sql/12-archive-tables.sql` (скрипти розгортання, ідемпотентні) |
 
@@ -3239,15 +3296,44 @@ SELECT COUNT(*) FROM sys.check_constraints
 Дані, введені після оновлення, при такому відкаті втрачаються, а також дані, введені між копією
 бази й зупинкою служб на кроці 2 (п. 8 «Копія і зупинка служб»).
 
-### 9.1. Оновлення 12.2026: повернення без відновлення копії (міграції `CT01`, `CT02`, `UL01`)
+F159: якщо стару збірку запущено на базі, де вже рахувала нова (без відновлення копії), читачеві з обмеженням на колонки чи таблиці
+помилка `#N/A` пошуку в довіднику показується без формули і входів — доки документ не перерахують (запис `tableDefId = 0` у
+`calc.FormulaError.InputsJson` стара збірка вважає закритим входом). Даних це не змінює.
+
+### 9.1. Оновлення 12.2026: повернення без відновлення копії (міграції `CT01`, `CT02`, `UL01`, `JD01`, `PP01`, `SP01`, `DS01`)
 
 Звичайний шлях - п. 9: відновити копію. Цей шлях потрібен лише тоді, коли дані, введені після оновлення, треба зберегти.
-Він прибирає з бази три останні міграції й лишає введені дані. Спершу перевірте його на копії бази.
+Він прибирає з бази лише ті міграції, яких попередня версія не знає, і лишає введені дані.
 
-Скрипта повернення в пакеті немає. Його готує розробник із вихідного коду нової версії:
+⛔ **Умова: скрипт `migration-back.sql` перевірено на копії бази ДО оновлення, і він лежить поруч із копією бази.** Він є в пакеті нової версії поруч із `migration.sql`,
+а для майстра - поруч із `Ecr-Setup-<версія>.exe`, з назвою `Ecr-Setup-<версія>.migration-back.sql`. Скрипта немає - лишається тільки п. 9.
+
+⛔ **Повертайтеся до останньої міграції саме тієї версії, на яку повертаєтесь, не далі.** Кожна прибрана понад це міграція забирає налаштування, які
+попередня версія вже мала: вимкнені підсумки колонок (`CT01`), позначки «тінь розрахунку» (`CT02`). Назвати цю міграцію напам'ять не можна: вона залежить
+від версії. Виконайте цей запит у копії бази, зробленій **перед** оновленням (п. 6.3), і в самій базі:
+
+```sql
+SELECT MAX(MigrationId) AS LastMigration, COUNT(*) AS Migrations FROM dbo.__EFMigrationsHistory;
+```
+
+Перша відповідь - куди повертатися (`$back`), друга - звідки (`$from`). Перший рядок `migration-back.sql` має назвати ті самі дві міграції:
+`-- ECR way back: from $from to $back`. Назвав інші - цей скрипт не для вашої бази. Він і сам це перевіряє: коли остання міграція бази не `$from`, відмовляє,
+називає обидві й нічого не змінює; коли база вже на `$back`, каже про це й теж нічого не змінює.
+
+Копії немає під рукою - `$back` каже файл `migration.sql` у пакеті попередньої версії:
 
 ```powershell
-dotnet ef migrations script 20261226120000_UL01UnitLimits 20261225230000_FD01FormulaRowIndex --idempotent `
+$back = [regex]::Matches((Get-Content -Raw -Encoding UTF8 '<пакет попередньої версії>\migration.sql'), "\d{14}_\w+").Value | Sort-Object | Select-Object -Last 1
+```
+
+Приклад: пачка 22 закінчується на `20261226120000_UL01UnitLimits`, тож із пачки 23 прибираються лише `JD01`, `PP01`, `SP01` і `DS01`. До
+`20261225230000_FD01FormulaRowIndex` повертайтеся лише тоді, коли попередня версія не мала `CT01`, `CT02` та `UL01`, тобто запит у копії назвав саме її.
+
+Скрипт пакета повертає до версії, виданої перед цією. Оновлювалися з давнішої, і рядок не збігся - інший скрипт готує розробник із вихідного коду нової версії, до оновлення
+(`$from` - остання міграція в базі пробної копії після її оновлення; такий скрипт стану бази не перевіряє):
+
+```powershell
+dotnet ef migrations script $from $back --idempotent `
     --project src/Ecr.Infrastructure --startup-project src/Ecr.Infrastructure -o migration-back.sql
 ```
 
@@ -3255,24 +3341,72 @@ dotnet ef migrations script 20261226120000_UL01UnitLimits 20261225230000_FD01For
 2. Виконайте скрипт і збережіть його вивід: у ньому перелік налаштувань, які зникають.
    ```powershell
    sqlcmd -S <сервер> -d <база> -E -b -I -f 65001 -i migration-back.sql -o migration-back.log
+   $LASTEXITCODE
+   ```
+   Помилка є лише в журналі, екран лишається порожнім. Далі йдіть тільки тоді, коли відповідь `0`. Інакше прочитайте кінець `migration-back.log`: частину міграцій уже могло
+   бути прибрано, тож відновіть копію з кроку 1 і повторюйте лише після того, як причину усунено.
+   Потім приберіть індекс результатів розрахунку. У новій версії в нього інший порядок колонок; скрипт попередньої версії цього не помічає й лишив би його
+   таким, а її запити, які називають колонки індексу, відмовляли б. Коли індексу немає, крок 4 будує його заново у старому порядку (офлайн, п. 8.2):
+   ```sql
+   DROP INDEX IF EXISTS IX_CalculationResult_DocRun ON calc.CalculationResult;
+   ```
+   Попередня версія будує цей індекс наново без стиснення `PAGE`, тож він займає приблизно втричі більше місця: на пробній базі з 350 000 рядків 33 МБ замість 12 МБ.
+   Числа ті самі. Наступне оновлення перебудує його й поверне стиснення; виправляти руками не треба.
+   І функцію нової версії, якої попередня не знає; `rpt.fn_TableNow`, яка її кличе, повертає крок 4:
+   ```sql
+   DROP FUNCTION IF EXISTS rpt.fn_TableNowOfResult;
+   ```
+   І функцію, яка в попередній версії іншого виду: `CREATE OR ALTER` кроку 4 вид не міняє, і скрипт спинився б (помилка 2010):
+   ```sql
+   DROP FUNCTION IF EXISTS rpt.fn_ViewsFingerprintOf;
    ```
    Від цього кроку до кінця кроку 4 служби не запускайте: подання звітів і тригери нової версії читають колонки, яких уже немає
-   (помилка 207).
+   (помилка 207), а подання результатів розрахунку шукають за індексом, якого вже немає (помилка 308). Звіти SSRS у цей час теж не відкривайте:
+   подання попередньої версії повертає крок 4.
 3. Поверніть штамп схеми на попередню версію, інакше її скрипт відмовить («Схему … накочено пакетом …, новішим за цей»):
    ```sql
    EXEC sys.sp_updateextendedproperty @name = N'ECR.SchemaRelease', @value = N'<попередня версія>';
    ```
 4. Видаліть поточну версію (п. 9, пп. 2a; спершу збережіть `Environment`) і запустіть `deploy-ecr.ps1` **попередньої** версії
    **зі схемою**, без `-SkipSchema`: крок 2 повертає її подання, набори даних звітів і тригери. Решта - п. 9, пп. 3 і 4.
+5. Перевірте базу, перш ніж пускати людей:
+   ```sql
+   SELECT (SELECT MAX(MigrationId) FROM dbo.__EFMigrationsHistory) AS LastMigration,
+          COL_LENGTH(N'itg.JobProgress', N'ErrorDetails') AS ErrorDetails,
+          COL_LENGTH(N'doc.CellPermitPart', N'MethodologyId') AS MethodologyId,
+          CONCAT(INDEX_COL(N'calc.CalculationResult', x.Id, 1), N', ', INDEX_COL(N'calc.CalculationResult', x.Id, 2), N', ', INDEX_COL(N'calc.CalculationResult', x.Id, 3), N', ', INDEX_COL(N'calc.CalculationResult', x.Id, 4), N', ', INDEX_COL(N'calc.CalculationResult', x.Id, 5)) AS DocRun
+     FROM (SELECT INDEXPROPERTY(OBJECT_ID(N'calc.CalculationResult'), N'IX_CalculationResult_DocRun', 'IndexID') AS Id) AS x;
+   ```
+   Після повернення з пачки 23 до пачки 22 має бути: `LastMigration` - це `$back`; `ErrorDetails` і `MethodologyId` - `NULL`; `DocRun` - `PeriodKey, DocumentId, CalculationRunId,
+   Kind, TableInstanceId`. Інша відповідь - зупиніть служби й поверніться за п. 9.
+
+Рядок таблиці стосується вас лише тоді, коли ця міграція новіша за `$back`; решта міграцій лишається на місці разом зі своїми налаштуваннями.
 
 | Міграція | Що зникає | Що лишається |
 |---|---|---|
+| `DS01DocumentSheetIndex` | Індекс `IX_DocumentSheet_Document` на `doc.DocumentSheet`. Попередня версія працює без нього, як і раніше | Усі дані |
+| `SP01ReadIndexes` | Шість індексів для читання: `IX_ColumnDef_CascadeFromColumnId`, `IX_ColumnDef_TableLookup`, `IX_RowWindowValue_Map`, `IX_ApprovalState_NotApproved`, `IX_ApprovalState_WithoutBindings`, `IX_CalculationRun_CurrentMonth`; індекси `IX_Document_Template` та `IX_CalculationRun_Running` повертаються до попереднього складу (без проєкту). Попередня версія працює без них, як і раніше | Усі дані. Індекс `IX_SecurityEvent_Document` на `aud.SecurityEvent` і його копія на `arc.AuditSecurityEvent` лишаються: вони не заважають попередній версії. Видаляти їх можна лише обидва разом, інакше перенесення аудиту в архів зупиниться |
+| `PP01CellPermitPartResult` | Нічого. Попередня версія не вміє ділити числа методик, тому до наступного оновлення вони в неї цілі | Поділ таких чисел, також у погоджених і заархівованих місяцях, - у `doc.KeptResultPart`; скільки частин, у скількох документах і скільки з них в архіві, каже рядок `PP01:` у виводі. Наступне оновлення повертає поділ і видаляє цю таблицю. Не видаляйте її самі. Не повертається лише поділ того, що тим часом видалено (документ, дозвіл, копія аркуша), і комірки, яку тим часом поділили інакше. До наступного оновлення не переносьте документи на іншу версію шаблону: поділ повернеться до таблиць старої версії, і ні сторінка, ні звіт його не знайдуть; число методики знову ціле, у дозволу останнього дня місяця. Якщо документ уже перенесли, після наступного оновлення знайдіть такі частини: `SELECT q.DocumentId, q.PeriodKey, q.RowKey, c.Code, q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric FROM doc.CellPermitPart AS q JOIN cfg.ColumnDef AS c ON c.Id = q.ColumnDefId WHERE q.MethodologyId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS i WHERE i.DocumentId = q.DocumentId AND i.TableDefId = q.TableDefId AND (i.PeriodKey = q.PeriodKey OR (i.PeriodKey / 100 = q.PeriodKey / 100 AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS m WHERE m.DocumentId = q.DocumentId AND m.PeriodKey = q.PeriodKey))));` Запит показує документ, місяць, рядок, колонку і введені частини. Поділіть ці числа ще раз на сторінці документа тими самими частинами; погоджений місяць спершу поверніть у роботу. Старі частини не заважають, видаляти їх не треба |
+| `JD01JobErrorDetails` | Повні довгі причини невдалих задач (`itg.JobProgress.ErrorDetails`). Після наступного оновлення вони не повертаються | Короткі причини в `Error` із кількістю того, що в них не вмістилося |
 | `UL01UnitLimits` | Нічого. Попередня версія приймає будь-які числа | Межі одиниць, одиниці рядків і перелік версій, які відмовляють, - у `cfg.KeptUnitLimit`, `cfg.KeptRowUnit`, `cfg.KeptUnitLimitVersion`. Наступне оновлення повертає їх і видаляє ці таблиці. Не видаляйте їх самі |
 | `CT02CalcSubjectShadowOf` | Позначки «тінь розрахунку» (`calc.CalcSubject.ShadowOfId`), поставлені або зняті вручну. Тінь з іншим кодом, ніж `X_PI`, знову рахується у звітах як окремий розрахунок; потік `X_PI` без позначки знову не потрапляє у звіти поруч із `X` | Потоки, їхні події та результати. Наступне оновлення знову ставить позначки за кодами `X`/`X_PI`; решту поставте вручну за рядками `CT02:` у виводі |
 | `CT01ColumnShowTotal` | Перелік колонок, у яких вимкнено підсумок (`cfg.ColumnDef.ShowTotal`): усі підсумки знову видно | Усі числа. Після наступного оновлення вимкніть підсумки знову за рядками `CT01:` у виводі |
 
-Нові подання й функції для звітів (схема `rpt`), яких попередня версія не знає, теж лишаються в базі. Попередня версія їх не читає;
+Налаштування бази `CE_FEEDBACK_FOR_EXPRESSIONS = OFF` (SQL Server 2025) теж лишається і попередній версії не заважає; повертати його не треба.
+
+Нові подання, функції й процедури (`rpt`, `doc`), яких попередня версія не знає, теж лишаються в базі. Попередня версія їх не читає;
 звіти, побудовані на них після оновлення, до наступного оновлення не використовуйте.
+
+Архів і `PP01`. Контрольна сума заархівованого року після повернення та сама: нічна перевірка попередньої версії не дасть хибної знахідки. Якщо попередня
+версія поверне рік з архіву, частини чисел методик прийдуть у `doc.CellPermitPart` без назви результату; не змінюйте їх. Наступне
+оновлення впізнає їх за `doc.KeptResultPart` і повертає назву.
+Якщо попередня версія сама перенесе в архів рік, у якому поділено числа методик, наступне оновлення поверне ці частини в `doc.CellPermitPart`, а не в архів: інакше
+нічна перевірка знайшла б в архіві зміну, якої ніхто не робив. Робити нічого не треба: звіти за дозволами беруть частини з обох місць, повернення року з архіву їх
+зберігає, а наступне перенесення забирає в архів.
+
+Скільки триває `PP01` під час оновлення. Колонки додаються миттєво. Індекс `IX_CellPermitPart_Result` виходить порожній, але його побудова читає всю таблицю
+частин і на цей час її блокує (без `ONLINE`: у редакції Standard такої побудови немає). Виміряно на SQL Server 2022: 1 млн частин (184 МБ) - до 3 с, 5 млн
+(920 МБ) - до 3 с, коли таблиця вже в памʼяті; читання з повільного диска додає свій час. Служби в цей час усе одно зупинено.
 
 Тексти інтерфейсу, додані оновленням, лишаються в базі; попередня версія їх не показує або показує в новій редакції.
 
@@ -3633,7 +3767,7 @@ powershell -File tools\setup-dev-db.ps1 -Server localhost -Database EcrDev -View
 
 ⚠ Через DENY на стовпці члени `ecr_viewer` отримають відмову на `SELECT * FROM sec.[User]` — перелічуйте стовпці явно (без `PasswordHash`, `SecurityStamp`; висновок із семантики column-DENY SQL Server, тестом не перевірено). Зашифровані секрети каналів сповіщень і пароль SMTP роль читає лише як шифротекст: ключі Data Protection їй закриті.
 
-**Права облікового запису служби** в базі скрипти **не** видають — це робить DBA (`deploy-ecr.ps1` виконує DDL під обліковим записом DBA, не під `-ServiceAccount`; у службі DDL немає, `D-66`). За кодом потрібні: `SELECT/INSERT/UPDATE/DELETE` на таблицях (сід виконується на кожному старті), `UPDATE` на послідовностях, `EXECUTE` на TVP-типах `doc.CellValueTvp`, `aud.CellChangeTvp`, на процедурах `arc.usp_ArchiveYear`, `arc.usp_EnsureAuditPartitions`, `arc.usp_ArchiveAudit` (п. 7, 7.3–7.4), `arc.usp_RestoreYear` (нічне повернення року з архіву диригентом, п. 7.1; `WITH EXECUTE AS OWNER`), `rpt.usp_GenerateTemplateViews`, `rpt.usp_GenerateStableViews` (вʼюхи SSRS на старті й після публікації версії; усі п'ять — `WITH EXECUTE AS OWNER`, DDL-прав служба не потребує), `rpt.usp_GenerateDatasetViews`, `rpt.usp_DescribeDatasetSource`, `rpt.usp_PreviewDataset`, `rpt.usp_DatasetViewState`, `rpt.usp_DatasetOutOfRangeRows`, `rpt.usp_GenerateRegistryViews`, `rpt.usp_GenerateHeaderViews`, `rpt.usp_DescribeDatasetJoin`, `rpt.usp_CheckDatasetJoin`, `rpt.usp_ArchiveDataset`, `rpt.usp_GenerateCalcSubjectViews` (звітні набори `rpt.ds_*`: вʼюха після публікації редакції, архівація набору з прибиранням вʼюхи, колонки джерела, перегляд рядків, стан вʼюх для картки `reportdatasets`, кількість рядків поза межею джерел, широкі вʼюхи реєстрів і типів дозволів `rpt.pt_*` / `rpt.reg_*`, вʼюхи шапки документа `rpt.hdr_*`, вʼюхи рядків потоків зовнішніх розрахунків `rpt.cs_*`; теж `WITH EXECUTE AS OWNER`) і на скалярних функціях `doc.fn_VersionOf` (версія шаблону за період у запитах запису й читання) та `doc.fn_TemplateVersionOf` (версія пари проєкт × шаблон, B74 PT01; `db_datareader` права EXECUTE на скалярні функції не дає) і `calc.fn_StreamOwner` (проєкт-власник місяця потоку зовнішнього розрахунку — вікно проєкту, етап 4, міграція `PW02StreamWindow`), а також `SELECT` на табличній функції `rpt.fn_PermitWindows` (вікна дії дозволів за прапорцем звітної форми для звітів зовнішніх розрахунків; `db_datareader` табличних функцій не покриває, а `EXECUTE` на них не видається). `db_datareader` + `db_datawriter` + ці `GRANT` + `DENY INSERT, UPDATE, DELETE ON SCHEMA::arc` (архів пишуть лише процедури `WITH EXECUTE AS OWNER`, `D-66`/`D-71`; на вже розгорнутій базі DBA виконує цей один рядок; R-5) — достатньо: перевірено тестом `ServiceAccountLeastPrivilegeTests` (користувач без входу рівно з цими правами проходить старт, сід, додавання й видалення рядка, правку комірки, подання, нічну перевірку партицій і читання `rpt.v_DocumentCells`; `DB-1` закрито). Без права на `doc.fn_VersionOf` падає кожен запис рядка й комірки («The EXECUTE permission was denied on the object 'fn_VersionOf'»), без прав на `rpt.usp_Generate*` — генерація вʼюх (`reportviews` = Degraded). Скрипт прав нижче (той самий — у `docs/build/11-install-guide.md`, п. 2.3, крок перед першим стартом служби): `[<DB>]` — база ECR, `[<SERVICE_ACCOUNT>]` — логін служби (напр. `DOMAIN\ecr-svc$`). ⛔ Блок **генерується** з `ServiceAccountGrants` (`powershell -File tools\gen-install-docs.ps1`) — руками не правити; сторож `ServiceAccountGrantsRunbookTests` червоніє, якщо будь-яка копія розійшлася з переліком.
+**Права облікового запису служби** в базі скрипти **не** видають — це робить DBA (`deploy-ecr.ps1` виконує DDL під обліковим записом DBA, не під `-ServiceAccount`; у службі DDL немає, `D-66`). За кодом потрібні: `SELECT/INSERT/UPDATE/DELETE` на таблицях (сід виконується на кожному старті), `UPDATE` на послідовностях, `EXECUTE` на TVP-типах `doc.CellValueTvp`, `aud.CellChangeTvp`, на процедурах `doc.usp_DocumentIssueCounts` (число зауважень у переліку документів; без цього права служба не запуститься, `ECR-SYS-5031`), `arc.usp_ArchiveYear`, `arc.usp_PurgeArchivedCalcResults` (прибирання перенесених результатів порціями, п. 7.1), `arc.usp_EnsureAuditPartitions`, `arc.usp_ArchiveAudit` (п. 7, 7.3–7.4), `arc.usp_RestoreYear` (нічне повернення року з архіву диригентом, п. 7.1; `WITH EXECUTE AS OWNER`), `rpt.usp_GenerateTemplateViews`, `rpt.usp_GenerateStableViews` (вʼюхи SSRS на старті й після публікації версії; усі п'ять — `WITH EXECUTE AS OWNER`, DDL-прав служба не потребує), `rpt.usp_GenerateDatasetViews`, `rpt.usp_DescribeDatasetSource`, `rpt.usp_PreviewDataset`, `rpt.usp_DatasetViewState`, `rpt.usp_DatasetOutOfRangeRows`, `rpt.usp_GenerateRegistryViews`, `rpt.usp_GenerateHeaderViews`, `rpt.usp_DescribeDatasetJoin`, `rpt.usp_CheckDatasetJoin`, `rpt.usp_ArchiveDataset`, `rpt.usp_GenerateCalcSubjectViews` (звітні набори `rpt.ds_*`: вʼюха після публікації редакції, архівація набору з прибиранням вʼюхи, колонки джерела, перегляд рядків, стан вʼюх для картки `reportdatasets`, кількість рядків поза межею джерел, широкі вʼюхи реєстрів і типів дозволів `rpt.pt_*` / `rpt.reg_*`, вʼюхи шапки документа `rpt.hdr_*`, вʼюхи рядків потоків зовнішніх розрахунків `rpt.cs_*`; теж `WITH EXECUTE AS OWNER`) і на скалярних функціях `doc.fn_VersionOf` (версія шаблону за період у запитах запису й читання) та `doc.fn_TemplateVersionOf` (версія пари проєкт × шаблон, B74 PT01; `db_datareader` права EXECUTE на скалярні функції не дає) і `calc.fn_StreamOwner` (проєкт-власник місяця потоку зовнішнього розрахунку — вікно проєкту, етап 4, міграція `PW02StreamWindow`), а також `SELECT` на табличній функції `rpt.fn_PermitWindows` (вікна дії дозволів за прапорцем звітної форми для звітів зовнішніх розрахунків; `db_datareader` табличних функцій не покриває, а `EXECUTE` на них не видається). `db_datareader` + `db_datawriter` + ці `GRANT` + `DENY INSERT, UPDATE, DELETE ON SCHEMA::arc` (архів пишуть лише процедури `WITH EXECUTE AS OWNER`, `D-66`/`D-71`; на вже розгорнутій базі DBA виконує цей один рядок; R-5) — достатньо: перевірено тестом `ServiceAccountLeastPrivilegeTests` (користувач без входу рівно з цими правами проходить старт, сід, додавання й видалення рядка, правку комірки, подання, нічну перевірку партицій і читання `rpt.v_DocumentCells`; `DB-1` закрито). Без права на `doc.fn_VersionOf` падає кожен запис рядка й комірки («The EXECUTE permission was denied on the object 'fn_VersionOf'»), без прав на `rpt.usp_Generate*` — генерація вʼюх (`reportviews` = Degraded). Скрипт прав нижче (той самий — у `docs/build/11-install-guide.md`, п. 2.3, крок перед першим стартом служби): `[<DB>]` — база ECR, `[<SERVICE_ACCOUNT>]` — логін служби (напр. `DOMAIN\ecr-svc$`). ⛔ Блок **генерується** з `ServiceAccountGrants` (`powershell -File tools\gen-install-docs.ps1`) — руками не правити; сторож `ServiceAccountGrantsRunbookTests` червоніє, якщо будь-яка копія розійшлася з переліком.
 
 <!-- generated:grants -->
 ```sql
@@ -3653,6 +3787,7 @@ GRANT EXECUTE ON OBJECT::arc.usp_ArchiveYear TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::arc.usp_EnsureAuditPartitions TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::arc.usp_ArchiveAudit TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::arc.usp_RestoreYear TO [<SERVICE_ACCOUNT>];
+GRANT EXECUTE ON OBJECT::arc.usp_PurgeArchivedCalcResults TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateTemplateViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateStableViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateDatasetViews TO [<SERVICE_ACCOUNT>];
@@ -3665,6 +3800,7 @@ GRANT EXECUTE ON OBJECT::rpt.usp_GenerateHeaderViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_DescribeDatasetJoin TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_CheckDatasetJoin TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_ArchiveDataset TO [<SERVICE_ACCOUNT>];
+GRANT EXECUTE ON OBJECT::doc.usp_DocumentIssueCounts TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateCalcSubjectViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::doc.fn_VersionOf TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::doc.fn_TemplateVersionOf TO [<SERVICE_ACCOUNT>];
@@ -3820,7 +3956,7 @@ COMMIT;   -- або ROLLBACK, якщо Cleared <> 1
 частини поділеного місяця) на Id таблиці/колонки/поля шапки СТАРОЇ версії, і діалог історії дозволів після переносу
 був порожній. Виправлення наявних даних — секція `MIGR:permit-history-repair` у `seed/99-epilogue.sql`: виконується на
 кожному старті застосунку, переносить такі рядки на відповідники за кодами (аркуш + таблиця + колонка; поле шапки) у
-версії проєкту (для частин місяця — у версії, що діє для їхнього періоду) і пише в журнал старту рядок
+версії проєкту (для частин місяця — у версії, що діє для періоду, який тримає їхнє число; `rpt.fn_PeriodOfParts`) і пише в журнал старту рядок
 `permit-history-repair: N rows; left unmatched: M`. Повторний старт дає `0 rows`.
 
 `left unmatched` > 0 — рядки, яких скрипт НЕ чіпав і не видаляв: колонку/таблицю/поле в новій версії прибрано або

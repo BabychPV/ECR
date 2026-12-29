@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Persistence/ArchivedEntryUsage.cs
 using System.Runtime.CompilerServices;
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -11,7 +12,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// </summary>
 /// <remarks>
 /// The rules are those of the live tables (<see cref="PermitHistoryUsage"/>): a deleted row uses nothing, and a permit of the history of a row
-/// is used where the row stands in a month in which the permit is in force, whatever template version the month is on. The archive has no index by entry: a question scans the compressed
+/// is used where the row stands in a month in which the permit is in force, whatever template version the month is on. A part
+/// belongs to the period of its number (F308). The archive has no index by entry: a question scans the compressed
 /// column of the entries, so a caller asks once for all its entries.
 /// </remarks>
 internal static class ArchivedEntryUsage
@@ -66,6 +68,20 @@ internal static class ArchivedEntryUsage
     private const string TableIn =
         "i.TableDefId IN (SELECT h.TableDefId FROM OPENJSON({0}) WITH (ColumnDefId int, TableDefId int) AS h WHERE h.ColumnDefId =";
 
+    /// <summary>The parts of the archived months that name an entry, as <c>@part</c> for the question after it; which entries is said at its end.</summary>
+    /// <remarks>
+    /// ⛔ A statement of its own, by hash. Inside the question the server took a new permit for one part (its Id is above the last step of the statistics) and
+    /// read ALL parts of the archive again for each live one: 40 documents beside 20 000 archived parts read 800 000 rows. By hash the archive is
+    /// read once for each branch of <c>rpt.fn_ArchivedParts</c>, and the question starts from the parts it has, with their true number.
+    /// </remarks>
+    private const string PartsOf = """
+        DECLARE @part TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, DocumentId bigint NOT NULL, TableDefId int NOT NULL, SheetCopyId bigint NULL,
+                             RowKey nvarchar(100) NOT NULL, ColumnDefId int NOT NULL, PartNo tinyint NOT NULL, RegistryEntryId int NOT NULL, DayFrom date NOT NULL);
+        INSERT @part (PeriodKey, Id, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom)
+        SELECT q.PeriodKey, q.Id, q.DocumentId, q.TableDefId, q.SheetCopyId, q.RowKey, q.ColumnDefId, q.PartNo, q.RegistryEntryId, q.DayFrom
+          FROM rpt.fn_ArchivedParts() AS q
+        """;
+
     /// <summary>The documents whose archived months use the entries, each pair once.</summary>
     public static Task<List<EntryDocument>> DocumentsAsync(
         EcrDbContext db, IReadOnlyCollection<long> entryIds, string tables, CancellationToken ct)
@@ -74,6 +90,7 @@ internal static class ArchivedEntryUsage
             : db.Database
                 .SqlQuery<EntryDocument>(FormattableStringFactory.Create(
                     $$"""
+                    {{PartsOf}} WHERE q.RegistryEntryId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({1}) AS j) OPTION (HASH JOIN);
                     WITH e AS (SELECT DISTINCT CAST(j.[value] AS int) AS Id FROM OPENJSON({1}) AS j)
                     SELECT CAST(e.Id AS bigint) AS EntryId, i.DocumentId AS DocumentId
                       FROM e
@@ -83,8 +100,9 @@ internal static class ArchivedEntryUsage
                      UNION
                     SELECT CAST(e.Id AS bigint), p.DocumentId
                       FROM e
-                      JOIN arc.CellPermitPart AS p ON p.RegistryEntryId = e.Id
-                      JOIN arc.TableInstance AS i ON i.PeriodKey = p.PeriodKey AND i.DocumentId = p.DocumentId
+                      JOIN @part AS p ON p.RegistryEntryId = e.Id
+                     CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+                      JOIN arc.TableInstance AS i ON i.PeriodKey = h.PeriodKey AND i.DocumentId = p.DocumentId
                                                  AND ISNULL(i.SheetCopyId, 0) = ISNULL(p.SheetCopyId, 0) AND {{TableIn}} p.ColumnDefId)
                       JOIN arc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = p.RowKey AND r.IsDeleted = 0
                      UNION
@@ -104,7 +122,23 @@ internal static class ArchivedEntryUsage
                     tables, JsonSerializer.Serialize(entryIds)))
                 .ToListAsync(ct);
 
+    /// <summary>A part <c>q</c> of the same month and permit that <see cref="PermitHistoryUsage.LiveParts"/> finds; which one is said after it.</summary>
+    private const string LivePart = $$"""
+        SELECT 1
+                              FROM doc.CellPermitPart AS q
+                              JOIN doc.TableInstance AS i ON i.PeriodKey = h.PeriodKey AND i.DocumentId = q.DocumentId
+                                                         AND ISNULL(i.SheetCopyId, 0) = ISNULL(q.SheetCopyId, 0) AND {{TableIn}} q.ColumnDefId)
+                              JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = q.RowKey AND r.IsDeleted = 0
+                             WHERE q.PeriodKey = p.PeriodKey AND q.RegistryEntryId = {1}
+        """;
+
     /// <summary>{0} the pairs of <see cref="TableIn"/>, {1} entry, {2} projects as JSON or NULL for all, {3} month or NULL for all.</summary>
+    /// <remarks>
+    /// F308: while a month is in both places (a move that failed, a return that runs or was cut off) a cell or part the live question finds is not a place of the
+    /// archive, else it would be counted and listed twice. A part is known by its Id, as a move copies it and the repair at start may change the table and column
+    /// of the live one, or by its address, as a return gives it a new Id. Two questions and not an OR, so that each is a search in an index. A copy that names
+    /// another permit is a use of its own.
+    /// </remarks>
     private const string Places = $$"""
         (SELECT CAST(0 AS bit) AS IsPart, c.TableRowId AS Id, i.DocumentId, c.PeriodKey, i.TableDefId, r.RowKey, r.Ordinal, c.ColumnDefId,
                 CAST(NULL AS date) AS ValidFrom
@@ -112,13 +146,23 @@ internal static class ArchivedEntryUsage
            JOIN arc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId AND r.IsDeleted = 0
            JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
           WHERE c.ValueRegistryEntryId = {1} AND ({3} IS NULL OR c.PeriodKey = {3})
+            AND NOT EXISTS (SELECT 1
+                              FROM doc.CellValue AS q
+                              JOIN doc.TableRow AS l ON l.PeriodKey = q.PeriodKey AND l.Id = q.TableRowId AND l.IsDeleted = 0
+                             WHERE q.PeriodKey = c.PeriodKey AND q.TableRowId = c.TableRowId AND q.ColumnDefId = c.ColumnDefId
+                               AND q.ValueRegistryEntryId = {1})
           UNION ALL
-         SELECT CAST(1 AS bit), p.Id, p.DocumentId, p.PeriodKey, p.TableDefId, p.RowKey, r.Ordinal, p.ColumnDefId, p.DayFrom
-           FROM arc.CellPermitPart AS p
-           JOIN arc.TableInstance AS i ON i.PeriodKey = p.PeriodKey AND i.DocumentId = p.DocumentId
+         SELECT CAST(1 AS bit), p.Id, p.DocumentId, h.PeriodKey, p.TableDefId, p.RowKey, r.Ordinal, p.ColumnDefId, p.DayFrom
+           FROM @part AS p
+          CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+           JOIN arc.TableInstance AS i ON i.PeriodKey = h.PeriodKey AND i.DocumentId = p.DocumentId
                                       AND ISNULL(i.SheetCopyId, 0) = ISNULL(p.SheetCopyId, 0) AND {{TableIn}} p.ColumnDefId)
            JOIN arc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = p.RowKey AND r.IsDeleted = 0
-          WHERE p.RegistryEntryId = {1} AND ({3} IS NULL OR p.PeriodKey = {3})) AS u
+          WHERE ({3} IS NULL OR h.PeriodKey = {3})
+            AND NOT EXISTS ({{LivePart}} AND q.Id = p.Id)
+            AND NOT EXISTS ({{LivePart}} AND q.DocumentId = p.DocumentId AND q.TableDefId = p.TableDefId
+                               AND (q.SheetCopyId = p.SheetCopyId OR (q.SheetCopyId IS NULL AND p.SheetCopyId IS NULL))
+                               AND q.RowKey = p.RowKey AND q.ColumnDefId = p.ColumnDefId AND q.PartNo = p.PartNo)) AS u
           JOIN doc.Document AS d ON d.Id = u.DocumentId
            AND ({2} IS NULL OR d.ProjectId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({2}) AS j))
         """;
@@ -137,6 +181,7 @@ internal static class ArchivedEntryUsage
         var rows = await db.Database
             .SqlQuery<Place>(FormattableStringFactory.Create(
                 $$"""
+                {{PartsOf}} WHERE q.RegistryEntryId = {1} OPTION (HASH JOIN);
                 SELECT p.*
                   FROM (SELECT u.IsPart, u.Id, u.DocumentId, d.BusinessKey AS DocumentKey, d.ProjectId, pr.Code AS ProjectCode, u.PeriodKey, u.TableDefId,
                                sd.Code AS SheetCode, td.Code AS TableCode, u.RowKey, u.Ordinal, u.ColumnDefId, cd.Code AS FieldCode, u.ValidFrom,
@@ -181,6 +226,29 @@ internal static class ArchivedEntryUsage
                 """,
                 tables, entryId, periodKey))
             .ToListAsync(ct);
+
+    /// <summary>The columns of the history in the months asked for, live or archived: a record of the history has the column of one version only.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="asked">Document, month and column of the history.</param>
+    /// <param name="tables">The pairs of <see cref="PermitHistoryUsage.TablesOfEntriesAsync"/>.</param>
+    /// <param name="ct">Cancellation.</param>
+    public static Task<List<PermitMonthColumn>> MonthColumnsAsync(
+        EcrDbContext db, IReadOnlyCollection<(long DocumentId, int PeriodKey, int ColumnDefId)> asked, string tables, CancellationToken ct)
+    {
+        var months = JsonSerializer.Serialize(asked.Select(a => new { a.DocumentId, a.PeriodKey, a.ColumnDefId }));
+        return db.Database
+            .SqlQuery<PermitMonthColumn>($"""
+                SELECT DISTINCT a.DocumentId, a.PeriodKey, a.ColumnDefId, h.HeldColumnId
+                  FROM OPENJSON({months}) WITH (DocumentId bigint, PeriodKey int, ColumnDefId int) AS a
+                  JOIN OPENJSON({tables}) WITH (ColumnDefId int, TableDefId int, HeldColumnId int) AS h ON h.ColumnDefId = a.ColumnDefId
+                 WHERE EXISTS (SELECT 1 FROM doc.TableInstance AS i
+                                WHERE i.PeriodKey = a.PeriodKey AND i.DocumentId = a.DocumentId AND i.TableDefId = h.TableDefId
+                                UNION ALL
+                               SELECT 1 FROM arc.TableInstance AS i
+                                WHERE i.PeriodKey = a.PeriodKey AND i.DocumentId = a.DocumentId AND i.TableDefId = h.TableDefId)
+                """)
+            .ToListAsync(ct);
+    }
 
     /// <summary>Documents that name the entry in the header (or its history) and have the month in the archive.</summary>
     public static Task<List<long>> HeaderDocumentsAsync(EcrDbContext db, long entryId, int periodKey, CancellationToken ct)

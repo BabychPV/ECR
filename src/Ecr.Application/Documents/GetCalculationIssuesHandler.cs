@@ -50,9 +50,15 @@ public sealed class GetCalculationIssuesHandler(
     // Names of the wrong gas compositions; `null` - factories of tests.
     IGasCompositionStore? compositions = null,
 
+    // Registries of the searches that found nothing; `null` - factories of tests.
+    IRegistryStore? registries = null,
+
     // The sheets of the document, for the months of a year; `null` - factories of tests.
     IDocumentStore? documents = null)
 {
+    // The handler lives as long as one request: the months of a year share what is read.
+    private readonly Registries.RegistryMissTexts misses = new(registries);
+
     private readonly CalculationIssueHints? hints =
         rowStore is null || cellStore is null || metadata is null || periods is null || methodologies is null
             ? null
@@ -204,14 +210,15 @@ public sealed class GetCalculationIssuesHandler(
                 return new SourceIssueDto(
                     r.Kind,
                     r.MonthNumber,
-                    r.SourcePeriodKey,
+                    r.SourceOwnerPeriodKey,
                     named ? r.SourceDocumentId : null,
                     named ? r.SourceProjectCode : null,
                     named ? r.SourceDocumentKey : null,
                     named ? r.SourceApprovedAt : null,
                     r.ApprovedAt,
                     r.SourceChangedAt,
-                    ApprovedSheets: r.ApprovedSheets is null ? null : [.. r.ApprovedSheets.Select(s => s.NameL10n)]);
+                    ApprovedSheets: r.ApprovedSheets is null ? null : [.. r.ApprovedSheets.Select(s => s.NameL10n)],
+                    SourcePeriodKind: r.SourcePeriodKind?.ToString());
             }),
             .. empty.Select(r =>
             {
@@ -219,14 +226,15 @@ public sealed class GetCalculationIssuesHandler(
                 return new SourceIssueDto(
                     r.Kind,
                     r.MonthNumber,
-                    r.SourcePeriodKey,
+                    r.SourceOwnerPeriodKey,
                     named ? r.SourceDocumentId : null,
                     named ? r.SourceProjectCode : null,
                     named ? r.SourceDocumentKey : null,
                     SourceApprovedAt: null,
                     ApprovedAt: null,
                     Streams: named ? [.. r.Rows.SelectMany(x => x.Streams).Distinct(StringComparer.OrdinalIgnoreCase).Order(StringComparer.OrdinalIgnoreCase)] : null,
-                    Rows: [.. r.Rows.Select(x => new SourceIssueRowDto(x.TableCode, x.SheetCopyId, x.RowKey))]);
+                    Rows: [.. r.Rows.Select(x => new SourceIssueRowDto(x.TableCode, x.SheetCopyId, x.RowKey))],
+                    SourcePeriodKind: r.SourcePeriodKind?.ToString());
             }),
         ];
     }
@@ -525,7 +533,7 @@ public sealed class GetCalculationIssuesHandler(
 
         var names = prefetched?.Names ?? await LookupNamesAsync(errorRows, ct).ConfigureAwait(false);
         var (formulaErrorItems, visibleErrorCount) = await FormulaErrorsOfAsync(
-                errorRows, readable, period => ReadableAsync(documentId, period, anyPeriod, known, ct), names, currentUser.Language, monthNumber)
+                errorRows, readable, period => ReadableAsync(documentId, period, anyPeriod, known, ct), names, currentUser.Language, monthNumber, profile, anyPeriod.ProjectId, ct)
             .ConfigureAwait(false);
 
         // Підказка «що приймають правила» — лише рядкам без правила: відхиленому рядку (і рядку без входів, AN-164)
@@ -558,7 +566,7 @@ public sealed class GetCalculationIssuesHandler(
                         r.SheetCopyId,
                         r.RowNumber,
                         r.RowKey,
-                        r.Kind,
+                        reason is { ByMonth: true } ? ICalculationIssueStore.InputsByMonth : r.Kind,
                         r.MethodologyCode,
                         r.DetectedAt,
                         reason is null && r.Kind == ICalculationIssueStore.NoMatchingRule
@@ -589,9 +597,10 @@ public sealed class GetCalculationIssuesHandler(
     /// ✎ C-1 (D-475): група «Помилки формул» — лише видимі комірки; закриті входи, формула з закритим входом і закрите
     /// джерело не віддаються (S6).
     /// </summary>
-    private static async Task<(IReadOnlyList<FormulaErrorIssueDto>? Items, int Total)> FormulaErrorsOfAsync(
+    private async Task<(IReadOnlyList<FormulaErrorIssueDto>? Items, int Total)> FormulaErrorsOfAsync(
         IReadOnlyList<FormulaErrorView> rows, DocumentReadScope readable, Func<int, Task<DocumentReadScope>> readableIn,
-        IReadOnlyDictionary<(int ColumnDefId, long EntryId), LocalizedText> names, string language, int? monthNumber)
+        IReadOnlyDictionary<(int ColumnDefId, long EntryId), LocalizedText> names, string language, int? monthNumber,
+        AccessProfile profile, int projectId, CancellationToken ct)
     {
         // ✎ B78: значення довідникової колонки — назвою запису мовою користувача («Diesel», а не «37»).
         string? ValueOf(Recalculation.FormulaErrorInputRecord input)
@@ -657,6 +666,20 @@ public sealed class GetCalculationIssuesHandler(
             limits[period] = await readableIn(period).ConfigureAwait(false);
         }
 
+        await misses
+            .LoadAsync(shown.Select(e => Recalculation.FormulaErrorInputs.Search(e.View.Row.InputsJson)?.Registry).OfType<string>(), ct)
+            .ConfigureAwait(false);
+
+        Dto.RegistryMissDto? MissOf(FormulaErrorRow row, IReadOnlyList<Recalculation.FormulaErrorInputRecord> inputs)
+        {
+            if (misses.Of(Recalculation.FormulaErrorInputs.Search(row.InputsJson), profile, projectId, language) is not { } miss)
+            {
+                return null;
+            }
+
+            return inputs.FirstOrDefault(i => i.Value == miss.Value) is { } input ? miss with { Value = ValueOf(input) ?? miss.Value } : miss;
+        }
+
         return ([.. shown.Select(entry =>
         {
             var (v, dependentCount, inputs) = entry;
@@ -678,7 +701,8 @@ public sealed class GetCalculationIssuesHandler(
                         .Select(i => new FormulaErrorInputDto(
                             i.TableCode ?? string.Empty, i.RowKey, i.ColumnCode ?? string.Empty, i.PeriodOffset, ValueOf(i)))]
                     : null,
-                source, v.Row.Since, dependentCount, monthNumber, hidden ? null : v.SourceTemplateCode);
+                source, v.Row.Since, dependentCount, monthNumber, hidden ? null : v.SourceTemplateCode,
+                hidden ? null : MissOf(v.Row, inputs));
         })], visible.Count);
     }
 

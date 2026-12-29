@@ -136,14 +136,14 @@ describe('вкладка Templates: правило шаблону в проєк�
     expect(save(dialog).disabled).toBe(true);
     // Поля політики й автоповернення є лише в помісячного правила.
     expect(within(dialog).queryByRole('textbox', { name: 'Period policy' })).toBeNull();
-    expect(within(dialog).queryByRole('textbox', { name: 'Closed months after the year ends' })).toBeNull();
+    expect(within(dialog).queryByRole('textbox', { name: 'Closed periods after the year ends' })).toBeNull();
 
     await chooseOption(within(dialog).getByRole('textbox', { name: 'Rule' }), 'Monthly');
-    expect(within(dialog).getByText('Months close by the period policy chosen here, not by the policy of the project.')).toBeDefined();
+    expect(within(dialog).getByText('Periods close by the period policy chosen here, not by the policy of the project.')).toBeDefined();
     expect(save(dialog).disabled).toBe(true);
 
     await chooseOption(within(dialog).getByRole('textbox', { name: 'Period policy' }), 'FAST');
-    await chooseOption(within(dialog).getByRole('textbox', { name: 'Closed months after the year ends' }), 'Keep closed');
+    await chooseOption(within(dialog).getByRole('textbox', { name: 'Closed periods after the year ends' }), 'Keep closed');
     await waitFor(() => expect(save(dialog).disabled).toBe(false));
     fireEvent.click(save(dialog));
 

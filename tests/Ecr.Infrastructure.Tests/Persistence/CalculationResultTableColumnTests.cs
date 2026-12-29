@@ -7,14 +7,14 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// D-401: <c>TableInstanceId bigint NULL</c> у <c>calc.CalculationResult/Input/Step</c>; CRY01: ключ
-/// <c>IX_CalculationResult_DocRun</c> — <c>(PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId)</c> на
-/// <c>ps_ByPeriodKey</c>; перебудова індексу на наявній базі (і до D-401, і з INCLUDE D-401) ідемпотентна.
+/// D-401: <c>TableInstanceId bigint NULL</c> у <c>calc.CalculationResult/Input/Step</c>; ключ
+/// <c>IX_CalculationResult_DocRun</c> — <c>(DocumentId, PeriodKey, CalculationRunId, Kind, TableInstanceId)</c> на
+/// <c>ps_ByPeriodKey</c>; перебудова індексу на наявній базі (до D-401, з INCLUDE D-401, з ключем CRY01) ідемпотентна.
 /// </summary>
 /// <remarks>
 /// ⛔ Мутаційний доказ: повернути <c>TableInstanceId</c> в INCLUDE у <c>07-partition-tables.sql</c> (обидва місця) —
 /// червоніє <see cref="DocRun_веде_Kind_і_TableInstanceId_у_ключі_на_схемі_партиціонування"/>; прибрати блок
-/// «CRY01 … для наявних баз» — червоніє <see cref="Перебудова_індексу_старої_бази_дає_ключ_CRY01_і_повтор_не_змінює_нічого"/>.
+/// «CRY01 … для наявних баз» або умову на <c>DocumentId</c> у ньому — червоніє <see cref="An_upgraded_index_has_the_new_key_and_a_second_run_changes_nothing"/>.
 /// </remarks>
 [Collection("SqlServer")]
 public sealed class CalculationResultTableColumnTests(SqlServerFixture sql)
@@ -48,41 +48,67 @@ public sealed class CalculationResultTableColumnTests(SqlServerFixture sql)
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [InlineData("SourceRowKey, Value, UnitId, SubstanceEntryId")]
-    [InlineData("SourceRowKey, Value, UnitId, SubstanceEntryId, TableInstanceId")]
-    public async Task Перебудова_індексу_старої_бази_дає_ключ_CRY01_і_повтор_не_змінює_нічого(string includeTail)
+    [InlineData("PeriodKey, DocumentId, CalculationRunId", "SourceRowKey, Value, UnitId, SubstanceEntryId")]
+    [InlineData("PeriodKey, DocumentId, CalculationRunId", "SourceRowKey, Value, UnitId, SubstanceEntryId, TableInstanceId")]
+    [InlineData("PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId", "SourceRowKey, Value, UnitId, SubstanceEntryId")]
+    public async Task An_upgraded_index_has_the_new_key_and_a_second_run_changes_nothing(string oldKey, string includeTail)
     {
-        var block = ReadUpgradeBlock();
+        var (create, rebuild) = ReadIndexBatches();
 
         try
         {
-            // Стара база: до D-401 (без TableInstanceId) або D-401 (TableInstanceId в INCLUDE), на тій самій схемі.
+            // Стара база: до D-401 (без TableInstanceId), D-401 (TableInstanceId в INCLUDE) або CRY01 (місяць перший), на тій самій схемі.
             await ExecuteAsync($"""
                 CREATE NONCLUSTERED INDEX {DocRun}
-                    ON calc.CalculationResult (PeriodKey, DocumentId, CalculationRunId)
+                    ON calc.CalculationResult ({oldKey})
                     INCLUDE (MethodologyVersionId, OutputCode, {includeTail})
                     WITH (DROP_EXISTING = ON) ON ps_ByPeriodKey (PeriodKey);
                 """);
             Assert.NotEqual(CurrentShape, await DocRunStateAsync());
 
-            await ExecuteAsync(block);
+            await ExecuteAsync(create);
+            await ExecuteAsync(rebuild);
             Assert.Equal(CurrentShape, await DocRunStateAsync());
 
-            // Повторний прохід — ключ уже CRY01, індекс не перебудовується.
+            // The second deployment: the key is there, so nothing is built again.
             var before = await ScalarAsync(IndexIdentityQuery);
-            await ExecuteAsync(block);
+            await ExecuteAsync(create);
+            await ExecuteAsync(rebuild);
             Assert.Equal(CurrentShape, await DocRunStateAsync());
             Assert.Equal(before, await ScalarAsync(IndexIdentityQuery));
         }
         finally
         {
-            await ExecuteAsync(block);
+            await ExecuteAsync(rebuild);
         }
     }
 
-    /// <summary>Форма CRY01: ключ за порядком | INCLUDE за порядком | схема розміщення.</summary>
+    /// <summary>The way back (runbook 9.1) takes the index away; a script that finds none builds it whole, and its own rebuild has nothing to do.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task An_index_taken_away_is_built_whole_by_the_next_deployment()
+    {
+        var (create, rebuild) = ReadIndexBatches();
+        try
+        {
+            await ExecuteAsync($"DROP INDEX IF EXISTS {DocRun} ON calc.CalculationResult;");
+            await ExecuteAsync(create);
+            Assert.Equal(CurrentShape, await DocRunStateAsync());
+
+            var before = await ScalarAsync(IndexIdentityQuery);
+            await ExecuteAsync(rebuild);
+            Assert.Equal(before, await ScalarAsync(IndexIdentityQuery));
+        }
+        finally
+        {
+            await ExecuteAsync(create);
+        }
+    }
+
+    /// <summary>Форма: ключ за порядком | INCLUDE за порядком | схема розміщення.</summary>
     private const string CurrentShape =
-        "PeriodKey,DocumentId,CalculationRunId,Kind,TableInstanceId"
+        "DocumentId,PeriodKey,CalculationRunId,Kind,TableInstanceId"
         + "|MethodologyVersionId,OutputCode,SourceRowKey,Value,UnitId,SubstanceEntryId"
         + "|ps_ByPeriodKey";
 
@@ -93,12 +119,17 @@ public sealed class CalculationResultTableColumnTests(SqlServerFixture sql)
         WHERE i.object_id = OBJECT_ID(N'calc.CalculationResult') AND i.name = N'{DocRun}';
         """;
 
-    private static string ReadUpgradeBlock()
+    /// <summary>The two batches of the script that deal with the index, in their order: made when missing, rebuilt when its key is another.</summary>
+    private static (string Create, string Rebuild) ReadIndexBatches()
     {
         var path = Path.Combine(AppContext.BaseDirectory, "Persistence", "Sql", "07-partition-tables.sql");
-        var batch = SqlBatches.Split(File.ReadAllText(path))
-            .Single(b => b.Contains("DROP_EXISTING = ON, SORT_IN_TEMPDB = ON", StringComparison.Ordinal));
-        return batch;
+        var batches = SqlBatches.Split(File.ReadAllText(path))
+            .Where(b => b.Contains($"CREATE NONCLUSTERED INDEX {DocRun}", StringComparison.Ordinal))
+            .ToList();
+        Assert.Equal(2, batches.Count);
+        Assert.DoesNotContain("DROP_EXISTING = ON", batches[0], StringComparison.Ordinal);
+        Assert.Contains("DROP_EXISTING = ON", batches[1], StringComparison.Ordinal);
+        return (batches[0], batches[1]);
     }
 
     private Task<string> DocRunStateAsync() => ScalarAsync($"""

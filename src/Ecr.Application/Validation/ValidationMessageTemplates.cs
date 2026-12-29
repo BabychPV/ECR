@@ -30,6 +30,9 @@ public static class ValidationMessageTemplates
     /// </summary>
     public const string CheckMismatchRow = "validation.check.mismatchRow";
 
+    /// <summary>Added to a comparison with another sheet when a submission is refused: where the other number is.</summary>
+    public const string CheckOtherSheet = "validation.check.otherSheet";
+
     /// <summary>Обов'язкова колонка без значення.</summary>
     public const string ColumnRequired = "validation.column.required";
 
@@ -62,6 +65,9 @@ public static class ValidationMessageTemplates
 
     /// <summary>Feature (j) j3: a month shared by two permits of the row holds one value — must be split; blocks Submit.</summary>
     public const string PermitSplitNeeded = "validation.permit.splitNeeded";
+
+    /// <summary>F04: the month is divided, but a person has put another number in place of the formula's one; blocks Submit.</summary>
+    public const string PermitSplitDiffers = "validation.permit.splitDiffers";
 
     /// <summary>F200: the parts of a calculated number no longer give it; a Warning, the report counts the number whole.</summary>
     public const string PermitPartsOutOfDate = "validation.permit.partsOutOfDate";
@@ -194,9 +200,9 @@ public static class ValidationMessageTemplates
             "Период {period} дальше, чем на {offset} от текущего {current}.",
             "{period} кезеңі ағымдағы {current} кезеңінен {offset} кезеңнен артық қашықта."),
         [AccessMonthOutsideValidity] = (
-            "Month {month} is outside the validity period ({from} — {to}).",
-            "Месяц {month} вне срока действия ({from} — {to}).",
-            "{month} айы жарамдылық мерзімінен тыс ({from} — {to})."),
+            "{month} is outside the validity period ({from} — {to}).",
+            "{month}: вне срока действия ({from} — {to}).",
+            "{month} кезеңі жарамдылық мерзімінен тыс ({from} — {to})."),
         [AccessExpression] = (
             "Access rule: {expression}.",
             "Правило доступа: {expression}.",
@@ -222,21 +228,21 @@ public static class ValidationMessageTemplates
             "Обязательной колонки методологии нет в этой версии шаблона; проверка пропущена.",
             "Әдістеменің міндетті бағаны шаблонның бұл нұсқасында жоқ; тексеру өткізіп жіберілді."),
         [PermitHeaderCalculatedNotCovering] = (
-            "Header field \"{column}\": permit {permit} is valid {validity} and does not cover the months the document holds calculated values in: {months}. Saving and submitting are allowed. Pick a permit valid in those months or extend the permit's validity.",
-            "Поле шапки «{column}»: разрешение {permit} действует {validity} и не покрывает месяцы, за которые в документе есть вычисленные значения: {months}. Сохранение и подача разрешены. Выберите разрешение, действующее в эти месяцы, или продлите срок действия разрешения.",
-            "«{column}» тақырып өрісі: {permit} рұқсаты {validity} аралығында жарамды және құжатта есептелген мәндері бар айларды қамтымайды: {months}. Сақтауға және тапсыруға болады. Осы айларда жарамды рұқсатты таңдаңыз немесе рұқсаттың жарамдылық мерзімін ұзартыңыз."),
+            "Header field \"{column}\": permit {permit} is valid {validity} and does not cover the periods the document holds calculated values in: {months}. Saving and submitting are allowed. Pick a permit valid in those periods or extend the permit's validity.",
+            "Поле шапки «{column}»: разрешение {permit} действует {validity} и не покрывает периоды, за которые в документе есть вычисленные значения: {months}. Сохранение и подача разрешены. Выберите разрешение, действующее в эти периоды, или продлите срок действия разрешения.",
+            "«{column}» тақырып өрісі: {permit} рұқсаты {validity} аралығында жарамды және құжатта есептелген мәндері бар кезеңдерді қамтымайды: {months}. Сақтауға және тапсыруға болады. Осы кезеңдерде жарамды рұқсатты таңдаңыз немесе рұқсаттың жарамдылық мерзімін ұзартыңыз."),
         [PermitHeaderCalculatedNotCoveringOne] = (
-            "Header field \"{column}\": permit {permit} is valid {validity} and does not cover the month the document holds calculated values in: {months}. Saving and submitting are allowed. Pick a permit valid in that month or extend the permit's validity.",
-            "Поле шапки «{column}»: разрешение {permit} действует {validity} и не покрывает месяц, за который в документе есть вычисленные значения: {months}. Сохранение и подача разрешены. Выберите разрешение, действующее в этом месяце, или продлите срок действия разрешения.",
-            "«{column}» тақырып өрісі: {permit} рұқсаты {validity} аралығында жарамды және құжатта есептелген мәндері бар айды қамтымайды: {months}. Сақтауға және тапсыруға болады. Осы айда жарамды рұқсатты таңдаңыз немесе рұқсаттың жарамдылық мерзімін ұзартыңыз."),
+            "Header field \"{column}\": permit {permit} is valid {validity} and does not cover the period the document holds calculated values in: {months}. Saving and submitting are allowed. Pick a permit valid in that period or extend the permit's validity.",
+            "Поле шапки «{column}»: разрешение {permit} действует {validity} и не покрывает период, за который в документе есть вычисленные значения: {months}. Сохранение и подача разрешены. Выберите разрешение, действующее в этом периоде, или продлите срок действия разрешения.",
+            "«{column}» тақырып өрісі: {permit} рұқсаты {validity} аралығында жарамды және құжатта есептелген мәндері бар кезеңді қамтымайды: {months}. Сақтауға және тапсыруға болады. Осы кезеңде жарамды рұқсатты таңдаңыз немесе рұқсаттың жарамдылық мерзімін ұзартыңыз."),
         [PermitCalculatedNotCovering] = (
-            "Permit {permit} (column \"{column}\") is valid {validity} and does not cover the months with calculated values: {months}. Saving and submitting are allowed. Pick a permit valid in those months or extend the permit's validity.",
-            "Разрешение {permit} (колонка «{column}») действует {validity} и не покрывает месяцы с вычисленными значениями: {months}. Сохранение и подача разрешены. Выберите разрешение, действующее в эти месяцы, или продлите срок действия разрешения.",
-            "{permit} рұқсаты («{column}» бағаны) {validity} аралығында жарамды және есептелген мәндері бар айларды қамтымайды: {months}. Сақтауға және тапсыруға болады. Осы айларда жарамды рұқсатты таңдаңыз немесе рұқсаттың жарамдылық мерзімін ұзартыңыз."),
+            "Permit {permit} (column \"{column}\") is valid {validity} and does not cover the periods with calculated values: {months}. Saving and submitting are allowed. Pick a permit valid in those periods or extend the permit's validity.",
+            "Разрешение {permit} (колонка «{column}») действует {validity} и не покрывает периоды с вычисленными значениями: {months}. Сохранение и подача разрешены. Выберите разрешение, действующее в эти периоды, или продлите срок действия разрешения.",
+            "{permit} рұқсаты («{column}» бағаны) {validity} аралығында жарамды және есептелген мәндері бар кезеңдерді қамтымайды: {months}. Сақтауға және тапсыруға болады. Осы кезеңдерде жарамды рұқсатты таңдаңыз немесе рұқсаттың жарамдылық мерзімін ұзартыңыз."),
         [PermitCalculatedNotCoveringOne] = (
-            "Permit {permit} (column \"{column}\") is valid {validity} and does not cover the month with calculated values: {months}. Saving and submitting are allowed. Pick a permit valid in that month or extend the permit's validity.",
-            "Разрешение {permit} (колонка «{column}») действует {validity} и не покрывает месяц с вычисленными значениями: {months}. Сохранение и подача разрешены. Выберите разрешение, действующее в этом месяце, или продлите срок действия разрешения.",
-            "{permit} рұқсаты («{column}» бағаны) {validity} аралығында жарамды және есептелген мәндері бар айды қамтымайды: {months}. Сақтауға және тапсыруға болады. Осы айда жарамды рұқсатты таңдаңыз немесе рұқсаттың жарамдылық мерзімін ұзартыңыз."),
+            "Permit {permit} (column \"{column}\") is valid {validity} and does not cover the period with calculated values: {months}. Saving and submitting are allowed. Pick a permit valid in that period or extend the permit's validity.",
+            "Разрешение {permit} (колонка «{column}») действует {validity} и не покрывает период с вычисленными значениями: {months}. Сохранение и подача разрешены. Выберите разрешение, действующее в этом периоде, или продлите срок действия разрешения.",
+            "{permit} рұқсаты («{column}» бағаны) {validity} аралығында жарамды және есептелген мәндері бар кезеңді қамтымайды: {months}. Сақтауға және тапсыруға болады. Осы кезеңде жарамды рұқсатты таңдаңыз немесе рұқсаттың жарамдылық мерзімін ұзартыңыз."),
         [FormulaError] = (
             "{column}: formula error {code} — the value was not recalculated (the last correct value is kept). Submit is blocked until the formula calculates.",
             "{column}: ошибка формулы {code} — значение не пересчитано (оставлено последнее правильное). Подача заблокирована, пока формула не рассчитается.",
@@ -246,25 +252,29 @@ public static class ValidationMessageTemplates
             "{column}: не обновлено из-за ошибки формулы в {source}. Подача заблокирована до исправления.",
             "{column}: {source} ішіндегі формула қатесіне байланысты жаңартылмады. Түзетілгенше тапсыру бұғатталған."),
         [PermitSplitNeeded] = (
-            "{month} ({column}): the month is shared by permits {permits}, but holds one value. Split the month — enter the part for each permit; Submit is blocked until then.",
-            "{month} ({column}): месяц разделён между разрешениями {permits}, но введено одно значение. Разделите месяц — введите часть для каждого разрешения; до этого подача заблокирована.",
-            "{month} ({column}): ай {permits} рұқсаттары арасында бөлінген, бірақ бір мән енгізілген. Айды бөліңіз — әр рұқсат үшін бөлікті енгізіңіз; оған дейін тапсыру бұғатталған."),
+            "{month} ({column}): the period is shared by permits {permits}, but holds one value. Split the period — enter the part for each permit; Submit is blocked until then.",
+            "{month} ({column}): период разделён между разрешениями {permits}, но введено одно значение. Разделите период — введите часть для каждого разрешения; до этого подача заблокирована.",
+            "{month} ({column}): кезең {permits} рұқсаттары арасында бөлінген, бірақ бір мән енгізілген. Кезеңді бөліңіз — әр рұқсат үшін бөлікті енгізіңіз; оған дейін тапсыру бұғатталған."),
+        [PermitSplitDiffers] = (
+            "{month} ({column}): the period is shared by permits {permits}; the number is {number}, its parts give {entered}, the difference is {difference}. Open the cell and divide the number again, so that the parts give it exactly; Submit is blocked until then.",
+            "{month} ({column}): период разделён между разрешениями {permits}; число равно {number}, его части дают {entered}, разница {difference}. Откройте ячейку и разделите число заново, чтобы части давали его точно; до этого подача заблокирована.",
+            "{month} ({column}): кезең {permits} рұқсаттары арасында бөлінген; сан {number} тең, оның бөліктері {entered} береді, айырма {difference}. Ұяшықты ашып, бөліктер санды дәл беретіндей етіп қайта бөліңіз; оған дейін тапсыру бұғатталған."),
         [PermitPartsOutOfDate] = (
-            "{month} ({column}): the calculated number was divided between permits, and then it changed: the parts give {entered}, the number is {calculated}. The report counts it whole to {permit}, in force at the end of the month. Open the cell and divide the number again.",
-            "{month} ({column}): вычисленное число разделили между разрешениями, а потом оно изменилось: части дают {entered}, число равно {calculated}. Отчёт целиком учитывает его для {permit}, действующего в конце месяца. Откройте ячейку и разделите число заново.",
-            "{month} ({column}): есептелген сан рұқсаттар арасында бөлінген, кейін ол өзгерді: бөліктер {entered} береді, сан {calculated} тең. Есеп оны ай соңында жарамды {permit} рұқсатына толығымен есептейді. Ұяшықты ашып, санды қайта бөліңіз."),
+            "{month} ({column}): the calculated number was divided between permits, and then it changed: the parts give {entered}, the number is {calculated}. The report counts it whole to {permit}, in force at the end of the period. Open the cell and divide the number again.",
+            "{month} ({column}): вычисленное число разделили между разрешениями, а потом оно изменилось: части дают {entered}, число равно {calculated}. Отчёт целиком учитывает его для {permit}, действующего в конце периода. Откройте ячейку и разделите число заново.",
+            "{month} ({column}): есептелген сан рұқсаттар арасында бөлінген, кейін ол өзгерді: бөліктер {entered} береді, сан {calculated} тең. Есеп оны кезең соңында жарамды {permit} рұқсатына толығымен есептейді. Ұяшықты ашып, санды қайта бөліңіз."),
         [PermitPartialMonth] = (
-            "Permit {permit} (column \"{column}\") is valid only {days} in month {month}: the values of that month are accepted, but the permit covers those days only.",
-            "Разрешение {permit} (колонка «{column}») действует только {days} в месяце {month}: значения этого месяца приняты, но разрешение покрывает только эти дни.",
-            "{permit} рұқсаты («{column}» бағаны) {month} айында тек {days} аралығында жарамды: осы айдың мәндері қабылданды, бірақ рұқсат тек осы күндерді қамтиды."),
+            "Permit {permit} (column \"{column}\") is valid only {days} in period {month}: the values of that period are accepted, but the permit covers those days only.",
+            "Разрешение {permit} (колонка «{column}») действует только {days} в периоде {month}: значения этого периода приняты, но разрешение покрывает только эти дни.",
+            "{permit} рұқсаты («{column}» бағаны) {month} кезеңінде тек {days} аралығында жарамды: осы кезеңнің мәндері қабылданды, бірақ рұқсат тек осы күндерді қамтиды."),
         [PermitMonthsNotCovered] = (
-            "Permit {permit} (column \"{column}\") is valid {validity} and does not cover the months with data: {months}. Pick a permit valid in those months, clear the values in those months, or extend the permit's validity.",
-            "Разрешение {permit} (колонка «{column}») действует {validity} и не покрывает месяцы с данными: {months}. Выберите разрешение, действующее в эти месяцы, очистите значения за эти месяцы или продлите срок действия разрешения.",
-            "{permit} рұқсаты («{column}» бағаны) {validity} аралығында жарамды және деректері бар айларды қамтымайды: {months}. Осы айларда жарамды рұқсатты таңдаңыз, осы айлардағы мәндерді тазалаңыз немесе рұқсаттың жарамдылық мерзімін ұзартыңыз."),
+            "Permit {permit} (column \"{column}\") is valid {validity} and does not cover the periods with data: {months}. Pick a permit valid in those periods, clear the values in those periods, or extend the permit's validity.",
+            "Разрешение {permit} (колонка «{column}») действует {validity} и не покрывает периоды с данными: {months}. Выберите разрешение, действующее в эти периоды, очистите значения за эти периоды или продлите срок действия разрешения.",
+            "{permit} рұқсаты («{column}» бағаны) {validity} аралығында жарамды және деректері бар кезеңдерді қамтымайды: {months}. Осы кезеңдерде жарамды рұқсатты таңдаңыз, осы кезеңдердегі мәндерді тазалаңыз немесе рұқсаттың жарамдылық мерзімін ұзартыңыз."),
         [PermitHeaderMonthsNotCovered] = (
-            "Header field \"{column}\": permit {permit} is valid {validity} and does not cover the months the document holds data in: {months}. Pick a permit valid in those months, clear the values in those months, or extend the permit's validity.",
-            "Поле шапки «{column}»: разрешение {permit} действует {validity} и не покрывает месяцы, за которые в документе есть данные: {months}. Выберите разрешение, действующее в эти месяцы, очистите значения за эти месяцы или продлите срок действия разрешения.",
-            "«{column}» тақырып өрісі: {permit} рұқсаты {validity} аралығында жарамды және құжатта деректері бар айларды қамтымайды: {months}. Осы айларда жарамды рұқсатты таңдаңыз, осы айлардағы мәндерді тазалаңыз немесе рұқсаттың жарамдылық мерзімін ұзартыңыз."),
+            "Header field \"{column}\": permit {permit} is valid {validity} and does not cover the periods the document holds data in: {months}. Pick a permit valid in those periods, clear the values in those periods, or extend the permit's validity.",
+            "Поле шапки «{column}»: разрешение {permit} действует {validity} и не покрывает периоды, за которые в документе есть данные: {months}. Выберите разрешение, действующее в эти периоды, очистите значения за эти периоды или продлите срок действия разрешения.",
+            "«{column}» тақырып өрісі: {permit} рұқсаты {validity} аралығында жарамды және құжатта деректері бар кезеңдерді қамтымайды: {months}. Осы кезеңдерде жарамды рұқсатты таңдаңыз, осы кезеңдердегі мәндерді тазалаңыз немесе рұқсаттың жарамдылық мерзімін ұзартыңыз."),
         [CheckMismatch] = (
             "Check: {left} = {leftValue} does not match {right} = {rightValue}: deviation {deviation}, allowed {allowed} ({kind}).",
             "Сверка: {left} = {leftValue} не сходится с {right} = {rightValue}: отклонение {deviation}, допустимо {allowed} ({kind}).",
@@ -277,6 +287,10 @@ public static class ValidationMessageTemplates
             "Check: {left} = {leftValue} (source row {sourceRow}) does not match {right} = {rightValue}: deviation {deviation}, allowed {allowed} ({kind}).",
             "Сверка: {left} = {leftValue} (строка источника {sourceRow}) не сходится с {right} = {rightValue}: отклонение {deviation}, допустимо {allowed} ({kind}).",
             "Салыстыру: {left} = {leftValue} (дереккөз жолы {sourceRow}) мәні {right} = {rightValue} мәніне сәйкес келмейді: ауытқу {deviation}, рұқсат етілгені {allowed} ({kind})."),
+        [CheckOtherSheet] = (
+            "The other number is in table \"{table}\" of sheet \"{sheet}\".",
+            "Второе число — в таблице «{table}» листа «{sheet}».",
+            "Екінші сан «{sheet}» парағының «{table}» кестесінде."),
         [ColumnRequired] = (
             "Column \"{column}\" is required.",
             "Колонка «{column}» обязательна.",
@@ -376,6 +390,8 @@ public static class ValidationMessageTemplates
             parameters = new Dictionary<string, string>(parameters, StringComparer.Ordinal) { [ColumnParam] = columnName };
         }
 
+        // A period of a refusal is named here as in the answer to the request itself.
+        parameters = catalog is null ? parameters : UiStringResolver.WithLocalizedPeriods(catalog, parameters);
         return message with { Message = UiStringResolver.Format(template, Readable(key, parameters, language, catalog)) };
     }
 

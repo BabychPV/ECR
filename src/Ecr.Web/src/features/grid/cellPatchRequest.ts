@@ -6,6 +6,8 @@ import { updatePagesWithRows } from './paging/pagedRows';
 import { noteOwnEdits } from './paging/ownEdits';
 import { applyPatchToSlice } from './sliceApply';
 import { hasConfirmed } from './confirmedEdits';
+import { tellRowsLeftOut } from './gridPieces';
+import { recordOutOfWindow } from './outOfWindowMarks';
 import { overrideReasonOf } from './overrideReasons';
 import { calculationResultsKey } from '@/features/methodologies/calculationResultsKey';
 import { whenRefreshIssues } from '@/features/calculationIssues/refreshIssuesPiece';
@@ -242,7 +244,8 @@ export function applyPatchLocally(
   void queryClient.invalidateQueries({
     queryKey: frameKey,
     exact: true,
-    refetchType: racing ? 'all' : 'none',
+    // F13: a row an approved month does not take comes back marked, and the sums leave it out: only the server knows which cells.
+    refetchType: racing || response.leftOut != null ? 'all' : 'none',
   });
 
   // A manual value set or given back: the counter of a long table and an active «manual values only» follow (nobody looks - no request).
@@ -250,14 +253,11 @@ export function applyPatchLocally(
     void queryClient.invalidateQueries({ queryKey: queryKeys.slices.manual(request.tableInstanceId, request.periodKey), exact: true });
   }
 
-  // ⛔ `FR-2.16`: the "out of window" marker is behind `import()`, not static (`D-132`,
-  // comment in `outOfWindowMarks.ts`); an empty module response does not pull it in.
-  const outOfWindow = response.outOfWindow ?? [];
-  if (outOfWindow.length > 0) {
-    void import('./outOfWindowMarks').then((marks) =>
-      marks.recordOutOfWindow(request.tableInstanceId, request.periodKey, outOfWindow),
-    );
-  }
+  // `FR-2.16`: the "out of window" mark. Imported, not loaded here: the grid has the module anyway, and a load that failed lost the mark silently.
+  recordOutOfWindow(request.tableInstanceId, request.periodKey, response.outOfWindow ?? []);
+
+  // F13: rows added after a month was approved are not in it; the person is told. The text is loaded apart: the grid's chunk is at its limit.
+  void tellRowsLeftOut(response.leftOut, request.tableInstanceId);
 }
 
 /**

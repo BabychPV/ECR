@@ -16,6 +16,8 @@ import { useQueries } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { joinedError } from '@/shared/ui/failedRead';
+import { keptRead } from '@/shared/ui/keptRead';
 import { problemText } from '@/shared/ui/problemText';
 import {
   CatalogPermission,
@@ -199,7 +201,9 @@ function CatalogLevel({
     })),
   });
 
-  const failure = pages.find((page) => page.error !== null)?.error ?? null;
+  // F322: a level that was read before stays when a new reading fails; `failure` is what takes its place.
+  const { lost, notice } = keptRead(...pages);
+  const failure = lost === null ? null : joinedError(...pages);
   const items = pages.flatMap((page) => page.data?.items ?? []);
   const nextCursor = pages.at(-1)?.data?.nextCursor ?? null;
 
@@ -275,6 +279,7 @@ function CatalogLevel({
 
   return (
     <Stack gap="xs" data-catalog-level={path ?? ''}>
+      {notice}
       {/* PI-FLOW-A: a template attribute, a view and an event template are never a mapping field: only a template (expand),
           an element (expand) and an attribute (select). */}
       {items.filter(isTruncatedMarker).map((marker) => (

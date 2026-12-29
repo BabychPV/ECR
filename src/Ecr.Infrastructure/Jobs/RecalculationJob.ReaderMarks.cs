@@ -259,6 +259,8 @@ public sealed partial class RecalculationJob
     /// The state before the first change is compared with the one of now: switched off and on again is no change, and a record of it would keep
     /// an approved month out of date for ever. For the same reason a switch is told once: a run that calculates only a part of a sheet does not
     /// move the moment of the sheet on, so what <see cref="MonthNumbers"/> has written down since the switch is asked too.
+    /// ⛔ The moment that the run has recorded for the sheet comes first: a run of the document leaves an approved sheet as it was, and its start says
+    /// nothing of that sheet. By the start, a switch made while the sheet was approved is never told after its return.
     /// Whether a condition alters a row is seen when the numbers are written down. One of more than 4,000 characters is not compared.
     /// </remarks>
     private async Task<IReadOnlyList<MonthNumbers.ResultColumn>> SwitchedColumnsAsync(
@@ -286,11 +288,12 @@ public sealed partial class RecalculationJob
                   JOIN cfg.ColumnDef AS c ON c.Id = b.ColumnDefId AND c.IsDeleted = 0
                   JOIN cfg.TableDef AS t ON t.Id = b.TableDefId
                   JOIN doc.TableInstance AS i ON i.PeriodKey = {0} AND i.DocumentId = {1} AND i.TableDefId = b.TableDefId
+                       AND i.SheetCopyId IS NULL -- No methodology calculates a copy.
                  WHERE sc.EntityType = {2}
                    AND EXISTS (SELECT 1 FROM calc.CalculationRun AS r
                                 WHERE r.Id IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON({3}) AS j)
                                   AND sc.ChangedAt >= COALESCE(
-                                      {{FullCalculation.SinceOfSheet("r", "t.SheetDefId")}}, {{FullCalculation.RecordedOfSheet("r", "t.SheetDefId")}},
+                                      {{FullCalculation.RecordedOfSheet("r", "t.SheetDefId")}}, {{FullCalculation.SinceOfSheet("r", "t.SheetDefId")}},
                                       {{FullCalculation.SinceOrAssumed("r")}}))
                    AND NOT (c.IsMonthColumn = 1 AND c.Code = b.OutputCode)) AS f
                  WHERE f.N = 1

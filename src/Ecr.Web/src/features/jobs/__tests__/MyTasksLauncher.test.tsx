@@ -381,6 +381,64 @@ describe('лічильник: завдання проєктів (project-window,
   });
 });
 
+describe('the counter: permits to renew (F295)', () => {
+  function mountFor(permissions: readonly string[], hasMore: boolean): string[] {
+    mockFetch();
+    const calls: string[] = [];
+    const inner = globalThis.fetch;
+    const answer = (body: unknown): Promise<Response> =>
+      Promise.resolve(new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn((input: RequestInfo | URL) => {
+        const url = String(input);
+        calls.push(url);
+        if (url.endsWith('/api/v1/me')) return answer({ userId: 1, permissions, isSimulation: false });
+        if (url.includes('/api/v1/me/permit-tasks')) {
+          const items = [-3, 5, 9].map((endsInDays, i) => ({
+            id: i + 1, number: `P-${String(i)}`, typeCode: 'AIR', typeNameL10n: { en: 'Air' }, endsOn: '2027-01-10', endsInDays,
+          }));
+
+          return answer({ items, hasMore });
+        }
+
+        return inner(input);
+      }),
+    );
+    mount();
+
+    return calls;
+  }
+
+  it('are part of the number, by one request, as many as the drawer shows', async () => {
+    const calls = mountFor(['Registry.View', 'Registry.EditData'], false);
+
+    expect(await screen.findByLabelText('⟦myTasks.waitingBadge (n=7)⟧')).toBeTruthy();
+    expect(calls.filter((url) => url.includes('/api/v1/me/permit-tasks'))).toHaveLength(1);
+    fireEvent.click(screen.getByRole('button', { name: '⟦jobs.myTasks⟧' }));
+    await waitFor(() => expect(document.querySelectorAll('[data-expiring-permit]')).toHaveLength(3));
+    expect(screen.getByLabelText('⟦myTasks.waitingBadge (n=7)⟧')).toBeTruthy();
+  });
+
+  it('say "more" when the server has more', async () => {
+    mountFor(['Registry.View', 'Registry.EditData'], true);
+
+    expect(await screen.findByLabelText('⟦myTasks.waitingBadge (n=7+)⟧')).toBeTruthy();
+  });
+
+  it('are neither counted nor asked for when the person may only view permits', async () => {
+    const calls = mountFor(['Registry.View'], false);
+
+    expect(await screen.findByLabelText('⟦myTasks.waitingBadge (n=4)⟧')).toBeTruthy();
+    await waitFor(() => expect(calls.some((url) => url.endsWith('/api/v1/me'))).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    fireEvent.click(screen.getByRole('button', { name: '⟦jobs.myTasks⟧' }));
+    expect(await screen.findByRole('dialog', { name: 'my-tasks-stub' })).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(calls.some((url) => url.includes('permit'))).toBe(false);
+  });
+});
+
 describe('перехід із блоку «До погодження»', () => {
   it('клік «Review» закриває шухляду, щоб вона не лишалась поверх документа', async () => {
     mockFetch();

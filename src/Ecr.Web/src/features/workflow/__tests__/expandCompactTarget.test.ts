@@ -23,10 +23,11 @@ const compact: Compact = {
   periods: [],
   monthStates: [
     { periodKey: 202601, sheetStatus: 'Approved', canDecide: false, canRecall: false, canReturn: true, unapprovedSourcePeriodKey: null },
-    { periodKey: 202602, sheetStatus: 'Submitted', canDecide: true, canRecall: true, canReturn: false, unapprovedSourcePeriodKey: 202601 },
+    { periodKey: 202602, sheetStatus: 'Submitted', canDecide: true, canRecall: true, canReturn: false, unapprovedSourcePeriodKey: 202601, unapprovedSourcePeriodKind: 'Quarterly' },
   ],
   monthTables: [10],
-  anchorUnapprovedSourcePeriodKey: null,
+  anchorUnapprovedSourcePeriodKey: 202602,
+  anchorUnapprovedSourcePeriodKind: 'Quarterly',
   monthColumnCodes: [
     { tableDefId: 10, columnCode: 'M01', monthNumber: 1 },
     { tableDefId: 10, columnCode: 'M02', monthNumber: 2 },
@@ -44,14 +45,15 @@ describe('expandCompactTarget', () => {
     expect(target.monthColumns).toEqual([
       {
         tableDefId: 10, columnCode: 'M01', monthNumber: 1, periodKey: 202601, sheetStatus: 'Approved',
-        canDecide: false, canRecall: false, canReturn: true, unapprovedSourcePeriodKey: null,
+        canDecide: false, canRecall: false, canReturn: true, unapprovedSourcePeriodKey: null, unapprovedSourcePeriodKind: null,
       },
       {
         tableDefId: 10, columnCode: 'M02', monthNumber: 2, periodKey: 202602, sheetStatus: 'Submitted',
-        canDecide: true, canRecall: true, canReturn: false, unapprovedSourcePeriodKey: 202601,
+        canDecide: true, canRecall: true, canReturn: false, unapprovedSourcePeriodKey: 202601, unapprovedSourcePeriodKind: 'Quarterly',
       },
     ]);
     expect(target.monthColumnCodes).toEqual(compact.monthColumnCodes);
+    expect(target).toMatchObject({ anchorUnapprovedSourcePeriodKey: 202602, anchorUnapprovedSourcePeriodKind: 'Quarterly' });
     expect(target.targetPeriodKey).toBe(202602);
     expect(target.nextPeriodKey).toBe(202603);
   });

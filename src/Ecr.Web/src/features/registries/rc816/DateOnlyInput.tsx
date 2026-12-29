@@ -1,12 +1,13 @@
-import { Suspense, lazy, type JSX } from 'react';
+import { Suspense, type JSX } from 'react';
 import { Skeleton } from '@mantine/core';
 import { formatDateOnly, parseDateOnly } from '@/shared/format';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * `@mantine/dates` — behind `import()` (`D-132`): a date in the parts editor is not needed by everyone who
  * opened it, and the chunk must not weigh on the route budget. The same technique as in `CollectionRunsPanel`.
  */
-const DateInput = lazy(async () => {
+const DateInput = lazyPart(async () => {
   const module = await import('@/shared/dates/DateInputWithStyles');
   return { default: module.DateInput };
 });

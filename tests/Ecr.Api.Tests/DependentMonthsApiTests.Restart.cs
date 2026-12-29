@@ -16,11 +16,7 @@ using Xunit;
 
 namespace Ecr.Api.Tests;
 
-/// <summary>
-/// fx-memory-queue-lost-on-restart: with the queue in memory a recalculation that is queued or running is gone with the process. The month
-/// of another sheet that reads the changed value may not be approved with the old number, and the new process calculates it.
-/// </summary>
-public sealed partial class DependentMonthsApiTests
+public abstract partial class DependentMonthsTestsBase
 {
     /// <summary>How the process ends.</summary>
     public enum ProcessEnd
@@ -46,7 +42,15 @@ public sealed partial class DependentMonthsApiTests
         /// <summary>The process dies while the job runs: nothing is written any more.</summary>
         Killed,
     }
+}
 
+/// <summary>
+/// fx-memory-queue-lost-on-restart: with the queue in memory a recalculation that is queued or running is gone with the process. The month
+/// of another sheet that reads the changed value may not be approved with the old number, and the new process calculates it.
+/// </summary>
+[Collection("SqlServer")]
+public sealed partial class DependentMonthsRestartTests(SqlServerFixture sql) : DependentMonthsTestsBase(sql)
+{
     [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-memory-queue-lost-on-restart")]
@@ -97,12 +101,15 @@ public sealed partial class DependentMonthsApiTests
         Assert.True(
             status == DocumentStatus.Submitted ? !answer.IsSuccessStatusCode : answer.IsSuccessStatusCode, $"The answer is not the state. {text}");
     }
+}
 
+public abstract partial class DependentMonthsTestsBase
+{
     /// <summary>
     /// Stores the content of March as its submission does. Without it the approval takes the sheet for a changed one, calculates it itself,
     /// and the lost job is not seen.
     /// </summary>
-    private static async Task KeepSubmittedAsync(EcrApiFactory app, Scenario s, int sheet)
+    private protected static async Task KeepSubmittedAsync(EcrApiFactory app, Scenario s, int sheet)
     {
         await using var scope = app.Services.CreateAsyncScope();
         var content = scope.ServiceProvider.GetRequiredService<ApprovalSnapshotRefresh>();
@@ -120,7 +127,7 @@ public sealed partial class DependentMonthsApiTests
     /// Waits for the jobs of the whole document, not of March only: a process that stops stores the recalculation of any month it leaves, and
     /// that row would be taken for one of the change that is lost later.
     /// </summary>
-    private static async Task UntilNothingIsOpenAsync(Scenario s)
+    private protected static async Task UntilNothingIsOpenAsync(Scenario s)
     {
         var named = $"\"documentId\":{s.Doc.DocumentId},";
         var deadline = DateTime.UtcNow.AddMinutes(3);
@@ -145,7 +152,7 @@ public sealed partial class DependentMonthsApiTests
     }
 
     /// <summary>A process saves 77 and queues the recalculation; the process ends before the job does.</summary>
-    private async Task LoseTheJobAsync(Scenario s, ProcessEnd end)
+    private protected async Task LoseTheJobAsync(Scenario s, ProcessEnd end)
     {
         var work = new StandingFormulas(Listens: end != ProcessEnd.NotListening);
         var late = end is ProcessEnd.StartedAfterTheSignal or ProcessEnd.StartedAfterTheSignalAndNotStored;
@@ -231,7 +238,7 @@ public sealed partial class DependentMonthsApiTests
     }
 
     /// <summary>Refuses the first command by which a stopping process stores its recalculations.</summary>
-    private sealed class StoringRefused : DbCommandInterceptor
+    private protected sealed class StoringRefused : DbCommandInterceptor
     {
         /// <inheritdoc />
         public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
@@ -243,14 +250,14 @@ public sealed partial class DependentMonthsApiTests
 
     /// <summary>What the formula job of the ending process does.</summary>
     /// <param name="Listens">It ends when it is told to.</param>
-    private sealed record StandingFormulas(bool Listens)
+    private protected sealed record StandingFormulas(bool Listens)
     {
         /// <summary>The job runs.</summary>
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     /// <summary>A formula job that calculates nothing until it is cancelled.</summary>
-    private sealed class StandingFormulaJob(StandingFormulas work) : IFormulaRecalculationJob
+    private protected sealed class StandingFormulaJob(StandingFormulas work) : IFormulaRecalculationJob
     {
         /// <summary>Longer than a host may take to stop, and not for ever: the job must not outlive the run of the tests.</summary>
         private static readonly TimeSpan Longest = TimeSpan.FromSeconds(75);
@@ -265,7 +272,7 @@ public sealed partial class DependentMonthsApiTests
     }
 
     /// <summary>Lets the waiting jobs start while the host stops, and gives them the time to.</summary>
-    private sealed class StartsWaitingJobsAtStop(ISchedulerFactory quartz, StandingFormulas work) : IHostedService
+    private protected sealed class StartsWaitingJobsAtStop(ISchedulerFactory quartz, StandingFormulas work) : IHostedService
     {
         /// <inheritdoc />
         public Task StartAsync(CancellationToken cancellationToken) => Task.CompletedTask;

@@ -1,7 +1,8 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Alert, Badge, Button, Group, Stack, Text, Title, Tooltip } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
+import { compositionProblem } from '@/features/documents/compositions/compositionIssues';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { saveBlob } from '@/shared/download/saveBlob';
 import { formatDateTime, formatPeriodKey } from '@/shared/format';
@@ -22,11 +23,12 @@ import {
   type CalcSubject,
   type CalcSubjectPeriod,
 } from './api';
+import { dialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /* Return-to-work dialog is loaded via `import()` (route budget `D-132`): it is needed only after a click. */
-const ReopenPeriodDialog = lazy(async () => ({ default: (await import('./ReopenPeriodDialog')).ReopenPeriodDialog }));
+const ReopenPeriodDialog = lazyPart(async () => ({ default: (await import('./ReopenPeriodDialog')).ReopenPeriodDialog }), dialogNotLoaded((part: { readonly periodKey: unknown }) => part.periodKey !== null));
 /* ✎ sync-months-outside-project: the rejected-rows dialog — likewise only after a click. */
-const RejectedRowsDialog = lazy(async () => ({ default: (await import('./RejectedRowsDialog')).RejectedRowsDialog }));
+const RejectedRowsDialog = lazyPart(async () => ({ default: (await import('./RejectedRowsDialog')).RejectedRowsDialog }), dialogNotLoaded((part: { readonly periodKey: unknown }) => part.periodKey !== null));
 
 interface CalcSubjectPanelProps {
   readonly subject: CalcSubject;
@@ -89,6 +91,35 @@ function MonthProblemBadge({ period }: { readonly period: CalcSubjectPeriod }): 
         data-testid={`flaring-last-failed-${String(period.periodKey)}`}
       >
         {problem.badge}
+      </Badge>
+    </Tooltip>
+  );
+}
+
+/** How many compositions the hint names; the others are counted. */
+const NamedCompositions = 5;
+
+/** The shown numbers were calculated with gas compositions that do not add up to 100 %: which ones and what to do. */
+function WrongCompositionBadge({ period }: { readonly period: CalcSubjectPeriod }): JSX.Element | null {
+  const found = period.compositions ?? [];
+  if (found.length === 0) return null;
+  const named = found.filter((issue) => issue.caseEntryId !== null).slice(0, NamedCompositions);
+  const others = found.reduce((sum, issue) => sum + issue.count, 0) - named.length;
+  const hint = [
+    ...named.map((issue) => compositionProblem(issue)),
+    ...(others > 0 ? [t('inspector.issues.composition.more', { count: others })] : []),
+    t(found.some((issue) => issue.caseName != null) ? 'flaring.wrongComposition.correct' : 'flaring.wrongComposition.ask'),
+  ].join('\n');
+  return (
+    <Tooltip label={hint} multiline w={320} style={{ whiteSpace: 'pre-line' }}>
+      <Badge
+        size="sm"
+        variant="light"
+        color="statusWarning"
+        style={{ width: 'max-content', flexShrink: 0 }}
+        data-testid={`flaring-wrong-composition-${String(period.periodKey)}`}
+      >
+        {t('flaring.wrongComposition.badge')}
       </Badge>
     </Tooltip>
   );
@@ -209,6 +240,7 @@ export function CalcSubjectPanel({
           {/* ✎ sync-months-outside-project (AC-D): a month whose last run failed is never shown as a plain result —
               without any result it is «No result», with an earlier one the earlier numbers are marked. */}
           <MonthProblemBadge period={p} />
+          <WrongCompositionBadge period={p} />
           {p.compositionChanged === true && (
             <Tooltip
               label={

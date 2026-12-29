@@ -25,8 +25,9 @@ internal static class MonthColumnReads
     /// <param name="outputs">Codes of the outputs of the methodology; none - not known.</param>
     /// <param name="takenByAnother">Another methodology depends on it.</param>
     /// <param name="onePage">
-    /// The document has one table for the year and no copy of the sheet (<see cref="CopiedSheets"/>). With a table per month, and in a copy in every
-    /// layout, each month shows its own number in every month column. <c>false</c> also if it is not known.
+    /// The document has one table for the year and no copy of the sheet (<see cref="CopiedSheets"/>). With a table per month each month shows its own
+    /// number in every month column. A sheet with a copy counts as such a one although no methodology calculates a copy: at most a pass or a mark too
+    /// many. <c>false</c> also if it is not known.
     /// </param>
     /// <remarks>
     /// A run calculates every bound methodology in every month; a month column only shows the number of its own one. The number of another month
@@ -42,11 +43,21 @@ internal static class MonthColumnReads
             ? month
             : null;
 
-    /// <summary>The sheets a document has a copy of. Not by <c>SheetDef.IsCopyable</c>: that may be taken away while copies are there.</summary>
+    /// <summary>
+    /// The sheets a document has a copy of, in every version. Not by <c>SheetDef.IsCopyable</c>: that may be taken away while copies are there.
+    /// </summary>
+    /// <remarks>
+    /// B14: after a move from a month <c>doc.DocumentSheet</c> names the sheets of the new version only, and the months before it stand on the old one. A move
+    /// pairs sheets by their code, so the code tells the copy there too. Ask it only of the sheets of the document: other templates may have the same code.
+    /// </remarks>
     /// <param name="db">Context.</param>
     /// <param name="documentId">Document.</param>
     public static IQueryable<int> CopiedSheets(EcrDbContext db, long documentId)
-        => db.DocumentSheets.Where(s => s.DocumentId == documentId && s.CopyOfId != null).Select(s => s.SheetDefId);
+        => from copy in db.DocumentSheets
+           where copy.DocumentId == documentId && copy.CopyOfId != null
+           join named in db.SheetDefs on copy.SheetDefId equals named.Id
+           join sheet in db.SheetDefs on named.Code equals sheet.Code
+           select sheet.Id;
 
     /// <summary>The bindings of a template version, each with its <see cref="OnlyMonthOf"/>.</summary>
     /// <param name="bindings">Table, column, methodology, and whether the table is one for the year (<see cref="OnlyMonthOf"/>).</param>

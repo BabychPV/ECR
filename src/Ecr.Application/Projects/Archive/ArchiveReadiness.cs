@@ -74,6 +74,9 @@ public sealed record ArchiveReadiness(
     int RecalculationsActive,
     int StreamSyncsActive)
 {
+    /// <summary>Kind of the periods of the project, which names them in a mail.</summary>
+    public Domain.Enums.PeriodKind PeriodKind { get; init; }
+
     /// <summary>Що заважає позначці в режимі <paramref name="mode"/>; порожньо — готово.</summary>
     /// <param name="mode">Хто ставить позначку.</param>
     public IReadOnlyList<ArchiveBlocker> Blockers(ArchiveMode mode)

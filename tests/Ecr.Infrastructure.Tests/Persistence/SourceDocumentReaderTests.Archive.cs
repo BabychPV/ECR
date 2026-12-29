@@ -71,7 +71,7 @@ public sealed partial class SourceDocumentReaderTests
         await db.Database.ExecuteSqlAsync($"""
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
              WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {MovedPeriod});
-            EXEC arc.usp_ArchiveYear @ProjectId = {s.ProjectA}, @FromPeriodKey = {MovedPeriod}, @ToPeriodKey = {MovedPeriod};
+            EXEC arc.usp_ArchiveYear @ProjectId = {s.ProjectA}, @PartOfYear = 1, @FromPeriodKey = {MovedPeriod}, @ToPeriodKey = {MovedPeriod};
             """);
         try
         {
@@ -95,7 +95,7 @@ public sealed partial class SourceDocumentReaderTests
         finally
         {
             await db.Database.ExecuteSqlAsync(
-                $"EXEC arc.usp_RestoreYear @ProjectId = {s.ProjectA}, @FromPeriodKey = {MovedPeriod}, @ToPeriodKey = {MovedPeriod};");
+                $"EXEC arc.usp_RestoreYear @ProjectId = {s.ProjectA}, @PartOfYear = 1, @FromPeriodKey = {MovedPeriod}, @ToPeriodKey = {MovedPeriod};");
         }
     }
 
@@ -218,7 +218,7 @@ public sealed partial class SourceDocumentReaderTests
         await db.Database.ExecuteSqlAsync($"""
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
              WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {MovedPeriod});
-            EXEC arc.usp_ArchiveYear @ProjectId = {s.ProjectA}, @FromPeriodKey = {MovedPeriod}, @ToPeriodKey = {MovedPeriod};
+            EXEC arc.usp_ArchiveYear @ProjectId = {s.ProjectA}, @PartOfYear = 1, @FromPeriodKey = {MovedPeriod}, @ToPeriodKey = {MovedPeriod};
             """);
     }
 
@@ -226,7 +226,7 @@ public sealed partial class SourceDocumentReaderTests
     {
         await using var db = sql.CreateContext();
         await db.Database.ExecuteSqlAsync(
-            $"EXEC arc.usp_RestoreYear @ProjectId = {s.ProjectA}, @FromPeriodKey = {MovedPeriod}, @ToPeriodKey = {MovedPeriod};");
+            $"EXEC arc.usp_RestoreYear @ProjectId = {s.ProjectA}, @PartOfYear = 1, @FromPeriodKey = {MovedPeriod}, @ToPeriodKey = {MovedPeriod};");
     }
 
     private async Task<string> AnswersAsync(Scene s)

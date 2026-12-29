@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
 import { Button, FileButton, Skeleton, Text, Title } from '@mantine/core';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
@@ -6,6 +6,8 @@ import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { language, t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { joinedError } from '@/shared/ui/failedRead';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showDone } from '@/shared/ui/notify';
 import { PermitsPaths } from '../../shell/permitPaths';
 import type { AirAnalysis, AirImportResult, AirPreview, ImportSpec } from '../airTypes';
@@ -50,9 +52,10 @@ import {
 } from './importModel';
 import { getImportProfile } from '../airApi';
 import { useAirColumnNames } from './fieldLabels';
+import { lazyPart } from '@/shared/ui/lazyPart';
 // «Mapping» (header rows, added columns, rules editor, profile form) is its own chunk: the page stays within the client
 // budget, and the step is only needed after the file is analysed.
-const MappingStep = lazy(() => import('./MappingStep').then((module) => ({ default: module.MappingStep })));
+const MappingStep = lazyPart(() => import('./MappingStep').then((module) => ({ default: module.MappingStep })));
 import { PreviewStep } from './PreviewStep';
 import '../air.css';
 
@@ -142,6 +145,7 @@ export function AirImportWizard({ permitId, typeCode, permitNumber, mayImport, m
   const saveProfile = useSaveImportProfile();
   const scopeFields = useAirScopeFields(typeCode);
   const scopeCodes = useAirScopeCodes();
+  const scopeRead = keptRead(scopeFields, scopeCodes);
   // Re-import: a permit that already has rows under ONE region/area starts the scope step from it (the same card query as the tab).
   const card = useAirLimits(permitId);
   const prefilled = useRef(false);
@@ -465,7 +469,8 @@ export function AirImportWizard({ permitId, typeCode, permitNumber, mayImport, m
           permitNumber={permitNumber}
           fields={scopeFields.data}
           codes={scopeCodes.data}
-          failure={scopeFields.error ?? scopeCodes.error}
+          failure={scopeRead.lost === null ? null : joinedError(scopeFields, scopeCodes)}
+          notice={scopeRead.notice}
           onRetry={() => {
             void scopeFields.refetch();
             void scopeCodes.refetch();

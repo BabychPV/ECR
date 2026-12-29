@@ -4,11 +4,11 @@ import { MantineProvider } from '@mantine/core';
 import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { SourcesPage } from '@/pages/admin/SourcesPage';
-import { formatDate, formatDateTime } from '@/shared/format';
+import { formatDate, formatDateTime, formatTime } from '@/shared/format';
 import { testTheme } from '@/test/render';
 
 /**
- * `UI-07`: the gap start is readable on screen, exact in the markup.
+ * `UI-07`: the gap start is readable on screen, exact in the markup. F294: the day and under it the hour, the full moment in the hint.
  *
  * ⛔ Why separate from `shared/ui/__tests__/Timestamp.test.tsx`. That one proves
  * the behaviour of the COMPONENT and would stay green if this page were not changed
@@ -53,6 +53,8 @@ const sources = [
     isActive: true,
     lastRun: null,
     oldestGap: Gap,
+    dataSourceCode: 'FIELD',
+    dataSourceId: 5,
     transport: 'Rest',
   },
   {
@@ -63,6 +65,8 @@ const sources = [
     isActive: true,
     lastRun: null,
     oldestGap: null,
+    dataSourceCode: 'FIELD',
+    dataSourceId: 5,
     transport: 'Rest',
   },
 ];
@@ -147,10 +151,12 @@ describe('SourcesPage: початок найстарішої прогалини'
       // ⛔ Second half: the exact value was NOT lost — it is the same as what the
       // server returned, and it is visible in the DOM without hovering.
       expect(node?.getAttribute('datetime')).toBe(Gap);
-      expect(node?.getAttribute('title')).toBe(Gap);
+      expect(node?.getAttribute('title')).toBe(formatDateTime(Gap));
 
       // ⛔ First half: the eye no longer sees the raw ISO.
-      expect(node?.textContent).toBe(formatDateTime(Gap));
+      expect(node?.textContent).toContain('sources.page.gapSince');
+      expect(node?.textContent).toContain(formatDate(Gap, { day: 'numeric', month: 'short' }));
+      expect(node?.textContent).toContain(formatTime(Gap));
       expect(node?.textContent).not.toBe(Gap);
       expect(node?.textContent).not.toMatch(/T\d{2}:\d{2}/);
     },
@@ -198,33 +204,12 @@ describe('SourcesPage: початок найстарішої прогалини'
       await screen.findByText('Stack analyzer', {}, { timeout: SlowEnvTimeout });
 
       /*
-       * ⛔ `oldestGap: null` is GOOD news, and its own branch was deliberately
-       * kept for it: the `fallback` of `Timestamp` itself would draw a dash
-       * inside the very same red badge that marks a gap,
-       * i.e. it would lie with colour. Exactly one component node on the page
-       * proves that the second source did not go through it.
+       * ⛔ `oldestGap: null` is GOOD news: a dash without the colour of a gap.
        */
-      expect(document.querySelectorAll('[data-timestamp]')).toHaveLength(1);
-      expect(screen.getByText('—')).toBeTruthy();
+      expect(document.querySelectorAll('[data-gap]')).toHaveLength(1);
+      expect(screen.getByText('—').className).not.toMatch(/warning|danger/);
     },
     SlowEnvTimeout,
   );
 
-  it(
-    'бейдж не переводить дату у верхній регістр («AUG 17…») — той самий вигляд, що й скрізь',
-    async () => {
-      respond();
-      show();
-
-      await screen.findByText('Field weather feed', {}, { timeout: SlowEnvTimeout });
-
-      // ⛔ P3 of the live pass: Mantine `Badge` has `text-transform: uppercase` by default,
-      // and the moment in it read as «AUG 17, 2026» — not the way `formatDateTime` does elsewhere.
-      const badge = document.querySelector(`time[datetime="${Gap}"]`)?.closest('.mantine-Badge-root');
-
-      expect(badge, 'момент не в бейджі').not.toBeNull();
-      expect((badge as HTMLElement).style.textTransform).toBe('none');
-    },
-    SlowEnvTimeout,
-  );
 });

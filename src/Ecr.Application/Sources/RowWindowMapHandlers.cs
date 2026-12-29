@@ -571,8 +571,10 @@ public sealed class CreateRowWindowMapHandler(
 
         if (await store.TargetTakenAsync(target.TableDefId, target.Id, ct).ConfigureAwait(false))
         {
-            throw TargetTaken(target.Code, named ? target.HeaderL10n.Labelled(target.Code) : null);
+            throw Taken();
         }
+
+        BusinessRuleException Taken() => TargetTaken(target.Code, named ? target.HeaderL10n.Labelled(target.Code) : null);
 
         var map = RowWindowMap.Create(
             target,
@@ -584,7 +586,6 @@ public sealed class CreateRowWindowMapHandler(
             command.TargetUnitId,
             named);
         RowWindowMapSupport.ApplyPolicyAndSources(map, command.MinPercentGood, command.RefetchWithinDays, command.MaxGapSeconds, inputs);
-        await CellFillerRefusals.RequireFreeAsync(fillers, [target.Id], rowKey: null, static _ => true, ct).ConfigureAwait(false);
 
         // ⛔ V6-02 (MI-02 (в), як у AcceptSourceUnitChangeHandler / PatchCellsHandler): для нової прив'язки жодного
         // провенансу ще нема, тож щогодинний повтор її не підбере - постановка підтягування після коміту, яку
@@ -596,6 +597,9 @@ public sealed class CreateRowWindowMapHandler(
         RowWindowMap? created = null;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            await CellFillerRefusals.HoldFreeAsync(
+                fillers, [target.Id], rowKey: null, static _ => true, innerCt,
+                (found, _) => Task.FromResult(found.Any(f => f.Kind == CellFillerKind.RowWindow) ? Taken() : null)).ConfigureAwait(false);
             created = await store.AddMapAsync(map, innerCt).ConfigureAwait(false);
 
             await IntegrationConfigAudit.WriteAsync(

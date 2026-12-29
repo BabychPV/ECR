@@ -22,6 +22,9 @@ public sealed class ReportArchiveBranchTests
     // fx-archive-return-cut-off: a month that the last completed transfer put into the archive gives nothing from doc.*.
     private const string NotArchived = "\n  AND ISNULL(am.PeriodKey, 0) <> ti.PeriodKey";
 
+    // F308: a transfer leaves the parts of months that are no periods in doc.*, so the archive part asks for them in both places.
+    private const string ArchivedParts = "doc.CellPermitPart=>rpt.fn_ArchivedParts()";
+
     private static string Sql() => File.ReadAllText(
             Path.Combine(SourceTree.Root, RptFile.Replace('/', Path.DirectorySeparatorChar)))
         .Replace("\r\n", "\n", StringComparison.Ordinal);
@@ -32,7 +35,7 @@ public sealed class ReportArchiveBranchTests
     [InlineData("rpt.v_DocumentCells", new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance " })]
     [InlineData(
         "rpt.v_DocumentNumbersByPermit",   // F171: rpt.v_DocumentCellsByPermit is a selection of it
-        new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", "doc.CellPermitPart " })]
+        new[] { "doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", ArchivedParts })]
     // P5 (project-window §10.4): стан рядка розрахунку - екземпляри й рядки з arc.*, прогони - чинні (знімок періоду).
     [InlineData(
         "rpt.v_CalculationRowStatus",
@@ -60,12 +63,27 @@ public sealed class ReportArchiveBranchTests
 
         Assert.EndsWith(";", branches[^1], StringComparison.Ordinal);
         branches[^1] = branches[^1][..^1];
-        AssertRepeats(branches[0], branches[1], archivedTables);
+        AssertRepeats(branches[0], view == "rpt.v_DocumentNumbersByPermit" ? WithMonthAsKey(branches[1]) : branches[1], archivedTables);
         if (lateParts.Length == 2)
         {
-            AssertRepeats(branches[2], branches[3], ["doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", "doc.CellPermitPart "],
+            AssertRepeats(branches[2], branches[3], ["doc.CellValue ", "doc.TableRow ", "doc.TableInstance ", ArchivedParts],
                 "JOIN doc.Project            AS p  ON p.Id = mv.ProjectId\n", "\n  AND mv.IsArchived = 0", "\n  AND mv.IsArchived = 1");
         }
+    }
+
+    /// <summary>
+    /// The one join that is written otherwise: the archive has no unique key of month and Id, so the month of the table is given as a range of itself, with a
+    /// comment. The rows are the same; the price of a list of documents is held by RptArchivedPermitCellTests. Read here as the live part writes it.
+    /// </summary>
+    private static string WithMonthAsKey(string archived)
+    {
+        const string Range = "ON ti.PeriodKey BETWEEN r.PeriodKey AND r.PeriodKey AND ti.Id";
+        const string Comment = "-- The month as a range, the same rows.";
+        var from = archived.IndexOf(Comment, StringComparison.Ordinal);
+        var join = archived.IndexOf("JOIN arc.TableInstance ", StringComparison.Ordinal);
+        Assert.True(from >= 0 && join > from && archived.IndexOf(Range, join, StringComparison.Ordinal) > join, $"Once, with its comment: {Range}");
+        Assert.All(archived[from..join].Split('\n', StringSplitOptions.RemoveEmptyEntries), line => Assert.StartsWith("--", line, StringComparison.Ordinal));
+        return (archived[..from] + archived[join..]).Replace(Range, "ON ti.PeriodKey = r.PeriodKey AND ti.Id", StringComparison.Ordinal);
     }
 
     private static void AssertRepeats(string hot, string archived, string[] archivedTables)
@@ -111,21 +129,20 @@ public sealed class ReportArchiveBranchTests
 
     /// <summary>
     /// F171: the one passage that is not repeated: how the permit written in the row, or in another month of the year, is found. The live tables are searched
-    /// by a key for each cell; the archive is a columnstore without a search by the key of a row, where that search read every row of the table for each
-    /// cell, so there it is worked out once for the whole set. That both give the same permit is held by DocumentCellsByPermitViewTests, the price by
-    /// RptPermitCellCostTests. Each passage reads its own tables only; both begin at a named comment and end at the same line.
+    /// by a unique key for each cell; the archive has other keys (12-archive-tables.sql) and may hold a row twice. That both give the same permit is held by
+    /// DocumentCellsByPermitViewTests and RptArchivedPermitCellTests, the price by RptPermitCellCostTests and RptArchivedPermitCellTests. Each passage reads its own tables only; both begin at a named comment and end at the same line.
     /// </summary>
     private static (string Hot, string Archived) WithoutPermitOfRow(string hot, string archived)
     {
         const string Searched = "-- The cell of the row itself is asked first";
-        const string AsSet = "-- The same permit, worked out for the whole set";
+        const string ByKeys = "-- The same permit in the archive, looked for by the keys";
         if (!hot.Contains(Searched, StringComparison.Ordinal))
         {
             return (hot, archived);
         }
 
         var (live, livePassage) = Cut(hot, Searched);
-        var (stored, storedPassage) = Cut(archived, AsSet);
+        var (stored, storedPassage) = Cut(archived, ByKeys);
         Assert.DoesNotContain("arc.", livePassage, StringComparison.Ordinal);
         Assert.DoesNotContain("doc.", storedPassage, StringComparison.Ordinal);
         return (live, stored);

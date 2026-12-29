@@ -68,14 +68,15 @@ public sealed class CalculationYearViewBuilder(
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(extent);
 
-        var keys = Enumerable.Range(1, 12).Select(m => PeriodKey.Create(year, m)).ToList();
         var projectId = await access.DocumentProjectIdAsync(documentId, ct).ConfigureAwait(false)
                         ?? throw DocumentVisibility.DocumentNotFound(documentId);
         var states = (await periods.GetPeriodStatesAsync(projectId, null, ct).ConfigureAwait(false))
             .Where(p => p.PeriodKey / 100 == year)
             .ToDictionary(p => p.PeriodKey, p => p.State);
+        var kind = await periods.FindPeriodKindAsync(documentId, ct).ConfigureAwait(false);
+        var keys = PeriodsOfYear(year, kind, states.Keys);
 
-        // Екземпляри всіх 12 місяців — одним запитом (а не GetTableInstancesAsync на місяць: до 23 звернень разом з
+        // Екземпляри всіх періодів року — одним запитом (а не GetTableInstancesAsync на місяць: до 23 звернень разом з
         // архівним фолбеком порожніх місяців); порядок і фолбек F-13 — ті самі.
         var instances = await reader
             .ReadTableInstancesAsync(documentId, [.. keys.Select(k => k.Value)], ct)
@@ -174,7 +175,23 @@ public sealed class CalculationYearViewBuilder(
         var context = new Pivot(
             documentId, year, keys, months, instances, readableInstances, snapshots, tableDefs, columns, labels, facts,
             hostRows ?? facts.Rows, catalog, late);
-        return context.Build(results, resultMonths, formulaCells, formulaMonths, narrowed);
+        return context.Build(results, resultMonths, formulaCells, formulaMonths, narrowed) with { PeriodKind = kind?.ToString() };
+    }
+
+    /// <summary>
+    /// The periods the project has in the year, the first one first: twelve months, four quarters, the year itself. A calendar of the project's
+    /// own has as many as it lists; the number of a period is its place in the year, so the ones before the first listed keep theirs.
+    /// </summary>
+    private static List<PeriodKey> PeriodsOfYear(int year, PeriodKind? kind, IEnumerable<int> known)
+    {
+        var count = kind switch
+        {
+            PeriodKind.Quarterly => 4,
+            PeriodKind.Yearly => 1,
+            PeriodKind.Custom => known.Select(k => new PeriodKey(k).Sequence).DefaultIfEmpty(1).Max(),
+            _ => 12,
+        };
+        return [.. Enumerable.Range(1, count).Select(n => PeriodKey.Create(year, n))];
     }
 
     /// <summary>
@@ -252,7 +269,7 @@ public sealed class CalculationYearViewBuilder(
     private static int Narrow(int months, List<PeriodKey> keys, Func<int, bool> keep)
     {
         var kept = 0;
-        for (var m = 0; m < 12; m++)
+        for (var m = 0; m < keys.Count; m++)
         {
             if ((months & (1 << m)) != 0 && keep(keys[m].Value))
             {
@@ -332,8 +349,8 @@ public sealed class CalculationYearViewBuilder(
         CancellationToken ct)
     {
         var runOf = runs.ToDictionary(r => r.PeriodKey);
-        var months = new List<CalculationYearMonthDto>(12);
-        for (var m = 1; m <= 12; m++)
+        var months = new List<CalculationYearMonthDto>(keys.Count);
+        for (var m = 1; m <= keys.Count; m++)
         {
             var key = keys[m - 1].Value;
             var periodState = states.TryGetValue(key, out var s)
@@ -457,7 +474,7 @@ public sealed class CalculationYearViewBuilder(
                     var unit = UnitOf(unitId);
                     var id = string.Join('|', "m", TableKey(table), rowKey ?? "", version.MethodologyId.ToString(CultureInfo.InvariantCulture),
                         output, substanceId?.ToString(CultureInfo.InvariantCulture) ?? "", unitId.ToString(CultureInfo.InvariantCulture));
-                    line = new Line(id, eq, meth, output, null, substance, unit,
+                    line = new Line(keys.Count, id, eq, meth, output, null, substance, unit,
                         (version.MethodologyCode, 0, output, substance is { } s ? substances[s].Code : ""));
                     lines.Add(key, line);
                 }
@@ -511,7 +528,7 @@ public sealed class CalculationYearViewBuilder(
                     var id = string.Join('|', "f", TableKey(table), rowKey, column.Id.ToString(CultureInfo.InvariantCulture));
 
                     // Формули шаблону — після методологій рядка, у порядку колонок.
-                    line = new Line(id, eq, null, column.Code, col, null, unit, ("￿", column.Ordinal, column.Code, ""));
+                    line = new Line(keys.Count, id, eq, null, column.Code, col, null, unit, ("￿", column.Ordinal, column.Code, ""));
                     lines.Add(key, line);
                 }
 
@@ -943,10 +960,10 @@ public sealed class CalculationYearViewBuilder(
 
     /// <summary>Вихід у процесі зведення.</summary>
     private sealed class Line(
-        string id, int equipment, int? methodology, string output, int? column, int? substance, int? unit,
+        int count, string id, int equipment, int? methodology, string output, int? column, int? substance, int? unit,
         (string Methodology, int ColumnOrdinal, string Output, string Substance) sort)
     {
-        private readonly decimal?[] values = new decimal?[12];
+        private readonly decimal?[] values = new decimal?[count];
         private int withoutColumn;
 
         public string Id => id;
@@ -969,7 +986,7 @@ public sealed class CalculationYearViewBuilder(
         public void WithoutColumnIn(int late, bool isFormula, int? shownIn)
         {
             withoutColumn = late;
-            for (var m = 0; isFormula && m < 12; m++)
+            for (var m = 0; isFormula && m < count; m++)
             {
                 if ((late & (1 << m)) == 0 || values[m] is not { } v)
                 {
@@ -986,10 +1003,10 @@ public sealed class CalculationYearViewBuilder(
 
         public CalculationYearRowDto ToDto(char[] noValue, bool additive)
         {
-            var states = new char[12];
+            var states = new char[count];
             decimal total = 0m;
             var included = 0;
-            for (var m = 0; m < 12; m++)
+            for (var m = 0; m < count; m++)
             {
                 if (values[m] is { } v)
                 {

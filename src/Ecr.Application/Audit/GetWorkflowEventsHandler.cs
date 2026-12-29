@@ -18,7 +18,7 @@ namespace Ecr.Application.Audit;
 /// Коментар — звичайний текст (клієнт рендерить його як текст і обрізає в клітинці).
 /// </remarks>
 public sealed class GetWorkflowEventsHandler(
-    IAuditReader audit, IAccessDecisionService access, ICurrentUser currentUser)
+    IAuditReader audit, IAccessDecisionService access, ICurrentUser currentUser, IPeriodStore? periods = null)
 {
     /// <summary>Право, без якого журнал не віддається.</summary>
     public const string Permission = GetCellChangesHandler.Permission;
@@ -38,7 +38,9 @@ public sealed class GetWorkflowEventsHandler(
 
         await Validate(filter, page, ct).ConfigureAwait(false);
 
-        return await audit.ReadWorkflowEventsAsync(filter, page, ct).ConfigureAwait(false);
+        var found = await audit.ReadWorkflowEventsAsync(filter, page, ct).ConfigureAwait(false);
+        var kinds = await PeriodKindNames.OfAsync(periods, found.Items.Select(i => i.DocumentId), ct).ConfigureAwait(false);
+        return found with { Items = [.. found.Items.Select(i => i with { PeriodKind = kinds.GetValueOrDefault(i.DocumentId) })] };
     }
 
     /// <summary>Кількість подій за фільтром (стеля експорту); ті самі право й перевірки вікна.</summary>

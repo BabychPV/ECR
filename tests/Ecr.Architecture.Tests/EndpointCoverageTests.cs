@@ -395,6 +395,10 @@ public sealed partial class EndpointCoverageTests
     /// </remarks>
     private static readonly DynamicKeySite[] DynamicKeySites =
     [
+        new("features/permits/history/RowPermitSection.tsx", "whole", 1, "features/permits/history/splitModel.ts", WholeNumberKeys,
+            "Why a calculated number is not divided between permits: beside the cell (WholeNumberKey)."),
+        new("features/permits/history/gridPermitMarks.ts", "whole", 1, "features/permits/history/splitModel.ts", WholeNumberKeys,
+            "The same reason in the hint of the cell."),
         new("app/AppLayout.tsx", "route.handle.labelKey", 1, "app/routes.ts", RouteLabelKeys,
             "Пункт меню: labelKey маршруту."),
         new("app/Breadcrumbs.tsx", "handle.labelKey", 1, "app/routes.ts", RouteLabelKeys,
@@ -428,7 +432,7 @@ public sealed partial class EndpointCoverageTests
             "A refusal of retiring a registry field."),
 
         new("features/grid/lazyPiece.ts", "failedKey", 1, "features/grid/gridPieces.ts",
-            ["grid.pasteNotLoaded", "grid.goToCellNotLoaded", "grid.listNotLoaded"],
+            ["grid.pasteNotLoaded", "grid.goToCellNotLoaded", "grid.listNotLoaded", "grid.filterNotLoaded", "grid.rowsLeftOutNotLoaded"],
             "A part of the grid loaded for an action could not be loaded (lazyPiece)."),
 
         new("features/grid/permissions.ts", "Hints[reason]", 1, "features/grid/permissions.ts",
@@ -450,7 +454,7 @@ public sealed partial class EndpointCoverageTests
                 "jobs.kind.sourceRefresh",
                 "jobs.kind.consistencyCheck", "jobs.kind.orphanScan", "jobs.kind.registryImpactRecalculation",
                 "jobs.kind.projectMonthsRecalculation",
-                "jobs.kind.migrateDocumentVersion", "jobs.kind.outboxFlush", "jobs.kind.flertCompositionSync", "jobs.kind.calcSubjectRun",
+                "jobs.kind.migrateDocumentVersion", "jobs.kind.unarchiveProject", "jobs.kind.outboxFlush", "jobs.kind.flertCompositionSync", "jobs.kind.calcSubjectRun",
                 "jobs.kind.calcSubjectComposition",
                 "jobs.kind.calcSubjectSync",
 
@@ -518,7 +522,7 @@ public sealed partial class EndpointCoverageTests
                 "health.database.rcsi", "health.database.archiveBatchSize", "health.database.filegroups",
                 "health.database.missingFilegroups", "health.database.partitionsAhead",
                 "health.database.limitations", "health.database.rawDataPointRows",
-                "health.database.rawDataPointWarnRows",
+                "health.database.rawDataPointWarnRows", "health.database.ceFeedbackForExpressions",
             ],
             "Підпис поля /health/db (FieldLabelKeys)."),
 
@@ -527,6 +531,9 @@ public sealed partial class EndpointCoverageTests
         new("pages/admin/HealthPage.tsx", "key", 1, "pages/admin/HealthPage.tsx",
             ["health.check.db", "health.check.jobs", "health.check.sources", "health.check.worker", "health.check.tzdata", "health.check.transport", "health.check.reportviews", "health.check.airtypes"],
             "Назва картки перевірки стану (checkLabel, U-14): ім'я з AddCheck<…> у Program.cs."),
+
+        new("pages/admin/HealthPage.tsx", "statusKey('health', state)", 1,
+            "shared/ui/StatusBadge.tsx", StatusKeys("health"), "F322: a state that was not read again, in words with its time."),
 
         // ⚠ Ключі — увесь каталог sec.Permission із 09-seed.sql станом на 2026-09-23.
         // Нове право без рядка тут цей сторож НЕ побачить (на екрані лишиться сам
@@ -687,6 +694,8 @@ public sealed partial class EndpointCoverageTests
             "shared/ui/StatusBadge.tsx", StatusKeys("project"), "c3: «лише активний проєкт (цей: {status})»."),
         new("pages/projects/ProjectLifecycleTab.tsx", "statusKey('project', project.status)", 1,
             "shared/ui/StatusBadge.tsx", StatusKeys("project"), "c2: «лише чернетка без документів (цей: {status}, …)»."),
+        new("features/documents/VersionMigrationDialog.tsx", "statusKey('sheet', item.status)", 1,
+            "shared/ui/StatusBadge.tsx", StatusKeys("sheet"), "The state of a submitted or approved sheet in the report of a move."),
         new("pages/DocumentsPage.tsx", "statusKey('project', project.status)", 1,
             "shared/ui/StatusBadge.tsx", StatusKeys("project"), "g2: проєкти порожнього року з їхнім статусом."),
         new("features/notifications/RulesMatrixPanel.tsx", "statusKey('severity', value)", 1,
@@ -721,8 +730,10 @@ public sealed partial class EndpointCoverageTests
              "audit.operationLabel.SaveDefinitionDraft",
              "audit.operationLabel.DiscardDefinitionDraft",
              "audit.operationLabel.SaveRules",
+             "audit.operationLabel.VersionPathKept",
              "audit.operationLabel.ApprovedNumbers",
-             "audit.operationLabel.NumbersChanged"],
+             "audit.operationLabel.NumbersChanged",
+             "audit.operationLabel.VersionMoved"],
             "RC19: операція структурної зміни словом."),
         new("features/audit/auditLabels.ts", "key", 1, "features/audit/auditLabels.ts",
             ["audit.entityLabel.cfg.RegistryDef",
@@ -735,10 +746,12 @@ public sealed partial class EndpointCoverageTests
              "audit.entityLabel.calc.MethodologyRowFilter",
              "audit.entityLabel.Project",
              "audit.entityLabel.Project.CurrentPeriod",
+             "audit.entityLabel.Project.VersionPath",
              "audit.entityLabel.Period",
              "audit.entityLabel.PeriodPolicy",
              "audit.entityLabel.ReportVersion",
-             "audit.entityLabel.SheetRecalc"],
+             "audit.entityLabel.SheetRecalc",
+             "audit.entityLabel.Project.VersionMove"],
             "RC19: тип сутності структурної зміни словом."),
         new("features/audit/auditLabels.ts", "key", 1, "features/audit/auditLabels.ts",
             ["audit.eventLabel.AccessDenied",
@@ -801,6 +814,8 @@ public sealed partial class EndpointCoverageTests
         new("features/registries/rc812/RegistryDataGrid.tsx", "problem.messageKey", 1, null, [],
             "messageKey рядка звіту пакета записів довідника (ФВ-8.12, RegistryBatchRowError) — "
             + "ключі валідації RegistryBatchHandler/UpsertRegistryEntryHandler, клієнт їх не перелічує."),
+        new("shared/ui/problemText.ts", "`permission.${right}`", 1, null, PermissionLabelKeys,
+            "The name of the right a refusal asks for, beside its code; only through hasText."),
         new("shared/ui/problemText.ts", "problem.title", 1, null, [], "title problem+json, коли він — ключ каталогу."),
         new("shared/ui/problemText.ts", "titleKey", 1, null, [],
             "X5-02: `<messageKey>.title`, коли сервер не прочитав каталог (title = код); лише через hasText."),
@@ -846,6 +861,7 @@ public sealed partial class EndpointCoverageTests
                 "publish.problem.formulaTooDeep",
                 "publish.problem.categoryRuleInvalid", "publish.problem.categoryRuleNotText",
                 "publish.problem.categoryRuleUnknownConstant", "publish.problem.categoryRuleBadFormula",
+                "publish.problem.headerInFormula",
             ],
             "Пункт переліку проблем публікації (PublishProblemKeys)."),
 
@@ -861,6 +877,8 @@ public sealed partial class EndpointCoverageTests
 
     // ⚠ Властивості, а не поля: `DynamicKeySites` вище ініціалізується раніше
     // за поля, оголошені нижче, і побачив би в них `null`.
+    private static string[] WholeNumberKeys => ["permits.history.calculatedNotSplit", "permits.history.placeUnknown"];
+
     private static string[] RouteLabelKeys =>
     [
         "nav.documents", "password.title", "nav.templates", "version.title", "tables.relationsTitle",

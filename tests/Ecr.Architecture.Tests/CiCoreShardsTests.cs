@@ -5,8 +5,8 @@ using Xunit;
 namespace Ecr.Architecture.Tests;
 
 /// <summary>
-/// ✎ 2026-11-30 (ci-core-timeout): <c>Ecr.Infrastructure.Tests</c> іде шістьма кроками конвеєра
-/// («Тести .NET», Persistence 1, Persistence 2, Jobs 1, Jobs 2, Reporting). Сторож рахує за сирцями, що КОЖЕН тестовий клас
+/// ✎ 2026-11-30 (ci-core-timeout): <c>Ecr.Infrastructure.Tests</c> іде вісьмома кроками конвеєра
+/// («Тести .NET», Persistence 1, Persistence 2, Persistence 3, Jobs 1, Jobs 2, Reporting 1, Reporting 2). Сторож рахує за сирцями, що КОЖЕН тестовий клас
 /// проєкту потрапляє рівно в один крок: не випадає й не дублюється, і що кожен новий крок не порожній.
 /// </summary>
 /// <remarks>
@@ -17,14 +17,16 @@ namespace Ecr.Architecture.Tests;
 /// </remarks>
 public sealed partial class CiCoreShardsTests
 {
-    private static readonly string[] Steps =
+    internal static readonly string[] Steps =
     [
         "Тести .NET",
         "Тести Infrastructure (Persistence 1)",
         "Тести Infrastructure (Persistence 2)",
+        "Тести Infrastructure (Persistence 3)",
         "Тести Infrastructure (Jobs 1)",
         "Тести Infrastructure (Jobs 2)",
-        "Тести Infrastructure (Reporting)",
+        "Тести Infrastructure (Reporting 1)",
+        "Тести Infrastructure (Reporting 2)",
     ];
 
     [GeneratedRegex(@"(?m)^\s*namespace\s+([A-Za-z0-9_.]+)")]
@@ -33,7 +35,8 @@ public sealed partial class CiCoreShardsTests
     [GeneratedRegex(@"\[(?:Fact|Theory)\b")]
     private static partial Regex TestAttribute();
 
-    [GeneratedRegex(@"\bclass\s+([A-Za-z0-9_]+)")]
+    // The declaration only: a comment may have the word too ("the class has ...").
+    [GeneratedRegex(@"(?m)^\s*(?:(?:public|internal|sealed|static|abstract|partial)\s+)+class\s+([A-Za-z0-9_]+)")]
     private static partial Regex ClassDecl();
 
     [Fact]
@@ -72,7 +75,7 @@ public sealed partial class CiCoreShardsTests
     }
 
     /// <summary>Усі тестові класи <c>Ecr.Infrastructure.Tests</c> (повне ім'я = простір імен + клас).</summary>
-    private static List<string> TestClasses()
+    internal static List<string> TestClasses()
     {
         var root = Path.Combine(SourceTree.Root, "tests", "Ecr.Infrastructure.Tests");
         var sep = Path.DirectorySeparatorChar;
@@ -98,21 +101,25 @@ public sealed partial class CiCoreShardsTests
         return result;
     }
 
-    private static string StepFilter(string script, string stepName)
+    internal static string StepBody(string script, string stepName)
     {
         var start = script.IndexOf($"Step '{stepName}'", StringComparison.Ordinal);
         Assert.True(start >= 0, $"У verify-all.ps1 немає кроку '{stepName}'.");
 
         var next = script.IndexOf("\nStep ", start + 1, StringComparison.Ordinal);
-        var body = next < 0 ? script[start..] : script[start..next];
+        return next < 0 ? script[start..] : script[start..next];
+    }
 
+    internal static string StepFilter(string script, string stepName)
+    {
+        var body = StepBody(script, stepName);
         var filters = Regex.Matches(body, @"--filter\s+'([^']*)'");
         Assert.True(filters.Count == 1, $"У кроці '{stepName}' має бути рівно один літеральний --filter '…', знайдено {filters.Count}.");
         return filters[0].Groups[1].Value;
     }
 
     // --- мінімальний інтерпретатор фільтра: or := and ('|' and)* ; and := atom ('&' atom)* ; atom := '(' or ')' | FQN(!~|~)text ---
-    private static bool Matches(string filter, string fqn)
+    internal static bool Matches(string filter, string fqn)
     {
         var pos = 0;
         var value = Or(filter, ref pos, fqn);

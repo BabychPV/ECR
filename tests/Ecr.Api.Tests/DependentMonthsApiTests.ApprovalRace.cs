@@ -21,6 +21,11 @@ using Xunit;
 
 namespace Ecr.Api.Tests;
 
+public abstract partial class DependentMonthsTestsBase
+{
+    private protected const int March = 209903;
+}
+
 /// <summary>
 /// fx-approve-month-year-lock: a value common to the whole year is written from October while March is approved. The approval locks March
 /// only, so the write has to hold March too: March is never approved with a number the approver has not seen.
@@ -29,10 +34,8 @@ namespace Ecr.Api.Tests;
 /// Mutation proof: let the save lock the sheet of its own month only (<c>PatchCellsHandler.AllInvolvedPeriods</c> without the months of the
 /// year) - the approval doesn't wait and March is approved. For the other sheet: leave its steps out of <c>DependentReaderLocks.Plan</c>.
 /// </remarks>
-public sealed partial class DependentMonthsApiTests
+public sealed partial class DependentMonthsOwedWorkTests
 {
-    private const int March = 209903;
-
     /// <summary>The write stands right before its commit; the approval that starts then waits for it and is refused.</summary>
     /// <param name="alias">The common column: read by a formula, or by nothing.</param>
     /// <param name="otherSheet">Its reader is a formula of another sheet, and March of that sheet is approved.</param>
@@ -206,9 +209,12 @@ public sealed partial class DependentMonthsApiTests
             $"March was approved with the number of the old value: {text}");
         Assert.True(answer.StatusCode is HttpStatusCode.Conflict or HttpStatusCode.UnprocessableEntity, text);
     }
+}
 
+public abstract partial class DependentMonthsTestsBase
+{
     /// <summary>The numbers the approver sees: the common value itself, or March of the formula that reads it in the other sheet.</summary>
-    private static async Task<List<(int Period, decimal Value)>> ShownAsync(Scenario s, bool otherSheet)
+    private protected static async Task<List<(int Period, decimal Value)>> ShownAsync(Scenario s, bool otherSheet)
     {
         if (!otherSheet)
         {
@@ -233,7 +239,7 @@ public sealed partial class DependentMonthsApiTests
     }
 
     /// <summary>March is opened, and the other sheet has a row there whose formula takes FUEL of the first row.</summary>
-    private async Task ShowInReaderAsync(Scenario s)
+    private protected async Task ShowInReaderAsync(Scenario s)
     {
         await s.Builder.AddPeriodInstanceAsync(s.Doc, new PeriodKey(March)).ConfigureAwait(false);
         await using var db = s.Builder.CreateContext();
@@ -262,17 +268,17 @@ public sealed partial class DependentMonthsApiTests
         await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
-    private static async Task<HttpResponseMessage> AfterAsync(TimeSpan wait, Func<Task<HttpResponseMessage>> call)
+    private protected static async Task<HttpResponseMessage> AfterAsync(TimeSpan wait, Func<Task<HttpResponseMessage>> call)
     {
         await Task.Delay(wait).ConfigureAwait(false);
         return await call().ConfigureAwait(false);
     }
 
-    private static async Task SaveAsync(EcrApiFactory app, HttpClient client, Scenario s, string alias, decimal value)
+    private protected static async Task SaveAsync(EcrApiFactory app, HttpClient client, Scenario s, string alias, decimal value)
         => _ = await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, (alias, value))).ConfigureAwait(false);
 
     /// <summary>The collection writes the value into a row that is there, as October's data.</summary>
-    private static async Task CollectAsync(EcrApiFactory app, Scenario s, string alias, decimal value)
+    private protected static async Task CollectAsync(EcrApiFactory app, Scenario s, string alias, decimal value)
     {
         await using var scope = app.Services.CreateAsyncScope();
         using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None).ConfigureAwait(false);
@@ -284,13 +290,13 @@ public sealed partial class DependentMonthsApiTests
             .ConfigureAwait(false);
     }
 
-    private static Task<HttpResponseMessage> ApproveMarchAsync(HttpClient client, Scenario s, int sheetDefId, string seenChanges)
+    private protected static Task<HttpResponseMessage> ApproveMarchAsync(HttpClient client, Scenario s, int sheetDefId, string seenChanges)
         => client.PostAsJsonAsync(
             new Uri($"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/approve", UriKind.Relative),
             new { sheetDefId, periodKey = March, approved = true, reason = (string?)null, seenChanges });
 
     /// <summary>The token of the list of changes, as the window of the approval gets it.</summary>
-    private static async Task<string> SeenAsync(HttpClient client, Scenario s, int sheetDefId)
+    private protected static async Task<string> SeenAsync(HttpClient client, Scenario s, int sheetDefId)
     {
         var body = await client.GetStringAsync(new Uri(
             string.Create(
@@ -301,7 +307,7 @@ public sealed partial class DependentMonthsApiTests
         return json.RootElement.GetProperty("token").GetString() ?? throw new InvalidOperationException(body);
     }
 
-    private static async Task<DocumentStatus> StatusAsync(Scenario s, int sheetDefId)
+    private protected static async Task<DocumentStatus> StatusAsync(Scenario s, int sheetDefId)
     {
         await using var db = s.Builder.CreateContext();
         return await db.ApprovalStates.AsNoTracking()
@@ -310,7 +316,7 @@ public sealed partial class DependentMonthsApiTests
     }
 
     /// <summary>March of the sheet starts again as never submitted.</summary>
-    private static async Task ClearMarchAsync(Scenario s, int sheetDefId)
+    private protected static async Task ClearMarchAsync(Scenario s, int sheetDefId)
     {
         await using var db = s.Builder.CreateContext();
         await db.ApprovalStates
@@ -318,7 +324,7 @@ public sealed partial class DependentMonthsApiTests
             .ExecuteDeleteAsync().ConfigureAwait(false);
     }
 
-    private static async Task<string> AddApproverAsync(Scenario s)
+    private protected static async Task<string> AddApproverAsync(Scenario s)
     {
         await using var db = s.Builder.CreateContext();
         var name = $"yla_{Guid.NewGuid():N}"[..20];
@@ -335,7 +341,10 @@ public sealed partial class DependentMonthsApiTests
         await db.SaveChangesAsync().ConfigureAwait(false);
         return name;
     }
+}
 
+public sealed partial class DependentMonthsOwedWorkTests
+{
     /// <summary><c>true</c> - a session waits for the lock of a sheet; <c>false</c> - the task ended without that.</summary>
     private async Task<bool> WaitsForSheetAsync(Task other)
     {

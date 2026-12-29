@@ -12,8 +12,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-PRM-0422.bindingIdentityChanged', N'kz', N'«{bindingCode}» байланысын басқа кестеге не түрге бағыттауға болмайды: оны жойып, жаңасын жасаңыз.'),
     (N'err.ECR-PRM-4101', N'ru', N'Привязка разрешения уже есть'),
     (N'err.ECR-PRM-4101', N'kz', N'Рұқсат байланысы бұрыннан бар'),
-    (N'err.ECR-PRM-4101.sheet', N'ru', N'Таблица {tableDefId} этой версии уже привязана («{bindingCode}»): одна таблица листа — одно разрешение.'),
-    (N'err.ECR-PRM-4101.sheet', N'kz', N'Осы нұсқаның {tableDefId} кестесі байланған («{bindingCode}»): бір парақ кестесі — бір рұқсат.'),
+    (N'err.ECR-PRM-4101.sheet', N'ru', N'Таблица «{tableDefId}» этой версии уже привязана («{bindingCode}»): одна таблица листа — одно разрешение.'),
+    (N'err.ECR-PRM-4101.sheet', N'kz', N'Осы нұсқаның «{tableDefId}» кестесі байланған («{bindingCode}»): бір парақ кестесі — бір рұқсат.'),
     (N'err.ECR-PRM-4101.code', N'ru', N'Код привязки «{bindingCode}» уже занят (коды уникальны во всей системе).'),
     (N'err.ECR-PRM-4101.code', N'kz', N'«{bindingCode}» байланыс коды бос емес (кодтар бүкіл жүйеде бірегей).')
        ) AS v ([Key], Lang, Val)

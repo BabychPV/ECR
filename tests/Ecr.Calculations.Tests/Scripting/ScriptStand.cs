@@ -14,7 +14,7 @@ using NSubstitute;
 namespace Ecr.Calculations.Tests.Scripting;
 
 /// <summary>Колонка таблиці стенда.</summary>
-internal sealed record StandColumn(string Code, CellDataType Type = CellDataType.Decimal, byte? Month = null);
+internal sealed record StandColumn(string Code, CellDataType Type = CellDataType.Decimal, byte? Month = null, int? UnitId = null);
 
 /// <summary>Посилання на запис довідника в комірці Lookup.</summary>
 internal sealed record StandEntry(long Id);
@@ -34,9 +34,9 @@ internal sealed class StandTable(long instanceId, int tableDefId, string code, l
 
     public List<(string Key, Dictionary<string, object?> Cells)> Rows { get; } = [];
 
-    public StandTable Column(string code, CellDataType type = CellDataType.Decimal, byte? month = null)
+    public StandTable Column(string code, CellDataType type = CellDataType.Decimal, byte? month = null, int? unitId = null)
     {
-        Columns.Add(new StandColumn(code, type, month));
+        Columns.Add(new StandColumn(code, type, month, unitId));
         return this;
     }
 
@@ -186,7 +186,14 @@ internal sealed class ScriptStand
     }
 
     public int ColumnId(string table, string column)
-        => 100 + ((_tables.FindIndex(t => t.Code == table) + 1) * 100) + _tables.First(t => t.Code == table).Columns.FindIndex(c => c.Code == column);
+        => ColumnId(_tables.First(t => t.Code == table), column);
+
+    // By the definition: tables of two sheets may have one code, and the copy of a sheet has the columns of the original.
+    private int ColumnId(StandTable table, string column)
+    {
+        var index = _tables.FindIndex(t => t.TableDefId == table.TableDefId);
+        return 100 + ((index + 1) * 100) + _tables[index].Columns.FindIndex(c => c.Code == column);
+    }
 
     public ScriptStand WithText(string text)
     {
@@ -461,6 +468,7 @@ internal sealed class ScriptStand
     {
         var sheet = new SheetDef(TemplateVersionId, EcrCode.Create("S1"), Text1("Sheet"), 1);
         SetId(sheet, 1);
+        var sheets = new List<SheetDef> { sheet };
         var columnsById = new Dictionary<int, ColumnDef>();
         var aliases = new Dictionary<(int TableDefId, int MonthNumber), IReadOnlyList<MonthInputAlias>>();
 
@@ -481,21 +489,36 @@ internal sealed class ScriptStand
             {
                 var spec = table.Columns[i];
                 var column = new ColumnDef(table.TableDefId, EcrCode.Create(spec.Code), Text1(spec.Code), i + 1, spec.Type);
-                SetId(column, ColumnId(table.Code, spec.Code));
+                SetId(column, ColumnId(table, spec.Code));
                 if (spec.Month is { } month)
                 {
                     column.SetMonth(true, month);
+                }
+
+                if (spec.UnitId is { } unit)
+                {
+                    column.SetUnit(unit);
                 }
 
                 def.AddColumn(column);
                 columnsById[column.Id] = column;
             }
 
-            sheet.AddTable(def);
+            if (sheet.Tables.All(t => t.Code != def.Code))
+            {
+                sheet.AddTable(def);
+                continue;
+            }
+
+            // The code of a table is unique on its sheet only.
+            var other = new SheetDef(TemplateVersionId, EcrCode.Create($"S{sheets.Count + 1}"), Text1("Sheet"), sheets.Count + 1);
+            SetId(other, sheets.Count + 1);
+            other.AddTable(def);
+            sheets.Add(other);
         }
 
         var snapshot = new TemplateVersionSnapshot(
-            TemplateVersionId, 1, [sheet], columnsById, new Dictionary<(int, string), RowDef>())
+            TemplateVersionId, 1, sheets, columnsById, new Dictionary<(int, string), RowDef>())
         {
             MonthInputAliases = Aliases,
         };
@@ -534,7 +557,7 @@ internal sealed class ScriptStand
                     _ => new CellValueData { ValueNumeric = System.Convert.ToDecimal(value, CultureInfo.InvariantCulture) },
                 };
                 list.Add(new CellRecord(
-                    new CellAddress(period, RowId(table, i), ColumnId(table.Code, code)), table.TableDefId, data));
+                    new CellAddress(period, RowId(table, i), ColumnId(table, code)), table.TableDefId, data));
             }
         }
 

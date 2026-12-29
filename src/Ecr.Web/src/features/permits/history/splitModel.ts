@@ -47,9 +47,13 @@ export interface PermitGridMarks {
   readonly credited: ReadonlyMap<string, CreditedCellMark>;
   /** F200: the same cells as something to divide - for the dialog and the Inspector. */
   readonly calculated: ReadonlyMap<string, SplitCellMark>;
+  /** F200: a number of a methodology that cannot be divided - the text that says why and what to do. */
+  readonly whole: ReadonlyMap<string, WholeNumberKey>;
 }
 
-export const NoPermitMarks: PermitGridMarks = { cells: new Map(), rows: new Map(), credited: new Map(), calculated: new Map() };
+export type WholeNumberKey = 'permits.history.calculatedNotSplit' | 'permits.history.placeUnknown';
+
+export const NoPermitMarks: PermitGridMarks = { cells: new Map(), rows: new Map(), credited: new Map(), calculated: new Map(), whole: new Map() };
 
 export function cellKey(rowKey: string, columnCode: string): string {
   return `${rowKey}:${columnCode}`;
@@ -76,6 +80,7 @@ export function permitGridMarksOf(
   const cells = new Map<string, SplitCellMark>();
   const credited = new Map<string, CreditedCellMark>();
   const calculated = new Map<string, SplitCellMark>();
+  const whole = new Map<string, WholeNumberKey>();
   for (const row of rows) {
     for (const month of row.splitMonths) {
       const codes = new Set([...month.cells.map((cell) => cell.columnCode), ...month.columnCodes]);
@@ -91,6 +96,11 @@ export function permitGridMarksOf(
         const mark = { rowKey: row.rowKey, columnCode, month, cell, needsSplit, isSplit, isCalculated, outOfDate: isCalculated && !isSplit && anyPart };
         // No number, or a zero: nothing to divide.
         const hasNumber = !isNothing(cell?.total);
+        const wholeBecause = cell?.wholeBecause ?? null;
+        if (wholeBecause !== null && !anyPart) {
+          if (hasNumber) whole.set(cellKey(row.rowKey, columnCode), wholeBecause === 'placeUnknown' ? 'permits.history.placeUnknown' : 'permits.history.calculatedNotSplit');
+          continue;
+        }
         if (isCalculated && hasNumber && !anyPart) calculated.set(cellKey(row.rowKey, columnCode), mark);
         if (!isSplit && !needsSplit && !anyPart && cell !== null && wireDecimal(cell.total) !== null && last !== undefined) {
           credited.set(cellKey(row.rowKey, columnCode), { month: month.month, permit: last.permit, lastDay: last.dayTo });
@@ -101,7 +111,7 @@ export function permitGridMarksOf(
     }
   }
 
-  return { cells, rows: new Map(rows.map((row) => [row.rowKey, row])), credited, calculated };
+  return { cells, rows: new Map(rows.map((row) => [row.rowKey, row])), credited, calculated, whole };
 }
 
 /** `yyyy-MM-dd` → `dd.MM`; anything else as is. */

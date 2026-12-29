@@ -6,7 +6,7 @@ import { MemoryRouter } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { ProjectLifecycleTab } from '@/pages/projects/ProjectLifecycleTab';
 import { addDays } from '@/features/projects/policyPreviewDates';
-import { siteToday } from '@/features/projects/archive/unarchiveApi';
+import { siteToday, unarchiveStateKey } from '@/features/projects/archive/unarchiveApi';
 import { testTheme } from '@/test/render';
 
 /**
@@ -34,6 +34,11 @@ interface Options {
   readonly pending?: boolean;
   readonly refuse?: boolean;
   readonly attempts?: number;
+  /** H14: the press starts a job (or the job is already there), and these are the answers about it, one for each reading; the last one stays. */
+  readonly returns?: readonly (Record<string, unknown> | null)[];
+  readonly startsJob?: boolean;
+  /** What the state says once somebody has asked to stop the return. */
+  readonly afterStop?: Record<string, unknown>;
 }
 
 interface Sent {
@@ -41,8 +46,8 @@ interface Sent {
   readonly body: unknown;
 }
 
-function respond(options: Options = {}): { sent: Sent[]; stateReads: number; cancels: number } {
-  const state = { sent: [] as Sent[], stateReads: 0, cancels: 0 };
+function respond(options: Options = {}): { sent: Sent[]; stateReads: number; cancels: number; stops: string[] } {
+  const state = { sent: [] as Sent[], stateReads: 0, cancels: 0, stops: [] as string[] };
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
@@ -53,6 +58,10 @@ function respond(options: Options = {}): { sent: Sent[]; stateReads: number; can
           headers: { 'Content-Type': code >= 400 ? 'application/problem+json' : 'application/json' },
         });
 
+      if (init?.method === 'POST' && url.includes('/api/v1/jobs/')) {
+        state.stops.push(url);
+        return json({ jobId: 'job-1' }, 202);
+      }
       if (url.endsWith('/unarchive')) {
         if (init?.method === 'DELETE') {
           state.cancels += 1;
@@ -66,6 +75,9 @@ function respond(options: Options = {}): { sent: Sent[]; stateReads: number; can
               409,
             );
           }
+          if (options.startsJob === true) {
+            return json({ projectId: 7, state: 'Returning', year: 2025, restoreRequestId: null, window: {}, jobId: 'job-1' }, 202);
+          }
           return json({ projectId: 7, state: 'PendingRestore', year: 2025, restoreRequestId: '5', window: {} });
         }
         state.stateReads += 1;
@@ -75,6 +87,10 @@ function respond(options: Options = {}): { sent: Sent[]; stateReads: number; can
             options.pending === true && state.cancels === 0
               ? { requestId: '5', year: 2025, windowOffsetDays: 60, requestedAtUtc: '2027-03-01T08:00:00Z', attempts: options.attempts ?? 0 }
               : null,
+          return:
+            state.stops.length > 0 && options.afterStop !== undefined
+              ? options.afterStop
+              : (options.returns?.[Math.min(state.stateReads, options.returns.length) - 1] ?? null),
         });
       }
       if (url.includes('/api/v1/me')) {
@@ -137,11 +153,11 @@ function respond(options: Options = {}): { sent: Sent[]; stateReads: number; can
   return state;
 }
 
-function show(): void {
+function show(client: QueryClient = new QueryClient({ defaultOptions: { queries: { retry: false } } })): void {
   render(
     <MantineProvider theme={testTheme}>
       <MemoryRouter initialEntries={['/projects/7/lifecycle']}>
-        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <QueryClientProvider client={client}>
           <ProjectLifecycleTab projectId={7} />
         </QueryClientProvider>
       </MemoryRouter>
@@ -317,6 +333,132 @@ describe('ProjectLifecycleTab: повернення з архіву (P8b)', () =
 
       await waitFor(() => expect(state.cancels).toBe(1));
       await waitFor(() => expect(document.querySelector('[data-unarchive-pending]')).toBeNull());
+    },
+    Slow,
+  );
+
+  const job = (state: string, more: Record<string, unknown> = {}): Record<string, unknown> => ({
+    jobId: 'job-1', state, percent: 0, message: null, error: null, updatedAtUtc: '2027-03-01T08:00:00Z', mayStop: false, ...more,
+  });
+  const panel = (): HTMLElement | null => document.querySelector('[data-unarchive-return]');
+
+  // Mutations: show the return only to those who may start it; leave the button on while it runs.
+  it(
+    'a return that runs is shown with its progress after a reload, also to a manager who cannot start one',
+    async () => {
+      respond({ permissions: ['Project.Manage'], returns: [job('Running', { percent: 42, message: 'part 5 of 12' })] });
+      show();
+      await waitFor(() => expect(panel()?.getAttribute('data-unarchive-return')).toBe('Running'));
+      expect(panel()?.textContent).toContain('part 5 of 12');
+      expect(panel()?.textContent).toContain('⟦projects.unarchiveReturn.runningHint⟧');
+      expect(within(panel() as HTMLElement).getByRole('progressbar').getAttribute('aria-valuenow')).toBe('42');
+      expect(screen.queryByRole('button', { name: Action })).toBeNull();
+    },
+    Slow,
+  );
+
+  it(
+    'while a return runs the button is off and says why',
+    async () => {
+      respond({ returns: [job('Queued')] });
+      show();
+      await waitFor(() => expect(panel()).not.toBeNull());
+      expect((await screen.findByRole('button', { name: Action })).hasAttribute('disabled')).toBe(true);
+      expect(reason('unarchive')).toBe('⟦projects.unarchiveReturn.runningReason⟧');
+    },
+    Slow,
+  );
+
+  // Mutations: ask for the state only once; take a failed return for one that runs.
+  it(
+    'the page follows the return to its end: a failure is told with its reason, and the button is on again',
+    async () => {
+      respond({ returns: [job('Running', { percent: 10 }), job('Failed', { error: 'The window is too short.' })] });
+      show();
+      await waitFor(() => expect(panel()?.getAttribute('data-unarchive-return')).toBe('Running'));
+      await waitFor(() => expect(panel()?.getAttribute('data-unarchive-return')).toBe('Failed'));
+      expect(panel()?.textContent).toBe('⟦projects.unarchiveReturn.failed (error=The window is too short.)⟧');
+      await waitFor(() => expect(screen.getByRole('button', { name: Action }).hasAttribute('disabled')).toBe(false));
+    },
+    Slow,
+  );
+
+  it(
+    'a stopped return says that the project is still in the archive, and can be pressed again',
+    async () => {
+      respond({ returns: [job('Cancelled')] });
+      show();
+      await waitFor(() => expect(panel()?.textContent).toBe('⟦projects.unarchiveReturn.stopped⟧'));
+      await waitFor(() => expect(screen.getByRole('button', { name: Action }).hasAttribute('disabled')).toBe(false));
+    },
+    Slow,
+  );
+
+  // Mutations: stop at the first click; leave the page without the end of the return.
+  it(
+    'whoever may stop the return stops it on this page, after a question that says what happens',
+    async () => {
+      const state = respond({ returns: [job('Running', { percent: 40, mayStop: true })], afterStop: job('Cancelled') });
+      show();
+      await waitFor(() => expect(panel()?.getAttribute('data-unarchive-return')).toBe('Running'));
+      fireEvent.click(within(panel() as HTMLElement).getByRole('button', { name: '⟦projects.unarchiveReturn.stop⟧' }));
+
+      const question = await screen.findByRole('dialog', { name: '⟦projects.unarchiveReturn.stopTitle (code=LANDUI2025)⟧' });
+      expect(question.textContent).toContain('⟦projects.unarchiveReturn.stopText⟧');
+      expect(state.stops).toEqual([]);
+      fireEvent.click(within(question).getByRole('button', { name: '⟦projects.unarchiveReturn.stop⟧' }));
+
+      await waitFor(() => expect(state.stops).toEqual(['/api/v1/jobs/job-1/cancel']));
+      await waitFor(() => expect(panel()?.textContent).toBe('⟦projects.unarchiveReturn.stopped⟧'));
+      await waitFor(() =>
+        expect(screen.queryByRole('dialog', { name: '⟦projects.unarchiveReturn.stopTitle (code=LANDUI2025)⟧' })).toBeNull(),
+      );
+    },
+    Slow,
+  );
+
+  // Mutation: show the button to everybody who sees the return.
+  it(
+    'who may not stop the return sees its progress without the button',
+    async () => {
+      respond({ returns: [job('Running', { percent: 40 })] });
+      show();
+      await waitFor(() => expect(panel()).not.toBeNull());
+      expect(within(panel() as HTMLElement).queryByRole('button')).toBeNull();
+    },
+    Slow,
+  );
+
+  // Mutation: take the return from the cache whatever the list says.
+  it(
+    'a project that is open is not "being returned", although the last answer about its return says so',
+    async () => {
+      respond({ status: 'Active' });
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      client.setQueryData(unarchiveStateKey(7), { projectId: 7, pending: null, return: job('Running', { percent: 95, mayStop: true }) });
+      show(client);
+      await screen.findByRole('button', { name: '⟦projects.lifecycle.archive⟧' });
+      expect(panel()).toBeNull();
+    },
+    Slow,
+  );
+
+  // Mutation: tell «back in work» after a press that has only started a job.
+  it(
+    'a press that starts a job closes the dialog and shows the return at once',
+    async () => {
+      const state = respond({ startsJob: true, returns: [null, job('Running', { percent: 5, message: 'part 0 of 12' })] });
+      const user = userEvent.setup();
+      show();
+      const dialog = await openDialog();
+      await user.type(within(dialog).getByRole('textbox', { name: /projects\.unarchive\.reason⟧/ }), 'Again');
+      await waitFor(() => expect(confirmOf(dialog).disabled).toBe(false));
+      fireEvent.click(confirmOf(dialog));
+
+      await waitFor(() => expect(state.sent.length).toBe(1));
+      await waitFor(() => expect(panel()?.textContent).toContain('part 0 of 12'));
+      await waitFor(() => expect(screen.queryByRole('dialog', { name: '⟦projects.unarchive.title (code=LANDUI2025)⟧' })).toBeNull());
+      expect(reason('unarchive')).toBe('⟦projects.unarchiveReturn.runningReason⟧');
     },
     Slow,
   );

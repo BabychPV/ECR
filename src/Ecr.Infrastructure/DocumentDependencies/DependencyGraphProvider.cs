@@ -393,7 +393,7 @@ public sealed partial class DependencyGraphProvider(
     /// <param name="db">Context.</param>
     /// <param name="months">Months; a <c>null</c> template is the main template of the project.</param>
     /// <param name="ct">Cancellation token.</param>
-    internal static async Task<List<(int VersionId, int PeriodKey)>> VersionsOfMonthsAsync(
+    internal static async Task<List<(int VersionId, int PeriodKey, int ProjectId)>> VersionsOfMonthsAsync(
         EcrDbContext db, IReadOnlyCollection<(int ProjectId, int? TemplateId, int PeriodKey)> months, CancellationToken ct)
     {
         var projectIds = months.Select(m => m.ProjectId).Distinct().ToList();
@@ -419,7 +419,7 @@ public sealed partial class DependencyGraphProvider(
             .Select(t => new { t.ProjectId, t.TemplateId, t.CurrentTemplateVersionId })
             .ToDictionaryAsync(t => (t.ProjectId, t.TemplateId), t => t.CurrentTemplateVersionId, ct).ConfigureAwait(false);
 
-        var result = new List<(int VersionId, int PeriodKey)>();
+        var result = new List<(int VersionId, int PeriodKey, int ProjectId)>();
         foreach (var pair in months.GroupBy(m => (m.ProjectId, m.TemplateId)))
         {
             var own = main.GetValueOrDefault(pair.Key.ProjectId);
@@ -435,15 +435,15 @@ public sealed partial class DependencyGraphProvider(
                 if (timeline.Count > 0)
                 {
                     // A step is effective from its first period until the next step; the very first one — also for periods before it.
-                    result.Add(((timeline.FindLast(s => s.FromPeriodKey <= period) ?? timeline[0]).TemplateVersionId, period));
+                    result.Add(((timeline.FindLast(s => s.FromPeriodKey <= period) ?? timeline[0]).TemplateVersionId, period, pair.Key.ProjectId));
                 }
                 else if (current.TryGetValue(key, out var version))
                 {
-                    result.Add((version, period));
+                    result.Add((version, period, pair.Key.ProjectId));
                 }
                 else if (own is not null && own.TemplateId == template)
                 {
-                    result.Add((own.VersionId, period));
+                    result.Add((own.VersionId, period, pair.Key.ProjectId));
                 }
             }
         }

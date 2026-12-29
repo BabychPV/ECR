@@ -17,7 +17,7 @@ namespace Ecr.Api.Tests;
 /// fx-common-column-added-mid-year: a file of the year holds the value of the open months, so it says which approved months don't have the
 /// column, as the page does. Neither names a month the reader has no right to.
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorLateRowsTests
 {
     /// <summary>January and October are approved without the column; one reader sees the year, the other one January to September.</summary>
     [Theory]

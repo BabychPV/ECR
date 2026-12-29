@@ -82,6 +82,18 @@ describe('FormulaErrorsBanner (C-1)', () => {
     expect(screen.getByTestId('document-formula-errors-summary').textContent).toContain('count=2');
   });
 
+  it('F159: names the registry and the value that was not found, and two values are two lines', () => {
+    const missing = (row: number, value: string): FormulaErrorIssue => ({
+      ...Own, rowKey: `R${String(row)}`, rowNumber: row, errorCode: '#N/A', inputs: [], miss: { registry: 'Streams', value },
+    });
+    show([missing(1, 'Gas B'), missing(2, 'Gas B'), missing(3, 'Gas C')]);
+
+    const lines = screen.getAllByTestId('document-formula-error').map((line) => line.textContent);
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toContain('grid.calcError.cause.notFoundInRegistry (registry=Streams, value=Gas B)');
+    expect(lines[1]).toContain('value=Gas C');
+  });
+
   it('marks of an approved month have their own heading and text: no "formula error", no "Submit is blocked"', () => {
     const mark: FormulaErrorIssue = { ...Blocked, errorCode: '#APPROVED', dependentCount: 0 };
     show([mark, { ...mark, columnCode: 'E' }]);

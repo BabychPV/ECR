@@ -181,7 +181,7 @@ public sealed class TableQueryHandler(
             .ConfigureAwait(false);
         var read = asked.Where(c => !ownerBlocked.Contains(c.Id)).ToList();
 
-        var page = await LateRows.OfPageAsync(rowStore, monthRouter, table, instance, ct).ConfigureAwait(false);
+        var page = await LateRows.OfPageAsync(rowStore, monthRouter, table, instance, open.Snapshot.YearLayout, ct).ConfigureAwait(false);
         var rowIds = page.Shown;
         var foreign = await columnReader.ForeignColumnsAsync(documentId, instance, table, ct).ConfigureAwait(false);
         var visible = defs.Where(c => !ownerBlocked.Contains(c.Id)).Select(c => c.Id).ToHashSet();

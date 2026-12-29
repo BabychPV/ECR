@@ -29,6 +29,8 @@ docRows AS (
            cr.OutputCode, cr.SubstanceEntryId, cr.Kind, COUNT_BIG(*) AS n, MIN(cr.Id) AS FirstId
       FROM calc.CalculationResult AS cr
      WHERE cr.DocumentId IS NOT NULL AND @CalcSubjectId IS NULL
+       -- One project: only the results of its runs. For all projects (the nightly pass) the condition falls away and the plan stays.
+       AND (@ProjectId IS NULL OR cr.CalculationRunId IN (SELECT c.Id FROM cur AS c))
      GROUP BY cr.CalculationRunId, cr.DocumentId, cr.PeriodKey, cr.TableInstanceId, cr.SourceRowKey, cr.MethodologyVersionId,
               cr.OutputCode, cr.SubstanceEntryId, cr.Kind),
 subjectRows AS (
@@ -157,6 +159,9 @@ eff AS (
       FROM cur AS r
       JOIN calc.CalculationResult AS cr ON cr.CalculationRunId = r.Id
      WHERE cr.DocumentId IS NOT NULL
+       -- H04: the live rows of an archived month wait for their removal; its tables are gone and nobody reads the rows.
+       AND NOT EXISTS (SELECT 1 FROM arc.CalcSnapshotRun AS s JOIN arc.CalcSnapshotPeriod AS m ON m.PeriodKey = s.PeriodKey
+                        WHERE s.PeriodKey = cr.PeriodKey AND s.Id = cr.CalculationRunId)
        AND (r.DocumentId = cr.DocumentId
             OR (r.DocumentId IS NULL
                 AND NOT EXISTS (SELECT 1 FROM cur AS own WHERE own.DocumentId = cr.DocumentId AND own.PeriodKey = cr.PeriodKey)))),

@@ -4,6 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createQueryClient } from '@/app/queryClient';
 import { VersionMigrationDialog } from '@/features/documents/VersionMigrationDialog';
+import { formatPeriodKey } from '@/shared/format';
 import { testTheme } from '@/test/render';
 
 /** fx-binding-change-marks-months: other bindings on an approved sheet - what differs, on which sheet and month, and what to do. */
@@ -59,7 +60,7 @@ describe('VersionMigrationDialog: bindings that differ on a locked sheet', () =>
 
     const hint = await screen.findByText('⟦documents.migrateBindingsDifferHint⟧');
     expect(hint).toBeTruthy();
-    const link = screen.getByRole('link', { name: '⟦documents.migrateLockedItem (sheet=S1, period=202601, status=Approved)⟧' });
+    const link = screen.getByRole('link', { name: `⟦documents.migrateLockedItem (sheet=S1, period=${formatPeriodKey(202601)}, status=⟦status.sheet.Approved⟧)⟧` });
     expect(link.getAttribute('href')).toBe('/documents/42?periodKey=202601');
     const row = within(screen.getByRole('table', { name: '⟦documents.migrateVersionTitle⟧' })).getByRole('row', { name: /S1\.T1\.C2/ });
     expect(within(row).getByText('⟦documents.migrateKindBindingsDiffer⟧')).toBeTruthy();

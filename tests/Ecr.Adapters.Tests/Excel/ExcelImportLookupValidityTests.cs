@@ -56,6 +56,9 @@ public sealed class ExcelImportLookupValidityTests
     private readonly IBackgroundJobScheduler _jobs = Substitute.For<IBackgroundJobScheduler>();
     private readonly IUnitOfWork _uow = Substitute.For<IUnitOfWork>();
 
+    /// <summary>One gate for the importer and the write, as in a request; it answers with a state for every sheet it is asked to lock.</summary>
+    private readonly ISheetEditGate _gate = BatchStoreStubs.SheetsOneByOne(Substitute.For<ISheetEditGate>());
+
     public ExcelImportLookupValidityTests()
     {
         BatchStoreStubs.DelegateToSingle(_rows, _cells, _access);
@@ -150,8 +153,8 @@ public sealed class ExcelImportLookupValidityTests
                 new Ecr.Application.Validation.ValidationEngine(new RealFormulaEngine()),
                 _methodologies, _registries, _headers, Substitute.For<IAuditWriter>(),
                 Substitute.For<IAuditReader>(), _jobs, _uow, _user, Clock,
-                Substitute.For<ISheetEditGate>(), Substitute.For<IUnitCatalog>()),
-            new ImportDiffBuilder(), _cells, _rows, _uow, _jobs, Substitute.For<ISheetEditGate>());
+                _gate, Substitute.For<IUnitCatalog>()),
+            new ImportDiffBuilder(), _cells, _rows, _uow, _jobs, _gate);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -186,5 +189,14 @@ public sealed class ExcelImportLookupValidityTests
         await _cells.Received(1).ApplyAsync(
             Arg.Is<CellChangeSet>(c => c.Upserts.Single().Value.ValueRegistryEntryId == EntryId),
             Arg.Any<CancellationToken>());
+
+        // The sheet is locked, once, and before the value is written.
+        Received.InOrder(() =>
+        {
+            _gate.EnterSheetsWaitingForFirstAsync(
+                DocumentId, Arg.Is<IReadOnlyList<SheetPeriod>>(s => s.Count == 1 && s[0] == new SheetPeriod(1, null, Period)),
+                false, Arg.Any<CancellationToken>());
+            _cells.ApplyBatchAsync(Arg.Any<IReadOnlyCollection<CellChangeSet>>(), Arg.Any<CancellationToken>());
+        });
     }
 }

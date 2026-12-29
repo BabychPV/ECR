@@ -9,7 +9,7 @@ import type { GasStreamDetail, GasVersion } from '../api';
 import StreamDetailBody from '../StreamDetailBody';
 
 /**
- * Stream drawer (D-NEW): version scale "from month — to month", version deletion with confirmation (the dialog says the previous
+ * Stream drawer (D-610): version scale "from month — to month", version deletion with confirmation (the dialog says the previous
  * version will be extended), a closed version — view only.
  *
  * ⛔ Proof: remove ``setDeleting`` from the row's "Delete" button — "version deletion…" is red (no dialog).
@@ -64,14 +64,14 @@ function show(detail: GasStreamDetail, onChanged = vi.fn()): ReturnType<typeof v
   render(
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={new QueryClient()}>
-        <StreamDetailBody stream={detail} components={[]} sumCheck={{ registryCode: 'CASES', ruleCode: 'PARTS_SUM', tolerance: '0.5' }} onChanged={onChanged} />
+        <StreamDetailBody stream={detail} components={[]} sumCheck={{ registryCode: 'CASES', ruleCode: 'PARTS_SUM', tolerance: '0.5', lowSumBelow: '90' }} onChanged={onChanged} />
       </QueryClientProvider>
     </MantineProvider>,
   );
   return onChanged;
 }
 
-describe('D-NEW: шторка потоку', () => {
+describe('D-610: шторка потоку', () => {
   it('видалення версії: діалог каже, що попередня продовжиться, і шле DELETE', async () => {
     const calls: string[] = [];
     vi.stubGlobal(

@@ -1,5 +1,5 @@
 import { createElement, type ReactNode } from 'react';
-import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { act, renderHook } from '@testing-library/react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { refreshStaleness } from '@/features/grid/useCellPatch';
@@ -33,6 +33,7 @@ beforeEach(() => {
 });
 
 afterEach(() => {
+  focusManager.setFocused(undefined);
   vi.useRealTimers();
 });
 
@@ -83,5 +84,48 @@ describe('кількість GET calc-status на одну правку', () => 
     const count = await requestsPerEdit(() => status({}), 25);
     console.info(`[замір] документ із методологією, задачі немає: ${String(count)} GET calc-status на правку`);
     expect(count).toBeGreaterThanOrEqual(6);
+  });
+});
+
+describe('G17: a page left open on "calculated"', () => {
+  async function idlePage(answer: () => Status) {
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    const wrapper = ({ children }: { children: ReactNode }) => createElement(QueryClientProvider, { client }, children);
+    fetchMock.mockImplementation(() => Promise.resolve(answer()));
+    const page = renderHook(() => useDocumentCalcStatus(DocumentId, PeriodKey, false), { wrapper });
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(10);
+    });
+    fetchMock.mockClear();
+
+    return page;
+  }
+
+  it('learns that somebody else has changed a number, for at most one question in 96 s', async () => {
+    let stale = false;
+    const page = await idlePage(() => status({ resultsStale: stale }));
+    expect(page.result.current?.resultsStale).toBe(false);
+    stale = true;
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(95_000);
+    });
+    expect(fetchMock).not.toHaveBeenCalled();
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(50_000);
+    });
+
+    expect(page.result.current?.resultsStale).toBe(true);
+  });
+
+  it('asks nothing while the page is hidden', async () => {
+    await idlePage(() => status({}));
+    focusManager.setFocused(false);
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(600_000);
+    });
+
+    expect(fetchMock).not.toHaveBeenCalled();
   });
 });

@@ -211,6 +211,7 @@ public sealed class Period : Entity<int>
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-PRD-0409.transitionNotAllowed",
+                    ["projectId"] = ProjectId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["periodKey"] = PeriodKeyValue.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["from"] = State.ToString(),
                     ["to"] = state.ToString(),
@@ -317,6 +318,7 @@ public sealed class Period : Entity<int>
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-PRD-0409.transitionNotAllowed",
+                    ["projectId"] = ProjectId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["periodKey"] = PeriodKeyValue.ToString(System.Globalization.CultureInfo.InvariantCulture),
                     ["from"] = State.ToString(),
                     ["to"] = target.ToString(),

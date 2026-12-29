@@ -1,8 +1,9 @@
-import { Suspense, lazy, useCallback, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useState, type ReactNode } from 'react';
 import type { LegacyScope } from './legacyConversionModel';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 // ⚠ Separate chunk: the source entity page and the builder's «PI» tab do not carry the dialog until it is opened.
-const LegacyConvertModal = lazy(async () => ({ default: (await import('./LegacyConvertModal')).LegacyConvertModal }));
+const LegacyConvertModal = lazyPart(async () => ({ default: (await import('./LegacyConvertModal')).LegacyConvertModal }), DialogNotLoaded);
 
 export interface LegacyConvertTarget {
   /** Conversion bounds. */

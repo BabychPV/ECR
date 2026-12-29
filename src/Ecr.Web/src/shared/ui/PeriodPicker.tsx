@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useId, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react';
+import { Suspense, useCallback, useId, useMemo, useRef, useState, type JSX, type KeyboardEvent } from 'react';
 import { Text, TextInput, type MantineSize } from '@mantine/core';
 import { formatPeriodKey } from '@/shared/format';
 import { t } from '@/shared/i18n';
@@ -6,6 +6,7 @@ import type { PeriodStateSummary } from './periodStates';
 import { useFieldDraft } from './useFieldDraft';
 
 import './PeriodPicker.css';
+import { InlineNotLoaded, lazyPart } from './lazyPart';
 
 /**
  * ⛔ The period grid and everything about period state (calendar query, chip, "closes in")
@@ -14,10 +15,10 @@ import './PeriodPicker.css';
  * import of `formatDate`/`formatCount`/`useQueries` from here moved shared
  * modules into the chunks of these pages (+3…5 KB gzip).
  */
-const PeriodMonthGrid = lazy(() => import('./PeriodMonthGrid'));
-const PeriodStatesLoader = lazy(() => import('./periodStates').then((m) => ({ default: m.PeriodStatesLoader })));
-const PeriodStateChip = lazy(() => import('./periodStates').then((m) => ({ default: m.PeriodStateChip })));
-const PeriodDeadline = lazy(() => import('./periodStates').then((m) => ({ default: m.PeriodDeadline })));
+const PeriodMonthGrid = lazyPart(() => import('./PeriodMonthGrid'), InlineNotLoaded);
+const PeriodStatesLoader = lazyPart(() => import('./periodStates').then((m) => ({ default: m.PeriodStatesLoader })), InlineNotLoaded);
+const PeriodStateChip = lazyPart(() => import('./periodStates').then((m) => ({ default: m.PeriodStateChip })), InlineNotLoaded);
+const PeriodDeadline = lazyPart(() => import('./periodStates').then((m) => ({ default: m.PeriodDeadline })), InlineNotLoaded);
 
 /**
  * `PeriodPicker` (directive No. 15 §2, Layer 3, UI-06; the same task as

@@ -1,5 +1,5 @@
-import { useEffect, useState } from 'react';
 import type { RowDto } from '@/api/types';
+import { loadOnce, useLoadedOnce } from '@/shared/ui/loadOnce';
 import type { QuerySort, TableQuery } from './tableQuery';
 
 /**
@@ -43,17 +43,16 @@ export function nextSort(sort: readonly QuerySort[], col: string, additive: bool
 /** The lazy filter/sort engine module. */
 export type TableQueryEngine = typeof import('./tableQuery');
 
-let loaded: TableQueryEngine | null = null;
-let loading: Promise<TableQueryEngine> | null = null;
+const enginePiece = loadOnce<TableQueryEngine>(() => import('./tableQuery'));
 
 /** The engine if its module is already loaded, otherwise `null`. */
 export function loadedTableQueryEngine(): TableQueryEngine | null {
-  return loaded;
+  return enginePiece.now();
 }
 
-/** Loads the engine (once per app). */
+/** Loads the engine (once per app; after a failure anew). */
 export function loadTableQueryEngine(): Promise<TableQueryEngine> {
-  return (loading ??= import('./tableQuery').then((module) => (loaded = module)));
+  return enginePiece.load();
 }
 
 /**
@@ -61,13 +60,7 @@ export function loadTableQueryEngine(): Promise<TableQueryEngine> {
  * anything, so Apply costs one render), otherwise loaded when `needed` (a query restored from the link or session).
  */
 export function useTableQueryEngine(needed: boolean): TableQueryEngine | null {
-  const [engine, setEngine] = useState(loaded);
-
-  useEffect(() => {
-    if (needed && engine === null) void loadTableQueryEngine().then(setEngine);
-  }, [needed, engine]);
-
-  return engine ?? loaded;
+  return useLoadedOnce(enginePiece, needed);
 }
 
 /** No stale rows (a stable empty set: the grid columns do not rebuild for it). */

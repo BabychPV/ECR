@@ -451,7 +451,9 @@ public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
     {
         using var zip = new ZipArchive(new MemoryStream(file), ZipArchiveMode.Read);
         var cells = new Dictionary<(string Row, string Column), string>();
-        using var reader = new StreamReader(Assert.Single(zip.Entries).Open(), Encoding.UTF8);
+
+        // What the page says besides the values (old results, for one) is in a file of its own.
+        using var reader = new StreamReader(Assert.Single(zip.Entries, e => e.FullName != "000-notes.csv").Open(), Encoding.UTF8);
 
         // Keys, codes, numbers and the words of this scenario need no quotes.
         var lines = reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.TrimEnd('\r').Split(',')).ToList();
@@ -464,6 +466,21 @@ public sealed partial class FileNumbersApiTests(SqlServerFixture sql)
         }
 
         return cells;
+    }
+
+    /// <summary>The columns the notes of a CSV file call out of date; no other note is expected.</summary>
+    private static List<string> OutOfDateColumns(byte[] file)
+    {
+        using var zip = new ZipArchive(new MemoryStream(file), ZipArchiveMode.Read);
+        if (zip.GetEntry("000-notes.csv") is not { } notes)
+        {
+            return [];
+        }
+
+        using var reader = new StreamReader(notes.Open(), Encoding.UTF8);
+        var lines = reader.ReadToEnd().Split('\n', StringSplitOptions.RemoveEmptyEntries).Select(l => l.TrimEnd('\r').Split(',')).Skip(1).ToList();
+        Assert.All(lines, l => Assert.Equal((5, "", "out of date"), (l.Length, l[2].Trim('"'), l[4].Trim('"'))));
+        return [.. lines.Select(l => l[3].Trim('"'))];
     }
 
     private static Dictionary<(string Row, string Column), string> ReadExcel(byte[] file, long? instanceId)

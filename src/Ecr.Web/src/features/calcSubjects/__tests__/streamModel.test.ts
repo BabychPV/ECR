@@ -1,6 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
-import { loadCatalog } from '@/shared/i18n';
+import type { UnitRef } from '@/api/types';
+import { loadCatalog, setLanguage } from '@/shared/i18n';
 import { chainOf, describeCron, displayUnit, emptyStream, fillViewColumns, groupResultRows } from '../streamModel';
 
 const step = (name: string, count: number, label: string | null = null, message: string | null = null) => ({ step: name, count, label, message });
@@ -95,6 +96,19 @@ describe('fx-live-b70-meds: ланцюг потоку з невдалим ост
   it('одиниця «one» (безрозмірна) у результатах не показується; решта — як є', () => {
     expect(displayUnit('one')).toBe('');
     expect(displayUnit('t')).toBe('t');
+    expect(displayUnit('kg_per_m3')).toBe('kg/m³');
     expect(displayUnit(undefined)).toBe('');
+  });
+
+  it('F310: a unit is shown by its symbol in the language of the page, one that is not in the catalogue by its code', () => {
+    const units = [{ id: 2, code: 'kW', dimensionCode: 'Power', dimensionId: 21, symbolL10n: { en: 'kW', ru: '\u043a\u0412\u0442', kz: '\u043a\u0412\u0442' } }] as unknown as UnitRef[];
+    try {
+      setLanguage('ru');
+      expect(displayUnit('kW', units)).toBe('\u043a\u0412\u0442');
+      expect(displayUnit('m2', units)).toBe('m²');
+      expect(displayUnit('one', units)).toBe('');
+    } finally {
+      setLanguage('en');
+    }
   });
 });

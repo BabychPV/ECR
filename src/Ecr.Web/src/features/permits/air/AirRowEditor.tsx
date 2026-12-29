@@ -1,6 +1,8 @@
 import { useState, type JSX } from 'react';
 import { Button, Group, Modal, Stack, TextInput } from '@mantine/core';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
+import { ReadersQuestionAlert } from '@/features/registries/readers/ReadersQuestionAlert';
+import { useSaveWithReaders } from '@/features/registries/readers/useSaveWithReaders';
 import { serverMessage } from '@/features/registries/rc816/serverMessage';
 import { t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
@@ -38,18 +40,24 @@ export function AirRowEditor({
   const [draft, setDraft] = useState<Readonly<Record<string, string>>>(target.initial);
   const [rowErrors, setRowErrors] = useState<readonly string[]>([]);
   const save = useSaveAirRow(permitId);
-  const saving = usePendingLoading(save.isPending);
+  const values = changedValues(target.fields, target.initial, draft);
+  // F246: before a changed value is saved - which formulas and scripts read it.
+  const checked = useSaveWithReaders(target.registryCode, Object.keys(values), !save.isPending, () => write());
+  const saving = usePendingLoading(save.isPending || checked.asking);
   const set = (code: string, value: string): void => setDraft((current) => ({ ...current, [code]: value }));
 
   const submit = (): void => {
     // ⛔ B149 (KIT §6.9): the spinner turns on only after 100 ms — the second submit sent a second write of the row.
     if (save.isPending) return;
-    const values = changedValues(target.fields, target.initial, draft);
     if (Object.keys(values).length === 0) {
       onClose();
       return;
     }
 
+    checked.request();
+  };
+
+  const write = (): void => {
     setRowErrors([]);
     save.mutate(
       { registryCode: target.registryCode, id: target.id, version: target.version, values },
@@ -123,6 +131,7 @@ export function AirRowEditor({
               ),
             )}
           </div>
+          <ReadersQuestionAlert question={checked.question} />
           <Group justify="flex-end">
             <Button variant="default" onClick={onClose}>
               {t('common.cancel')}

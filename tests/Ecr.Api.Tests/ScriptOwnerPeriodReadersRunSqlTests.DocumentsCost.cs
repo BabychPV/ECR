@@ -61,6 +61,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>The same step reads some pages more or fewer each time: the server takes another plan or refreshes its statistics.</summary>
+    /// <remarks>
+    /// What it does not see, on purpose: 10 to 20 pages more for a document inside one statement. With 20 documents that is less than the server's own chance; the limit
+    /// is about 125 pages a document in a run and 165 in the switch. The usual fault, one more command for a document, is caught by the strict count of the commands.
+    /// </remarks>
     private const long PagesOfChance = 2_000;
 
     [Fact]
@@ -86,7 +90,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         List<Cost> all = [.. await tests.CostsAsync(documents), .. await tests.CostsOfAnApprovedSheetAsync(documents)];
 
         // F151: each measurement leaves a project in the database and the next one reads a little more for it, whatever its own size: one document measured
-        // after 200 read more pages than the 200 did. So one document is measured again after the many, and only that measurement is what the many are compared with: the age of the
+        // after 200 read more pages than the 200 did. So one document is measured again after the many: the age of the
         // database is not taken for the price of a document.
         List<Cost> oneAgain = [.. await tests.CostsAsync(1), .. await tests.CostsOfAnApprovedSheetAsync(1)];
 
@@ -108,11 +112,48 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
                 all[i].Commands.Count <= one[i].Commands.Count,
                 $"{one[i].Name}: {one[i].Commands.Count} commands with 1 document, {all[i].Commands.Count} with {documents}\n"
                 + string.Join("\n--\n", all[i].Commands));
-            var allowed = oneAgain[i].Pages + PagesOfChance + ((documents - 1L) * one[i].PagesPerDocument);
+            var more = PagesOfChance + ((documents - 1L) * one[i].PagesPerDocument);
+            // The server may take a cheaper plan before the last measurement only: 40,612 pages with 1 document, 40,556 with 20, 36,834 with 1 again. Then
+            // each statement is compared with the dearer of its two measurements of one document. A statement that grows with the documents is dearer than both.
+            var grown = GrownPages(all[i], one[i], oneAgain[i]);
             Assert.True(
-                all[i].Pages <= allowed,
-                $"{one[i].Name}: {one[i].Pages} pages with 1 document, {all[i].Pages} with {documents}, {oneAgain[i].Pages} with 1 again, allowed {allowed}");
+                all[i].Pages <= oneAgain[i].Pages + more || grown <= more,
+                $"{one[i].Name}: {one[i].Pages} pages with 1 document, {all[i].Pages} with {documents}, {oneAgain[i].Pages} with 1 again, "
+                + $"by statement {grown} more, allowed {more} more");
         }
+    }
+
+    /// <summary>The pages of the statements that cost more than in either of the two others; what became cheaper does not make up for it.</summary>
+    private static long GrownPages(Cost many, Cost one, Cost oneAgain)
+    {
+        var first = ByStatement(one);
+        var last = ByStatement(oneAgain);
+        return ByStatement(many).Sum(s => Math.Max(0, s.Value - Math.Max(first.GetValueOrDefault(s.Key), last.GetValueOrDefault(s.Key))));
+
+        // The text without the values of its parameters and without other numbers.
+        static Dictionary<string, long> ByStatement(Cost cost)
+            => cost.Statements
+                .GroupBy(s => Regex.Replace(s.Text.Split("',N'@", 2)[0], "[0-9]+", "#"), StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Sum(s => s.Pages), StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// What the comparison by statement still sees: a read for every document in one statement, also while another statement became cheaper.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-readers-documents-cost")]
+    [InlineData(4_100, 4_100, 100, 57, 57)]    // The plan got cheaper before the last measurement: only the read of the documents counts.
+    [InlineData(4_100, 100, 100, 57, 57)]      // It got cheaper before: that hides nothing.
+    [InlineData(100, 4_100, 100, 0, 4_000)]    // Dearer than both: that is growth.
+    public void Growth_of_a_statement_is_not_hidden_by_another(long first, long many, long last, long read, long expected)
+    {
+        Assert.Equal(expected, GrownPages(Of(many, 10 + read), Of(first, 10), Of(last, 10)));
+
+        static Cost Of(long plan, long documents) => new(
+            "step", 0, [],
+            [new("exec sp_executesql N'SELECT 2099 AS Y',N'@p0 bigint',@p0=" + plan, plan, 0), new("SELECT D FROM doc.Document", documents, 0)], 0);
     }
 
     /// <summary>

@@ -1,5 +1,6 @@
 // tests/Ecr.Api.Tests/MonthMirrorRowsApiTests.YearNumberBorder.cs
 using System.Net;
+using System.Runtime.CompilerServices;
 using System.Text.Json;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -15,7 +16,7 @@ namespace Ecr.Api.Tests;
 /// columns stay. The number of a methodology in a shared column stays:
 /// <see cref="YearResultInApprovedMonthTests"/>.
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorYearNumberTests
 {
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
@@ -77,17 +78,32 @@ public sealed partial class MonthMirrorRowsApiTests
                 await AddYearFormulaAsync(s, "YF", readsRegistry: false, monthFormula: false).ConfigureAwait(false);
                 await AddFormulaOfJanuaryAsync(s, "PLAIN").ConfigureAwait(false);
             });
+}
 
-    /// <summary>Waits for what another job brings; the check after it says what is missing.</summary>
-    private static async Task UntilAsync(Func<Task<bool>> there)
+public abstract partial class MonthMirrorTestsBase
+{
+    /// <summary>Waits until it is so. ⛔ Fails if that never comes: a test that goes on would show the state in between as the result.</summary>
+    /// <param name="there">What is waited for.</param>
+    /// <param name="tries">How often it is asked, five times a second.</param>
+    /// <param name="state">What else the message of the failure says.</param>
+    /// <param name="what">The text of <paramref name="there"/>, by the compiler.</param>
+    private protected static async Task UntilAsync(
+        Func<Task<bool>> there, int tries = 300, Func<Task<string>>? state = null, [CallerArgumentExpression(nameof(there))] string? what = null)
     {
-        for (var i = 0; i < 100 && !await there().ConfigureAwait(false); i++)
+        for (var i = 0; i < tries; i++)
         {
+            if (await there().ConfigureAwait(false))
+            {
+                return;
+            }
+
             await Task.Delay(200).ConfigureAwait(false);
         }
+
+        Assert.Fail($"Waited {tries} times in vain for: {what}\n{(state is null ? string.Empty : await state().ConfigureAwait(false))}");
     }
 
-    private static async Task EditOctoberAsync(EcrApiFactory app, HttpClient client, YearlyPage page, string value, decimal ofYear)
+    private protected static async Task EditOctoberAsync(EcrApiFactory app, HttpClient client, YearlyPage page, string value, decimal ofYear)
     {
         var s = page.S;
         var row = await RowOnPageAsync(client, page, s.RowKey).ConfigureAwait(false);
@@ -96,12 +112,15 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>The column of January holds the source * 3.</summary>
-    private static async Task AddFormulaOfJanuaryAsync(Scenario s, string source)
+    private protected static Task AddFormulaOfJanuaryAsync(Scenario s, string source) => AddFormulaOfMonthAsync(s, "M1", source);
+
+    /// <summary>The column of a month holds the source * 3.</summary>
+    private protected static async Task AddFormulaOfMonthAsync(Scenario s, string month, string source)
     {
         await using var db = s.Builder.CreateContext();
         var formula = new FormulaDef(
             s.Doc.TableDefId, FormulaScope.Column, $"[{s.ColumnCodes[source]}] * 3", ExpressionDialect.Template);
-        formula.AssignColumn(s.ColumnIds["M1"]);
+        formula.AssignColumn(s.ColumnIds[month]);
         db.FormulaDefs.Add(formula);
         await db.SaveChangesAsync().ConfigureAwait(false);
         db.FormulaDependencies.Add(FormulaDependency.ForFormula(
@@ -110,7 +129,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>Everything the table of values holds for a column of the document, as text.</summary>
-    private static async Task<string> OwnCellsAsync(Scenario s, string alias)
+    private protected static async Task<string> OwnCellsAsync(Scenario s, string alias)
     {
         var (document, column) = (s.Doc.DocumentId, s.ColumnIds[alias]);
         await using var db = s.Builder.CreateContext();
@@ -124,7 +143,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>What the list of issues of January says about a column: row and code.</summary>
-    private static async Task<List<(string? Row, string? Code)>> EntriesAsync(HttpClient client, Scenario s, string column)
+    private protected static async Task<List<(string? Row, string? Code)>> EntriesAsync(HttpClient client, Scenario s, string column)
     {
         using var issues = JsonDocument.Parse(await ReadAsync(
             client, $"/api/v1/documents/{s.Doc.DocumentId}/calculation-issues?periodKey={Jan}").ConfigureAwait(false));
@@ -135,7 +154,7 @@ public sealed partial class MonthMirrorRowsApiTests
     }
 
     /// <summary>Whether the card says for January that it was calculated again after the decision.</summary>
-    private static async Task<bool> MarkedAsync(HttpClient client, Scenario s)
+    private protected static async Task<bool> MarkedAsync(HttpClient client, Scenario s)
     {
         using var card = JsonDocument.Parse(
             await ReadAsync(client, $"/api/v1/documents/{s.Doc.DocumentId}?periodKey={Jan}").ConfigureAwait(false));

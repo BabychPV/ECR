@@ -33,6 +33,7 @@ public sealed partial class SheetMonthStateSingleSourceTests
         ["src/Ecr.Infrastructure/Persistence/DocumentStore.cs"] = "банер картки й перелік документів (StaleResultsByIdsQuery), як доти",
         ["src/Ecr.Infrastructure/Persistence/StaleResultsMapCache.cs"] = "позначка застарілості переліку документів",
         ["src/Ecr.Infrastructure/Persistence/DocumentCalcStatusStore.cs"] = "реалізація IDocumentCalcStatusStore.StaleMonthsAsync (лише прогрів плану)",
+        ["src/Ecr.Infrastructure/Persistence/ApprovedMarkForecast.Owed.cs"] = "F268: whether a calculation is owed before a move; no verdict about a month",
         ["src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs"] = "прогрів плану запиту при старті, без вердикту",
     };
 
@@ -88,6 +89,6 @@ public sealed partial class SheetMonthStateSingleSourceTests
         Assert.Equal(expected, callers);
     }
 
-    [GeneratedRegex(@"\.(GetCalculationFreshnessAsync|GetCalculationFreshnessManyAsync|GetLatestAsync|ClassifyAsync|StaleMonthsAsync)\s*\(|StaleResultsByIdsQuery\.(Documents|AuthorDocuments|PeriodDocuments|PeriodAuthorDocuments)\s*\(", RegexOptions.CultureInvariant)]
+    [GeneratedRegex(@"\.(GetCalculationFreshnessAsync|GetCalculationFreshnessManyAsync|GetLatestAsync|ClassifyAsync|StaleMonthsAsync)\s*\(|StaleResultsByIdsQuery\.(Documents|AuthorDocuments|ProjectDocuments|PeriodDocuments|PeriodAuthorDocuments)\s*\(", RegexOptions.CultureInvariant)]
     private static partial Regex Call();
 }

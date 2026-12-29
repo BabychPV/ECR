@@ -61,7 +61,7 @@ Goal: understand who changed what, when, in a cell, a row or the structure.
 
 **If it does not work:**
 - The change is not in the list. Check the period and reset the filters.
-- You need an old record. Records older than 24 months are in the archive; open “Archive (older than 24 months)”.
+- You need an old record. Records older than 24 months are in the archive; open “Show archive (older than 24 months)”.
 
 ## A14.4. How to export the log to CSV
 

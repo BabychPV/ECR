@@ -4,6 +4,7 @@ import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import type { RegistryRow } from '@/features/registries/rows/api';
 import { CellEditor, type CommitMove } from './CellEditor';
+import { useCellText } from './data';
 import {
   cellDisplay,
   cellValue,
@@ -69,6 +70,7 @@ export function RegistryDataGrid(props: RegistryDataGridProps): JSX.Element {
   const [active, setActive] = useState<Position>({ r: 0, c: 0 });
   const [editing, setEditing] = useState<Position | null>(null);
   const tableRef = useRef<HTMLTableElement>(null);
+  const cellText = useCellText(fields);
   /** Where to move focus as soon as the row appears (`Ctrl+Enter` adds it only in the next render). */
   const pendingFocus = useRef<Position | null>(null);
 
@@ -276,7 +278,7 @@ export function RegistryDataGrid(props: RegistryDataGridProps): JSX.Element {
                           field={field}
                           label={label}
                           value={value}
-                          display={cellDisplay(row, draft, field.code)}
+                          display={cellText(field, value, cellDisplay(row, draft, field.code))}
                           lookupCode={props.lookupCodeOf(field)}
                           asOf={props.asOf}
                           onCommit={(next, display, move) => commit(pos, next, display, move)}
@@ -287,7 +289,7 @@ export function RegistryDataGrid(props: RegistryDataGridProps): JSX.Element {
                         />
                       ) : (
                         <Group gap="xs" wrap="nowrap">
-                          <Text size="sm">{boolText(field, cellDisplay(row, draft, field.code))}</Text>
+                          <Text size="sm">{boolText(field, cellText(field, value, cellDisplay(row, draft, field.code)))}</Text>
                           {edited && (
                             <Text size="xs" c="dimmed" aria-hidden>
                               ●

@@ -55,6 +55,43 @@ public sealed class PublishUnitSheetScopeTests
     }
 
     /// <summary>
+    /// A name without a table is a column of the table of the formula, as in the calculation, not the first column of that code in the version: with the
+    /// other table's unit or type a right formula was refused, and a wrong unit passed.
+    /// </summary>
+    [Theory]
+    [InlineData(ThousandCubicMetreUnit, CellDataType.Decimal, CubicMetreUnit, false)]
+    [InlineData(CubicMetreUnit, CellDataType.Decimal, ThousandCubicMetreUnit, true)]
+    [InlineData(CubicMetreUnit, CellDataType.String, CubicMetreUnit, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    public void A_name_without_a_table_is_a_column_of_the_table_of_the_formula(
+        int unitElsewhere, CellDataType typeElsewhere, int ownUnit, bool refused)
+    {
+        var builder = new TemplateBuilder { TemplateVersionId = 1 };
+        var sheet = builder.Sheet("Water");
+        var first = builder.Table(sheet, "FIRST");
+        builder.Column(first, "A", typeElsewhere, unitId: unitElsewhere);
+        builder.Row(first, "1001", 1);
+
+        var second = builder.Table(sheet, "SECOND");
+        builder.Column(second, "A", unitId: ownUnit);
+        builder.Column(second, "B", unitId: CubicMetreUnit);
+        var result = builder.Column(second, "Result", unitId: CubicMetreUnit);
+        builder.Row(second, "2001", 1);
+        builder.Formula(second, "[A] + [B]", column: result);
+
+        var codes = Run(builder.Version()).Select(d => d.Code).ToList();
+
+        Assert.Equal(refused ? 1 : 0, codes.Count);
+        Assert.All(codes, code => Assert.Equal("ECR-TMPL-4223", code));
+    }
+
+    /// <summary>A table without a sheet is the one of the sheet of the formula, as in the calculation.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    public void A_table_without_a_sheet_is_of_the_sheet_of_the_formula()
+        => Assert.Empty(Run(TwoSheets("SUM([T7_00].[7001001].[OpeningBalance],[T7_00].[7001001].[January])")));
+
+    /// <summary>
     /// Два аркуші з однаковим кодом таблиці. «Consolidation» (перший): January — тис. м3, OpeningBalance — м3.
     /// «Water»: January і OpeningBalance — м3; Result (м3) із комірочною формулою.
     /// </summary>

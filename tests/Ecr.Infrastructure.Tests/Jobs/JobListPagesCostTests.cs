@@ -106,20 +106,7 @@ public sealed class JobListPagesCostTests(SqlServerFixture sql, ITestOutputHelpe
     {
         await using var db = sql.CreateContext();
         db.Database.SetCommandTimeout(300);
-        await db.Database.OpenConnectionAsync();
-
-        // The counter of the session, not the messages of STATISTICS IO: those are lost when a reader is closed.
-        async Task<long> SoFarAsync()
-            => (await db.Database
-                .SqlQueryRaw<long>("SELECT s.logical_reads AS Value FROM sys.dm_exec_sessions AS s WHERE s.session_id = @@SPID")
-                .ToListAsync()).Single();
-
-        // The first call pays for the compilation of the plan, the second one is the price of a page.
-        await call(new JobProgressStore(db));
-
-        var before = await SoFarAsync();
-        var result = await call(new JobProgressStore(db));
-
-        return (result, await SoFarAsync() - before);
+        var (reads, result) = await PagesOf.SmallestAsync(db, () => call(new JobProgressStore(db)));
+        return (result, reads);
     }
 }

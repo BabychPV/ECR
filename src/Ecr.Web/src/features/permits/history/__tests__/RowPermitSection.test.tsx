@@ -56,10 +56,10 @@ const entries = [
   { id: 12, code: 'KZ05TST00000005', display: 'KZ05TST00000005', validFrom: '2026-02-15', validTo: '2031-02-14' },
 ];
 
-function show(cell: Partial<RowPermitCell>, rows = [seaWaterRow()], hasHidden = false): void {
+function show(cell: Partial<RowPermitCell>, rows = [seaWaterRow()], hasHidden = false, rights: Partial<TableSliceDto> = {}): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   // ✎ Paging: the rows the grid has loaded (frame + page).
-  seedSlice(client, slice as unknown as TableSliceDto);
+  seedSlice(client, { ...slice, ...rights } as unknown as TableSliceDto);
   client.setQueryData(queryKeys.registries.lookupTargets(), [{ id: 90, code: 'PRM_WATER', kind: 'PermitType', nameL10n: {} }]);
   client.setQueryData([...queryKeys.registries.entries('PRM_WATER'), 'document', 3], entries);
   client.setQueryData(permitHistoryKey(3, 202602), { ...historyOf(...rows), hasHidden });
@@ -233,15 +233,59 @@ describe('RowPermitSection (j1)', () => {
     expect(cellSplitRequest()).toMatchObject({ rowKey: 'R1', columnCode: 'Feb' });
   });
 
+  it.each([
+    ['the whole table', { canStyle: false, deniedReason: 'InsufficientGrantLevel' }, 'deny.InsufficientGrantLevel'],
+    ['this cell', { canStyle: true, deniedReason: null, styleDeniedCells: { 'R1:Feb': 'RowLocked' } }, 'deny.RowLocked'],
+    ['the column', { canStyle: true, deniedReason: null, styleDeniedColumnCodes: ['Feb'] }, 'permits.divide.noRight'],
+  ])('F07: who may not change the cell sees the reason at a closed button before typing any part (%s)', (_, access, reason) => {
+    const month = seaWaterRow().splitMonths[0]!;
+    const cell = { columnCode: 'Feb', total: '12.4', parts: [null, null], isSplit: false, isCalculated: true };
+    show(
+      { columnCode: 'Feb', value: '12.4', isCalculated: true, isReadOnly: true },
+      [seaWaterRow({ splitMonths: [{ ...month, columnCodes: [], cells: [cell] }] })],
+      false,
+      { cellPermissions: { 'R1:Feb': 'CalculatedCell' }, styleAccess: { styleDeniedRowKeys: [], styleDeniedColumnCodes: [], styleDeniedCells: {}, truncated: false, ...access } },
+    );
+
+    expect((screen.getByRole('button', { name: 'permits.divide.open' }) as HTMLButtonElement).disabled).toBe(true);
+    expect(document.querySelector('[data-permit-split-denied]')?.textContent).toBe(reason);
+  });
+
+  it('F06: a number put by hand in place of a formula stops the submission until it is divided, and the section says so', () => {
+    const month = seaWaterRow().splitMonths[0]!;
+    const cell = { columnCode: 'Feb', total: '12.4', parts: [null, null], isSplit: false, isCalculated: true };
+    show({ columnCode: 'Feb', value: '12.4', isCalculated: true }, [seaWaterRow({ splitMonths: [{ ...month, columnCodes: ['Feb'], cells: [cell] }] })]);
+
+    const section = document.querySelector('[data-permit-split-info]')?.textContent;
+    expect(section).toContain('permits.history.splitNeeded');
+    expect(section).not.toContain('permits.divide.why');
+    expect(screen.getByRole('button', { name: 'permits.divide.open' })).toBeTruthy();
+  });
+
   it.each([['Total', '0.0000'], ['Sum', '3']])('no such note for a zero or a formula (%s, %s)', (columnCode, value) => {
     show({ columnCode, isCalculated: true, value });
 
     expect(document.querySelector('[data-permit-calculated-note]')).toBeNull();
   });
 
-  it('a number of a methodology in a row with history says it stays whole', () => {
-    show({ columnCode: 'Total', isCalculated: true, value: '3' });
+  it.each([
+    ['severalResults', 'permits.history.calculatedNotSplit'],
+    ['placeUnknown', 'permits.history.placeUnknown'],
+  ])('F200: a number of a methodology that cannot be divided says why and has no button (%s)', (wholeBecause, note) => {
+    const month = seaWaterRow().splitMonths[0]!;
+    const cell = { columnCode: 'Total', total: '3', parts: [null, null], isSplit: false, isCalculated: true, wholeBecause };
+    show({ columnCode: 'Total', isCalculated: true, isReadOnly: true, value: '3' }, [seaWaterRow({ splitMonths: [{ ...month, columnCodes: [], cells: [cell] }] })]);
 
-    expect(document.querySelector('[data-permit-calculated-note]')?.textContent).toBe('permits.history.calculatedNotSplit');
+    expect(document.querySelector('[data-permit-calculated-note]')?.textContent).toBe(note);
+    expect(screen.queryByRole('button', { name: 'permits.divide.open' })).toBeNull();
+  });
+
+  it('F200: a number that is one result of a methodology is divided like that of a formula', () => {
+    const month = seaWaterRow().splitMonths[0]!;
+    const cell = { columnCode: 'Total', total: '3', parts: [null, null], isSplit: false, isCalculated: true };
+    show({ columnCode: 'Total', isCalculated: true, isReadOnly: true, value: '3' }, [seaWaterRow({ splitMonths: [{ ...month, columnCodes: [], cells: [cell] }] })]);
+
+    fireEvent.click(screen.getByRole('button', { name: 'permits.divide.open' }));
+    expect(cellSplitRequest()).toMatchObject({ rowKey: 'R1', columnCode: 'Total' });
   });
 });

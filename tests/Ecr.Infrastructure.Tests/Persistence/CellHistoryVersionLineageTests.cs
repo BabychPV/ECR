@@ -332,6 +332,40 @@ public sealed class CellHistoryVersionLineageTests(SqlServerFixture sql) : IDisp
         Assert.False(forwardUnknown.ContainsKey(world.QR));
     }
 
+    /// <summary>
+    /// Who approves an out-of-date sheet is told which sheet was changed and by whom, also when the project moved to another version after the edit:
+    /// the journal keeps the ids of the former version. An edit of a table the version of today does not have is an edit of no sheet of today.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "a691-6")]
+    public async Task An_edit_before_the_move_is_named_with_the_sheet_of_today_to_the_person_who_approves(bool ofTheseTables)
+    {
+        var world = await ArrangeAsync();
+        await using var db = CreateContext();
+        foreach (var (column, value, at) in new[] { (world.P1, "7", Now.AddDays(-2)), (world.PX, "99", Now.AddDays(-1)) })
+        {
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO aud.CellChange
+                    (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+                VALUES ({at}, {Key}, {world.Doc.DocumentId}, {world.Doc.RowIds[0]}, {world.RowKey}, {column},
+                        NULL, {value}, {UserId}, N'UserEdit')
+                """);
+        }
+
+        var today = await new MetadataCache(_memory, db).GetAsync(world.Doc.TemplateVersionId, CancellationToken.None);
+        IReadOnlyCollection<int>? tables = ofTheseTables ? [world.Doc.TableDefId] : null;
+        var changed = await new ChangedInputStore(db)
+            .LastBySheetAsync(world.Doc.DocumentId, Key, Now.AddDays(-10), tables, [], today, CancellationToken.None);
+
+        var told = Assert.Single(changed);
+        Assert.Equal(
+            (world.Doc.SheetDefId, (int?)Key, (int?)UserId, Now.AddDays(-2)), (told.SheetDefId, told.PeriodKey, told.ByUserId, told.ChangedAt));
+    }
+
     private async Task<World> ArrangeAsync()
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);

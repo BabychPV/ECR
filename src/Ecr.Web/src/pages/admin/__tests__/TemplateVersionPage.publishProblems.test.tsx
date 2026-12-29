@@ -24,8 +24,8 @@ const SeededStrings: Record<string, string> = {
   'workflow.reason': 'Reason',
   'periodRules.title': 'Period access rules',
   'err.ECR-TMPL-4224.severityConflict':
-    'Rules {ruleCode} ({severity}) and {otherRuleCode} ({otherSeverity}) apply to the same area of table {tableCode} with different severity levels.',
-  'err.ECR-TMPL-4225.requiredNotCovered': 'Column {tableCode}.{columnCode} is required, but nothing checks it.',
+    'Rules {ruleCode} ({severity}) and {otherRuleCode} ({otherSeverity}) apply to the same area of table "{tableCode}" with different severity levels.',
+  'err.ECR-TMPL-4225.requiredNotCovered': 'Column "{tableCode}.{columnCode}" is required, but nothing checks it.',
   'err.ECR-TMPL-0422.publishRejected':
     'The template version cannot be published: {count} problem(s) found; the first is {code} at position {position}.',
 };
@@ -38,7 +38,7 @@ const PublishRefusal = {
   status: 422,
   errorCode: 'ECR-TMPL-0422',
   correlationId: 'c-1',
-  detail: 'Rules LimitBlock (Error) and LimitWarn (Warning) apply to the same area of table Stacks with different severity levels.',
+  detail: 'Rules LimitBlock (Error) and LimitWarn (Warning) apply to the same area of table "Stacks" with different severity levels.',
   messageKey: 'err.ECR-TMPL-4224.severityConflict',
   diagnostics: [
     {
@@ -170,11 +170,11 @@ describe('TemplateVersionPage: відмова публікації показу�
     expect(within(alert).getByText('ECR-TMPL-4224')).not.toBeNull();
     expect(
       within(alert).getByText(
-        /Rules LimitBlock \(Error\) and LimitWarn \(Warning\) apply to the same area of table Stacks/,
+        /Rules LimitBlock \(Error\) and LimitWarn \(Warning\) apply to the same area of table "Stacks"/,
       ),
     ).not.toBeNull();
     expect(within(alert).getByText('ECR-TMPL-4225')).not.toBeNull();
-    expect(within(alert).getByText(/Column Stacks\.Mass is required/)).not.toBeNull();
+    expect(within(alert).getByText(/Column "Stacks\.Mass" is required/)).not.toBeNull();
 
     await waitFor(() => {
       expect(screen.queryByText(/at position 0/)).toBeNull();

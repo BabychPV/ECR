@@ -12,7 +12,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// P-1201-SUBMIT-LOCK: аркуш подано МІЖ рішенням зрізу і блокуванням застосування книги — відмова
 /// <c>DocumentSubmitted</c>, нічого не записано (і погоджувачеві: повторної перевірки «чия черга» більше немає).
 /// </summary>
-/// <remarks>⛔ Мутація: у <c>EnsureWorkbookSheetsEditableAsync</c> прибрати <c>CheckSheetStatus</c> — книга записана, червоне.</remarks>
+/// <remarks>⛔ Мутація: у <c>EnsureWorkbookSheetsEditable</c> прибрати <c>CheckSheetStatus</c> — книга записана, червоне.</remarks>
 public sealed partial class PatchCellsWorkbookTests
 {
     [Fact]

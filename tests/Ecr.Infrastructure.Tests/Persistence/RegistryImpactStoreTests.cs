@@ -185,7 +185,9 @@ public sealed class RegistryImpactStoreTests(SqlServerFixture sql)
         await ApproveAsync(f.Document, sheetCopyId: null);
         var many = await StatementsAsync(f.RegistryId);
         Assert.Equal(few.Count, many.Count);
-        Assert.InRange(many.Count, 2, 10);
+
+        // Eleven: who reads the registry by a formula is three commands and not one (F10: the tables, whether the documents are few, the readers).
+        Assert.InRange(many.Count, 2, 11);
         Assert.Contains(many, t => t.Contains("VersionOf", StringComparison.Ordinal));
         Assert.DoesNotContain(
             many,

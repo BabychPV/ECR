@@ -301,6 +301,130 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// H20: a run that is not in use yet has no statuses to remove. Every calculation writes to such a run, so it pays only for that answer, however many
+    /// tables were calculated.
+    /// </summary>
+    /// <remarks>MUTATION: <c>WriteAsync</c> asks what a run that stays has lost for every run, not only for a current one - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H20")]
+    public async Task A_new_run_pays_no_pages_for_statuses_it_does_not_have()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202609);
+        await using var db = f.Builder.CreateContext();
+        var store = new CalculationRowStatusStore(db);
+        long[] calculated = [.. Enumerable.Range(0, 40).Select(i => f.Document.TableInstanceId + i)];
+        var warm = await PurgeKit.AddRunAsync(db, f, "Running", T0);
+        var next = await PurgeKit.AddRunAsync(db, f, "Running", T0.AddMinutes(1));
+
+        // One connection for all of it: the counter belongs to the session.
+        await using var tx = await db.Database.BeginTransactionAsync();
+        await store.WriteAsync(warm, [], calculated, [], CancellationToken.None);
+        _ = await PagesOfSessionAsync(db);
+        var before = await PagesOfSessionAsync(db);
+        await store.WriteAsync(next, [], calculated, [], CancellationToken.None);
+        var pages = await PagesOfSessionAsync(db) - before;
+
+        Assert.True(pages <= 20, $"{pages} pages for a run without statuses");
+    }
+
+    private static Task<long> PagesOfSessionAsync(EcrDbContext db)
+        => db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+
+    /// <summary>The current calculations of other projects cost a reader nothing, whether they are 10 or 5,000.</summary>
+    /// <remarks>MUTATION: look for the calculation of the document without its project - the calculations of every project are read, red.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "I03")]
+    public async Task The_calculations_of_other_projects_are_not_read(bool year)
+    {
+        const int few = 10;
+        const int many = 5_000;
+        const long far = 80_000_000;
+        var f = await PurgeKit.ArrangeAsync(sql, 202611);
+        var other = await PurgeKit.ArrangeAsync(sql, 202611);
+        var (doc, table) = (f.Document.DocumentId, f.Document.TableInstanceId);
+        await using var db = f.Builder.CreateContext();
+        var store = new CalculationRowStatusStore(db);
+        var run = await PurgeKit.AddRunAsync(db, f, "Current", T0);
+        await InTransactionAsync(db, () => store.WriteAsync(
+            run, [new RowStatusInput(doc, table, "R1", f.MethodologyId, RowCalculationReason.Counted)], [table], [], CancellationToken.None));
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            await AddAsync(1, few);
+            var before = await PagesAsync();
+            await AddAsync(few + 1, many);
+            var after = await PagesAsync();
+
+            // An index of thousands of entries may be one or two levels deeper than one of ten, and a few searches go down it.
+            Assert.True(after <= before + 10, $"{few} calculations of another project: {before} pages, {many}: {after}");
+        }
+        finally
+        {
+            // The other tests of the database.
+            await db.Database.ExecuteSqlAsync($"DELETE FROM calc.CalculationRun WHERE ProjectId = {other.Document.ProjectId} AND DocumentId > {doc + far}");
+        }
+
+        Task<int> AddAsync(int from, int to)
+            => db.Database.ExecuteSqlAsync($"""
+                INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt, ModulesProfileJson)
+                SELECT {other.Document.ProjectId}, {f.Period}, {doc + far} + n.N, N'Current', {T0}, {T0}, NULL
+                  FROM (SELECT TOP ({many}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n
+                 WHERE n.N >= {from} AND n.N <= {to}
+                """);
+
+        async Task<long> PagesAsync()
+            => (await PagesOf.SmallestAsync(db, async () =>
+            {
+                var found = year
+                    ? (await store.ReadYearAsync(doc, f.Period / 100, CancellationToken.None)).Count
+                    : (await store.ReadCurrentAsync(doc, f.Period, null, null, CancellationToken.None)).Count;
+                Assert.Equal(1, found);
+                return found;
+            })).Pages;
+    }
+
+    /// <summary>
+    /// H20: a calculation without a change keeps the present run, and with it the statuses of tables that were not calculated. What would not be
+    /// carried over to a new run goes: a methodology whose binding was switched off and a table that is not in the document any more.
+    /// </summary>
+    /// <remarks>MUTATION: <c>WriteAsync</c> deletes only the rows of the calculated tables - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H20")]
+    public async Task A_run_that_stays_loses_the_statuses_that_would_not_be_carried_over()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202611);
+        await using var db = f.Builder.CreateContext();
+        var store = new CalculationRowStatusStore(db);
+        var (doc, table) = (f.Document.DocumentId, f.Document.TableInstanceId);
+        var off = await SecondMethodologyAsync(db);
+        await BindAsync(db, f, f.MethodologyId);
+        var present = await PurgeKit.AddRunAsync(db, f, "Current", T0);
+        await InTransactionAsync(db, () => store.WriteAsync(
+            present,
+            [
+                new RowStatusInput(doc, table, "R1", f.MethodologyId, RowCalculationReason.ExcludedInactive),
+                new RowStatusInput(doc, table, "R1", off, RowCalculationReason.Counted),
+                new RowStatusInput(doc, long.MaxValue, "R1", f.MethodologyId, RowCalculationReason.Counted),
+            ],
+            [table], [], CancellationToken.None));
+        Assert.Equal(3, await db.CalculationRowStatuses.AsNoTracking().CountAsync(s => s.CalculationRunId == present));
+
+        // The next calculation gave the same numbers; the table was not among the calculated ones.
+        await InTransactionAsync(db, () => store.WriteAsync(present, [], [], [], CancellationToken.None));
+
+        var left = await db.CalculationRowStatuses.AsNoTracking().SingleAsync(s => s.CalculationRunId == present);
+        Assert.Equal((table, f.MethodologyId), (left.TableInstanceId, left.MethodologyId));
+    }
+
+    /// <summary>
     /// The view shows the sheet copy ordinal of the instance (1 = original, 2… = copy) — the join key of the generated views.
     /// Mutation: constant <c>SheetCopyOrdinal</c> in <c>rpt.v_CalculationRowStatus</c> — red.
     /// </summary>
@@ -331,6 +455,47 @@ public sealed class CalculationRowStatusStoreTests(SqlServerFixture sql)
             .ToListAsync();
         Assert.Equal([2], ordinals);
     }
+
+    /// <summary>
+    /// F321: a run of the whole project says the state of the rows until the document has a run of its own; from then on only that one does, also for a row
+    /// it says nothing of. A superseded run says nothing.
+    /// </summary>
+    /// <remarks>Mutation: show both runs at once in <c>rpt.v_CalculationRowStatus</c> - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F321")]
+    public async Task The_run_of_the_document_says_the_state_of_its_rows_before_the_run_of_the_project()
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202608);
+        await using var db = f.Builder.CreateContext();
+        var table = f.Document.TableInstanceId;
+        var doc = f.Document.DocumentId;
+        var store = new CalculationRowStatusStore(db);
+
+        var old = await PurgeKit.AddRunAsync(db, f, "Superseded", T0, documentScoped: false);
+        await InTransactionAsync(db, () => store.WriteAsync(
+            old, [new RowStatusInput(doc, table, "R9", f.MethodologyId, RowCalculationReason.Counted)], [table], [], CancellationToken.None));
+        var project = await PurgeKit.AddRunAsync(db, f, "Current", T0, documentScoped: false);
+        await InTransactionAsync(db, () => store.WriteAsync(
+            project,
+            [
+                new RowStatusInput(doc, table, "R1", f.MethodologyId, RowCalculationReason.Counted),
+                new RowStatusInput(doc, table, "R2", f.MethodologyId, RowCalculationReason.Counted),
+            ],
+            [table], [], CancellationToken.None));
+        Assert.Equal([$"{project} R1 Calculated", $"{project} R2 Calculated"], await ShownAsync());
+
+        var own = await PurgeKit.AddRunAsync(db, f, "Current", T0.AddHours(1));
+        await InTransactionAsync(db, () => store.WriteAsync(
+            own, [new RowStatusInput(doc, table, "R1", f.MethodologyId, RowCalculationReason.ExcludedInactive)], [table], [], CancellationToken.None));
+        Assert.Equal([$"{own} R1 Not calculated — inactive"], await ShownAsync());
+
+        async Task<List<string>> ShownAsync() => await db.Database
+            .SqlQuery<string>($"SELECT CONCAT(CalculationRunId, N' ', RowKey, N' ', CalculationStatus) AS Value FROM rpt.v_CalculationRowStatus WHERE DocumentId = {doc} ORDER BY RowKey OFFSET 0 ROWS")
+            .ToListAsync();
+    }
+
     private static async Task BindAsync(EcrDbContext db, PurgeStand f, int methodologyId)
     {
         db.CalculationBindings.Add(new Ecr.Domain.Entities.Configuration.CalculationBinding(

@@ -1,5 +1,6 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/GasCompositionStoreLockTests.cs
 using Ecr.Application.Calculations.RegistryReads;
+using Ecr.Application.Errors;
 using Ecr.Application.GasComposition;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
@@ -16,7 +17,7 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// Замкнені періоди складу газу (D-NEW) на справжній базі: актуальний прогін методології, що читає довідник складу, у
+/// Замкнені періоди складу газу (D-610) на справжній базі: актуальний прогін методології, що читає довідник складу, у
 /// ЗАКРИТОМУ періоді або на ЗАТВЕРДЖЕНОМУ аркуші — замикає; відкритий і незатверджений — лише залежний (перерахунок).
 /// </summary>
 /// <remarks>
@@ -143,6 +144,36 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
     }
 
     /// <summary>
+    /// The key of a quarter is not a month: the second quarter has the number 2, and its months are April to June. A change in May is refused and
+    /// names them, one in February is not, and the year to be recalculated is that of the quarter.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "D-476")]
+    public async Task An_approved_quarter_locks_its_own_months_and_not_the_month_of_its_number()
+    {
+        const int secondQuarter = 202602;
+        var f = await ArrangeAsync(PeriodState.Open, approve: true, periodKey: secondQuarter);
+        await using (var db = Context())
+        {
+            var projectId = await db.Documents.Where(d => d.Id == f.DocumentId).Select(d => d.ProjectId).SingleAsync();
+            await db.Projects.Where(p => p.Id == projectId).ExecuteUpdateAsync(set => set.SetProperty(p => p.PeriodKind, PeriodKind.Quarterly));
+            await db.Periods.Where(p => p.ProjectId == projectId && p.PeriodKeyValue == secondQuarter).ExecuteUpdateAsync(set => set
+                .SetProperty(p => p.PeriodStart, new DateOnly(2026, 4, 1))
+                .SetProperty(p => p.PeriodEnd, new DateOnly(2026, 6, 30)));
+        }
+
+        var locked = await LockedAsync(f.Ids);
+
+        var refused = Assert.Throws<BusinessRuleException>(
+            () => GasCompositionRules.RequireUnlocked(new GasDateRange(new DateOnly(2026, 5, 1), new DateOnly(2026, 6, 1)), locked));
+        Assert.Equal("2026-04 - 2026-06", refused.Details!["periods"]);
+        GasCompositionRules.RequireUnlocked(new GasDateRange(new DateOnly(2026, 2, 1), new DateOnly(2026, 3, 1)), locked);
+        Assert.Equal([2026], (await DependentsAsync(f.Ids))[f.Ids.Composition]);
+    }
+
+    /// <summary>
     /// fx-methodology-substance-registry-use: a methodology that only has a gas component in its substance list (or its registry in the
     /// row activity filter) reads no composition value: its closed and approved months do not lock a composition edit, and an edit does
     /// not queue its years. The same methodology naming the registry in a formula locks and queues as before.
@@ -253,22 +284,23 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
             await db.SaveChangesAsync();
         }
 
-        var cost = new Jobs.StatementCost();
-        await using var read = cost.Context(sql.ConnectionString);
+        var counter = new DbCommandCounter();
+        await using var read = sql.CreateContext(counter);
         var store = new GasCompositionStore(read);
-        await store.ListDependentDocumentsAsync(f.Ids, CancellationToken.None);
-        var warm = cost.Reads;
-        var dependents = await store.ListDependentDocumentsAsync(f.Ids, CancellationToken.None);
+        var (reads, dependents) = await PagesOf.SmallestAsync(read, async () =>
+        {
+            counter.Tally.Reset();
+            var found = await store.ListDependentDocumentsAsync(f.Ids, CancellationToken.None);
+            // Each time: the tables with such a formula, whether their documents are few, the documents.
+            Assert.Equal(3, counter.Tally.Snapshot().Total);
+            return found;
+        });
 
-        var reads = cost.Reads - warm;
-        output.WriteLine($"documents {documents}: commands {cost.Commands - 1}, logical reads {reads}");
+        output.WriteLine($"documents {documents}: commands 3, logical reads {reads}");
         Assert.True(reads > 0, "The reads were not measured.");
-        Assert.Equal(2, cost.Commands);
 
-        await store.ListLockedPeriodsAsync(f.Ids, CancellationToken.None);
-        warm = cost.Reads;
-        await store.ListLockedPeriodsAsync(f.Ids, CancellationToken.None);
-        output.WriteLine($"documents {documents}: locked months: commands 1, logical reads {cost.Reads - warm}");
+        var (lockedReads, _) = await PagesOf.SmallestAsync(read, () => store.ListLockedPeriodsAsync(f.Ids, CancellationToken.None));
+        output.WriteLine($"documents {documents}: locked months: commands 1, logical reads {lockedReads}");
         Assert.Equal(state == PeriodState.Open ? documents : 0, dependents.Count);
         Assert.All(dependents, d => Assert.Equal((f.Ids.Composition, f.PeriodKey), (d.RegistryDefId, d.PeriodKey)));
         Assert.Equal(state == PeriodState.Open, (await DependentsAsync(f.Ids)).ContainsKey(f.Ids.Composition));
@@ -334,12 +366,15 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
             await db.SaveChangesAsync();
         }
 
-        var cost = new Jobs.StatementCost();
-        await using var read = cost.Context(sql.ConnectionString);
+        var counter = new DbCommandCounter();
+        await using var read = sql.CreateContext(counter);
         var locked = await new GasCompositionStore(read).ListLockedPeriodsAsync(f.Ids, CancellationToken.None);
 
-        output.WriteLine($"commands {cost.Commands}, logical reads {cost.Reads}");
-        Assert.Equal(1, cost.Commands);
+        var commands = counter.Tally.Snapshot().Total;
+        output.WriteLine($"commands {commands}");
+        // The versions that read the list, the tables with such a formula, whether their documents are few, the live months of the tables, and the
+        // months of results together with those of the archive.
+        Assert.Equal(5, commands);
         Assert.Equal(reason is null ? [] : [(f.PeriodKey, reason)], locked.Select(p => (p.PeriodKey, p.Reason)));
     }
 
@@ -411,6 +446,60 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
             u => u.FormulaCode!.Contains('(', StringComparison.Ordinal));
     }
 
+    /// <summary>
+    /// H06: a sheet in review whose numbers a methodology calculated from the composition. While it is being approved, a change of that month does
+    /// not begin and one of a later month does; while the composition is being changed, the approval does not begin, until the change is committed.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "H06")]
+    public async Task A_change_and_an_approval_of_a_month_that_reads_the_composition_do_not_overlap(bool approvalFirst)
+    {
+        var f = await ArrangeAsync(PeriodState.Open);
+        int sheet;
+        await using (var db = Context())
+        {
+            sheet = await db.TableInstances.Where(i => i.DocumentId == f.DocumentId)
+                .Join(db.TableDefs, i => i.TableDefId, t => t.Id, (_, t) => t.SheetDefId).FirstAsync();
+            var submitted = new ApprovalState(f.DocumentId, sheet, f.PeriodKey);
+            submitted.Submit(1, Now);
+            db.ApprovalStates.Add(submitted);
+            await db.SaveChangesAsync();
+        }
+
+        var policy = new SheetEditGatePolicy(TimeSpan.FromMilliseconds(300));
+        await using var approving = Context();
+        await using var changing = Context();
+        await using var approval = await approving.Database.BeginTransactionAsync();
+        await using var change = await changing.Database.BeginTransactionAsync();
+        var gate = new SheetEditGate(approving, policy);
+        var store = new GasCompositionStore(changing, policy);
+        var (first, last) = f.Bounds;
+        if (approvalFirst)
+        {
+            await gate.EnterSubmitAsync(f.DocumentId, sheet, new PeriodKey(f.PeriodKey), CancellationToken.None);
+
+            await store.WaitForApprovalsAsync(f.Ids, last.AddDays(1), null, CancellationToken.None);
+            var busy = await Assert.ThrowsAsync<ConcurrencyConflictException>(
+                () => store.WaitForApprovalsAsync(f.Ids, first, null, CancellationToken.None));
+            Assert.Equal(GasCompositionRules.BeingApprovedKey, busy.Details!["messageKey"]);
+            await approval.CommitAsync();
+            await store.WaitForApprovalsAsync(f.Ids, first, null, CancellationToken.None);
+        }
+        else
+        {
+            await store.WaitForApprovalsAsync(f.Ids, first, null, CancellationToken.None);
+
+            await Assert.ThrowsAsync<ConcurrencyConflictException>(
+                () => gate.EnterSubmitAsync(f.DocumentId, sheet, new PeriodKey(f.PeriodKey), CancellationToken.None));
+            await change.CommitAsync();
+            await gate.EnterSubmitAsync(f.DocumentId, sheet, new PeriodKey(f.PeriodKey), CancellationToken.None);
+        }
+    }
+
     private async Task<IReadOnlyList<GasLockedPeriod>> LockedAsync(GasRegistryIds ids)
     {
         await using var db = Context();
@@ -426,10 +515,10 @@ public sealed class GasCompositionStoreLockTests(SqlServerFixture sql, Xunit.Abs
     private sealed record Fixture(GasRegistryIds Ids, int PeriodKey, int VersionId, (DateOnly PeriodStart, DateOnly PeriodEnd) Bounds, long DocumentId);
 
     /// <summary>Документ, методологія, що читає «склад» (власний довідник тесту), і актуальний прогін за період документа.</summary>
-    private async Task<Fixture> ArrangeAsync(PeriodState state, bool approve = false, bool current = true, bool names = true)
+    private async Task<Fixture> ArrangeAsync(PeriodState state, bool approve = false, bool current = true, bool names = true, int periodKey = 202601)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
-        var document = await builder.BuildAsync();
+        var document = await builder.BuildAsync(periodKey);
 
         await using var db = builder.CreateContext();
         var period = await db.Periods.SingleAsync(p => p.ProjectId == document.ProjectId && p.PeriodKeyValue == document.PeriodKey.Value);

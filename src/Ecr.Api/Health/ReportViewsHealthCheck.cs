@@ -96,15 +96,13 @@ public sealed class ReportViewsHealthCheck(
             if (status.NamesLeftOut() is { Count: > 0 } nameless)
             {
                 counts["namesLeftOut"] = nameless.Count;
+                counts["viewsWithoutNames"] = nameless
+                    .Select(v => new ViewWithoutNamesDto($"rpt.{v.Key}", v.Value)).ToList();
                 said.Add(await Text(
-                    "health.reportviews.namesLeftOut",
-                    "Some wide report views have no room for all name columns (names of links, units and sheets), so these are left out: {views}. "
-                    + "All numbers and ids are there. To get a name, join rpt.v_RegistryEntryName or rpt.v_UnitName by the id. "
-                    + "The first lines of each view list its missing names.",
-                    new Dictionary<string, string>(StringComparer.Ordinal)
-                    {
-                        ["views"] = Short(string.Join(", ", nameless.Select(v => $"rpt.{v.Key} ({v.Value.ToString(CultureInfo.InvariantCulture)})"))),
-                    },
+                    "health.reportviews.namesOmitted",
+                    "Some wide report views have no columns with the names of links, units and sheets, because one row has no room for them; "
+                    + "all numbers and ids are there.",
+                    null,
                     cancellationToken).ConfigureAwait(false));
             }
 

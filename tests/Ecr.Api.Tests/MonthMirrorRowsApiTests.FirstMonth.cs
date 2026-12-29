@@ -20,7 +20,7 @@ namespace Ecr.Api.Tests;
 /// that month leaves the row out; the months that are not approved have it.
 /// </summary>
 /// <remarks>MUTATION: let <c>RowStore.GetLateRowIdsAsync</c> return nothing - red.</remarks>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorLateRowsTests
 {
     /// <summary>Documents with a table per month: every month is a page of its own, the first one too.</summary>
     [Fact]

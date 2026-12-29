@@ -1,6 +1,8 @@
 // src/Ecr.Application/Permits/Validity/PermitMonthCoverage.cs
 using System.Globalization;
+using Ecr.Application.Common;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Permits.Validity;
@@ -223,8 +225,11 @@ public static class PermitMonthCoverage
 
     /// <summary><see cref="DescribeMonthsNumeric"/> of month period keys (<c>yyyyMM</c>).</summary>
     /// <param name="periodKeys">Period keys, in any order.</param>
-    public static string DescribePeriods(IEnumerable<int> periodKeys)
-        => DescribeMonthsNumeric([.. periodKeys.Select(p => new DateOnly(p / 100, p % 100, 1))]);
+    /// <param name="kind">Kind of the periods: the others are named one by one, as <c>Q1 2026, Q2 2026</c>; <c>null</c> - months.</param>
+    public static string DescribePeriods(IEnumerable<int> periodKeys, PeriodKind? kind = null)
+        => kind is null or PeriodKind.Monthly
+            ? DescribeMonthsNumeric([.. periodKeys.Select(p => new DateOnly(p / 100, p % 100, 1))])
+            : string.Join(", ", periodKeys.Distinct().Order().Select(p => ExportFileName.Period(p, kind.ToString())));
 
     /// <summary>Consecutive months grouped: (first month, last month) of each run, in order.</summary>
     /// <param name="months">Months (first days).</param>

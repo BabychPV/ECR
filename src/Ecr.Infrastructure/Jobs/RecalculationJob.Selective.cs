@@ -404,9 +404,14 @@ public sealed partial class RecalculationJob
         // прогін q (порядок Id — без годинників) — q рахувався зі старих чисел p: ланцюжок, що мав дописати q, скасували чи він
         // упав, або p порахував системний прогін одного періоду (авто, залежні B179). Без цього правила q не прокинувся б ніколи.
         // ✎ S1: "newer" means the owner's NUMBERS are newer (NumbersChangedRunId) — an unchanged rerun of p does not count.
+        // H20: a month whose last calculation gave the same numbers kept its older run; asked only where an owner is newer than that run.
+        var newest = yearOpen.Where(current.ContainsKey).Select(p => current[p].Numbers).DefaultIfEmpty(0L).Max();
+        var lastCalculations = await LastCalculationsAsync([.. open.Select(m => current[m].Id).Where(id => id < newest)], ct).ConfigureAwait(false);
+        long LastCalculationOf(int month) => lastCalculations.GetValueOrDefault(current[month].Id, current[month].Id);
+
         var behind = open.Where(q => probe is not { OwnChangesOnly: true } && yearOpen.Any(p => p < q
                                                         && current.TryGetValue(p, out var owner)
-                                                        && owner.Numbers > current[q].Id
+                                                        && owner.Numbers > LastCalculationOf(q)
                                                         && reads(p, q))).ToHashSet();
         if (skip && behind.Count > 0)
         {
@@ -427,7 +432,9 @@ public sealed partial class RecalculationJob
 
         // (4) Документні входи D-562: зміна в момент T будить місяці з межею ≤ T — межі за зростанням, двійковий пошук.
         var bySince = open.OrderBy(Since).ToList();
-        var (docLevel, sourceMonths) = await DocumentLevelProbeAsync(projectId, documentId, year, ct, probe).ConfigureAwait(false);
+        // Only a press for the whole document says that nothing has changed for all sheets of a month; a probe looks at a run that is over.
+        var oldQuarters = probe is null && request.SheetDefId is null ? new Dictionary<int, QuarterRecord>() : null;
+        var (docLevel, sourceMonths) = await DocumentLevelProbeAsync(projectId, documentId, year, ct, probe, oldQuarters).ConfigureAwait(false);
         int lo = 0, hi = bySince.Count;
         while (lo < hi)
         {
@@ -461,6 +468,19 @@ public sealed partial class RecalculationJob
             {
                 return flagged;
             }
+
+            // A month whose run left out what the press calculates is still ahead of the press: its step records the state, or nothing does.
+            // One whose run does not say what it calculated can't be given the quarters: it is calculated, and its new run records them.
+            var unsaid = await KeepQuartersAsync(
+                    documentId,
+                    [.. open.Where(m => leftOut?.Contains(m) != true && oldQuarters?.ContainsKey(m) == true).Select(m => oldQuarters![m])], ct)
+                .ConfigureAwait(false);
+            flagged.UnionWith(unsaid);
+            open = [.. open.Where(m => !unsaid.Contains(m))];
+            if (open.Count == 0)
+            {
+                return flagged;
+            }
         }
 
         // (5) Читач результатів місяця-власника (скрипт, колонка Calculated з чужим власником) з новішим прогоном власника —
@@ -477,13 +497,13 @@ public sealed partial class RecalculationJob
         {
             foreach (var owner in yearOpen.Where(current.ContainsKey))
             {
-                if (!open.Exists(m => m != owner && current[m].Id < current[owner].Numbers))
+                if (!open.Exists(m => m != owner && LastCalculationOf(m) < current[owner].Numbers))
                 {
                     continue;
                 }
 
                 foreach (var reader in (await readersOf(owner).ConfigureAwait(false))
-                             .Where(r => open.Contains(r) && current[r].Id < current[owner].Numbers))
+                             .Where(r => open.Contains(r) && LastCalculationOf(r) < current[owner].Numbers))
                 {
                     if (skip && owner < reader
                         && (await ReallyBehindAsync(documentId, [reader], [owner], static (_, _) => true, ct, probe).ConfigureAwait(false))
@@ -572,6 +592,32 @@ public sealed partial class RecalculationJob
         }
 
         return result;
+    }
+
+    private sealed record LastCalculation(long Id, long? Confirmed);
+
+    /// <summary>The runs whose last calculation left no run of its own (<see cref="ModuleProfile.LastCalculationOf"/>), by run.</summary>
+    /// <param name="runIds">Present runs of one document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<Dictionary<long, long>> LastCalculationsAsync(IReadOnlyCollection<long> runIds, CancellationToken ct)
+    {
+        if (runIds.Count == 0)
+        {
+            return [];
+        }
+
+        var asked = System.Text.Json.JsonSerializer.Serialize(runIds);
+        return (await db.Database
+                .SqlQuery<LastCalculation>(
+                    $"""
+                     SELECT r.Id, CAST(CASE WHEN ISJSON(r.ModulesProfileJson) = 1 THEN JSON_VALUE(r.ModulesProfileJson, '$.confirmedRun') END AS bigint) AS Confirmed
+                       FROM calc.CalculationRun AS r
+                      WHERE r.Id IN (SELECT CAST(j.[value] AS bigint) FROM OPENJSON({asked}) AS j)
+                     """)
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .Where(r => r.Confirmed is not null)
+            .ToDictionary(r => r.Id, r => Math.Max(r.Id, r.Confirmed!.Value));
     }
 
     /// <summary>What a script reads of other months.</summary>
@@ -959,7 +1005,9 @@ public sealed partial class RecalculationJob
     /// </remarks>
     private async Task<(Func<DateTime, Task<bool>> DocumentLevel,
             Func<IReadOnlyList<(int Month, DateTime Since)>, Task<HashSet<int>>>? SourceMonths)>
-        DocumentLevelProbeAsync(int projectId, long documentId, int year, CancellationToken ct, MonthProbe? probe = null)
+        DocumentLevelProbeAsync(
+            int projectId, long documentId, int year, CancellationToken ct, MonthProbe? probe = null,
+            Dictionary<int, QuarterRecord>? oldQuarters = null)
     {
         var versions = (await DocumentTablesAsync(db, documentId, ct).ConfigureAwait(false))
             .Select(t => new { t.TemplateVersionId, t.TemplateId })
@@ -994,7 +1042,7 @@ public sealed partial class RecalculationJob
 
         return (documentLevel, sourceDocuments.Length == 0
             ? null
-            : months => SourceMonthsProbe(projectId, documentId, year, sources, months, ct, probe));
+            : months => SourceMonthsProbe(projectId, documentId, year, sources, months, ct, probe, oldQuarters));
     }
 
     /// <summary>
@@ -1009,7 +1057,8 @@ public sealed partial class RecalculationJob
     /// next time (safe) rather than a skip.
     /// </remarks>
     private async Task<SeenSourceStates?> SourceWatermarksAsync(
-        int projectId, long documentId, int year, IReadOnlyList<(int Month, DateTime Since)> months, MonthProbe? probe, CancellationToken ct)
+        int projectId, long documentId, int year, IReadOnlyList<(int Month, DateTime Since)> months, MonthProbe? probe, CancellationToken ct,
+        Dictionary<int, QuarterRecord>? oldQuarters = null)
     {
         if (dependencyGraph is null)
         {
@@ -1017,7 +1066,7 @@ public sealed partial class RecalculationJob
         }
 
         int[] periods = [.. months.Select(m => m.Month).Distinct()];
-        var recorded = (await db.CalculationRuns.AsNoTracking()
+        var newest = (await db.CalculationRuns.AsNoTracking()
                 .Where(CurrentAsOf(probe))
                 .Where(r => r.ProjectId == projectId && r.DocumentId == documentId
                             && r.PeriodKey != null && periods.Contains(r.PeriodKey.Value))
@@ -1025,7 +1074,8 @@ public sealed partial class RecalculationJob
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
             .GroupBy(r => r.Period)
-            .ToDictionary(g => g.Key, g => SeenSourceStates.Parse(g.MaxBy(r => r.Id)!.SourceStateJson));
+            .ToDictionary(g => g.Key, g => g.MaxBy(r => r.Id)!);
+        var recorded = newest.ToDictionary(r => r.Key, r => SeenSourceStates.Parse(r.Value.SourceStateJson));
         if (recorded.Values.All(r => r is null))
         {
             return null;
@@ -1052,7 +1102,102 @@ public sealed partial class RecalculationJob
             return null;
         }
 
+        foreach (var (month, run) in newest)
+        {
+            if (oldQuarters is not null && Persistence.DocumentSourceIssues.WithQuarters(run.SourceStateJson, current) is not null)
+            {
+                oldQuarters[month] = new QuarterRecord(run.Id, month, run.SourceStateJson!, current);
+            }
+        }
+
         return SeenSourceStates.Parse(current) is { } now ? new SeenSourceStates(recorded, now, SeenSourceStates.Parse(legacy)) : null;
+    }
+
+    /// <summary>F231: a run that recorded the quarters of its sources under the old numbers.</summary>
+    /// <param name="Id">The run.</param>
+    /// <param name="Period">Its period.</param>
+    /// <param name="Recorded">Its state.</param>
+    /// <param name="Current">The state now.</param>
+    private sealed record QuarterRecord(long Id, int Period, string Recorded, string Current);
+
+    /// <summary>What <see cref="KeepQuartersAsync"/> writes into a run.</summary>
+    /// <param name="Id">The run.</param>
+    /// <param name="S">Its state with the quarters under their own numbers (<see cref="Persistence.DocumentSourceIssues.WithQuarters"/>).</param>
+    private sealed record KeptState(long Id, string S);
+
+    /// <summary>
+    /// F231: a quarter nothing has changed for is not calculated, so no new run records its sources, and the note "calculated from older source
+    /// data" would stay after every press. Its present run gets the quarters under their own numbers: the month if the run calculated all of it,
+    /// otherwise only the sheets it calculated. A sheet that is approved has kept its numbers, and its note comes back when it is returned.
+    /// </summary>
+    /// <remarks>At most three commands, whatever the number of runs; none when no run has quarters under the old numbers.</remarks>
+    /// <returns>The periods whose run does not say what it calculated: nothing was written, only a new run removes the note.</returns>
+    private async Task<List<int>> KeepQuartersAsync(long documentId, List<QuarterRecord> runs, CancellationToken ct)
+    {
+        if (runs.Count == 0)
+        {
+            return [];
+        }
+
+        var ids = runs.ConvertAll(r => r.Id);
+        var judged = await db.CalculationRuns.AsNoTracking()
+            .Where(r => ids.Contains(r.Id))
+            .Select(r => new { r.Id, r.StartedAt, r.FullAsOfUtc, r.ModulesProfileJson })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var full = judged
+            .Where(r => Persistence.FullCalculation.ByItself(r.StartedAt, r.FullAsOfUtc, r.ModulesProfileJson)).Select(r => r.Id).ToHashSet();
+        var openOnly = judged
+            .Where(r => !full.Contains(r.Id) && Persistence.FullCalculation.HoldsOpenSheets(r.StartedAt, r.FullAsOfUtc, r.ModulesProfileJson))
+            .Select(r => r.Id).ToHashSet();
+        var periods = runs.Where(r => openOnly.Contains(r.Id)).Select(r => r.Period).ToList();
+        var sheets = periods.Count == 0
+            ? []
+            : (await (
+                    from i in db.TableInstances.AsNoTracking()
+                    where i.DocumentId == documentId && periods.Contains(i.PeriodKeyValue)
+                    join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                    where !db.ApprovalStates.Any(x => x.DocumentId == documentId && x.PeriodKey == i.PeriodKeyValue
+                                                      && x.SheetDefId == t.SheetDefId && x.SheetCopyId == i.SheetCopyId
+                                                      && x.Status == Domain.Enums.DocumentStatus.Approved)
+                    select new { Period = i.PeriodKeyValue, t.SheetDefId, i.SheetCopyId })
+                .Distinct()
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ConvertAll(s => (s.Period, Sheet: (s.SheetDefId, s.SheetCopyId)));
+
+        var unsaid = runs.Where(r => !full.Contains(r.Id) && !openOnly.Contains(r.Id)).Select(r => r.Period).ToList();
+        var kept = new List<KeptState>();
+        foreach (var run in runs)
+        {
+            var state = full.Contains(run.Id)
+                ? Persistence.DocumentSourceIssues.WithQuarters(run.Recorded, run.Current)
+                : openOnly.Contains(run.Id)
+                    ? Persistence.DocumentSourceIssues.WithQuarters(
+                        run.Recorded, run.Current, [.. sheets.Where(s => s.Period == run.Period).Select(s => s.Sheet)])
+                    : null;
+            if (state is not null)
+            {
+                kept.Add(new KeptState(run.Id, state));
+            }
+        }
+
+        if (kept.Count == 0)
+        {
+            return unsaid;
+        }
+
+        var asked = System.Text.Json.JsonSerializer.Serialize(kept);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            UPDATE r
+               SET SourceStateJson = j.S
+              FROM OPENJSON({asked}) WITH (Id bigint, S nvarchar(max)) AS j
+             INNER LOOP JOIN calc.CalculationRun AS r WITH (FORCESEEK (PK_CalculationRun (Id))) ON r.Id = j.Id
+             WHERE r.Status = N'Current'
+            """,
+            ct).ConfigureAwait(false);
+        return unsaid;
     }
 
     /// <summary>
@@ -1077,7 +1222,8 @@ public sealed partial class RecalculationJob
     /// </remarks>
     private async Task<HashSet<int>> SourceMonthsProbe(
         int projectId, long documentId, int year, IReadOnlyList<(int ConsumerTemplateId, NightlySource Source)> sources,
-        IReadOnlyList<(int Month, DateTime Since)> months, CancellationToken ct, MonthProbe? probe = null)
+        IReadOnlyList<(int Month, DateTime Since)> months, CancellationToken ct, MonthProbe? probe = null,
+        Dictionary<int, QuarterRecord>? oldQuarters = null)
     {
         var woken = new HashSet<int>();
         if (months.Count == 0)
@@ -1105,7 +1251,7 @@ public sealed partial class RecalculationJob
             .ToDictionary(g => g.Key, g => g.ToList());
 
         var rows = new HashSet<(int P, DateTime Since, long Document, int? Covering, int? Anchor)>();
-        var seen = await SourceWatermarksAsync(projectId, documentId, year, months, probe, ct).ConfigureAwait(false);
+        var seen = await SourceWatermarksAsync(projectId, documentId, year, months, probe, ct, oldQuarters).ConfigureAwait(false);
         foreach (var (consumerTemplateId, source) in sources)
         {
             var edges = snapshot?.TemplateDependencies
@@ -1149,7 +1295,9 @@ public sealed partial class RecalculationJob
                     }
 
                     // H04: a month the source has no instance of can still be read from another one; only the recorded state tells of a change.
-                    foreach (var absent in read.Select(m => ((month / 100) * 100) + m).Where(p => own.TrueForAll(o => o.PeriodKeyValue != p)))
+                    // A source is a document of the same project, so its periods are as long as the reader's.
+                    foreach (var absent in read.Select(m => Persistence.DocumentSourceIssues.OwnerPeriod(consumerKind, month / 100, m)).Distinct()
+                                 .Where(p => own.TrueForAll(o => o.PeriodKeyValue != p)))
                     {
                         if (seen?.Changed(month, prefix, absent) == true)
                         {

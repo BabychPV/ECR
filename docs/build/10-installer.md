@@ -310,7 +310,7 @@ Bundle» перетворює установку на переговори з а
 | Умова | властивість `WORKER_ENABLED`, **типово `1`** (з I2-2): служба реєструється і стартує разом з `EcrApi` |
 | Вимкнути | `WORKER_ENABLED=0` у msiexec або `deploy-ecr.ps1 -DisableWorker` (§10); `deploy-ecr.ps1` на SQL Server Express вимикає сам |
 | Обліковий запис | той самий `SERVICE_ACCOUNT`/`SERVICE_PASSWORD`, що в `EcrApi`; порожній → служба зареєстрована, але не стартує (§1.4) |
-| Старт, відновлення | `auto` + `DelayedAutoStart`, три спроби рестарту, як у `EcrApi` |
+| Старт, відновлення | `auto` + `DelayedAutoStart`, два рестарти за добу, як у `EcrApi` |
 | Секрети | рядок підключення — `HKLM\...\Services\EcrWorker\Environment` (`deploy-ecr.ps1`), не файл (D-11). ⛔ **`Environment` служби НЕ переживає оновлення MSI** (перевірено джобом `msi-install`, див. нижче): після кожного оновлення — повторити `deploy-ecr.ps1` |
 | Налаштування пулу | `worker.settings.json` поруч з exe — **типові значення збірки**, оновлення його перезаписує (як `appsettings.json`). Майданчик — `ECR_Jobs__Workers__Count`/`__MemoryLimitMb`/`__JobMemoryLimitMb`/`__MaxDuration` у тому ж `Environment` служби `EcrWorker`: перекривають файл, але ✎ 2026-09-30 **разом з рештою `Environment` НЕ переживають оновлення MSI** (`MajorUpgrade` перевстановлює службу; `deploy-ecr.ps1` цих змінних не пише — після оновлення їх треба виставити знову вручну, `docs/admin/operations-runbook.md` §10.3). Стійке до оновлення місце для них — лише `worker.settings.json`, і то як типові значення збірки (оновлення його перезаписує), тож стійкого місця для налаштувань майданчика немає |
 
@@ -364,8 +364,9 @@ Bundle» перетворює установку на переговори з а
    запис служби) — читання. Застосунок приймає `bootstrap.secret` лише з
    власником Administrators/SYSTEM, інакше відхиляє його з Critical у журналі.
 3. Реєструє службу `EcrApi` з відкладеним автостартом і відновленням після
-   збою (три спроби, потім пауза).
-4. Додає правило брандмауера на порт застосунку — **лише для профілю домену**.
+   збою (два рестарти через 30 с, третій збій за добу лишає службу зупиненою).
+4. Додає правило брандмауера на порт застосунку — **лише для профілю домену й лише з локальної
+   підмережі** (`Scope="localSubnet"`): для інших мереж правило додає адміністратор вручну.
 5. Реєструє джерело журналу подій `ECR`.
 5a. За `WORKER_ENABLED=1` — ще й службу `EcrWorker` (пул перерахунку, §1.6);
    типово — так (з I2-2).
@@ -486,9 +487,9 @@ Include=...>` жодного `.sln`.
 ### 5.4 `installer/Ecr.Installer/Service.wxs`
 
 `ServiceConfig DelayedAutoStart="yes"` — служба стартує після мережі й SQL.
-`util:ServiceConfig` — три спроби відновлення, четверта навмисно ні (той
-самий принцип, що `ФВ-12.4a`). `fw:FirewallException Profile="domain"` —
-лише домен, не Public/Private.
+`util:ServiceConfig` — два рестарти через 30 с, третій збій за добу навмисно без рестарту (той
+самий принцип, що `ФВ-12.4a`). `fw:FirewallException Profile="domain" Scope="localSubnet"` —
+лише домен, не Public/Private, і лише локальна підмережа.
 
 ### 5.5 `installer/Ecr.Installer/Strings.wxl`
 
@@ -807,7 +808,7 @@ $bp = Read-Host -AsSecureString -Prompt 'Пароль bootstrap-адмініст
    існує (сама її не створює — на відміну від `verify-sql-scripts.ps1`, який працює на
    тимчасовій); сертифікат Data Protection; ✎ 2026-09-30: обраний транспорт і сертифікат HTTPS (нижче).
 2. **Схема** — та сама послідовність, що `verify-sql-scripts.ps1`
-   (`docs/build/09-commands.md` §3), **без** `09-seed.sql` (застосунок
+   (`docs/build/09-commands.md` §3), **без** сіду `Sql/seed/` (застосунок
    виконує його сам при першому старті) і без `14-agent-jobs.sql`, якщо не
    задано `-FirstDeployment`. Виконується під `-SqlLogin`/інтегрованими
    обліковими даними ВИКОНАВЦЯ скрипта — `-ServiceAccount` тут узагалі не

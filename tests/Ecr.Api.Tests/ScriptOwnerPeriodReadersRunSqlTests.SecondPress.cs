@@ -268,11 +268,11 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     [Trait("Requirement", "fx-year-needs-no-second-press")]
     public async Task A_total_of_the_year_that_a_script_reads_costs_one_pass_per_month()
     {
-        // Measured: 1306 commands (once 1305). About 80 are the job of the formula; each of the 12 passes costs about 102: 28 for the configuration
-        // (bindings, versions, reads, units), 28 for the document (tables, rows, cells, periods), 18 for its runs, results and marks, 11 for approvals
-        // and closing, 10 write, 7 are locks, ids and savepoints. Every pass is a job of its own and asks each of them once or twice: none is
-        // repeated per row, column or month. One pass more is over the ceiling.
-        const int Ceiling = 1350;
+        // Measured: 1351 commands without the cleaning of replaced runs. Then the services of the test got the configuration of a host, and with it the
+        // cleaning that a server does after every pass: 7 commands (are the indexes there, does a submission wait, four tables, the run), about 1440.
+        // About 80 are the job of the formula. Every pass is a job of its own and asks each question once or twice: none is repeated per row, column or
+        // month. One pass more is over the ceiling.
+        const int Ceiling = 1480;
         var world = await WithTwelveMonthsAsync(await ArrangeEmptyAsync(TemplateLayout.YearWithMonthColumns));
 
         // Formulas all the way: a template formula never reads the result of a methodology (D-69).

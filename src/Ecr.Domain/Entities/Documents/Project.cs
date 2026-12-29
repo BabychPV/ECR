@@ -381,29 +381,36 @@ public sealed class Project : Entity<int>
 
     /// <summary>Перевірка <see cref="Unarchive"/> без зміни стану — для запиту, що ставить нічне повернення року в чергу.</summary>
     /// <exception cref="DomainException"><c>ECR-PRD-0409</c> — як у <see cref="Unarchive"/>.</exception>
-    public void EnsureUnarchivable()
+    public void EnsureUnarchivable() => EnsureUnarchivable(Status, IsArchiving, Code);
+
+    /// <summary>The same check of a state read again, for instance under the lock of the project.</summary>
+    /// <param name="status">State of the project.</param>
+    /// <param name="isArchiving">The project is being moved to or from the archive.</param>
+    /// <param name="code">Code of the project, for the text of the refusal.</param>
+    /// <exception cref="DomainException"><c>ECR-PRD-0409</c>, as in <see cref="Unarchive"/>.</exception>
+    public static void EnsureUnarchivable(ProjectStatus status, bool isArchiving, string code)
     {
-        if (Status != ProjectStatus.Archived)
+        if (status != ProjectStatus.Archived)
         {
             throw new DomainException(
                 "ECR-PRD-0409",
-                $"Повернути в роботу можна лише заархівований проєкт; стан {Status}.",
+                $"Повернути в роботу можна лише заархівований проєкт; стан {status}.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-PRD-0409.unarchiveNotArchived",
-                    ["status"] = Status.ToString(),
+                    ["status"] = status.ToString(),
                 });
         }
 
-        if (IsArchiving)
+        if (isArchiving)
         {
             throw new DomainException(
                 "ECR-PRD-0409",
-                $"Проєкт {Code} саме переноситься в архів чи з архіву: повторіть після завершення.",
+                $"Проєкт {code} саме переноситься в архів чи з архіву: повторіть після завершення.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-PRD-0409.unarchiveInProgress",
-                    ["projectCode"] = Code,
+                    ["projectCode"] = code,
                 });
         }
     }

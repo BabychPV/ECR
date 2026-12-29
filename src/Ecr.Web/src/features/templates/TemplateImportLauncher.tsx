@@ -1,10 +1,11 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { can, useSession } from '@/shared/session/useSession';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 // ⚠ The dialog is a lazy `import()`: it is needed only after the click "Import template" and has no weight in the page chunk (D-132).
-const TemplateImportDialog = lazy(async () => ({
+const TemplateImportDialog = lazyPart(async () => ({
   default: (await import('./TemplateImportDialog')).TemplateImportDialog,
-}));
+}), DialogNotLoaded);
 
 /**
  * The template package import dialog control: `open()` opens, `dialog` — the node for the page.

@@ -516,6 +516,20 @@ public interface IRowStore
     public Task<TableInstanceRef> EnsureTableInstanceAsync(
         long documentId, int tableDefId, PeriodKey periodKey, CancellationToken ct)
         => throw new NotSupportedException("EnsureTableInstanceAsync не реалізовано цим сховищем рядків.");
+
+    /// <summary>
+    /// The sheets and months that <see cref="EnsureTableInstanceAsync"/> will lock when it creates the table in this month and a permit gives
+    /// it rows (<see cref="Permits.Bindings.IPermitBindingService.MonthsToEnterAsync"/>). A caller that holds locks of sheets takes them
+    /// together with these: afterwards it would wait with the others in hand, or go back in the order.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="tableDefId">Table.</param>
+    /// <param name="periodKey">Month without the table.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>In the order of all writers; empty (also by default) - no permit gives the table rows.</returns>
+    public Task<IReadOnlyList<SheetPeriod>> SheetsOfFirstOpeningAsync(
+        long documentId, int tableDefId, PeriodKey periodKey, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<SheetPeriod>>([]);
 }
 
 /// <summary>Ідентичність екземпляра таблиці.</summary>
@@ -544,6 +558,13 @@ public sealed record TableInstanceRef(
     /// <c>null</c> - not read, ask.
     /// </summary>
     public bool? HasLateColumns { get; init; }
+
+    /// <summary>
+    /// A sheet of the document is approved in the period of the instance, read with the instance itself. <c>false</c> - none, so the month has no
+    /// late rows (<c>LateRowRule</c>) and nobody asks for them; <c>null</c> - not read, ask <see cref="IRowStore.GetLateRowIdsAsync"/>.
+    /// </summary>
+    /// <remarks>An archived instance answers <c>null</c>. Every read that writes its own SQL has to give this column.</remarks>
+    public bool? HasApprovedSheet { get; init; }
 }
 
 /// <summary>One live row key to look up in <see cref="IRowStore.GetRowIdsOfKeysAsync"/>.</summary>

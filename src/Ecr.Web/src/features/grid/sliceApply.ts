@@ -141,6 +141,7 @@ function withManualCells(
   now: Date,
 ): NonNullable<TableSliceDto['formulaOverride']> {
   let manual: typeof info.manualCells | null = null;
+  let cells = info.overridableCells;
 
   for (const row of request.rows) {
     for (const cell of row.cells) {
@@ -150,18 +151,21 @@ function withManualCells(
       if (typeof reason === 'string' && !cell.isEmpty && cell.value !== null && cell.value !== undefined) {
         manual ??= { ...info.manualCells };
         // ✎ D-603: the grid recognises manual-instead-of-PI by the binding (`sourceCells`); `source`/`piValue` come with the re-read slice.
-        manual[key] = { reason, setBy: author, setAt: now.toISOString() };
+        const lost = info.manualCells[key]?.source === 'None';
+        manual[key] = { reason, setBy: author, setAt: now.toISOString(), ...(lost ? { source: 'None' } : {}) };
         continue;
       }
 
       if ((cell.isEmpty || cell.value === null || cell.value === undefined) && key in (manual ?? info.manualCells)) {
         manual ??= { ...info.manualCells };
+        // Point 61: no formula fills the cell any more, so once it is cleared the server does not open it again.
+        if (manual[key]?.source === 'None') cells = cells.filter((open) => open !== key);
         delete manual[key];
       }
     }
   }
 
-  return manual === null ? info : { ...info, manualCells: manual };
+  return manual === null ? info : { ...info, overridableCells: cells, manualCells: manual };
 }
 
 /** HSE401: values of the view's computed cells over the row (`null` - the cell is cleared). */

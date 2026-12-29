@@ -17,6 +17,7 @@ import { afterSaved } from './afterSaved';
 import { applyPatchLocally, patchCells, refreshStaleness } from './cellPatchRequest';
 import { noteSettleRead, runEndAlreadyRead } from './sliceReadMarks';
 import { noteSliceRead } from './sliceReadTime';
+import { refreshDividedNumbers } from '@/features/permits/history/permitHistoryRead';
 import { whenRefreshIssues } from '@/features/calculationIssues/refreshIssuesPiece';
 import { isYearLayout } from '@/features/documents/yearLayout';
 import { FormulasKind, namedJobs } from '@/features/documents/calcStatus/calcStatusModel';
@@ -134,8 +135,10 @@ function takeRecalculation(jobId: string, documentId: number, periodKey: number)
  * re-read, and the old number stood under "Recalculated". Any written month of the page's year IS the page - once, however many there are.
  */
 function pagePeriodsOf(queryClient: QueryClient, documentId: number, periodKey: number, written: readonly number[]): readonly number[] {
-  const card = queryClient.getQueryData<{ readonly templateLayout?: string | null }>(['document', documentId, periodKey]);
-  if (!isYearLayout(card?.templateLayout)) return written;
+  const card = queryClient.getQueryData<{ readonly templateLayout?: string | null; readonly periodKind?: string | null }>(
+    ['document', documentId, periodKey],
+  );
+  if (!isYearLayout(card?.templateLayout, card?.periodKind)) return written;
   const yearOf = (period: number): number => Math.trunc(period / 100);
 
   return [...new Set(written.map((period) => (yearOf(period) === yearOf(periodKey) ? periodKey : period)))];
@@ -292,15 +295,15 @@ async function settleJob(
     ? ((own.find((run) => run.kind === 'auto') ?? own.find((run) => run.kind === FormulasKind))?.jobId ?? null)
     : null;
   if (next !== null) followedAutoRuns.add(next);
-  const statusTaken = ended
+  const put = ended
     ? setCalcStatusOfEndedJob(queryClient, documentId, periodKey, settled.calcStatus)
-    : setCalcStatusIfNotNewer(queryClient, documentId, periodKey, settled.calcStatus, askedAt);
+    : setCalcStatusIfNotNewer(queryClient, documentId, periodKey, settled.calcStatus, askedAt) ? 'put' : 'none';
   const fresh = freshOfSettle(settled, asked, periodKey);
   // The server reads the slices after `calcStatus`: they are newer than what the page has just learned from it. If the page knows a newer
   // state, only the start of the request is sure.
-  const readAt = statusTaken ? Date.now() : askedAt;
+  const readAt = put === 'put' ? Date.now() : askedAt;
   for (const slice of fresh.slices ?? []) noteSliceRead(slice, readAt);
-  return { job: settled.job, fresh, statusTaken, next };
+  return { job: settled.job, fresh, statusTaken: put !== 'none', next };
 }
 
 /**
@@ -559,6 +562,7 @@ export function useCellPatch(documentId: number): {
         () => applyPatchLocally(queryClient, request, response),
         () => refreshStaleness(queryClient, documentId, request.periodKey, request.rows.map((row) => row.rowKey), request, Boolean(response.recalculationJobId)),
         () => refreshRequiredInputsAfterSave(queryClient, documentId, request.tableInstanceId, request.rows.map((row) => row.rowKey), request.rows.flatMap((row) => row.cells.map((cell) => cell.columnCode))),
+        () => refreshDividedNumbers(queryClient, documentId, request),
 
         () => {
           // ⚠ `BE-05`: `null` in the response means "no recalculation was queued"

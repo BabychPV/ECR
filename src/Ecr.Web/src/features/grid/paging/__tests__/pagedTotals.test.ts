@@ -77,6 +77,21 @@ describe('server totals of a long table', () => {
     expect(totals.view(slice, None, None).get('QTY')).toEqual({ sum: '101.5', count: 9 });
   });
 
+  it('F13: an unsaved edit of a late row does not enter the total that leaves the row out', async () => {
+    apiFetch.mockResolvedValueOnce(answer(version(6)));
+    const totals = engine();
+    totals.ask(frame);
+    await tick(0);
+    const late = {
+      ...slice,
+      columns: slice.columns.map((c) => ({ ...c, leavesLateRowsOut: c.code === 'QTY' })),
+      rows: slice.rows.map((r) => ({ ...r, addedAfterApproval: true })),
+    } as TableSliceDto;
+    const edits = new Map([['r1:QTY', { rowKey: 'r1', columnCode: 'QTY', value: '40' }]]);
+
+    expect(totals.view(late, edits, None).get('QTY')).toEqual({ sum: '100', count: 9 });
+  });
+
   it('an unsaved edit on the screen is in the sum; emptied - out of the count', async () => {
     apiFetch.mockResolvedValueOnce(answer(version(6)));
     const totals = engine();

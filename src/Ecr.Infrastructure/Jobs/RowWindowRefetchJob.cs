@@ -25,7 +25,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// </remarks>
 public sealed partial class RowWindowRefetchJob(
     EcrDbContext db, IBackgroundJobScheduler jobs, IClock clock, IMonthColumnRouter? monthRouter = null,
-    ILogger<RowWindowRefetchJob>? logger = null) : IBackgroundJob
+    ILogger<RowWindowRefetchJob>? logger = null, IProjectWindowDefaults? windowDefaults = null) : IBackgroundJob
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
 
@@ -96,7 +96,9 @@ public sealed partial class RowWindowRefetchJob(
     {
         try
         {
-            return await EmptiedWindowCells.TablesAsync(db, monthRouter?.AllVersions == true, MaxInstances, ct).ConfigureAwait(false);
+            return await EmptiedWindowCells
+                .TablesAsync(db, monthRouter?.AllVersions == true, MaxInstances, clock.UtcNow, windowDefaults, ct)
+                .ConfigureAwait(false);
         }
         catch (Exception ex) when (!ct.IsCancellationRequested)
         {

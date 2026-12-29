@@ -57,7 +57,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
+public sealed partial class PatchCellsQueryCountTests(SqlServerFixture sql, Xunit.Abstractions.ITestOutputHelper output)
 {
     /// <summary>Стеля звернень до БД на один теплий <c>PATCH</c> 100 комірок.</summary>
     /// <remarks>
@@ -290,6 +290,32 @@ public sealed class PatchCellsQueryCountTests(SqlServerFixture sql)
         Assert.Single(memory, c => c.Contains("SET DispatchedAt = @now", StringComparison.Ordinal));
         Assert.DoesNotContain(database, c => c.Contains("RecalcOutbox", StringComparison.Ordinal));
     }
+
+    /// <summary>
+    /// A table variable is made anew for every call of a command, about 3 ms of processor time each. A save of one table claims its rows, writes
+    /// its journal and queues its job without one.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "WR-04")]
+    public async Task Save_of_one_table_claims_journals_and_queues_without_table_variables()
+    {
+        var commands = await SaveCommandsAsync(Rows, DatabaseQueue).ConfigureAwait(true);
+        foreach (var command in commands)
+        {
+            var names = string.Join(", ", TableVariable().Matches(command).Select(m => m.Groups[1].Value));
+            var text = command.ReplaceLineEndings(" ");
+            output.WriteLine($"{(names.Length == 0 ? "-" : names)} | {text[..Math.Min(100, text.Length)]}");
+        }
+
+        string[] marks = ["r.RowVersion = source.RowVersion", "INSERT INTO aud.CellChange", "ecr:jobqueue-enqueue"];
+        Assert.All(marks, mark =>
+            Assert.DoesNotMatch(TableVariable(), Assert.Single(commands, c => c.Contains(mark, StringComparison.Ordinal))));
+    }
+
+    [System.Text.RegularExpressions.GeneratedRegex(@"DECLARE\s+(@\w+)\s+TABLE\s*\(")]
+    private static partial System.Text.RegularExpressions.Regex TableVariable();
 
     /// <summary>The commands of a warm save of all cells of a document with so many rows.</summary>
     private async Task<List<string>> SaveCommandsAsync(int rows, IReadOnlyDictionary<string, string> settings)

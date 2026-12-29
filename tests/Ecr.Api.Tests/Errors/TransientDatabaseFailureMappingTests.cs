@@ -147,7 +147,7 @@ public sealed class TransientDatabaseFailureMappingTests
             .Invoke(null, [exception])!;
 
     /// <summary><see cref="SqlException"/> з заданим номером: публічного конструктора немає, тож — рефлексією.</summary>
-    private static SqlException Sql(int number)
+    internal static SqlException Sql(int number)
     {
         var errorCtor = typeof(SqlError)
             .GetConstructors(BindingFlags.NonPublic | BindingFlags.Instance)

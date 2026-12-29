@@ -16,7 +16,7 @@ namespace Ecr.Api.Tests;
 /// fx-shared-number-of-approved-months: a submission calculates its own sheet and reads what the other sheets hold. So the order of the submissions
 /// says which number of another sheet was approved.
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorSharedNumberWaysTests
 {
     private const string RateColumn = "RATE";
     private const string RateRow = "RATEROW";

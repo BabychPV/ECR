@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest';
 import type { DocumentCalcStatus } from '../calcStatusModel';
 import { EcrApiError } from '@/api/client';
-import { AwaitRecalcAfterSaveMs, CalcStatusActivePollMs, CalcStatusPollMs, FastAwaitAfterSaveMs, CalcStatusStalePollMs, calcStatusPollMs, isGone } from '../useDocumentCalcStatus';
+import { AwaitRecalcAfterSaveMs, CalcStatusActivePollMs, CalcStatusIdlePollMs, CalcStatusPollMs, FastAwaitAfterSaveMs, CalcStatusStalePollMs, calcStatusPollMs, isGone } from '../useDocumentCalcStatus';
 
 /**
  * ✎ integ-issues-stale-header AC-1 (тестер b48 issues-fresh): після правки сервер ставить задачу автоперерахунку не одразу
@@ -12,8 +12,10 @@ const quiet = { resultsStale: false, activeJobs: [], staleMonths: [] } as unknow
 const now = 1_000_000;
 
 describe('calcStatusPollMs', () => {
-  it('«актуально» без задач, правки не було — не опитувати', () => {
-    expect(calcStatusPollMs(quiet, false, null, now)).toBe(false);
+  it('G17: up to date, no jobs, no edit here - once in two minutes, somebody else may change a number; no answer yet - no question', () => {
+    expect(CalcStatusIdlePollMs).toBe(120_000);
+    expect(calcStatusPollMs(quiet, false, null, now)).toBe(CalcStatusIdlePollMs);
+    expect(calcStatusPollMs(undefined, false, null, now)).toBe(false);
   });
 
   it('«актуально» без задач, але щойно збережено — щосекунди перші 10 с, далі кожні 3 с, доки не мине вікно', () => {
@@ -21,17 +23,17 @@ describe('calcStatusPollMs', () => {
     expect(calcStatusPollMs(quiet, false, now - FastAwaitAfterSaveMs + 1, now)).toBe(CalcStatusActivePollMs);
     expect(calcStatusPollMs(quiet, false, now - FastAwaitAfterSaveMs, now)).toBe(CalcStatusPollMs);
     expect(calcStatusPollMs(quiet, false, now - AwaitRecalcAfterSaveMs + 1, now)).toBe(CalcStatusPollMs);
-    expect(calcStatusPollMs(quiet, false, now - AwaitRecalcAfterSaveMs, now)).toBe(false);
+    expect(calcStatusPollMs(quiet, false, now - AwaitRecalcAfterSaveMs, now)).toBe(CalcStatusIdlePollMs);
   });
 
   it('AC-1: задачу після цього збереження вже бачили — вікно очікування закрите; після НОВОГО збереження відкривається знову', () => {
-    expect(calcStatusPollMs(quiet, false, now - 1_000, now, now - 1_000)).toBe(false);
+    expect(calcStatusPollMs(quiet, false, now - 1_000, now, now - 1_000)).toBe(CalcStatusIdlePollMs);
     expect(calcStatusPollMs(quiet, false, now - 500, now, now - 1_000)).toBe(CalcStatusActivePollMs);
   });
 
   it('AC-1: документ без жодного прогону (calculatedAt = null) — вікна очікування немає', () => {
     const never = { ...quiet, calculatedAt: null } as unknown as DocumentCalcStatus;
-    expect(calcStatusPollMs(never, false, now - 1_000, now)).toBe(false);
+    expect(calcStatusPollMs(never, false, now - 1_000, now)).toBe(CalcStatusIdlePollMs);
     expect(calcStatusPollMs({ ...never, activeJobs: [{ state: 'Queued' }] } as unknown as DocumentCalcStatus, false, now - 1_000, now)).toBe(CalcStatusActivePollMs);
   });
 

@@ -122,8 +122,8 @@ describe('CollectionRunsPanel: фільтр стану доходить до з�
     show('/admin/sources?dataSource=7');
 
     // Одна сутність належить з'єднанню 7 — поле сутності показує саме її.
-    await screen.findByLabelText('⟦collectionRuns.filterEntity⟧');
-    fireEvent.click(screen.getByLabelText('⟦collectionRuns.filterEntity⟧'));
+    await screen.findByLabelText('⟦sources.page.whatWasRead⟧');
+    fireEvent.click(screen.getByLabelText('⟦sources.page.whatWasRead⟧'));
 
     expect(await screen.findByRole('option', { name: 'Flow meter #1 (FLOW-01)' })).toBeTruthy();
   });

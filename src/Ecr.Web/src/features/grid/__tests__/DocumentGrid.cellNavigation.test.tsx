@@ -1,6 +1,6 @@
 import { createElement } from 'react';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { act, render, waitFor } from '@testing-library/react';
+import { act, createEvent, fireEvent, render, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ColumnRegular } from '@revolist/revogrid';
@@ -15,6 +15,7 @@ import {
   type CellNavigationRequest,
 } from '../cellNavigation';
 import { DocumentGrid } from '../DocumentGrid';
+import { CellsChosenEvent } from '../selection';
 
 /**
  * `FR-5.6`: the grid, on receiving a jump request, scrolls to the cell, puts
@@ -190,6 +191,24 @@ describe('перехід до комірки в сітці (ФВ-5.6)', () => {
     expect(classOf('r1', 'C2')).not.toContain('ecr-cell-nav-target');
 
     await waitFor(() => expect(currentCellNavigation()).toBeNull());
+  });
+
+  // F49: the frame stands on the cell gone to, and Ctrl+C gave the cells chosen before the jump, or nothing.
+  it('Ctrl+C after a jump gives the cell gone to', async () => {
+    show(request({ tableDefId: 9, rowKey: 'r2', columnCode: 'C2' }));
+    let told = 0;
+    const count = (): void => { told += 1; };
+    document.addEventListener(CellsChosenEvent, count);
+    await waitFor(() => expect(currentCellNavigation()).toBeNull());
+    document.removeEventListener(CellsChosenEvent, count);
+    expect(told).toBe(1);
+
+    const grid = document.querySelector('revo-grid') as HTMLElement;
+    const setData = vi.fn();
+    const copy = createEvent.copy(grid);
+    Object.defineProperty(copy, 'clipboardData', { value: { setData } });
+    fireEvent(grid, copy);
+    expect(setData.mock.calls.filter(([type]) => type === 'text/plain').map(([, text]) => String(text).trim())).toEqual(['2']);
   });
 
   it('з колонкою підписів рядків фокус зсунутий на одну колонку праворуч', async () => {

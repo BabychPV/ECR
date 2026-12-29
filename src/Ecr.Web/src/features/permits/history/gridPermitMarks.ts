@@ -3,7 +3,7 @@ import type { TableSliceDto } from '@/api/types';
 import { formatDecimal } from '@/shared/format/number';
 import { formatMonthName } from '@/shared/format/period';
 import { t } from '@/shared/i18n';
-import { cellKey, dayMonth, divideNumbers, dottedDate, isNothing, monthOf, wholeTo, type PermitGridMarks, type SplitCellMark } from './splitModel';
+import { cellKey, dayMonth, divideNumbers, dottedDate, monthOf, wholeTo, type PermitGridMarks, type SplitCellMark } from './splitModel';
 import type { SplitTarget } from './splitRequest';
 import './permitMarks.css';
 
@@ -83,6 +83,7 @@ export function withPermitMarks(
       const rowKey = rowKeyOf(props.model);
       const mark = isSplit ? marks.cells.get(cellKey(rowKey, code)) : undefined;
       const credited = marks.credited.get(cellKey(rowKey, code));
+      const whole = marks.whole.get(cellKey(rowKey, code));
       const note =
         mark !== undefined
           ? splitHint(mark)
@@ -92,8 +93,8 @@ export function withPermitMarks(
                 permit: credited.permit,
                 date: dottedDate(credited.lastDay),
               })
-            : calculated.has(code) && marks.rows.has(rowKey) && !isNothing(props.value)
-              ? t('permits.history.calculatedNotSplit')
+            : whole !== undefined
+              ? t(whole)
               : null;
       if (note === null) return own;
 
@@ -139,7 +140,9 @@ function splitHint(mark: SplitCellMark): string {
   const { month } = monthOf(mark.month.month);
   const name = formatMonthName(month);
   if (mark.isCalculated) {
-    if (!mark.outOfDate) return t('permits.divide.divided', { month: name });
+    if (mark.isSplit) return t('permits.divide.divided', { month: name });
+    // The server asks to divide only a number that a person put in place of the formula's one: not a calculated number any more (F04).
+    if (!mark.outOfDate) return t('permits.divide.typedOver', { month: name });
     const { entered, number } = divideNumbers(mark);
 
     return t('permits.divide.outOfDate', { month: name, entered: formatDecimal(entered) ?? entered, number: formatDecimal(number) ?? number, ...wholeTo(mark) });

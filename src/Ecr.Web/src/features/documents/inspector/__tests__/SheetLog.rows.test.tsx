@@ -31,10 +31,10 @@ const RowItem = {
   reason: null,
 };
 
-function mount(items: unknown[]): void {
+function mount(items: unknown[], more: object = {}): void {
   vi.stubGlobal(
     'fetch',
-    vi.fn(async () => new Response(JSON.stringify({ items, nextCursor: null }), {
+    vi.fn(async () => new Response(JSON.stringify({ items, nextCursor: null, ...more }), {
       status: 200,
       headers: { 'Content-Type': 'application/json' },
     })),
@@ -59,6 +59,12 @@ afterEach(() => {
 });
 
 describe('SheetLog: додавання й видалення рядків', () => {
+  it('F183L1: says that some entries may be missing, also when it lists none', async () => {
+    mount([], { mayMissEntries: true });
+
+    expect(await screen.findByText(/inspector\.sheetHistoryMayMiss/)).toBeTruthy();
+  });
+
   it('додано і видалено рядок — окремі події з таблицею, ключем, автором і походженням, без кнопки переходу', async () => {
     mount([{ ...RowItem, action: 'RowDeleted', origin: 'UserEdit', rowKey: 'OLD_3' }, RowItem]);
 

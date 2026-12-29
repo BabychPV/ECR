@@ -4,6 +4,8 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { DocumentTableDto, TableSliceDto } from '@/api/types';
+import { DocumentPeriodContext } from '@/features/documents/documentPeriod';
+import { markPendingRejected, pendingRejections, putPendingEdit, resetPending } from '@/features/grid/pendingStore';
 import { seedSlice } from '@/features/grid/paging/__tests__/paging.fixtures';
 import { testTheme } from '@/test/render';
 import { permitHistoryKey, type DocumentPermitHistory } from '../api';
@@ -37,6 +39,7 @@ vi.mock('@/features/permits/history/api', async (importOriginal) => ({
 afterEach(() => {
   cleanup();
   saveCellSplits.mockReset();
+  resetPending();
   addHeaderPermit.mockReset();
 });
 
@@ -207,6 +210,25 @@ describe('HeaderSplitBanner (jh2/jh3)', () => {
     });
   });
 
+  it('one number typed and refused for a row is not named in this window: it stays when the parts are saved', async () => {
+    const edit = { rowKey: 'NO2', columnCode: 'Feb', value: '30', isEmpty: false, baseVersion: 'V1' };
+    putPendingEdit(51, 202602, edit);
+    expect(markPendingRejected(51, 202602, [{ edit, message: 'split it', scope: 'cell' }])).toBe(1);
+    saveCellSplits.mockResolvedValue(history);
+    wrap(<HeaderSplitBanner documentId={3} periodKey={202602} tables={tables} readOnly={false} />);
+    fireEvent.click(screen.getByRole('button', { name: 'permits.header.splitAll' }));
+    const dialog = screen.getByRole('dialog');
+    fireEvent.change(within(dialog).getByLabelText(/^Nitrogen dioxide · permits\.split\.part \{"part":"A"\}/), { target: { value: '12.6' } });
+    fireEvent.change(within(dialog).getByLabelText(/^Nitrogen dioxide · permits\.split\.part \{"part":"B"\}/), { target: { value: '14.1' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: 'permits.split.save' }));
+
+    await waitFor(() => expect(saveCellSplits).toHaveBeenCalledTimes(1));
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 0));
+    });
+    expect(pendingRejections(51, 202602).get('NO2:Feb')?.edit.value).toBe('30');
+  });
+
   it('a row on a page that was never loaded: Save waits for its version and value, then sends them', async () => {
     saveCellSplits.mockResolvedValue(history);
     const line = headerSplitLinesOf(history, tables).find((candidate) => candidate.row.rowKey === 'NO2')!;
@@ -324,6 +346,37 @@ describe('HeaderPermitSection (jh1)', () => {
     expect(addHeaderPermit).toHaveBeenCalledWith(3, expect.objectContaining({ validFrom: '2026-02-01' }));
     expect(note.textContent).toContain('permits.header.addedWhole');
     expect(note.textContent).not.toContain('permits.header.added ');
+  });
+
+  it.each([
+    ['2026-04-01', '2026-06-30', '01.04.2026'],
+    [null, null, null],
+  ])('quarter 2 (from %s): the form starts at the first day of the quarter; days not known yet - no date and no saving', async (start, end, shown) => {
+    const queries = client();
+    queries.setQueryData([...queryKeys.registries.entries('PRM_WATER'), 'document', 3], [
+      { id: 11, code: 'E1', display: 'KZ04TST00000004', validFrom: '2021-02-15', validTo: '2027-02-14' },
+      { id: 12, code: 'E2', display: 'KZ05TST00000005', validFrom: '2026-02-15', validTo: '2031-02-14' },
+    ]);
+    wrap(
+      <DocumentPeriodContext.Provider value={{ periodKey: 202602, kind: 'Quarterly', start, end }}>
+        <HeaderPermitSection documentId={3} periodKey={202602} fieldCode="PermitNo" registryCode="PRM_WATER" currentEntryId={11} canEdit />
+      </DocumentPeriodContext.Provider>,
+      queries,
+    );
+    fireEvent.click(screen.getByRole('button', { name: '+ permits.history.add' }));
+    const form = screen.getByRole('form', { name: 'permits.header.addTitle' });
+    fireEvent.click(within(form).getByRole('textbox', { name: 'permits.history.permit' }));
+    fireEvent.click(await screen.findByRole('option', { name: /KZ05TST00000005/ }));
+
+    const keeps = form.querySelector('[data-add-keeps]');
+    const save = within(form).getByRole('button', { name: 'permits.history.addSubmit' });
+    if (shown === null) {
+      expect(keeps).toBeNull();
+      expect(save).toHaveProperty('disabled', true);
+    } else {
+      expect(keeps?.textContent).toContain(`"from":"${shown}"`);
+      expect(save).toHaveProperty('disabled', false);
+    }
   });
 
   it('shows the header history and adds a permit from a date to the header with the period', async () => {

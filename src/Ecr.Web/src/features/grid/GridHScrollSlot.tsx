@@ -1,6 +1,7 @@
 import { lazy, Suspense, type JSX } from 'react';
 import type { GridHScrollProps } from './GridHScroll';
 import './gridHScroll.css';
+import { loadTwice } from '@/shared/ui/partFailures';
 
 const load = () => import('./GridHScroll');
 
@@ -16,12 +17,10 @@ function EmptyTrack(): JSX.Element {
 // ⛔ Grid chunk budget (PSS-20): the bar has nothing to do before the table is drawn, and it is asked for with the workspace, before the rows are. It
 // could not be loaded, twice - the track stays empty; the wheel and the arrows scroll the table as ever.
 const Bar = lazy(() =>
-  load()
-    .catch(load)
-    .then(
-      (module) => ({ default: module.GridHScroll }),
-      () => ({ default: EmptyTrack }),
-    ),
+  loadTwice(load).then(
+    (module) => ({ default: module.GridHScroll }),
+    () => ({ default: EmptyTrack }),
+  ),
 );
 
 /** The horizontal scroll of the table (`GridHScroll`); until it is loaded, its empty track in the same place and of the same size. */

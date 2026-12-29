@@ -115,6 +115,51 @@ describe('IssuesPanel: свіжість проблем розрахунку (int
   });
 });
 
+/**
+ * D-616: what the list of documents does not count is shown below the counted lines and counted nowhere.
+ * Mutations: `noted` drawn above the sections, or with its number - the first is red; `noted` not in `single` - the second.
+ */
+describe('IssuesPanel: lines that are not counted', () => {
+  const changed = item({ id: 'n1', sheetKey: null, sheetName: '', sheetKeys: [], kind: 'source', severity: 'warning', problem: 'Changed since the approval', count: 4, unit: 'months' });
+  const showNoted = (issues: DocumentIssues): void => {
+    render(
+      <MantineProvider theme={testTheme}>
+        <IssuesPanel
+          issues={issues}
+          totals={issueTotals(issues, 'A')}
+          activeSheet="A"
+          activeSheetName="Sheet A"
+          onGo={() => undefined}
+          onSplit={() => undefined}
+          checkedPeriod="June 2026"
+          checkedAt={null}
+        />
+      </MantineProvider>,
+    );
+  };
+
+  it('stand below the counted ones, without a number, and add nothing to the totals', () => {
+    const issues: DocumentIssues = { checked: true, items: [item({ id: 'a1' })], noted: [changed] };
+    showNoted(issues);
+
+    expect([...document.querySelectorAll('[data-issue-id]')].map((row) => row.getAttribute('data-issue-id'))).toEqual(['a1', 'n1']);
+    expect(document.querySelector('[data-issues-noted] [data-issue-id="n1"]')).not.toBeNull();
+    expect(document.querySelector('[data-issue-id="n1"] [data-issue-count]')).toBeNull();
+    expect(document.querySelector('[data-issue-id="a1"] [data-issue-count]')).not.toBeNull();
+    expect(issueTotals(issues, 'A')).toMatchObject({ sheet: 1, document: 1 });
+  });
+
+  it('are shown next to "nothing to fix"; one of another sheet is reached by "Whole document"', () => {
+    showNoted({ checked: true, items: [], noted: [changed, { ...changed, id: 'n2', sheetKeys: ['B'] }] });
+
+    expect(document.querySelector('[data-issues-empty]')).not.toBeNull();
+    expect(document.querySelector('[data-issue-id="n1"]')).not.toBeNull();
+    expect(document.querySelector('[data-issue-id="n2"]')).toBeNull();
+    fireEvent.click(screen.getByText(/scopeDocument/));
+    expect(document.querySelector('[data-issue-id="n2"]')).not.toBeNull();
+  });
+});
+
 describe('IssuesPanel: проблема джерела лише на своїх аркушах (integ-issues-source-this-sheet)', () => {
   const sourceIssue = (sheetKeys: string[]): IssueItem =>
     item({ id: 's1', sheetKey: null, sheetName: '', sheetKeys, kind: 'source', problem: 'No gas composition in November 2026', count: 3 });

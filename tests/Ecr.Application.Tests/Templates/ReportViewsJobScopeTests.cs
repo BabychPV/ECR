@@ -90,6 +90,55 @@ public sealed class ReportViewsJobScopeTests(SqlServerFixture sql)
         Assert.Equal(1, generator.StableRuns());
     }
 
+    /// <summary>
+    /// F336: older versions whose views change with the new one (F60) come last, after the views reports read and the data sets. The job says that these
+    /// are ready only if the stable ones were made.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task The_older_versions_come_last(bool stableFails)
+    {
+        var (templateId, v1) = await ArrangeDraftAsync($"O{_tag}", "1");
+        var (_, v2) = await ArrangeDraftAsync($"O{_tag}", "2", templateId);
+        await PublishAsync(v1, new ReportViewStatus(), Substitute.For<IBackgroundJobScheduler>());
+        await PublishAsync(v2, new ReportViewStatus(), Substitute.For<IBackgroundJobScheduler>());
+        var order = new List<string>();
+        var generator = Substitute.For<IReportViewGenerator>();
+        generator.GenerateVersionViewsAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call =>
+        {
+            order.Add(call.Arg<int>() == v2 ? "new version" : "old version");
+            return Task.CompletedTask;
+        });
+        generator.GenerateStableViewsAsync(templateId, v2, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            order.Add("stable");
+            return stableFails ? Task.FromException(new InvalidOperationException("too wide")) : Task.CompletedTask;
+        });
+        generator.OtherVersionsAsync(Arg.Is<IReadOnlyCollection<int>>(ids => ids.Single() == v2), Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<int>>([v1]));
+        var datasets = Substitute.For<IReportDatasetViewGenerator>();
+        datasets.GenerateAsync(null, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            order.Add("data sets");
+            return Made();
+        });
+        var progress = Substitute.For<IJobProgress>();
+        progress.When(p => p.ReportAsync(Arg.Any<int>(), Arg.Is<string?>(m => m != null && m.Contains(ReportViewsJob.OlderVersionsKey)), Arg.Any<CancellationToken>()))
+            .Do(_ => order.Add("ready"));
+
+        await using var db = sql.CreateContext();
+        var failure = await Record.ExceptionAsync(() => new ReportViewsJob(db, generator, new ReportViewStatus(), datasets)
+            .ExecuteAsync(new ReportViewsTask(templateId, v2), progress, CancellationToken.None));
+
+        Assert.Equal(stableFails, failure is not null);
+        Assert.Equal(
+            stableFails ? "new version, stable, data sets, old version" : "new version, stable, data sets, ready, old version",
+            string.Join(", ", order));
+    }
+
     /// <summary>The views of one version failed, the stable ones are new: the data sets read them, so they are made again; the job still fails.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
@@ -148,7 +197,13 @@ public sealed class ReportViewsJobScopeTests(SqlServerFixture sql)
         public bool IsEnabled(LogLevel logLevel) => true;
 
         public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
-            => All.Add(formatter(state, exception));
+        {
+            // The times of the steps are not what the test asks for.
+            if (logLevel >= LogLevel.Warning)
+            {
+                All.Add(formatter(state, exception));
+            }
+        }
     }
 
     // ── підготовка ───────────────────────────────────────────────────────────

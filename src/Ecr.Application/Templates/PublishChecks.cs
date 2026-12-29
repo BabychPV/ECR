@@ -96,6 +96,7 @@ public static class PublishChecks
         }
 
         var producers = new Dictionary<int, Recalculation.RecalculationPlanBuilder.ProducerIndex>();
+        var scope = new ExpressionScope(formulaEngine, snapshot, typeContext, unitContext);
 
         foreach (var table in tables.Values)
         {
@@ -111,7 +112,7 @@ public static class PublishChecks
                     formula.Expression,
                     formula.Dialect,
                     new ExpressionSite(table.Id, RowKeyOf(rowKeys, formula), formula.ColumnDefId),
-                    new ExpressionScope(formulaEngine, snapshot, typeContext, unitContext),
+                    scope,
                     diagnostics);
 
                 if (checkResult is null)
@@ -417,18 +418,27 @@ public static class PublishChecks
 
             dependencies = extraction.Dependencies;
             diagnostics.AddRange(extraction.Diagnostics);
+
+            // F332: a formula takes stored cells, and a methodology's result is not stored in one.
+            if (!scope.IsRule)
+            {
+                diagnostics.AddRange(scope.ResultReads(structure).Find(root, site));
+            }
         }
 
         // 3. Типи сумісні в кожній операції.
         if (scope.TypeContext is { } typeContext)
         {
-            new TypeChecker().Check(root, typeContext, diagnostics);
+            // A name without a table is a column of the table of the expression, as in the calculation.
+            var types = typeContext is SnapshotTypeContext ofVersion && site.TableDefId is { } typesOf ? ofVersion.OfTable(typesOf) : typeContext;
+            new TypeChecker().Check(root, types, diagnostics);
         }
 
         // 9, 10. Одиниці сумісні або є явний CONVERT.
         if (scope.UnitContext is { } unitContext)
         {
-            new UnitChecker().Check(root, unitContext, diagnostics);
+            var columnUnits = unitContext is SnapshotUnitContext ofVersion && site.TableDefId is { } unitsOf ? ofVersion.OfTable(unitsOf) : unitContext;
+            new UnitChecker().Check(root, columnUnits, diagnostics);
         }
 
         return new ExpressionCheckResult(parsed.Expression, dependencies);
@@ -1282,6 +1292,51 @@ public static class PublishChecks
     }
 
     /// <summary>
+    /// One result of a methodology in two columns of a table with different units: one number is stored for a row, so one of the columns would show a
+    /// wrong one. One finding per table and result.
+    /// </summary>
+    /// <param name="active">Active bindings of the columns of the version.</param>
+    public static IReadOnlyList<ExpressionDiagnostic> CheckOutputColumnUnits(IReadOnlyList<ActiveColumnBinding> active)
+    {
+        ArgumentNullException.ThrowIfNull(active);
+
+        var result = new List<ExpressionDiagnostic>();
+        foreach (var group in active
+                     .Where(b => b.ColumnUnitId is not null)
+                     .GroupBy(b => (b.TableDefId, Methodology: b.MethodologyCode.ToUpperInvariant(), Output: b.OutputCode.ToUpperInvariant())))
+        {
+            // One column of each unit names the conflict; twelve months in the same unit would only hide it.
+            var units = group.DistinctBy(b => b.ColumnUnitId).ToList();
+            if (units.Count < 2)
+            {
+                continue;
+            }
+
+            var first = units[0];
+            var columns = string.Join(", ", units.Take(UnitConflictSample).Select(b => $"{b.ColumnCode} ({b.ColumnUnitCode})"))
+                          + (units.Count > UnitConflictSample ? ", …" : string.Empty);
+            result.Add(new ExpressionDiagnostic(
+                "ECR-TMPL-0422",
+                $"Columns of table {first.TableCode} take output {first.MethodologyCode}.{first.OutputCode} in different units: {columns}. "
+                + "One number is stored for a row, so one of them would be wrong.",
+                0,
+                1,
+                "err.ECR-TMPL-0422.bindingUnitConflict",
+                new Dictionary<string, string>
+                {
+                    ["tableCode"] = first.TableCode,
+                    ["outputCode"] = $"{first.MethodologyCode}.{first.OutputCode}",
+                    ["columns"] = columns,
+                }));
+        }
+
+        return result;
+    }
+
+    /// <summary>How many columns a finding about units names.</summary>
+    private const int UnitConflictSample = 5;
+
+    /// <summary>
     /// Конфлікти прив'язок, які НЕ блокують публікацію, бо вибір методології для рядка робиться
     /// правилами (<c>MethodologyRule</c>/<c>MethodologyCategoryRule</c>) — для попередження в журнал.
     /// </summary>
@@ -1513,6 +1568,17 @@ public static class PublishChecks
                 ? "—"
                 : string.Join(", ", codes.Take(3)) + (codes.Count > 3 ? ", …" : string.Empty);
     }
+
+    /// <summary>F250: the version has columns of single months and a project on it has periods that are neither months nor a year.</summary>
+    /// <param name="projectCode">Code of the project; <c>null</c> - the person may see none of them, so it is not named.</param>
+    public static ExpressionDiagnostic ProjectWithoutMonths(string? projectCode)
+        => new(
+            "ECR-TMPL-0422",
+            $"The version has columns for single months; the periods of the project {projectCode} that uses it are longer than a month.",
+            0,
+            1,
+            projectCode is null ? "err.ECR-TMPL-0422.projectWithoutMonthsUnnamed" : "err.ECR-TMPL-0422.projectWithoutMonths",
+            projectCode is null ? null : new Dictionary<string, string> { ["projectCode"] = projectCode });
 
     /// <summary>
     /// ✎ LAND-YEAR L0a: псевдоніми місячних входів методологій (<c>cfg.MonthInputAlias</c>) — відмова публікації
@@ -1990,7 +2056,21 @@ public sealed record ExpressionScope(
     IFormulaEngine FormulaEngine,
     TemplateVersionSnapshot? Structure,
     ITypeContext? TypeContext,
-    IUnitContext? UnitContext);
+    IUnitContext? UnitContext)
+{
+    private MethodologyResultReads? _resultReads;
+
+    /// <summary>The expression is a rule of validation: it may read a methodology's results, a formula may not.</summary>
+    public bool IsRule { get; init; }
+
+    /// <summary>Formulas of rows and cells that <see cref="Structure"/> does not hold: an import has them in the package.</summary>
+    public IReadOnlySet<(int TableDefId, string RowKey, int? ColumnDefId)>? OwnFormulas { get; init; }
+
+    /// <summary>The check of reads of results; one for all expressions of the scope.</summary>
+    /// <param name="structure">Structure of the version (<see cref="Structure"/>).</param>
+    internal MethodologyResultReads ResultReads(TemplateVersionSnapshot structure)
+        => _resultReads ??= new MethodologyResultReads(structure, OwnFormulas);
+}
 
 /// <summary>Результат перевірки одного виразу.</summary>
 /// <param name="Expression">Розібраний вираз із типом результату.</param>

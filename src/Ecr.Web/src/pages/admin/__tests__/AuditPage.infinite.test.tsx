@@ -39,7 +39,7 @@ function row(author: string, doc: string): Record<string, unknown> {
 const json = (body: unknown, status = 200): Response =>
   new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 
-function serve(failSecond: boolean): void {
+function serve(failSecond: boolean, mayMissEntries = false): void {
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
@@ -50,7 +50,7 @@ function serve(failSecond: boolean): void {
       }
       if (url.pathname === '/api/v1/audit/cells') {
         if (url.searchParams.get('cursor') === null) {
-          return json({ items: [row('Ann', 'DOC-7')], nextCursor: 'c2', totalCount: 2 });
+          return json({ items: [row('Ann', 'DOC-7')], nextCursor: 'c2', totalCount: 2, mayMissEntries });
         }
         if (failSecond) return json({ status: 500, title: 'Server error', errorCode: 'ECR-SYS-0500' }, 500);
 
@@ -102,6 +102,17 @@ describe('AuditPage: журнал комірок — нескінченна пр
       await waitFor(() =>
         expect(document.querySelector('[data-infinite-status]')?.textContent).toContain('⟦list.allShown'),
       );
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'F183L1: the log says that some entries may be missing',
+    async () => {
+      serve(false, true);
+      show();
+
+      expect(await screen.findByText('⟦audit.mayMissEntries⟧', {}, { timeout: SlowEnvTimeout })).toBeTruthy();
     },
     SlowEnvTimeout,
   );

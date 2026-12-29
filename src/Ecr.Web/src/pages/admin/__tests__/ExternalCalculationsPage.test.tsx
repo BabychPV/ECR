@@ -234,6 +234,8 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
     const cell = await within(rows).findByText('ROW-1');
     const tr = cell.closest('tr')!;
     expect(tr.querySelectorAll('[data-output]').length).toBe(2);
+    // F310: a unit is named by the catalogue, as on every page. Mutation: `displayUnit` without the units.
+    await waitFor(() => expect(tr.querySelector('[data-output="POWER"]')?.textContent).toMatch(/1[.,]5 kW as named$/));
     expect(within(rows).getByTestId('extcalc-rows-datasets').getAttribute('href')).toBe(`/admin/report-datasets?calcSubject=${Subject.code}`);
   });
 
@@ -281,6 +283,19 @@ describe('integ-calc-pi-4: «Зовнішні розрахунки»', () => {
       expect(put).toBeTruthy();
       expect(JSON.parse(String((put![1] as RequestInit).body)).scheduleCron).toBe('30 4 * * *');
     });
+  });
+
+  it('D04: the code of a stream that exists cannot be typed over, and the field says why and what to do', async () => {
+    serve();
+    await loadCatalog('en', 'private');
+    show('/admin/external-calculations?panel=subject-7');
+    fireEvent.click(await screen.findByRole('tab', { name: Catalog['extcalc.tab.settings']! }));
+    await screen.findByLabelText(Catalog['extcalc.ed.cron']!, { exact: false });
+    const code = screen.getByDisplayValue(Subject.code) as HTMLInputElement;
+
+    expect(code.readOnly).toBe(true);
+    expect(Catalog['extcalc.ed.codeFixed']).toBeTruthy();
+    expect(screen.getByText(Catalog['extcalc.ed.codeFixed']!)).toBeTruthy();
   });
 
   it('помилка валідації сервера — біля поля розкладу', async () => {

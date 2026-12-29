@@ -2,6 +2,7 @@ import type { JSX } from 'react';
 import { Modal } from '@mantine/core';
 import { useReturnFocusOnUnmount } from '@/shared/a11y/focusHooks';
 import { DocumentVersionCompare } from '@/features/documents/DocumentVersionCompare';
+import { VersionMoves } from '@/features/workflow/VersionMoves';
 import { WorkflowHistory } from '@/features/workflow/WorkflowHistory';
 import { t } from '@/shared/i18n';
 
@@ -41,7 +42,10 @@ export function DocumentLogDialog({
       data-testid={`document-log-dialog-${kind}`}
     >
       {kind === 'history' ? (
-        <WorkflowHistory embedded documentId={documentId} periodKey={periodKey} year={year} />
+        <>
+          <WorkflowHistory embedded documentId={documentId} periodKey={periodKey} year={year} />
+          <VersionMoves documentId={documentId} periodKey={periodKey} year={year} />
+        </>
       ) : (
         <DocumentVersionCompare embedded documentId={documentId} periodKey={periodKey} />
       )}

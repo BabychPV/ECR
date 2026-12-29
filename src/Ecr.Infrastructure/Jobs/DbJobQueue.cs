@@ -1022,6 +1022,23 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// </summary>
     internal static readonly string EnqueueBatchSql = BuildEnqueueBatchSql();
 
+    /// <summary>
+    /// <see cref="EnqueueSql"/> as a command of its own: it ends at the first error. Without that a lock that was not had in time
+    /// (error 1222) ends one statement only; the next one waits for the same row again, and a person gets "database busy" after the time
+    /// of the command instead of the quick "the data are busy". What the command began is undone; the transaction of a caller is the caller's.
+    /// </summary>
+    internal static readonly string EnqueueOneSql = $"""
+        DECLARE @tranAtStart int = @@TRANCOUNT;
+        BEGIN TRY
+        {EnqueueSql}
+        END TRY
+        BEGIN CATCH
+            IF @tranAtStart = 0 AND @@TRANCOUNT > 0 ROLLBACK TRANSACTION;
+            IF XACT_STATE() = 1 AND @@TRANCOUNT > @tranAtStart COMMIT TRANSACTION;
+            THROW;
+        END CATCH
+        """;
+
     /// <summary>Рядків в одному зверненні <see cref="EnqueueBatchSql"/> (більше — кілька звернень).</summary>
     internal const int EnqueueBatchSize = 500;
 
@@ -1151,7 +1168,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         {
             try
             {
-                return await RunAsync(EnqueueSql, p =>
+                return await RunAsync(EnqueueOneSql, p =>
                 {
                     p.Add("@newId", SqlDbType.NVarChar, 100).Value = newId;
                     p.Add("@code", SqlDbType.NVarChar, 64).Value = request.JobCode;
@@ -1191,6 +1208,14 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         IReadOnlyList<JobEnqueueRequest> requests, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(requests);
+
+        // The usual save has one job. Its target is the only one to lock, and EnqueueSql takes it first, so the order is the same; the tables
+        // of the batch would cost such a save about 11 ms of processor time.
+        if (requests.Count == 1)
+        {
+            return [await EnqueueAsync(requests[0], ct).ConfigureAwait(false)];
+        }
+
         var rows = requests.Select((request, ord) => new
         {
             o = ord, i = $"{ShortCode(request.JobCode)}-{Guid.NewGuid():N}", c = request.JobCode, l = request.Lane,
@@ -1540,7 +1565,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             claim, null, ct, ParkedOutcome.Restore, recordRun: true);
 
     /// <inheritdoc />
-    public Task<bool> FailAsync(JobClaimToken claim, string reason, string? errorCode, CancellationToken ct)
+    public Task<bool> FailAsync(JobClaimToken claim, string reason, string? errorCode, CancellationToken ct, string? details = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(reason);
         ArgumentOutOfRangeException.ThrowIfGreaterThan(errorCode?.Length ?? 0, JobProgress.MaxErrorCodeLength, nameof(errorCode));
@@ -1548,13 +1573,14 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
         return OwnedActionAsync(
             """
             UPDATE itg.JobProgress
-            SET [State] = 'Failed', Error = @error, ErrorCode = @errorCode, LeaseUntil = NULL, UpdatedAt = @shown
+            SET [State] = 'Failed', Error = @error, ErrorDetails = @details, ErrorCode = @errorCode, LeaseUntil = NULL, UpdatedAt = @shown
             """,
             claim,
             p =>
             {
                 p.Add("@error", SqlDbType.NVarChar, IJobProgressStore.MaxErrorLength).Value =
                     JobProgressMessageCodec.Shorten(reason, IJobProgressStore.MaxErrorLength);
+                p.Add("@details", SqlDbType.NVarChar, -1).Value = Db(JobProgress.WithinDetails(details));
                 p.Add("@errorCode", SqlDbType.VarChar, JobProgress.MaxErrorCodeLength).Value = Db(errorCode);
             },
             ct,
@@ -2311,7 +2337,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             UPDATE itg.JobProgress
             SET [State] = 'Queued', Attempt = 0, ReclaimCount = 0, AvailableAt = SYSUTCDATETIME(),
                 ClaimToken = NULL, LeaseUntil = NULL, CancelRequestedAt = NULL, [Percent] = 0,
-                [Message] = NULL, Error = NULL, ErrorCode = NULL, UpdatedAt = @shown, HeartbeatAt = @shown,
+                [Message] = NULL, Error = NULL, ErrorDetails = NULL, ErrorCode = NULL, UpdatedAt = @shown, HeartbeatAt = @shown,
                 -- Нова серія — і новий відлік стелі відкладень (борг O1).
                 -- ✎ Огляд L1: і поля ланцюжка (PSS-04) — перезапуск рахує всі періоди заново.
                 Payload = CASE WHEN ISJSON(Payload) = 1 AND LEFT(LTRIM(Payload), 1) = NCHAR(123)

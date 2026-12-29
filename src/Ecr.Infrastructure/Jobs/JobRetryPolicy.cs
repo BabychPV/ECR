@@ -106,7 +106,7 @@ public static class JobRetryPolicy
         SourceRefreshFailedException => false,
         DocumentsNotWrittenException documents => documents.Causes.Any(IsWorthRetrying),
         BusinessRuleException rule => TransientRuleCodes.Contains(rule.ErrorCode),
-        ConcurrencyConflictException conflict when IsMigrationRefusal(conflict) => false,
+        ConcurrencyConflictException conflict when IsMigrationRefusal(conflict) || IsWindowRefusal(conflict) => false,
         DomainException
             or NotFoundException
             or AccessDeniedException
@@ -161,6 +161,13 @@ public static class JobRetryPolicy
            && MigrationRefusalKeys.Contains(key);
 
     /// <summary>
+    /// The window a person chose for the project is shorter than the window of one of its templates: only another choice helps, so the return
+    /// from the archive says it at once.
+    /// </summary>
+    private static bool IsWindowRefusal(ConcurrencyConflictException ex)
+        => ex.Details?.GetValueOrDefault("messageKey") is "err.ECR-PRD-0409.templateWindowWider";
+
+    /// <summary>
     /// Код каталогу для провалу (BE-08): власний код доменної чи прикладної
     /// помилки, інакше — <see cref="ErrorCodes.Internal"/> (непередбачена).
     /// </summary>
@@ -193,4 +200,7 @@ public static class JobRetryPolicy
     /// <summary>Текст провалу для <c>/jobs</c>: без стека, без тексту винятку БАЗИ (V-03), у межах стовпця.</summary>
     public static string FailureText(Exception ex, string correlationId)
         => JobProgressMessageCodec.Shorten(JobFailureText.ForStored(ex, correlationId), IJobProgressStore.MaxErrorLength);
+
+    /// <summary>What <see cref="FailureText"/> had to leave out, whole; <c>null</c> - nothing was left out.</summary>
+    public static string? FailureDetails(Exception ex) => JobFailureText.DetailsForStored(ex);
 }

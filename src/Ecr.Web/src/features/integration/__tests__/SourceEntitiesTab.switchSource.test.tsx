@@ -1,19 +1,18 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
+import { act, configure, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import type { JSX } from 'react';
-import { SourceEntitiesTab } from '@/features/integration/SourceEntitiesTab';
+import { SourcesPage } from '@/pages/admin/SourcesPage';
 import type { DataSource } from '@/features/integration/dataSourceApi';
 import { testTheme } from '@/test/render';
-import { MemoryRouter } from 'react-router-dom';
+import { createMemoryRouter, RouterProvider } from 'react-router-dom';
 
 /**
  * AN-40 / L9-27: стежка каталогу у формі «Додати сутність» належить ОДНОМУ з'єднанню. Шухляду (і вкладку в ній)
  * React перевикористовував для іншого з'єднання разом зі станом форми, і шлях каталогу A їхав на сервер із
  * `dataSourceId` B.
  *
- * Мутація (лише локально): прибрати `key={source.id}` з `AddSourceEntityModal` — після зміни з'єднання форма
+ * Мутація (лише локально): прибрати `key={chosen.code}` з `DataSourcePage` у `SourcesPage` — після зміни з'єднання форма
  * лишається на рівні `\\AF\A\Plant` і питає каталог B цим шляхом, червоніє цей тест.
  */
 configure({ asyncUtilTimeout: 10_000 });
@@ -85,17 +84,10 @@ function serve(): void {
         return json({ items, nextCursor: null });
       }
 
+      if (path === '/api/v1/data-sources') return json([connection(7, 'PI-A'), connection(8, 'PI-B')]);
+
       return json([]);
     }),
-  );
-}
-
-function Tab({ source }: { readonly source: DataSource }): JSX.Element {
-  // ux-sources-panel: назва сутності — посилання на її сторінку (?entity=), тож вкладці потрібен маршрутизатор.
-  return (
-    <MemoryRouter>
-      <SourceEntitiesTab source={source} />
-    </MemoryRouter>
   );
 }
 
@@ -103,19 +95,20 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('SourceEntitiesTab — інше з\'єднання (L9-27)', () => {
+describe('Сторінка з\'єднання — інше з\'єднання (L9-27)', () => {
   it('зміна з\'єднання скидає стежку каталогу форми: каталог B читається з кореня, а не шляхом A', async () => {
     serve();
     const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-    const wrap = (source: DataSource): JSX.Element => (
+    const router = createMemoryRouter([{ path: '/admin/sources', element: <SourcesPage /> }], {
+      initialEntries: ['/admin/sources?panel=PI-A'],
+    });
+    render(
       <MantineProvider theme={testTheme}>
         <QueryClientProvider client={client}>
-          <Tab source={source} />
+          <RouterProvider router={router} />
         </QueryClientProvider>
-      </MantineProvider>
+      </MantineProvider>,
     );
-
-    const { rerender } = render(wrap(connection(7, 'PI-A')));
 
     fireEvent.click(await screen.findByRole('button', { name: /sources\.addEntity/ }));
     const form = await screen.findByRole('dialog');
@@ -127,7 +120,9 @@ describe('SourceEntitiesTab — інше з\'єднання (L9-27)', () => {
     fireEvent.click(within(plant).getByRole('button', { name: /sources\.catalogOpenLevel/ }));
     await waitFor(() => expect(catalog).toContainEqual({ source: '7', path: '\\\\AF\\A\\Plant' }));
 
-    rerender(wrap(connection(8, 'PI-B')));
+    await act(() => router.navigate('/admin/sources?panel=PI-B'));
+    await waitFor(() => expect(document.querySelector('[data-connection-page="PI-B"]')).not.toBeNull());
+    fireEvent.click(await screen.findByRole('button', { name: /sources\.addEntity/ }));
 
     // Форма B — з кореня: жодного запиту каталогу B шляхом бази A.
     await waitFor(() => expect(catalog.some((call) => call.source === '8')).toBe(true));

@@ -18,6 +18,14 @@ public interface IPermitTypeStore
     public Task<PermitTypeDef?> FindByCodeAsync(string code, CancellationToken ct);
 
     /// <summary>
+    /// Locks the type until the end of the transaction and reads its version as it is stored now; <c>null</c> - there is no such type.
+    /// Reading the type does not wait for this lock, changing it does.
+    /// </summary>
+    /// <param name="id">Type.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<byte[]?> LockRowVersionAsync(int id, CancellationToken ct);
+
+    /// <summary>
     /// Усі типи, впорядковані за кодом, короткими знімками (без відстеження). ⚠ Текст чернетки не читається, якщо він
     /// більший за <c>PermitTypeLimits.ListDraftSummaryMaxChars</c> (PA2-S-01); повну сутність дає <see cref="FindByCodeAsync"/>.
     /// </summary>

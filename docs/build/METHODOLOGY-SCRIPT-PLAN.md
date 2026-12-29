@@ -194,7 +194,7 @@ primary     := Number | String | "true" | "false" | "null" | "(" expr ")"
 | `period.Days\|Hours\|Seconds\|Start\|End\|Year` | `PeriodPropertyNode(властивість, 0)` |
 | `period.Month` | `PeriodPropertyNode("Sequence", 0)` |
 | `period.EndKey` | `FunctionNode("$periodEndKey", [])` → число `yyyymmdd` дати кінця періоду |
-| `header.Name` | `SymbolReferenceNode(Header, "Name")` |
+| `header.Name` | `SymbolReferenceNode(Header, "Name")`; ✎ 2026-12-28 (F333): розбирається, але збереження показує, а публікація відхиляє — `headerNotAvailable` |
 | `entry("REG","CODE")` | `FunctionNode("$entry", [LiteralNode("REG"), LiteralNode("CODE")])` → Number(id запису) |
 | `S.code` | `SymbolReferenceNode(Formula, "S.code")` → Text(код речовини) |
 
@@ -691,7 +691,7 @@ foreach S in (301, 304, 330) {
 
 ### 13.6 Документація
 
-`docs/user/methodology-script.md` (посібник еколога: приклади від простого до агрегатів і бібліотек, усі конструкції, типові помилки), розділ у `docs/build/TESTER-GUIDE.md` (сценарії перевірки), оновлення `docs/tz/05-engines.md` §5.2 (рівень 2 — власна мова скриптів) і рішення `D-NEW` у `docs/tz/10-decisions.md` + `docs/CHECKSUMS.txt`.
+`docs/user/methodology-script.md` (посібник еколога: приклади від простого до агрегатів і бібліотек, усі конструкції, типові помилки), розділ у `docs/build/TESTER-GUIDE.md` (сценарії перевірки), оновлення `docs/tz/05-engines.md` §5.2 (рівень 2 — власна мова скриптів) і рішення `D-552` у `docs/tz/10-decisions.md` + `docs/CHECKSUMS.txt`.
 
 ### 13.7 Додаткові коди діагностик
 

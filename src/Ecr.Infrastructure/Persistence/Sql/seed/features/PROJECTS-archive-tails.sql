@@ -63,15 +63,15 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'err.ECR-AUTH-0403.unarchiveNeedsViewAll', N'en', N'Only someone who sees all documents of project {projectId} (the Document.ViewAll permission) or an administrator can return it from the archive.', 1)
+    (N'err.ECR-AUTH-0403.unarchiveNeedsViewAll', N'en', N'Only someone who sees all documents of project "{projectId}" (the Document.ViewAll permission) or an administrator can return it from the archive.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'err.ECR-AUTH-0403.unarchiveNeedsViewAll', N'ru', N'Вернуть проект {projectId} из архива может только тот, кто видит все его документы (право «Document.ViewAll»), или администратор.'),
-    (N'err.ECR-AUTH-0403.unarchiveNeedsViewAll', N'kz', N'{projectId} жобасын оның барлық құжаттарын көретін адам («Document.ViewAll» құқығы) немесе әкімші ғана мұрағаттан қайтара алады.')
+    (N'err.ECR-AUTH-0403.unarchiveNeedsViewAll', N'ru', N'Вернуть проект «{projectId}» из архива может только тот, кто видит все его документы (право «Document.ViewAll»), или администратор.'),
+    (N'err.ECR-AUTH-0403.unarchiveNeedsViewAll', N'kz', N'«{projectId}» жобасын оның барлық құжаттарын көретін адам («Document.ViewAll» құқығы) немесе әкімші ғана мұрағаттан қайтара алады.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

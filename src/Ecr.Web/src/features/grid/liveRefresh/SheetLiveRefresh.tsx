@@ -1,7 +1,8 @@
-import { lazy, Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
-import { useQueryClient } from '@tanstack/react-query';
+import { Suspense, useCallback, useEffect, useRef, useState, type JSX } from 'react';
+import { useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
-import type { DocumentSummary, DocumentTableDto } from '@/api/types';
+import type { DocumentSummary } from '@/api/types';
+import { periodOfTable, type PageTable } from '@/features/documents/tablesByMonth';
 import { sheetStateKey } from '@/features/documents/sheetCopies/sheetCopyTypes';
 import { t } from '@/shared/i18n';
 import { isRefreshKey, isTypingOrDialogTarget } from '../shortcutKey';
@@ -9,11 +10,13 @@ import { sinceSubmissionKey } from '../sinceSubmissionKey';
 import { SheetChangesPollMs } from './api';
 import { refreshSheetTables } from './refreshSheet';
 import type { StatusNotice } from './SheetLiveBanners';
-import { useSheetChanges, type StatusChange } from './useSheetChanges';
+import { useSheetChanges, type SheetChangesState, type StatusChange } from './useSheetChanges';
 import './liveRefresh.css';
+import { PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { claimPartFailure, preloadPart } from '@/shared/ui/partFailures';
 
 // Grid chunk budget (185 KB gzip): the banners appear only after a poll found another user's change; the live region stays.
-const SheetLiveBanners = lazy(() => import('./SheetLiveBanners'));
+const SheetLiveBanners = lazyPart(() => import('./SheetLiveBanners'), PanelNotLoaded);
 // What a transition re-reads: asked for once the sheet is on the screen, long before a poll can find one.
 const loadTransition = () => import('./statusTransition');
 
@@ -21,7 +24,7 @@ export interface SheetLiveRefreshProps {
   readonly documentId: number;
   readonly periodKey: number;
   /** Tables of the active sheet the user sees (`GET …/documents/{id}/tables`, one sheet). */
-  readonly tables: readonly DocumentTableDto[];
+  readonly tables: readonly PageTable[];
 }
 
 export interface SheetLiveRefresh {
@@ -42,13 +45,19 @@ export function useSheetLiveRefresh({ documentId, periodKey, tables }: SheetLive
   const client = useQueryClient();
   const sheetDefId = tables[0]?.sheetDefId ?? null;
   const sheetCopyId = tables[0]?.sheetCopyId ?? null;
-  const changes = useSheetChanges(documentId, sheetDefId, periodKey, sheetCopyId);
+  const pageChanges = useSheetChanges(documentId, sheetDefId, periodKey, sheetCopyId);
+  // F337: a table of source events may show another month, and the changes of that month are asked for by it.
+  const eventMonth = tables.find((table) => periodOfTable(table, periodKey) !== periodKey)?.shownPeriodKey ?? null;
+  const monthChanges = useSheetChanges(documentId, eventMonth === null ? null : sheetDefId, eventMonth ?? periodKey, sheetCopyId);
+  const changes = bothChanges(pageChanges, monthChanges);
   const [busy, setBusy] = useState(false);
   const inFlight = useRef(false);
 
   const tableIds = tables.map((table) => table.tableInstanceId);
   const idsRef = useRef(tableIds);
   idsRef.current = tableIds;
+  const tablesRef = useRef(tables);
+  tablesRef.current = tables;
   const changesRef = useRef(changes);
   changesRef.current = changes;
 
@@ -61,13 +70,17 @@ export function useSheetLiveRefresh({ documentId, periodKey, tables }: SheetLive
         if (only === null) {
           // The whole sheet: whatever the banner announced is read too.
           await changesRef.current.rebase();
-          await refreshSheetTables(client, periodKey, idsRef.current);
+          await refreshByPeriod(client, periodKey, tablesRef.current, idsRef.current);
         } else {
           changesRef.current.clear();
-          await refreshSheetTables(client, periodKey, only);
+          await refreshByPeriod(client, periodKey, tablesRef.current, only);
         }
         // The numbers are new, so are the frames of those that aren't the submitted ones (a sheet that isn't submitted has no such query).
-        if (sheetDefId !== null) void client.invalidateQueries({ queryKey: sinceSubmissionKey(documentId, periodKey, sheetDefId, sheetCopyId) });
+        if (sheetDefId !== null) {
+          for (const month of new Set([periodKey, ...tablesRef.current.map((table) => periodOfTable(table, periodKey))])) {
+            void client.invalidateQueries({ queryKey: sinceSubmissionKey(documentId, month, sheetDefId, sheetCopyId) });
+          }
+        }
       } finally {
         inFlight.current = false;
         setBusy(false);
@@ -137,6 +150,34 @@ export function useSheetLiveRefresh({ documentId, periodKey, tables }: SheetLive
   return { button, banner };
 }
 
+/** Changes by others in the period of the page and in the month a table of source events shows: one banner for both. */
+function bothChanges(page: SheetChangesState, month: SheetChangesState): Pick<SheetChangesState, 'change' | 'statusChange' | 'clear' | 'rebase'> {
+  const newest = (page.change?.at ?? '') >= (month.change?.at ?? '') ? (page.change ?? month.change) : (month.change ?? page.change);
+
+  return {
+    change: newest === null ? null : { ...newest, tables: new Map([...(page.change?.tables ?? []), ...(month.change?.tables ?? [])]) },
+    statusChange: page.statusChange,
+    clear: () => {
+      page.clear();
+      month.clear();
+    },
+    rebase: async () => {
+      await Promise.all([page.rebase(), month.rebase()]);
+    },
+  };
+}
+
+/** Every table is read in its own period. */
+async function refreshByPeriod(client: QueryClient, periodKey: number, tables: readonly PageTable[], ids: Iterable<number>): Promise<void> {
+  const periods = new Map<number, number[]>();
+  for (const id of ids) {
+    const table = tables.find((candidate) => candidate.tableInstanceId === id);
+    const own = table === undefined ? periodKey : periodOfTable(table, periodKey);
+    periods.set(own, [...(periods.get(own) ?? []), id]);
+  }
+  for (const [own, list] of periods) await refreshSheetTables(client, own, list);
+}
+
 /** ✎ fx-livestatus-409: how long the state of the previous transition counts as "what the user was last told". */
 const FollowUpWindowMs = 2 * SheetChangesPollMs;
 
@@ -159,7 +200,7 @@ function useStatusTransition(
   /** ✎ fx-livestatus-409: the state the user was last told about (or saw) — a fast follow-up transition is compared to it. */
   const known = useRef<{ readonly state: string; readonly at: number } | null>(null);
 
-  useEffect(() => void loadTransition().catch(() => undefined), []);
+  useEffect(() => preloadPart(loadTransition), []);
 
   useEffect(() => {
     setNotice(null);
@@ -193,7 +234,10 @@ function useStatusTransition(
           if (next !== null) setNotice(next);
         },
         // The part did not load: everything on the screen is read again, so the old state does not stay in silence.
-        () => void client.invalidateQueries(),
+        (error: unknown) => {
+          claimPartFailure(error);
+          void client.invalidateQueries();
+        },
       );
   }, [client, documentId, periodKey, sheetDefId, sheetCode, sheetCopyId, transition]);
 

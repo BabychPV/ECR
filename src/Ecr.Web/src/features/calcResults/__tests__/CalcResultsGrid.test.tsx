@@ -10,6 +10,7 @@ const labels: ResultLabels = {
   outputText: (row) => row.outputCode,
   unit: () => 't',
   month: (month) => `M${String(month)}`,
+  period: (month) => `M${String(month)} 2026`,
 };
 
 // ✎ docvalue-missing-message (3): version "V3" does not become "vV3". Mutation: return `v${version}` — goes red.

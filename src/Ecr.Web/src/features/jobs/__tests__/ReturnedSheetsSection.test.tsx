@@ -37,7 +37,8 @@ function show(respond: (url: string) => { status: number; body: unknown }, onNav
     'fetch',
     vi.fn((input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url;
-      calls.push(url);
+      // The projects are asked for as well, for the kind of their periods.
+      if (!url.includes('/api/v1/projects')) calls.push(url);
       const { status, body } = respond(url);
 
       return Promise.resolve(

@@ -37,6 +37,10 @@ describe('B145b: Validity, що закрився (ще в DOM), не шле др
     renderKeepMounted(<Host />);
 
     const save = screen.getByRole('button', { name: '⟦common.save⟧' });
+    // D01: the record is read before its dates can be saved.
+    await waitFor(() => {
+      expect(save).toHaveProperty('disabled', false);
+    });
     fireEvent.click(save);
     await waitFor(() => {
       expect(server.sent).toEqual(['POST /api/v1/registries/Units/entries/5/validity']);

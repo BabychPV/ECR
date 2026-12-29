@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Globalization;
 using System.Text.Json;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -30,6 +31,7 @@ public sealed partial class PermitUsageAfterMoveTests
     /// commands about five; the limits leave twice as much, because the server changes its plans with the statistics.
     /// For one document the server may still go from the segments or the entries of the whole database: one statement read up to 3 937
     /// pages before the change and up to 3 203 after it. That is the fixed part; it does not grow with the documents.
+    /// "Where used" has 18 commands since F327: one more asks which column the months of the listed records have, and only if a table has versions.
     /// </remarks>
     private const int LooksOfStatement = 3;
     private const int LooksOfQuestion = 10;
@@ -46,9 +48,182 @@ public sealed partial class PermitUsageAfterMoveTests
         var one = await MeasureAsync(1);
         var all = await MeasureAsync(40);
 
-        Assert.DoesNotContain(one.Concat(all), q => q.Commands > q.MaxCommands
-            || q.Worst > FixedPages + (LooksOfStatement * q.Look) || q.Sum > FixedPages + (LooksOfQuestion * q.Look));
+        Assert.DoesNotContain(one.Concat(all), q => q.IsTooMuch);
         Assert.Equal(one.Select(q => q.Commands), all.Select(q => q.Commands));
+    }
+
+    /// <summary>
+    /// The archive of parts is read a fixed number of times, not once for each live part of the permit: the permit is newer than the statistics, and the
+    /// server took it for one part. 40 documents beside 20 000 archived parts of others read 800 000 of their rows.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_archived_parts_of_others_are_not_read_again_for_each_document()
+    {
+        const long firstId = 7_000_000_000;
+        var world = await CostWorldAsync(40, oldVersions: 1);
+        try
+        {
+            await using (var crowd = sql.CreateContext())
+            {
+                await crowd.Database.ExecuteSqlAsync($"""
+                    INSERT arc.CellPermitPart (PeriodKey, Id, DocumentId, TableDefId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric)
+                    SELECT {Months[0]}, {firstId} + n.value, -1 - n.value % 100, p.TableDefId, CONCAT(N'R', n.value), p.ColumnDefId, 1, {world.After}, '20260101', '20260110', 1
+                      FROM (SELECT TOP (20000) ROW_NUMBER() OVER (ORDER BY a.object_id) AS value FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+                     CROSS JOIN (SELECT TOP (1) q.TableDefId, q.ColumnDefId FROM doc.CellPermitPart AS q WHERE q.DocumentId = {world.Documents[0]}) AS p;
+                    """);
+            }
+
+            var recorder = new PlanRecorder { IsOn = true };
+            await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(recorder).Options))
+            {
+                Assert.Equal(40, (await new PermitStore(db).FindUsagesAsync(world.Before, [world.ProjectId], null, 50, default)).Usage.DocumentCount);
+                Assert.Equal(40, (await new PermitStore(db).CountUsedInDocumentsAsync([world.Before], [world.ProjectId], default))[world.Before]);
+            }
+
+            await using var connection = new SqlConnection(sql.ConnectionString);
+            await connection.OpenAsync();
+            var archived = (await PlanStep.ReplayAsync(connection, null, recorder))
+                .Where(s => s.Table == "CellPermitPart" && s.Index.StartsWith("CCI_arc", StringComparison.Ordinal)).ToList();
+            output.WriteLine(string.Join(Environment.NewLine, archived));
+            Assert.NotEmpty(archived);
+            Assert.DoesNotContain(archived, s => s.Lookups >= 40);  // once for each thread at most, not for each document
+        }
+        finally
+        {
+            await using var db = sql.CreateContext();
+            await db.Database.ExecuteSqlAsync($"DELETE arc.CellPermitPart WHERE PeriodKey = {Months[0]} AND Id > {firstId} AND Id <= {firstId + 20_000}");
+            await RemoveArchivedAsync(world);
+        }
+    }
+
+    /// <summary>
+    /// Rows and permits of other projects cost a question about this one nothing: ten times as many of them, the same pages. The server used to copy all rows
+    /// of the database into a temporary index first, and to ask of every permit in the history whether its row is alive. The history itself is read whole.
+    /// </summary>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2_500)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Rows_of_other_projects_are_not_read(int unusedPermitsOfType)
+    {
+        var world = await CostWorldAsync(1, oldVersions: 3);
+        await using (var more = sql.CreateContext())
+        {
+            var unused = Enumerable.Range(1, unusedPermitsOfType)
+                .Select(i => new RegistryEntry(world.RegistryId, EcrCode.Create($"U{i}"), Text($"U-{i}"))).ToList();
+            more.RegistryEntries.AddRange(unused);
+            await more.SaveChangesAsync();
+            world = world with { Unused = [.. unused.Select(e => e.Id)] };
+        }
+
+        var foreign = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Months[1], columnCount: 1, rowCount: 5);
+        var permit = (await PermitsAsync(1)).Ids[0];
+        var prefix = $"CR{Guid.NewGuid():N}"[..10];
+        try
+        {
+            await CrowdAsync(foreign, permit, prefix + "a", 1_000);
+            var few = await PagesOfQuestionsAsync(world);
+            var history = await HistoryPagesAsync();
+            await CrowdAsync(foreign, permit, prefix + "b", 9_000);
+            var many = await PagesOfQuestionsAsync(world);
+            var grown = Math.Max(0, await HistoryPagesAsync() - history); // pages of what another test deleted are given back meanwhile
+
+            output.WriteLine(string.Join(Environment.NewLine, few.Zip(many, (f, m) => $"{f.Name}: {f.Pages} pages, with ten times the foreign rows {m.Pages}")));
+            output.WriteLine($"The history has {grown} pages more");
+
+            // An index may get one more level, and each look through the history reads what was added to it.
+            Assert.DoesNotContain(few.Zip(many), q => q.Second.Pages > (q.First.Pages * 3 / 2) + 100 + (LooksOfQuestion * grown));
+        }
+        finally
+        {
+            await using var db = sql.CreateContext();
+            db.Database.SetCommandTimeout(300);
+            await db.Database.ExecuteSqlAsync($"""
+                DELETE doc.CellPermitPart WHERE RegistryEntryId = {permit};
+                DELETE doc.PermitSegment WHERE RegistryEntryId = {permit};
+                DELETE r FROM doc.TableRow AS r JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                  JOIN doc.Document AS d ON d.Id = i.DocumentId WHERE d.ProjectId = {foreign.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
+                DELETE i FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId
+                 WHERE d.ProjectId = {foreign.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
+                DELETE doc.Document WHERE ProjectId = {foreign.ProjectId} AND BusinessKey LIKE {prefix + "%"};
+                """);
+            await RemoveArchivedAsync(world);
+        }
+    }
+
+    private async Task<long> HistoryPagesAsync()
+    {
+        await using var db = sql.CreateContext();
+        return await db.Database.SqlQuery<long>($"""
+            SELECT SUM(p.used_page_count) AS Value FROM sys.dm_db_partition_stats AS p
+             WHERE p.object_id IN (OBJECT_ID(N'doc.PermitSegment'), OBJECT_ID(N'doc.CellPermitPart')) AND p.index_id = 1
+            """).SingleAsync();
+    }
+
+    /// <summary>Documents of another project, five rows each, a permit with a date and a part of a month in the first one, and statistics that know them.</summary>
+    private async Task CrowdAsync(TestDocument like, long permit, string prefix, int count)
+    {
+        await using var db = sql.CreateContext();
+        db.Database.SetCommandTimeout(300);
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO doc.Document (ProjectId, BusinessKey, NameL10n, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+            SELECT d.ProjectId, CONCAT({prefix}, n.i), d.NameL10n, d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
+              FROM doc.Document AS d
+             CROSS JOIN (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+             WHERE d.Id = {like.DocumentId};
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            SELECT {like.PeriodKey.Value}, NEXT VALUE FOR doc.TableInstanceSeq, d.Id, {like.TableDefId}, SYSUTCDATETIME(), SYSUTCDATETIME()
+              FROM doc.Document AS d WHERE d.ProjectId = {like.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
+            INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
+            SELECT i.PeriodKey, NEXT VALUE FOR doc.TableRowSeq, i.Id, CONCAT(N'R', n.n), n.n, SYSUTCDATETIME()
+              FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId AND d.ProjectId = {like.ProjectId} AND d.BusinessKey LIKE {prefix + "%"}
+             CROSS JOIN (VALUES (1), (2), (3), (4), (5)) AS n(n)
+             WHERE i.PeriodKey = {like.PeriodKey.Value};
+            INSERT INTO doc.PermitSegment (DocumentId, TableDefId, RowKey, ColumnDefId, ValidFrom, RegistryEntryId, CreatedByUserId, CreatedAt)
+            SELECT d.Id, {like.TableDefId}, N'R1', {like.ColumnDefIds[0]}, '20260101', {permit}, (SELECT MIN(u.Id) FROM sec.[User] AS u), SYSUTCDATETIME()
+              FROM doc.Document AS d WHERE d.ProjectId = {like.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
+            INSERT INTO doc.CellPermitPart (PeriodKey, DocumentId, TableDefId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric)
+            SELECT {like.PeriodKey.Value}, d.Id, {like.TableDefId}, N'R1', {like.ColumnDefIds[0]}, 1, {permit}, '20260201', '20260212', 3
+              FROM doc.Document AS d WHERE d.ProjectId = {like.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
+            UPDATE STATISTICS doc.PermitSegment; UPDATE STATISTICS doc.CellPermitPart;
+            UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.TableInstance; UPDATE STATISTICS doc.Document;
+            """);
+    }
+
+    private async Task<List<(string Name, long Pages)>> PagesOfQuestionsAsync(CostWorld world)
+    {
+        var pages = new List<(string Name, long Pages)>();
+        foreach (var (name, _, ask) in Questions(world))
+        {
+            await using var first = new CommandCosts(sql.ConnectionString);
+            await first.RunAsync(ask);
+            await using var second = new CommandCosts(sql.ConnectionString);
+            await second.RunAsync(ask);
+            pages.Add((name, second.All.Sum(c => c.Reads)));
+        }
+
+        return pages;
+    }
+
+    /// <summary>
+    /// The text of the most expensive command and what its plan reads, the most pages first. It runs once more for this, so its plan is made anew.
+    /// </summary>
+    private async Task ExplainAsync(Measured measured, CommandCosts costs)
+    {
+        var (text, reads, _, parameters) = costs.All.MaxBy(c => c.Reads);
+        var recorder = new PlanRecorder();
+        recorder.Commands.Add((text, parameters));
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        var steps = await PlanStep.ReplayAsync(connection, null, recorder);
+        output.WriteLine($"Too much: {measured}. The worst command, {reads} pages:");
+        output.WriteLine(string.Join(Environment.NewLine, parameters.Select(p => $"  {p.ParameterName} = {p.Value}")));
+        output.WriteLine(text);
+        output.WriteLine(string.Join(Environment.NewLine, steps.OrderByDescending(s => s.Pages).ThenByDescending(s => s.Rows)));
+        output.WriteLine($"All commands: {string.Join(", ", costs.All.Select(c => c.Reads))}");
     }
 
     private async Task<long> LookAsync(int documents)
@@ -84,19 +259,28 @@ public sealed partial class PermitUsageAfterMoveTests
                 await second.RunAsync(ask);
                 measured.Add(new(name, documents, second.All.Count, maxCommands, second.All.Sum(c => c.Reads), second.All.Max(c => c.Reads), look));
                 output.WriteLine($"{measured[^1]}, cpu {second.All.Sum(c => c.Cpu)} ms");
+                if (measured[^1].IsTooMuch)
+                {
+                    await ExplainAsync(measured[^1], second);
+                }
             }
 
             return measured;
         }
         finally
         {
-            await using var db = sql.CreateContext();
-            await db.Database.ExecuteSqlAsync($"""
-                DELETE r FROM arc.TableRow AS r JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-                  JOIN doc.Document AS d ON d.Id = i.DocumentId AND d.ProjectId = {world.ProjectId};
-                DELETE i FROM arc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId AND d.ProjectId = {world.ProjectId};
-                """);
+            await RemoveArchivedAsync(world);
         }
+    }
+
+    private async Task RemoveArchivedAsync(CostWorld world)
+    {
+        await using var db = sql.CreateContext();
+        await db.Database.ExecuteSqlAsync($"""
+            DELETE r FROM arc.TableRow AS r JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+              JOIN doc.Document AS d ON d.Id = i.DocumentId AND d.ProjectId = {world.ProjectId};
+            DELETE i FROM arc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId AND d.ProjectId = {world.ProjectId};
+            """);
     }
 
     private static IEnumerable<(string Name, int MaxCommands, Func<EcrDbContext, Task> Ask)> Questions(CostWorld w)
@@ -104,12 +288,17 @@ public sealed partial class PermitUsageAfterMoveTests
         var none = CancellationToken.None;
         int[] projects = [w.ProjectId];
         var documents = w.Documents.Count;
-        yield return ("where used, all months", 17, async db =>
-            Assert.Equal(documents, (await new PermitStore(db).FindUsagesAsync(w.Before, projects, null, 50, none)).Usage.DocumentCount));
-        yield return ("where used, a month before the move", 17, async db =>
+        yield return ("where used, all months", 18, async db =>
+        {
+            var usage = (await new PermitStore(db).FindUsagesAsync(w.Before, projects, null, 50, none)).Usage;
+
+            // A segment and a part for each document. The month of the part is in both places, the part itself in the live table: it counts once (F308).
+            Assert.Equal((documents, 2 * documents), (usage.DocumentCount, usage.HistoryLinkCount));
+        });
+        yield return ("where used, a month before the move", 18, async db =>
             Assert.Equal(documents, (await new PermitStore(db).FindUsagesAsync(w.Before, projects, Months[2], 50, none)).Usage.DocumentCount));
         yield return ("documents of permits", 6, async db =>
-            Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.Before, w.After], projects, none))[w.Before]));
+            Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.Before, w.After, .. w.Unused], projects, none))[w.Before]));
         yield return ("documents of a type", 7, async db =>
             Assert.Equal(documents, (await new PermitStore(db).CountTypeUsedInDocumentsAsync([w.RegistryId], projects, none))[w.RegistryId]));
         yield return ("documents of an entry", 4, async db =>
@@ -197,9 +386,15 @@ public sealed partial class PermitUsageAfterMoveTests
         return new CostWorld(seed.ProjectId, [.. documents.Select(d => d.Id)], newTable, permits.RegistryId, permits.Ids[0], permits.Ids[1]);
     }
 
-    private sealed record Measured(string Name, int Documents, int Commands, int MaxCommands, long Sum, long Worst, long Look);
+    private sealed record Measured(string Name, int Documents, int Commands, int MaxCommands, long Sum, long Worst, long Look)
+    {
+        public bool IsTooMuch => Commands > MaxCommands || Worst > FixedPages + (LooksOfStatement * Look) || Sum > FixedPages + (LooksOfQuestion * Look);
+    }
 
-    private sealed record CostWorld(int ProjectId, IReadOnlyList<long> Documents, int NewTableId, int RegistryId, long Before, long After);
+    private sealed record CostWorld(int ProjectId, IReadOnlyList<long> Documents, int NewTableId, int RegistryId, long Before, long After)
+    {
+        public IReadOnlyList<long> Unused { get; init; } = [];
+    }
 
     /// <summary>Pages and processor time of every command, read from the counters of its session on a second connection.</summary>
     private sealed class CommandCosts(string connectionString) : DbCommandInterceptor, IAsyncDisposable
@@ -209,9 +404,10 @@ public sealed partial class PermitUsageAfterMoveTests
         private short _session;
         private (long Reads, long Cpu) _before;
 
-        public List<(string Text, long Reads, long Cpu)> All { get; } = [];
+        public List<(string Text, long Reads, long Cpu, SqlParameter[] Parameters)> All { get; } = [];
 
         private string? _text;
+        private SqlParameter[] _parameters = [];
 
         public async Task RunAsync(Func<EcrDbContext, Task> ask)
         {
@@ -228,6 +424,7 @@ public sealed partial class PermitUsageAfterMoveTests
         {
             Close();
             _text = command.CommandText;
+            _parameters = [.. command.Parameters.OfType<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())];
             return new ValueTask<InterceptionResult<DbDataReader>>(result);
         }
 
@@ -242,7 +439,7 @@ public sealed partial class PermitUsageAfterMoveTests
             var now = (Reads: reader.GetInt64(0), Cpu: reader.GetInt64(1));
             if (_text is { } text)
             {
-                All.Add((text, now.Reads - _before.Reads, now.Cpu - _before.Cpu));
+                All.Add((text, now.Reads - _before.Reads, now.Cpu - _before.Cpu, _parameters));
             }
 
             _before = now;

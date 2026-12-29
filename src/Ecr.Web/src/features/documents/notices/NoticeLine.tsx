@@ -38,7 +38,7 @@ function useReservedHeight(element: HTMLElement | null): void {
  */
 export function NoticeLine(): JSX.Element | null {
   useRegisterNoticeLine();
-  const notices = useNotices();
+  const notices = useNotices().filter((notice) => notice.quiet !== true);
   const [, setPanel] = useUrlState(PanelParam);
   const floating = notices.some((notice) => notice.blocking === true);
   const [bar, setBar] = useState<HTMLElement | null>(null);

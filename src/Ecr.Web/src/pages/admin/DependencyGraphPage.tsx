@@ -5,6 +5,7 @@ import type { TemplateSummary } from '@/api/types';
 import { templatesListQuery } from '@/features/templates/templateQueries';
 import { localized } from '@/shared/i18n/localized';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { joinedError } from '@/shared/ui/failedRead';
 import { Banner } from '@/shared/ui/Banner';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { DetailDrawer, useDetailPanel } from '@/shared/ui/DetailDrawer';
@@ -667,7 +668,7 @@ export function DependencyGraphPage(): JSX.Element {
       />
       <AsyncBoundary
         isPending={graph.isPending || sources.isPending}
-        error={graph.error ?? sources.error}
+        error={joinedError(graph, sources)}
         data={view}
         skeleton="table"
         isEmpty={(data) => data.templateCount === 0}

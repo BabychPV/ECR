@@ -72,6 +72,12 @@ public sealed partial class ProjectTemplateVersionB74GuardTests
         // rule as 99-epilogue.sql), not for the version of a month: neither VersionOf nor the timeline answers that. Goes with such documents.
         ["Ecr.Infrastructure.Persistence.RowMonthFill"] = 1,
         ["Ecr.Infrastructure.Jobs.MonthRowsCheck"] = 1,
+
+        // The same question about the document of a job (RecalculationJob.SwitchedMonth.cs, DocumentExistsAsync): its template only, never a version.
+        ["Ecr.Infrastructure.Jobs.RecalculationJob"] = 1,
+
+        // F342: which PROJECTS stand on the target version: the main one, the current one of a pair and every step of the timeline together.
+        ["Ecr.Infrastructure.Persistence.CellBindingCarryStore"] = 1,
     };
 
     /// <summary>Сирий SQL: файл → кількість читань/записів <c>doc.Project.TemplateVersionId</c>.</summary>
@@ -103,8 +109,11 @@ public sealed partial class ProjectTemplateVersionB74GuardTests
         ["src/Ecr.Infrastructure/Persistence/EntriesUnderCodesOfToday.cs"] = 1,
 
         // F222: under which table and column the permit changes of a row lie TODAY: a move takes them along for all months, so the present version is meant.
-        // The version of the month itself comes from its instance.
-        ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = 5,
+        // The version of the month itself comes from its instance. The sixth and the seventh: the same version, where the way of the renames
+        // begins (F10, B12; F200: the parts of one result, rpt.fn_PartsOfResult).
+        // The eighth and the ninth (F309): the same for a reader by codes, a data set (rpt.fn_PermitChangeByCode), and the version whose rows say their
+        // month when the row of a report does not say its own version (rpt.fn_MonthOfRowByCode).
+        ["src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql"] = 9,
     };
 
     [Fact]

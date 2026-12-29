@@ -1,5 +1,5 @@
 import { useMemo } from 'react';
-import { useQuery } from '@tanstack/react-query';
+import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import type { components } from '@/api/schema';
 import type { PiColumnRole } from '../piObjectsApi';
 import { examplesOf, type PickedObject } from './wizardModel';
@@ -66,7 +66,7 @@ function rowsByName(names: readonly string[], rows: readonly (readonly unknown[]
 export function useColumnSource(
   dataSourceId: number,
   picked: PickedObject,
-): { readonly data: ColumnSource | null; readonly error: unknown; readonly refetch: () => void } {
+): { readonly data: ColumnSource | null; readonly failed: UseQueryResult | undefined } {
   const view = picked.kind === 'TemplateView' && picked.method === 'View';
   const sql = picked.method === 'Sql';
   const events = picked.kind === 'EventTemplate';
@@ -148,13 +148,11 @@ export function useColumnSource(
     };
   }, [view, sql, events, picked.code, viewColumns.data, preview.data, templates.data, latest.data, node.data]);
 
-  const failed = [viewColumns, preview, templates, node].find((query) => query.isError);
   // ⚠ The view preview is not required for columns (metadata is separate): its refusal does not block the step, it only removes the examples.
-  const blocking = failed === preview && view ? undefined : failed;
+  const blocking = [viewColumns, ...(view ? [] : [preview]), templates, node].find((query) => query.isError);
 
   return {
     data,
-    error: blocking?.error ?? null,
-    refetch: () => void blocking?.refetch(),
+    failed: blocking,
   };
 }

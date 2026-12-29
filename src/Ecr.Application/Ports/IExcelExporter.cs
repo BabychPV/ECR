@@ -58,4 +58,10 @@ public sealed record ExcelExportOptions(
     /// Approved months the file may name next to a column added after their approval. <c>null</c> - a task that doesn't say it: none.
     /// </summary>
     public Security.NamedMonths? NamedMonths { get; init; }
+
+    /// <summary>
+    /// The file may say that results are out of date: its reader sees the whole document in every month. That is known of the whole document, so to
+    /// anyone else it would tell about sheets they do not see. A task that does not say it: no.
+    /// </summary>
+    public bool TellsOutOfDate { get; init; }
 }

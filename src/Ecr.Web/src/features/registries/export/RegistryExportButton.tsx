@@ -1,10 +1,11 @@
-import { Suspense, lazy, type JSX } from 'react';
+import { Suspense, type JSX } from 'react';
 import { Button } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import type { RegistryExportMenuProps } from './RegistryExportMenu';
+import { InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /** The export menu — as a separate chunk: only this wrapper gets into the page. */
-const RegistryExportMenu = lazy(() => import('./RegistryExportMenu'));
+const RegistryExportMenu = lazyPart(() => import('./RegistryExportMenu'), InlineNotLoaded);
 
 /**
  * The registry "Export" button (RT-16) for the registry list and the entry editor.

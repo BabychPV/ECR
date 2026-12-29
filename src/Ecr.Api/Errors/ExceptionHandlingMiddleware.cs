@@ -153,6 +153,8 @@ public sealed partial class ExceptionHandlingMiddleware(
             return;
         }
 
+        details = await WithReadableNamesAsync(context, status, details).ConfigureAwait(false);
+
         // ⛔ X5-02: the catalog is read ONCE per response (previously twice: title and detail,
         // each a new connection and `SELECT Revision`). And for a temporary DB failure — not at all:
         // the catalog lives in the same DB, and going to it on a 503 `databaseBusy` waited for `Connect Timeout`
@@ -236,6 +238,81 @@ public sealed partial class ExceptionHandlingMiddleware(
             problem,
             SerializerOptions,
             context.RequestAborted).ConfigureAwait(false);
+    }
+
+    private const string ProjectIdDetail = "projectId";
+
+    private const string DocumentIdDetail = "documentId";
+
+    /// <summary>One uniform answer for whatever was asked in a document and is not there; the document keeps the number it was asked by.</summary>
+    private const string DocumentNotFoundKey = "err.ECR-DOC-0404.document";
+
+    /// <summary>The numbers a refusal can have a name for, with the detail that holds it.</summary>
+    private static readonly Dictionary<string, string> Named = new(StringComparer.Ordinal)
+    {
+        [ProjectIdDetail] = MessageNames.ProjectName,
+        [DocumentIdDetail] = MessageNames.DocumentKey,
+    };
+
+    /// <summary>
+    /// A refusal that names a project or a document by its number gets the name beside it, and a period what it is in that project, when the
+    /// person may see the thing: a read by the key for each, only here. For anybody else the number stays, so the answer about a hidden thing
+    /// and about a missing one is the same. "Document not found" keeps the number for everybody: it also answers for a part of a document.
+    /// </summary>
+    private static async Task<IReadOnlyDictionary<string, object?>?> WithReadableNamesAsync(
+        HttpContext context, int status, IReadOnlyDictionary<string, object?>? details)
+    {
+        if (status >= StatusCodes.Status500InternalServerError || details is null || !details.TryGetValue(MessageKeyDetailName, out var key)
+            || key is DocumentNotFoundKey)
+        {
+            return details;
+        }
+
+        var parameters = UiStringResolver.Parameters(details);
+        var numbers = parameters
+            .Where(p => Named.TryGetValue(p.Key, out var name) && !details.ContainsKey(name))
+            .ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
+
+        // Whatever the sentence calls it (period, periods, month): a key of a period needs the kind of the periods.
+        if (!details.ContainsKey(UiStringResolver.PeriodKindDetail) && UiStringResolver.PeriodKeyIn(parameters) is { } periodKey)
+        {
+            numbers[UiStringResolver.PeriodKeyParameter] = periodKey;
+        }
+
+        if (!numbers.ContainsKey(ProjectIdDetail) && !numbers.ContainsKey(DocumentIdDetail))
+        {
+            return details;
+        }
+
+        try
+        {
+            var names = context.RequestServices?.GetService<ReadableNames>();
+            var user = context.RequestServices?.GetService<ICurrentUser>();
+            if (names is null || user?.UserId is not { } userId)
+            {
+                return details;
+            }
+
+            var found = await names.OfAsync(userId, numbers, user.Language, context.RequestAborted).ConfigureAwait(false);
+            if (found.Count == 0)
+            {
+                return details;
+            }
+
+            var result = new Dictionary<string, object?>(details, StringComparer.Ordinal);
+            foreach (var (name, text) in found)
+            {
+                result[name] = text;
+            }
+
+            return result;
+        }
+#pragma warning disable CA1031 // The reason is the same as in LocalizedTitleAsync: the error handler does not fail a second time.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            return details;
+        }
     }
 
     /// <summary>Передає відмову журналу безпеки; нічого не кидає (ФВ-5.24).</summary>
@@ -444,7 +521,7 @@ public sealed partial class ExceptionHandlingMiddleware(
             // the key itself concatenated with the permission code.
             return string.Equals(label, RequiresPermissionKey, StringComparison.Ordinal)
                 ? message
-                : $"{label} {permission}";
+                : $"{label} {UiStringResolver.PermissionName(strings, permission) ?? permission}";
         }
 #pragma warning disable CA1031 // The reason is the same as in LocalizedTitleAsync: the error handler does not fail a second time.
         catch (Exception)
@@ -503,7 +580,10 @@ public sealed partial class ExceptionHandlingMiddleware(
                             messageKey,
                             UiStringResolver.WithLocalizedWhat(
                                 strings,
-                                UiStringResolver.WithLocalizedReason(strings, MessageNames.ForSentence(UiStringResolver.Parameters(details)))))),
+                                UiStringResolver.WithLocalizedReason(
+                                    strings,
+                                    UiStringResolver.WithLocalizedPermission(
+                                        strings, MessageNames.ForSentence(UiStringResolver.Parameters(details))))))),
                     strings.LanguageCode,
                     strings));
         }

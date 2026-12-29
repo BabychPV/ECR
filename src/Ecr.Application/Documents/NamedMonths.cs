@@ -18,7 +18,11 @@ public static class NamedMonths
     /// <param name="access">Access decisions.</param>
     /// <param name="profile">Rights of the reader.</param>
     /// <param name="documents">Where the sheets of a document are read (<see cref="SheetsAsync"/>).</param>
-    public static Func<long, int, CancellationToken, Task<bool>> For(IAccessDecisionService access, AccessProfile profile, IDocumentStore? documents)
+    /// <param name="inEveryVersion">
+    /// A sheet counts when it is seen in every version of the template that the project uses: the month may stand on another one than the sheets that are read.
+    /// </param>
+    public static Func<long, int, CancellationToken, Task<bool>> For(
+        IAccessDecisionService access, AccessProfile profile, IDocumentStore? documents, bool inEveryVersion = false)
     {
         var read = new Dictionary<long, (DocumentReadScope Scope, IReadOnlyCollection<int>? Sheets)>();
         return async (documentId, periodKey, ct) =>
@@ -35,7 +39,9 @@ public static class NamedMonths
                     await SheetsAsync(documents, documentId, ct).ConfigureAwait(false));
             }
 
-            return MonthOfSheets(limits.Scope, periodKey, limits.Sheets);
+            return inEveryVersion && limits.Sheets is { } sheets
+                ? sheets.Any(s => limits.Scope.InOtherVersions(s).Append(s).All(id => Sheet(limits.Scope, periodKey, id)))
+                : MonthOfSheets(limits.Scope, periodKey, limits.Sheets);
         };
     }
 
@@ -82,9 +88,11 @@ public static class NamedMonths
     /// <param name="periodKeys">Months.</param>
     /// <param name="sees">The question of <see cref="For"/>; <c>null</c> - nobody can say, so nothing is seen.</param>
     /// <param name="ct">Cancellation.</param>
+    /// <param name="names">Names of the periods; <c>null</c> - they are written as months.</param>
     /// <returns><c>2026-01, 2026-02</c>; <c>null</c> - the reader may not see one of them: the caller takes the text without months.</returns>
     public static async Task<string?> TextAsync(
-        long documentId, IReadOnlyCollection<int> periodKeys, Func<long, int, CancellationToken, Task<bool>>? sees, CancellationToken ct)
+        long documentId, IReadOnlyCollection<int> periodKeys, Func<long, int, CancellationToken, Task<bool>>? sees, CancellationToken ct,
+        Workflow.PeriodNames? names = null)
     {
         ArgumentNullException.ThrowIfNull(periodKeys);
         foreach (var month in periodKeys)
@@ -95,7 +103,7 @@ public static class NamedMonths
             }
         }
 
-        return Workflow.SourceCascadePendingCheck.MonthsText(periodKeys);
+        return await Workflow.PeriodNames.TextAsync(names, periodKeys, ct).ConfigureAwait(false);
     }
 
     /// <summary>What stands for the months the reader may not see.</summary>

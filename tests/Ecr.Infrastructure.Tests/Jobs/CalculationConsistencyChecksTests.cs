@@ -20,8 +20,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// стан (знахідки немає) на власних рядках тесту.
 /// </summary>
 /// <remarks>
-/// ⚠ Спільна тестова база: інші тести лишають методології, прогони й прив'язки, тож кожна перевірка — лише за
-/// ідентифікаторами власних сутностей, а не загальною кількістю.
+/// The class has a database of its own: a rule stops at its limit of findings, and in a shared database those of other tests can take the whole of it.
+/// Within the class each check names its own entities.
 /// <para>
 /// Мутації (звіт lane integ-consistency-checks): R1 — <c>effective?.Id != version.Id</c> → <c>false</c>; R3 — фільтр
 /// <c>Engine: Formulas</c> → <c>Script</c>; R4 — пропуск рядка з проблемою прибрано / умову «усі входи» → «жоден»;
@@ -30,10 +30,10 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// відповідний тест.
 /// </para>
 /// </remarks>
-[Collection("SqlServer")]
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "ФВ-7.7")]
-public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
+public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>
 {
     private static readonly DateTime Now = new(2026, 11, 24, 12, 0, 0, DateTimeKind.Utc);
 
@@ -86,6 +86,54 @@ public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
         Assert.Equal(2, finding.Severity);
         const string ofApproved = "consistency.finding.CALC_RESULT_VERSION_NOT_EFFECTIVE_APPROVED";
         Assert.Equal(!onlyACopy, finding.Message.Contains(ofApproved, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// H04: in an archived month only the runs that the archive took are left out. A current run it does not know is still checked: a result of
+    /// a version not in force (R1) and a run without results (R5) are named.
+    /// </summary>
+    /// <remarks>Mutation: leave out the whole month instead of the runs of <c>arc.CalcSnapshotRun</c> - the first pair of assertions fails.</remarks>
+    [Theory]
+    [Trait("Finding", "H04")]
+    [InlineData("R1", 208301)]
+    [InlineData("R5", 208302)]
+    public async Task A_current_run_the_archive_does_not_know_is_checked_in_an_archived_month(string rule, int month)
+    {
+        var world = await World.ArrangeAsync(sql, periodKey: month);
+        var run = await world.CurrentRunAsync();
+        var entity = run;
+        if (rule == "R1")
+        {
+            entity = await world.InsertResultAsync(run, world.FormulasVersionId, world.RowKeys[0]);
+        }
+        else
+        {
+            await world.BindAsync("OUT_A");
+        }
+
+        try
+        {
+            await world.ExecuteAsync($"INSERT arc.CalcSnapshotPeriod (PeriodKey, ArchiveRunId, TakenAt) VALUES ({month}, -1, SYSUTCDATETIME());");
+
+            Assert.Single(await FindingsAsync());
+
+            await world.ExecuteAsync($"INSERT arc.CalcSnapshotRun (PeriodKey, Id, ProjectId, Status) VALUES ({month}, {run}, {world.Doc.ProjectId}, N'Current');");
+
+            Assert.Empty(await FindingsAsync());
+        }
+        finally
+        {
+            await world.ExecuteAsync($"DELETE arc.CalcSnapshotPeriod WHERE PeriodKey = {month}; DELETE arc.CalcSnapshotRun WHERE PeriodKey = {month};");
+        }
+
+        async Task<List<CalcFinding>> FindingsAsync()
+        {
+            var (findings, _) = rule == "R1"
+                ? await Checks().ResultVersionNotEffectiveAsync(1000, CancellationToken.None)
+                : await Checks().CurrentRunNoResultsAsync(1000, CancellationToken.None);
+            var type = rule == "R1" ? CalculationConsistencyChecks.ResultEntity : CalculationConsistencyChecks.RunEntity;
+            return [.. findings.Where(f => f.EntityType == type && f.EntityId == entity)];
+        }
     }
 
     /// <summary>R3: єдина опублікована версія — Formulas — знахідка; з пізнішою Script — ні.</summary>
@@ -257,6 +305,69 @@ public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
         }
 
         Assert.Equal(1, Assert.Single(own).Severity);
+    }
+
+    /// <summary>
+    /// E17: a published version may have a binding of a whole-year column from the time when saving one was not refused. It is named with its table and
+    /// column. The month column of the same version is none, nor the binding once it is switched off.
+    /// </summary>
+    [Theory]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, false)]
+    [InlineData(false, false, false)]
+    [Trait("Finding", "E17")]
+    public async Task A_binding_of_a_column_kept_once_for_the_year_is_found(bool monthColumn, bool active, bool found)
+    {
+        var world = await World.ArrangeAsync(sql);
+        var bindingId = await world.BindAsync("OUT_A");
+        await world.ExecuteAsync(FormattableString.Invariant($"""
+            UPDATE cfg.TableDef SET LayoutKind = {(byte)TableLayoutKind.MonthsInColumns} WHERE Id = {world.Doc.TableDefId};
+            UPDATE cfg.ColumnDef SET IsMonthColumn = {(monthColumn ? 1 : 0)}, MonthNumber = {(monthColumn ? "1" : "NULL")} WHERE Id = {world.Doc.ColumnDefIds[0]};
+            UPDATE cfg.TemplateVersion SET Layout = {(byte)TemplateLayout.YearWithMonthColumns}, Status = {(byte)TemplateVersionStatus.Published},
+                   PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1
+             WHERE Id = {world.Doc.TemplateVersionId};
+            UPDATE cfg.CalculationBinding SET IsActive = {(active ? 1 : 0)} WHERE Id = {bindingId};
+            """));
+
+        var own = (await Checks().RunAllAsync(1000, CancellationToken.None))
+            .Where(o => o.RuleCode == "BINDING_YEAR_COLUMN").SelectMany(o => o.Findings).Where(f => f.EntityId == bindingId).ToList();
+
+        Assert.Equal(found, own.Count == 1);
+        Assert.All(own, f => Assert.Contains("OUT_A", f.Message, StringComparison.Ordinal));
+    }
+
+    /// <summary>
+    /// A result and its column in different units, and the number is stored without a conversion: the page shows it under the wrong unit. Tonnes and
+    /// kilograms are converted, so they are no finding.
+    /// </summary>
+    [Theory]
+    [InlineData("one", "pct_vol", true)]
+    [InlineData("t", "m3", true)]
+    [InlineData("t", "kg", false)]
+    [InlineData("t", "t", false)]
+    public async Task A_result_shown_under_another_unit_without_a_conversion_is_named(string outputUnit, string columnUnit, bool found)
+    {
+        var world = await World.ArrangeAsync(sql);
+        var bindingId = await world.BindAsync("OUT_A");
+        await world.ExecuteAsync($"""
+            UPDATE cfg.ColumnDef SET DataType = {(int)CellDataType.Calculated}, UnitId = (SELECT Id FROM uom.Unit WHERE Code = N'{columnUnit}') WHERE Id = {world.Doc.ColumnDefIds[0]};
+            UPDATE calc.MethodologyOutput SET UnitId = (SELECT Id FROM uom.Unit WHERE Code = N'{outputUnit}') WHERE Id = {world.OutputIds["OUT_A"]};
+            """);
+
+        var outcomes = await Checks().RunAllAsync(1000, CancellationToken.None);
+
+        var own = outcomes.Where(o => o.RuleCode == "RESULT_COLUMN_OTHER_UNIT").SelectMany(o => o.Findings).Where(f => f.EntityId == bindingId).ToList();
+        if (!found)
+        {
+            Assert.Empty(own);
+            return;
+        }
+
+        var finding = Assert.Single(own);
+        Assert.Equal(2, finding.Severity);
+        Assert.Contains(world.MethodologyCode, finding.Message, StringComparison.Ordinal);
+        Assert.Contains(outputUnit, finding.Message, StringComparison.Ordinal);
+        Assert.Contains(columnUnit, finding.Message, StringComparison.Ordinal);
     }
 
     /// <summary>
@@ -452,10 +563,10 @@ public sealed class CalculationConsistencyChecksTests(SqlServerFixture sql)
 
         private int UnitId { get; set; }
 
-        public static async Task<World> ArrangeAsync(SqlServerFixture sql, bool withScript = true, int rowCount = 4)
+        public static async Task<World> ArrangeAsync(SqlServerFixture sql, bool withScript = true, int rowCount = 4, int periodKey = 202601)
         {
             var builder = new TestDocumentBuilder(sql.ConnectionString);
-            var doc = await builder.BuildAsync(rowCount: rowCount, ct: CancellationToken.None);
+            var doc = await builder.BuildAsync(periodKey: periodKey, rowCount: rowCount, ct: CancellationToken.None);
             var world = new World(sql.ConnectionString, builder, doc);
 
             await using var db = builder.CreateContext();

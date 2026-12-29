@@ -99,6 +99,68 @@ internal static class EditAssignmentAccess
         return (periodKey is { } key ? scope.InPeriod(new PeriodKey(key)) : scope).CanReadSheetCode(sheetCode);
     }
 
+    /// <summary>
+    /// Who of the people is written to about a handover: those who see its document and its sheet, the rule of the page and of the mails
+    /// about a sheet (<c>SheetWorkflowNotifier</c>). A person whose account is switched off is not among them.
+    /// </summary>
+    /// <param name="access">Access service.</param>
+    /// <param name="userIds">People the mail would go to.</param>
+    /// <param name="assignment">Handover, already stored: what it gives is a part of the answer.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<IReadOnlySet<int>> WhoSeesAsync(
+        IAccessDecisionService access, IReadOnlyCollection<int> userIds, EditAssignment assignment, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        ArgumentNullException.ThrowIfNull(assignment);
+        var found = await access.BuildProfilesAsync(userIds, ct).ConfigureAwait(false);
+        var profiles = userIds.Where(found.ContainsKey).Select(id => found[id]).ToList();
+        if (profiles.Count == 0)
+        {
+            return new HashSet<int>();
+        }
+
+        var decisions = await access.CanReadDocumentOfManyAsync(profiles, assignment.DocumentId, ct).ConfigureAwait(false);
+        var seeing = profiles.Where((_, i) => decisions[i].IsAllowed).ToList();
+        if (seeing.Count > 0 && assignment.SheetCode is { } sheet)
+        {
+            var scopes = await access.ReadScopeOfManyAsync(seeing, assignment.DocumentId, ct).ConfigureAwait(false);
+            seeing = [.. seeing.Where((_, i) => CanReadSheetIn(scopes[i], sheet, assignment.PeriodKeyValue))];
+        }
+
+        return seeing.Select(p => p.UserId).ToHashSet();
+    }
+
+    /// <summary>
+    /// The same for a handover that is just being given: it is not stored yet, and it opens the document by itself unless the project or the
+    /// sheet is denied to the person.
+    /// </summary>
+    /// <param name="access">Access service.</param>
+    /// <param name="userIds">New executors.</param>
+    /// <param name="document">Document.</param>
+    /// <param name="snapshot">Template of the document.</param>
+    /// <param name="assignment">The handover.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<IReadOnlySet<int>> WhoWillSeeAsync(
+        IAccessDecisionService access, IReadOnlyCollection<int> userIds, EditAssignmentDocumentRef document, TemplateVersionSnapshot snapshot,
+        EditAssignment assignment, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        ArgumentNullException.ThrowIfNull(assignment);
+        var profiles = await access.BuildProfilesAsync(userIds, ct).ConfigureAwait(false);
+        var given = new ParticipationGrant(
+            assignment.Level, assignment.SheetCode, assignment.TableCode,
+            assignment.PeriodKeyValue is { } p ? new PeriodKey(p) : null, assignment.MonthNumber);
+
+        return profiles.Values
+            .Where(profile => !profile.DeniesProject(document.ProjectId)
+                              && (assignment.SheetCode is not { } sheet
+                                  || CanReadSheetIn(
+                                      DocumentReadScope.ForParticipant(profile, document.ProjectId, snapshot, [given], document.CreatedByUserId),
+                                      sheet, assignment.PeriodKeyValue)))
+            .Select(profile => profile.UserId)
+            .ToHashSet();
+    }
+
     /// <summary>Чи має профіль рівень <c>Write</c> хоча б в одному проєкті (без заборони).</summary>
     public static bool HasWriteInAnyProject(AccessProfile profile)
     {

@@ -103,7 +103,10 @@ public sealed class OpenDocumentPeriodReopenHandler(
     IClock clock,
 
     // ✎ D-2 (аудит 2026-11): замок рядка періоду (як ClosedPeriodGuard); `null` — тестові фабрики (без замка, як доти).
-    IWorkflowStore? workflow = null)
+    IWorkflowStore? workflow = null,
+
+    // Queues the opened month; null - tests that build the handler by hand.
+    IUnlockedMonthRecalculation? unlocked = null)
 {
     /// <summary>Право дії — те саме, що відкриває період цілком.</summary>
     public const string Permission = ReopenPeriodHandler.Permission;
@@ -139,6 +142,7 @@ public sealed class OpenDocumentPeriodReopenHandler(
         // ✎ Аудит BL-5: строк — не далі за стелю (366 діб), до транзакції й будь-якої зміни.
         ReopenDeadlineLimit.Ensure(deadline, now);
         DocumentPeriodReopen? opened = null;
+        RecalcIntentRef? unlockedIntent = null;
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -200,7 +204,18 @@ public sealed class OpenDocumentPeriodReopenHandler(
                     ChangedByUserId: userId,
                     CorrelationId: currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);
+
+            // Point 61: a number that nothing gives any more was kept because the month was closed.
+            unlockedIntent = unlocked is null
+                ? null
+                : await unlocked
+                    .MarkAsync(new UnlockedMonths(locked.ProjectId, documentId, [periodKey], InsideOpenWindow: true), innerCt).ConfigureAwait(false);
         }, ct).ConfigureAwait(false);
+
+        if (unlocked is not null)
+        {
+            await unlocked.EnqueueAsync(unlockedIntent, CancellationToken.None).ConfigureAwait(false);
+        }
 
         return new DocumentPeriodReopenView(
             opened!.Id, periodKey, opened.OpenUntil, opened.Reason, userId, OpenedByName: null, opened.OpenedAt);

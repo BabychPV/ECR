@@ -1,7 +1,7 @@
 import { expect, test, type Page } from '@playwright/test';
 
 /**
- * Сторінка «Склад газу» (D-NEW, людина 24.11) на живому стенді: пункт бічного меню в групі «Configure», новий потік, новий
+ * Сторінка «Склад газу» (D-610, людина 24.11) на живому стенді: пункт бічного меню в групі «Configure», новий потік, новий
  * кейс із першою версією, нова версія (копія попередньої → перша обрізається), правка зі Σ поза допуском лише з
  * підтвердженням, видалення версії (попередня знову чинна), видалення потоку. Знімки — світла й темна тема та 375 px.
  *
@@ -49,7 +49,7 @@ async function setEffective(page: Page, month: string, year: string): Promise<vo
 const molPct = (page: Page, component: string) =>
   page.getByTestId('gas-version-editor').getByRole('textbox', { name: `${component}, mol %`, exact: true });
 
-test.describe('Склад газу: потік, кейс, версії (D-NEW)', () => {
+test.describe('Склад газу: потік, кейс, версії (D-610)', () => {
   test.skip(PeriodKey === '', 'ECR_E2E_OPTIONAL: стенда немає. Стенд: tools/e2e-stand.ps1.');
 
   test('створити, змінити й видалити версії складу; знімки світла/темна/375', async ({ page }) => {

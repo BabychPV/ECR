@@ -15,6 +15,17 @@ internal static class MonthInputColumns
     private static readonly MonthColumnNames Unlinked = new([], MonthColumnCodes.Default);
 
     /// <summary>
+    /// The months of a period, from its dates: one of a month, three of a quarter. The number of the period is not a month: 2 is also the second
+    /// quarter.
+    /// </summary>
+    /// <param name="bounds">Dates of the period.</param>
+    public static List<int> MonthsOf(Ports.PeriodBounds bounds)
+    {
+        ArgumentNullException.ThrowIfNull(bounds);
+        return [.. Enumerable.Range(1, 12).Where(m => m >= bounds.PeriodStart.Month && m <= bounds.PeriodEnd.Month)];
+    }
+
+    /// <summary>
     /// Колонка місяця <paramref name="month"/> для коду, якого серед колонок немає, за спільним правилом
     /// <see cref="MonthColumnNames"/>: зв'язок шаблону (<c>cfg.MonthInputAlias</c>), а для імені й колонки без зв'язку — звичайний
     /// код місяця з прив'язкою до того ж місяця; інакше <c>null</c>.

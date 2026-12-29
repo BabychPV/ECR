@@ -3,7 +3,7 @@ import { Skeleton, Stack, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { RegistryUsageList } from '@/features/registries/RegistryUsage';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { columnUsage } from './columnApi';
 
 /**
@@ -44,11 +44,10 @@ export function TemplateColumnUsage({
     queryFn: () => columnUsage(columnDefId),
   });
 
-  if (usage.error !== null) {
-    return <ErrorAlert error={usage.error} onRetry={() => void usage.refetch()} />;
-  }
+  const { lost, notice } = keptRead(usage);
+  if (lost !== null) return lost;
 
-  if (usage.isPending) {
+  if (usage.data === undefined) {
     return <Skeleton height={120} radius="sm" data-column-usage="pending" />;
   }
 
@@ -56,11 +55,17 @@ export function TemplateColumnUsage({
   const dataText = t('columns.usageDataInDocuments');
 
   if (!isDraft) {
-    return <RegistryUsageList usage={usage.data} dataText={dataText} />;
+    return (
+      <>
+        {notice}
+        <RegistryUsageList usage={usage.data} dataText={dataText} />
+      </>
+    );
   }
 
   return (
     <Stack gap="xs">
+      {notice}
       <Text size="sm" c="dimmed" data-column-usage="draft-note">
         {t('columns.usageDraftNote')}
       </Text>

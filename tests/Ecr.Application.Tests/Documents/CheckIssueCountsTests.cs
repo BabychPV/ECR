@@ -38,6 +38,27 @@ public sealed class CheckIssueCountsTests
         Assert.Equal(new List<CheckEmptyRequiredRow> { new(41, "R1", 0), new(41, "R2", 1) }, counts.EmptyRequired);
     }
 
+    /// <summary>F12: the line "and 37 more numbers are not listed" stands for 37 issues, not for one. A line without a readable number is one.</summary>
+    [Theory]
+    [InlineData("37", 37)]
+    [InlineData("0", 1)]
+    [InlineData("many", 1)]
+    [InlineData(null, 1)]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    public void Numbers_that_are_not_listed_are_counted(string? count, int expected)
+    {
+        var more = Finding(UnitLimitIssues.RuleCode, 31, row: null) with
+        {
+            MessageKey = ValidationMessageTemplates.UnitMore,
+            Params = count is null ? null : new Dictionary<string, string> { ["count"] = count },
+        };
+
+        var counts = CheckIssueCounts.Of(
+            [Finding(UnitLimitIssues.RuleCode, 31, "R1"), more, more with { TableDefId = 41, Severity = ValidationSeverity.Warning }], SheetOfTable);
+
+        Assert.Equal(new List<CheckSheetCount> { new(3, 1 + expected, 0, 0, 0), new(4, 0, expected, 0, 0) }, counts.Sheets);
+    }
+
     /// <summary>The list compares the note as text: its place and form at the start of the saved text are fixed.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
@@ -52,26 +73,22 @@ public sealed class CheckIssueCountsTests
         Assert.StartsWith("[" + CheckIssueCounts.SavedStart, CheckIssueCounts.Of([], SheetOfTable).AddTo("[]"), StringComparison.Ordinal);
     }
 
-    /// <summary>
-    /// The refusal "the source has changed since" is counted with the sheets, and the note says so: the list takes it off when it counts anew.
-    /// It stands before the state: the end of the note is what the list looks for.
-    /// </summary>
+    /// <summary>The refusal "the source has changed since" is an issue of the document: it is counted, and nothing about it stands in the note.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
-    public void Note_tells_how_many_findings_say_that_the_source_has_changed()
+    public void Finding_that_the_source_has_changed_is_counted_with_the_sheets()
     {
+        var note = new CheckSourceNote(2, "AB12", 77);
         var counts = CheckIssueCounts.Of(
-            [Finding("ECR-SUB-4221", 0, null) with { MessageKey = "err.ECR-SUB-4221.sourceDataChanged" }], SheetOfTable, new CheckSourceNote(2, "AB12", 77));
+            [Finding("ECR-SUB-4221", 0, null) with { MessageKey = "err.ECR-SUB-4221.sourceDataChanged" }], SheetOfTable, note);
 
         Assert.Equal(1, Assert.Single(counts.Sheets).Errors);
-        Assert.StartsWith(
-            "[" + CheckIssueCounts.SavedStart + "\"src\":{\"o\":1,\"n\":2,\"st\":\"AB12\",\"run\":77},", counts.AddTo("[]"), StringComparison.Ordinal);
+        Assert.Equal(note, counts.Source);
     }
 
     /// <summary>
     /// A check made while a recalculation is awaited does not count what the recalculation will clear. If that recalculation fails, its
-    /// number is too small and nothing would say so: such a check never gives the list an exact number, not even of its findings that the source
-    /// has changed (<c>null</c> - not known). A check that waited for nothing knows that number, also when it is zero.
+    /// number is too small and nothing would say so: such a check never gives the list an exact number.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
@@ -91,7 +108,7 @@ public sealed class CheckIssueCountsTests
             Assert.True(counts.Source == note with { RunId = CheckSourceNote.Awaited }, $"{gate}: {counts.Source}");
         }
 
-        Assert.Equal(note with { Outdated = 0 }, CheckIssueCounts.Of([Finding("CAP", 31, "R1")], SheetOfTable, note).Source);
+        Assert.Equal(note, CheckIssueCounts.Of([Finding("CAP", 31, "R1")], SheetOfTable, note).Source);
         Assert.Null(CheckIssueCounts.Of([], SheetOfTable).Source);
     }
 

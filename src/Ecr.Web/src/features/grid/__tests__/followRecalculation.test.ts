@@ -2,7 +2,7 @@ import { QueryClient, QueryObserver } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, onTestFinished, vi } from 'vitest';
 import { queryKeys } from '@/api/queryKeys';
 import { RecalculationPollMs, followRecalculation, isFollowedJob, settleRecalculation } from '../useCellPatch';
-import { calcStatusPollMs, jobSeenAfterSaveOf, setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
+import { CalcStatusIdlePollMs, calcStatusPollMs, jobSeenAfterSaveOf, setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { lastSavedAtOf, noteSavedCells } from '@/features/documents/issues/savedEdits';
 import type { DocumentCalcStatus } from '@/features/documents/calcStatus/calcStatusModel';
 
@@ -382,7 +382,7 @@ describe('✎ perf phase 2: слідкувач правки чекає зада�
   });
 
   // ⛔ Mutation proof: remove the `markRecalcSeenAfterSave` call in `settleJob` — the chip polls calc-status every 3 s for 20 s more.
-  it('після …/settle чип не чекає задачу правки: вікно «після збереження» закрито, calc-status не опитується', async () => {
+  it('після …/settle чип не чекає задачу правки: вікно «після збереження» закрито, лишається тільки рідке питання сторінки у спокої (G17)', async () => {
     const quiet = { calculatedAt: '2026-09-01T00:00:00Z', resultsStale: false, activeJobs: [], staleMonths: [] };
     vi.stubGlobal(
       'fetch',
@@ -400,7 +400,7 @@ describe('✎ perf phase 2: слідкувач правки чекає зада�
     followRecalculation(client, 'seen#1', 33, 202609, { settle: true });
 
     await vi.waitFor(() => expect(jobSeenAfterSaveOf(33)).toBe(savedAt));
-    expect(calcStatusPollMs(quiet as unknown as DocumentCalcStatus, false, savedAt, Date.now(), jobSeenAfterSaveOf(33))).toBe(false);
+    expect(calcStatusPollMs(quiet as unknown as DocumentCalcStatus, false, savedAt, Date.now(), jobSeenAfterSaveOf(33))).toBe(CalcStatusIdlePollMs);
   });
 
   it('без settle — як раніше: GET /jobs/{id} і перечитати calc-status після кінця', async () => {

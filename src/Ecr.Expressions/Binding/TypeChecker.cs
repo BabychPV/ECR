@@ -130,6 +130,7 @@ public sealed class TypeChecker(Func<string, FunctionSignature?>? signatures = n
                     SymbolKind.Formula => context.GetFormulaRegistry(symbol.Name) is { } formulaTarget
                         ? Typed.Entry(formulaTarget)
                         : Typed.Of(ExpressionValueType.Null),
+                    SymbolKind.Header when context.GetHeaderRegistry(symbol.Name) is { } headerTarget => Typed.Entry(headerTarget),
                     _ => Typed.Of(ExpressionValueType.Null),
                 };
 
@@ -484,6 +485,16 @@ public sealed class TypeChecker(Func<string, FunctionSignature?>? signatures = n
             Report(walk.Diagnostics, node.Arguments[1], "expr.sourceTableUnknown",
                 DiagnosticParams.Of(("template", shape.Code), ("table", tableCode)),
                 $"Template \"{shape.Code}\" has no table \"{tableCode}\" in its current version.");
+            return Typed.Of(ExpressionValueType.Number);
+        }
+
+        if (table.ResultColumns is { Count: > 0 } results)
+        {
+            var columns = string.Join(", ", results);
+            Report(walk.Diagnostics, node.Arguments[1], "expr.sourceTableResultColumns",
+                DiagnosticParams.Of(("function", node.Name), ("template", shape.Code), ("table", tableCode), ("columns", columns)),
+                $"A methodology fills the month columns {columns} of table \"{tableCode}\" of template \"{shape.Code}\", and {node.Name} does "
+                + "not see its results. Read the input values and do this calculation in the methodology.");
             return Typed.Of(ExpressionValueType.Number);
         }
 
@@ -1043,6 +1054,10 @@ public interface IRegistryBindingContext
     /// </summary>
     /// <param name="code">Код формули без <c>!</c>.</param>
     public string? GetFormulaRegistry(string code) => null;
+
+    /// <summary>Registry a lookup field of the document header points to; <c>null</c> - not such a field, or not known.</summary>
+    /// <param name="code">Code of the header field.</param>
+    public string? GetHeaderRegistry(string code) => null;
 
     /// <summary>
     /// ✎ hse400-direct-ref P1: шаблони-джерела для <c>DOCVALUE</c>; <c>null</c> — перевірки, яким потрібна структура

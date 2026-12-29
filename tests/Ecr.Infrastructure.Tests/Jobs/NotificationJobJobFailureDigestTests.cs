@@ -6,6 +6,7 @@ using Ecr.Infrastructure.Integration;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Notifications;
 using Ecr.Infrastructure.Persistence;
+using Ecr.Application.Localization;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
@@ -26,13 +27,14 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <see cref="NotificationJob.AlertedJobKinds"/> — червоний на ньому; прибрати фільтр
 /// <c>State == "Failed"</c> — червоний на «Succeeded/Cancelled».
 /// </remarks>
-[Collection("SqlServer")]
+// A digest counts all failed jobs of the database, those of other tests too: a database of its own.
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "ФВ-12.4")]
 [Trait("Requirement", "ФВ-12.5")]
 [Trait("Finding", "Q-149")]
-public sealed class NotificationJobJobFailureDigestTests(SqlServerFixture sql)
+public sealed class NotificationJobJobFailureDigestTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>
 {
     private static readonly DateTime Now = new(2029, 3, 4, 3, 0, 0, DateTimeKind.Utc);
 
@@ -115,6 +117,64 @@ public sealed class NotificationJobJobFailureDigestTests(SqlServerFixture sql)
             Assert.All(
                 alerted.Keys,
                 kind => Assert.Equal(Ecr.Domain.Entities.Notifications.NotificationEventKind.JobFailed, NotificationJob.EventKindOf(kind)));
+        }
+        finally
+        {
+            await using var cleanup = CreateContext();
+            await CleanAsync(cleanup, tag);
+            await cleanup.MaintenanceRuns.Where(r => r.JobCode == NotificationJob.Code && r.StartedAt == Now).ExecuteDeleteAsync();
+            await cleanup.NotificationOutbox.Where(n => n.Body.Contains(tag)).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary>H2: the reason of a failed job is an envelope (key and parameters) - the mail has the sentence, its period by the project.</summary>
+    [Theory]
+    [Trait("Finding", "H2")]
+    [InlineData(0, "January 2026")]
+    [InlineData(1, "Q1 2026")]
+    [InlineData(2, "2026")]
+    public async Task The_reason_of_a_failed_job_goes_into_the_mail_in_words(int periodKind, string period)
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8];
+        var kind = NotificationJob.AlertedJobKinds.First().Key;
+        var document = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(ct: CancellationToken.None);
+        try
+        {
+            await using (var setup = CreateContext())
+            {
+                await CleanAsync(setup, tag);
+                await setup.Database.ExecuteSqlInterpolatedAsync($"UPDATE doc.Project SET PeriodKind = {periodKind} WHERE Id = {document.ProjectId}");
+                var failed = new JobProgress($"h2-{tag}", kind, Now.AddMinutes(-10));
+                failed.Finish("Failed", """{"k":"err.test.closed","p":{"periodKey":"202601"}}""", Now.AddMinutes(-5));
+                setup.JobProgresses.Add(failed);
+                await setup.SaveChangesAsync(CancellationToken.None);
+                await setup.JobProgresses.Where(p => p.JobId == $"h2-{tag}")
+                    .ExecuteUpdateAsync(u => u.SetProperty(p => p.DocumentId, document.DocumentId));
+            }
+
+            var clock = new TestClock(Now);
+            await using var db = CreateContext();
+            var sender = Substitute.For<INotificationSender>();
+            sender.IsConfigured.Returns(false);
+            var channels = Substitute.For<INotificationDispatchStore>();
+            channels.GetPlanAsync(Arg.Any<CancellationToken>()).Returns(new NotificationDispatchPlan("none", [], []));
+            var catalog = Substitute.For<IUiStringCatalog>();
+            catalog.GetScopedAsync(NotificationJob.DigestLanguage, UiStringScope.Private, Arg.Any<CancellationToken>())
+                .Returns(new UiStringCatalog(NotificationJob.DigestLanguage, 1, new Dictionary<string, string>
+                {
+                    ["err.test.closed"] = "Period {periodKey} is closed.",
+                    ["periods.monthOf"] = "{month} {year}",
+                    ["periods.month.1"] = "January",
+                    ["periods.quarterOf"] = "Q{quarter} {year}",
+                }));
+
+            await new NotificationJob(
+                    db, clock, new OutboxDispatcher(db, clock, sender), new NotificationDispatcher(channels, [], clock), catalog)
+                .ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            var body = (await db.NotificationOutbox
+                .Where(n => n.EventCode == "maintenance.failures" && n.Body.Contains(tag)).SingleAsync()).Body;
+            Assert.Contains($"h2-{tag}: Failed. Period {period} is closed.", body, StringComparison.Ordinal);
         }
         finally
         {

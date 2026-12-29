@@ -23,6 +23,7 @@ import { rowKeyText } from '@/features/grid/rowKeyText';
 import { t } from '@/shared/i18n';
 import type { MonthUnmatchedRows } from '../useUnmatchedRows';
 import { splitIssuesByMonth } from '../yearIssuesByMonth';
+import { periodOfTable, type PageTable } from '../tablesByMonth';
 import {
   buildDocumentIssues,
   calcFreshnessOf,
@@ -32,8 +33,10 @@ import {
   type IssueNames,
 } from './documentIssuesModel';
 import { clearCalcSavedCells, lastSavedSeq, useCalcSavedCells, useSavedCells } from './savedEdits';
+import { approvedMonthIssues } from './approvedMonthIssues';
 import { gateOf } from './documentIssueGates';
 import { emptyYearCellsOf } from './emptyYearCells';
+import { usePeriodName } from '../documentPeriod';
 import { distinctWaiting, waitingMarksOf } from './waitingIssues';
 import { publishWaitingMarks } from '@/features/grid/waitingMarks';
 import { lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
@@ -80,6 +83,7 @@ export function useDocumentIssues({
   sheetStates,
 }: DocumentIssuesArgs): DocumentIssues {
   const queryClient = useQueryClient();
+  const periodName = usePeriodName();
   const waitsForRecalc = useMemo(() => (messages ?? []).some((finding) => gateOf(finding) === 'recalcPending'), [messages]);
   const calcStatus = useRefreshAfterRecalculation(queryClient, documentId, periodKey, waitsForRecalc ? revalidate : null);
   const needsInput = useNeedsInputTables();
@@ -124,8 +128,8 @@ export function useDocumentIssues({
     [original, activeCopy, copies],
   );
   const compositions = useMemo(
-    () => compositionIssues(distinctCompositions([original, activeCopy, ...copies]), yearLayout),
-    [original, activeCopy, copies, yearLayout],
+    () => compositionIssues(distinctCompositions([original, activeCopy, ...copies]), yearLayout, periodName),
+    [original, activeCopy, copies, yearLayout, periodName],
   );
 
   const edited = useMemo(() => {
@@ -145,7 +149,10 @@ export function useDocumentIssues({
     queryFn: () => getRetiredFieldReads(documentId, periodKey, yearLayout),
     retry: false,
   }).data;
-  const retired = useMemo(() => retiredReadIssues(retiredReads, yearLayout), [retiredReads, yearLayout]);
+  const retired = useMemo(() => retiredReadIssues(retiredReads, yearLayout, periodName), [retiredReads, yearLayout, periodName]);
+
+  // Read by the header already: nothing is asked here.
+  const approvedMonths = useMemo(() => approvedMonthIssues(calcStatus, periodName), [calcStatus, periodName]);
 
   const issues = useMemo(
     () =>
@@ -165,12 +172,14 @@ export function useDocumentIssues({
         waiting,
         retired,
         compositions,
+        approvedMonths,
+        periodName,
         // ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness goes into the model — while a recalculation is running, "stale" with a manual
         // "Recalculate" is not shown.
         calcState,
       }),
     // `needsInput` also changes when the grid has read a slice — the row names from the slice cache are then already there.
-    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths, submittedTables, waiting, retired, compositions],
+    [tables, periodKey, yearLayout, messages, allCalc, needsInput, attention, edited, queryClient, calcSaved, calcState, lockedMonths, submittedTables, waiting, retired, compositions, approvedMonths],
   );
 
   // The same list marks the cells and the months; a document without such values publishes nothing.
@@ -318,15 +327,17 @@ export function namesFrom(
   queryClient: QueryClient,
   periodKey: number,
   labels: ReadonlyMap<string, string>,
-  tables: readonly DocumentTableDto[],
+  tables: readonly PageTable[],
 ): IssueNames {
+  const own = new Map(tables.map((table) => [table.tableInstanceId, periodOfTable(table, periodKey)]));
+  const periodOf = (tableInstanceId: number): number => own.get(tableInstanceId) ?? periodKey;
   const frame = (tableInstanceId: number): SliceFrame | undefined =>
-    queryClient.getQueryData<SliceFrame>(queryKeys.slices.frame(tableInstanceId, periodKey));
+    queryClient.getQueryData<SliceFrame>(queryKeys.slices.frame(tableInstanceId, periodOf(tableInstanceId)));
   const defOf = new Map(tables.map((table) => [table.tableInstanceId, table.tableDefId]));
 
   return {
     rowName: (tableInstanceId, rowKey, rowNumber) => {
-      const loaded = loadedSliceOf(queryClient, { tableInstanceId, periodKey });
+      const loaded = loadedSliceOf(queryClient, { tableInstanceId, periodKey: periodOf(tableInstanceId) });
       const label = (loaded === undefined ? undefined : rowIndexOf(loaded).get(rowKey))?.label;
       const index = rowPositionIn(loaded, rowKey);
       const known = labels.get(`${String(defOf.get(tableInstanceId) ?? '')}:${rowKey}`);

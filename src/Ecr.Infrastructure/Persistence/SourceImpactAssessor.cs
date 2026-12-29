@@ -100,8 +100,27 @@ internal sealed partial class SourceImpactAssessor(
         // Правка комірки: залежні бачать джерело одразу лише за `any`; Approve/Reopen — за `approvedOnly`.
         var wantedState = change == SourceApprovalChange.Edited ? DocumentSourceState.Any : DocumentSourceState.ApprovedOnly;
         var bindings = (await SourceLinks.LoadAsync(db, ct).ConfigureAwait(false))
-            .Where(l => l.SourceTemplateId == source.TemplateId && l.State == wantedState)
+            .Where(l => l.SourceTemplateId == source.TemplateId && (l.State == wantedState || source.PeriodKind == PeriodKind.Monthly))
             .ToList();
+
+        // A22: as SourceDocumentChangeHook, an edit concerns the readers of approved months when a number of another, approved month stands on this page.
+        HashSet<int> otherApproved = [];
+        if (change == SourceApprovalChange.Edited && bindings.Exists(l => l.State == DocumentSourceState.ApprovedOnly))
+        {
+            otherApproved = (await db.ApprovalStates.AsNoTracking()
+                    .Where(s => s.DocumentId == documentId && s.PeriodKey / 100 == year && s.PeriodKey != periodKey
+                        && s.SheetCopyId == null && s.Status == DocumentStatus.Approved)
+                    .Select(s => s.PeriodKey % 100)
+                    .Distinct()
+                    .ToListAsync(ct).ConfigureAwait(false))
+                .ToHashSet();
+        }
+
+        if (otherApproved.Count == 0)
+        {
+            bindings.RemoveAll(l => l.State != wantedState);
+        }
+
         if (bindings.Count == 0)
         {
             return Build(change, documentId, sheetDefId, periodKey, DocumentSourcePolicy.None, months, []);
@@ -111,6 +130,14 @@ internal sealed partial class SourceImpactAssessor(
         var (cascadeMonths, wholeYearReason) = await CascadeMonthsAsync(
                 documentId, periodKey, source.PeriodKind, change, editedMonths, ct)
             .ConfigureAwait(false);
+        if (bindings.TrueForAll(l => l.State != wantedState))
+        {
+            cascadeMonths = [.. (cascadeMonths ?? []).Where(otherApproved.Contains)];
+            if (cascadeMonths.Count == 0)
+            {
+                return Build(change, documentId, sheetDefId, periodKey, DocumentSourcePolicy.None, months, []);
+            }
+        }
 
         var snapshot = await graph.GetAsync(ct).ConfigureAwait(false);
         var templateCodes = snapshot.Nodes
@@ -143,7 +170,7 @@ internal sealed partial class SourceImpactAssessor(
             // кожен місяць; без місяців — одна задача року).
             // ✎ D-581 (огляд H2): періоди будь-якого стану — затверджений закритий місяць зміна теж робить застарілим (D-554).
             var targets = new Dictionary<(long DocumentId, int PeriodKey), Target>();
-            foreach (var month in cascadeMonths?.Select(m => (int?)m) ?? [null])
+            foreach (var month in cascadeMonths?.Where(m => binding.State == wantedState || otherApproved.Contains(m)).Select(m => (int?)m) ?? [null])
             {
                 var routed = await Jobs.SourceCascadeRouting
                     .ConsumersAsync(
@@ -197,7 +224,7 @@ internal sealed partial class SourceImpactAssessor(
     /// ✎ PERF-06b (<c>D-572</c>): місяці (1–12), які зміна джерела донесе до каскаду, і чому увесь рік (<c>null</c> місяців).
     /// </summary>
     /// <remarks>
-    /// Місячне джерело — свій місяць, a page for each month also the months edited on it (F104, <see cref="PageMonthsAsync"/>). Річне/квартальне: затвердження/повернення — увесь рік
+    /// Місячне джерело — свій місяць, a page for each month also the months edited on it or held by it (F104, F217, <see cref="PageMonthsAsync"/>). Річне/квартальне: затвердження/повернення — увесь рік
     /// (<see cref="Jobs.SourceApprovalChangeTrigger"/>: місяць лише в місячного); правка — місяці МІСЯЧНИХ колонок правки, якщо
     /// черга несе місяці (<see cref="ICalculationTrigger.CarriesSourceMonths"/>), прохід формул не змінить жодної іншої колонки
     /// (<see cref="WritesOtherColumnAsync"/>, інакше <c>SourceDocumentChangeHook.EditedMonthsAsync</c> місяців не дасть) і доказ
@@ -209,9 +236,10 @@ internal sealed partial class SourceImpactAssessor(
     {
         if (kind == PeriodKind.Monthly)
         {
-            return (change == SourceApprovalChange.Edited
-                ? await PageMonthsAsync(documentId, periodKey, editedMonths, ct).ConfigureAwait(false)
-                : [periodKey % 100], null);
+            // F217: an approval or a reopening shows or hides the whole page, whatever months were edited.
+            return (await PageMonthsAsync(
+                    documentId, periodKey, change == SourceApprovalChange.Edited ? editedMonths : null, ct)
+                .ConfigureAwait(false), null);
         }
 
         if (change != SourceApprovalChange.Edited)
@@ -252,16 +280,7 @@ internal sealed partial class SourceImpactAssessor(
         long documentId, int periodKey, IReadOnlyCollection<int>? editedMonths, CancellationToken ct)
     {
         var own = periodKey % 100;
-        var layouts = await (
-                from i in db.TableInstances.AsNoTracking()
-                where i.DocumentId == documentId && i.PeriodKeyValue == periodKey && i.SheetCopyId == null
-                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
-                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
-                select new { v.Layout, MonthColumns = db.ColumnDefs.Any(c => c.TableDefId == t.Id && c.IsMonthColumn && !c.IsDeleted) })
-            .Distinct()
-            .ToListAsync(ct).ConfigureAwait(false);
-        if (!layouts.Exists(l => Jobs.SourceDocumentChangeHook.HoldsOtherMonths(PeriodKind.Monthly, l.Layout, l.MonthColumns)))
+        if (!await Jobs.SourceDocumentChangeHook.HoldsOtherMonthsAsync(db, documentId, periodKey, ct).ConfigureAwait(false))
         {
             return [own];
         }

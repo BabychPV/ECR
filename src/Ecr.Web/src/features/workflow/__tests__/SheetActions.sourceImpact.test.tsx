@@ -71,17 +71,24 @@ function show(options: {
   /** ✎ Yearly project HSE400: no month statuses, only the month of each monthly column (`monthColumnCodes`). */
   monthColumnCodes?: { columnCode: string; monthNumber: number; tableDefId: number }[];
   refusals?: { status: number; errorCode: string; messageKey: string }[];
-}): void {
+  /** F09: how many first requests "and approved" the server refuses because the impact has changed. */
+  approvedRefusals?: number;
+}): (documentId: number) => void {
   posts.length = 0;
   impactUrls.length = 0;
   let impactCalls = 0;
   const refusals = [...(options.refusals ?? [])];
+  let approvedRefusals = options.approvedRefusals ?? 0;
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
       const url = String(input);
       if (url.includes('/recalculate-approved')) {
         posts.push({ url, body: JSON.parse(String(init?.body ?? '{}')) as Record<string, unknown> });
+        if (approvedRefusals > 0) {
+          approvedRefusals -= 1;
+          return json({ title: 'refused', status: 409, errorCode: 'ECR-SRC-0409', extensions2: { messageKey: 'err.ECR-SRC-0409.impactChanged' }, correlationId: 'c' }, 409);
+        }
 
         return json({ queued: 1, approvedDependents: 1 });
       }
@@ -122,23 +129,28 @@ function show(options: {
   );
 
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  client.setQueryData(['document', 1, 202601], {
-    businessKey: 'DOC-SRC',
-    createdAt: '2026-01-01T00:00:00Z',
-    id: 1,
-    nameL10n: null,
-    projectId: 7,
-    sheetCount: 1,
-    sheetStates: {},
-  });
+  for (const id of [1, 2]) {
+    client.setQueryData(['document', id, 202601], {
+      businessKey: 'DOC-SRC',
+      createdAt: '2026-01-01T00:00:00Z',
+      id,
+      nameL10n: null,
+      projectId: 7,
+      sheetCount: 1,
+      sheetStates: {},
+    });
+  }
 
-  render(
+  const page = (documentId: number) => (
     <MantineProvider>
       <QueryClientProvider client={client}>
-        <SheetActions documentId={1} sheetDefId={42} sheetName="Composition" periodKey={202601} state={options.state} />
+        <SheetActions documentId={documentId} sheetDefId={42} sheetName="Composition" periodKey={202601} state={options.state} />
       </QueryClientProvider>
-    </MantineProvider>,
+    </MantineProvider>
   );
+  const view = render(page(1));
+
+  return (documentId) => view.rerender(page(documentId));
 }
 
 afterEach(() => {
@@ -503,6 +515,154 @@ describe('SheetActions: перша правка аркуша-джерела — 
 
     await waitFor(() => expect(posts).toHaveLength(1));
     expect(posts[0]?.body).toEqual({ sheetDefId: 42, periodKey: 202601, hash: 'jan-1', reason: 'Акт 1', months: [1] });
+  });
+
+  const readerOf = (periodKey: number): Impact['consumers'][number] => ({ ...impact().consumers[0]!, periodKey });
+  const targetIsRead = async (): Promise<void> => {
+    await waitFor(() => expect((fetch as unknown as { mock: { calls: unknown[][] } }).mock.calls.some((c) => String(c[0]).includes('/submission-target'))).toBe(true));
+    await new Promise((resolve) => setTimeout(resolve, 50));
+  };
+  const tickAndConfirm = (): void => {
+    fireEvent.click(screen.getByTestId('source-impact-approved'));
+    fireEvent.change(screen.getByLabelText(/sourceImpact\.reason\.label/), { target: { value: 'Act 7' } });
+    fireEvent.click(screen.getByTestId('source-impact-confirm'));
+  };
+
+  it('t) F09: January saved without the tick, then May with it: the window names the readers of both months and both are asked for', async () => {
+    show({
+      state: 'Draft' as 'Submitted',
+      impacts: [],
+      monthColumns: Months,
+      impactFor: (period) => editImpact({ canRecalculateApproved: true, impactHash: `hash-${String(period)}`, sourceMonths: [period], consumers: [readerOf(period)] }),
+    });
+    openDocument(1);
+    await targetIsRead();
+    const JanuaryCell = { ...EditCell, columnCode: 'M01' };
+    act(() => putPendingEdit(7, 202601, JanuaryCell));
+    fireEvent.click(await screen.findByTestId('source-impact-confirm'));
+    act(() => discardPendingEdit(7, 202601, JanuaryCell));
+    await waitFor(() => expect(screen.queryByTestId('source-impact-confirm')).toBeNull());
+
+    act(() => putPendingEdit(7, 202601, MayCell));
+    await screen.findByTestId('source-impact-confirm');
+    expect(screen.getAllByTestId('source-impact-why')).toHaveLength(2);
+    tickAndConfirm();
+    act(() => discardPendingEdit(7, 202601, MayCell));
+
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts.map((post) => [post.body['periodKey'], post.body['hash'], post.body['reason']]).sort()).toEqual([
+      [202601, 'hash-202601', 'Act 7'],
+      [202605, 'hash-202605', 'Act 7'],
+    ]);
+  });
+
+  it('u) F09: a page of the whole year: a month edited later is asked about too, together with the one saved before', async () => {
+    show({
+      state: 'Draft' as 'Submitted',
+      impacts: [editImpact({ canRecalculateApproved: true, impactHash: 'first' }), editImpact({ canRecalculateApproved: true, impactHash: 'both' })],
+      monthColumnCodes: [{ columnCode: 'M01', monthNumber: 1, tableDefId: 3 }, { columnCode: 'M05', monthNumber: 5, tableDefId: 3 }],
+    });
+    openDocument(1);
+    await targetIsRead();
+    const JanuaryCell = { ...EditCell, columnCode: 'M01' };
+    act(() => putPendingEdit(7, 202601, JanuaryCell));
+    fireEvent.click(await screen.findByTestId('source-impact-confirm'));
+    act(() => discardPendingEdit(7, 202601, JanuaryCell));
+    await waitFor(() => expect(screen.queryByTestId('source-impact-confirm')).toBeNull());
+
+    act(() => putPendingEdit(7, 202601, MayCell));
+    await screen.findByTestId('source-impact-confirm');
+    expect(impactUrls).toHaveLength(2);
+    expect(impactUrls[1]).toContain('&months=1&months=5');
+    tickAndConfirm();
+    act(() => discardPendingEdit(7, 202601, MayCell));
+
+    await waitFor(() => expect(posts).toHaveLength(1));
+    expect(posts[0]?.body).toEqual({ sheetDefId: 42, periodKey: 202601, hash: 'both', reason: 'Act 7', months: [1, 5] });
+  });
+
+  const twoMonths = {
+    state: 'Draft' as 'Submitted',
+    impacts: [],
+    monthColumns: Months,
+    impactFor: (period: number) =>
+      editImpact({ canRecalculateApproved: true, impactHash: `hash-${String(period)}`, sourceMonths: [period], consumers: [readerOf(period)] }),
+  };
+  const editAndSave = async (cell: typeof EditCell, window: 'tick' | 'none'): Promise<void> => {
+    act(() => putPendingEdit(7, 202601, cell));
+    if (window === 'tick') {
+      await screen.findByTestId('source-impact-confirm');
+      tickAndConfirm();
+    }
+    act(() => discardPendingEdit(7, 202601, cell));
+    await waitFor(() => expect(screen.queryByTestId('source-impact-confirm')).toBeNull());
+  };
+
+  it('v) F09: January asked for once and edited again after that: the press in May asks for January again', async () => {
+    show(twoMonths);
+    openDocument(1);
+    await targetIsRead();
+    await editAndSave({ ...EditCell, columnCode: 'M01' }, 'tick');
+    await waitFor(() => expect(posts).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+
+    await editAndSave({ ...EditCell, columnCode: 'M01', rowKey: 'R2' }, 'none');
+    await editAndSave(MayCell, 'tick');
+
+    await waitFor(() => expect(posts).toHaveLength(3));
+    expect(posts.map((post) => post.body['periodKey']).sort()).toEqual([202601, 202601, 202605]);
+  });
+
+  it('x) F09: January asked for and calculated is not asked for again in May when nobody has edited it since', async () => {
+    show(twoMonths);
+    openDocument(1);
+    await targetIsRead();
+    await editAndSave({ ...EditCell, columnCode: 'M01' }, 'tick');
+    await waitFor(() => expect(posts).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await editAndSave(MayCell, 'tick');
+
+    await waitFor(() => expect(posts).toHaveLength(2));
+    expect(posts.map((post) => post.body['periodKey'])).toEqual([202601, 202605]);
+  });
+
+  it('w) F09: a refused request for January is still open: the press in May asks for it too', async () => {
+    show({ ...twoMonths, approvedRefusals: 1 });
+    openDocument(1);
+    await targetIsRead();
+    await editAndSave({ ...EditCell, columnCode: 'M01' }, 'tick');
+    await waitFor(() => expect(posts).toHaveLength(1));
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    await editAndSave(MayCell, 'tick');
+
+    await waitFor(() => expect(posts).toHaveLength(3));
+    expect(posts.map((post) => post.body['periodKey']).sort()).toEqual([202601, 202601, 202605]);
+  });
+
+  it('y) F09: the page goes over to another document with the same sheet: its months are asked about anew, and those of the first one stay out', async () => {
+    const goTo = show(twoMonths);
+    openDocument(1);
+    await targetIsRead();
+    const JanuaryCell = { ...EditCell, columnCode: 'M01' };
+    act(() => putPendingEdit(7, 202601, JanuaryCell));
+    fireEvent.click(await screen.findByTestId('source-impact-confirm'));
+    act(() => discardPendingEdit(7, 202601, JanuaryCell));
+    await waitFor(() => expect(screen.queryByTestId('source-impact-confirm')).toBeNull());
+
+    act(() => {
+      openDocument(2);
+      goTo(2);
+    });
+    await targetIsRead();
+    impactUrls.length = 0;
+    act(() => putPendingEdit(8, 202601, MayCell));
+    await screen.findByTestId('source-impact-confirm');
+    expect(screen.getAllByTestId('source-impact-why')).toHaveLength(1);
+    fireEvent.click(screen.getByTestId('source-impact-confirm'));
+    act(() => putPendingEdit(8, 202601, JanuaryCell));
+
+    await waitFor(() => expect(impactUrls.some((url) => url.includes('/documents/2/') && url.includes('periodKey=202601'))).toBe(true));
+    expect(impactUrls.every((url) => url.includes('/documents/2/'))).toBe(true);
   });
 
   it('q) D-5: звичайний документ — правка в періоді сторінки питає саме його, один запит', async () => {

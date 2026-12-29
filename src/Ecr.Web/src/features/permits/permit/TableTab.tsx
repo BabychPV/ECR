@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState, type JSX } from 'react';
+import { Suspense, useMemo, useState, type JSX } from 'react';
 import { Button, Skeleton, Stack, Text } from '@mantine/core';
 import { DisabledReason } from '@/features/common/DisabledReason';
 import { t } from '@/shared/i18n';
@@ -12,11 +12,12 @@ import type { PermitCapabilities } from './permitRules';
 import { NewRowId, PanelParam } from './tableParams';
 import { usePermitRows, useTableFields } from './usePermitData';
 import './permit.css';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 // The row drawer and the paste dialog are the heavy part of the screen, and they are absent on first show: separate chunks that load
 // only when opened (route budget, D-132).
-const RowDrawer = lazy(() => import('./RowDrawer').then((module) => ({ default: module.RowDrawer })));
-const PasteDialog = lazy(() => import('./PasteDialog').then((module) => ({ default: module.PasteDialog })));
+const RowDrawer = lazyPart(() => import('./RowDrawer').then((module) => ({ default: module.RowDrawer })));
+const PasteDialog = lazyPart(() => import('./PasteDialog').then((module) => ({ default: module.PasteDialog })));
 
 export { NewRowId, PanelParam } from './tableParams';
 

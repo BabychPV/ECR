@@ -27,7 +27,7 @@ How the state of months changes by the calendar (the period policy): in the stan
 
 ## A1.2. Reporting campaign
 
-![Reporting campaign: documents by state and the “Holding up the campaign” list](img/admin/admin_campaign.webp)
+![Reporting campaign: documents by state and the list of documents that need attention](img/admin/admin_campaign.webp)
 
 The screen shows how report submission is going for the selected month across all projects. The count covers all projects of the period, not only those you have access to.
 
@@ -68,10 +68,10 @@ To go on working, the administrator extends the window (section [A9](a09-kak-pro
 
 ### Archive of the year
 
-When the window of a project has closed and its year is ready, the project goes to the archive. The “Lifecycle” tab shows the panel “Year readiness for archive” and the “Archive project…” button (A8.5). A year is ready when all months are locked, there are no reopened documents, and every submitted sheet is approved. A sheet that was never submitted does not stop the archive; a sheet returned for rework (rejected, or back in draft after it was submitted) stops it until it is submitted again and approved, or a rejected one can be marked “Not submitted…” with a reason (you can undo it with “Expect again”).
+When the window of a project has closed and its year is ready, the project goes to the archive. The “Lifecycle” tab shows the panel “Year readiness for archive” and the “Archive project…” button (A8.5). A year is ready when all months are locked, there are no reopened documents, and every submitted sheet is approved. A sheet that was never submitted does not stop the archive; a sheet returned for rework (rejected, or back in draft after it was submitted) stops it until it is submitted again and approved, or a rejected one can be marked “Not submitted…” with a reason (you can undo it with “Expect again”). Sheets you do not see are not named in the panel, only counted in a line of their own.
 
 - The system marks a ready project archived by itself, and at night moves a whole year to the archive storage once every project of that year is archived. Both switches are **on** by default and can be changed in “Archive settings…” (the “Manage projects” permission in general).
-- The owner (or, without an owner, the managers) gets a letter when the project cannot be archived yet, with the reasons, and when it is archived.
+- The owner (or, without an owner, the managers) gets a letter when the project cannot be archived yet, with the reasons, and when it is archived. The list of sheets in the letter has those the person sees; the rest are only counted.
 - Archived data stays readable everywhere: sheets, the year overview, exports, report views and datasets (they are marked “in archive”). Any change to an archived year is refused.
 - A project can be returned to work with “Return from archive…” (see A8.5).
 

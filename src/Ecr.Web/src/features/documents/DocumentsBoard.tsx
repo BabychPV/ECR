@@ -136,7 +136,7 @@ export function DocumentsBoard({ documents, documentHref, projectCode, onQuickLo
                           <DocumentStateBadge state={state} quiet />
                         )}
                         {document.hasLateEdits && <LateEditsMark />}
-                        {document.sourceChangedPeriods !== undefined && document.sourceChangedPeriods !== null && <SourceChangedMark periods={document.sourceChangedPeriods} />}
+                        {document.sourceChangedPeriods !== undefined && document.sourceChangedPeriods !== null && <SourceChangedMark periods={document.sourceChangedPeriods} kind={document.periodKind} />}
                         {document.resultsStale === true && <StaleResultsMark since={document.resultsStaleSince} />}
                         {/* ✎ D-446: staleness is not determined — part of the document is closed to the reader. */}
                         {document.resultsStaleUndetermined === 'PartiallyHidden' && <StaleResultsUndeterminedMark />}

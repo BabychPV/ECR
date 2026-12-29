@@ -107,7 +107,7 @@ export function usePreferenceSync(enabled: boolean, loginLanguage: string | null
         apply: (value) => {
           if (typeof value !== 'string' || !LanguagePattern.test(value)) return false;
           setLanguage(value);
-          void loadCatalog(value, 'private');
+          void loadCatalog(value, 'private', true);
           return true;
         },
       },

@@ -3,9 +3,9 @@ import type { ColumnDto, PatchCellsRequest, TableSliceDto } from '@/api/types';
 import {
   normalizeOverrideReason,
   overrideIntentOf,
-  restorableCellsIn,
   splitOverrideEdits,
 } from '@/features/grid/formulaOverride';
+import { restorableCellsIn } from '@/features/grid/restorableCells';
 import { decide } from '@/features/grid/permissions';
 import { cellStateOf } from '@/features/grid/cellState';
 import { buildRequest } from '@/features/grid/cellPatchRequest';

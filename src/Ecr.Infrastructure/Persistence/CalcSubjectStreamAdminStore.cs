@@ -221,10 +221,12 @@ public sealed class CalcSubjectStreamAdminStore(
             return null;
         }
 
+        // FORCESEEK: found by the id, a row is locked in the table itself, where the publication of a dataset locks it. In a small table the server
+        // may walk through an index instead and lock the row only there, and then the two do not wait for each other.
         var (first, second, third) = (subjectId ?? 0, wanted ?? 0, self?.ShadowOfId ?? 0);
         _ = await db.Database
             .ExecuteSqlAsync(
-                $"DECLARE @held int; SELECT @held = COUNT(*) FROM calc.CalcSubject WITH (UPDLOCK, HOLDLOCK) WHERE Id IN ({first}, {second}, {third});",
+                $"DECLARE @held int; SELECT @held = COUNT(*) FROM calc.CalcSubject WITH (UPDLOCK, HOLDLOCK, FORCESEEK) WHERE Id IN ({first}, {second}, {third});",
                 ct)
             .ConfigureAwait(false);
         self = await MarkAsync(subjectId, ct).ConfigureAwait(false);

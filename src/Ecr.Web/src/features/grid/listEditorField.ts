@@ -282,7 +282,7 @@ export function mountListEditor(host: HTMLElement, props: MountListEditorProps):
 }
 
 /**
- * Options containing EVERY query word in the label or hint.
+ * Options containing EVERY query word in the label, the hint or the code (of a unit).
  *
  * ⚠ Case- and word-order-insensitive: "gas nat" finds "Natural
  * gas". An empty query — all options in their order.
@@ -292,7 +292,7 @@ export function mountListEditor(host: HTMLElement, props: MountListEditorProps):
  * character, and that is exactly what would be felt as typing lag.
  */
 export function filterOptions(options: readonly ListOption[], query: string): readonly ListOption[] {
-  const words = query.trim().toLowerCase().split(/\s+/).filter((word) => word.length > 0);
+  const words = foundBy(query).trim().split(/\s+/).filter((word) => word.length > 0);
   if (words.length === 0) return options;
 
   const haystacks = haystacksOf(options);
@@ -303,6 +303,9 @@ export function filterOptions(options: readonly ListOption[], query: string): re
     return words.every((word) => text.includes(word));
   });
 }
+
+/** `m³` is found by `m3`: no keyboard has the first one. */
+const foundBy = (text: string): string => text.normalize('NFKC').toLowerCase();
 
 const haystackCache = new WeakMap<readonly ListOption[], readonly string[]>();
 
@@ -329,7 +332,7 @@ function haystacksOf(options: readonly ListOption[]): readonly string[] {
   const known = haystackCache.get(options);
   if (known !== undefined) return known;
 
-  const built = options.map((option) => `${option.label} ${option.hint ?? ''}`.toLowerCase());
+  const built = options.map((option) => foundBy(`${option.label} ${option.hint ?? ''} ${option.code ?? ''}`));
   haystackCache.set(options, built);
 
   return built;

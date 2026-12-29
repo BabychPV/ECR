@@ -188,7 +188,7 @@ describe('PeriodPolicyManager — календар політики', () => {
     await screen.findByRole('button', { name: 'Emissions (EMI)' });
 
     expect(barOf(lane(/Emissions/), 202612)).toContain(`locks on ${shown(2027, 2, 14)}`);
-    fireEvent.change(input('Locks after month end'), { target: { value: '60' } });
+    fireEvent.change(input('Locks after period end'), { target: { value: '60' } });
     // 31.12 + 60 = 01.03.2027.
     await waitFor(() => expect(barOf(lane(/Emissions/), 202612)).toContain(`locks on ${shown(2027, 3, 1)}`));
   });
@@ -201,8 +201,8 @@ describe('PeriodPolicyManager — календар політики', () => {
     // Незмінена чернетка — попередження немає.
     expect(document.querySelector('[data-policy-impact]')).toBeNull();
 
-    fireEvent.change(input('Late after month end'), { target: { value: '10' } });
-    fireEvent.change(input('Locks after month end'), { target: { value: '40' } });
+    fireEvent.change(input('Late after period end'), { target: { value: '10' } });
+    fireEvent.change(input('Locks after period end'), { target: { value: '40' } });
 
     const impact = await waitFor(() => {
       const box = document.querySelector('[data-policy-impact]');
@@ -214,7 +214,7 @@ describe('PeriodPolicyManager — календар політики', () => {
     expect(impact.querySelectorAll('[data-policy-impact-period]')).toHaveLength(2);
     expect(impact.textContent).toContain('every project that uses this policy');
     expect(impact.querySelector('[data-policy-preview-locked-stay]')?.textContent).toBe(
-      'Months already locked stay locked; reopen them on the Periods tab.',
+      'Periods already locked stay locked; reopen them on the Periods tab.',
     );
 
     fireEvent.click(screen.getByRole('button', { name: 'Save' }));
@@ -236,7 +236,7 @@ describe('PeriodPolicyManager — календар політики', () => {
     const water = screen.getByRole('button', { name: 'Water balance (WAT)' });
     if (water.getAttribute('aria-expanded') !== 'true') fireEvent.click(water);
     expect(lane(/Water balance/).querySelector('[data-policy-calendar-year-note]')?.textContent).toBe(
-      'Year data can be edited until the template window ends, regardless of closed months. Monthly data follows the period policy of the project.',
+      'Year data can be edited until the template window ends, regardless of closed periods. Monthly data follows the period policy of the project.',
     );
 
     // Політика має три числа: «Year grace» з редактора прибрано, приміток про «свій річний запас» немає.
@@ -304,7 +304,7 @@ describe('PeriodPolicyManager — календар політики', () => {
     expect(screen.queryByRole('button', { name: 'Save' })).toBeNull();
 
     fireEvent.change(screen.getByRole('textbox', { name: 'Code' }), { target: { value: 'NEW_2027' } });
-    fireEvent.change(input('Opens, days from month start'), { target: { value: '-3' } });
+    fireEvent.change(input('Opens, days from period start'), { target: { value: '-3' } });
     fireEvent.click(screen.getByRole('button', { name: 'Add policy' }));
 
     await waitFor(() => expect(sent).toHaveLength(1));

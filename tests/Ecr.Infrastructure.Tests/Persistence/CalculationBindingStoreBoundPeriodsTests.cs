@@ -28,7 +28,7 @@ public sealed class CalculationBindingStoreBoundPeriodsTests(SqlServerFixture sq
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Decision", "D-NEW-template-batch-AC3")]
+    [Trait("Decision", "D-614-template-batch-AC3")]
     public async Task Лише_періоди_зв_язаних_документів_у_межах_діапазону()
     {
         var doc = await _builder.BuildAsync(columnCount: 2, rowCount: 1, periodKey: 202601);
@@ -105,7 +105,7 @@ public sealed class CalculationBindingStoreBoundPeriodsTests(SqlServerFixture sq
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Decision", "D-NEW-template-batch-AC3")]
+    [Trait("Decision", "D-614-template-batch-AC3")]
     public async Task Бібліотека_через_імпортерів_транзитивно()
     {
         var doc = await _builder.BuildAsync(columnCount: 2, rowCount: 1, periodKey: 202601);

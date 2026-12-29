@@ -4,7 +4,7 @@ import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { SourceEntityStatus } from '@/api/types';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { CollectionScheduleTab } from './CollectionScheduleTab';
 import type { DataSource } from './dataSourceApi';
 import { useCollectionSchedules } from './useCollectionSchedules';
@@ -45,21 +45,17 @@ export function DataSourceScheduleTab({
 
   const [selected, setSelected] = useState<number | null>(null);
 
-  if (schedules.isError) {
-    return <ErrorAlert error={schedules.error} onRetry={() => void schedules.refetch()} />;
-  }
+  const { lost, notice } = keptRead(schedules, entities);
+  if (lost !== null) return lost;
 
-  if (entities.isError) {
-    return <ErrorAlert error={entities.error} onRetry={() => void entities.refetch()} />;
-  }
-
-  if (schedules.isPending || entities.isPending) return <Loader size="sm" role="status" aria-label={t('common.loading')} />;
+  if (schedules.data === undefined || entities.data === undefined) return <Loader size="sm" role="status" aria-label={t('common.loading')} />;
 
   const own = entities.data.filter((entity) => entity.dataSourceCode === source.code);
   const label = (entity: SourceEntityStatus): string => entity.displayName ?? entity.code;
 
   return (
     <Stack gap="sm" data-schedule-tab={source.code}>
+      {notice}
       {schedules.data.length === 0 ? (
         <Text size="sm" c="dimmed" data-schedules-empty="">
           {t('sources.schedulesNone')}

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Badge, Button, Group, Skeleton, Text } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import type { TemplateTable } from '@/features/templates/ctor/ctorModel';
@@ -6,7 +6,7 @@ import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { Banner } from '@/shared/ui/Banner';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import '@/features/permits/table/permitDefTable.css';
 import './bindings.css';
@@ -15,10 +15,11 @@ import type { PermitBinding } from '../api/bindingsTypes';
 import { getPermitType } from '../api/typesApi';
 import { pickName } from '../typeEditor/dialogs/names';
 import { bindingsKey } from './bindingsKeys';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 // ⚠ Both are separate chunks (route budget `D-132`): the wizard and the preview are needed only after a user action.
-const BindingWizard = lazy(async () => ({ default: (await import('./BindingWizard')).BindingWizard }));
-const BindingPreview = lazy(async () => ({ default: (await import('./BindingPreview')).BindingPreview }));
+const BindingWizard = lazyPart(async () => ({ default: (await import('./BindingWizard')).BindingWizard }));
+const BindingPreview = lazyPart(async () => ({ default: (await import('./BindingPreview')).BindingPreview }));
 
 export interface PermitBindingPanelProps {
   readonly templateVersionId: number;
@@ -90,8 +91,9 @@ export function PermitBindingPanel({ templateVersionId, table, canEdit }: Permit
     },
   });
 
-  if (list.isPending) return <Skeleton height={120} radius="sm" />;
-  if (list.error !== null) return <ErrorAlert error={list.error} onRetry={() => void list.refetch()} />;
+  const { lost, notice } = keptRead(list);
+  if (lost !== null) return lost;
+  if (list.data === undefined) return <Skeleton height={120} radius="sm" />;
 
   const permitTable = type.data?.tables.find((entry) => entry.code === binding?.permitTableCode);
   const permitColumnName = (code: string): string => {
@@ -107,6 +109,7 @@ export function PermitBindingPanel({ templateVersionId, table, canEdit }: Permit
 
   return (
     <div data-testid="permit-binding-panel">
+      {notice}
       {frozen && canEdit ? <Banner tone="warning" text={t('permits.sheetBinding.frozen')} testId="binding-frozen" /> : null}
 
       {binding === undefined ? (

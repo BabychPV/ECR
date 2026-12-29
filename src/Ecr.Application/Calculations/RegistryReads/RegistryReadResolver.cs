@@ -240,6 +240,13 @@ public sealed partial class RegistryReadResolver
             else if (Named(call) is { } code)
             {
                 AddNamed(code, scope);
+                if (call.Name == RegistryForms.Find)
+                {
+                    // The values of the key are compared: a changed one finds nothing or another record. Shapes without keys add nothing.
+                    _fieldReads.AddRange((_shapes.FindRegistry(code)?.Keys.FirstOrDefault(k => k.IsPrimary)?.FieldCodes ?? [])
+                        .Select(field => new RegistryFieldRead(code, [field])));
+                }
+
                 opened = RegistryForms.RowScopeNames.Contains(call.Name) ? code : null;
             }
 

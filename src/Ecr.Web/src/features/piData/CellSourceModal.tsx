@@ -1,8 +1,9 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Anchor, Button, Group, Modal, Stack, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { Link } from 'react-router-dom';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { can, useSession } from '@/shared/session/useSession';
 import { t } from '@/shared/i18n';
 import {
@@ -17,12 +18,13 @@ import {
 import { MaxRangeDays, dateOf, piDataHref, rangeOfDates } from './cellSourceRange';
 import { RawPointsTable } from './RawPointsTable';
 import { SeriesChart } from './SeriesChart';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * The date field (`yyyy-MM-dd`) is behind `import()` (`D-132`): `@mantine/dates` weighs enough to count against the budget, and the
  * range is opened only by a person with the integration right. ⛔ Not native `type="date"` (`D15-09`).
  */
-const DateOnlyInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput }));
+const DateOnlyInput = lazyPart(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput }));
 
 /**
  * Raw points the cell value was built from (`D-463`): a collapsed period chart and a points table.
@@ -44,6 +46,7 @@ export function CellSourceModal({
   readonly onClose: () => void;
 }): JSX.Element {
   const me = useSession();
+  const periodName = usePeriodName();
   const canRange = can(me.data, 'Integration.View') || can(me.data, 'Integration.Manage');
   const [range, setRange] = useState<RawWindow | null>(null);
 
@@ -56,7 +59,7 @@ export function CellSourceModal({
     <Modal opened onClose={onClose} size="xl" title={t('cellSource.modalTitle', { tag: source.sourcePath })}>
       <Stack gap="md" data-cell-source-modal="">
         <Text size="xs" c="dimmed">
-          {t('cellSource.modalHint', { aggregation: source.aggregation ?? '—', period: String(view.windowPeriodKey) })}
+          {t('cellSource.modalHint', { aggregation: source.aggregation ?? '—', period: periodName(view.windowPeriodKey) })}
         </Text>
         {canRange && (
           <Group justify="space-between" align="flex-end">

@@ -49,7 +49,7 @@ public sealed class ReportViewsAllScopeTests
     public async Task The_data_sets_are_made_again_when_one_template_failed()
     {
         var generator = Substitute.For<IReportViewGenerator>();
-        generator.GenerateAllAsync(Arg.Any<bool>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("one template is held"));
+        generator.GenerateAllAsync(Arg.Any<bool>(), Arg.Any<Func<bool, Task>>(), Arg.Any<CancellationToken>()).ThrowsAsync(new InvalidOperationException("one template is held"));
         var datasets = Substitute.For<IReportDatasetViewGenerator>();
         await using var db = OfflineContext();
         var job = new ReportViewsJob(db, generator, new ReportViewStatus(), datasets);
@@ -59,6 +59,41 @@ public sealed class ReportViewsAllScopeTests
 
         Assert.Equal("one template is held", failure.Message);
         await datasets.Received(1).GenerateAsync(null, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>
+    /// F336: the data sets are made between the stable views and those of the versions, and only then the job says that what reports read is ready -
+    /// not when a template still waits.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task The_data_sets_come_before_the_views_of_the_versions(bool everyTemplateTried)
+    {
+        var order = new List<string>();
+        var generator = Substitute.For<IReportViewGenerator>();
+        generator.GenerateAllAsync(true, Arg.Any<Func<bool, Task>>(), Arg.Any<CancellationToken>()).Returns(async call =>
+        {
+            order.Add("stable");
+            await call.Arg<Func<bool, Task>>()(everyTemplateTried);
+            order.Add("versions");
+        });
+        var datasets = Substitute.For<IReportDatasetViewGenerator>();
+        datasets.GenerateAsync(null, Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            order.Add("data sets");
+            return Task.FromResult<IReadOnlyList<DatasetViewResult>>([]);
+        });
+        var progress = Substitute.For<IJobProgress>();
+        progress.When(p => p.ReportAsync(Arg.Any<int>(), Arg.Is<string?>(m => m != null && m.Contains(ReportViewsJob.OlderVersionsKey)), Arg.Any<CancellationToken>()))
+            .Do(_ => order.Add("ready"));
+        await using var db = OfflineContext();
+
+        await new ReportViewsJob(db, generator, new ReportViewStatus(), datasets)
+            .ExecuteAsync("{\"templateId\":0,\"allTemplates\":true}", progress, CancellationToken.None);
+
+        Assert.Equal(everyTemplateTried ? "stable, data sets, ready, versions" : "stable, data sets, versions", string.Join(", ", order));
     }
 
     [Fact]

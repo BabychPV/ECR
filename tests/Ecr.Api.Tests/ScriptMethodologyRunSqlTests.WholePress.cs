@@ -71,7 +71,8 @@ public sealed partial class ScriptMethodologyRunSqlTests
     private sealed record WholePress(int Claims, IReadOnlyList<string> Commands);
 
     /// <summary>Enqueues the whole-document press (the button payload) and runs it to the end as the worker would.</summary>
-    private async Task<WholePress> PressWholeDocumentAsync(Fixture f, int budget, bool measure = false)
+    private async Task<WholePress> PressWholeDocumentAsync(
+        Fixture f, int budget, bool measure = false, IJobProgress? progress = null)
     {
         // A press counts reads, not seconds: the process-wide metadata cache of the press's provider keeps a draft template's
         // snapshot and revision for 30 min (production: 5 s window), so no wall-clock reload lands inside a press, however slow
@@ -137,7 +138,7 @@ public sealed partial class ScriptMethodologyRunSqlTests
             MeasuringCommands.Value = measure;
             try
             {
-                await job.ExecuteAsync(claimed.PayloadJson, new NoOpProgress(), CancellationToken.None);
+                await job.ExecuteAsync(claimed.PayloadJson, progress ?? new NoOpProgress(), CancellationToken.None);
                 MeasuringCommands.Value = false;
                 Assert.True(await queue.CompleteAsync(claimed.Claim, CancellationToken.None));
             }

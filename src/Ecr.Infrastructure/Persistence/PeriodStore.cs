@@ -123,6 +123,44 @@ public sealed class PeriodStore(
     }
 
     /// <inheritdoc />
+    /// <remarks>
+    /// <c>XLOCK</c> doesn't stop an ordinary reading of the project: under row versioning it takes no lock. Who does wait: the readings with
+    /// a hint (<c>ArchivedProjectLock</c>, <c>CalcSubjectStore</c>, the <c>UPDLOCK</c> of a creation, a move, a purge, a rollover, the
+    /// templates and the access mode of the project) and the inserts of rows that refer to the project.
+    /// </remarks>
+    public async Task LockProjectForArchivingAsync(int projectId, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is null)
+        {
+            throw new InvalidOperationException(
+                "LockProjectForArchivingAsync called outside a transaction: the project row lock would be released immediately.");
+        }
+
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            DECLARE @locked int;
+            SELECT @locked = Id FROM doc.Project WITH (XLOCK, HOLDLOCK, ROWLOCK) WHERE Id = {projectId};
+            """,
+            ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<ProjectCalendarCopy?> ReadCalendarCopyAsync(int projectId, CancellationToken ct)
+    {
+        // Not tracked: the caller works the calendar out on it only to compare, and reads both again under the lock.
+        var project = await db.Projects.AsNoTracking()
+            .Include(p => p.Periods)
+            .FirstOrDefaultAsync(p => p.Id == projectId, ct)
+            .ConfigureAwait(false);
+        var policy = project is null
+            ? null
+            : await db.PeriodPolicies.AsNoTracking()
+                .FirstOrDefaultAsync(p => p.Id == project.PeriodPolicyId, ct)
+                .ConfigureAwait(false);
+        return project is null || policy is null ? null : new ProjectCalendarCopy(project, policy);
+    }
+
+    /// <inheritdoc />
     public void AddRange(IEnumerable<Period> periods) => db.Periods.AddRange(periods);
 
     /// <inheritdoc />
@@ -393,12 +431,53 @@ public sealed class PeriodStore(
             return states;
         }
 
-        var withException = clock is not null;
         var now = clock?.UtcNow ?? default;
-        var rows = await (
+        foreach (var row in await EvaluationRowsAsync(ids, [periodKey], now, ct).ConfigureAwait(false))
+        {
+            states[row.DocumentId] = (await EvaluationOfAsync(row, row.DocumentId, now, ct).ConfigureAwait(false))?.State;
+        }
+
+        return states;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyCollection<CalculationTarget>> FindClosedMonthsAsync(
+        IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        var (ids, keys) = (documentIds.Distinct().ToList(), periodKeys.Distinct().ToList());
+        if (ids.Count == 0 || keys.Count == 0)
+        {
+            return [];
+        }
+
+        var now = clock?.UtcNow ?? default;
+        var open = new HashSet<(long DocumentId, int PeriodKey)>();
+        foreach (var row in await EvaluationRowsAsync(ids, keys, now, ct).ConfigureAwait(false))
+        {
+            if (await EvaluationOfAsync(row, row.DocumentId, now, ct).ConfigureAwait(false) is { State: not Ecr.Domain.Enums.PeriodState.Closed })
+            {
+                open.Add((row.DocumentId, row.Period!.PeriodKeyValue));
+            }
+        }
+
+        return
+        [
+            .. ids.SelectMany(_ => keys, (id, key) => (id, key)).Where(m => !open.Contains(m))
+                .Select(m => new CalculationTarget(m.id, new Ecr.Domain.ValueObjects.PeriodKey(m.key))),
+        ];
+    }
+
+    /// <summary>A row for each document and each of the months its project has. One command.</summary>
+    private Task<List<EvaluationRow>> EvaluationRowsAsync(List<long> ids, List<int> periodKeys, DateTime now, CancellationToken ct)
+    {
+        var withException = clock is not null;
+        return (
                 from document in db.Documents.AsNoTracking()
                 where ids.Contains(document.Id)
                 join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
+                join period in db.Periods.AsNoTracking().Where(p => periodKeys.Contains(p.PeriodKeyValue)) on document.ProjectId equals period.ProjectId
                 select new EvaluationRow
                 {
                     DocumentId = document.Id,
@@ -408,20 +487,17 @@ public sealed class PeriodStore(
                     WindowOffsetDays = project.WindowOffsetDays,
                     TimeZoneId = project.TimeZoneId,
                     DocumentReopened = withException && db.DocumentPeriodReopens.Any(x => x.DocumentId == document.Id
-                                                                            && x.PeriodKeyValue == periodKey
+                                                                            && x.PeriodKeyValue == period.PeriodKeyValue
                                                                             && x.ClosedAt == null
                                                                             && x.OpenUntil > now),
-                    Period = db.Periods
-                        .AsNoTracking()
-                        .Where(p => p.ProjectId == document.ProjectId && p.PeriodKeyValue == periodKey)
-                        .FirstOrDefault(),
+                    Period = period,
                     Rule = (from pt in db.ProjectTemplates
                             where pt.ProjectId == document.ProjectId
                                   && ((document.TemplateId != null && pt.TemplateId == document.TemplateId)
                                       || db.TemplateVersions.Any(v => v.TemplateId == pt.TemplateId
                                           && v.Id == (document.TemplateId == null
-                                              ? EcrDbContext.VersionOf(document.ProjectId, periodKey)
-                                              : EcrDbContext.TemplateVersionOf(document.ProjectId, document.TemplateId.Value, periodKey))))
+                                              ? EcrDbContext.VersionOf(document.ProjectId, period.PeriodKeyValue)
+                                              : EcrDbContext.TemplateVersionOf(document.ProjectId, document.TemplateId.Value, period.PeriodKeyValue))))
                             from pp in db.PeriodPolicies.Where(pol => (int?)pol.Id == pt.PeriodPolicyId).DefaultIfEmpty()
                             select new Security.TemplateRuleRow
                             {
@@ -434,15 +510,7 @@ public sealed class PeriodStore(
                             })
                         .FirstOrDefault(),
                 })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-
-        foreach (var row in rows)
-        {
-            states[row.DocumentId] = (await EvaluationOfAsync(row, row.DocumentId, now, ct).ConfigureAwait(false))?.State;
-        }
-
-        return states;
+            .ToListAsync(ct);
     }
 
     /// <inheritdoc />
@@ -760,12 +828,39 @@ public sealed class PeriodStore(
                 ct);
 
     /// <inheritdoc />
+    public async Task<bool> IsVersionMoveUnfinishedAsync(int projectId, CancellationToken ct)
+        => await new DocumentVersionMigrationStore(db).ReadMigrationMarkerAsync(projectId, ct).ConfigureAwait(false) is not null;
+
+    /// <inheritdoc />
     public Task<bool> IsDocumentProjectArchivedOrArchivingAsync(long documentId, CancellationToken ct)
         => (from document in db.Documents.AsNoTracking()
             where document.Id == documentId
             join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
             select project)
             .AnyAsync(p => p.Status == Ecr.Domain.Enums.ProjectStatus.Archived || p.IsArchiving, ct);
+
+    /// <inheritdoc />
+    public Task<Ecr.Domain.Enums.PeriodKind?> FindPeriodKindAsync(long documentId, CancellationToken ct)
+        => (from document in db.Documents.AsNoTracking()
+            where document.Id == documentId
+            join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
+            select (Ecr.Domain.Enums.PeriodKind?)project.PeriodKind)
+            .FirstOrDefaultAsync(ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<long, Ecr.Domain.Enums.PeriodKind>> FindPeriodKindsAsync(
+        IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var ids = documentIds.Distinct().ToList();
+        return await (
+                from document in db.Documents.AsNoTracking()
+                where ids.Contains(document.Id)
+                join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
+                select new { document.Id, project.PeriodKind })
+            .ToDictionaryAsync(d => d.Id, d => d.PeriodKind, ct)
+            .ConfigureAwait(false);
+    }
 
     /// <inheritdoc />
     /// <remarks>✎ integ-calc-trigger-batch: той самий предикат, що <see cref="IsDocumentProjectArchivedOrArchivingAsync"/>, — одним запитом.</remarks>

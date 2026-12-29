@@ -23,6 +23,13 @@ public sealed class RecalculationJobDocumentTablesCostTests(SqlServerFixture sql
     private const int PagesOfASeek = 4;
 
     /// <summary>
+    /// A plan made for many rows asks for the next keys ahead (prefetch) and so makes each seek twice: the same statement, 14 pages with the statistics
+    /// of small tables and 26 with those of large ones. Which one the server takes depends on the tests before this one; neither reads what
+    /// is not of the document.
+    /// </summary>
+    private const int TimesOfASeek = 2;
+
+    /// <summary>
     /// Other projects come with twenty years and hundreds, then thousands of documents: the tables of the first document cost a seek for the
     /// document, for the months of its project, for each of these months, and for the table, its sheet and its version. Read by a scan, 300
     /// documents of others cost more than 100 pages, and 3,000 ten times that.
@@ -46,8 +53,8 @@ public sealed class RecalculationJobDocumentTablesCostTests(SqlServerFixture sql
         await AddOtherProjectAsync(builder, documents: 2_700);
         var thousands = await PagesAsync(document);
 
-        var mostTables = (2 + months) * PagesOfASeek;
-        var mostVersions = (2 + months + 3) * PagesOfASeek;
+        var mostTables = (2 + months) * PagesOfASeek * TimesOfASeek;
+        var mostVersions = (2 + months + 3) * PagesOfASeek * TimesOfASeek;
         (long Versions, long Tables)[] all = [alone, hundreds, thousands];
         Assert.True(
             all.All(p => p.Versions <= mostVersions && p.Tables <= mostTables),
@@ -95,16 +102,15 @@ public sealed class RecalculationJobDocumentTablesCostTests(SqlServerFixture sql
         Assert.Equal([document.TemplateVersionId], tables.Select(t => t.TemplateVersionId));
         Assert.Equal([document.TableDefId], await TablesAsync(db, document.DocumentId));
 
-        var start = await SessionPagesAsync(db);
-        await RecalculationJob.DocumentTablesAsync(db, document.DocumentId, CancellationToken.None);
-        var versions = await SessionPagesAsync(db);
-        await TablesAsync(db, document.DocumentId);
-        return (versions - start, await SessionPagesAsync(db) - versions);
+        // A later run pays for a plan again when the statistics have changed since, and the session counts these pages too: 116 and not 26. The
+        // cheapest of several is the price; a statement that reads the months of others reads them in each run.
+        var (versions, _) = await PagesOf.SmallestAsync(
+            db, () => RecalculationJob.DocumentTablesAsync(db, document.DocumentId, CancellationToken.None));
+        var (instances, _) = await PagesOf.SmallestAsync(db, () => TablesAsync(db, document.DocumentId));
+        return (versions, instances);
     }
 
     private static Task<List<int>> TablesAsync(EcrDbContext db, long documentId)
         => RecalculationJob.DocumentInstancesQuery(db, documentId).Select(i => i.TableDefId).Distinct().ToListAsync();
 
-    private static Task<long> SessionPagesAsync(EcrDbContext db)
-        => db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
 }

@@ -286,6 +286,10 @@ public sealed class MethodologyScriptAuthoringStoreTests(SqlServerFixture sql)
             var version = await seed.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId);
             version.Publish(1, Now);
             await seed.SaveChangesAsync();
+            await seed.Database.ExecuteSqlAsync($"""
+                UPDATE cfg.TemplateVersion SET Layout = {(byte)TemplateLayout.YearWithMonthColumns} WHERE Id = {doc.TemplateVersionId};
+                UPDATE cfg.TableDef SET LayoutKind = {(byte)TableLayoutKind.PerPeriodInstance} WHERE Id = {doc.TableDefId};
+                """);
         }
 
         await using var read = builder.CreateContext();
@@ -296,6 +300,7 @@ public sealed class MethodologyScriptAuthoringStoreTests(SqlServerFixture sql)
         Assert.Equal(doc.TableDefId, one.TableDefId);
         Assert.Equal(doc.TemplateVersionId, one.TemplateVersionId);
         Assert.Equal(templateCode, one.TemplateCode);
+        Assert.Equal((TemplateLayout.YearWithMonthColumns, TableLayoutKind.PerPeriodInstance), (one.Layout, one.LayoutKind));
         Assert.Equal(["Hours", "OUT"], one.MonthAliases.Order(StringComparer.Ordinal));
         Assert.Contains(new MonthLink("OUT", 3, resultId), one.MonthLinks);
         Assert.Equal(3, one.MonthLinks.Count);

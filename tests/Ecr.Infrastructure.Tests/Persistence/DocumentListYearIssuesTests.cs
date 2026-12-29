@@ -34,7 +34,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Trait(TestCategories.Stage, TestCategories.Stage6)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "fx-doc-list-year-issue-counts")]
-public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abstractions.ITestOutputHelper output)
+public sealed partial class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abstractions.ITestOutputHelper output)
 {
     private const string Cap = "CAP";
     private const string EmptyRequiredCell = "ECR-CELL-0422";
@@ -361,6 +361,93 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
         Assert.Equal((3, 1), await RowAsync(f, year: 2026));
     }
 
+    /// <summary>
+    /// The months of a year stand on two versions of the template after a move in the middle of it: the sheet has another id there, and the shared
+    /// number is still one number. The first version calls it a warning and the second an error: the last check decides which one it is.
+    /// The same from the saved counts and from the findings.
+    /// </summary>
+    /// <remarks>Mutations: add the numbers of a sheet up by its id - 2; take the most errors and the most warnings, each of its own month - 2.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Requirement", "F03")]
+    public async Task Number_shared_by_the_year_is_counted_once_when_the_months_have_two_versions(bool withCounts)
+    {
+        const int first = 202601;
+        const int second = 202602;
+        var f = await ArrangeAsync(first, yearLayout: true);
+        await f.Builder.AddPeriodAsync(f.Document, new PeriodKey(second));
+        await using var db = f.Builder.CreateContext();
+        var next = await new TemplateVersionStore(db).CloneAsync(
+            f.Document.TemplateVersionId, $"8.{Guid.NewGuid().GetHashCode() & 0xFFF}.0.1", 1, T0, CancellationToken.None);
+        var nextTable = await (
+            from t in db.TableDefs
+            join s in db.SheetDefs on t.SheetDefId equals s.Id
+            where s.TemplateVersionId == next && db.TableDefs.Any(o => o.Id == f.Document.TableDefId && o.Code == t.Code)
+            select new { t.Id, t.SheetDefId }).SingleAsync();
+        Assert.NotEqual(f.Document.SheetDefId, nextTable.SheetDefId);
+
+        var store = new ValidationResultStore(db);
+        foreach (var (month, table, sheet, severity, at, expected) in new[]
+                 {
+                     (first, f.Document.TableDefId, f.Document.SheetDefId, ValidationSeverity.Warning, T0, (0, 1)),
+                     (second, nextTable.Id, nextTable.SheetDefId, ValidationSeverity.Error, T0.AddHours(1), (1, 0)),
+                     (first, f.Document.TableDefId, f.Document.SheetDefId, ValidationSeverity.Warning, T0.AddHours(2), (0, 1)),
+                 })
+        {
+            List<ValidationMessage> findings =
+            [
+                Finding(f, UnitLimitIssues.RuleCode, "ALWAYS", severity) with
+                {
+                    TableDefId = table,
+                    Params = new Dictionary<string, string>
+                    {
+                        [UnitLimitIssues.SharedParameter] = sheet.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                    },
+                },
+            ];
+            var counts = CheckIssueCounts.Of(findings, new Dictionary<int, int> { [table] = sheet });
+            await store.SaveAsync(
+                new ValidationSummary(f.Document.DocumentId, month, at, 1, 0, 0, JsonSerializer.Serialize(findings)) { IssueCounts = withCounts ? counts : null },
+                CancellationToken.None);
+            await db.SaveChangesAsync();
+            Assert.Equal(expected, await RowAsync(f, new PeriodKeyFilter(month)));
+            Assert.Equal(expected, await RowAsync(f, year: 2026));
+        }
+    }
+
+    /// <summary>
+    /// F12: the line "and 37 more numbers are not listed" is 37 issues of the list, from the saved counts and from the findings alike.
+    /// Another finding with a word in its "count" is one.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task Numbers_that_the_check_does_not_list_are_counted(bool withCounts)
+    {
+        const int period = 202601;
+        var f = await ArrangeAsync(period, yearLayout: false);
+        await using var db = f.Builder.CreateContext();
+        List<ValidationMessage> findings =
+        [
+            Finding(f, UnitLimitIssues.RuleCode, "R1"),
+            Finding(f, Cap, "R2", ValidationSeverity.Warning) with { Params = new Dictionary<string, string> { ["count"] = "many" } },
+            Finding(f, UnitLimitIssues.RuleCode, "R3") with
+            {
+                RowKey = null, ColumnCode = null, MessageKey = ValidationMessageTemplates.UnitMore,
+                Params = new Dictionary<string, string> { ["count"] = "37" },
+            },
+        ];
+        var counts = CheckIssueCounts.Of(findings, new Dictionary<int, int> { [f.Document.TableDefId] = f.Document.SheetDefId });
+        await new ValidationResultStore(db).SaveAsync(
+            new ValidationSummary(f.Document.DocumentId, period, T0, 2, 1, 0, JsonSerializer.Serialize(findings)) { IssueCounts = withCounts ? counts : null },
+            CancellationToken.None);
+        await db.SaveChangesAsync();
+
+        Assert.Equal((38, 1), await RowAsync(f, new PeriodKeyFilter(period)));
+        Assert.Equal((38, 1), await RowAsync(f, year: 2026));
+    }
+
     [Fact]
     public async Task Excluded_sheet_brings_no_issues()
     {
@@ -514,13 +601,15 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
             await read.Database.OpenConnectionAsync();
             var ids = documents.Take(count).Select(d => d.Id).ToList();
             var months = IssueMonths.Year(f.Period / 100);
-            _ = await DocumentIssueCounts.OfDocumentsAsync(read, other ?? new NoRows(columns[0].Id), null, ids, months, CancellationToken.None);
-            var before = await PagesAsync(read);
-            counter.Count = 0;
-            var counts = await DocumentIssueCounts.OfDocumentsAsync(read, other ?? new NoRows(columns[0].Id), null, ids, months, CancellationToken.None);
-            var commands = counter.Count;
-            Assert.All(ids, id => Assert.Equal(other is null ? 0 : 3, counts.GetValueOrDefault(id).Warnings));
-            return (commands, await PagesAsync(read) - before);
+            var (pages, commands) = await PagesOf.SmallestAsync(read, async () =>
+            {
+                counter.Count = 0;
+                var counts = await DocumentIssueCounts.OfDocumentsAsync(read, other ?? new NoRows(columns[0].Id), null, ids, months, CancellationToken.None);
+                var sent = counter.Count;
+                Assert.All(ids, id => Assert.Equal(other is null ? 0 : 3, counts.GetValueOrDefault(id).Warnings));
+                return sent;
+            });
+            return (commands, pages);
         }
     }
 
@@ -609,14 +698,11 @@ public sealed class DocumentListYearIssuesTests(SqlServerFixture sql, Xunit.Abst
             var ids = documents.Take(count).Select(d => d.Id).ToList();
             var counts = await DocumentIssueCounts.OfDocumentsAsync(read, new NoRule(), null, ids, IssueMonths.Year(f.Period / 100), CancellationToken.None);
             Assert.All(ids, id => Assert.Equal(1, counts.GetValueOrDefault(id).Warnings));
-            var before = await PagesAsync(read);
-            _ = await DocumentIssueCounts.OfDocumentsAsync(read, new NoRule(), null, ids, IssueMonths.Year(f.Period / 100), CancellationToken.None);
-            return await PagesAsync(read) - before;
+            return (await PagesOf.SmallestAsync(
+                read,
+                () => DocumentIssueCounts.OfDocumentsAsync(read, new NoRule(), null, ids, IssueMonths.Year(f.Period / 100), CancellationToken.None))).Pages;
         }
     }
-
-    private static Task<long> PagesAsync(EcrDbContext read)
-        => read.Database.SqlQueryRaw<long>("SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
 
     private sealed class NoRule : IRowExclusion
     {

@@ -478,7 +478,7 @@ public sealed class DocumentStore(
         // BE-09b: ідентифікатори для фільтра `hasLateEdits` — ОДИН раз на запит, лише серед документів, видимих читачеві.
         var lateIds = filter.HasLateEdits is null
             ? []
-            : (await LateEditDocumentsAsync(VisibleDocuments(projectId, 0, filter, allowedProjects), period, filter, few: false, ct)
+            : (await LateEditDocumentsAsync(VisibleDocuments(projectId, 0, filter, allowedProjects), period, filter, few: null, ct)
                 .ConfigureAwait(false)).ToArray();
 
         // b25: видимі рядки складу для фільтра стану — теж один раз на запит (без меж читача — без звернення).
@@ -1436,10 +1436,8 @@ public sealed class DocumentStore(
     /// записався через збій журналу, знову стає вільним. Повністю закрити це
     /// може лише власний лічильник — тобто міграція, якої ця правка не додає.
     ///
-    /// ⚠ Подій такого роду — одиниці (видалення чернетки й зміна ключа —
-    /// рідкісні ручні дії), тож читання без предиката <c>ChangedAt</c> по всіх
-    /// партиціях журналу коштує мало, а обмежити його вікном означало б знову
-    /// видавати номер, видалений давніше за вікно.
+    /// ⚠ Without a bound on <c>ChangedAt</c>: a window would give away again a number deleted before it. The rare events are found by
+    /// <c>IX_SecurityEvent_Document</c>, not among all sign-ins (I02).
     /// </remarks>
     private async Task<int> HighestIssuedNumberAsync(int projectId, CancellationToken ct)
     {
@@ -1473,17 +1471,20 @@ public sealed class DocumentStore(
         var project = projectId.ToString(CultureInfo.InvariantCulture);
 
         return await db.Database
-            .SqlQuery<string>($"""
+            .SqlQueryRaw<string>(
+                // The kinds are literals: a parameter would not match the filter of IX_SecurityEvent_Document, and every sign-in would be read.
+                $$"""
                 SELECT JSON_VALUE(e.DetailsJson, '$.businessKey') AS [Value]
                   FROM aud.SecurityEvent AS e
-                 WHERE e.EventType = {DeletedEventType}
-                   AND JSON_VALUE(e.DetailsJson, '$.projectId') = {project}
+                 WHERE e.EventType = N'{{DeletedEventType}}'
+                   AND JSON_VALUE(e.DetailsJson, '$.projectId') = {0}
                 UNION ALL
                 SELECT JSON_VALUE(e.DetailsJson, '$.oldKey') AS [Value]
                   FROM aud.SecurityEvent AS e
-                 WHERE e.EventType = {KeyChangedEventType}
-                   AND JSON_VALUE(e.DetailsJson, '$.projectId') = {project}
-                """)
+                 WHERE e.EventType = N'{{KeyChangedEventType}}'
+                   AND JSON_VALUE(e.DetailsJson, '$.projectId') = {0}
+                """,
+                project)
             .ToListAsync(ct)
             .ConfigureAwait(false);
     }
@@ -1827,6 +1828,13 @@ public sealed class DocumentStore(
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    public Task<bool> IsProjectArchivedUnderLockAsync(long documentId, CancellationToken ct)
+        => db.Database.CurrentTransaction is null
+            ? throw new InvalidOperationException(
+                "IsProjectArchivedUnderLockAsync called outside a transaction: the project row lock would be released immediately.")
+            : ArchivedProjectLock.IsArchivedAsync(db, documentId, ct);
+
+    /// <inheritdoc />
     public async Task<int> GetTemplateVersionIdAsync(long documentId, CancellationToken ct)
     {
         // Один запит через увесь ланцюг: документ → проєкт. Версія живе на
@@ -1922,11 +1930,10 @@ public sealed class DocumentStore(
 
         var projectId = document.ProjectId;
         var periods = db.Periods.AsNoTracking().Where(p => p.ProjectId == projectId && keys.Contains(p.PeriodKeyValue));
+        var versions = db.VersionsWithoutApproval();
         var none = await (document.TemplateId is { } own
-                ? periods.Where(p => db.TemplateVersions.Any(v =>
-                    v.Id == EcrDbContext.TemplateVersionOf(projectId, own, p.PeriodKeyValue) && v.WorkflowMode == WorkflowMode.None))
-                : periods.Where(p => db.TemplateVersions.Any(v =>
-                    v.Id == EcrDbContext.VersionOf(projectId, p.PeriodKeyValue) && v.WorkflowMode == WorkflowMode.None)))
+                ? periods.Where(p => versions.Any(v => v.Id == EcrDbContext.TemplateVersionOf(projectId, own, p.PeriodKeyValue)))
+                : periods.Where(p => versions.Any(v => v.Id == EcrDbContext.VersionOf(projectId, p.PeriodKeyValue))))
             .Select(p => p.PeriodKeyValue)
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -2717,12 +2724,12 @@ public sealed class DocumentStore(
     /// </remarks>
     /// <param name="period">The month; without it, any.</param>
     /// <param name="distinct">Each pair once, for a reader with bounds.</param>
-    /// <param name="seek">For the few documents asked about: always a seek in the index of the late edits.</param>
-    private IQueryable<LateEditColumn> LateEditColumns(PeriodKeyFilter period, bool distinct, bool seek)
+    /// <param name="few">The documents of a card or a page: always a seek in the index of the late edits; <c>null</c> - all that the reader sees.</param>
+    private IQueryable<LateEditColumn> LateEditColumns(PeriodKeyFilter period, bool distinct, long[]? few)
     {
         // ⛔ perf-doc-card: without the hint a plan made for a document whose edits are a large part of the journal expects to meet one at
         // once and walks the whole journal by time. The plan is kept, and a document without late edits walks it to the end.
-        var hint = seek ? "WITH (INDEX(IX_CellChange_LateEdit), FORCESEEK)" : string.Empty;
+        var hint = few is not null ? "WITH (INDEX(IX_CellChange_LateEdit), FORCESEEK)" : string.Empty;
 
         // ⚠ P1-05 (AN-109): два тексти запиту замість «catch-all» `(@any = 1 OR c.PeriodKey = @p)`. Один кешований
         // план мусив годитися для обох значень `@any`, тож `PeriodKey` у ньому був лише залишковим фільтром, а
@@ -2740,10 +2747,20 @@ public sealed class DocumentStore(
             args = [periodKey];
         }
 
+        // The documents stand inside DISTINCT: asked from outside, a plan made for a page with many late edits read all of them for
+        // every other page too (395 pages instead of 45), and with the hint alone some plans could not be made at all (Msg 8622).
+        var documents = string.Empty;
+        if (distinct && few is not null)
+        {
+            var list = args.Length == 0 ? "{0}" : "{1}";
+            documents = $"JOIN OPENJSON({list}) WITH (Id bigint '$') AS i ON i.Id = c.DocumentId";
+            args = [.. args, JsonSerializer.Serialize(few)];
+        }
+
         var sql = System.Runtime.CompilerServices.FormattableStringFactory.Create(
             $$"""
             SELECT {{(distinct ? "DISTINCT " : string.Empty)}}c.DocumentId, c.ColumnDefId
-              FROM aud.CellChange AS c {{hint}}
+              FROM aud.CellChange AS c {{hint}} {{documents}}
              WHERE c.IsLateEdit = 1
                {{periodPredicate}}
             """,
@@ -2756,7 +2773,7 @@ public sealed class DocumentStore(
     /// <param name="documents">Документи, про які питають.</param>
     /// <param name="period">Період; без нього — будь-який.</param>
     /// <param name="hidden">Що схована від читача; пари «проєкт, Id» / «документ, Id».</param>
-    /// <param name="few">The documents of a card or a page, not all that the reader sees.</param>
+    /// <param name="few">The ids of <paramref name="documents"/> for a card or a page; <c>null</c> - all that the reader sees.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>
     /// ⛔ R-7: пізня правка колонки, схованої від читача (аркуш/таблиця/колонка), не дає позначки — інакше вона розкриває,
@@ -2769,10 +2786,10 @@ public sealed class DocumentStore(
     /// з пізніми правками, а рішення — пошуком у множині. Кількість запитів стала.
     /// </remarks>
     private async Task<HashSet<long>> LateEditDocumentsAsync(
-        IQueryable<Document> documents, PeriodKeyFilter period, DocumentListFilter hidden, bool few, CancellationToken ct)
+        IQueryable<Document> documents, PeriodKeyFilter period, DocumentListFilter hidden, long[]? few, CancellationToken ct)
     {
         var bounds = ReaderBounds.Of(hidden);
-        var late = LateEditColumns(period, distinct: bounds is not null, seek: few && bounds is null);
+        var late = LateEditColumns(period, distinct: bounds is not null, few);
         if (bounds is null)
         {
             // ⛔ perf-doc-card: no DISTINCT here. One late edit is enough for a yes, and DISTINCT reads all of them first (68 631 of one
@@ -2908,7 +2925,7 @@ public sealed class DocumentStore(
         var ids = documentIds.ToArray();
 
         return LateEditDocumentsAsync(
-            db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), period, hidden, few: true, ct);
+            db.Documents.AsNoTracking().Where(d => ids.Contains(d.Id)), period, hidden, ids, ct);
     }
     /// <summary>
     /// Документи сторінки із застарілими результатами (значення - відколи) - одним запитом;

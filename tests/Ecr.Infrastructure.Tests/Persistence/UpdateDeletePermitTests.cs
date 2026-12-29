@@ -109,7 +109,7 @@ public sealed class UpdateDeletePermitTests(SqlServerFixture sql)
 
         var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => read.UpdatePermit.HandleAsync(
             past.Id, new UpdatePermitRequest(expired.RowVersion, "UD-PAST", "x", null, new DateOnly(2025, 1, 1), new DateOnly(2026, 6, 1), null, null), default));
-        Assert.Equal("err.ECR-PRM-4096.notEditable", error.Details!["messageKey"]);
+        Assert.Equal(("err.ECR-PRM-4096.notEditable", "UD-PAST"), (error.Details!["messageKey"], error.Details.GetValueOrDefault("number")));
 
         var live = await CreateAsync(h, "UD-LIVE", new DateOnly(2026, 1, 1), new DateOnly(2026, 11, 1));
         await using var activateLive = await h.NextRequestAsync();
@@ -159,6 +159,7 @@ public sealed class UpdateDeletePermitTests(SqlServerFixture sql)
         await using var refuse = await h.NextRequestAsync();
         var error = await Assert.ThrowsAsync<ConcurrencyConflictException>(() => refuse.DeletePermit.HandleAsync(live.Id, default));
         Assert.Equal(("ECR-PRM-4096", "err.ECR-PRM-4096.notDraft"), (error.ErrorCode, error.Details!["messageKey"]));
+        Assert.Equal("UD-KEEP", error.Details.GetValueOrDefault("number"));
         await using var check = sql.CreateContext();
         Assert.False((await check.RegistryEntries.AsNoTracking().SingleAsync(e => e.Id == live.Id)).IsDeleted);
     }

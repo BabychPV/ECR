@@ -3,6 +3,7 @@ import { Text } from '@mantine/core';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { collectionRunErrorText } from '@/features/integration/collectionRunMessage';
 import type { CoverageEventView } from '@/features/integration/collectionRunsApi';
+import { periodNameOfKinds } from '@/features/documents/documentPeriod';
 import { DataTable } from '@/shared/ui/DataTable';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
@@ -36,7 +37,7 @@ export function EntityCoverageEvents({
     <DataTable<CoverageEventView>
       caption={t('piData.eventsTitle')}
       columns={[
-        { key: 'periodKey', label: t('coverageEvents.period'), mono: true, render: (row) => row.periodKey ?? '—' },
+        { key: 'periodKey', label: t('coverageEvents.period'), render: (row) => (row.periodKey == null ? '—' : periodNameOfKinds(row.periodKey, row.periodKinds)) },
         {
           key: 'status',
           label: t('coverageEvents.status'),
@@ -49,7 +50,7 @@ export function EntityCoverageEvents({
           minWidth: 260,
           render: (row) => (
             <Text size="sm" style={{ whiteSpace: 'pre-wrap' }}>
-              {row.details == null ? '—' : collectionRunErrorText(row.details)}
+              {row.details == null ? '—' : collectionRunErrorText(row.details, row.periodKinds)}
             </Text>
           ),
         },

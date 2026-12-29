@@ -47,11 +47,15 @@ internal sealed class LockedMonthChanges
     internal const string ColumnAfterApprovalKind = "ColumnAfterApproval";
 
     /// <summary>What changes in the months without a refusal: empty rows, new columns the months don't have, and totals of the year calculated by another formula.</summary>
-    public IEnumerable<VersionMigrationItem> Notices
+    public IEnumerable<VersionMigrationItem> Notices => NoticesOf(null);
+
+    /// <summary><see cref="Notices"/> with the periods named by their kind.</summary>
+    /// <param name="kind">Kind of the periods of the project; <c>null</c> - months.</param>
+    public IEnumerable<VersionMigrationItem> NoticesOf(PeriodKind? kind)
         => _notices.OrderBy(n => n.Key.Path, StringComparer.Ordinal).ThenBy(n => n.Key.Kind, StringComparer.Ordinal)
             .Select(n => new VersionMigrationItem(
                 n.Key.Path, n.Key.Kind, ChangeClass.Presentation, n.Value.Rows,
-                NewValue: Permits.Validity.PermitMonthCoverage.DescribePeriods(n.Value.Months)));
+                NewValue: Permits.Validity.PermitMonthCoverage.DescribePeriods(n.Value.Months, kind)));
 
     /// <summary>Finds them.</summary>
     /// <param name="states">Submitted and approved sheets, on the source version.</param>

@@ -1,4 +1,4 @@
-﻿import { useState, type JSX } from 'react';
+﻿import { Suspense, useEffect, useState, type JSX } from 'react';
 import { Button, Group, Skeleton, Stack, Text, TextInput } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
@@ -8,9 +8,10 @@ import { formatDateTime } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { Banner } from '@/shared/ui/Banner';
-import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { FieldRow, FieldRowActions } from '@/shared/ui/FieldRow';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 import { showDone } from '@/shared/ui/notify';
 import {
   discardRegistryDraft,
@@ -23,6 +24,9 @@ import {
   type DraftConflict,
 } from './registryDraft';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
+
+const loadConfirmModal = () => import('@/shared/ui/ConfirmModal');
+const ConfirmModal = lazyPart(async () => ({ default: (await loadConfirmModal()).ConfirmModal }), DialogNotLoaded);
 
 /** Body of `PUT …/definition/draft`: the form state, reason and the draft version. */
 export type SaveRegistryDraftBody = Parameters<typeof saveRegistryDraft>[1];
@@ -103,6 +107,7 @@ export function RegistryDraftPanel({
   const queryClient = useQueryClient();
 
   const mayEdit = can(session.data, 'Registry.EditDefinition');
+  useEffect(() => preloadPart(loadConfirmModal), []);
 
   // ⛔ A separate right, not `mayEdit`: the server checks exactly `Registry.Publish`
   // (`PublishRegistryDefinitionHandler.Permission`), and a button shown by the
@@ -339,37 +344,39 @@ export function RegistryDraftPanel({
 
       {general !== null && <ErrorAlert error={general} />}
 
-      <ConfirmModal
-        opened={confirm === 'publish'}
-        title={t('registries.publishTitle', { code })}
-        text={t('registries.publishConsequence')}
-        verb={t('registries.publish')}
-        danger={false}
-        isPending={publish.isPending}
-        onConfirm={() => publish.mutate()}
-        onClose={() => setConfirm(null)}
-      />
+      <Suspense fallback={null}>
+        <ConfirmModal
+          opened={confirm === 'publish'}
+          title={t('registries.publishTitle', { code })}
+          text={t('registries.publishConsequence')}
+          verb={t('registries.publish')}
+          danger={false}
+          isPending={publish.isPending}
+          onConfirm={() => publish.mutate()}
+          onClose={() => setConfirm(null)}
+        />
 
-      <ConfirmModal
-        opened={confirm === 'saveAndPublish'}
-        title={t('registries.saveAndPublishTitle', { code })}
-        text={t('registries.saveAndPublishConsequence')}
-        verb={t('registries.saveAndPublish')}
-        danger={false}
-        isPending={saveAndPublish.isPending}
-        onConfirm={() => saveAndPublish.mutate()}
-        onClose={() => setConfirm(null)}
-      />
+        <ConfirmModal
+          opened={confirm === 'saveAndPublish'}
+          title={t('registries.saveAndPublishTitle', { code })}
+          text={t('registries.saveAndPublishConsequence')}
+          verb={t('registries.saveAndPublish')}
+          danger={false}
+          isPending={saveAndPublish.isPending}
+          onConfirm={() => saveAndPublish.mutate()}
+          onClose={() => setConfirm(null)}
+        />
 
-      <ConfirmModal
-        opened={confirm === 'discard'}
-        title={t('registries.discardTitle', { code })}
-        text={t('registries.discardConsequence')}
-        verb={t('registries.discardDraft')}
-        isPending={discard.isPending}
-        onConfirm={() => discard.mutate()}
-        onClose={() => setConfirm(null)}
-      />
+        <ConfirmModal
+          opened={confirm === 'discard'}
+          title={t('registries.discardTitle', { code })}
+          text={t('registries.discardConsequence')}
+          verb={t('registries.discardDraft')}
+          isPending={discard.isPending}
+          onConfirm={() => discard.mutate()}
+          onClose={() => setConfirm(null)}
+        />
+      </Suspense>
     </Stack>
   );
 }

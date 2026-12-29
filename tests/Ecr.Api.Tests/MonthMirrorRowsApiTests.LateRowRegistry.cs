@@ -12,7 +12,7 @@ using Xunit;
 
 namespace Ecr.Api.Tests;
 
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorLateRowsTests
 {
     /// <summary>
     /// A row added after the approval of January gets a number of the year from a formula that reads a registry, and the registry changes. The number

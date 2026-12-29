@@ -21,7 +21,9 @@ public sealed partial class SourceDocumentReaderTests
 {
     private const string CalculatedKey = "F_FuelLowerHeating_20";
     private static readonly int[] FirstMonthOnly = [1];
+    private static readonly int[] FirstQuarter = [1, 2, 3];
     private static readonly int[] SecondQuarter = [4, 5, 6];
+    private static readonly int[] FourthQuarter = [10, 11, 12];
     private static readonly int[] March = [3];
 
     /// <summary>
@@ -185,7 +187,16 @@ public sealed partial class SourceDocumentReaderTests
     {
         Assert.Equal(FirstMonthOnly, DocumentSourceGate.OwnedMonths(PeriodKind.Monthly, 1));
         Assert.Equal(Enumerable.Range(1, 12), DocumentSourceGate.OwnedMonths(PeriodKind.Yearly, 1));
-        Assert.Equal(SecondQuarter, DocumentSourceGate.OwnedMonths(PeriodKind.Quarterly, 4));
+
+        // F231: the key of a quarter holds its number, 1-4 (PeriodCalendar.KeyFor), not its first month: no project of quarters has a period
+        // with the number 7 or 10. This line used to say that number 4 is April-June, so the wrong months were what the test asked for.
+        Assert.Equal(FirstQuarter, DocumentSourceGate.OwnedMonths(PeriodKind.Quarterly, 1));
+        Assert.Equal(SecondQuarter, DocumentSourceGate.OwnedMonths(PeriodKind.Quarterly, 2));
+        Assert.Equal(FourthQuarter, DocumentSourceGate.OwnedMonths(PeriodKind.Quarterly, 4));
+        Assert.Equal(209902, DocumentSourceIssues.OwnerPeriod(PeriodKind.Quarterly, 2099, 5));
+        Assert.Equal(209904, DocumentSourceIssues.OwnerPeriod(PeriodKind.Quarterly, 2099, 12));
+        Assert.Equal(209901, DocumentSourceIssues.OwnerPeriod(PeriodKind.Yearly, 2099, 12));
+
         Assert.Equal(March, DocumentSourceGate.OwnedMonths(PeriodKind.Custom, 3));
     }
 

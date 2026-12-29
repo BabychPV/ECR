@@ -77,6 +77,7 @@ internal static class ClosedPeriodGuard
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-PRD-4223.reopenPeriodFirst",
+                    ["documentId"] = documentId,
                     ["periodKey"] = key.Value.ToString(CultureInfo.InvariantCulture),
                     ["periodState"] = state.ToString(),
                 });

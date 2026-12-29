@@ -30,6 +30,11 @@ vi.mock('@/shared/i18n', async (importOriginal) => ({
 }));
 vi.mock('@/features/permits/air/airApi', () => ({ getAirLimits: vi.fn() }));
 vi.mock('@/features/registries/rows/api', () => ({ saveBatch: vi.fn() }));
+// F246: nobody reads the changed values, so the save asks nothing.
+vi.mock('@/features/registries/readers/api', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/features/registries/readers/api')>()),
+  registryValueReaders: () => Promise.resolve({ total: 0, mayRead: 0, namesShown: true, items: [] }),
+}));
 
 const getAirLimits = vi.mocked(airApi.getAirLimits);
 const saveBatch = vi.mocked(rowsApi.saveBatch);

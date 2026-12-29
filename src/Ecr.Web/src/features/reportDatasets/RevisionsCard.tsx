@@ -4,6 +4,7 @@ import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { stateBadgeProps } from './neutralBadge';
+import { PartLoading } from './PartLoading';
 import { useDatasetRevisions, type ReportDatasetRevision } from './api';
 
 function statusLabel(status: ReportDatasetRevision['status']): string | null {
@@ -33,6 +34,7 @@ export function RevisionsCard({ datasetId }: { readonly datasetId: number }): JS
           {t('reportDatasets.revisions.title')}
         </Title>
         <ErrorAlert error={revisions.error} onRetry={() => void revisions.refetch()} />
+        {revisions.isPending && <PartLoading />}
         {revisions.data !== undefined && rows.length === 0 && (
           <Text size="sm" c="dimmed">
             {t('reportDatasets.revisions.none')}

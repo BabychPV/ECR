@@ -1,4 +1,4 @@
-import { lazy, Suspense, type JSX, type ReactNode } from 'react';
+import { Suspense, type JSX, type ReactNode } from 'react';
 import { Chip, Select, Skeleton, Switch, Text, TextInput } from '@mantine/core';
 import { FilterInline, FilterRow, readerOnlyDescription } from '@/shared/ui/FilterBar';
 import { t } from '@/shared/i18n';
@@ -7,18 +7,19 @@ import { useFieldDraft } from '@/shared/ui/useFieldDraft';
 import type { DocumentStateFilter } from './documentListApi';
 import { useDocumentListSummary } from './api';
 import { DocumentStateFilters, parseStateFilter, type DocumentListFilters } from './documentListFilters';
+import { InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
-const DocumentVersionFilter = lazy(async () => ({
+const DocumentVersionFilter = lazyPart(async () => ({
   default: (await import('./DocumentVersionFilter')).DocumentVersionFilter,
-}));
+}), InlineNotLoaded);
 
 /**
  * The "who created" filter is loaded via `import()` (`D-132`): Mantine's `Select` with search weighed ≈5 KB gzip in the documents list
  * chunk, which was at the 250 KB limit. While the chunk is in flight, a placeholder of the same height stands in its place (no row jump).
  */
-const DocumentOwnerFilter = lazy(async () => ({
+const DocumentOwnerFilter = lazyPart(async () => ({
   default: (await import('./DocumentOwnerFilter')).DocumentOwnerFilter,
-}));
+}), InlineNotLoaded);
 
 interface DocumentListFilterBarProps {
   /** Selected period (month); `null` — "all months". */

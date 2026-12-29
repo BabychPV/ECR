@@ -1,4 +1,4 @@
-import { Suspense, lazy, useRef, useState, type JSX } from 'react';
+import { Suspense, useRef, useState, type JSX } from 'react';
 import { Button, Group, Stack, Text } from '@mantine/core';
 import { EcrApiError } from '@/api/client';
 import { useRegistryDefinition } from '@/features/registries/rc812/data';
@@ -17,27 +17,28 @@ import { NaeEmptyState, NaeSeedRootsButton } from './NaeEmptyState';
 import { useSplitTop } from './useSplitTop';
 import { WhereUsed } from './WhereUsed';
 import './naeStructure.css';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /*
  * ⚠ The attributes form and the new node dialog - as separate chunks (`D-132`): Mantine `Modal`, fields and localized input
  * are not needed until the person has selected a node or pressed "Add child". The route chunk is under budget.
  */
-const NodeAttributesForm = lazy(async () => ({
+const NodeAttributesForm = lazyPart(async () => ({
   default: (await import('./NodeAttributesForm')).NodeAttributesForm,
 }));
-const NodeLifecycleActions = lazy(async () => ({
+const NodeLifecycleActions = lazyPart(async () => ({
   default: (await import('./NodeLifecycleActions')).NodeLifecycleActions,
 }));
-const AfImportPanel = lazy(async () => ({
+const AfImportPanel = lazyPart(async () => ({
   default: (await import('./AfImportPanel')).AfImportPanel,
 }));
-const AddRegionModal = lazy(async () => ({
+const AddRegionModal = lazyPart(async () => ({
   default: (await import('./AddRegionModal')).AddRegionModal,
 }));
-const NaeExcelImportPanel = lazy(async () => ({
+const NaeExcelImportPanel = lazyPart(async () => ({
   default: (await import('./NaeExcelImportPanel')).NaeExcelImportPanel,
 }));
-const CreateNodeModal = lazy(async () => ({
+const CreateNodeModal = lazyPart(async () => ({
   default: (await import('./CreateNodeModal')).CreateNodeModal,
 }));
 

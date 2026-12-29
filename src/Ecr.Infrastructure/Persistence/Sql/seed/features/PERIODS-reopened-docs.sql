@@ -11,9 +11,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'periods.reopenedDocs.closeNow', N'ru', N'Закрыть сейчас'),
     (N'periods.reopenedDocs.noPermission', N'ru', N'Закрыть досрочно может только пользователь, которому в этом проекте разрешено открывать периоды.'),
     (N'periods.reopenedDocs.confirmTitle', N'ru', N'Закрыть {period} для документа {document} сейчас?'),
-    (N'periods.reopenedDocs.confirmText', N'ru', N'Месяц снова закроется для этого документа сразу, а не в {until}. Действие записывается в журнал.'),
+    (N'periods.reopenedDocs.confirmText', N'ru', N'Период снова закроется для этого документа сразу, а не в {until}. Действие записывается в журнал.'),
     (N'periods.reopenedDocs.closed', N'ru', N'{period} снова закрыт для документа {document}.'),
-    (N'document.reopen.audit.closedManually', N'ru', N'Закрыто досрочно: месяц снова закрыт для этого документа'),
+    (N'document.reopen.audit.closedManually', N'ru', N'Закрыто досрочно: период снова закрыт для этого документа'),
     (N'periods.reopenedDocs.summary.one', N'kz', N'Жабық · {count} құжат {until} дейін ашық'),
     (N'periods.reopenedDocs.summary.few', N'kz', N'Жабық · {count} құжат {until} дейін ашық'),
     (N'periods.reopenedDocs.summary.many', N'kz', N'Жабық · {count} құжат {until} дейін ашық'),
@@ -23,9 +23,9 @@ SELECT v.[Key], v.Lang, v.Val
     (N'periods.reopenedDocs.closeNow', N'kz', N'Қазір жабу'),
     (N'periods.reopenedDocs.noPermission', N'kz', N'Мерзімінен бұрын жабуды тек осы жобада кезеңдерді ашуға рұқсаты бар пайдаланушы жасай алады.'),
     (N'periods.reopenedDocs.confirmTitle', N'kz', N'{document} құжаты үшін {period} қазір жабылсын ба?'),
-    (N'periods.reopenedDocs.confirmText', N'kz', N'Ай осы құжат үшін {until} емес, бірден қайта жабылады. Әрекет журналға жазылады.'),
+    (N'periods.reopenedDocs.confirmText', N'kz', N'Кезең осы құжат үшін {until} емес, бірден қайта жабылады. Әрекет журналға жазылады.'),
     (N'periods.reopenedDocs.closed', N'kz', N'{period} {document} құжаты үшін қайта жабылды.'),
-    (N'document.reopen.audit.closedManually', N'kz', N'Мерзімінен бұрын жабылды: ай осы құжат үшін қайта жабылды')
+    (N'document.reopen.audit.closedManually', N'kz', N'Мерзімінен бұрын жабылды: кезең осы құжат үшін қайта жабылды')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -43,9 +43,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'periods.reopenedDocs.closeNow', N'en', N'Close now', 1),
     (N'periods.reopenedDocs.noPermission', N'en', N'Only a user allowed to reopen periods in this project can close it early.', 1),
     (N'periods.reopenedDocs.confirmTitle', N'en', N'Close {period} for {document} now?', 1),
-    (N'periods.reopenedDocs.confirmText', N'en', N'The month locks again for this document right away instead of at {until}. The action is recorded in the audit trail.', 1),
+    (N'periods.reopenedDocs.confirmText', N'en', N'The period locks again for this document right away instead of at {until}. The action is recorded in the audit trail.', 1),
     (N'periods.reopenedDocs.closed', N'en', N'{period} is locked again for {document}.', 1),
-    (N'document.reopen.audit.closedManually', N'en', N'Closed early: the month is locked again for this document', 1)
+    (N'document.reopen.audit.closedManually', N'en', N'Closed early: the period is locked again for this document', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

@@ -40,6 +40,7 @@ public interface ICalculationTraceReader
 /// <param name="TraceJson">Деталізація (<c>TraceJson</c> v1 або голий код помилки), розпакована.</param>
 /// <param name="Masked">Причина маскування в нуль (<c>H-24d-1</c>); <c>None</c> — немає.</param>
 /// <param name="SubstanceEntryId">Речовина кроку.</param>
+/// <param name="IsResult">The step has a stored result: the page of the document shows it.</param>
 public sealed record CalculationStepRecord(
     long Id,
     int StepOrder,
@@ -48,4 +49,12 @@ public sealed record CalculationStepRecord(
     decimal? Value,
     string? TraceJson,
     Domain.Enums.MaskedZeroReason Masked,
-    long? SubstanceEntryId);
+    long? SubstanceEntryId,
+    bool IsResult = false)
+{
+    /// <summary>Code of the step that says the key of the category.</summary>
+    public const string CategoryRuleCode = "CategoryRule";
+
+    /// <summary>Stands in the text of that step between the rule and its key.</summary>
+    public const string KeyMark = " → ";
+}

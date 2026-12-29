@@ -25,6 +25,12 @@ public interface ICalculationIssueStore
     public const string MissingInputs = "MissingInputs";
 
     /// <summary>
+    /// A <see cref="MissingInputs"/> that nobody can fill: the methodology asks for one value, the table keeps one for each month, and the period has
+    /// several months (a quarter, a year). The columns are those months, filled or not. Never stored: worked out by the read.
+    /// </summary>
+    public const string InputsByMonth = "InputsByMonth";
+
+    /// <summary>
     /// Вид проблеми «вихід методики без результату через помилку» (B66: <c>#VALUE</c>, <c>#ARG</c>…): одна проблема на
     /// рядок — перший такий вихід і код, кількість різних виходів рядка без результату.
     /// </summary>

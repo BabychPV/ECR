@@ -1,4 +1,6 @@
+using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Calculations.Tests.Library;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -49,6 +51,70 @@ public sealed class LookupArgumentRegistryTests
         var output = await Module(bindings, loader).ExecuteAsync(Input(), CancellationToken.None);
 
         Assert.Equal(32.08m, Assert.Single(output.Values).Value);
+    }
+
+    /// <summary>
+    /// A step of a formula records the registries its value rests on: its own reads, those of another formula and those of a formula of a library.
+    /// A step that rests on none records that too.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "trace-dependencies")]
+    public async Task A_step_of_a_formula_records_the_registries_it_rests_on()
+    {
+        const int Library = 910;
+        var bindings = Substitute.For<ICalculationBindingStore>();
+        bindings.ListLookupRegistryIdsAsync(MethodologyId, Arg.Any<CancellationToken>()).Returns([StreamRegistryId]);
+        var snapshot = new InMemoryRegistrySnapshot().AddRegistry("STREAM", ["MW"]);
+        snapshot.AddEntry("STREAM", StreamEntryId, "S1", new() { ["MW"] = ExpressionValue.Number(16.04m) }, ordinal: 1);
+        var loader = Substitute.For<IRegistrySnapshotLoader>();
+        loader.LoadAsync(default!, default, default, default).ReturnsForAnyArgs(snapshot);
+
+        List<MethodologyFormula> library = [LibraryStand.Formula(Library, "LibMw", "REGFIELD(@Stream, 'MW')", 1, MethodologyFormulaScope.Row)];
+        var module = Module(
+            bindings,
+            loader,
+            formulas:
+            [
+                LibraryStand.Formula(VersionId, "Mw", "REGFIELD(@Stream, 'MW')", 1, MethodologyFormulaScope.Row),
+                LibraryStand.Formula(VersionId, "Plain", "2 * 3", 2, MethodologyFormulaScope.Row),
+                LibraryStand.Formula(VersionId, "Mass", "!Mw * 2", 3, MethodologyFormulaScope.Substance),
+                LibraryStand.Formula(VersionId, "OfLibrary", "!LibMw + 1", 4, MethodologyFormulaScope.Substance),
+                LibraryStand.Formula(VersionId, "OfPlain", "!Plain + 1", 5, MethodologyFormulaScope.Substance),
+            ],
+            library: new MethodologyLibraryContent(
+                new MethodologyLibrary(900, "LIB", Library, ["LibMw"]), NumericMode.Strict, CalendarMode.Actual, library, []));
+
+        var output = await module.ExecuteAsync(
+            Input() with { Methodology = Descriptor() with { TraceLevel = TraceLevel.Full } }, CancellationToken.None);
+
+        Assert.Equal(32.08m, Assert.Single(output.Values).Value);
+        Assert.Equal("STREAM", RegistriesOf(output, "Mw"));
+        Assert.Equal("STREAM", RegistriesOf(output, "LibMw"));
+        Assert.Equal("STREAM", RegistriesOf(output, "Mass"));
+        Assert.Equal("STREAM", RegistriesOf(output, "OfLibrary"));
+        Assert.Equal(string.Empty, RegistriesOf(output, "Plain"));
+        Assert.Equal(string.Empty, RegistriesOf(output, "OfPlain"));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "trace-dependencies")]
+    public async Task A_step_of_a_methodology_without_registries_records_that()
+    {
+        var output = await Module(Substitute.For<ICalculationBindingStore>(), Substitute.For<IRegistrySnapshotLoader>(), "2 * 3")
+            .ExecuteAsync(Input() with { Methodology = Descriptor() with { TraceLevel = TraceLevel.Full } }, CancellationToken.None);
+
+        Assert.Equal(string.Empty, RegistriesOf(output, "Mass"));
+    }
+
+    // Nothing at all: the step doesn't say it.
+    private static string? RegistriesOf(CalculationOutput output, string code)
+    {
+        using var trace = JsonDocument.Parse(Assert.Single(output.Trace, s => s.StepCode == code && s.Detail is not null).Detail!);
+        return trace.RootElement.TryGetProperty("registries", out var codes) && codes.ValueKind == JsonValueKind.Array
+            ? string.Join(',', codes.EnumerateArray().Select(c => c.GetString()))
+            : null;
     }
 
     [Fact]
@@ -117,13 +183,21 @@ public sealed class LookupArgumentRegistryTests
         ICalculationBindingStore bindings,
         IRegistrySnapshotLoader loader,
         string expression = "REGFIELD(@Stream, 'MW') * 2",
-        IRegistryStore? registryStore = null)
+        IRegistryStore? registryStore = null,
+        List<MethodologyFormula>? formulas = null,
+        MethodologyLibraryContent? library = null)
     {
         var formula = new MethodologyFormula(VersionId, EcrCode.Create("Mass"), expression);
         formula.SetEvaluationOrder(1);
 
         var store = Substitute.For<IMethodologyStore>();
-        store.GetFormulasAsync(VersionId, Arg.Any<CancellationToken>()).Returns([formula]);
+        store.GetFormulasAsync(VersionId, Arg.Any<CancellationToken>()).Returns(formulas ?? [formula]);
+        if (library is not null)
+        {
+            store.GetLibraryContentsAsync(VersionId, Arg.Any<DateOnly>(), Arg.Any<CancellationToken>())
+                 .Returns(new List<MethodologyLibraryContent> { library });
+        }
+
         store.GetOutputsAsync(VersionId, Arg.Any<CancellationToken>())
              .Returns([new MethodologyOutput(VersionId, EcrCode.Create("Mass"), 1)]);
         store.GetSubstancesAsync(VersionId, Arg.Any<CancellationToken>()).Returns([]);

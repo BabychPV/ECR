@@ -130,6 +130,11 @@ public sealed partial class ReaderMonthMarks
             readers = await ReadersAsync(documentId, periodKey / 100, ct).ConfigureAwait(false);
         }
 
+        if (!readers.ByMonths)
+        {
+            return _resultsRead[key] = false; // Every period of such a project has its own copy.
+        }
+
         var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
         var results = new ChangedNames { UnknownReadsMonths = true };
         foreach (var column in snapshot.Sheets.SelectMany(s => s.Tables).SelectMany(t => t.Columns).Where(c => c is { IsComputed: true, IsDeleted: false }))

@@ -294,7 +294,7 @@ public sealed partial class SourceImpactCascadeParityTests
         {
             await new SourceApprovalChangeTrigger(host.Db, Scheduler(host))
                 .RequestApprovedDependentsRecalculationAsync(
-                    source.DocumentId, sheetDefId, YearKey, cascadeMonths: null, new ApprovedRecalculationOverride(9, "акт"), CancellationToken.None);
+                    source.DocumentId, sheetDefId, YearKey, cascadeMonths: [1], new ApprovedRecalculationOverride(9, "акт"), CancellationToken.None);
         }
 
         var parent = Assert.Single(await RowsAsync($"{nameof(IRegistryImpactRecalculationJob)}~src-t{bindingId}-"));

@@ -173,6 +173,7 @@ function mockServer(
       }
 
       if (url.includes('/me')) return json(profile);
+      if (url.includes('/api/v1/projects')) return json({ items: [{ id: 11, code: 'P11', periodKind: 'Quarterly' }], nextCursor: null, totalCount: 1 });
 
       return json(null);
     }),
@@ -357,6 +358,8 @@ describe('кампанія ★: фільтри на сервері', () => {
     expect(scope()?.getAttribute('data-campaign-scope')).toBe('filtered');
     expect(scope()?.textContent).toContain('campaign.att.scopeProject');
     expect(scope()?.textContent).toContain('project=P11');
+    // The project has quarters: 202601 is the first of them, not January.
+    await waitFor(() => expect(scope()?.textContent).toContain('periods.quarterOf (quarter=1, year=2026)'));
     // The project choice stays: the server returns the list of projects in full.
     expect(screen.getByRole('textbox', { name: '⟦campaign.att.project⟧' })).toBeTruthy();
   });

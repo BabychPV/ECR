@@ -5,7 +5,7 @@ import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import type { HeaderFieldDefDto } from '@/features/templates/headerField';
 import { Banner } from '@/shared/ui/Banner';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { pickName } from '../typeEditor/dialogs/names';
 import { getPermitType } from '../api/typesApi';
 import type { PermitTypeListItem } from '../api/types';
@@ -201,8 +201,9 @@ export function ColumnsStep({ data, update, sheet }: ColumnsStepProps): JSX.Elem
     return <Banner tone="info" text={t('permits.sheetBinding.wizard.formulasNoColumns')} testId="binding-formulas-note" />;
   }
 
-  if (type.isPending) return <Skeleton height={160} radius="sm" />;
-  if (type.error !== null) return <ErrorAlert error={type.error} onRetry={() => void type.refetch()} />;
+  const { lost, notice } = keptRead(type);
+  if (lost !== null) return lost;
+  if (type.data === undefined) return <Skeleton height={160} radius="sm" />;
   if (permitTable === undefined) return <Text c="dimmed">{t('permits.sheetBinding.wizard.pickTableFirst')}</Text>;
 
   const change = (fieldCode: string, patch: Partial<MappingRow>): void =>
@@ -218,6 +219,7 @@ export function ColumnsStep({ data, update, sheet }: ColumnsStepProps): JSX.Elem
 
   return (
     <>
+      {notice}
       <Text size="sm" c="dimmed" mb="xs">
         {t('permits.sheetBinding.wizard.columnsNote')}
       </Text>

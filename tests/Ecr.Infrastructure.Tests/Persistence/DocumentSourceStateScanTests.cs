@@ -212,7 +212,7 @@ public sealed partial class DocumentSourceStateScanTests(SqlServerFixture sql)
 
             await world.ExecAsync($"UPDATE doc.Project SET Status = 4 WHERE Id = {document.ProjectId}");
             await world.ExecAsync(
-                $"EXEC arc.usp_ArchiveYear @ProjectId = {document.ProjectId}, @FromPeriodKey = {archived}, @ToPeriodKey = {archived}");
+                $"EXEC arc.usp_ArchiveYear @ProjectId = {document.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {archived}, @ToPeriodKey = {archived}");
 
             var after = await world.AssertSameAsync(sources);
             Assert.StartsWith("0:|F2:", after[(document.DocumentId, archived)], StringComparison.Ordinal);
@@ -286,12 +286,13 @@ public sealed partial class DocumentSourceStateScanTests(SqlServerFixture sql)
         try
         {
             var world = new DocumentSourceStateScanTests(database);
-            var document = await world.BuildAsync(Period(1));
+            // With month columns: only such tables have the part of the numbers of other months (MonthCopiesSql).
+            var document = await world.BuildAsync(Period(1), monthColumns: 2);
             var tables = new List<int> { document.TableDefId };
             for (var i = 1; i < 20; i++)
             {
                 tables.Add((await new TestDocumentBuilder(database.ConnectionString)
-                    .AddTableAsync(document, TableLayoutKind.PerPeriodInstance, 0)).TableDefId);
+                    .AddTableAsync(document, TableLayoutKind.PerPeriodInstance, 2)).TableDefId);
             }
 
             await world.FillYearAsync(document.DocumentId, document.ProjectId, tables);
@@ -306,6 +307,45 @@ public sealed partial class DocumentSourceStateScanTests(SqlServerFixture sql)
             Assert.True(
                 forty.Token <= twenty.Token * 1.05 && forty.Fingerprint <= twenty.Fingerprint * 1.05,
                 $"Reads with 20 -> 40 other documents: token {twenty.Token} -> {forty.Token}, fingerprint {twenty.Fingerprint} -> {forty.Fingerprint} ({before} -> {world._lastReads}).");
+        }
+        finally
+        {
+            await database.DisposeAsync();
+        }
+    }
+
+    /// <summary>
+    /// The month was calculated for the whole project. Whether the document has a run of its own is a question to its project, not to the runs of all.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "I06")]
+    public async Task A_run_of_the_whole_project_does_not_cost_the_runs_of_other_projects()
+    {
+        var database = SqlServerFixture.WithOwnDatabase("_srcruns");
+        await database.InitializeAsync();
+        try
+        {
+            var world = new DocumentSourceStateScanTests(database);
+            var document = await world.BuildAsync(Period(1));
+            await world.ResultAsync(
+                await world.RunAsync(document.ProjectId, Period(1), null), document.DocumentId, Period(1), document.TableInstanceId, "F_A", 2m);
+            Source[] sources = [new(document.DocumentId, [document.TableDefId], [Period(1)])];
+            await world.ExecAsync("ALTER TABLE calc.CalculationRun NOCHECK CONSTRAINT ALL");
+            await OthersAsync(50);
+            var few = await world.ReadsAsync(DocumentSourceIssues.SourceFingerprintSql, sources, "CalculationRun");
+            await OthersAsync(4_950);
+            var many = await world.ReadsAsync(DocumentSourceIssues.SourceFingerprintSql, sources, "CalculationRun");
+
+            Assert.True(many <= few + 5, $"Pages of the runs with 50 -> 5,000 runs of other projects: {few} -> {many}");
+            Assert.Contains("|F2:1:", (await world.AssertSameAsync(sources))[(document.DocumentId, Period(1))], StringComparison.Ordinal);
+
+            Task OthersAsync(int count) => world.ExecAsync(
+                $"""
+                 INSERT calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+                 SELECT 1000000 + n.N % 20, {Period(1)}, 1000000 + {count} * 10 + n.N, N'Current', '2026-12-01', '2026-12-01'
+                   FROM (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
+                 UPDATE STATISTICS calc.CalculationRun;
+                 """);
         }
         finally
         {
@@ -505,7 +545,7 @@ public sealed partial class DocumentSourceStateScanTests(SqlServerFixture sql)
     }
 
     private async Task<(long Token, long Fingerprint)> BothReadsAsync(Source[] sources)
-        => (await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources), await ReadsAsync(DocumentSourceIssues.SourceFingerprintSql, sources));
+        => (await ReadsAsync(DocumentSourceIssues.SourceTokenSql, sources), await ReadsAsync(DocumentSourceIssues.SourceFingerprintSql + "\n" + DocumentSourceIssues.MonthCopiesSql, sources));
 
     /// <summary>
     /// Pages the statement reads from the tables (from one of them if named; never the work tables), with a plan compiled for their present size. As STATISTICS IO counts them, table by

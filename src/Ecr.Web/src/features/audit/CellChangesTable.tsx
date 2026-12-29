@@ -338,7 +338,7 @@ export const CellChangesTable = memo(function CellChangesTable({
                   <>
                     <span>{documentText(change)}</span>
                     {' · '}
-                    <span title={String(change.periodKey)}>{formatPeriodKey(change.periodKey) || String(change.periodKey)}</span>
+                    <span title={String(change.periodKey)}>{formatPeriodKey(change.periodKey, change.periodKind ?? undefined) || String(change.periodKey)}</span>
                   </>
                 }
               />

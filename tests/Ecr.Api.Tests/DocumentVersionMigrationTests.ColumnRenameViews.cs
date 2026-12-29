@@ -74,7 +74,7 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>Найбільше значення колонки стабільної вʼюхи для рядків проєкту; <c>null</c> — жодного значення.</summary>
-    private async Task<decimal?> StableValueAsync(string view, string column, int projectId)
+    internal async Task<decimal?> StableValueAsync(string view, string column, int projectId)
     {
         await using var connection = new Microsoft.Data.SqlClient.SqlConnection(sql.ConnectionString);
         await connection.OpenAsync().ConfigureAwait(false);

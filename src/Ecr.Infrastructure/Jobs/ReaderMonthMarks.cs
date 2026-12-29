@@ -30,7 +30,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// <para>
 /// <see cref="AuditWriter"/> calls it in the transaction of the write: a common column written by a person or an import, and what the
 /// formulas of the edit write (<see cref="FollowFormulas"/>). A mark that cannot be written takes the value back with it. Month columns that
-/// a script reads for another month are looked for by the job of the edit (<see cref="OnMonthInputsAsync"/>), not in every edit of a month;
+/// a script reads for another month are looked for by the job of the edit (<c>OnMonthInputsAsync</c>), not in every edit of a month;
 /// there a failure fails the job, and its next attempt has the same columns. A job that ends without its result leaves the marks of what it
 /// did not work out (<see cref="FailedFormulaJobMarks"/>).
 /// </para>
@@ -50,7 +50,8 @@ public sealed partial class ReaderMonthMarks(
     /// <param name="IsCommon">It belongs to no month and is kept in the first one.</param>
     /// <param name="OfYearVersion">So says the layout of the version; otherwise the setting, and only in a project that goes by months.</param>
     /// <param name="Frozen">The version is no draft.</param>
-    private sealed record WrittenColumn(int Id, string Code, string TableCode, bool IsCommon, bool OfYearVersion, bool Frozen);
+    /// <param name="Defaults">Columns of the table with a default: codes, <see cref="ChangedNames.AnyColumn"/> for a month column; <c>null</c> - none.</param>
+    private sealed record WrittenColumn(int Id, string Code, string TableCode, bool IsCommon, bool OfYearVersion, bool Frozen, string? Defaults);
 
     private sealed record ColumnOfVersion(int Id, int TemplateVersionId);
 
@@ -62,11 +63,21 @@ public sealed partial class ReaderMonthMarks(
 
     private EditPass? _pass;
 
-    /// <summary>Marks the months that read the common columns just written; call it in the transaction of the edit.</summary>
+    /// <summary>The same for cells whose rows are not known: every month that reads the columns is marked.</summary>
     /// <param name="edited">Written cells: document, month they are kept under, column.</param>
     /// <param name="ct">Cancellation token.</param>
-    public async Task OnInputsWrittenAsync(
+    public Task OnInputsWrittenAsync(
         IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> edited, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(edited);
+        return OnInputsWrittenAsync(edited.Select(e => (e.DocumentId, e.PeriodKey, e.ColumnDefId, UnknownRow)), ct);
+    }
+
+    /// <summary>Marks the months that read the common columns just written; call it in the transaction of the edit.</summary>
+    /// <param name="edited">Written cells: document, month they are kept under, column, row.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task OnInputsWrittenAsync(
+        IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId, long TableRowId)> edited, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(edited);
         if (!SharedMonthColumns.Any(layouts, router))
@@ -82,22 +93,30 @@ public sealed partial class ReaderMonthMarks(
             .ConfigureAwait(false);
         var pages = written
             .Where(e => columns.TryGetValue(e.ColumnDefId, out var c) && (c.OfYearVersion || routed.Contains(e.DocumentId)))
-            .ToLookup(e => (e.DocumentId, e.PeriodKey), e => columns[e.ColumnDefId]);
+            .ToLookup(e => (e.DocumentId, e.PeriodKey), e => (Column: columns[e.ColumnDefId], e.TableRowId));
         if (pages.Count == 0)
         {
             return;
         }
 
         var readersOf = await ReadersAsync([.. pages.Select(p => (p.Key.DocumentId, p.Key.PeriodKey / 100)).Distinct()], ct).ConfigureAwait(false);
-        foreach (var page in pages)
+        foreach (var page in pages.Where(p => readersOf[(p.Key.DocumentId, p.Key.PeriodKey / 100)].ByMonths))
         {
-            var changed = new ChangedNames();
-            changed.Codes.UnionWith(page.Select(c => c.Code));
-            changed.Tables.UnionWith(page.Select(c => c.TableCode));
             var year = page.Key.PeriodKey / 100;
-            var readers = readersOf[(page.Key.DocumentId, year)];
-            await MarkAsync(
-                    page.Key.DocumentId, (year * 100) + 1, (year * 100) + 99, readers, changed, new HashSet<int> { page.Key.PeriodKey }, ct)
+            var changes = page.GroupBy(c => c.Column.Id, (_, cells) =>
+            {
+                var ofColumn = cells.ToList();
+                var names = new ChangedNames();
+                names.Codes.Add(ofColumn[0].Column.Code);
+
+                // A new row has the defaults of the other columns too, and only what was typed into it is written.
+                names.AddTable(
+                    ofColumn[0].Column.TableCode,
+                    [ofColumn[0].Column.Code, .. ofColumn[0].Column.Defaults?.Split('|', StringSplitOptions.RemoveEmptyEntries) ?? []]);
+                return new ColumnChange(names, [.. ofColumn.Select(c => (page.Key.PeriodKey, c.TableRowId))]);
+            });
+            await MarkYearAsync(
+                    page.Key.DocumentId, year, readersOf[(page.Key.DocumentId, year)], [.. changes], new HashSet<int> { page.Key.PeriodKey }, ct)
                 .ConfigureAwait(false);
         }
     }
@@ -128,7 +147,11 @@ public sealed partial class ReaderMonthMarks(
                                      OR ({everyVersion} = 1 AND {(byte)TableLayoutKind.MonthsInColumns} = t.LayoutKind
                                          AND c.DataType NOT IN ({(byte)CellDataType.Formula}, {(byte)CellDataType.Calculated}))), 1, 0) AS bit) AS IsCommon,
                        CAST(IIF(v.Layout = {(byte)TemplateLayout.YearWithMonthColumns}, 1, 0) AS bit) AS OfYearVersion,
-                       CAST(IIF(v.Status = {(byte)TemplateVersionStatus.Draft}, 0, 1) AS bit) AS Frozen
+                       CAST(IIF(v.Status = {(byte)TemplateVersionStatus.Draft}, 0, 1) AS bit) AS Frozen,
+                       (SELECT N'|' + IIF(d.IsMonthColumn = 1, {ChangedNames.AnyColumn}, d.Code)
+                          FROM cfg.ColumnDef AS d
+                         WHERE d.TableDefId = c.TableDefId AND d.IsDeleted = 0 AND d.DefaultValue <> N''
+                           FOR XML PATH('')) AS Defaults
                   FROM OPENJSON({JsonSerializer.Serialize(ask)}) AS j
                   JOIN cfg.ColumnDef AS c ON c.Id = CAST(j.[value] AS int)
                   JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
@@ -173,6 +196,22 @@ public sealed partial class ReaderMonthMarks(
         return _pass is { } pass ? MarkReadersAsync(pass, written, inputs: false, ct) : Task.CompletedTask;
     }
 
+    /// <summary>The same with the rows of the cells: a month that does not have them is not marked.</summary>
+    /// <param name="written">Written cells: document, month they are kept under, column, row.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task OnFormulasWrittenAsync(
+        IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId, long TableRowId)> written, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(written);
+        if (_pass is not { } pass)
+        {
+            return Task.CompletedTask;
+        }
+
+        var rows = written.ToLookup(c => (c.DocumentId, c.PeriodKey, c.ColumnDefId), c => c.TableRowId);
+        return MarkReadersAsync(pass, rows.Select(c => c.Key), inputs: false, ct, rows);
+    }
+
     /// <summary>Marks the months whose scripts read, for another month, a month column that was typed or imported.</summary>
     /// <param name="edited">Edited cells: document, month they are kept under, column.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -181,6 +220,22 @@ public sealed partial class ReaderMonthMarks(
     {
         ArgumentNullException.ThrowIfNull(edited);
         return _pass is { } pass && SharedMonthColumns.Any(layouts, router) ? MarkReadersAsync(pass, edited, inputs: true, ct) : Task.CompletedTask;
+    }
+
+    /// <summary>The same with the rows of the cells: a month that does not have them is not marked.</summary>
+    /// <param name="edited">Edited cells: document, month they are kept under, column, row.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task OnMonthInputsAsync(
+        IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId, long TableRowId)> edited, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(edited);
+        if (_pass is not { } pass || !SharedMonthColumns.Any(layouts, router))
+        {
+            return Task.CompletedTask;
+        }
+
+        var rows = edited.ToLookup(c => (c.DocumentId, c.PeriodKey, c.ColumnDefId), c => c.TableRowId);
+        return MarkReadersAsync(pass, rows.Select(c => c.Key), inputs: true, ct, rows);
     }
 
     /// <summary>What the methodologies of the document read: read once per edit.</summary>
@@ -226,7 +281,8 @@ public sealed partial class ReaderMonthMarks(
 
     /// <returns>For the numbers of a run: the changed columns that a script reads for another month or by the name of their table.</returns>
     private async Task<HashSet<int>> MarkReadersAsync(
-        EditPass pass, IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> cells, bool inputs, CancellationToken ct)
+        EditPass pass, IEnumerable<(long DocumentId, int PeriodKey, int ColumnDefId)> cells, bool inputs, CancellationToken ct,
+        ILookup<(long DocumentId, int PeriodKey, int ColumnDefId), long>? rowsOf = null)
     {
         var asked = cells.Distinct().ToList();
         var read = new HashSet<int>();
@@ -246,12 +302,12 @@ public sealed partial class ReaderMonthMarks(
 
             var versions = await VersionsOfAsync(pass, ofYear.Select(c => c.ColumnDefId), ct).ConfigureAwait(false);
             var routed = (await SharedMonthColumns.RoutedAsync(router, [documentId], ct).ConfigureAwait(false)).Count > 0;
-            var elsewhere = new ChangedNames { UnknownReadsMonths = pass.Run is not null };
+            var elsewhere = new List<ColumnChange>();
             var months = new SortedDictionary<int, ChangedNames>();
 
-            void Add(ChangedNames one, int columnId)
+            void Add(ChangedNames one, int columnId, int period)
             {
-                elsewhere.Add(one);
+                elsewhere.Add(new ColumnChange(one, [.. rowsOf?[(documentId, period, columnId)].Select(row => (period, row)) ?? []]));
                 if (pass.Run is not null && readers.Of(one).Count > 0)
                 {
                     read.Add(columnId);
@@ -271,15 +327,15 @@ public sealed partial class ReaderMonthMarks(
                     continue;
                 }
 
-                var ofYearVersion = layouts?.IsYearVersion(versionId) == true;
-                var one = new ChangedNames { UnknownReadsMonths = elsewhere.UnknownReadsMonths };
+                var ofYearVersion = readers.ByMonths && layouts?.IsYearVersion(versionId) == true;
+                var one = new ChangedNames { UnknownReadsMonths = pass.Run is not null };
                 var shared = SharedMonthColumns.IsShared(router, ofYearVersion, routed, snapshot, column);
                 if (shared && !column.IsMonthColumn)
                 {
                     if (!inputs)
                     {
                         one.AddCode(snapshot, column); // Written by a person: marked with the edit.
-                        Add(one, columnId);
+                        Add(one, columnId, period);
                     }
 
                     continue;
@@ -289,7 +345,7 @@ public sealed partial class ReaderMonthMarks(
                 if (shared)
                 {
                     one.AddMonth(snapshot, column, byTable: pass.Run is not null);
-                    Add(one, columnId);
+                    Add(one, columnId, period);
                 }
 
                 if (!inputs && !pass.Months.Contains(period))
@@ -304,7 +360,7 @@ public sealed partial class ReaderMonthMarks(
                 }
             }
 
-            await MarkAsync(documentId, (year * 100) + 1, (year * 100) + 99, readers, elsewhere, pass.Months, ct).ConfigureAwait(false);
+            await MarkYearAsync(documentId, year, readers, elsewhere, pass.Months, ct).ConfigureAwait(false);
             foreach (var (period, names) in months)
             {
                 await MarkAsync(documentId, period, period, readers, names, pass.Months, ct).ConfigureAwait(false);
@@ -349,11 +405,11 @@ public sealed partial class ReaderMonthMarks(
 
     /// <summary>
     /// Marks the calculated months, except <paramref name="except"/>, on the sheets whose methodologies read the change; not those in
-    /// <paramref name="marked"/>, and adds them there.
+    /// <paramref name="marked"/>, and adds them there. A month that has none of <paramref name="rows"/> reads nothing new (<see cref="MonthsWithoutAsync"/>).
     /// </summary>
     private async Task MarkAsync(
         long documentId, int from, int to, MethodologyReaders readers, ChangedNames changed, IReadOnlySet<int> except, CancellationToken ct,
-        HashSet<(int, int)>? marked = null)
+        HashSet<(int, int)>? marked = null, HashSet<(int PeriodKey, long RowId)>? rows = null)
     {
         HashSet<int> methodologies = readers.Of(changed);
         if (methodologies.Count == 0)
@@ -374,8 +430,14 @@ public sealed partial class ReaderMonthMarks(
             _markedByRun.UnionWith(found.Select(m => (documentId, m.PeriodKey, m.SheetDefId)));
         }
 
-        var missing = found.FindAll(m => !m.IsMarked && marked?.Add((m.PeriodKey, m.SheetDefId)) != false);
+        var missing = found.FindAll(m => !m.IsMarked && marked?.Contains((m.PeriodKey, m.SheetDefId)) != true);
+        if (missing.Count > 0 && rows is { Count: > 0 } && rows.All(r => r.RowId != UnknownRow))
+        {
+            var without = await MonthsWithoutAsync(documentId, [.. missing.Select(m => m.PeriodKey).Distinct()], rows, ct).ConfigureAwait(false);
+            missing.RemoveAll(m => without.Contains(m.PeriodKey));
+        }
 
+        marked?.UnionWith(missing.Select(m => (m.PeriodKey, m.SheetDefId)));
         var year = _pass?.Run?.Year;
         foreach (var part in missing.GroupBy(m => year?.Done.Contains(m.PeriodKey) == false).ToList())
         {
@@ -403,12 +465,38 @@ public sealed partial class ReaderMonthMarks(
     /// Every recalculation that calculates names one of them (in its row, its payload or its target).
     /// Every other waiting job once made each edit write all its marks again.
     /// </para>
+    /// <para>
+    /// After a move "from month" the tables are those of two versions, and a month stands on one of them: it is not asked for the sheets of a version it has
+    /// no table of. A mark there would name a sheet the month doesn't have, beside the right one or where nothing reads the change. Whether the asked tables are
+    /// those of two versions, and the versions of the tables the document has, are read before the statement: a table never changes its version. If they are
+    /// of one, no table of a month is read. With tables left behind by a move a version too many may be asked, never one too few.
+    /// </para>
     /// </remarks>
     private async Task<List<ReaderSheet>> ReaderSheetsAsync(
         long documentId, int from, int to, IReadOnlySet<int> except, IReadOnlySet<int> tableDefIds, CancellationToken ct)
         => await db.Database
             .SqlQuery<ReaderSheet>(FormattableStringFactory.Create(
                 """
+                SET NOCOUNT ON;
+                DECLARE @asked TABLE (TableDefId int NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, VersionId int NOT NULL);
+                INSERT @asked (TableDefId, SheetDefId, VersionId)
+                SELECT t.Id, t.SheetDefId, sd.TemplateVersionId
+                  FROM (SELECT DISTINCT CAST(j.[value] AS int) AS Id FROM OPENJSON({4}) AS j) AS a
+                  JOIN cfg.TableDef AS t ON t.Id = a.Id
+                  JOIN cfg.SheetDef AS sd ON sd.Id = t.SheetDefId;
+                DECLARE @ofTwo bit = (SELECT IIF(MIN(VersionId) < MAX(VersionId), 1, 0) FROM @asked);
+                DECLARE @versionOf TABLE (TableDefId int NOT NULL PRIMARY KEY, VersionId int NOT NULL);
+                IF @ofTwo = 1
+                    INSERT @versionOf (TableDefId, VersionId)
+                    SELECT t.Id, sd.TemplateVersionId
+                      FROM (SELECT DISTINCT i.TableDefId AS Id
+                              FROM doc.Document AS d
+                              JOIN doc.Period AS p ON p.ProjectId = d.ProjectId AND p.PeriodKey BETWEEN {0} AND {1}
+                              JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id
+                             WHERE d.Id = {2}) AS a
+                      JOIN cfg.TableDef AS t ON t.Id = a.Id
+                      JOIN cfg.SheetDef AS sd ON sd.Id = t.SheetDefId;
                 WITH Months AS (
                     SELECT d.ProjectId, r.PeriodKey, MAX(r.StartedAt) AS StartedAt
                       FROM doc.Document AS d
@@ -430,10 +518,14 @@ public sealed partial class ReaderMonthMarks(
                                                         OR TRY_CAST(CASE WHEN ISJSON(w.Payload) = 1 THEN JSON_VALUE(w.Payload, '$.projectId') END AS int)
                                                            = own.ProjectId))))) AS jobs
                  CROSS JOIN Months AS m
+                 CROSS APPLY (SELECT MIN(o.VersionId) AS Oldest, MAX(o.VersionId) AS Newest
+                                FROM doc.TableInstance AS oi WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                JOIN @versionOf AS o ON o.TableDefId = oi.TableDefId
+                               WHERE @ofTwo = 1 AND oi.PeriodKey = m.PeriodKey AND oi.DocumentId = {2}) AS stands
                  CROSS APPLY (SELECT k.SheetDefId, MAX(k.Marked) AS Marked
-                                FROM (SELECT t.SheetDefId, 1 AS Asked, 0 AS Marked
-                                        FROM OPENJSON({4}) AS j
-                                        JOIN cfg.TableDef AS t ON t.Id = CAST(j.[value] AS int)
+                                FROM (SELECT asked.SheetDefId, 1 AS Asked, 0 AS Marked
+                                        FROM @asked AS asked
+                                       WHERE stands.Oldest IS NULL OR asked.VersionId BETWEEN stands.Oldest AND stands.Newest
                                       UNION ALL
                                       SELECT t.SheetDefId, 0, 1
                                         FROM aud.RowChange AS rc

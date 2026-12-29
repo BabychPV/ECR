@@ -1,5 +1,6 @@
 import { useState, type KeyboardEvent } from 'react';
 import { InputBase, type MantineThemeComponents } from '@mantine/core';
+import { popoverRoom } from './popoverRoom';
 
 /**
  * Behaviour of lists and menus (P-1206-FULL-UI-PASS, G3: A-09, C-06, C-07).
@@ -71,7 +72,8 @@ export function useSearchSelect(
 
 /** Part of `theme.components` — expanded in `theme.ts` next to other default props. */
 export const menuDefaults = {
-  Popover: { defaultProps: { clickOutsideEvents: PopoverDismissEvents } },
+  // `Menu`, `Select` and the other lists open a `Popover` too, so the height of all of them is limited here (`popoverRoom.ts`).
+  Popover: { defaultProps: { clickOutsideEvents: PopoverDismissEvents, middlewares: popoverRoom } },
   Menu: { defaultProps: { clickOutsideEvents: MenuDismissEvents } },
   // ⚠ `size: 'sm'` — what stood in `theme.ts` before this card: an expansion after it replaces the whole entry.
   Select: { defaultProps: { size: 'sm' } },

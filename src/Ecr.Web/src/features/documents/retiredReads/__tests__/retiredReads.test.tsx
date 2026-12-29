@@ -40,7 +40,7 @@ function show(body: unknown): ReturnType<typeof vi.fn> {
 afterEach(() => vi.unstubAllGlobals());
 
 describe('retired fields read by a month', () => {
-  it('are entries of Issues for a month that is not approved, one for a reader and field', () => {
+  it('are lines of Issues that are not counted, for a month that is not approved, one for a reader and field', () => {
     const issues = buildDocumentIssues({
       tables: [],
       periodKey: 202601,
@@ -54,12 +54,13 @@ describe('retired fields read by a month', () => {
       retired: retiredReadIssues(reads(['Area', 'Depth']), false),
     });
 
-    expect(issues.items.map((item) => [item.kind, item.severity, item.target])).toEqual([
+    expect(issues.items).toEqual([]);
+    expect(issues.noted?.map((item) => [item.kind, item.severity, item.target])).toEqual([
       ['source', 'warning', null],
       ['source', 'warning', null],
     ]);
-    expect(issues.items[0]!.problem).toContain('inspector.issues.retired.problem');
-    expect(issues.items[0]!.why).toContain('inspector.issues.retired.ask');
+    expect(issues.noted![0]!.problem).toContain('inspector.issues.retired.problem');
+    expect(issues.noted![0]!.why).toContain('inspector.issues.retired.ask');
   });
 
   it('are not entries of an approved month: it does not change', () => {

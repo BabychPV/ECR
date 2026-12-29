@@ -66,7 +66,7 @@ public sealed class GetRequiredInputsHandler(
             return new RequiredInputsDto(tableInstanceId, [], 0, Truncated: false);
         }
 
-        var all = await ScanAsync(tableInstanceId, period, plan, table, snapshot, ct).ConfigureAwait(false);
+        var all = await ScanAsync(instance, period, plan, table, snapshot, ct).ConfigureAwait(false);
         if (!anyPeriod.DependsOnPeriod)
         {
             return ToDto(tableInstanceId, all, plan, table, readable);
@@ -129,15 +129,19 @@ public sealed class GetRequiredInputsHandler(
     /// версій замість повного зрізу), інакше зріз і сканування; фільтр читача — завжди після пам'яті.
     /// </summary>
     private async Task<List<Validation.ValidationMessage>> ScanAsync(
-        long tableInstanceId, Domain.ValueObjects.PeriodKey period, RequiredInputPlan plan,
+        TableInstanceRef instance, Domain.ValueObjects.PeriodKey period, RequiredInputPlan plan,
         Domain.Entities.Configuration.TableDef table, Domain.Entities.Configuration.TemplateVersionSnapshot snapshot,
         CancellationToken ct)
     {
+        var tableInstanceId = instance.TableInstanceId;
+
         // R4: without the rows added after the approval of the month. The memory knows nothing of approvals, so it is not used then.
         var late = await rowStore.GetLateRowIdsAsync([tableInstanceId], period, Security.LateRowsOf.Month, ct).ConfigureAwait(false);
         var lateCells = Security.LateCells.Of(
             table, period,
-            await rowStore.GetLateColumnsAsync([tableInstanceId], period, Security.LateRowsOf.Month, ct).ConfigureAwait(false));
+            instance.HasLateColumns == false
+                ? []
+                : await rowStore.GetLateColumnsAsync([tableInstanceId], period, Security.LateRowsOf.Month, ct).ConfigureAwait(false));
         string? key = null;
         if (memory is not null && late.Count == 0 && lateCells.Columns.Count == 0)
         {

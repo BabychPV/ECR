@@ -64,7 +64,7 @@ public sealed partial class AuditReader
         {
             await using var command = connection.CreateCommand();
             command.CommandText = """
-                SELECT DISTINCT ti.DocumentId, td.Code, r.RowKey, JSON_VALUE(rd.LabelL10n, N'$.en'), COALESCE(ti.SheetCopyId, 0),
+                SELECT DISTINCT ti.DocumentId, td.Code, r.RowKey, JSON_VALUE(CASE WHEN ISJSON(rd.LabelL10n) = 1 THEN rd.LabelL10n END, N'$.en'), COALESCE(ti.SheetCopyId, 0),
                        (SELECT COUNT(*) FROM doc.TableRow AS o
                          WHERE o.PeriodKey = r.PeriodKey AND o.TableInstanceId = r.TableInstanceId AND o.IsDeleted = 0
                            AND o.Ordinal <= r.Ordinal)

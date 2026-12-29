@@ -168,6 +168,24 @@ describe('features/piBinding — integ-pi-binding-next', () => {
     expect(said.includes('Ask')).toBe(!over.canEditTemplate);
   });
 
+  it.each(
+    ['Dynamic', 'Fixed'].flatMap((rowMode) =>
+      [true, false].flatMap((canEditTemplate) => [true, false].map((canManage) => ({ rowMode, canEditTemplate, canManage }))),
+    ),
+  )('D05: $rowMode table, template $canEditTemplate, binding $canManage - who may not bind reads whom to ask', async (over) => {
+    fetchCellBindings.mockResolvedValue([]);
+    renderWithQuery(
+      <TableBindingsPanel
+        table={{ ...table, rowMode: over.rowMode, rows: [] } as unknown as TemplateTable}
+        canManage={over.canManage}
+        canEditTemplate={over.canEditTemplate}
+      />,
+    );
+
+    const said = (await screen.findByTestId('pi-bindings-no-rows')).textContent ?? '';
+    expect(said.includes('⟦piBinding.askWhoBinds⟧')).toBe(!over.canManage);
+  });
+
   it.each([
     { canEditTemplate: true, text: 'piBinding.noMonthColumns' },
     { canEditTemplate: false, text: 'piBinding.noMonthColumnsAsk' },

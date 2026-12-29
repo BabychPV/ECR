@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Errors;
@@ -38,7 +39,9 @@ internal static class ApprovedBindingNumbers
     public static string ExamplesOf(IReadOnlyList<ApprovedSheetNumbers> approved)
         => string.Join("; ", approved.Take(Examples).Select(s => string.Create(
             CultureInfo.InvariantCulture,
-            $"{s.DocumentId}{(s.SheetCopyId is null ? string.Empty : " (+)")}, {s.PeriodKey / 100:0000}-{s.PeriodKey % 100:00}")));
+            $"{s.DocumentId}{(s.SheetCopyId is null ? string.Empty : " (+)")}, {Named(s)}")));
+
+    private static string Named(ApprovedSheetNumbers sheet) => ExportFileName.Period(sheet.PeriodKey, sheet.PeriodKind.ToString());
 
     /// <summary>The refusal: which output and column, how many approved months, the first of them and what to do.</summary>
     /// <param name="approved">Approved sheets, at least one.</param>
@@ -50,7 +53,7 @@ internal static class ApprovedBindingNumbers
     {
         var examples = string.Join("; ", approved.Take(Examples).Select(s => string.Create(
             CultureInfo.InvariantCulture,
-            $"{sheetName}{(s.SheetCopyId is null ? string.Empty : " (+)")}, {s.DocumentId}, {s.PeriodKey / 100:0000}-{s.PeriodKey % 100:00}")));
+            $"{sheetName}{(s.SheetCopyId is null ? string.Empty : " (+)")}, {s.DocumentId}, {Named(s)}")));
         var months = MonthsOf(approved);
 
         return new BusinessRuleException(

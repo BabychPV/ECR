@@ -1,4 +1,4 @@
-import { expect, test, type APIRequestContext, type APIResponse, type BrowserContext, type Page } from '@playwright/test';
+import { expect, test, type APIRequestContext, type APIResponse, type BrowserContext, type Locator, type Page } from '@playwright/test';
 import { overSeen, type SeenRow } from './seenCell';
 import { replaceNumber } from './workbook';
 
@@ -214,6 +214,28 @@ function dataCell(page: Page, row: number, index: string) {
   return page.locator(`revo-grid revogr-data[type="rgRow"] .rgCell[data-rgrow="${String(row)}"][aria-colindex="${index}"]`);
 }
 
+/**
+ * Chooses the cell of the world's month and returns its column. ⛔ A table just drawn builds its cells anew and uses their elements again for other
+ * columns: the click then went to July instead of December (51783907259, 51783910581, 52189850641). So: until the table names this month.
+ */
+async function chooseMonthCell(page: Page, world: World, row: number): Promise<string> {
+  const month = MonthNames[world.month - 1]!;
+  let column = '';
+  await expect(async () => {
+    column = await gridColumn(page, month);
+    await dataCell(page, row, column).click({ timeout: 2_000 });
+    await expect(page.getByText(`Row ${String(row + 1)} · ${month}`)).toBeVisible({ timeout: 1_000 });
+  }).toPass({ timeout: 60_000 });
+  return column;
+}
+
+/** As a person does it: at the place where the cell is seen. By the element, a retried click scrolls to the column the element shows by then. */
+async function doubleClickAt(page: Page, cell: Locator): Promise<void> {
+  const box = await cell.boundingBox();
+  if (box === null) throw new Error('the cell is not on the screen');
+  await page.mouse.dblclick(box.x + box.width / 2, box.y + box.height / 2);
+}
+
 /** One screenshot per script line, light 1335 (the context viewport), into the test's output folder (CI artifact). */
 async function shot(page: Page, name: string): Promise<void> {
   await page.screenshot({ path: test.info().outputPath(`light-1335-${name}.png`) });
@@ -298,15 +320,7 @@ test.describe('Permit split:', () => {
   test('j2: Enter opens the split, A is pre-filled, A + B is saved as the total and the finding clears', async () => {
     const page = await context.newPage();
     await openDocument(page, world);
-    const month = MonthNames[world.month - 1]!;
-    let cell = dataCell(page, 0, await gridColumn(page, month));
-    // ⛔ A table just drawn may still go back from where it was scrolled: the click then chose July instead of December, and Enter opened
-    // nothing (51783907259, 51783910581). So: scroll and click until the table names this month as the chosen one.
-    await expect(async () => {
-      cell = dataCell(page, 0, await gridColumn(page, month));
-      await cell.click({ timeout: 2_000 });
-      await expect(page.getByText(`Row 1 · ${month}`)).toBeVisible({ timeout: 1_000 });
-    }).toPass({ timeout: 60_000 });
+    const cell = dataCell(page, 0, await chooseMonthCell(page, world, 0));
     await page.keyboard.press('Enter');
     const dialog = page.getByRole('dialog');
     await expect(dialog).toBeVisible({ timeout: 30_000 });
@@ -342,9 +356,9 @@ test.describe('Permit split:', () => {
       if (request.method() === 'PATCH') saved.push(request.url());
     });
     await openDocument(page, world);
-    const column = await gridColumn(page, MonthNames[world.month - 1]!);
+    const column = await chooseMonthCell(page, world, 0);
     const below = await dataCell(page, 1, column).textContent();
-    await dataCell(page, 0, column).dblclick();
+    await doubleClickAt(page, dataCell(page, 0, column));
     await page.keyboard.press('ArrowDown');
     await page.keyboard.type('5');
 
@@ -370,9 +384,9 @@ test.describe('Permit split:', () => {
       await route.continue();
     });
     await openDocument(page, world);
-    const column = await gridColumn(page, MonthNames[world.month - 1]!);
+    const column = await chooseMonthCell(page, world, 0);
     const below = await dataCell(page, 1, column).textContent();
-    await dataCell(page, 0, column).dblclick();
+    await doubleClickAt(page, dataCell(page, 0, column));
     clicked();
     await page.keyboard.press('ArrowDown');
     await page.keyboard.type('5');
@@ -466,5 +480,46 @@ test.describe('Permit split:', () => {
     const parts = page.getByRole('dialog').getByRole('textbox');
     await expect(parts.nth(0)).toHaveValue(/5\.5/, { timeout: 30_000 });
     await expect(parts.nth(1)).toHaveValue(/6\.5/);
+  });
+
+  // The permits come later than the page waits for them (2 s): the ordinary field opens on the shared month.
+  test('a number typed before the page knows the month is shared is refused, named in the split window and gone once the parts are saved', async () => {
+    const page = await context.newPage();
+    let release: () => void = () => undefined;
+    const released = new Promise<void>((resolve) => {
+      release = resolve;
+    });
+    await page.route(/\/permit-history(\?|$)/, async (route) => {
+      await released;
+      await route.continue();
+    });
+    await openDocument(page, world);
+    const cell = dataCell(page, 0, await chooseMonthCell(page, world, 0));
+    await doubleClickAt(page, cell);
+    const field = page.locator('.edit-input-wrapper input');
+    await expect(field).toBeVisible({ timeout: 30_000 });
+    await field.fill('20');
+    await field.press('Enter');
+
+    const notice = page.getByTestId('notice-save-error');
+    await expect(notice).toContainText('split between two permits', { timeout: 30_000 });
+    await expect(cell).toContainText('20');
+
+    const known = page.waitForResponse((response) => /\/permit-history(\?|$)/.test(response.url()));
+    release();
+    await known;
+    const dialog = page.getByRole('dialog');
+    await expect(async () => {
+      if ((await dialog.count()) === 0) await doubleClickAt(page, cell);
+      await expect(dialog).toBeVisible({ timeout: 3_000 });
+    }).toPass({ timeout: 60_000 });
+    await expect(dialog.locator('[data-split-typed]')).toContainText('20');
+    const parts = dialog.getByRole('textbox');
+    await parts.nth(0).fill('5');
+    await parts.nth(1).fill('7');
+    await dialog.getByRole('button', { name: 'Save parts' }).click();
+    await expect(dialog).toBeHidden({ timeout: 30_000 });
+    await expect(cell).toContainText('12');
+    await expect(notice).toHaveCount(0);
   });
 });

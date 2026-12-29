@@ -36,7 +36,7 @@ public static class ProjectMailQueue
         string subjectKey,
         string bodyKey,
         IReadOnlyCollection<int> userIds,
-        Func<IReadOnlyDictionary<string, string>, Dictionary<string, string>> args,
+        Func<UiStringCatalog, Dictionary<string, string>> args,
         CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(mailboxes);
@@ -57,8 +57,9 @@ public static class ProjectMailQueue
         var queued = 0;
         foreach (var group in boxes.GroupBy(m => m.Language, StringComparer.OrdinalIgnoreCase))
         {
-            var strings = (await catalog.GetAsync(group.Key, ct).ConfigureAwait(false)).Strings;
-            var values = args(strings);
+            var texts = await catalog.GetAsync(group.Key, ct).ConfigureAwait(false);
+            var strings = texts.Strings;
+            var values = args(texts);
 
             string Fill(string key)
                 => values.Aggregate(

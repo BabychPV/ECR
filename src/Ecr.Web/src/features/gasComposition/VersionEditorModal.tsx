@@ -95,7 +95,7 @@ function parse(text: string): string | null | undefined {
 }
 
 /**
- * Gas composition version editor (D-NEW): effective month, properties (T, ρ, MW, Z), components mol.% in groups with a live Σ and
+ * Gas composition version editor (D-610): effective month, properties (T, ρ, MW, Z), components mol.% in groups with a live Σ and
  * a "Previous" column (comparison with the previous version, changes highlighted). Σ that is not 100 % is a finding: the text says what
  * it means, and the version is saved without a question.
  *

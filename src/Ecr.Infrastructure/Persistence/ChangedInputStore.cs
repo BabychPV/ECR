@@ -15,6 +15,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// freshness of a sheet does. A mark <see cref="CellChangeOrigins.ReadByOtherMonth"/> says that another month changed, not which value, and
 /// may be written long after the edit. So the edits of the other months are asked for by <see cref="MethodologyReaders"/>, the rule that wrote
 /// the mark: only a change of a column these methodologies read is named.
+/// The journal keeps the ids of the version an entry was written on. After a move they are looked up among the ids of today
+/// (<see cref="ColumnPathMapper"/>), by one more command, two with renames, and only when there is such an entry.
 /// </remarks>
 public sealed class ChangedInputStore(EcrDbContext db) : IChangedInputStore
 {
@@ -29,13 +31,11 @@ public sealed class ChangedInputStore(EcrDbContext db) : IChangedInputStore
               FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
              WHERE rc.DocumentId = {0} AND rc.PeriodKey = {1} AND rc.ChangedAt > {2} AND rc.Origin NOT IN ({{CellChangeOrigins.NotInputOriginsSql}})),
         Ranked AS (
-            SELECT t.SheetDefId, e.ChangedAt, e.ChangedByUserId, e.Origin,
-                   ROW_NUMBER() OVER (PARTITION BY t.SheetDefId, CASE WHEN e.Origin = N'{{CellChangeOrigins.ReadByOtherMonth}}' THEN 1 ELSE 0 END
+            SELECT e.TableDefId, e.ChangedAt, e.ChangedByUserId, e.Origin,
+                   ROW_NUMBER() OVER (PARTITION BY e.TableDefId, CASE WHEN e.Origin = N'{{CellChangeOrigins.ReadByOtherMonth}}' THEN 1 ELSE 0 END
                                       ORDER BY e.ChangedAt DESC, e.ChangedByUserId) AS N
-              FROM Entries AS e
-              JOIN cfg.TableDef AS t ON t.Id = e.TableDefId
-             WHERE {3} = CAST(0 AS bit) OR t.Id IN (SELECT CAST(j.value AS int) FROM OPENJSON({4}) AS j))
-        SELECT r.SheetDefId, r.ChangedAt, r.ChangedByUserId AS ByUserId, u.DisplayName AS ByName, r.Origin AS Cause
+              FROM Entries AS e)
+        SELECT r.TableDefId, r.ChangedAt, r.ChangedByUserId AS ByUserId, u.DisplayName AS ByName, r.Origin AS Cause
           FROM Ranked AS r
           LEFT JOIN sec.[User] AS u ON u.Id = r.ChangedByUserId
          WHERE r.N = 1
@@ -92,20 +92,40 @@ public sealed class ChangedInputStore(EcrDbContext db) : IChangedInputStore
     {
         ArgumentNullException.ThrowIfNull(methodologyIds);
         ArgumentNullException.ThrowIfNull(snapshot);
-        var own = await db.Database
-            .SqlQuery<OwnMonth>(FormattableStringFactory.Create(
-                OwnMonthSql, documentId, periodKey, since, tableDefIds is not null, JsonSerializer.Serialize(tableDefIds ?? [])))
+        var sheetOf = snapshot.Sheets.SelectMany(s => s.Tables.Select(t => (TableId: t.Id, SheetId: s.Id))).ToDictionary(t => t.TableId, t => t.SheetId);
+        var tables = await db.Database
+            .SqlQuery<OwnTable>(FormattableStringFactory.Create(OwnMonthSql, documentId, periodKey, since))
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        var own = await OfTodayAsync(tables).ConfigureAwait(false);
         var marks = own.FindAll(o => o.Cause == CellChangeOrigins.ReadByOtherMonth);
         var found = own.Except(marks)
             .Select(o => new ChangedInput(o.SheetDefId, periodKey, DateTime.SpecifyKind(o.ChangedAt, DateTimeKind.Utc), Person(o.ByUserId), o.ByName, o.Cause)).ToList();
         if (marks.Count > 0)
         {
-            found.AddRange(await OfOtherMonthsAsync(documentId, periodKey, since, marks, methodologyIds, snapshot, ct).ConfigureAwait(false));
+            found.AddRange(await OfOtherMonthsAsync(documentId, periodKey, since, marks, methodologyIds, snapshot, sheetOf, ct).ConfigureAwait(false));
         }
 
         return [.. found.OrderByDescending(f => f.ChangedAt).ThenBy(f => f.SheetDefId).ThenBy(f => f.PeriodKey)];
+
+        // The last entry of each sheet, and the last mark of another month. A table that is not there today is no input of today.
+        async Task<List<OwnMonth>> OfTodayAsync(List<OwnTable> entries)
+        {
+            var former = entries.Select(e => e.TableDefId).Where(id => !sheetOf.ContainsKey(id)).Distinct().ToList();
+            var today = former.Count == 0
+                ? new Dictionary<int, int>()
+                : IdsOfToday(await new ColumnPathMapper(db).TableLineageAsync(former, documentId, ct).ConfigureAwait(false), sheetOf.ContainsKey);
+            var wanted = tableDefIds?.ToHashSet();
+            return
+            [
+                .. entries
+                    .Select(e => (Entry: e, TableId: today.GetValueOrDefault(e.TableDefId, e.TableDefId)))
+                    .Where(e => sheetOf.ContainsKey(e.TableId) && wanted?.Contains(e.TableId) != false)
+                    .GroupBy(e => (SheetId: sheetOf[e.TableId], IsMark: e.Entry.Cause == CellChangeOrigins.ReadByOtherMonth))
+                    .Select(g => (g.Key.SheetId, Last: g.Select(e => e.Entry).OrderByDescending(e => e.ChangedAt).ThenBy(e => e.ByUserId).First()))
+                    .Select(g => new OwnMonth(g.SheetId, g.Last.ChangedAt, g.Last.ByUserId, g.Last.ByName, g.Last.Cause)),
+            ];
+        }
     }
 
     /// <inheritdoc />
@@ -158,14 +178,20 @@ public sealed class ChangedInputStore(EcrDbContext db) : IChangedInputStore
     /// <summary>What changed in the other months, for the marks that say so.</summary>
     private async Task<List<ChangedInput>> OfOtherMonthsAsync(
         long documentId, int periodKey, DateTime since, List<OwnMonth> marks, IReadOnlyCollection<int> methodologyIds,
-        TemplateVersionSnapshot snapshot, CancellationToken ct)
+        TemplateVersionSnapshot snapshot, Dictionary<int, int> sheetOf, CancellationToken ct)
     {
         var edits = await db.Database
             .SqlQuery<OtherMonth>(FormattableStringFactory.Create(OtherMonthsSql, documentId, periodKey, since))
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        var former = edits.Select(e => e.ColumnDefId).Where(id => !snapshot.ColumnsById.ContainsKey(id)).Distinct().ToList();
+        if (former.Count > 0)
+        {
+            var today = IdsOfToday(await new ColumnPathMapper(db).LineageAsync(former, documentId, ct).ConfigureAwait(false), snapshot.ColumnsById.ContainsKey);
+            edits = [.. edits.Select(e => e with { ColumnDefId = today.GetValueOrDefault(e.ColumnDefId, e.ColumnDefId) })];
+        }
+
         var readers = await MethodologyReaders.LoadAsync(db, documentId, periodKey / 100, ct).ConfigureAwait(false);
-        var sheetOf = snapshot.Sheets.SelectMany(s => s.Tables.Select(t => (TableId: t.Id, SheetId: s.Id))).ToDictionary(t => t.TableId, t => t.SheetId);
         var found = edits
             .Where(e => IsRead(e.ColumnDefId))
             .GroupBy(e => (Sheet: sheetOf[snapshot.ColumnsById[e.ColumnDefId].TableDefId], e.PeriodKey))
@@ -204,7 +230,16 @@ public sealed class ChangedInputStore(EcrDbContext db) : IChangedInputStore
         }
     }
 
+    /// <summary>A former id → the id of today, where there is exactly one; the others are left out.</summary>
+    private static Dictionary<int, int> IdsOfToday(IReadOnlyDictionary<int, IReadOnlyList<int>> lineage, Func<int, bool> isOfToday)
+        => lineage
+            .Select(l => (Former: l.Key, Today: l.Value.Where(isOfToday).Take(2).ToList()))
+            .Where(l => l.Today.Count == 1)
+            .ToDictionary(l => l.Former, l => l.Today[0]);
+
     private static int? Person(int? userId) => userId is 0 ? null : userId;
+
+    private sealed record OwnTable(int TableDefId, DateTime ChangedAt, int? ByUserId, string? ByName, string Cause);
 
     private sealed record OwnMonth(int SheetDefId, DateTime ChangedAt, int? ByUserId, string? ByName, string Cause);
 

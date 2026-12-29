@@ -116,6 +116,15 @@ describe('відхилені рядки й місяць без результа�
     expect(screen.queryByTestId('flaring-rejected-209712')).toBeNull();
   });
 
+  it('a month calculated with a gas composition that is not 100 % is marked, the others are not', async () => {
+    const composition = { periodKey: 209711, caseEntryId: 5, sum: '97', count: 1, streamName: 'Stream 4', caseName: 'Case A', validFrom: null };
+    serve([{ ...Earlier, compositions: [composition] }, { ...NoResult, compositions: null }]);
+    await show();
+
+    expect((await screen.findByTestId('flaring-wrong-composition-209711')).textContent).toBe('Gas composition is not 100 %');
+    expect(screen.queryByTestId('flaring-wrong-composition-209712')).toBeNull();
+  });
+
   it('старіші числа після невдалого прогону позначено, з причиною', async () => {
     serve([{ ...Earlier, lastAttempt: { ...Earlier.lastAttempt, rowsRejected: 0, cause: 'sourceProjectArchived' } }]);
     await show();

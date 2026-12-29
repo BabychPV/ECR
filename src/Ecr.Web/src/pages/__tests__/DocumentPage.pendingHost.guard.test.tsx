@@ -11,7 +11,7 @@ import { currentDocumentId, resetPending } from '@/features/grid/pendingStore';
  * (254.0 КБ) вийшов за межу 250. Хук незбережених правок переїхав у лінивий `DocumentPendingHost`; сторінка монтує
  * його НА СВОЄМУ РІВНІ (поза `AsyncBoundary`/`recovery`) разом із сіткою.
  *
- * Мутації (локально): (1) повернути статичний `import { useDocumentPending } from '@/features/grid/autosave'` —
+ * Мутації (локально): (1) повернути статичний `import { useDocumentPending } from '@/features/grid/documentPending'` —
  * червоне (перший тест); (2) прибрати `<PendingHost …/>` з розмітки — червоне (другий тест); (3) хост не викликає
  * `useDocumentPending` — червоне (третій тест).
  */
@@ -29,8 +29,8 @@ afterEach(() => {
 describe('DocumentPage: незбережені правки — лінивим хостом', () => {
   const code = codeOf(readFileSync(Page, 'utf8'));
 
-  it('немає статичного імпорту autosave; хост вантажиться через import()', () => {
-    expect(code).not.toMatch(/^import\s[^;]*from\s+'@\/features\/grid\/autosave'/m);
+  it('немає статичного імпорту autosave і documentPending; хост вантажиться через import()', () => {
+    expect(code).not.toMatch(/^import\s[^;]*from\s+'@\/features\/grid\/(autosave|documentPending)'/m);
     expect(code).toMatch(/import\('@\/features\/grid\/DocumentPendingHost'\)/);
   });
 

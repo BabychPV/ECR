@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { Badge, Group, Text } from '@mantine/core';
 import type { DocumentSummary } from '@/api/types';
 import { formatNumber } from '@/shared/format';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { periodNameOf } from './documentPeriod';
 import { t } from '@/shared/i18n';
 import { Hint } from '@/shared/ui/Hint';
 import { toneFills } from '@/shared/ui/StatusBadge';
@@ -12,7 +12,7 @@ import { toneFills } from '@/shared/ui/StatusBadge';
  * (`DocumentsBoard`, `UI-40`), so the error "pill" and the "eye" are identical in both views.
  */
 type IssueSource = Pick<DocumentSummary, 'errorCount' | 'warningCount' | 'issuesAtLeast' | 'modifiedAt' | 'resultsStaleUndetermined'> &
-  Partial<Pick<DocumentSummary, 'sourceChangedPeriods'>>;
+  Partial<Pick<DocumentSummary, 'sourceChangedPeriods' | 'periodKind'>>;
 
 /**
  * Issues of a document in the list: errors and warnings together, the number the Issues panel shows as "Whole document"
@@ -66,7 +66,7 @@ function inexactNumber(document: IssueSource): InexactNumber | null {
   if (document.issuesAtLeast !== true) return null;
   const changed = document.sourceChangedPeriods ?? [];
   if (changed.length === 0) return { words: t('documents.issuesNeedCheck'), reason: t('documents.issuesWithoutSource') };
-  const months = changed.map((period) => formatPeriodKey(period) || String(period)).join(', ');
+  const months = changed.map((period) => periodNameOf(period, document.periodKind)).join(', ');
   return { words: t('documents.issuesMoreInDocument'), reason: t('documents.issuesMoreInDocumentHint', { months }) };
 }
 

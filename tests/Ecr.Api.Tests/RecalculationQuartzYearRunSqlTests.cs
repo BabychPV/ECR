@@ -98,12 +98,20 @@ public sealed partial class RecalculationQuartzYearRunSqlTests(ITestOutputHelper
             await ApproveAsync(world, 6);
         }
 
+        // Kept for a minute by a clock of its own.
+        await using (var scope = provider.CreateAsyncScope())
+        {
+            await provider.GetRequiredService<SourceBindingGateCache>()
+                .ReloadAsync(scope.ServiceProvider.GetRequiredService<EcrDbContext>(), CancellationToken.None);
+        }
+
         var texts = new ConcurrentQueue<string>();
         var commits = 0;
         var clock = Stopwatch.StartNew();
         using (var counter = new SqlClientCommandCounter(new CommandTally(), command =>
         {
-            if (!Measuring.Value)
+            // The setting of the server is read again every ten minutes, whatever is measured: it is no part of the press.
+            if (!Measuring.Value || command.CommandText == StaleMapQueryHintInterceptor.ServerDopSql)
             {
                 return false;
             }
@@ -197,6 +205,7 @@ public sealed partial class RecalculationQuartzYearRunSqlTests(ITestOutputHelper
         // more often (10..15 loads of 10 queries) - the count must not depend on the wall clock.
         services.AddSingleton(new Ecr.Infrastructure.Caching.CacheLifetimes(
             TimeSpan.FromMinutes(240), TimeSpan.FromMinutes(60), TimeSpan.FromHours(1)));
+        PinnedCaches.Keep(services);
         return services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
     }
 

@@ -2,8 +2,8 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'err.ECR-INT-0409.fieldMapDuplicate', N'ru', N'Для сущности источника {sourceEntityId} сопоставление поля «{sourceField}» уже есть: измените его, а не создавайте второе.'),
-    (N'err.ECR-INT-0409.fieldMapDuplicate', N'kz', N'{sourceEntityId} көз нысаны үшін «{sourceField}» өрісінің сәйкестендіруі бұрыннан бар: екіншісін жасамай, оны өзгертіңіз.')
+    (N'err.ECR-INT-0409.fieldMapDuplicate', N'ru', N'Для сущности источника «{sourceEntityId}» сопоставление поля «{sourceField}» уже есть: измените его, а не создавайте второе.'),
+    (N'err.ECR-INT-0409.fieldMapDuplicate', N'kz', N'«{sourceEntityId}» көз нысаны үшін «{sourceField}» өрісінің сәйкестендіруі бұрыннан бар: екіншісін жасамай, оны өзгертіңіз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -12,7 +12,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'err.ECR-INT-0409.fieldMapDuplicate', N'en', N'Source entity {sourceEntityId} already has a mapping for field "{sourceField}": edit it instead of creating a second one.', 1)
+    (N'err.ECR-INT-0409.fieldMapDuplicate', N'en', N'Source entity "{sourceEntityId}" already has a mapping for field "{sourceField}": edit it instead of creating a second one.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

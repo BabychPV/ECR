@@ -71,12 +71,14 @@ public sealed class ExcelImportJob(
             result = await importer
                 .ApplyAsync(task.DocumentId, task.PreviewToken, task.OverwriteRows, ct).ConfigureAwait(false);
         }
-        catch (ConcurrencyConflictException busy) when (IsSheetBeingSubmitted(busy))
+        catch (ConcurrencyConflictException busy) when (Passes(busy))
         {
-            // ⛔ R7-Y2-02 (X6-02): аркуш книги подається (чи подання вже в черзі), а імпорт за ним у черзі
-            // не стоїть (`EnterEditNoWaitAsync` для другого й наступних аркушів). Транзакція відкочена,
-            // нічого не записано, перегляд не спожито (знімається лише після коміту) — це не провал і не
-            // ретрай (спроби вичерпались би за годину дедлайну): задача повертається в чергу, не рахуючи спроби.
+            // ⛔ R7-Y2-02 (X6-02): a sheet of the workbook is being submitted, or its data are busy. The import does not queue behind it with
+            // other sheets in hand. The transaction is rolled back, nothing is written, the preview is kept (it is removed only after the
+            // commit), so this is neither a failure nor a retry: the task goes back to the queue without counting an attempt. It ends as
+            // failed when it has been put off for longer than `JobDeferral.MaxDeferral` (30 minutes by default), and says so. The preview
+            // lives 30 minutes from the upload: without a new term the job would end with "the preview has expired" before that.
+            await importer.KeepPreviewAsync(task.PreviewToken, ct).ConfigureAwait(false);
             throw new JobDeferredException(RecalculationDocumentLock.DeferDelay, busy.Message);
         }
 
@@ -116,10 +118,13 @@ public sealed class ExcelImportJob(
     /// <summary>Ключ каталогу відмови «аркуш подається» (<c>ECR-DOC-4091</c>).</summary>
     private const string SheetBeingSubmittedKey = "err.ECR-DOC-4091.sheetBeingSubmitted";
 
-    /// <summary>Відмова «аркуш подається» — минає сама (за кодом і ключем, не за текстом, як у <c>FormulaRecalculationJob</c>).</summary>
-    private static bool IsSheetBeingSubmitted(ConcurrencyConflictException ex)
+    /// <summary>Key of the refusal "the data are busy, nothing was saved".</summary>
+    private const string DataBusyKey = "err.ECR-DOC-4091.lockTimeout";
+
+    /// <summary>A refusal that passes by itself, told by code and key, not by text (as in <c>FormulaRecalculationJob</c>).</summary>
+    private static bool Passes(ConcurrencyConflictException ex)
         => ex.ErrorCode == Domain.Errors.ErrorCodes.SheetBusy
-           && ex.Details?.GetValueOrDefault("messageKey") is SheetBeingSubmittedKey;
+           && ex.Details?.GetValueOrDefault("messageKey") is SheetBeingSubmittedKey or DataBusyKey;
 }
 
 /// <summary>Розбір завдання застосування імпорту.</summary>

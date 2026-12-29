@@ -39,6 +39,41 @@ const savedAtByDocument = new Map<number, number>();
 const listeners = new Set<() => void>();
 let seq = 0;
 
+/**
+ * I20: a tab is open for days, so only the documents saved last are kept. The cells here are on the server already; a document forgotten here is one
+ * the person left a hundred documents ago, and its issues are read from the server when it is opened again.
+ */
+const MaxDocuments = 100;
+
+/** Puts the entry of a document last and drops the first ones over the limit. */
+export function keepLast<T>(store: Map<number, T>, documentId: number, value: T): void {
+  store.delete(documentId);
+  store.set(documentId, value);
+  for (const oldest of store.keys()) {
+    if (store.size <= MaxDocuments) break;
+    store.delete(oldest);
+  }
+}
+
+/** Adds saved cells; a cell that is there already has only its last save. */
+function addCells(store: Map<number, SavedCells>, documentId: number, added: readonly SavedCell[]): void {
+  const keyOf = (cell: SavedCell): string => JSON.stringify([cell.tableInstanceId, cell.periodKey, cell.rowKey, cell.columnCode]);
+  const again = new Set(added.map(keyOf));
+  const others = (store.get(documentId) ?? empty).cells.filter((cell) => !again.has(keyOf(cell)));
+  keepLast(store, documentId, { seq, cells: [...others, ...added] });
+}
+
+/** Takes the cells saved up to `upTo` away; `false` - there are none. */
+function dropCells(store: Map<number, SavedCells>, documentId: number, upTo: number): boolean {
+  const known = store.get(documentId);
+  if (known === undefined) return false;
+  const cells = known.cells.filter((cell) => cell.seq > upTo);
+  if (cells.length === known.cells.length) return false;
+  if (cells.length === 0) store.delete(documentId);
+  else store.set(documentId, { seq: known.seq, cells });
+  return true;
+}
+
 function notify(): void {
   for (const listener of listeners) listener();
 }
@@ -59,12 +94,10 @@ export function noteSavedCells(
 ): void {
   if (rows.length === 0) return;
   seq += 1;
-  const known = byDocument.get(documentId) ?? empty;
   const added = rows.flatMap((row) => row.cells.map((cell) => ({ tableInstanceId, periodKey, rowKey: row.rowKey, columnCode: cell.columnCode, seq })));
-  byDocument.set(documentId, { seq, cells: [...known.cells, ...added] });
-  const calc = calcByDocument.get(documentId) ?? empty;
-  calcByDocument.set(documentId, { seq, cells: [...calc.cells, ...added] });
-  savedAtByDocument.set(documentId, Date.now());
+  addCells(byDocument, documentId, added);
+  addCells(calcByDocument, documentId, added);
+  keepLast(savedAtByDocument, documentId, Date.now());
   notify();
 }
 
@@ -73,7 +106,7 @@ export function noteSavedCells(
  * for the consequences as after a cell save. There are no cells to mark as "being re-checked".
  */
 export function noteDocumentChanged(documentId: number): void {
-  savedAtByDocument.set(documentId, Date.now());
+  keepLast(savedAtByDocument, documentId, Date.now());
 }
 
 /** When the document data was last changed in this tab (`Date.now()`); `null` — it was not. */
@@ -83,12 +116,7 @@ export function lastSavedAtOf(documentId: number): number | null {
 
 /** A recalculation that started after save `upTo` has finished: its problems are already seen by these cells. */
 export function clearCalcSavedCells(documentId: number, upTo: number): void {
-  const known = calcByDocument.get(documentId);
-  if (known === undefined) return;
-  const cells = known.cells.filter((cell) => cell.seq > upTo);
-  if (cells.length === known.cells.length) return;
-  calcByDocument.set(documentId, { seq: known.seq, cells });
-  notify();
+  if (dropCells(calcByDocument, documentId, upTo)) notify();
 }
 
 /** Cells saved after the shown calculation run, without subscription. */
@@ -109,12 +137,7 @@ export function lastSavedSeq(): number {
 
 /** A check started after save `upTo` has finished: its result is already seen by these cells. */
 export function clearSavedCells(documentId: number, upTo: number): void {
-  const known = byDocument.get(documentId);
-  if (known === undefined) return;
-  const cells = known.cells.filter((cell) => cell.seq > upTo);
-  if (cells.length === known.cells.length) return;
-  byDocument.set(documentId, { seq: known.seq, cells });
-  notify();
+  if (dropCells(byDocument, documentId, upTo)) notify();
 }
 
 /** Current state without subscription. */

@@ -9,6 +9,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
+using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
 
@@ -89,6 +90,66 @@ public sealed class GetValidationResultHandlerTests
     private static ValidationMessage StoredMessage(string ruleCode, string message)
         => new(ValidationSeverity.Error, ruleCode, message, TableDefId, "row-1", ColumnCode, BlocksSave: true);
 
+    /// <summary>Names of the cases.</summary>
+    public static TheoryData<string> SharedCases() => [.. SharedNumberCases.Names()];
+
+    /// <summary>The same check decides about a number shared by the year as in the list of documents: both read one file of cases.</summary>
+    /// <remarks>Mutation: decide for each number by its newest finding - "each check has another number" and the two "gone" are red.
+    /// Proven red in both classes, here and in the list: the month with the most numbers decides, not the last check (4 cases: "the last check is saved
+    /// first", "corrected in one month, checked again in the other: gone", "corrected, the month that found it checked again: gone", "the older check has
+    /// more"); a submitted month decides too ("the last check is of a submitted month"); of two checks at one time the later month decides ("one time, a
+    /// clean check does not take it away", "one time, the earlier month has more").</remarks>
+    [Theory]
+    [MemberData(nameof(SharedCases))]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Requirement", "F03")]
+    public async Task The_same_check_decides_about_a_shared_number_as_in_the_list(string name)
+    {
+        var (checks, errors, warnings) = SharedNumberCases.Of(name);
+        var sheet = SheetWithRule("RULE", Text("unused"));
+        SetId(sheet, 7);
+        SetSnapshot(sheet);
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.Enabled.Returns(true);
+        router.RoutesComputedVersion(Arg.Any<int>()).Returns(true);
+        router.YearPeriodKeysAsync(AccessBuilder.ProjectId, 2026, Arg.Any<CancellationToken>())
+            .Returns(Task.FromResult<IReadOnlyList<int>>([202601, 202602]));
+        router.GetDocumentAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+            .Returns(new MonthRoutingDocument(DocumentId, AccessBuilder.ProjectId, TemplateVersionId));
+        _documents.GetTemplateVersionIdForPeriodAsync(DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(TemplateVersionId);
+        var submitted = checks.Where(c => c.Submitted).Select(c => new Ecr.Domain.Entities.Workflow.ApprovalState(DocumentId, 7, 202600 + c.Month)).ToList();
+        submitted.ForEach(s => s.Submit(1, new DateTime(2026, 3, 1, 0, 0, 0, DateTimeKind.Utc)));
+        var workflow = Substitute.For<IWorkflowStore>();
+        workflow.GetSheetsForPeriodsAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(submitted.ToDictionary(s => s.PeriodKey, s => (IReadOnlyList<Ecr.Domain.Entities.Workflow.ApprovalState>)[s]));
+        var rows = Substitute.For<IRowStore>();
+        rows.GetTableInstancesOfPeriodsAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(checks.DistinctBy(c => c.Month).Where(c => c.HasTables).ToDictionary(
+                c => 202600 + c.Month,
+                c => (IReadOnlyList<TableInstanceRef>)[new TableInstanceRef(c.Month, DocumentId, TableDefId, TemplateVersionId, 202600 + c.Month)]));
+        foreach (var check in checks)
+        {
+            // Of two checks of one month the store gives the last: the later call here replaces the earlier.
+            var found = check.Rows.Select(r => new ValidationMessage(r.Severity, UnitLimitIssues.RuleCode, "140 is not possible.", TableDefId, r.Row, ColumnCode, false)
+            {
+                Params = new Dictionary<string, string> { [UnitLimitIssues.SharedParameter] = "7" },
+            });
+            _results.GetLatestAsync(DocumentId, 202600 + check.Month, Arg.Any<CancellationToken>()).Returns(new ValidationSummary(
+                DocumentId, 202600 + check.Month, new DateTime(2026, 3, 1, check.At, 0, 0, DateTimeKind.Utc), 1, 0, 0, JsonSerializer.Serialize(found)));
+        }
+
+        await using var services = new ServiceCollection()
+            .AddSingleton(_results).AddSingleton(_documents).AddSingleton(_metadata).AddSingleton(_access).AddSingleton(_user).AddSingleton(_versions)
+            .AddSingleton(_catalog).AddSingleton(router).AddSingleton(workflow).AddSingleton(rows)
+            .BuildServiceProvider();
+        var year = await ActivatorUtilities.CreateInstance<GetValidationResultHandler>(services)
+            .ReadYearAsync(DocumentId, new PeriodKey(Period), CancellationToken.None);
+
+        Assert.Equal(
+            (errors, warnings),
+            (year!.Messages.Count(m => m.Message.Severity == ValidationSeverity.Error), year.Messages.Count(m => m.Message.Severity == ValidationSeverity.Warning)));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage1)]
     [Trait("Requirement", "ФВ-5.19")]
@@ -104,6 +165,93 @@ public sealed class GetValidationResultHandlerTests
         Assert.NotNull(result);
         Assert.Empty(result!.Messages);
         Assert.Equal(runAt, result.RunAt);
+    }
+
+    /// <summary>
+    /// January stands on one version of the template and February on the next: a number shared by the year is found under two ids of its table and is
+    /// one number. It is named with the first month whose sheet is not submitted, and with the table of that month. January calls it a warning and
+    /// February an error: the last check of a month that is not submitted decides, as in the list of documents.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Requirement", "F03")]
+    [InlineData(false, 202601, 13)]
+    [InlineData(true, 202602, 23)]
+    [InlineData(false, 202601, 13, "VolumeNew")]
+    [InlineData(true, 202602, 23, "VolumeNew")]
+    [InlineData(false, 202601, 13, ColumnCode, true)]
+    [InlineData(true, 202602, 23, ColumnCode, true)]
+    public async Task A_number_shared_by_the_year_is_named_once_when_the_months_have_two_versions(
+        bool januarySubmitted, int month, int table, string februaryColumn = ColumnCode, bool januaryLast = false)
+    {
+        int[] months = [202601, 202602];
+        _user.Language.Returns("en");
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.Enabled.Returns(true);
+        router.RoutesComputedVersion(Arg.Any<int>()).Returns(true);
+        router.YearPeriodKeysAsync(AccessBuilder.ProjectId, 2026, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<int>>(months));
+        var sheets = new List<SheetDef>();
+        foreach (var (key, i) in months.Select((m, i) => (m, i)))
+        {
+            var (versionId, sheetId, tableId) = (i + 1, (i * 10) + 12, (i * 10) + 13);
+            var sheet = new SheetDef(versionId, EcrCode.Create("Water"), Text("Water"), 1);
+            SetId(sheet, sheetId);
+            var def = new TableDef(sheetId, EcrCode.Create("T3"), Text("T3"), 1, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+            SetId(def, tableId);
+            var code = i == 0 ? ColumnCode : februaryColumn;
+            var column = new ColumnDef(tableId, EcrCode.Create(code), Text(code), 1, CellDataType.Decimal);
+            SetId(column, tableId + 100);
+            def.AddColumn(column);
+            sheet.AddTable(def);
+            sheets.Add(sheet);
+            _metadata.GetAsync(versionId, Arg.Any<CancellationToken>()).Returns(Snapshot(versionId, sheet));
+            _documents.GetTemplateVersionIdForPeriodAsync(DocumentId, key, Arg.Any<CancellationToken>()).Returns(versionId);
+            router.GetDocumentAsync(DocumentId, new PeriodKey(key), Arg.Any<CancellationToken>())
+                .Returns(new MonthRoutingDocument(DocumentId, AccessBuilder.ProjectId, versionId));
+            var found = new ValidationMessage(i == 0 ? ValidationSeverity.Warning : ValidationSeverity.Error, UnitLimitIssues.RuleCode, "140 is not possible.", tableId, "row-1", code, false)
+            {
+                Params = new Dictionary<string, string>
+                {
+                    [UnitLimitIssues.SharedParameter] = sheetId.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                },
+            };
+            _results.GetLatestAsync(DocumentId, key, Arg.Any<CancellationToken>()).Returns(new ValidationSummary(
+                DocumentId, key, new DateTime(2026, 3, i == 0 && januaryLast ? 3 : 1 + i, 8, 0, 0, DateTimeKind.Utc), 1, 0, 0, JsonSerializer.Serialize<ValidationMessage[]>([found])));
+        }
+
+        _access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(ReadScopes.Everything(Snapshot(1, [.. sheets])));
+        var january = new Ecr.Domain.Entities.Workflow.ApprovalState(DocumentId, 12, months[0]);
+        if (januarySubmitted)
+        {
+            january.Submit(1, new DateTime(2026, 3, 1, 9, 0, 0, DateTimeKind.Utc));
+        }
+
+        var workflow = Substitute.For<IWorkflowStore>();
+        workflow.GetSheetsForPeriodsAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<int, IReadOnlyList<Ecr.Domain.Entities.Workflow.ApprovalState>> { [months[0]] = [january] });
+
+        // The move of February renamed the column: what says so are the pairs kept by the moves of the project.
+        var paths = Substitute.For<IColumnPathMapper>();
+        paths.LineageAsync(Arg.Any<IReadOnlyCollection<int>>(), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<int>>().ToDictionary(id => id, _ => (IReadOnlyList<int>)[113, 123]));
+
+        await using var services = new ServiceCollection()
+            .AddSingleton(_results).AddSingleton(_documents).AddSingleton(_metadata).AddSingleton(_access).AddSingleton(_user).AddSingleton(_versions)
+            .AddSingleton(_catalog).AddSingleton(router).AddSingleton(workflow).AddSingleton(paths)
+            .BuildServiceProvider();
+        var year = await ActivatorUtilities.CreateInstance<GetValidationResultHandler>(services)
+            .ReadYearAsync(DocumentId, new PeriodKey(months[0]), CancellationToken.None);
+
+        var named = Assert.Single(year!.Messages);
+        Assert.Equal(
+            (month, table, januarySubmitted ? februaryColumn : ColumnCode), (named.PeriodKey, named.Message.TableDefId, named.Message.ColumnCode));
+        Assert.Equal(januaryLast && !januarySubmitted ? ValidationSeverity.Warning : ValidationSeverity.Error, named.Message.Severity);
+        await paths.Received(februaryColumn == ColumnCode ? 0 : 1)
+            .LineageAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<long?>(), Arg.Any<CancellationToken>());
+
+        static TemplateVersionSnapshot Snapshot(int versionId, params SheetDef[] of)
+            => new(versionId, 0, of, new Dictionary<int, ColumnDef>(), new Dictionary<(int, string), RowDef>());
     }
 
     [Fact]

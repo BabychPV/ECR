@@ -1,7 +1,9 @@
 // tests/Ecr.Api.Tests/EntityFieldMapDuplicateTests.cs
+using System.Data.Common;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Api.Tests.Errors;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
@@ -10,6 +12,8 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -113,6 +117,58 @@ public sealed class EntityFieldMapDuplicateTests(SqlServerFixture sql)
         finally
         {
             await DeactivateAsync(entityId).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
+    /// The transaction that adds a mapping loses a deadlock (error 1205) after the mapping is saved. It runs once more as a whole: the person gets the
+    /// mapping, and there is one, not a general error.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_mapping_whose_transaction_loses_a_deadlock_is_added_once()
+    {
+        var chain = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(ct: CancellationToken.None).ConfigureAwait(true);
+        var entityId = await SourceEntityAsync().ConfigureAwait(true);
+        var lost = new LostOnce();
+
+        try
+        {
+            using var app = new EcrApiFactory(sql)
+            {
+                ExtraServices = services => services.ConfigureDbContext<EcrDbContext>(options => options.AddInterceptors(lost)),
+            };
+            using var client = await ManagerAsync(app, chain.ProjectId).ConfigureAwait(true);
+
+            var created = await MapAsync(client, entityId, "Lost_A", chain.ColumnDefIds[0]).ConfigureAwait(true);
+
+            Assert.True(lost.Met, "No mapping came to its commit: the test shows nothing.");
+            Assert.True(created.StatusCode == HttpStatusCode.OK, $"{created.StatusCode}: {app.ErrorsText}");
+            await using var db = NewDb();
+            Assert.Equal(1, await db.EntityFieldMaps.CountAsync(m => m.SourceEntityId == entityId).ConfigureAwait(true));
+        }
+        finally
+        {
+            await DeactivateAsync(entityId).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>The first transaction with a mapping is the victim of a deadlock before its commit.</summary>
+    private sealed class LostOnce : DbTransactionInterceptor
+    {
+        public bool Met { get; private set; }
+
+        public override ValueTask<InterceptionResult> TransactionCommittingAsync(
+            DbTransaction transaction, TransactionEventData eventData, InterceptionResult result, CancellationToken cancellationToken = default)
+        {
+            if (!Met && eventData.Context is { } context && context.ChangeTracker.Entries<EntityFieldMap>().Any())
+            {
+                Met = true;
+                throw TransientDatabaseFailureMappingTests.Sql(1205);
+            }
+
+            return base.TransactionCommittingAsync(transaction, eventData, result, cancellationToken);
         }
     }
 

@@ -39,9 +39,11 @@ public static class RegistryMonthMarks
 
     // Two seeks, by the template of the document and by the main template of its project (NULL in the document). They are named: left to
     // itself the server looked up every document without a template, of all projects (4,500 of them: 9,000 to 30,000 pages).
+    // The seeks alone do not say what comes first: with some statistics the documents of every project were sought, and only then the templates that read
+    // the registry. Each TOP is above every possible number of rows and leaves nothing out: what it holds is worked out before the documents.
     private const string DocumentsSql = """
         WITH reading AS (
-            SELECT DISTINCT v.TemplateId AS TemplateId
+            SELECT DISTINCT TOP (2147483647) v.TemplateId AS TemplateId
               FROM cfg.RegistryUse AS u
               JOIN cfg.FormulaDef AS f ON f.Id = u.SourceId AND f.IsDeleted = 0
               JOIN cfg.TableDef AS t ON t.Id = f.TableDefId
@@ -53,10 +55,11 @@ public static class RegistryMonthMarks
           JOIN doc.Document AS d WITH (FORCESEEK (IX_Document_Template (TemplateId))) ON d.TemplateId = r.TemplateId
         UNION ALL
         SELECT d.Id, d.ProjectId
-          FROM reading AS r
-          JOIN cfg.TemplateVersion AS v ON v.TemplateId = r.TemplateId
-          JOIN doc.Project AS p ON p.TemplateVersionId = v.Id
-          JOIN doc.Document AS d WITH (FORCESEEK (UQ_Document (ProjectId))) ON d.ProjectId = p.Id AND d.TemplateId IS NULL
+          FROM (SELECT TOP (2147483647) p.Id AS ProjectId
+                  FROM reading AS r
+                  JOIN cfg.TemplateVersion AS v ON v.TemplateId = r.TemplateId
+                  JOIN doc.Project AS p ON p.TemplateVersionId = v.Id) AS main
+          JOIN doc.Document AS d WITH (FORCESEEK (UQ_Document (ProjectId))) ON d.ProjectId = main.ProjectId AND d.TemplateId IS NULL
         """;
 
     private const string MonthsSql = """

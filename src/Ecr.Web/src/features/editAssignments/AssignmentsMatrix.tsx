@@ -1,4 +1,5 @@
 import type { JSX } from 'react';
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { ActionIcon, Button, Group, Menu, Stack, Table, Text, VisuallyHidden } from '@mantine/core';
 import { formatMonthName } from '@/shared/format';
 import { t } from '@/shared/i18n';
@@ -31,6 +32,8 @@ function MonthsTable({
   readonly actions: MatrixActions | undefined;
   readonly me: number | null;
 }): JSX.Element {
+  const periodName = usePeriodName();
+
   return (
     <Table.ScrollContainer minWidth={320}>
       <Table data-testid="edit-assignments-months">
@@ -48,7 +51,7 @@ function MonthsTable({
           {[...assignments].sort(compareAssignments).map((a) => (
             <Table.Tr key={a.id} data-assignment-id={a.id}>
               <Table.Th scope="row" fw={500}>
-                {sliceLabel(a.slice)}
+                {sliceLabel(a.slice, periodName)}
               </Table.Th>
               <Table.Td>
                 <Stack gap="xs">
@@ -137,7 +140,8 @@ function RowMenu({
   readonly actions: MatrixActions;
   readonly me: number | null;
 }): JSX.Element | null {
-  const label = sliceLabel(assignment.slice);
+  const periodName = usePeriodName();
+  const label = sliceLabel(assignment.slice, periodName);
   // ✎ P-1129-ACCESS: an executor does not approve their own work (server 403). In Legacy a manager-executor could: an approver who
   // also issues handovers (`onEdit`) stays as it was — the refusal of the owner mode is given by the server.
   const ownWork = actions.onEdit === undefined && assignment.recipients.some((r) => r.userId === me);

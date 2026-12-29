@@ -7,6 +7,7 @@ import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { showDone } from '@/shared/ui/notify';
 import { deleteRowWindowMap, fetchRowWindowMaps, updateRowWindowMap, type RowWindowMap } from './rowWindowApi';
 import { toggleActiveRequest } from './rowWindowForm';
@@ -75,6 +76,8 @@ export function RowWindowMapsPanel({
     onError: () => setDeleting(null),
   });
 
+  const { lost, notice } = keptRead(maps);
+
   return (
     <Stack gap="xs" data-row-window-maps="">
       <Group justify="space-between" align="start">
@@ -91,18 +94,18 @@ export function RowWindowMapsPanel({
         )}
       </Group>
 
-      {maps.isError && <ErrorAlert error={maps.error} onRetry={() => void maps.refetch()} />}
+      {lost ?? notice}
       {toggle.error !== null && <ErrorAlert error={toggle.error} />}
       {remove.error !== null && <ErrorAlert error={remove.error} />}
       {maps.isPending && <Loader size="sm" />}
 
-      {maps.isSuccess && maps.data.length === 0 && (
+      {lost === null && maps.data !== undefined && maps.data.length === 0 && (
         <Text size="sm" c="dimmed" data-row-window-empty="">
           {t('rowWindow.empty')}
         </Text>
       )}
 
-      {maps.isSuccess && maps.data.length > 0 && (
+      {lost === null && maps.data !== undefined && maps.data.length > 0 && (
         <Table.ScrollContainer minWidth={720}>
           <Table data-row-window-list="" aria-label={t('rowWindow.title')}>
             <Table.Thead>

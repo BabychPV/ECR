@@ -70,7 +70,7 @@ export function piManualHint(cell: FormulaManualCell): string {
 }
 
 /** Label of the revert button for PI ("Revert to the PI value") and for a mixed set ("computed values"). */
-export function piRestoreLabel(kind: Exclude<OverrideKind, 'Formula'>, count: number): string {
+export function piRestoreLabel(kind: Exclude<OverrideKind, 'Formula' | 'None'>, count: number): string {
   if (kind === 'Mixed') return t('grid.pi.restoreMixed', { count });
 
   return count > 1 ? t('grid.pi.restoreMany', { count }) : t('grid.pi.restore');

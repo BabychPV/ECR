@@ -2,6 +2,8 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Documents;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
@@ -132,6 +134,47 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         Assert.Equal(["OUT_A", "OUT_B"], (await BindingsOfVersionAsync(s, published).ConfigureAwait(true)).Select(b => b.Output));
         Assert.Equal(!publishNewer, await CascadePendingAsync(app, s, periodKey).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// The first calculation of a month goes on while the version is published: it has read the bindings from before, so it ends without the new column.
+    /// The month has no numbers yet, so it is not among the calculated ones: nothing said that its column is empty, and nobody calculated it again.
+    /// </summary>
+    /// <remarks>Mutation: mark the month without queueing it - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "B23-14")]
+    public async Task Template_marks_a_month_whose_first_calculation_goes_on_during_the_publication()
+    {
+        const int periodKey = 209902;
+        var s = await ArrangeAsync(periodKey, ["OUT_A"], [("gas", 10m)]).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        var u = await SignInAllAsync(app, s).ConfigureAwait(true);
+        var builder = await TemplateAuthorAsync(app, s).ConfigureAwait(true);
+        await PublishedAsync(u, s, "TF", ["OUT_A", "OUT_B"]).ConfigureAwait(true);
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+        await BackToDraftAsync(s).ConfigureAwait(true);
+        await AddCalculatedAsync(s, s.Document.TemplateVersionId, "OUT_B").ConfigureAwait(true);
+
+        await using var db = s.Builder.CreateContext();
+        var run = new CalculationRun(s.Document.ProjectId, periodKey, triggeredByUserId: null, DateTime.UtcNow, s.Document.DocumentId);
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync().ConfigureAwait(true);
+        Assert.False(await CascadePendingAsync(app, s, periodKey).ConfigureAwait(true), "nothing is published yet");
+
+        await PublishTemplateAsync(app, builder, s.Document.TemplateVersionId).ConfigureAwait(true);
+
+        // The mark itself: the queued calculation holds the month too, but it may fail.
+        var marks = await db.Database
+            .SqlQuery<DateTime>($"SELECT ChangedAt AS Value FROM aud.RowChange WHERE DocumentId = {s.Document.DocumentId} AND PeriodKey = {periodKey} AND TableRowId = 0 AND Origin = {CellChangeOrigins.CalculationSettings}")
+            .ToListAsync().ConfigureAwait(true);
+        Assert.Contains(marks, m => m > run.StartedAt);
+
+        // Nobody presses: the publication has queued the month although it had no numbers yet.
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+        Assert.False(await CascadePendingAsync(app, s, periodKey).ConfigureAwait(true), "submit gate not released after the calculation");
+        Assert.Equal(30m, await SliceValueAsync(u.Worker, s, 0, "OUT_B").ConfigureAwait(true));
     }
 
     /// <summary>Two methodologies give the same result to the column: nothing is connected, the answer names both, and the version is published.</summary>

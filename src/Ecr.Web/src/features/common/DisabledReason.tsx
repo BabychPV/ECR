@@ -26,17 +26,20 @@ interface DisabledReasonProps {
  * in the tab order, the reader hears "unavailable" together with the reason
  * (`aria-describedby` from `Hint`), and click and Enter/Space are suppressed — the action
  * handler is not called.
+ *
+ * The markup is the same with and without a reason: a wrapper only around an unavailable button makes a new button each time it goes off, and
+ * the keyboard focus of the person who stands on it falls to `body` (WCAG 2.4.3).
  */
 export function DisabledReason({ reason, children }: DisabledReasonProps): JSX.Element {
-  if (reason === null) return children;
-
   return (
-    <Hint label={reason}>
-      {cloneElement(children, {
-        'data-disabled': true,
-        'aria-disabled': 'true',
-        onClick: (event: MouseEvent<HTMLElement>) => event.preventDefault(),
-      })}
+    <Hint label={reason ?? ''} disabled={reason === null}>
+      {reason === null
+        ? children
+        : cloneElement(children, {
+            'data-disabled': true,
+            'aria-disabled': 'true',
+            onClick: (event: MouseEvent<HTMLElement>) => event.preventDefault(),
+          })}
     </Hint>
   );
 }

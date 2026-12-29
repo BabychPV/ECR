@@ -238,6 +238,7 @@ describe('F80: the line above the table and the header say the same', () => {
     expect(waits()).toContain('document.head.waitRecalculating');
     await waitFor(() => expect(line()).toBe('calculating'));
     expect(lineText()).toBe('⟦grid.formulasReady.calculating⟧');
+    expect(reason(), 'the button gives the reason with the same sentence').toBe(`⟦document.notices.submitWaitsFor (what=${lineText()})⟧`);
     expect(heard.said, 'before the last job has ended').not.toContain('succeeded');
 
     await page.say(dto([], { calculatedAt: '2026-12-01T10:05:00Z' }));
@@ -287,11 +288,38 @@ describe('F80: the line above the table and the header say the same', () => {
     await waitFor(() => expect(line()).toBe('otherMonths'));
     expect(lineText()).toBe('⟦grid.formulasReady.otherMonths⟧');
     expect(waits()).toBe('⟦document.head.waitOtherMonths⟧');
-    expect(reason()).toBe('⟦document.notices.submitWaitsOtherMonths⟧');
+    expect(reason()).toBe(`⟦document.notices.submitWaitsFor (what=${lineText()})⟧`);
 
     await page.say(dto([]));
     await waitFor(() => expect(line()).toBe('succeeded'));
     expect(waits()).toBe('none');
+  });
+
+  it('a page of the whole year: the line speaks of every month, and the button says the same sentence', async () => {
+    const page = await open(dto([], { year: 2026 }));
+    page.server.status = dto([auto(202604), auto(202605, 'Queued')], { year: 2026, resultsStale: true });
+    await page.save();
+
+    await waitFor(() => expect(line()).toBe('calculating'));
+    expect(reason()).toBe(`⟦document.notices.submitWaitsFor (what=${lineText()})⟧`);
+    expect(waits()).not.toContain('waitOtherMonths');
+  });
+
+  it('an answer the server read earlier and that comes later changes nothing: neither the line nor the button', async () => {
+    const page = await open();
+    const settled = gate<Response>();
+    page.server.settle = () => settled.promise;
+    await page.save();
+    await page.say(Object.assign(dto([], { calculatedAt: '2026-12-01T10:05:00Z' }), { readAt: '2026-12-01T10:05:01Z' }));
+    const heard = listen();
+
+    const older = Object.assign(dto([auto(March)], { resultsStale: true }), { readAt: '2026-12-01T10:05:00Z' });
+    await act(async () => settled.open(json({ job: { state: 'Succeeded', writtenCount: 0 }, calcStatus: older })));
+
+    await waitFor(() => expect(line()).toBe('succeeded'));
+    expect(heard.said).not.toContain('calculating');
+    expect(waits()).toBe('none');
+    heard.stop();
   });
 
   it('the job of the methodologies failed: the end is not «Recalculated»', async () => {

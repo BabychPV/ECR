@@ -191,7 +191,7 @@ describe('усередині квадратних дужок', () => {
       functionNames: [],
     }).tokenizer['reference']!;
 
-    expect(firstMatch(state, 'WHERE RowKind = 1]')?.[1]).toMatchObject({
+    expect(firstMatch(state, 'WHERE [Category] = 1]')?.[1]).toMatchObject({
       switchTo: '@predicate',
     });
   });

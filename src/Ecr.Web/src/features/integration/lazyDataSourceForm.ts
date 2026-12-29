@@ -1,4 +1,4 @@
-import { lazy } from 'react';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * The connection form — behind `import()`.
@@ -8,16 +8,15 @@ import { lazy } from 'react';
  * rarely, so waiting for its first show is cheaper than dragging it in with every
  * screen opening.
  */
-export const DataSourceFormModal = lazy(() =>
-  import('./DataSourceFormModal').then((module) => ({ default: module.DataSourceFormModal })),
-);
+export const DataSourceFormModal = lazyPart(() =>
+  import('./DataSourceFormModal').then((module) => ({ default: module.DataSourceFormModal })), DialogNotLoaded);
 
 /**
  * The connection drawer's schedules tab — behind `import()` for the same reason:
  * the schedule editor (`CollectionScheduleTab`, cron parsing) is needed only by
  * whoever opened the tab.
  */
-export const DataSourceScheduleTab = lazy(() =>
+export const DataSourceScheduleTab = lazyPart(() =>
   import('./DataSourceScheduleTab').then((module) => ({ default: module.DataSourceScheduleTab })),
 );
 
@@ -25,7 +24,7 @@ export const DataSourceScheduleTab = lazy(() =>
  * The collection entities tab (`FR-13.11`) — behind `import()` for the same reason:
  * the catalog form and the reference choice are needed only by whoever opened it.
  */
-export const SourceEntitiesTab = lazy(() =>
+export const SourceEntitiesTab = lazyPart(() =>
   import('./SourceEntitiesTab').then((module) => ({ default: module.SourceEntitiesTab })),
 );
 
@@ -33,6 +32,6 @@ export const SourceEntitiesTab = lazy(() =>
  * The "PI events" tab (HSE301 A6) — behind `import()` for the same reason: the events table, mappings and the mapping form
  * are needed only by whoever opened it, and do not go into the sources page chunk (still less into `DocumentPage`).
  */
-export const SourceEventsTab = lazy(() =>
+export const SourceEventsTab = lazyPart(() =>
   import('@/features/sources/SourceEventsTab').then((module) => ({ default: module.SourceEventsTab })),
 );

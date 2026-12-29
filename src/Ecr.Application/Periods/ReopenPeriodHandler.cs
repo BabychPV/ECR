@@ -32,7 +32,8 @@ public sealed partial class ReopenPeriodHandler(
     ILogger<ReopenPeriodHandler>? logger = null,
     // ✎ project-window (етап 2): системне типове зміщення вікна й резолвер; `null` (тести) — 45 і вбудований.
     IProjectWindowDefaults? windowDefaults = null,
-    IProjectWindowResolver? windowResolver = null)
+    IProjectWindowResolver? windowResolver = null,
+    IUnlockedMonthRecalculation? unlocked = null)
 {
     /// <summary>Ціль витісняючої постановки пошуку осиротілих після ручного Reopen.</summary>
     /// <remarks>
@@ -99,12 +100,14 @@ public sealed partial class ReopenPeriodHandler(
         var projectId = 0;
         var periodKey = 0;
         var requiresMaterialization = false;
+        RecalcIntentRef? stored = null;
         var enlistMaterialization = materialization is { EnlistsInCallerTransaction: true };
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             // ⚠ Стратегія повторів може виконати замикання вдруге.
             requiresMaterialization = false;
+            stored = null;
 
             // ⚠ Період береться з UPDLOCK і перечитується В ТРАНЗАКЦІЇ: інакше
             // PeriodStateJob може закрити його посеред операції, і відкриття
@@ -222,6 +225,13 @@ public sealed partial class ReopenPeriodHandler(
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
 
+            // Point 61: a number that nothing gives any more was kept because the month was closed.
+            if (unlocked is not null)
+            {
+                stored = await unlocked
+                    .MarkAsync(new UnlockedMonths(projectId, PeriodKeys: [periodKey], InsideOpenWindow: true), innerCt).ConfigureAwait(false);
+            }
+
             // ⛔ F2-02 (аудит R11): черга в базі (MI-02 (в)) — постановка ВСЕРЕДИНІ
             // транзакції переходу, останнім оператором, як у `PeriodStateJob`
             // (L2-06): збій постановки відкочує й `Closed → Grace`, і повторний
@@ -235,6 +245,11 @@ public sealed partial class ReopenPeriodHandler(
                     .ConfigureAwait(false);
             }
         }, ct).ConfigureAwait(false);
+        if (unlocked is not null)
+        {
+            // The opening is committed: a request that breaks off must not leave the months to the outbox alone.
+            await unlocked.EnqueueAsync(stored, CancellationToken.None).ConfigureAwait(false);
+        }
 
         // ⛔ Матеріалізація — ПІСЛЯ коміту, коли черга поза базою (Quartz у пам'яті,
         // не транзакційна): точки, пропущені поки період був `Closed`

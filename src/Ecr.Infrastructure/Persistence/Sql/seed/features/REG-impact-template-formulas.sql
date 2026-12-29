@@ -4,11 +4,11 @@ INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
 SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
   FROM (VALUES
     (N'calculation.staleRegistry', N'ru', N'Справочник "{name}" изменён после расчёта',
-     N'Справочник "{name}" изменён после расчёта. Чтобы учесть новые значения, пересчитайте месяц (закрытый месяц сначала откройте повторно)'),
+     N'Справочник "{name}" изменён после расчёта. Чтобы учесть новые значения, пересчитайте период (закрытый период сначала откройте повторно)'),
     (N'calculation.staleRegistry', N'kz', N'"{name}" анықтамалығы есептеуден кейін өзгертілді',
-     N'"{name}" анықтамалығы есептеуден кейін өзгертілді. Жаңа мәндерді ескеру үшін айды қайта есептеңіз (жабық айды алдымен қайта ашыңыз)'),
+     N'"{name}" анықтамалығы есептеуден кейін өзгертілді. Жаңа мәндерді ескеру үшін кезеңді қайта есептеңіз (жабық кезеңді алдымен қайта ашыңыз)'),
     (N'calculation.staleRegistry', N'en', N'Registry "{name}" was changed after the calculation',
-     N'Registry "{name}" was changed after the calculation. To use the new values, recalculate the month (reopen a closed month first)')
+     N'Registry "{name}" was changed after the calculation. To use the new values, recalculate the period (reopen a closed period first)')
        ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO

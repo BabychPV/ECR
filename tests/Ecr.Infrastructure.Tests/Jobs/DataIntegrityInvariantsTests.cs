@@ -68,6 +68,33 @@ public sealed class DataIntegrityInvariantsTests(SqlServerFixture sql)
         Assert.Contains("consistency.finding." + rule, finding.Message, StringComparison.Ordinal);
     }
 
+    /// <summary>H04: in an archived month only the runs that the archive took are left out; the orphan of a current run it does not know is named.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "H04")]
+    public async Task An_orphan_of_a_run_the_archive_does_not_know_is_reported_in_an_archived_month()
+    {
+        const int month = 208303;
+        var world = await DataIntegrityWorld.ArrangeAsync(sql, periodKey: month);
+        var run = await world.RunAsync(world.Doc.DocumentId, month, Now.AddHours(-3), current: true);
+        await world.FullResultsAsync(run);
+        await DeleteRowAsync(world, world.RowKeys[1], Now.AddHours(-2));
+        try
+        {
+            await world.ExecuteAsync($"INSERT arc.CalcSnapshotPeriod (PeriodKey, ArchiveRunId, TakenAt) VALUES ({month}, -1, SYSUTCDATETIME());");
+
+            Assert.Single(await world.FindingsAsync(Now), f => f.RuleCode == DataIntegrityInvariantChecks.OrphanCurrentResultRule);
+
+            await world.ExecuteAsync($"INSERT arc.CalcSnapshotRun (PeriodKey, Id, ProjectId, Status) VALUES ({month}, {run}, {world.Doc.ProjectId}, N'Current');");
+
+            Assert.DoesNotContain(await world.FindingsAsync(Now), f => f.RuleCode == DataIntegrityInvariantChecks.OrphanCurrentResultRule);
+        }
+        finally
+        {
+            await world.ExecuteAsync($"DELETE arc.CalcSnapshotPeriod WHERE PeriodKey = {month}; DELETE arc.CalcSnapshotRun WHERE PeriodKey = {month};");
+        }
+    }
+
     /// <summary>
     /// ✎ sync-months-outside-project: a Current subject run with a newer Failed run. An older failure and a refused run (the period was
     /// approved, a newer run is current) are not findings. Nor is an approved month whose run failed BEFORE the approval: its numbers

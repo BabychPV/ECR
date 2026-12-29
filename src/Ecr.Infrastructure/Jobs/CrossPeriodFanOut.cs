@@ -365,9 +365,14 @@ public sealed class CrossPeriodFanOut(
             }
 
             var dependencies = await DependenciesAsync(shared, group.Key, ct).ConfigureAwait(false);
+            var elsewhere = instances.Any(i => i.SheetCopyId is not null)
+                ? null // A copy of a sheet has no owners: each of its months calculates the whole table.
+                : await WrittenElsewhereAsync(documentId, changed.Month, snapshot, reader, ct).ConfigureAwait(false);
             var liveFormulaTables = snapshot.Sheets
                 .SelectMany(s => s.Tables)
-                .SelectMany(t => t.Formulas.Where(f => !f.IsDeleted).Select(f => (Formula: f.Id, Table: t.Id)))
+                .SelectMany(t => t.Formulas
+                    .Where(f => !f.IsDeleted && !(f.Scope != FormulaScope.Row && f.ColumnDefId is { } column && elsewhere?.Contains(column) == true))
+                    .Select(f => (Formula: f.Id, Table: t.Id)))
                 .GroupBy(p => p.Formula)
                 .ToDictionary(g => g.Key, g => g.First().Table);
             var presentTables = group.Select(i => i.TableDefId).ToHashSet();
@@ -376,6 +381,32 @@ public sealed class CrossPeriodFanOut(
         }
 
         return hasWork && found.Count > 0 ? found : null;
+    }
+
+    /// <summary>
+    /// I18: the calculated columns that another month of the year writes. A formula of such a column is no work for this month: the job leaves it out
+    /// (<c>RecalculationService</c>, <c>ownedElsewhere</c>). What this month calculates from that number is asked for by the month that writes it, when the
+    /// number has changed. Without this an edit of a month in a table of the year, where each month reads the one before, loaded all the other months.
+    /// </summary>
+    /// <remarks>No command of its own: the document and the calendar of the year are in the router already.</remarks>
+    private async Task<HashSet<int>?> WrittenElsewhereAsync(
+        long documentId, PeriodKey source, TemplateVersionSnapshot snapshot, PeriodKey reader, CancellationToken ct)
+    {
+        if (router is not { Enabled: true } || !router.RoutesComputedVersion(snapshot.TemplateVersionId)
+            || await router.GetDocumentAsync(documentId, source, ct).ConfigureAwait(false) is not { } document)
+        {
+            return null;
+        }
+
+        var ofVersion = document with { TemplateVersionId = snapshot.TemplateVersionId };
+        var result = new HashSet<int>();
+        foreach (var table in snapshot.Sheets.SelectMany(s => s.Tables).Where(router.AppliesToTable))
+        {
+            var foreign = await router.ForeignColumnsAsync(ofVersion, table, reader, ct).ConfigureAwait(false);
+            result.UnionWith(foreign.Where(f => f.OwnerComputes).Select(f => f.Column.Id));
+        }
+
+        return result;
     }
 
     /// <summary>What a version of the template reads of the change across months; worked out once, however many months stand on it.</summary>

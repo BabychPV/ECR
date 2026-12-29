@@ -263,6 +263,14 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
         IReadOnlyCollection<int> columnIds, long? documentId, CancellationToken ct)
         => (await LineageInDoubtAsync(columnIds, documentId, ct).ConfigureAwait(false)).ByColumn.ToDictionary(p => p.Key, p => p.Value.Linked);
 
+    /// <inheritdoc />
+    public async Task<(IReadOnlyDictionary<int, IReadOnlyList<int>> Certain, IReadOnlyDictionary<int, IReadOnlyList<int>> InDoubt)> LineageWithDoubtAsync(
+        IReadOnlyCollection<int> columnIds, long? documentId, CancellationToken ct)
+    {
+        var found = (await LineageInDoubtAsync(columnIds, documentId, ct).ConfigureAwait(false)).ByColumn;
+        return (found.ToDictionary(p => p.Key, p => p.Value.Linked), found.ToDictionary(p => p.Key, p => p.Value.Doubtful));
+    }
+
     /// <summary><see cref="LineageAsync"/> that says which ids are not certain, for those who decide by them whether a number may be replaced.</summary>
     /// <param name="columnIds">Columns.</param>
     /// <param name="documentId">Document; <c>null</c> - the renames of all projects.</param>

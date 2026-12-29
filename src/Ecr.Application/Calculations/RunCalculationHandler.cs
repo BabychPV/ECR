@@ -62,7 +62,7 @@ public sealed class RunCalculationHandler(
 
         // ⚠ Старий виклик (без переліку): «рахувати нічого» лишається відмовою 4221, як і до UAT-recalc-ux.
         return outcome.JobId
-            ?? throw RecalculationWritePolicy.Reject(RecalculationWriteDenial.SheetsSubmitted, periodKey ?? 0);
+            ?? throw RecalculationWritePolicy.Reject(RecalculationWriteDenial.SheetsSubmitted, periodKey ?? 0, projectId: projectId);
     }
 
     /// <summary>
@@ -126,7 +126,7 @@ public sealed class RunCalculationHandler(
         // відмовляє — тут швидка відмова для людини, а не другий гейт).
         if (await periods.IsProjectArchivedOrArchivingAsync(projectId, ct).ConfigureAwait(false))
         {
-            throw RecalculationWritePolicy.Reject(RecalculationWriteDenial.ProjectArchived, periodKey ?? 0);
+            throw RecalculationWritePolicy.Reject(RecalculationWriteDenial.ProjectArchived, periodKey ?? 0, projectId: projectId);
         }
 
         // ⛔ ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2): період, закритий для вводу, перераховується,
@@ -157,7 +157,7 @@ public sealed class RunCalculationHandler(
                 continue;
             }
 
-            throw RecalculationWritePolicy.Reject(denial, period.PeriodKey);
+            throw RecalculationWritePolicy.Reject(denial, period.PeriodKey, projectId: projectId);
         }
 
         var (skipped, truncated) = await SkippedAsync(profile, projectId, periodKey, excluded, ct).ConfigureAwait(false);
@@ -357,6 +357,20 @@ public sealed class RunCalculationHandler(
         long calculationRunId, long documentId, IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
         => results.ChangedResultsAsync(calculationRunId, documentId, methodologyIds, ct);
 
+    /// <summary>H20: see <see cref="ICalculationResultStore.CompareWithPresentAsync"/>.</summary>
+    /// <param name="calculationRunId">The run that is calculated.</param>
+    /// <param name="presentRunId">The present run of the same document and month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task CompareWithPresentAsync(long calculationRunId, long presentRunId, CancellationToken ct)
+        => results.CompareWithPresentAsync(calculationRunId, presentRunId, ct);
+
+    /// <summary>H20: see <see cref="ICalculationResultStore.SettleUnchangedAsync"/>; called in <c>beforeSwitch</c>.</summary>
+    /// <param name="calculationRunId">The run that is calculated.</param>
+    /// <param name="mayStay">The last question of the caller, asked only if all rows are the same.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<bool> SettleUnchangedAsync(long calculationRunId, Func<CancellationToken, Task<bool>> mayStay, CancellationToken ct)
+        => results.SettleUnchangedAsync(calculationRunId, mayStay, ct);
+
     /// <summary>
     /// Q-17 (рішення людини 28.10): після коміту перемикання прибирає рядки прогонів, що перестали бути актуальними.
     /// </summary>
@@ -415,6 +429,9 @@ public sealed class RunCalculationHandler(
         var superseded = await results
             .SwitchCurrentRunAsync(calculationRunId, profile.ToJson(), ct)
             .ConfigureAwait(false);
+
+        // H20: the present run stayed. The issues and the outcomes of the rows are of this calculation, but they belong to that run.
+        calculationRunId = await results.PresentRunOfAsync(calculationRunId, ct).ConfigureAwait(false) ?? calculationRunId;
 
         // AN-69: поточні проблеми проходу - у ТІЙ САМІЙ транзакції, що й результати й перемикання. Прогін, відмовлений
         // як старіший за актуальний (`Superseded`), нічого не замінює: його прохід застарів.
@@ -480,7 +497,7 @@ public sealed class RunCalculationHandler(
                 .ConfigureAwait(false);
         }
 
-        // ✎ P-1124-3 (D-NEW): позначка «зріз звітності застарів» (ФВ-10.5) і її запис у журнал прибрані разом
+        // ✎ P-1124-3 (D-609): позначка «зріз звітності застарів» (ФВ-10.5) і її запис у журнал прибрані разом
         // зі зрізами — звітність лише SSRS над сирим шаром rpt.*.
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
         return superseded;

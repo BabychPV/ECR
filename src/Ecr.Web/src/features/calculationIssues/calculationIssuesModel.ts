@@ -43,6 +43,8 @@ function causeGroupOf(kind: string): string {
       return 'steps';
     case 'MissingInputs':
       return 'inputs';
+    case 'InputsByMonth':
+      return 'inputsByMonth';
     case 'CategoryRuleRejected':
       return 'rejected';
     case 'YearResultHeld':

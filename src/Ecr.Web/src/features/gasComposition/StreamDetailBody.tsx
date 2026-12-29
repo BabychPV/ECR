@@ -48,7 +48,7 @@ function deleteText(deleting: { version: GasVersion; previous: GasVersion | unde
 }
 
 /**
- * Stream drawer (D-NEW): attributes and cases, each — a version scale "from → to" (current, closed, Σ). Actions: new version
+ * Stream drawer (D-610): attributes and cases, each — a version scale "from → to" (current, closed, Σ). Actions: new version
  * (a copy of the previous), open/change, delete (the previous one is extended), new case, rename case.
  */
 export default function StreamDetailBody({ stream, components, sumCheck, onChanged }: Props): JSX.Element {

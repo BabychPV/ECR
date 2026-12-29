@@ -21,6 +21,30 @@ namespace Ecr.Adapters.Tests.Excel;
 /// </remarks>
 internal static class BatchStoreStubs
 {
+    /// <summary>All sheets of a workbook in one call, through the methods for one sheet the test has set up, as the port itself does it.</summary>
+    public static ISheetEditGate SheetsOneByOne(ISheetEditGate gate)
+    {
+        gate.EnterSheetsWaitingForFirstAsync(
+                Arg.Any<long>(), Arg.Any<IReadOnlyList<SheetPeriod>>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+            .Returns(async c =>
+            {
+                var (document, ct) = (c.ArgAt<long>(0), c.ArgAt<CancellationToken>(3));
+                var holds = c.ArgAt<bool>(2);
+                var states = new List<Domain.Enums.DocumentStatus>();
+                foreach (var sheet in c.ArgAt<IReadOnlyList<SheetPeriod>>(1))
+                {
+                    var month = new PeriodKey(sheet.PeriodKey);
+                    states.Add(holds
+                        ? await gate.EnterEditNoWaitOfAsync(document, sheet.SheetDefId, month, sheet.SheetCopyId, ct)
+                        : await gate.EnterEditOfAsync(document, sheet.SheetDefId, month, sheet.SheetCopyId, ct));
+                    holds = true;
+                }
+
+                return (IReadOnlyList<Domain.Enums.DocumentStatus>)states;
+            });
+        return gate;
+    }
+
     public static void DelegateToSingle(IRowStore rows, ICellStore cells, IAccessDecisionService access)
     {
         rows.ResolveTableInstancesAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())

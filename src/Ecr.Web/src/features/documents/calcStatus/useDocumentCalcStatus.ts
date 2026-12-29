@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 import { queryOptions, useQuery, type QueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import { jittered } from '@/shared/polling/pollBackoff';
-import { lastSavedAtOf } from '../issues/savedEdits';
+import { keepLast, lastSavedAtOf } from '../issues/savedEdits';
 import { namedJobs, type DocumentCalcStatus } from './calcStatusModel';
 
 /** The pace after the first fast part (`FastAwaitAfterSaveMs`): waiting for the job of an edit, and any job that waits or runs - every 3 s. */
@@ -28,6 +28,12 @@ export const FastAwaitAfterSaveMs = 10_000;
  * without human action.
  */
 export const CalcStatusStalePollMs = 15_000;
+
+/**
+ * G17: up to date and nothing runs - once in two minutes (±20 %): somebody else may change a number. One question per open document page in that
+ * time (1000 open pages: about 8 a second); a hidden page asks nothing (`refetchIntervalInBackground` is off) and asks when it is shown again.
+ */
+export const CalcStatusIdlePollMs = 120_000;
 
 /**
  * The key is UNDER the card prefix `['document', id, period]`: recalculation on completion already resets this prefix
@@ -67,6 +73,29 @@ function noteMoments(client: QueryClient, documentId: number, periodKey: number,
   }
 }
 
+/** Whether the server read `a` before `b`, by its own clock; without the moments (an older server) nothing is known. */
+function readEarlier(a: DocumentCalcStatus, b: DocumentCalcStatus | undefined): boolean {
+  return a.readAt != null && b?.readAt != null && Date.parse(a.readAt) < Date.parse(b.readAt);
+}
+
+/**
+ * The clock of the server was set back (a restored or replaced database): no answer waits so long on the server, and the oldest thing in one is
+ * known for 4 s (`GetDocumentCalcStatusHandler.CacheLifetime`). Without this the state on the page would stay until the clock has caught up.
+ */
+const ClockSetBackMs = 10_000;
+
+function clockSetBack(answer: DocumentCalcStatus, shown: DocumentCalcStatus | undefined): boolean {
+  return answer.readAt != null && shown?.readAt != null && Date.parse(shown.readAt) - Date.parse(answer.readAt) > ClockSetBackMs;
+}
+
+/** Whether the page keeps what it shows: that was read later. An answer to a question asked after the shown one came can't be much older. */
+function keepsShown(client: QueryClient, documentId: number, periodKey: number, answer: DocumentCalcStatus, askedAt: number): boolean {
+  const state = client.getQueryState<DocumentCalcStatus>(calcStatusKey(documentId, periodKey));
+  if (!readEarlier(answer, state?.data)) return false;
+
+  return askedAt < (state?.dataUpdatedAt ?? 0) || !clockSetBack(answer, state?.data);
+}
+
 /** The formulas of an edit have ended, and no answer read after that is at hand: ask the server. */
 export function askCalcStatusAgain(client: QueryClient, documentId: number, periodKey: number): void {
   noteMoments(client, documentId, periodKey, { notBefore: Date.now() });
@@ -89,6 +118,8 @@ export function calcStatusQuery(documentId: number, periodKey: number) {
       // The state that came with the end of an edit's job (`settle`) is newer than this question.
       const newer = momentsOf(client, documentId, periodKey).readAt > askedAt ? client.getQueryData<DocumentCalcStatus>(calcStatusKey(documentId, periodKey)) : undefined;
       if (newer !== undefined) return newer;
+      const shown = client.getQueryData<DocumentCalcStatus>(calcStatusKey(documentId, periodKey));
+      if (shown !== undefined && keepsShown(client, documentId, periodKey, answer, askedAt)) return shown;
       noteMoments(client, documentId, periodKey, { readAt: askedAt });
 
       return answer;
@@ -125,7 +156,7 @@ export const followedAutoRuns = new Set<string>();
  * cost ~7 extra `GET calc-status` in 20 s.
  *
  * @param jobSeenFor The moment of the save after which a job was already seen (`null` — none).
- * @returns The `calc-status` polling interval; `false` — do not poll.
+ * @returns The `calc-status` polling interval; `false` — do not poll (no answer yet, or the jobs are followed another way).
  */
 export function calcStatusPollMs(
   data: DocumentCalcStatus | undefined,
@@ -143,13 +174,14 @@ export function calcStatusPollMs(
   const awaiting = sinceSave < AwaitRecalcAfterSaveMs && jobSeenFor !== savedAt && data?.calculatedAt !== null;
   if (runs || awaiting) return sinceSave < FastAwaitAfterSaveMs ? CalcStatusActivePollMs : CalcStatusPollMs;
   // Owed without a job (F199): at the slow pace, it may wait for hours.
-  return data?.resultsStale === true || (data?.activeJobs.length ?? 0) > 0 ? CalcStatusStalePollMs : false;
+  if (data?.resultsStale === true || (data?.activeJobs.length ?? 0) > 0) return CalcStatusStalePollMs;
+  return data === undefined ? false : CalcStatusIdlePollMs;
 }
 
 /** The newest values of the source are on their way (a failure is the end of it, not a run). */
 export const refreshRuns = (refresh: DocumentCalcStatus['sourceRefresh']): boolean => refresh != null && refresh.state !== 'Failed';
 
-/** Document → the moment of the save after which `calc-status` already showed a job (`calcStatusPollMs`, `jobSeenFor`). */
+/** Document → the moment of the save after which `calc-status` already showed a job (`calcStatusPollMs`, `jobSeenFor`). The documents saved last, as there (I20). */
 const jobSeenAfterSave = new Map<number, number>();
 
 /**
@@ -163,7 +195,7 @@ export function jobSeenAfterSaveOf(documentId: number): number | null {
 
 export function markRecalcSeenAfterSave(documentId: number, savedAt: number | null): void {
   // ✎ review #1078 (4): only the save whose job was awaited; a newer save waits for ITS job.
-  if (savedAt !== null && savedAt === lastSavedAtOf(documentId)) jobSeenAfterSave.set(documentId, savedAt);
+  if (savedAt !== null && savedAt === lastSavedAtOf(documentId)) keepLast(jobSeenAfterSave, documentId, savedAt);
 }
 
 /**
@@ -181,7 +213,7 @@ export function setCalcStatusIfNotNewer(
 ): boolean {
   const key = calcStatusKey(documentId, periodKey);
   const updatedAt = queryClient.getQueryState(key)?.dataUpdatedAt ?? 0;
-  if (updatedAt > askedAt) return false;
+  if (updatedAt > askedAt || keepsShown(queryClient, documentId, periodKey, data, askedAt)) return false;
   queryClient.setQueryData(key, data);
   noteMoments(queryClient, documentId, periodKey, { readAt: askedAt });
   return true;
@@ -192,13 +224,25 @@ export function setCalcStatusIfNotNewer(
  * the edit has left behind; an answer the chip got while the server was waiting does not. Before, that one stayed («newer» by the time it
  * came), the wait window was closed (`markRecalcSeenAfterSave`), and the header learned of the run 15 s later or not at all.
  *
- * @returns Whether it was put; `false` - the answer has no state (an older server).
+ * An answer can also stay long on its way: what the server has read later, by its own clock, is not put back.
+ *
+ * @returns `put`; `newer` - the page has a state read later, which knows those jobs too; `none` - the answer has no state (an older server).
  */
-export function setCalcStatusOfEndedJob(queryClient: QueryClient, documentId: number, periodKey: number, data: DocumentCalcStatus): boolean {
-  if (validCalcStatus(data) === undefined) return false;
-  queryClient.setQueryData(calcStatusKey(documentId, periodKey), data);
+export function setCalcStatusOfEndedJob(
+  queryClient: QueryClient,
+  documentId: number,
+  periodKey: number,
+  data: DocumentCalcStatus,
+): 'put' | 'newer' | 'none' {
+  if (validCalcStatus(data) === undefined) return 'none';
+  const key = calcStatusKey(documentId, periodKey);
+  const shown = queryClient.getQueryData<DocumentCalcStatus>(key);
+  const newer = readEarlier(data, shown);
+  if (!newer) queryClient.setQueryData(key, data);
   noteMoments(queryClient, documentId, periodKey, { readAt: Date.now() });
-  return true;
+  // When this answer was asked for says nothing (the server waits for the end of the job), so the next question decides.
+  if (newer && clockSetBack(data, shown)) void queryClient.invalidateQueries({ queryKey: key, exact: true });
+  return newer ? 'newer' : 'put';
 }
 
 /** ✎ DOCUX L4: the document's calculation state from the server; polled while there is a job or results are stale. */
@@ -220,7 +264,7 @@ export function useCalcStatusAnswer(
       if (isGone(state.state.error)) return false;
       const data = validCalcStatus(state.state.data);
       const savedAt = lastSavedAtOf(documentId);
-      if (savedAt !== null && namedJobs(data?.activeJobs).length > 0) jobSeenAfterSave.set(documentId, savedAt);
+      if (savedAt !== null && namedJobs(data?.activeJobs).length > 0) keepLast(jobSeenAfterSave, documentId, savedAt);
 
       const pace = calcStatusPollMs(data, localActive, savedAt, Date.now(), jobSeenAfterSaveOf(documentId));
       // Everybody who shows the state gets the same spread (one answer - one number), so their questions still are one request.

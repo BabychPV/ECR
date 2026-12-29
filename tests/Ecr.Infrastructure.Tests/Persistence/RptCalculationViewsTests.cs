@@ -9,7 +9,7 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// ✎ P-1124-3 (D-NEW; людина 24.11: «зауваж що дані розрахунків методологія тощо мають бути доступні для ssrs»): сирі вʼюхи
+/// ✎ P-1124-3 (D-609; людина 24.11: «зауваж що дані розрахунків методологія тощо мають бути доступні для ssrs»): сирі вʼюхи
 /// <c>rpt.*</c> для результатів і проблем розрахунку, методологій, проєктів, періодів і документів — частина публічного
 /// контракту <c>rpt.*</c> (D-53), як і <c>rpt.v_DocumentCells</c>.
 /// </summary>
@@ -45,7 +45,17 @@ public sealed class RptCalculationViewsTests(SqlServerFixture sql)
             "TableInstanceId", "SheetCode", "SheetNameL10n", "TableCode", "TableNameL10n", "SheetCopyOrdinal", "Status", "RowNameL10n",
             "SubstanceCode", "SubstanceNameL10n", "IsArchived", "_WorkflowMode",
             // F171: the permit of the last day of the month.
-            "PermitId", "PermitEntryCode", "PermitNumber", "PermitSource"] },
+            "PermitId", "PermitEntryCode", "PermitNumber", "PermitSource",
+            // F200: the place of a result, for v_CalculationResultByPermit.
+            "_TableDefId", "_SheetCopyId"] },
+        // F200: the columns of v_CalculationResult in their order, then what a division adds.
+        { "v_CalculationResultByPermit", ["ResultId", "ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey",
+            "MethodologyId", "MethodologyCode", "MethodologyVersionId", "MethodologyVersion", "OutputCode", "SourceRowKey",
+            "SubstanceEntryId", "Value", "UnitId", "UnitCode", "Kind", "KindName", "CalculationRunId", "RunFinishedAt",
+            "TableInstanceId", "SheetCode", "SheetNameL10n", "TableCode", "TableNameL10n", "SheetCopyOrdinal", "Status", "RowNameL10n",
+            "SubstanceCode", "SubstanceNameL10n", "IsArchived", "_WorkflowMode",
+            "PermitId", "PermitEntryCode", "PermitNumber", "PermitSource",
+            "IsPart", "PartNo", "DayFrom", "DayTo", "PartState", "WholeValue"] },
         { "v_CalculationIssue", ["IssueId", "ProjectId", "ProjectCode", "DocumentId", "DocumentKey", "PeriodKey", "TableCode",
             "SheetCopyId", "RowKey", "RowNumber", "Kind", "MethodologyId", "MethodologyCode", "ErrorCode", "StepCode",
             "AffectedCount", "DetectedAt", "CalculationRunId"] },

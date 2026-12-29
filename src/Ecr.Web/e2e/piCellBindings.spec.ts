@@ -132,6 +132,20 @@ test.describe('PI bindings', () => {
       await expect(start).toHaveAttribute('aria-invalid', 'true');
       await expect(modal).toContainText('28');
       await shot(page, 'days-range', 1366);
+      // The two numbers stand on one line whatever the language and the width: also when the label of only one of them takes two lines.
+      const end = modal.getByTestId('window-month-end-end');
+      for (const width of [120, 170, 220, 260]) {
+        const [a, b] = await start.evaluate((input, w) => {
+          const fields = [input, document.querySelector('[data-testid="window-month-end-end"]')!].map((i) => i.closest<HTMLElement>('.mantine-NumberInput-root')!);
+          for (const field of fields) field.style.width = `${String(w)}px`;
+          const label = fields[1]!.querySelector('label')!;
+          label.textContent = 'A label so long that it takes two lines or more at any of these widths of a field';
+
+          return fields.map((field) => field.querySelector('input')!.getBoundingClientRect().top);
+        }, width);
+        expect(Math.abs((a ?? 0) - (b ?? 0)), `the inputs at ${String(width)} px`).toBeLessThanOrEqual(1);
+      }
+      await expect(end).toBeVisible();
     } finally {
       await page.request.delete(`/api/v1/template-versions/${String(draft.versionId)}`);
     }

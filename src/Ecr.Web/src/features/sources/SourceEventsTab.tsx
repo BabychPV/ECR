@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, useState, type JSX } from 'react';
+import { Suspense, useMemo, useState, type JSX } from 'react';
 import { Loader, Select, Stack, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -7,6 +7,7 @@ import { t } from '@/shared/i18n';
 import { sourceEntityKind, sourceEntityLabel } from '@/features/integration/sourceEntityKind';
 import { Banner } from '@/shared/ui/Banner';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { problemText } from '@/shared/ui/problemText';
 import type { DataSource } from '@/features/integration/dataSourceApi';
 import { SourceEntitiesQueryKey } from '@/features/integration/sourceEntityApi';
@@ -16,6 +17,7 @@ import { fetchDocuments, isEventsNotConfigured, SourceEventsKeys } from './sourc
 import { SourceEventFrequency } from './SourceEventFrequency';
 import { SourceEventMapsPanel } from './SourceEventMapsPanel';
 import { SourceEventsTable } from './SourceEventsTable';
+import { DialogNotLoaded, lazyPart, PanelNotLoaded } from '@/shared/ui/lazyPart';
 
 /** An attribute is never an event template (neither an element attribute, nor a template one, nor an event template one). */
 const AttributeKinds: ReadonlySet<string | null> = new Set(['Attribute', 'TemplateAttribute', 'EventTemplateAttribute']);
@@ -24,17 +26,15 @@ const AttributeKinds: ReadonlySet<string | null> = new Set(['Attribute', 'Templa
  * The mapping form is behind `import()`: the "column ↔ attribute" grid, the correspondence editor and the probe are needed only by
  * whoever pressed "Create" or "Edit", not everyone who opened the tab.
  */
-const SourceEventMapModal = lazy(() =>
-  import('./SourceEventMapModal').then((module) => ({ default: module.SourceEventMapModal })),
-);
+const SourceEventMapModal = lazyPart(() =>
+  import('./SourceEventMapModal').then((module) => ({ default: module.SourceEventMapModal })), DialogNotLoaded);
 
 /**
  * The "PI bindings by row window" section (HSE301 A1) is behind `import()`: the form with the column grid and the source list are
  * needed only by whoever opened the tab; the sources page, and even more so the document page, do not evaluate them.
  */
-const RowWindowMapsPanel = lazy(() =>
-  import('./RowWindowMapsPanel').then((module) => ({ default: module.RowWindowMapsPanel })),
-);
+const RowWindowMapsPanel = lazyPart(() =>
+  import('./RowWindowMapsPanel').then((module) => ({ default: module.RowWindowMapsPanel })), PanelNotLoaded);
 
 type Editing ={ readonly mode: 'create' } | { readonly mode: 'edit'; readonly map: SourceEventMap };
 
@@ -98,11 +98,10 @@ export function SourceEventsTab({
   const documentsPage = useQuery({ queryKey: SourceEventsKeys.documents, queryFn: fetchDocuments });
   const documents = documentsPage.data?.items;
 
-  if (entities.isError) {
-    return <ErrorAlert error={entities.error} onRetry={() => void entities.refetch()} />;
-  }
+  const { lost, notice } = keptRead(entities);
+  if (lost !== null) return lost;
 
-  if (entities.isPending) return <Loader size="sm" />;
+  if (entities.data === undefined) return <Loader size="sm" />;
 
   if (entity === undefined) {
     return (
@@ -116,6 +115,7 @@ export function SourceEventsTab({
 
   return (
     <Stack gap="sm" data-source-events-tab={source.code}>
+      {notice}
       <Select
         label={t('sourceEvents.entity')}
         description={t('sourceEvents.entityHint')}

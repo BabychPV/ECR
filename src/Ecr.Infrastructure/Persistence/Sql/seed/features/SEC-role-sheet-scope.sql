@@ -2,15 +2,15 @@
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'security.scopeDocumentRoleHint', N'en', N'With sheets or months chosen, in owner-mode projects this role sees, fills in, submits, approves and reopens only them. Months: from and to; the same value in both is one month.', 1)
+    (N'security.scopeDocumentRoleHint', N'en', N'With sheets or periods chosen, in owner-mode projects this role sees, fills in, submits, approves and reopens only them. Periods: from and to; the same value in both is one period.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'security.scopeDocumentRoleHint', N'ru', N'Если выбраны листы или месяцы, в проектах режима владельца эта роль видит, заполняет, подаёт, согласует и возвращает в работу только их. Месяцы: с и по; одно значение в обоих полях — один месяц.'),
-    (N'security.scopeDocumentRoleHint', N'kz', N'Парақтар немесе айлар таңдалса, иесі режиміндегі жобаларда бұл рөл тек соларды көреді, толтырады, ұсынады, келіседі және жұмысқа қайтарады. Айлар: басы және соңы; екі өрісте бірдей мән — бір ай.')
+    (N'security.scopeDocumentRoleHint', N'ru', N'Если выбраны листы или периоды, в проектах режима владельца эта роль видит, заполняет, подаёт, согласует и возвращает в работу только их. Периоды: с и по; одно значение в обоих полях — один период.'),
+    (N'security.scopeDocumentRoleHint', N'kz', N'Парақтар немесе кезеңдер таңдалса, иесі режиміндегі жобаларда бұл рөл тек соларды көреді, толтырады, ұсынады, келіседі және жұмысқа қайтарады. Кезеңдер: басы және соңы; екі өрісте бірдей мән — бір кезең.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

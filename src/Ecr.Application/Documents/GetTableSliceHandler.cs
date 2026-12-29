@@ -395,6 +395,7 @@ public sealed class GetTableSliceHandler(
         // ✎ HU-16 (Q-17): склад рядків таблиці «місяці в колонках» — за якорем року. Екземпляр не-якірного періоду
         // (Scheduled/Open…), створений до прапора чи до появи якоря, не має дзеркал — добираємо їх (лише рядки).
         // Прапор вимкнено / таблиця поза маршрутизацією / період сам якір — жодного звернення до бази.
+        IReadOnlySet<long> notCounted = new HashSet<long>();
         // RS: копії аркушів Q-17 не підтримують (рішення людини 03.11) — власний склад рядків, без дзеркал якоря.
         if (monthRouter is { Enabled: true } && instance.SheetCopyId is null && monthRouter.AppliesToTable(table))
         {
@@ -428,15 +429,24 @@ public sealed class GetTableSliceHandler(
                                            .ConfigureAwait(false);
                 }
             }
-            else if (anchor is not null
+            else if (anchor is not null && instance.HasApprovedSheet != false
                      && await rowStore
                          .GetLateRowIdsAsync(
-                             [tableInstanceId], new Domain.ValueObjects.PeriodKey(instance.PeriodKey), Security.LateRowsOf.Page, ct)
+                             [tableInstanceId], new Domain.ValueObjects.PeriodKey(instance.PeriodKey),
+                             snapshot.YearLayout ? Security.LateRowsOf.Month : Security.LateRowsOf.Page, ct)
                          .ConfigureAwait(false) is { Count: > 0 } late)
             {
                 // R4: the first month holds the rows of the whole year; approved, its page shows those it was approved with.
                 // The page is taken from these rows below, so its rows, its number of rows and its token have no late one either.
-                rowIds = Security.LateRows.Without(rowIds, late);
+                // F13: the page of a year shows them, marked: the sums of the approved month leave them out.
+                if (snapshot.YearLayout)
+                {
+                    notCounted = late;
+                }
+                else
+                {
+                    rowIds = Security.LateRows.Without(rowIds, late);
+                }
             }
         }
 
@@ -572,7 +582,8 @@ public sealed class GetTableSliceHandler(
         // запит на колонку зробив би шістдесят походів у базу там, де
         // бюджет усього зрізу — 1.5 с.
         var symbolById = detail == SliceDetail.Full
-            ? (await units.GetAsync(ct).ConfigureAwait(false)).Units.Values.ToDictionary(u => u.Id, u => u.Code)
+            ? (await units.GetAsync(ct).ConfigureAwait(false)).Units.Values
+                .ToDictionary(u => u.Id, u => Units.UnitSymbolText.Of(u).Get(language) ?? u.Code)
             : [];
 
         // ⛔ Директива «правила методологій на сторінці»: оператор мав
@@ -635,7 +646,9 @@ public sealed class GetTableSliceHandler(
             {
                 AddedAfterApprovalOf = approvedWithout.GetValueOrDefault(c.Id),
                 IsLeftOut = lateCells.LeftOut.Contains(c.Id),
+                LeavesLateRowsOut = notCounted.Count > 0 && Security.LateRows.AreLeftOutOf(c, instance.PeriodKey),
                 ShowTotal = c.ShowsTotal,
+                UnitColumnCode = RowUnits.UnitColumnOf(table, c, readable.CanReadColumn)?.Code,
             })
             .ToList();
 
@@ -754,7 +767,11 @@ public sealed class GetTableSliceHandler(
                 IsOrphaned: orphans.TryGetValue(r.RowId, out var orph) && orph,
                 Style: StyleOf(styleById, r.Def?.StyleId),
                 Defaults: RowDefaults(r.Def, visibleColumnCodes),
-                ParentRowKey: r.Def?.ParentRowDefId is { } parentId ? rowKeyByDefId.GetValueOrDefault(parentId) : null))
+                ParentRowKey: r.Def?.ParentRowDefId is { } parentId ? rowKeyByDefId.GetValueOrDefault(parentId) : null,
+                UnitId: r.Def?.UnitId)
+            {
+                AddedAfterApproval = notCounted.Contains(r.RowId),
+            })
             .ToList();
 
         // 5. Компактні мапи: grid має одразу знати, що сіре і чому (заборони),
@@ -808,7 +825,8 @@ public sealed class GetTableSliceHandler(
                 .ConfigureAwait(false);
         var calcErrors = formulaErrors is not null && (instance.HasFormulaErrors || ownerOfComputed is { Count: > 0 })
             ? await CalcErrorsAsync(
-                    documentId, tableInstanceId, table.Id, instance.PeriodKey, ownerOfComputed, mask, anyPeriodScope, snapshot, ct)
+                    documentId, tableInstanceId, table.Id, instance.PeriodKey, ownerOfComputed, mask, anyPeriodScope, snapshot, profile,
+                    language, ct)
                 .ConfigureAwait(false)
             : null;
 
@@ -858,7 +876,8 @@ public sealed class GetTableSliceHandler(
     /// </summary>
     private async Task<IReadOnlyDictionary<string, CellCalcErrorDto>?> CalcErrorsAsync(
         long documentId, long tableInstanceId, int tableDefId, int periodKey, IReadOnlyDictionary<int, int>? owners, SliceCellMask mask,
-        DocumentReadScope anyPeriod, Domain.Entities.Configuration.TemplateVersionSnapshot snapshot, CancellationToken ct)
+        DocumentReadScope anyPeriod, Domain.Entities.Configuration.TemplateVersionSnapshot snapshot, AccessProfile profile, string language,
+        CancellationToken ct)
     {
         // A copy left in the opened month is no longer worked out: the state of a cell is the one in the month of its number.
         var rows = owners is { Count: > 0 }
@@ -868,6 +887,9 @@ public sealed class GetTableSliceHandler(
                 .ReadInstancesAsync([tableInstanceId], new Domain.ValueObjects.PeriodKey(periodKey), ct)
                 .ConfigureAwait(false);
         var result = new Dictionary<string, CellCalcErrorDto>(StringComparer.Ordinal);
+
+        // Registry searches that found nothing: their registries are read in one command after the loop, only when there are any.
+        var searches = new List<(string Cell, (string Registry, string Value) Search, (int ColumnDefId, long EntryId)? Entry)>();
 
         // The source of a mark lies in its own period (Q-17: and its column in its own month), as in the list of calculation issues.
         var scopes = new Dictionary<int, DocumentReadScope>();
@@ -914,6 +936,39 @@ public sealed class GetTableSliceHandler(
             }
 
             result[cell] = new CellCalcErrorDto(row.Kind, row.ErrorCode, row.Since, source);
+            if (registries is not null && Recalculation.FormulaErrorInputs.Search(row.InputsJson) is { } search)
+            {
+                // As in the list of issues: what comes from an input is shown to a reader of every input.
+                var inputs = Recalculation.FormulaErrorInputs.Parse(row.InputsJson);
+                var seen = true;
+                foreach (var input in inputs)
+                {
+                    var scope = await InAsync(row.PeriodKey + input.PeriodOffset).ConfigureAwait(false);
+                    seen &= scope.CanReadTable(input.TableDefId) && scope.CanReadColumn(input.ColumnDefId);
+                }
+
+                if (seen)
+                {
+                    searches.Add((cell, search, Recalculation.FormulaErrorInputs.EntryOf(inputs, search.Value)));
+                }
+            }
+        }
+
+        if (searches.Count > 0)
+        {
+            var texts = new Registries.RegistryMissTexts(registries);
+            await texts.LoadAsync(searches.Select(s => s.Search.Registry), ct).ConfigureAwait(false);
+            var shown = searches
+                .Select(s => (s.Cell, s.Entry, Miss: texts.Of(s.Search, profile, anyPeriod.ProjectId, language)))
+                .Where(s => s.Miss is not null)
+                .ToList();
+            var entries = shown.Select(s => s.Entry).OfType<(int ColumnDefId, long EntryId)>().ToHashSet();
+            var names = entries.Count == 0 ? null : await formulaErrors!.LookupNamesAsync(entries, ct).ConfigureAwait(false);
+            foreach (var (cell, entry, miss) in shown)
+            {
+                var name = entry is { } key && names is not null && names.TryGetValue(key, out var text) ? text.Get(language) : null;
+                result[cell] = result[cell] with { Miss = string.IsNullOrEmpty(name) ? miss : miss! with { Value = name } };
+            }
         }
 
         return result.Count == 0 ? null : result;
@@ -1004,8 +1059,11 @@ public sealed class GetTableSliceHandler(
                 : await cellSources!.ReadValuesAsync(tableInstanceId, periodKey, ct).ConfigureAwait(false);
 
         var manual = new Dictionary<string, FormulaManualCellDto>(StringComparer.Ordinal);
+        var typed = new List<string>();
         if (formulaOverrides is not null)
         {
+            var columnById = table.Columns.ToDictionary(c => c.Id);
+
             // Marks of other months are read by the key of the row, in one command as before.
             IEnumerable<(string? RowKey, FormulaOverrideMark Mark)> marks = owners is { Count: > 0 }
                 ? (await formulaOverrides
@@ -1031,9 +1089,21 @@ public sealed class GetTableSliceHandler(
                         };
                     }
 
+                    // P61: the formula is gone, the typed number can still be corrected and cleared.
+                    if (policy.HasLostFormula(rowKey!, columnById[mark.ColumnDefId]) && bindings?.ContainsKey((rowKey!, mark.ColumnDefId)) != true)
+                    {
+                        cell = cell with { Source = FormulaManualCellDto.NoSource };
+                        typed.Add(key);
+                    }
+
                     manual[key] = cell;
                 }
             }
+        }
+
+        if (typed.Count > 0)
+        {
+            overridableCells = [.. overridableCells.Union(typed, StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         }
 
         // ⚠ Право — проєктне (храповик ФВ-6.8: через `PermissionCheck.IsGrantedIn`); симуляція не пише нічого.

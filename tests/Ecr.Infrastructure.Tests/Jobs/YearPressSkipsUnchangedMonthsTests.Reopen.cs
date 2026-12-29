@@ -81,7 +81,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     }
 
     /// <summary>Другий аркуш: таблиця з екземплярами всіх місяців і власна методологія (своя версія у фейку оркестратора).</summary>
-    private async Task<int> SecondSheetAsync(TestDocumentBuilder builder, TestDocument document)
+    private async Task<int> SecondSheetAsync(TestDocumentBuilder builder, TestDocument document, DateTime? createdAt = null)
     {
         var tag = Guid.NewGuid().ToString("N")[..8];
         await using var db = builder.CreateContext();
@@ -102,7 +102,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         foreach (var month in Months)
         {
             var id = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
-            db.TableInstances.Add(new TableInstance(new PeriodKey(month), id, document.DocumentId, table.Id, Baseline));
+            db.TableInstances.Add(new TableInstance(new PeriodKey(month), id, document.DocumentId, table.Id, createdAt ?? Baseline));
         }
 
         var methodology = new Methodology(EcrCode.Create($"P02_{tag}"), Text("m2"));

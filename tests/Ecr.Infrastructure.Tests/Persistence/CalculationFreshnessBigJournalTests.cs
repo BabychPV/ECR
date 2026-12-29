@@ -58,11 +58,7 @@ public sealed class CalculationFreshnessBigJournalTests(SqlServerFixture sql)
         int[] keys = [.. Enumerable.Range(first, months)];
         int[] tables = [edited ? document.TableDefId : other.TableDefId];
 
-        // The first call compiles the plan, the second one is the price.
-        await AskAsync();
-        var before = await PagesAsync(db);
-        var answer = await AskAsync();
-        var pages = await PagesAsync(db) - before;
+        var (pages, answer) = await PagesOf.SmallestAsync(db, AskAsync);
 
         Assert.Equal(keys, answer.Keys.Order());
         Assert.All(answer.Values, a => Assert.Equal((RunAt, edited ? RunAt.AddHours(2) : (DateTime?)null), (a.RunStartedAt!.Value, a.LastInputAt)));
@@ -99,7 +95,4 @@ public sealed class CalculationFreshnessBigJournalTests(SqlServerFixture sql)
 
             UPDATE STATISTICS aud.CellChange;
             """);
-
-    private static Task<long> PagesAsync(EcrDbContext db)
-        => db.Database.SqlQuery<long>($"SELECT logical_reads AS [Value] FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
 }

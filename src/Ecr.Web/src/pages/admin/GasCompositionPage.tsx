@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Anchor, Badge, Button, Group, Text } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useSearchParams } from 'react-router-dom';
@@ -16,7 +16,7 @@ import {
   type GasStreamDetail,
   type GasStreamListItem,
 } from '@/features/gasComposition/api';
-import { sumNotCheckedText } from '@/features/gasComposition/sumText';
+import { rounded, sumNotCheckedText } from '@/features/gasComposition/sumText';
 import { StreamFormModal } from '@/features/gasComposition/StreamFormModal';
 import { formatDateTime } from '@/shared/format';
 import { t } from '@/shared/i18n';
@@ -30,9 +30,10 @@ import { showApiError, showDone, showWarning } from '@/shared/ui/notify';
 import type { StatItem } from '@/shared/ui/StatStrip';
 import { TwoLine } from '@/shared/ui/TwoLine';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /** Flow drawer — a lazy chunk: closed by default, the list route does not pay for it. */
-const StreamDetailBody = lazy(() => import('@/features/gasComposition/StreamDetailBody'));
+const StreamDetailBody = lazyPart(() => import('@/features/gasComposition/StreamDetailBody'));
 
 /** Value of the flow drawer's `?panel=`. */
 export function streamPanelId(id: number): string {
@@ -99,7 +100,7 @@ function withRecalculation(done: string, result: GasChangeResult): string {
 }
 
 /**
- * Gas composition (D-NEW, human 24.11): flows with cases and composition versions, owner — ECR. The list — filters and Σ check;
+ * Gas composition (D-610, human 24.11): flows with cases and composition versions, owner — ECR. The list — filters and Σ check;
  * flow drawer — version scale of each case and an editor. While ECR has no flow at all, at the top — a one-time import from
  * FLERT (FLERT is only read).
  */
@@ -191,14 +192,16 @@ export function GasCompositionPage(): JSX.Element {
   const filtered = query.length > 0 || location !== null || sour !== null || stat !== null;
 
   const all = streams ?? [];
+  const sumCheck = list.data?.sumCheck ?? null;
+  // No registries yet: there is no limit to name, and nothing to count.
+  const lowSum = sumCheck === null ? '—' : rounded(Number(sumCheck.lowSumBelow));
   const stats: readonly [StatItem, StatItem, StatItem, StatItem] = [
     { id: 'streams', label: t('gasComposition.statStreams'), value: all.length, filter: false },
     { id: DeviatingStat, label: t('gasComposition.statDeviating'), value: all.filter((s) => s.deviatingVersions > 0).length },
-    { id: LowSumStat, label: t('gasComposition.statLowSum'), value: all.filter((s) => s.lowSumVersions > 0).length },
+    { id: LowSumStat, label: t('gasComposition.statLowSum', { limit: lowSum }), value: all.filter((s) => s.lowSumVersions > 0).length },
     { id: NoCompositionStat, label: t('gasComposition.statNoComposition'), value: all.filter((s) => s.noCompositionVersions > 0).length },
   ];
 
-  const sumCheck = list.data?.sumCheck ?? null;
   const sumCompared = sumCheck !== null && sumCheck.tolerance !== null;
 
   const columns: readonly DataTableColumn<GasStreamListItem>[] = [
@@ -240,7 +243,7 @@ export function GasCompositionPage(): JSX.Element {
       key: 'deviatingVersions',
       label: t('gasComposition.col.sum'),
       sortValue: (s) => s.deviatingVersions,
-      // Marks the person looks for: «no composition» and «Σ < 90 %» — separate from the general «not 100 %».
+      // Marks the person looks for: «no composition» and a Σ below the limit — separate from the general «not 100 %».
       render: (s) =>
         s.deviatingVersions === 0 ? (
           <Text span size="sm" c="dimmed">
@@ -255,7 +258,7 @@ export function GasCompositionPage(): JSX.Element {
             )}
             {s.lowSumVersions > 0 && (
               <Badge size="sm" variant="light" color="statusWarning">
-                {t('gasComposition.badgeLowSum', { count: s.lowSumVersions })}
+                {t('gasComposition.badgeLowSum', { limit: lowSum, count: s.lowSumVersions })}
               </Badge>
             )}
             {s.deviatingVersions - s.noCompositionVersions - s.lowSumVersions > 0 && (

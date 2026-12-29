@@ -1,7 +1,7 @@
 import { useMemo, useState, type JSX } from 'react';
 import { Accordion, Button, Group, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { periodNameOf } from '@/features/documents/documentPeriod';
 import { t } from '@/shared/i18n';
 import { statusKey } from '@/shared/ui/StatusBadge';
 import { sheetCodeLabel, sheetDisplayName } from './sheetDisplay';
@@ -23,23 +23,23 @@ export interface WaiveTarget {
   readonly rejectedMonths: readonly number[];
 }
 
-function month(periodKey: number): string {
-  return formatPeriodKey(periodKey) || String(periodKey);
-}
-
-/** A list month; rejected — with the same state word as the sheet badge. */
-function monthText(periodKey: number, rejected: readonly number[]): string {
-  return rejected.includes(periodKey) ? `${month(periodKey)} (${t(statusKey('sheet', 'Rejected'))})` : month(periodKey);
+/** A period of the list; rejected — with the same state word as the sheet badge. */
+function monthText(periodKey: number, rejected: readonly number[], kind: string | undefined): string {
+  const name = periodNameOf(periodKey, kind);
+  return rejected.includes(periodKey) ? `${name} (${t(statusKey('sheet', 'Rejected'))})` : name;
 }
 
 /** Sheets of the open group: a separate document request (review #1257), mounted only by the open group. */
 function DocumentSheets({
   projectId,
+  periodKind,
   document,
   canWaive,
   onWaive,
 }: {
   readonly projectId: number;
+  /** `PeriodKind` of the project. */
+  readonly periodKind: string | undefined;
   readonly document: ArchivePendingDocument;
   readonly canWaive: boolean;
   readonly onWaive: (target: WaiveTarget) => void;
@@ -81,7 +81,7 @@ function DocumentSheets({
                 {sheetDisplayName(sheet)}
               </Text>
             <Text size="xs" c="dimmed">
-              {sheet.periodKeys.map((key) => monthText(key, sheet.rejectedPeriodKeys)).join(', ')}
+              {sheet.periodKeys.map((key) => monthText(key, sheet.rejectedPeriodKeys, periodKind)).join(', ')}
             </Text>
           </Stack>
           {canWaive && (
@@ -126,11 +126,14 @@ function DocumentSheets({
  */
 export function ReturnedByDocument({
   projectId,
+  periodKind,
   documents,
   canWaive,
   onWaive,
 }: {
   readonly projectId: number;
+  /** `PeriodKind` of the project. */
+  readonly periodKind: string | undefined;
   readonly documents: readonly ArchivePendingDocument[];
   readonly canWaive: boolean;
   readonly onWaive: (target: WaiveTarget) => void;
@@ -181,7 +184,7 @@ export function ReturnedByDocument({
                 </Accordion.Control>
                 <Accordion.Panel>
                   {open.includes(value) && (
-                    <DocumentSheets projectId={projectId} document={document} canWaive={canWaive} onWaive={onWaive} />
+                    <DocumentSheets projectId={projectId} periodKind={periodKind} document={document} canWaive={canWaive} onWaive={onWaive} />
                   )}
                 </Accordion.Panel>
               </Accordion.Item>

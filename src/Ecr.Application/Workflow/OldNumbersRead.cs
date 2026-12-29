@@ -109,6 +109,7 @@ public sealed class OldNumbersRead(
     private readonly Dictionary<(int TableDefId, int? ColumnDefId), Node[]> _formulasOfSource = [];
     private Dictionary<(int FormulaId, int Month), long>? _old;
     private CalculationFreshness? _here;
+    private readonly Dictionary<int, CalculationFreshness> _whole = [];
     private List<int> _months = [];
 
     /// <summary>Year layout: the states of its months, the months there are, and the number of the month each column of a table of the year is of.</summary>
@@ -118,6 +119,12 @@ public sealed class OldNumbersRead(
 
     /// <summary>Year layout: the tables with a column of the year that takes a number; the formula of a row, which names no column, fills it too.</summary>
     private HashSet<int> _tablesOfYear = [];
+
+    /// <summary>
+    /// Year layout: the months of the rows a formula fills in a table whose rows are the months. Such a table is kept in the first month, and the row of
+    /// an open month is calculated there although the first month is approved (G19).
+    /// </summary>
+    private Dictionary<int, List<int>> _rowMonths = [];
 
     /// <summary>The months to be recalculated before the sheet holds no old number; empty - it reads none, or it is approved and keeps its numbers.</summary>
     /// <param name="sheetDefId">Sheet.</param>
@@ -292,6 +299,12 @@ public sealed class OldNumbersRead(
             .SelectMany(t => t.Columns)
             .Where(c => !c.IsMonthColumn || (c.MonthNumber is { } number && months.Contains(before + number)))
             .ToDictionary(c => c.Id, c => c.IsMonthColumn ? c.MonthNumber!.Value : FirstMonth);
+        _rowMonths = tables.Where(RowMonths.Has)
+            .SelectMany(t => t.Formulas.Where(f => !f.IsDeleted), (t, f) => (
+                f.Id, Months: t.Rows.Where(r => !r.IsDeleted && (f.RowDefId is null || r.Id == f.RowDefId))
+                    .Select(r => RowMonths.Of(snapshot, t.Id, r.RowKeyValue)).OfType<byte>().Select(m => before + m).Distinct().Where(months.Contains).ToList()))
+            .Where(f => f.Months.Count > 0)
+            .ToDictionary(f => f.Id, f => f.Months);
     }
 
     /// <summary>As <see cref="Recalculation.FormulaOutputs.TotalsOfRows"/>: a formula that names no column fills only those that take a number.</summary>
@@ -359,6 +372,11 @@ public sealed class OldNumbersRead(
             : await Documents.Issues.SheetMonthState
                 .FreshnessManyAsync(methodologies, documentId, _months, tableDefIds: null, ct).ConfigureAwait(false);
         _here = freshness.GetValueOrDefault(periodKey);
+        foreach (var (month, state) in freshness)
+        {
+            _whole.TryAdd(month, state);
+        }
+
         var states = _known = _months.Where(m => freshness.GetValueOrDefault(m) is not null).ToDictionary(m => m, m => WithWholeApproval(freshness[m]));
         var suspects = states.Where(m => m.Value.FormulaRegistries.Count > 0 || m.Value.RegistriesBeforeSheetRun.Count > 0 || m.Value.LostFormulaTables.Count > 0
                                             || (m.Value.HeaderChangedAt is not null && _readHeader.Count > 0) || m.Value.RenamedSheetTables.Count > 0)
@@ -391,17 +409,16 @@ public sealed class OldNumbersRead(
         {
             // A month on another template version, after a move "from month", names tables of that version, and nothing here says which sheet they are of:
             // it may be any, as in TablesBehind. A recalculation of the month takes the mark away.
-            foreach (var (table, at) in states[month].LostFormulaTables)
+            // Of a renamed sheet only the formulas that show its name count (ChangesRead).
+            foreach (var (marked, moments) in new[] { (states[month].LostFormulaTables, _lost), (states[month].RenamedSheetTables, _renamed) })
             {
-                foreach (var sheet in sheetOfTable.TryGetValue(table, out var ofTable) ? [ofTable] : snapshot.Sheets.Select(s => s.Id))
+                foreach (var (table, at) in marked)
                 {
-                    _lost[(sheet, month)] = _lost.TryGetValue((sheet, month), out var foundBefore) && foundBefore > at ? foundBefore : at;
+                    foreach (var sheet in sheetOfTable.TryGetValue(table, out var ofTable) ? [ofTable] : snapshot.Sheets.Select(s => s.Id))
+                    {
+                        moments[(sheet, month)] = moments.TryGetValue((sheet, month), out var foundBefore) && foundBefore > at ? foundBefore : at;
+                    }
                 }
-            }
-
-            foreach (var (table, at) in states[month].RenamedSheetTables.Where(t => sheetOfTable.ContainsKey(t.Key)))
-            {
-                _renamed[(sheetOfTable[table], month)] = at;
             }
 
             // Only the tables that have not been calculated since: the month stays marked for an approved sheet whatever is calculated.
@@ -476,6 +493,12 @@ public sealed class OldNumbersRead(
                 && states.GetValueOrDefault(month)?.NumbersSince?.OfYear(formula.SheetDefId) is { } ofYear && ofYear >= changed)
             {
                 renewedAt = ofYear;
+            }
+
+            if (renewedAt is null && !followsOpenMonths && since is { } unseen
+                && states.GetValueOrDefault(month) is { } approvedIn && IsApproved(approvedIn, month, formula.SheetDefId))
+            {
+                renewedAt = MayHoldSince((formula.SheetDefId, month), unseen);
             }
 
             // An approved sheet keeps its number, but one calculated after the change and before the approval is new, and its readers may hold the old one.
@@ -565,13 +588,65 @@ public sealed class OldNumbersRead(
         return run is not null && !(submitted < run) ? run : submitted;
     }
 
+    /// <summary>
+    /// For an approved sheet submitted after that moment while a registry was being saved: whether the change is in its numbers is not known. Nobody can
+    /// calculate them any more, so its readers are what can be made right: once calculated after the submission they agree with it either way.
+    /// </summary>
+    private DateTime? MayHoldSince((int SheetDefId, int Month) sheet, DateTime at)
+        => _submitted.TryGetValue(sheet, out var submission) && submission.ReadAt == SubmissionReadAt.BeforeAnyChange && submission.SubmittedAt >= at
+            ? submission.SubmittedAt
+            : null;
+
     /// <summary>The number of the sheet is calculated with what was new at that moment.</summary>
     private bool HasSeen((int SheetDefId, int Month) sheet, DateTime at) => NewSince(sheet, at) is not null;
 
     /// <summary>The months other than this one that no recalculation may write; two questions, and only when something is old.</summary>
-    private async Task<HashSet<int>> FrozenAsync(CancellationToken ct)
+    private Task<HashSet<int>> FrozenAsync(CancellationToken ct) => FrozenAsync([.. _months.Where(m => m != periodKey)], ct);
+
+    /// <summary>A copy of a sheet asks.</summary>
+    internal bool IsOfCopy => readerCopy is not null;
+
+    /// <summary>The state of months, asked for the whole document: what the caller knows, and one command for the rest. Kept for the other sheets.</summary>
+    /// <param name="months">Months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<IReadOnlyDictionary<int, CalculationFreshness>> WholeAsync(IReadOnlyCollection<int> months, CancellationToken ct)
     {
-        var others = _months.Where(m => m != periodKey).ToList();
+        if (asked is not null)
+        {
+            _whole.TryAdd(periodKey, asked);
+        }
+
+        foreach (var month in months.Where(m => known?.ContainsKey(m) == true))
+        {
+            _whole.TryAdd(month, known![month]);
+        }
+
+        var unknown = months.Where(m => !_whole.ContainsKey(m)).Distinct().ToList();
+        if (unknown.Count == 1)
+        {
+            _whole[unknown[0]] = await Documents.Issues.SheetMonthState
+                .FreshnessAsync(methodologies, documentId, unknown[0], tableDefIds: null, ct).ConfigureAwait(false);
+        }
+        else if (unknown.Count > 1)
+        {
+            foreach (var (month, state) in await Documents.Issues.SheetMonthState
+                         .FreshnessManyAsync(methodologies, documentId, unknown, tableDefIds: null, ct).ConfigureAwait(false))
+            {
+                _whole[month] = state;
+            }
+        }
+
+        return months.Distinct().Where(_whole.ContainsKey).ToDictionary(m => m, m => WithWholeApproval(_whole[m]));
+    }
+
+    /// <summary>Whether a result named by a month column is kept in that month: a year layout, and not a copy, which keeps all of its numbers itself.</summary>
+    internal bool KeepsResultsByMonth => yearLayout && readerCopy is null;
+
+    /// <summary>Those of the months that no recalculation may write.</summary>
+    /// <param name="others">Months other than this one.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<HashSet<int>> FrozenAsync(IReadOnlyCollection<int> others, CancellationToken ct)
+    {
         if (periods is null || others.Count == 0)
         {
             return [];
@@ -626,7 +701,7 @@ public sealed class OldNumbersRead(
     /// <summary>
     /// A number an approved first month keeps for the whole year, and a recalculation writes all the same: it is made of months, and one of them is open
     /// for its sheet. The kinds of a version are worked out once and stay beside its dependencies. Not of the copy that asks: it keeps every number in its
-    /// own month, and the approval of the original says nothing about it.
+    /// own month, and the approval of the original says nothing about it. The same goes for the row of an open month, kept in the first one.
     /// </summary>
     private bool FollowsOpenMonths(Node formula, int month)
         => _yearMonths.Count > 0 && month == _yearMonths[0] && formula.SheetDefId != readerCopy?.SheetDefId
@@ -634,7 +709,8 @@ public sealed class OldNumbersRead(
            && IsApproved(first, month, formula.SheetDefId)
            && !NotInDocument(formula.SheetDefId)
            && _yearMonths.Exists(m => !IsApprovedIn(m, formula.SheetDefId))
-           && IsMadeOfMonths(formula);
+           && (IsMadeOfMonths(formula)
+               || (_rowMonths.TryGetValue(formula.FormulaId, out var rows) && rows.Exists(m => !IsApprovedIn(m, formula.SheetDefId))));
 
     /// <summary>This month and those its formulas may read, step by step, whatever sheet they are of.</summary>
     private List<int> MonthsThatMayBeRead()
@@ -727,7 +803,8 @@ public sealed class OldNumbersRead(
         => _yearMonths.Count > 0
            && _known.GetValueOrDefault(_yearMonths[0]) is { ApprovedSheets.Count: > 0 } first
            && _formulasByTable!.SelectMany(t => t)
-               .Any(n => n.SheetDefId != readerCopy?.SheetDefId && first.ApprovedSheets.Contains(n.SheetDefId) && IsMadeOfMonths(n));
+               .Any(n => n.SheetDefId != readerCopy?.SheetDefId && first.ApprovedSheets.Contains(n.SheetDefId)
+                         && (_rowMonths.ContainsKey(n.FormulaId) || IsMadeOfMonths(n)));
 
     private bool IsMadeOfMonths(Node formula)
         => (_kinds ??= SharedNumberKinds.Of(snapshot, _dependencies)).Kind(formula.FormulaId) is SharedNumberKind.Total or SharedNumberKind.OfMonths;

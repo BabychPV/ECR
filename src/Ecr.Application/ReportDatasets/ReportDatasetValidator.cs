@@ -489,6 +489,9 @@ public static class ReportDatasetValidator
         }
     }
 
+    /// <summary>The column of the report views with the number of the copy of the sheet; the original is 1.</summary>
+    private const string SheetCopyColumn = "_SheetCopyOrdinal";
+
     /// <summary>
     /// Приєднання джерела (PLAN.md, розд. 14): псевдонім, ціль, ключі, наявність вʼюхи й колонок ключів, рід типів ключів.
     /// Повертає колонки кожного приєднання за псевдонімом (<c>null</c> — приєднання не звірялось); шапка документа — завжди.
@@ -669,6 +672,20 @@ public static class ReportDatasetValidator
                         parameters: P(("join", join.Alias), ("sourceColumn", key.Source), ("joinColumn", key.Target),
                             ("from", left.TypeName), ("to", right.TypeName))));
                 }
+            }
+
+            // D06: a copy of a sheet has the row keys of the original. Without the copy among the keys every row meets the rows of all copies,
+            // and the report counts double. A sheet may have no copies at all, so this is a warning. An unused join is not in the view.
+            if (join.Kind == ReportDatasetJoinKind.TemplateTable && mapped.Contains(join.Alias) && join.Keys is { Count: > 0 }
+                && !join.Keys.Any(k => string.Equals(k.Target, SheetCopyColumn, StringComparison.OrdinalIgnoreCase)))
+            {
+                result.Add(new DatasetDiagnostic(
+                    DatasetDiagnosticLevel.Warning,
+                    "rds.check.joinSheetCopy",
+                    $"Source {ordinal}, join '{join.Alias}': the keys do not name the copy of the sheet ({SheetCopyColumn}). A copy has the row keys "
+                    + $"of the original, so where a sheet has a copy the rows and sums are doubled. Add the key {SheetCopyColumn} = {SheetCopyColumn}.",
+                    ordinal,
+                    MessageParams: P(("join", join.Alias), ("joinColumn", SheetCopyColumn))));
             }
 
             if (!mapped.Contains(join.Alias))

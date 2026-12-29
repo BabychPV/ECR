@@ -115,7 +115,7 @@ export function UserMenu({
            * a screen reader needs a role that promises an action.
            */}
           <Button variant="subtle" size="xs">
-            <span className="ecr-ellipsis">{userName}</span>
+            <span className="ecr-ellipsis ecr-user-name" title={userName}>{userName}</span>
           </Button>
         </Menu.Target>
 

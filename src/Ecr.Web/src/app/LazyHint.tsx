@@ -1,25 +1,18 @@
 import { cloneElement, useEffect, useId, useLayoutEffect, useRef, useState, type ComponentProps, type JSX, type ReactElement } from 'react';
 import type { FloatingPosition } from '@mantine/core';
 import type { Hint as HintComponent } from '@/shared/ui/Hint';
+import { loadOnce, loadWithSecondTry } from '@/shared/ui/loadOnce';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /** Атрибут, за яким знаходимо тригер після заміни (див. `LazyHint`). */
 const TriggerAttribute = 'data-lazy-hint';
 
-let loadedHint: typeof HintComponent | null = null;
-let loading: Promise<void> | null = null;
-
-function loadHint(): Promise<void> {
-  loading ??= import('@/shared/ui/Hint').then((module) => {
-    loadedHint = module.Hint;
-  });
-
-  return loading;
-}
+const hint = loadOnce(async () => (await import('@/shared/ui/Hint')).Hint);
 
 // Запит чанка стартує вже з імпортом модуля каркаса, а не з першого ефекту
 // тригера: до першого кадру меню чанк зазвичай уже є, і підміна нікого не
 // застає під фокусом.
-void loadHint();
+preloadPart(hint.load);
 
 function findTrigger(key: string): HTMLElement | undefined {
   return [...document.querySelectorAll<HTMLElement>(`[${TriggerAttribute}]`)].find(
@@ -62,18 +55,18 @@ export function LazyHint({
   children: ComponentProps<typeof HintComponent>['children'];
 }): JSX.Element {
   const key = useId();
-  const [Hint, setHint] = useState<typeof HintComponent | null>(() => loadedHint);
+  const [Hint, setHint] = useState<typeof HintComponent | null>(() => hint.now());
   const restoreFocus = useRef(false);
 
   useEffect(() => {
     if (Hint !== null) return undefined;
 
     let live = true;
-    void loadHint().then(() => {
-      if (!live) return;
+    void loadWithSecondTry(hint).then((loaded) => {
+      if (!live || loaded === null) return;
       const active = document.activeElement;
       restoreFocus.current = active instanceof HTMLElement && active.getAttribute(TriggerAttribute) === key;
-      setHint(() => loadedHint);
+      setHint(() => loaded);
     });
 
     return () => {

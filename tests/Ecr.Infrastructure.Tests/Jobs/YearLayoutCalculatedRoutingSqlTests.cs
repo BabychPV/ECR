@@ -251,7 +251,7 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests(SqlServerFixture
 
     // ── Закритий січень (якір) і вікно проєкту ───────────────────────────
     // ✎ recalc-window (рішення людини 12.12, план «вікно проєкту» §1.2, §6 п. 5): виняток «закритий якір року пише лише
-    // не-місячні цілі» (B24, D-NEW-3) ПРИБРАНО. Тести «B24_річна_розкладка_закритий_січень_якір_пише_неmісячний_підсумок_…»,
+    // не-місячні цілі» (B24, D-494) ПРИБРАНО. Тести «B24_річна_розкладка_закритий_січень_якір_пише_неmісячний_підсумок_…»,
     // «B24_річний_нічний_прогін_рахує_відкриті_місяці_і_підсумок_закритого_якоря» і «B74_якір_року_документа_другого_шаблону_…»
     // перевіряли саме його й замінені двома тестами правила вікна нижче; контролі відмови лишились (проєкт-чернетка
     // вікна не має — закритий відмовляє, як доти).
@@ -583,7 +583,8 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests(SqlServerFixture
                 formulaId, dependsOnKind: 0, world.Doc.TableDefId, rowKey: null, world.Doc.MonthColumnDefIds[m - 1],
                 filterJson: null, periodOffset: null, sortOrder: order++));
             dependencies.Add(FormulaDependency.ForFormula(
-                formulaId, dependsOnKind: 0, world.Doc.TableDefId, rowKey: null, world.Doc.ColumnDefIds[1],
+                formulaId, dependsOnKind: 0, world.Doc.TableDefId, rowKey: null,
+                world.Chain && m > 1 ? world.CalcMonth[m - 1] : world.Doc.ColumnDefIds[1],
                 filterJson: null, periodOffset: null, sortOrder: order++));
         }
 
@@ -633,7 +634,7 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests(SqlServerFixture
 
         for (var m = 1; m <= 12; m++)
         {
-            AddFormula(table, MonthFormulaBase + m, world.CalcMonth[m], $"[M{m}] * [IN]");
+            AddFormula(table, MonthFormulaBase + m, world.CalcMonth[m], world.Chain && m > 1 ? $"[M{m}] + [CM{m - 1}]" : $"[M{m}] * [IN]");
         }
 
         AddFormula(table, TotalFormulaId, world.Total, "[CM9]");
@@ -715,5 +716,6 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests(SqlServerFixture
         IReadOnlyDictionary<int, TestPeriodInstance> Others,
         Dictionary<int, int> CalcMonth,
         int Total,
-        IMetadataCache Metadata);
+        IMetadataCache Metadata,
+        bool Chain = false);
 }

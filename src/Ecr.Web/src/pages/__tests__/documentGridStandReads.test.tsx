@@ -31,4 +31,15 @@ it('a long table on the stand page: every read of the grid is answered by the pa
   expect(unanswered).toEqual([]);
   expect(client.getQueryState(queryKeys.slices.lostRows(9_001, 202_609))?.status).toBe('success');
   unmount();
+
+  // One that is missing here is named and does not lead to the login; what the real API answers (texts) comes through.
+  const login = new Response('{}', { status: 401 });
+  vi.stubGlobal('fetch', async (input: string) => (input.includes('missing') ? login : new Response('{"a":1}', { status: 200 })));
+  const page = window as unknown as { __standFetchInstalled?: boolean; __standUnanswered?: string[] };
+  page.__standFetchInstalled = false;
+  render(<MantineProvider><QueryClientProvider client={new QueryClient()}><MemoryRouter><DocumentGridGateStandPage /></MemoryRouter></QueryClientProvider></MantineProvider>).unmount();
+  page.__standUnanswered = [];
+  expect((await window.fetch('/api/v1/missing')).status).toBe(404);
+  expect(page.__standUnanswered).toEqual(['GET /api/v1/missing']);
+  expect(await (await window.fetch('/api/v1/texts')).json()).toEqual({ a: 1 });
 });

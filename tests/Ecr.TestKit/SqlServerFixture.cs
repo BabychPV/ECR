@@ -193,6 +193,9 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
         // Лише спільна база колекції; початкова точка — ПІСЛЯ розгортання схеми: її ріст не належить жодному тесту.
         if (_nameSuffix.Length == 0)
         {
+            // Now, while the database is empty: no later split has rows to move. A database of a test's own keeps the borders of the product.
+            await PartitionBounds.AddFarBordersAsync(ConnectionString).ConfigureAwait(false);
+
             Growth = new DatabaseGrowthTracker(ConnectionString);
             Growth.Sample("<розгортання схеми>");
             Shared = this;
@@ -672,6 +675,9 @@ public sealed partial class SqlServerFixture : IAsyncLifetime
 
         // Звітні набори (вʼюхи rpt.ds_*): читають стабільні вʼюхи з `05`, тому одразу після нього — як у розгортанні.
         await RunScriptAsync("17-rpt-datasets.sql").ConfigureAwait(false);
+
+        // The number of issues in the list of documents: a procedure, without which the program does not start.
+        await RunScriptAsync("18-document-issue-counts.sql").ConfigureAwait(false);
 
         // ⛔ `WR-02`. Табличні типи `doc.CellValueTvp` і `aud.CellChangeTvp`,
         // якими шлють батч `NormalizedCellStore` і `AuditWriter`. Без них

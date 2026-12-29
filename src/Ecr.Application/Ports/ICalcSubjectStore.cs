@@ -787,6 +787,9 @@ public sealed record CalcSubjectAttemptInfo(int PeriodKey, long RunId, bool Fail
 
     /// <summary>Why the current numbers are out of date (<c>CalcSubjectOutdated</c>); <c>null</c> — they are not.</summary>
     public string? OutdatedReason { get; init; }
+
+    /// <summary>The wrong gas compositions of the CURRENT run, whose numbers are shown, also when a later run failed; empty - none.</summary>
+    public IReadOnlyList<CalcSubjectComposition> Compositions { get; init; } = [];
 }
 
 /// <summary>✎ sync-months-outside-project (AC-2): rejected rows of a run.</summary>
@@ -968,7 +971,16 @@ public sealed record CalcSubjectEvaluation(
 
     /// <summary>Rows rejected by the script.</summary>
     public int RowsRejected => Rejections.Count;
+
+    /// <summary>The gas compositions the rows were calculated with although their components do not add up to 100 %, each once.</summary>
+    public IReadOnlyList<CalcSubjectComposition> Compositions { get; init; } = [];
 }
+
+/// <summary>A gas composition a calculation without a document used although its components do not add up to 100 %.</summary>
+/// <param name="CaseEntryId">The composition; <c>null</c> - the entry stands for the ones that are only counted.</param>
+/// <param name="Sum">Sum of its components, mol %; 0 - it has none; <c>null</c> - not one composition.</param>
+/// <param name="Count">How many compositions the entry stands for.</param>
+public sealed record CalcSubjectComposition(long? CaseEntryId, decimal? Sum, int Count = 1);
 
 /// <summary>✎ integ-flert-methodologies: відхилений рядок суб'єкта (проблема виду <c>CategoryRuleRejected</c>).</summary>
 /// <param name="RowKey">Ключ рядка джерела.</param>

@@ -124,7 +124,7 @@ internal sealed partial class StaleResultsMapCache(
 
     /// <summary>Рядок відбитка стану.</summary>
     public sealed record FingerprintRow(
-        long RunCount, long RunIdSum, int RunChecksum, long RegistryCount, int RegistryChecksum, long UseCount, long UseIdSum);
+        long RunCount, long RunIdSum, int RunChecksum, long RunFinishedSum, long RegistryCount, int RegistryChecksum, long UseCount, long UseIdSum);
 
     /// <summary>Карти кожного автора періоду: <c>userId → (документ → відколи)</c>.</summary>
     private sealed record AuthorMaps(IReadOnlyDictionary<int, IReadOnlyDictionary<long, DateTime?>> ByUser);
@@ -135,10 +135,11 @@ internal sealed partial class StaleResultsMapCache(
     /// </summary>
     private sealed record Entry(
         IReadOnlyDictionary<long, DateTime?>? Map, AuthorMaps? Authors, long Epoch, FingerprintRow Fingerprint,
-        DateTime ExpiresAt, TimeSpan Window, long DirtySeq, IReadOnlyDictionary<long, long?>? Runs = null);
+        DateTime ExpiresAt, TimeSpan Window, long DirtySeq, IReadOnlyDictionary<long, RunRef>? Runs = null);
 
     /// <summary>Актуальний прогін періоду: <c>Id</c> і область (<c>DocumentId</c> - лише цей документ; <c>null</c> - увесь проєкт).</summary>
-    private sealed record RunRef(long Id, long? DocumentId);
+    /// <remarks>H20: a run can stay after a recalculation without a change; only the moment it finished (ms) tells that it was calculated again.</remarks>
+    private sealed record RunRef(long Id, long? DocumentId, long? Finished);
 
     /// <summary>
     /// AN-155b: скільки документів ще лікує точкове оновлення після перемикання прогонів; більше - повне завантаження.
@@ -313,16 +314,20 @@ internal sealed partial class StaleResultsMapCache(
            && a.UseCount == b.UseCount && a.UseIdSum == b.UseIdSum;
 
     /// <summary>Актуальні прогони періоду: <c>Id → DocumentId</c> (дешевий запит: десятки-сотні рядків).</summary>
-    private async Task<IReadOnlyDictionary<long, long?>?> LoadRunsAsync(int periodKey, CancellationToken ct)
+    private async Task<IReadOnlyDictionary<long, RunRef>?> LoadRunsAsync(int periodKey, CancellationToken ct)
     {
         // Явна межа (LayerRules); понад неї набір не зберігається (null): точкове оновлення вимкнено, лишається повне.
         var rows = await db.Database
-            .SqlQuery<RunRef>($"SELECT Id, DocumentId FROM calc.CalculationRun WHERE Status = N'Current' AND PeriodKey = {periodKey}")
+            .SqlQuery<RunRef>($"""
+                SELECT Id, DocumentId, DATEDIFF_BIG(millisecond, '20200101', FinishedAt) AS Finished
+                  FROM calc.CalculationRun
+                 WHERE Status = N'Current' AND PeriodKey = {periodKey}
+                """)
             .OrderBy(r => r.Id)
             .Take(MaxTrackedRuns + 1)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return rows.Count > MaxTrackedRuns ? null : rows.ToDictionary(r => r.Id, r => r.DocumentId);
+        return rows.Count > MaxTrackedRuns ? null : rows.ToDictionary(r => r.Id);
     }
 
     private const int MaxTrackedRuns = 20_000;
@@ -351,10 +356,10 @@ internal sealed partial class StaleResultsMapCache(
                 }
 
                 var documents = new HashSet<long>();
-                foreach (var (_, documentId) in old.Runs!.Where(p => !current.ContainsKey(p.Key)).Concat(
-                    current.Where(p => !old.Runs!.ContainsKey(p.Key))))
+                foreach (var run in old.Runs!.Values.Where(r => current.GetValueOrDefault(r.Id) != r).Concat(
+                    current.Values.Where(r => !old.Runs!.ContainsKey(r.Id))))
                 {
-                    if (documentId is not { } scoped)
+                    if (run.DocumentId is not { } scoped)
                     {
                         return null;
                     }
@@ -571,41 +576,45 @@ internal sealed partial class StaleResultsMapCache(
         var log = logger;
         var max = maxDocuments;
 
-        _ = Task.Run(async () =>
+        // Without the execution context of the reader: neither its trace nor its other AsyncLocal values belong to the refresh.
+        using (ExecutionContext.SuppressFlow())
         {
-            try
+            _ = Task.Run(async () =>
             {
-                await using var scope = factory.CreateAsyncScope();
-                var backgroundDb = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
-                var loader = new StaleResultsMapCache(backgroundDb, null, null, null, log, max);
-                var runs = await loader.LoadRunsAsync(periodKey, CancellationToken.None).ConfigureAwait(false);
-                var (map, byUser) = await loader
-                    .LoadSnapshotAsync(authors, periodKey, CancellationToken.None).ConfigureAwait(false);
-
-                // Не затирати запис новішої епохи, що встиг покласти синхронний читач. Запис із новішим номером
-                // позначок затирається безпечно: його номер лишається старим, наступний читач полікує дельту.
-                var entry = new Entry(map, byUser, epochValue, fingerprint, time.UtcNow + Ttl, window, dirtySeq, runs);
-                if (!(memory.TryGetValue(key, out Entry? current) && current is not null && current.Epoch > epochValue))
+                try
                 {
-                    memory.Set(key, entry, Ttl + window);
-                }
+                    await using var scope = factory.CreateAsyncScope();
+                    var backgroundDb = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
+                    var loader = new StaleResultsMapCache(backgroundDb, null, null, null, log, max);
+                    var runs = await loader.LoadRunsAsync(periodKey, CancellationToken.None).ConfigureAwait(false);
+                    var (map, byUser) = await loader
+                        .LoadSnapshotAsync(authors, periodKey, CancellationToken.None).ConfigureAwait(false);
 
-                mine.TrySetResult(entry);
-            }
-            catch (Exception ex)
-            {
-                mine.TrySetException(ex);
-                _ = mine.Task.Exception;
-                if (log is not null)
-                {
-                    LogRefreshFailed(log, ex, periodKey);
+                    // Не затирати запис новішої епохи, що встиг покласти синхронний читач. Запис із новішим номером
+                    // позначок затирається безпечно: його номер лишається старим, наступний читач полікує дельту.
+                    var entry = new Entry(map, byUser, epochValue, fingerprint, time.UtcNow + Ttl, window, dirtySeq, runs);
+                    if (!(memory.TryGetValue(key, out Entry? current) && current is not null && current.Epoch > epochValue))
+                    {
+                        memory.Set(key, entry, Ttl + window);
+                    }
+
+                    mine.TrySetResult(entry);
                 }
-            }
-            finally
-            {
-                inFlight.TryRemove(flightKey, out _);
-            }
-        });
+                catch (Exception ex)
+                {
+                    mine.TrySetException(ex);
+                    _ = mine.Task.Exception;
+                    if (log is not null)
+                    {
+                        LogRefreshFailed(log, ex, periodKey);
+                    }
+                }
+                finally
+                {
+                    inFlight.TryRemove(flightKey, out _);
+                }
+            });
+        }
     }
 
     [LoggerMessage(
@@ -707,7 +716,7 @@ internal sealed partial class StaleResultsMapCache(
     /// <summary>Частина відбитка по довідниках: глобальна, не залежить від періоду (кешується <see cref="RegistryFingerprintTtl"/>).</summary>
     private sealed record RegistryPart(long RegistryCount, int RegistryChecksum, long UseCount, long UseIdSum);
 
-    private sealed record RunPart(long RunCount, long RunIdSum, int RunChecksum);
+    internal sealed record RunPart(long RunCount, long RunIdSum, int RunChecksum, long RunFinishedSum);
 
     /// <summary>Запис кешу довідників: значення, момент завантаження, епоха процесу на момент завантаження.</summary>
     private sealed record RegistryEntry(RegistryPart Part, DateTime LoadedAt, long Epoch);
@@ -721,23 +730,26 @@ internal sealed partial class StaleResultsMapCache(
         public void Dispose() => Gate.Dispose();
     }
 
+    /// <summary>The runs of the month: asked at every call.</summary>
+    internal static Task<RunPart> RunPartAsync(EcrDbContext db, int periodKey, CancellationToken ct)
+        => db.Database
+            .SqlQuery<RunPart>($"""
+                SELECT COUNT_BIG(*) AS RunCount, COALESCE(SUM(Id), 0) AS RunIdSum, COALESCE(CHECKSUM_AGG(CHECKSUM(Id)), 0) AS RunChecksum,
+                       COALESCE(SUM(DATEDIFF_BIG(millisecond, '20200101', FinishedAt)), 0) AS RunFinishedSum
+                  FROM calc.CalculationRun
+                 WHERE Status = N'Current' AND PeriodKey = {periodKey}
+                """)
+            .SingleAsync(ct);
+
     private async Task<FingerprintRow> FingerprintAsync(int periodKey, CancellationToken ct)
     {
         // Прогонова частина - на кожен виклик (міжпроцесна подія «Worker завершив прогін» видна одразу);
         // довідникова - з кешу на RegistryFingerprintTtl.
-        var run = await db.Database
-            .SqlQuery<RunPart>($"""
-                SELECT
-                    (SELECT COUNT_BIG(*) FROM calc.CalculationRun WHERE Status = N'Current' AND PeriodKey = {periodKey}) AS RunCount,
-                    (SELECT COALESCE(SUM(CAST(Id AS bigint)), 0) FROM calc.CalculationRun WHERE Status = N'Current' AND PeriodKey = {periodKey}) AS RunIdSum,
-                    (SELECT COALESCE(CHECKSUM_AGG(CHECKSUM(Id)), 0) FROM calc.CalculationRun WHERE Status = N'Current' AND PeriodKey = {periodKey}) AS RunChecksum
-                """)
-            .SingleAsync(ct)
-            .ConfigureAwait(false);
+        var run = await RunPartAsync(db, periodKey, ct).ConfigureAwait(false);
 
         var registry = await RegistryPartAsync(ct).ConfigureAwait(false);
         return new FingerprintRow(
-            run.RunCount, run.RunIdSum, run.RunChecksum,
+            run.RunCount, run.RunIdSum, run.RunChecksum, run.RunFinishedSum,
             registry.RegistryCount, registry.RegistryChecksum, registry.UseCount, registry.UseIdSum);
     }
 

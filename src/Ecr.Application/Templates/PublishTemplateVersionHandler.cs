@@ -4,6 +4,7 @@ using Ecr.Application.Errors;
 using Ecr.Application.Templates.Dto;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Enums;
 using Microsoft.Extensions.Logging;
 
 namespace Ecr.Application.Templates;
@@ -67,7 +68,7 @@ public sealed partial class PublishTemplateVersionHandler(
     /// Валідація не пройдена; у <c>Details</c> — перелік діагностик. Порожня
     /// причина відхиляється тим самим кодом до початку діагностик структури.
     /// </exception>
-    /// <returns>Which result columns the publication connected to methodologies, and which stay empty and why.</returns>
+    /// <returns>Which result columns the publication connected to methodologies, which stay empty and why, and which formulas combine different units.</returns>
     public async Task<TemplateConnectionsDto> PublishAsync(int templateVersionId, int userId, string reason, CancellationToken ct)
     {
         await ListTemplatesHandler
@@ -100,10 +101,13 @@ public sealed partial class PublishTemplateVersionHandler(
         // структурних обробниках.
         var templateId = 0;
         var connections = TemplateConnectionPlan.Empty;
+        IReadOnlyList<MixedUnitsDto> mixedUnits = [];
+        RecalcIntentRef? intent = null;
+        var began = clock.UtcNow;
         await uow.ExecuteInTransactionAsync(
             async token =>
             {
-                (templateId, connections) = await PublishLockedAsync(templateVersionId, userId, reason, token).ConfigureAwait(false);
+                (templateId, connections, intent, mixedUnits) = await PublishLockedAsync(templateVersionId, userId, reason, token).ConfigureAwait(false);
 
                 // The bindings of the version take effect now, whoever wrote them: the methodologies may reach registries of its tables.
                 if (jobs is not null)
@@ -112,6 +116,7 @@ public sealed partial class PublishTemplateVersionHandler(
                 }
             },
             ct).ConfigureAwait(false);
+        await MarkCalculatedMeanwhileAsync(connections, intent, began).ConfigureAwait(false);
         if (jobs is not null)
         {
             await RegistryUseTask.QueueAsync(jobs, templateVersionId, inTransaction: false, ct).ConfigureAwait(false);
@@ -126,11 +131,11 @@ public sealed partial class PublishTemplateVersionHandler(
         if (jobs is null)
         {
             await GenerateViewsBestEffortAsync(templateVersionId, ct).ConfigureAwait(false);
-            return connections.ToDto();
+            return connections.ToDto(mixedUnits);
         }
 
         await QueueViewsAsync(templateId, templateVersionId, userId, ct).ConfigureAwait(false);
-        return connections.ToDto();
+        return connections.ToDto(mixedUnits);
     }
 
     /// <summary>
@@ -172,8 +177,9 @@ public sealed partial class PublishTemplateVersionHandler(
         }
     }
 
-    /// <summary>Публікація під блоком рядка версії, усередині транзакції; повертає шаблон версії й підключені колонки.</summary>
-    private async Task<(int TemplateId, TemplateConnectionPlan Connections)> PublishLockedAsync(int templateVersionId, int userId, string reason, CancellationToken ct)
+    /// <summary>Публікація під блоком рядка версії, усередині транзакції; повертає шаблон версії, підключені колонки й намір позначити їхні місяці.</summary>
+    private async Task<(int TemplateId, TemplateConnectionPlan Connections, RecalcIntentRef? Intent, IReadOnlyList<MixedUnitsDto> MixedUnits)> PublishLockedAsync(
+        int templateVersionId, int userId, string reason, CancellationToken ct)
     {
         // ⚠ Стан, повернений блоком, тут не перевіряється окремо: відмову
         // для вже опублікованої версії дає `version.Publish` нижче тим самим
@@ -265,6 +271,9 @@ public sealed partial class PublishTemplateVersionHandler(
 
         diagnostics = [.. diagnostics, .. PublishChecks.CheckStructure(version, sourcedColumnIds)];
 
+        // F332: saving a relation asks the same, but a copy of a version brings its relations without being saved.
+        diagnostics = [.. diagnostics, .. MethodologyResultReads.OfRelations(version, relations)];
+
         // ⛔ D-R2: активна прив'язка до методології без опублікованої версії валила б
         // ВЕСЬ перерахунок документа — відмовляємо тут, до публікації.
         var unpublishedBindings = await calculationBindings
@@ -280,12 +289,27 @@ public sealed partial class PublishTemplateVersionHandler(
 
         diagnostics = [.. diagnostics, .. PublishChecks.CheckDuplicateColumnBindings(activeBindings)];
 
+        // Card C01: one stored number cannot be right in two columns with different units.
+        diagnostics = [.. diagnostics, .. PublishChecks.CheckOutputColumnUnits(activeBindings)];
+
         // ⛔ D-474: річна розкладка з місячно-залежним розрахунком у немісячній колонці показала б число одного місяця як річне.
         diagnostics = [.. diagnostics, .. PublishChecks.CheckYearLayoutPeriodDependence(version, formulaEngine, activeBindings)];
 
         // ✎ LAND-YEAR L0a: хибний псевдонім місячного входу мовчки годував би методологію чужим місяцем.
         var monthInputAliases = await versionStore.ListMonthInputAliasesAsync(templateVersionId, ct).ConfigureAwait(false);
         diagnostics = [.. diagnostics, .. PublishChecks.CheckMonthInputAliases(version, monthInputAliases)];
+
+        // F250: a project made with the draft. A project of quarters has no place for a column of one month, whenever the column came.
+        if (PublishChecks.LiveTables(version.Sheets).Any(t => t.Columns.Any(c => c is { IsDeleted: false, IsMonthColumn: true })))
+        {
+            var projects = await versionStore.ListProjectsWithoutMonthsAsync(templateVersionId, ct).ConfigureAwait(false);
+            if (projects.Count > 0)
+            {
+                var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+                var named = projects.FirstOrDefault(p => Projects.ProjectVisibility.IsKnownByRole(profile, p.ProjectId));
+                diagnostics = [.. diagnostics, PublishChecks.ProjectWithoutMonths(named?.Code)];
+            }
+        }
 
         // ✎ RC16-2: ціль Lookup-колонок і Lookup-полів шапки - живий активний довідник.
         // Без сховища довідників (збирання без нього) існування цілі не перевіряється, як і в `PublishMethodologyHandler`;
@@ -317,6 +341,23 @@ public sealed partial class PublishTemplateVersionHandler(
                     diagnostics = [.. diagnostics, .. PublishChecks.FindRegistryMentions(version, code)];
                 }
             }
+        }
+
+        // F164: no document has a value for an attribute that the registry does not have.
+        if (registries is not null && TemplateRegistryUses.MayReadFields(version))
+        {
+            var definitions = await registries.ListDefinitionsAsync(ct).ConfigureAwait(false) ?? [];
+            var missing = FormulaAttributeCheck.Run(version, formulaEngine, definitions);
+            if (missing.Count > 0)
+            {
+                var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+                missing = FormulaAttributeCheck.ToldTo(
+                    missing,
+                    code => definitions.Any(d => string.Equals(d.Code, code, StringComparison.OrdinalIgnoreCase)
+                                                 && Registries.RegistryAccess.CanAccess(profile, "Registry.View", GrantLevel.Read, d.Id)));
+            }
+
+            diagnostics = [.. diagnostics, .. missing];
         }
 
         // ✎ R-3 (рішення PO 11.11, D-478): код колонки не міняє родину типу між опублікованими версіями шаблону -
@@ -455,12 +496,9 @@ public sealed partial class PublishTemplateVersionHandler(
             ct).ConfigureAwait(false);
 
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
-        if (connector is not null)
-        {
-            await connector.QueueAsync(connections, ct).ConfigureAwait(false);
-        }
+        var intent = connector is null ? null : await connector.QueueAsync(connections, ct).ConfigureAwait(false);
 
-        return (version.TemplateId, connections);
+        return (version.TemplateId, connections, intent, MixedUnitFormulas.Find(version, formulaEngine, catalogue));
     }
 
     /// <summary>
@@ -492,6 +530,33 @@ public sealed partial class PublishTemplateVersionHandler(
             }
         }
     }
+
+    /// <summary>After the commit, so never thrown and never cancelled: the version is published.</summary>
+    private async Task MarkCalculatedMeanwhileAsync(TemplateConnectionPlan connections, RecalcIntentRef? intent, DateTime began)
+    {
+        if (connector is null)
+        {
+            return;
+        }
+
+        try
+        {
+            await connector.MarkCalculatedMeanwhileAsync(connections, intent, began, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (ex is not OutOfMemoryException)
+        {
+            if (logger is not null)
+            {
+                LogMeanwhileNotMarked(logger, ex, connections.TemplateVersionId);
+            }
+        }
+    }
+
+    [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Template version {TemplateVersionId} is published, but the months that were being calculated meanwhile are not marked as out of date. "
+            + "Their new result columns may be empty: recalculate the months whose calculation went on during the publication.")]
+    private static partial void LogMeanwhileNotMarked(ILogger logger, Exception exception, int templateVersionId);
 
     [LoggerMessage(
         Level = LogLevel.Warning,

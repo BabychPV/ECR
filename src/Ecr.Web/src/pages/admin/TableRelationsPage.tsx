@@ -21,9 +21,9 @@ import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { showApiError, showDone } from '@/shared/ui/notify';
+import { keptRead } from '@/shared/ui/keptRead';
 
 /**
  * Editor of relations between version tables (`FR-2.12`, `FR-2.13`).
@@ -101,6 +101,8 @@ export function TableRelationsPage(): JSX.Element {
     },
     onError: showApiError,
   });
+
+  const { lost, notice } = keptRead(structure);
 
   return (
     <Stack gap="md">
@@ -223,13 +225,14 @@ export function TableRelationsPage(): JSX.Element {
               ⚠ While the structure is in flight, the form is in place but unavailable:
               an empty list would mean a fact nobody has read yet.
             */}
-            {structure.error !== null ? (
-              <ErrorAlert error={structure.error} onRetry={() => void structure.refetch()} />
+            {notice}
+            {lost !== null ? (
+              lost
             ) : (
               <RelationForm
                 draft={draft}
                 tables={tables}
-                disabled={!editable || structure.isPending}
+                disabled={!editable || structure.data === undefined}
                 saving={save.isPending}
                 onChange={setDraft}
                 onSubmit={() => save.mutate(draft)}

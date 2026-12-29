@@ -16,6 +16,7 @@ import {
   type PickedObject,
   type WizardColumn,
 } from './wizardModel';
+import { keptRead } from '@/shared/ui/keptRead';
 
 /**
  * Step 2 "Attributes" (screen 3): columns are chosen by a tick, each has an example of a real value, a role and a name in ECR.
@@ -43,7 +44,9 @@ export function StepColumns({
 
   const roleOptions = useMemo(() => ColumnRoles.map((role) => ({ value: role, label: roleLabel(role) })), []);
 
-  if (source.error !== null) return <SourceReadError error={source.error} onRetry={source.refetch} />;
+  const { failed } = source;
+  const { lost, notice } = keptRead(...(failed === undefined ? [] : [failed]));
+  if (failed !== undefined && lost !== null) return <SourceReadError error={failed.error} onRetry={() => void failed.refetch()} />;
   if (columns === null) {
     return (
       <Stack gap="xs" data-wizard-columns-loading="">
@@ -69,6 +72,7 @@ export function StepColumns({
 
   return (
     <Stack gap="sm" data-wizard-columns="">
+      {notice}
       <Group justify="space-between" wrap="nowrap">
         <Group gap="md" wrap="nowrap">
           <TextInput

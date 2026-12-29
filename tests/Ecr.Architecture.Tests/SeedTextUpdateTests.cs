@@ -170,6 +170,74 @@ public sealed partial class SeedTextUpdateTests
         Assert.Contains("әдістеме нұсқасы", catalog[(key, "kz")], StringComparison.Ordinal);
     }
 
+    /// <summary>The user guide quotes no name that the screen had before: a replaced or a removed text of the catalog.</summary>
+    /// <remarks>
+    /// Only what the seed itself knows to be former is judged: examples and headings in quotation marks are not names of the screen.
+    /// ⚠ A former name that another key still has ("Rejected": no more a state of a sheet, still a word of the journal) passes: the guide
+    /// does not say which key it quotes. A renamed text with a double needs a reading by a person.
+    /// Mutation: put a former name back into a page ("Assign month…") - red.
+    /// </remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait(TestCategories.Category, TestCategories.Architecture)]
+    [Trait("Finding", "F312")]
+    [InlineData("en", '“', '”')]
+    [InlineData("ru", '«', '»')]
+    [InlineData("kz", '«', '»')]
+    public void The_user_guide_quotes_no_former_name_of_the_screen(string lang, char open, char close)
+    {
+        static string Plain(string name) => name.Trim().TrimEnd('.', ':', '…').ToUpperInvariant();
+
+        var text = SeedSql.Text;
+        var current = CatalogRows(text).Where(r => r.Key.Item2 == lang).Select(r => Plain(r.Value)).ToHashSet(StringComparer.Ordinal);
+        // "Below {limit} %" is on the screen as "Below 90 %".
+        var filled = current.Where(name => name.Contains('{', StringComparison.Ordinal) && Placeholder().Replace(name, string.Empty).Count(char.IsLetter) > 3)
+            .Select(name => new Regex("^" + string.Join(@"\S+", Placeholder().Split(name).Select(Regex.Escape)) + "$"))
+            .ToList();
+        var former = new Dictionary<string, string>(StringComparer.Ordinal);
+        foreach (var update in UpdateRows(text).Where(u => u.Lang == lang))
+        {
+            former[Plain(update.Old)] = $"{update.Key}, now {update.New}";
+        }
+
+        foreach (var removed in Section(text, RemovedTail, RemovedRow()).Concat(FeatureRows(text, FeatureRemovedInsert, RemovedRow())))
+        {
+            if (removed.Groups[2].Value == lang)
+            {
+                former.TryAdd(Plain(Unquote(removed.Groups[3].Value)), $"{Unquote(removed.Groups[1].Value)}, removed");
+            }
+        }
+
+        var pages = Directory.GetFiles(Path.Combine(Root(), "docs", "user", "guide", lang), "*.md");
+        Assert.NotEmpty(pages);
+        Assert.NotEmpty(former);
+
+        var quotes = new Regex($"{open}([^{open}{close}]+){close}");
+        var quoted = pages
+            .SelectMany(page => File.ReadAllLines(page).SelectMany((line, index) => quotes.Matches(line)
+                .Select(m => (Place: $"{Path.GetFileName(page)}:{index + 1}", Name: m.Groups[1].Value))))
+            .ToList();
+        Assert.NotEmpty(quoted);
+
+        var stale = quoted
+            .Where(q => former.ContainsKey(Plain(q.Name)) && !current.Contains(Plain(q.Name))
+                        && !filled.Any(name => name.IsMatch(Plain(q.Name))))
+            .Select(q => $"  {lang}/{q.Place}: {q.Name} ({former[Plain(q.Name)]})")
+            .ToList();
+        Assert.True(stale.Count == 0, "The guide quotes former names of the screen:" + Environment.NewLine + string.Join(Environment.NewLine, stale));
+    }
+
+    private static string Root()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "Ecr.sln")))
+        {
+            folder = folder.Parent;
+        }
+
+        return folder?.FullName ?? throw new InvalidOperationException("Ecr.sln is not found above the test folder.");
+    }
+
     private static readonly string[] CatalogLangs = ["en", "ru", "kz"];
 
     /// <summary>
@@ -258,6 +326,9 @@ public sealed partial class SeedTextUpdateTests
 
     [GeneratedRegex(@"\(\s*N'((?:[^']|'')*)'\s*,\s*N'([a-z]{2})'\s*,\s*N'((?:[^']|'')*)'\s*\)")]
     private static partial Regex RemovedRow();
+
+    [GeneratedRegex(@"\{[^{}]*\}")]
+    private static partial Regex Placeholder();
 
     [GeneratedRegex(@"\(\s*N'((?:[^']|'')*)'\s*,\s*N'([a-z]{2})'\s*,\s*N'((?:[^']|'')*)'\s*,\s*[01]\s*\)")]
     private static partial Regex CatalogRow();

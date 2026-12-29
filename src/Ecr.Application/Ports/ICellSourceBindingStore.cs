@@ -96,6 +96,11 @@ public interface ICellSourceBindingStore
     /// <param name="ct">Cancellation.</param>
     public Task<int?> FindRowUnitIdAsync(int tableDefId, string rowKey, CancellationToken ct);
 
+    /// <summary>Whether a mapping fills cells through active bindings. One query.</summary>
+    /// <param name="fieldMapId">Mapping of the field.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<bool> FieldMapHasBindingsAsync(int fieldMapId, CancellationToken ct);
+
     /// <summary>
     /// Різні пари «пояс, стан» проєктів установки — для поясу майданчика
     /// (<see cref="Ecr.Application.Security.RoleValidityCalendar.SiteZoneOf"/>).

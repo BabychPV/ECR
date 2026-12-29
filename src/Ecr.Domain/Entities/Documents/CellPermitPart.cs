@@ -75,6 +75,25 @@ public sealed class CellPermitPart
     /// <summary>The value the user typed; <c>null</c> — not entered yet (partial bulk save).</summary>
     public decimal? ValueNumeric { get; private set; }
 
+    /// <summary>F200: the methodology whose result is divided; <c>null</c> — a typed number or that of a formula.</summary>
+    public int? MethodologyId { get; private set; }
+
+    /// <summary>F200: the output of the methodology.</summary>
+    public string? OutputCode { get; private set; }
+
+    /// <summary>F200: the substance of the result; <c>null</c> — the output has none.</summary>
+    public long? SubstanceEntryId { get; private set; }
+
+    /// <summary>F200: names the one result this part belongs to.</summary>
+    public CellPermitPart OfResult(int methodologyId, string outputCode, long? substanceEntryId)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(outputCode);
+        MethodologyId = methodologyId;
+        OutputCode = outputCode;
+        SubstanceEntryId = substanceEntryId;
+        return this;
+    }
+
     /// <summary>Replaces the value.</summary>
     public void SetValue(decimal? value) => ValueNumeric = value;
 }

@@ -1,5 +1,5 @@
 import type { GridCellCoordinate } from './cellNavigation';
-import { viewportOfColumn } from './selection';
+import { CellsChosenEvent, viewportOfColumn } from './selection';
 
 // Apart from `cellNavigation.ts` (grid chunk budget): needed only when a person goes to a cell. `DocumentGrid` loads it when it mounts.
 
@@ -73,6 +73,8 @@ export async function revealGridCell(
     // (b) the watcher runs in the background: focus, vertical scroll and navigation completion do not wait for it.
     if (columnHidden && grid.scrollToColumnIndex !== undefined) void keepColumnScrolled(grid, local.x, seq);
   }
+
+  grid.dispatchEvent(new CustomEvent(CellsChosenEvent, { bubbles: true }));
 
   // ✎ fg6 F13: the row navigated to sits in the upper third of the window, not at the bottom edge (person: banner and grid
   // "must not take the whole window"). The RevoGrid focus frame (`revogr-focus`) appears after a frame.

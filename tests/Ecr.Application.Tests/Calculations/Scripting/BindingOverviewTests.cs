@@ -234,6 +234,126 @@ public sealed class BindingOverviewTests
             version.Issues.Select(i => (i.State, Assert.Single(i.OutputCodes), i.Counts.Columns)));
     }
 
+    /// <summary>
+    /// OUT_A is in t: with a column in kg nothing is wrong, the number is converted. With a column in m3 the page says so, and the publication does not
+    /// connect such a pair by itself.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task A_result_and_a_column_of_other_dimensions_are_named_and_not_connected()
+    {
+        Script(Text);
+        AddLive(100, "T1", Column(1, "OUT_A") with { UnitId = ScriptTestKit.Kg });
+        AddLive(200, "T2", Column(2, "OUT_A") with { UnitId = ScriptTestKit.CubicMetre });
+        Bind(100, 1, "OUT_A");
+        Bind(200, 2, "OUT_A");
+
+        var version = Assert.Single((await SummaryAsync()).TemplateVersions);
+
+        Assert.Equal(1, version.Automatic.Columns);
+        Assert.Equal(["T2"], Assert.Single(version.Issues, i => i.State == BindingState.OtherUnit).TableCodes);
+
+        _facts.Clear();
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(() => PublishAsync());
+        Assert.Equal("err.ECR-CALC-0422.outputUnitOfOtherDimension", refusal.Details!["messageKey"]);
+        Assert.Equal("T2", refusal.Details["table"]);
+        Assert.Equal("1." + Current, refusal.Details["version"]);
+        Assert.Equal([1], _facts.Select(f => f.ColumnDefId));
+    }
+
+    /// <summary>
+    /// OUT_A goes to a column in kg and to one in t of the same table: only one number is stored, so one of them would be wrong. The publication refuses
+    /// to connect the second one.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task A_second_column_in_another_unit_of_the_same_table_is_not_connected()
+    {
+        Script(Text);
+        AddLive(
+            100, "T1", Column(1, "OUT_A") with { UnitId = ScriptTestKit.Kg }, Column(2, "OUT_A_M02", 2) with { UnitId = ScriptTestKit.Tonne });
+
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(() => PublishAsync());
+
+        Assert.Equal("err.ECR-CALC-0422.outputColumnsOfTwoUnits", refusal.Details!["messageKey"]);
+        Assert.Equal([1], _facts.Select(f => f.ColumnDefId));
+
+        // A pair from before the check: the page names it.
+        Bind(100, 2, "OUT_A");
+        var version = Assert.Single((await SummaryAsync()).TemplateVersions);
+        Assert.Equal(2, Assert.Single(version.Issues, i => i.State == BindingState.SeveralUnits).Counts.Columns);
+    }
+
+    /// <summary>
+    /// The version published before gave the same result to the same tables, and the columns stand in a published template that nobody can change: the next
+    /// publication goes through, connects what fits and names the rest. A result or a table that is new in this version is still refused.
+    /// </summary>
+    [Theory]
+    [InlineData("OUT_A", ScriptTestKit.Tonne, "T1, T2", true)]
+    [InlineData("OUT_A", ScriptTestKit.Gram, "T1, T2", false)]
+    [InlineData("OUT_B", ScriptTestKit.Tonne, "T1, T2", false)]
+    [InlineData("OUT_A", ScriptTestKit.Tonne, "T1", false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task A_pair_from_before_does_not_stop_the_next_publication(string output, int unitId, string tables, bool isOld)
+    {
+        AddLive(100, "T1", Column(1, "OUT_A") with { UnitId = ScriptTestKit.Kg }, Column(3, "OUT_A_M02", 2) with { UnitId = ScriptTestKit.Tonne });
+        AddLive(200, "T2", Column(2, "OUT_A") with { UnitId = ScriptTestKit.CubicMetre });
+        var before = ScriptTestKit.WithId(
+            new MethodologyVersion(MethodologyId, "0.9", CalculationLevel.Configuration, 1, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc), MethodologyEngine.Script),
+            40);
+        _store.GetPublishedVersionsAsync(MethodologyId, Arg.Any<CancellationToken>()).Returns(new List<MethodologyVersion> { before });
+        _store.GetOutputsAsync(40, Arg.Any<CancellationToken>()).Returns(new List<MethodologyOutput> { new(40, EcrCode.Create(output), unitId) });
+        _store.GetScriptAsync(40, Arg.Any<CancellationToken>()).Returns(
+            new MethodologyScript($"rows from {tables};\noutput OUT_A : t = row.Hours;", null, MethodologyEngine.Script, false, NumericMode.Strict));
+
+        if (!isOld)
+        {
+            await Assert.ThrowsAsync<BusinessRuleException>(() => PublishAsync());
+            return;
+        }
+
+        var published = await PublishAsync();
+        Assert.Equal([1], _facts.Select(f => f.ColumnDefId));
+        Assert.Equal([("T1", "OUT_A_M02"), ("T2", "OUT_A")], published.LeftForUnit.Select(c => (c.TableCode, c.ColumnCode)));
+        Assert.Equal(
+            "Output OUT_A (t) is not connected to column T2.OUT_A of template version 1.10: the column shows m3, and the number would be wrong there. "
+            + "It was so before this publication, too. Set a matching unit in a new template version, or add an output in m3 to the methodology.",
+            OutputColumnUnits.Warning(null, published.LeftForUnit[1]));
+    }
+
+    /// <summary>
+    /// E17: a column kept once for the year takes no result of a month, so a publication does not connect it by its name. It names the column, and the
+    /// page does not promise it. A binding of such a column from before stays, and nobody speaks of it again.
+    /// </summary>
+    [Theory]
+    [InlineData(TemplateLayout.YearWithMonthColumns, TableLayoutKind.MonthsInColumns, false, false)]
+    [InlineData(TemplateLayout.YearWithMonthColumns, TableLayoutKind.PerPeriodInstance, false, false)]
+    [InlineData(TemplateLayout.YearWithMonthColumns, TableLayoutKind.MonthsInRows, false, true)]
+    [InlineData(TemplateLayout.PerMonthCopies, TableLayoutKind.MonthsInColumns, false, true)]
+    [InlineData(TemplateLayout.YearWithMonthColumns, TableLayoutKind.MonthsInColumns, true, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Finding", "E17")]
+    public async Task A_column_kept_once_for_the_year_is_not_connected_by_its_name(
+        TemplateLayout layout, TableLayoutKind kind, bool boundBefore, bool takes)
+    {
+        Script("rows from T1;\noutput OUT_A : t = row.Hours;");
+        AddLive(100, "T1", Column(1, "OUT_A"), Column(2, "OUT_A_M02", 2));
+        _live[0] = _live[0] with { Layout = layout, LayoutKind = kind };
+        var before = new List<CalculationBinding>();
+        if (boundBefore)
+        {
+            Bind(100, 1, "OUT_A");
+            before.Add(new CalculationBinding(100, 1, MethodologyId, "OUT_A", "{}"));
+        }
+
+        var published = await PublishAsync(before);
+
+        Assert.Equal(takes ? [1, 2] : [2], _facts.Select(f => f.ColumnDefId).Order());
+        Assert.Equal(["OUT_A"], published.BoundOutputCodes);
+        Assert.Equal(takes ? [] : [new ColumnLeftForYear("OUT_A", "T1", "OUT_A", "1." + Current)], published.LeftForYear);
+        Assert.DoesNotContain(Assert.Single((await SummaryAsync()).TemplateVersions).Issues, i => i.State == BindingState.NotConnected);
+    }
+
     /// <summary>The same problem in several tables is one line; another set of outputs is another line.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
@@ -430,30 +550,30 @@ public sealed class BindingOverviewTests
                      ?? new LiveColumn(columnId, "C" + columnId, CellDataType.Calculated, false, null, null);
         _facts.Add(new BindingFact(
             _facts.Count + 1, tableId, columnId, column.Code, column.DataType, column.IsMonthColumn, column.MonthNumber, deleted,
-            output, match, active));
+            output, match, active, column.UnitId));
     }
 
     /// <summary>Runs the real publication step over the same tables and keeps what it added.</summary>
-    private async Task PublishAsync()
+    private async Task<ScriptMaterialization> PublishAsync(IReadOnlyList<CalculationBinding>? before = null)
     {
-        _bindings.ListAsync(MethodologyId, Arg.Any<CancellationToken>()).Returns(new List<CalculationBinding>());
+        _bindings.ListAsync(MethodologyId, Arg.Any<CancellationToken>()).Returns(before ?? []);
         _bindings.When(b => b.Add(Arg.Any<CalculationBinding>())).Do(call =>
         {
             var added = call.Arg<CalculationBinding>();
             Bind(added.TableDefId, added.ColumnDefId, added.OutputCode, added.MatchJson, added.IsActive);
         });
 
-        await new ScriptMaterializer(_store, _drafts, ScriptTestKit.Catalog(), _bindings).MaterializeAsync(
+        return await new ScriptMaterializer(_store, _drafts, ScriptTestKit.Catalog(), _bindings).MaterializeAsync(
             50, MethodologyId, ScriptTestKit.Compile(Text).Script!, new ScriptEnvironment([], _live, []),
             new ScriptMaterializeOptions(Publish: true), default);
     }
 
-    private GetBindingSummaryHandler Summary() => new(_bindings, _drafts, _store, MonthColumnCodes.Default, _access, _user, _clock);
+    private GetBindingSummaryHandler Summary() => new(_bindings, _drafts, _store, MonthColumnCodes.Default, _access, _user, _clock, ScriptTestKit.Catalog());
 
     private Task<BindingSummaryDto> SummaryAsync() => Summary().HandleAsync(MethodologyId, default);
 
     private Task<PagedResult<BindingRowDto>> ListAsync(BindingListFilter filter, CursorRequest page)
-        => new GetBindingPageHandler(_bindings, _drafts, _store, MonthColumnCodes.Default, _access, _user, _clock)
+        => new GetBindingPageHandler(_bindings, _drafts, _store, MonthColumnCodes.Default, _access, _user, _clock, ScriptTestKit.Catalog())
             .HandleAsync(MethodologyId, filter, page, default);
 
     private static BoundTemplateVersion Version(int id, int templateId, TemplateVersionStatus status = TemplateVersionStatus.Published)

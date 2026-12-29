@@ -1,16 +1,4 @@
-import {
-  Suspense,
-  lazy,
-  useCallback,
-  useEffect,
-  useMemo,
-  useRef,
-  useState,
-  type JSX,
-  type KeyboardEvent,
-  type ReactNode,
-  type RefObject,
-} from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type JSX, type KeyboardEvent, type ReactNode, type RefObject } from 'react';
 import { ActionIcon, Badge, Box, Button, Group, SegmentedControl, Tabs, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
@@ -21,10 +9,11 @@ import { originLabel } from '@/features/audit/CellChangesTable';
 import { useTableStatus } from '@/features/documents/api';
 import { attentionForPeriod, useAttentionFocus, useTableAttention, type TableAttention } from '@/features/grid/rowAttentionStore';
 import { formatDateOnly } from '@/shared/format/dateOnly';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { usePeriodName } from '@/features/documents/documentPeriod';
+import { periodOfTable, type PageTable } from '@/features/documents/tablesByMonth';
 import { yearLabel } from '@/features/documents/yearLayout';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { KeyValue, type KeyValueItem } from '@/shared/ui/KeyValue';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { TruncatedListNote } from '@/shared/ui/TruncatedListNote';
@@ -38,7 +27,7 @@ import { InspectorResizeHandle } from './InspectorResizeHandle';
 import { SheetLog, type InspectorSheet, type SheetLogTarget } from './SheetLog';
 import './inspector.css';
 import { createPortal } from 'react-dom';
-import { useHeaderRow, useHeadSlot } from '../header/headSlots';
+import { headSlotRef, useHeaderRow, useHeadSlot } from '../header/headSlots';
 import { provenanceFrom, provenanceLines } from './cellProvenance';
 import { NoticeList, useNoticeCount } from '../notices/NoticeLine';
 import { useStatusRequests, type InspectorRequest } from '../notices/useOpenStatus';
@@ -53,32 +42,37 @@ import { useIssueReopenAction } from '../issues/issueReopenAction';
 import { useDocumentIssues } from '../issues/useDocumentIssues';
 import type { SavedCell } from '../issues/savedEdits';
 import { useSilentRevalidation } from '../issues/useSilentRevalidation';
+import { FloatingNotLoaded, type NotLoadedProps, PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 export type { InspectorSheet, SheetLogTarget } from './SheetLog';
 export { IssuesPageSize, PermitSplitRule } from '../issues/IssuesPanel';
 
 /** Feature (j): the permit history of a row / the parts of a split month in Info — lazy (`D-132`). */
-const RowPermitSection = lazy(async () => ({
+const RowPermitSection = lazyPart(async () => ({
   default: (await import('@/features/permits/history/RowPermitSection')).RowPermitSection,
-}));
+}), PanelNotLoaded);
+
+function SplitNotLoaded({ onRetry, again = false }: NotLoadedProps<unknown>): JSX.Element {
+  return <FloatingNotLoaded onRetry={onRetry} reload={again} onClose={closeCellSplit} />;
+}
 
 /** Feature (j): the split dialog — loaded only when someone asks to split a month. */
-const CellSplitDialogHost = lazy(async () => ({
+const CellSplitDialogHost = lazyPart(async () => ({
   default: (await import('@/features/permits/history/CellSplitDialogHost')).CellSplitDialogHost,
-}));
+}), SplitNotLoaded);
 
 /**
  * D-463 "Where this value comes from" — lazy chunk (`D-132`): the section is seen only in the Info tab and only for a cell
  * fed by a PI mapping; other cells do not pay a single byte of the bundle.
  */
-const CellSourceSection = lazy(async () => ({
+const CellSourceSection = lazyPart(async () => ({
   default: (await import('@/features/piData/CellSourceSection')).CellSourceSection,
-}));
+}), PanelNotLoaded);
 
 /** ✎ R3 F2 (AC-8): «counted by / not counted by» of the row — lazy chunk, only in Info for a chosen cell. */
-const RowCalculationSection = lazy(async () => ({
+const RowCalculationSection = lazyPart(async () => ({
   default: (await import('./RowCalculationSection')).RowCalculationSection,
-}));
+}), PanelNotLoaded);
 
 /**
  * Document inspector on the right: Issues / History / Info / Messages tabs (`UI-25`).
@@ -125,7 +119,7 @@ export interface DocumentInspectorProps {
    */
   readonly yearLayout?: boolean;
   /** Document structure from `GET …/tables` — ONLY tables visible to the person. */
-  readonly tables: readonly DocumentTableDto[];
+  readonly tables: readonly PageTable[];
   /** Issues of the last validation; `null` — not validated. */
   readonly messages: readonly ValidationFindingDto[] | null;
   /** Navigate to the issue address (`FR-5.6`) — the same action as on the page. */
@@ -159,7 +153,7 @@ export interface DocumentInspectorProps {
   /** Sheet states of the page month: missing inputs of a submitted sheet are not issues. */
   readonly sheetStates?: Readonly<Record<string, string>> | undefined;
   /** ✎ D-584: navigate to a table row/cell (calculation reasons, required cells). */
-  readonly onRevealCell?: ((tableInstanceId: number, rowKey: string, columnCode: string | null) => void) | undefined;
+  readonly onRevealCell?: ((tableInstanceId: number, rowKey: string, columnCode: string | null, month?: number) => void) | undefined;
   /**
    * "Open HSE400" of the month — the source template document (`templateCode` from the server; `null` — any document source);
    * `false` — document not found.
@@ -225,6 +219,7 @@ export function DocumentInspector({
     () => (onRevalidate === undefined ? null : () => void onRevalidate([]).catch(() => undefined)),
     [onRevalidate],
   );
+  const periodName = usePeriodName();
   const issues = useDocumentIssues({
     documentId,
     periodKey,
@@ -255,12 +250,16 @@ export function DocumentInspector({
     [allAttention, periodKey],
   );
 
+  const focusSelectedTab = useCallback((): void => aside.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus(), []);
+
   // ⛔ N3-09: `takeFocus` - only for opening by a PERSON (button). Auto-opening after validation arrives
   // asynchronously (saving what was typed up to 3 s + a request) and must not steal focus from the cell editor.
   const open = (next: InspectorTab, takeFocus = true): void => {
     const active = document.activeElement;
     if (active instanceof HTMLElement && aside.current?.contains(active) !== true) opener.current = active;
-    focusTabOnOpen.current = takeFocus;
+    // The tab is open already: nothing will change, so the focus goes there now.
+    focusTabOnOpen.current = takeFocus && next !== tab;
+    if (takeFocus && next === tab) focusSelectedTab();
     setPanel(next);
   };
 
@@ -288,8 +287,8 @@ export function DocumentInspector({
   useEffect(() => {
     if (!opened || !focusTabOnOpen.current) return;
     focusTabOnOpen.current = false;
-    aside.current?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]')?.focus();
-  }, [opened, tab]);
+    focusSelectedTab();
+  }, [opened, tab, focusSelectedTab]);
 
   // Layout: the work area shrinks on a wide screen (see `inspector.css`).
   useEffect(() => {
@@ -389,7 +388,7 @@ export function DocumentInspector({
         onSelectFinding(target.finding);
         break;
       case 'cell':
-        onRevealCell?.(target.tableInstanceId, target.rowKey, target.columnCode);
+        onRevealCell?.(target.tableInstanceId, target.rowKey, target.columnCode, target.periodKey);
         break;
       case 'source':
         onOpenSource?.(target.documentId, target.periodKey);
@@ -431,16 +430,18 @@ export function DocumentInspector({
   );
 
   // ✎ LAND-YEAR L7b: a "year" document — "Year 2026" instead of the anchor month ("January 2026" read as "January is shown").
-  const periodLabel = yearLayout ? yearLabel(periodKey) : formatPeriodKey(periodKey) || String(periodKey);
-  const single = issues.items.every((item) => issueOnSheet(item, activeSheetKey));
+  const periodLabel = yearLayout ? yearLabel(periodKey) : periodName(periodKey);
+  const single = [...issues.items, ...(issues.noted ?? [])].every((item) => issueOnSheet(item, activeSheetKey));
 
   const cell = useInspectedCell();
   const cellTable =
-    cell === null || cell.periodKey !== periodKey
+    cell === null
       ? undefined
-      : tables.find((table) => table.tableInstanceId === cell.tableInstanceId);
+      : tables.find((table) => table.tableInstanceId === cell.tableInstanceId && periodOfTable(table, periodKey) === cell.periodKey);
   // ⛔ A cell of another document, period or a table that is not here is not this cell.
   const shownCell = cellTable === undefined ? null : cell;
+  // F337: a cell of a table of source events has the history and the state of its own month.
+  const cellPeriod = shownCell?.periodKey ?? periodKey;
   // ✎ UAT 08.11 (d5) / DOCUX 27.11: "<row, as in the formula bar> · Column: <name>".
   const shownAddress =
     shownCell === null
@@ -468,6 +469,7 @@ export function DocumentInspector({
         loading={tables.length === 0}
         checked={issues.checked}
         single={single}
+        noted={(issues.noted ?? []).length > 0}
         tab={tab}
         issuesButton={issuesButton}
         onIssues={() => toggle('issues')}
@@ -589,7 +591,7 @@ export function DocumentInspector({
             <Tabs.Panel value="info" className="ecr-insp-body">
               <InfoTab
                 documentId={documentId}
-                periodKey={periodKey}
+                periodKey={cellPeriod}
                 cell={shownCell}
                 table={cellTable}
                 {...(yearLayout ? { year: { messages } } : {})}
@@ -608,6 +610,7 @@ function InspectorTriggers({
   totals: allTotals,
   checked: allChecked,
   single,
+  noted: allNoted,
   tab,
   issuesButton,
   onIssues,
@@ -618,6 +621,8 @@ function InspectorTriggers({
   totals: IssueTotals;
   checked: boolean;
   single: boolean;
+  /** The panel has lines that no number counts (D-616). */
+  noted: boolean;
   tab: InspectorTab | null;
   issuesButton: RefObject<HTMLButtonElement | null>;
   onIssues: () => void;
@@ -629,7 +634,9 @@ function InspectorTriggers({
   const totals: IssueTotals = loading ? { sheet: 0, document: 0, sheetErrors: 0, documentErrors: 0 } : allTotals;
   const checked = loading ? false : allChecked;
   const tone = totals.document === 0 ? 'gray' : totals.documentErrors > 0 ? 'statusError' : 'statusWarning';
-  const label = triggerLabel(totals, checked, single);
+  // D-616: with such lines only the button says so, never "No issues" over a panel that has something to read.
+  const notesOnly = !loading && allNoted && totals.document === 0;
+  const label = notesOnly ? t('inspector.issues.notesOnly') : triggerLabel(totals, checked, single);
   // ✎ fx-doc-discussion-history-placement: Issues — in the status row, right after the texts; "Discussion · History" — on the
   // "Document header" row, or next to Issues when the document has no such row. Never a row of their own.
   const slot = useHeadSlot('inspector');
@@ -649,13 +656,15 @@ function InspectorTriggers({
       aria-pressed={tab === 'issues'}
       title={
         totals.document === 0 && !checked
-          ? t('inspector.notValidatedTitle')
-          : t('inspector.issues.triggerTitle', { sheet: totals.sheet, document: totals.document })
+          ? [t('inspector.notValidatedTitle'), ...(notesOnly ? [t('inspector.issues.notesOnlyTitle')] : [])].join('. ')
+          : notesOnly
+            ? t('inspector.issues.notesOnlyTitle')
+            : t('inspector.issues.triggerTitle', { sheet: totals.sheet, document: totals.document })
       }
       leftSection={
         <Glyph
           d={
-            totals.document === 0 && checked
+            totals.document === 0 && checked && !notesOnly
               ? 'M12 21a9 9 0 1 0 0-18 9 9 0 0 0 0 18zM8 12.5l3 3 5-6'
               : 'M12 4l9 16H3zM12 10v4M12 17v.5'
           }
@@ -664,6 +673,7 @@ function InspectorTriggers({
       onClick={onIssues}
       data-inspector-issues={totals.document === 0 && !checked ? 'none' : String(totals.document)}
       data-inspector-issues-sheet={totals.sheet}
+      data-inspector-notes={notesOnly || undefined}
     >
       {label}
     </Button>
@@ -671,6 +681,8 @@ function InspectorTriggers({
 
   const secondary = (
     <>
+      {/* Not a part of `extra`: a person without the discussion sees it too. */}
+      <span ref={headSlotRef.changes} style={{ display: 'contents' }} data-head-changes="" />
       {extra}
       <ActionIcon
         size="sm"
@@ -680,6 +692,7 @@ function InspectorTriggers({
         aria-label={t('inspector.historyButton')}
         title={t('inspector.historyButton')}
         onClick={onHistory}
+        data-head-history=""
       >
         <Glyph d="M3.5 12a8.5 8.5 0 1 0 2.8-6.3M3 4v5h5M12 8v4l3 2" />
       </ActionIcon>
@@ -833,7 +846,7 @@ function HistoryTab({
       </Box>
 
       {effective === 'cell' ? (
-        <CellHistory documentId={documentId} periodKey={periodKey} cell={cell} />
+        <CellHistory documentId={documentId} periodKey={cell?.periodKey ?? periodKey} cell={cell} />
       ) : (
         <SheetLog documentId={documentId} periodKey={periodKey} sheet={sheet} onOpenCell={onOpenCell} year={yearLayout} />
       )}
@@ -851,6 +864,7 @@ function CellHistory({
   cell: InspectedCell | null;
 }): JSX.Element {
   const window12 = useMemo(historyWindow, []);
+  const periodName = usePeriodName();
   const history = useCellChanges(
     {
       ...window12,
@@ -869,13 +883,8 @@ function CellHistory({
     return <Empty title={t('inspector.noCellTitle')} hint={t('inspector.noCellHint')} />;
   }
 
-  if (history.error !== null) {
-    return (
-      <Box p="sm">
-        <ErrorAlert error={history.error} onRetry={() => void history.refetch()} />
-      </Box>
-    );
-  }
+  const { lost, notice } = keptRead(history);
+  if (lost !== null) return <Box p="sm">{lost}</Box>;
 
   if (history.data === undefined) {
     return (
@@ -887,18 +896,33 @@ function CellHistory({
 
   const { items, ownerPeriod } = cellHistoryItems(history.data.items, periodKey);
 
+  // F183L1: the project was moved between versions, and of some entries it is not certain to which column they belong.
+  const mayMiss = history.data.mayMissEntries && (
+    <Text size="xs" c="dimmed" px="sm" pt="xs" data-inspector-may-miss="">
+      {t('inspector.history.mayMissEntries')}
+    </Text>
+  );
+
   if (items.length === 0) {
-    return <Empty title={t('inspector.noHistoryTitle')} hint={t('inspector.noHistoryHint')} />;
+    return (
+      <>
+        {notice}
+        {mayMiss}
+        <Empty title={t('inspector.noHistoryTitle')} hint={t('inspector.noHistoryHint')} />
+      </>
+    );
   }
 
   return (
     <>
+      {notice}
+      {mayMiss}
       {/* Q-17: changes came from the owner period — name it, so that "changed in January" does not read as a foreign month.
           ✎ B178: only for a NON-monthly value (year anchor, L7c). A monthly column (`ownerPeriodKey` set) belongs to
           its own month — history from its period is not "common to all months of the year"; the list is the same, no note. */}
       {ownerPeriod !== null && (cell.ownerPeriodKey ?? null) === null && (
         <Text size="xs" c="dimmed" px="sm" pt="xs" data-inspector-owner-period={ownerPeriod}>
-          {t('inspector.history.ownerPeriodNote', { period: formatPeriodKey(ownerPeriod) || String(ownerPeriod) })}
+          {t('inspector.history.ownerPeriodNote', { period: periodName(ownerPeriod) })}
         </Text>
       )}
       <TruncatedListNote list={{ items, nextCursor: history.data.nextCursor }} />
@@ -1004,6 +1028,7 @@ function InfoTab({
    */
   year?: { readonly messages: readonly ValidationFindingDto[] | null };
 }): JSX.Element {
+  const periodName = usePeriodName();
   // ⚠ The same query key as in `SheetFillSummary`: no extra request.
   const status = useTableStatus(documentId, periodKey);
   // ✎ DOCUX: "Calculated by" / "Read by" — column origin from the slice (contract doc-ux-server, D-577).
@@ -1049,7 +1074,7 @@ function InfoTab({
       : [
           {
             label: t('inspector.info.period'),
-            value: cell.ownerPeriodKey == null ? yearLabel(periodKey) : formatPeriodKey(cell.ownerPeriodKey) || String(cell.ownerPeriodKey),
+            value: cell.ownerPeriodKey == null ? yearLabel(periodKey) : periodName(cell.ownerPeriodKey),
           },
         ]),
     { label: t('inspector.info.table'), value: tableTitleOf(table) },

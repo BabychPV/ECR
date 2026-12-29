@@ -52,10 +52,11 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <c>true</c> — червоні «Третій_збій…» і «Відмова_50015…».
 /// </para>
 /// </remarks>
-[Collection("SqlServer")]
+// Its failed runs of the archive stay in the journal, where the digests of other tests find them: a database of its own.
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "project-window")]
-public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
+public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>
 {
     private const int RestoreYear = 2070;
     private const int OtherYear = 2071;
@@ -72,6 +73,8 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
     private const int RetryCancelledYear = 2079;
     private const int MigratedYear = 2066;
     private const int CalculatedYear = 2062;
+    private const int BusyYear = 2057;
+    private const int BusyOtherYear = 2058;
     private const int Offset = 900; // кінець 2070 + 900 днів — далеко за «сьогодні» тестів.
 
     private static readonly DateTime Now = new(2072, 1, 10, 3, 45, 0, DateTimeKind.Utc);
@@ -82,13 +85,13 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
         await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(OtherYear), Key(OtherYear));
         await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(RestoreYear), Key(RestoreYear));
         var other = await ReadyProjectAsync(OtherYear, 71.5m);
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {other.ProjectId}, @FromPeriodKey = {Key(OtherYear)}, @ToPeriodKey = {Key(OtherYear)};");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {other.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Key(OtherYear)}, @ToPeriodKey = {Key(OtherYear)};");
         var target = await ReadyProjectAsync(RestoreYear, 70.25m);
         // ✎ restore-tails: рік проєкту — 2070 (а не 2026 будівника): вікно «кінець 2070 + 900 днів» досить довге на ніч
         // повернення, нічна перевірка П9 його не продовжує.
         await PinYearAsync(target.ProjectId, RestoreYear);
         var hot = await HotJsonAsync(RestoreYear);
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {target.ProjectId}, @FromPeriodKey = {Key(RestoreYear)}, @ToPeriodKey = {Key(RestoreYear)};");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {target.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Key(RestoreYear)}, @ToPeriodKey = {Key(RestoreYear)};");
         long? requestId = null;
         try
         {
@@ -309,6 +312,72 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// H04: another session transfers, returns or removes at this moment (50025). The request waits for the next night, no attempt is counted, and
+    /// the night goes on with the next request. The requester is told once, not every night; a night with another outcome begins a new series.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "H04")]
+    public async Task A_return_that_finds_another_session_at_work_waits_costs_no_attempt_and_is_told_once()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(BusyYear), Key(BusyOtherYear));
+        var first = await ReadyProjectAsync(BusyYear, 57m);
+        var second = await ReadyProjectAsync(BusyOtherYear, 58m);
+        long[] requests = [await EnqueueAsync(first.ProjectId, BusyYear, Offset), await EnqueueAsync(second.ProjectId, BusyOtherYear, Offset)];
+        try
+        {
+            await using var other = new SqlConnection(sql.ConnectionString + ";Pooling=false");
+            await other.OpenAsync();
+            await using var hold = other.CreateCommand();
+            hold.CommandText = "EXEC sp_getapplock @Resource = N'arc.transfer', @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 0;";
+            await hold.ExecuteNonQueryAsync();
+            var fromId = await LastStepIdAsync();
+            var run = Arrange(BusyYear, requests);
+
+            await run.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            Assert.Equal([first.ProjectId, second.ProjectId], run.Executor.Calls.Order());
+            Assert.Equal(
+                [("plan", "Succeeded"), ("announced", "Succeeded"), ("paused", "Succeeded"), ("restoreDeferred", ArchiveTransferJob.DeferredStatus), ("restoreDeferred", ArchiveTransferJob.DeferredStatus), ("cleared", "Succeeded")],
+                await StepsAsync(fromId));
+            foreach (var id in requests)
+            {
+                Assert.Equal(ArchiveRestoreStatus.Pending, await ScalarAsync<string>($"SELECT Status FROM itg.ArchiveTransferRequest WHERE Id = {id}"));
+                Assert.Equal(0, await ScalarAsync<int>($"SELECT Attempts FROM itg.ArchiveTransferRequest WHERE Id = {id}"));
+            }
+
+            Assert.Empty(run.Mails);
+            Assert.Equal(2, run.RestoreMails.Count(m => m.Kind == ArchiveTransferMail.RestoreDeferred && m.Args["reason"] == "SQL 50025"));
+            Assert.Equal(2, run.RestoreMails.Count(m => m.Kind == ArchiveTransferMail.RestoreAnnounced));
+            Assert.Null(await StateAsync());
+
+            // The next night the session still holds the lock: both requests are tried, nobody gets a mail again.
+            run.RestoreMails.Clear();
+            await run.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            Assert.Equal(4, run.Executor.Calls.Count);
+            Assert.Empty(run.RestoreMails.Select(m => m.Kind));
+
+            // A night with another outcome lies between: the first request is told again, the second is not.
+            await ExecuteAsync($$$"""
+                INSERT itg.MaintenanceRun (JobCode, StartedAt, FinishedAt, Status, DetailsJson)
+                VALUES (N'{{{ArchiveTransferJob.Code}}}', SYSUTCDATETIME(), SYSUTCDATETIME(), N'Failed', N'{"step":"restoreFailed","details":{"requestId":{{{requests[0]}}},"year":2057}}');
+                """);
+            await run.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
+
+            Assert.Equal(
+                [(ArchiveTransferMail.RestoreAnnounced, first.ProjectId), (ArchiveTransferMail.RestoreDeferred, first.ProjectId)],
+                run.RestoreMails.Select(m => (m.Kind, m.ProjectId)));
+        }
+        finally
+        {
+            foreach (var id in requests)
+            {
+                await CleanupAsync(id);
+            }
+        }
+    }
+
+    /// <summary>
     /// ✎ archive-tails: скасований до ночі запит диригент не бере — ні процедури, ні паузи, проєкт в архіві, рядок
     /// лишається <c>Cancelled</c>; архів побайтно той самий. Перенесення вимкнене — рік проєкту не переїде замість повернення.
     /// </summary>
@@ -397,7 +466,7 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
         await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(ReArchiveOtherYear), Key(ReArchiveOtherYear));
         await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(ReArchiveYear), Key(ReArchiveYear));
         var other = await ReadyProjectAsync(ReArchiveOtherYear, 77.5m);
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {other.ProjectId}, @FromPeriodKey = {Key(ReArchiveOtherYear)}, @ToPeriodKey = {Key(ReArchiveOtherYear)};");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {other.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Key(ReArchiveOtherYear)}, @ToPeriodKey = {Key(ReArchiveOtherYear)};");
         var target = await ReadyProjectAsync(ReArchiveYear, 76.25m);
         _ = await CalcSnapshotSeed.CreateAsync(sql, target);
         var hot = await HotJsonAsync(ReArchiveYear);
@@ -440,7 +509,7 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
             await again.Job.ExecuteAsync(null, Substitute.For<IJobProgress>(), CancellationToken.None);
 
             Assert.Equal(
-                [("plan", "Succeeded"), ("announced", "Succeeded"), ("paused", "Succeeded"), ("transferred", "Succeeded"), ("cleared", "Succeeded")],
+                [("plan", "Succeeded"), ("announced", "Succeeded"), ("paused", "Succeeded"), ("transferred", "Succeeded"), ("cleared", "Succeeded"), ("resultsRemoved", "Succeeded")],
                 await StepsAsync(fromId));
             Assert.Null(await StateAsync());
 
@@ -523,7 +592,7 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
         await PartitionBounds.EnsureAsync(sql.ConnectionString, Key(ExtendYear), Key(ExtendYear));
         var target = await ReadyProjectAsync(ExtendYear, 69.5m);
         await PinYearAsync(target.ProjectId, ExtendYear);
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {target.ProjectId}, @FromPeriodKey = {Key(ExtendYear)}, @ToPeriodKey = {Key(ExtendYear)};");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {target.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Key(ExtendYear)}, @ToPeriodKey = {Key(ExtendYear)};");
         long? requestId = null;
         try
         {
@@ -624,7 +693,7 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
             INSERT cfg.RowDef (TableDefId, RowKey, Ordinal, LabelL10n, RowKind) VALUES ({doc.TableDefId}, N'ADDED', 9, N'{Label}', 1);
             INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
             VALUES ({Key(year)}, NEXT VALUE FOR doc.TableRowSeq, {doc.TableInstanceId}, N'ADDED', SCOPE_IDENTITY(), 9, 0, 0, '2026-03-01');
-            EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {Key(year)}, @ToPeriodKey = {Key(year)};
+            EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Key(year)}, @ToPeriodKey = {Key(year)};
             """);
         long? requestId = null;
         try
@@ -814,7 +883,7 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
     private Task RestoreAsync(int projectId, int year)
         => ExecuteAsync($"""
             IF EXISTS (SELECT 1 FROM arc.CellValue WHERE PeriodKey = {Key(year)})
-                EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @FromPeriodKey = {Key(year)}, @ToPeriodKey = {Key(year)};
+                EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @PartOfYear = 1, @FromPeriodKey = {Key(year)}, @ToPeriodKey = {Key(year)};
             """);
 
     private async Task<MaintenanceWindowStatus?> StateAsync()
@@ -904,6 +973,8 @@ public sealed class ArchiveRestoreTransferTests(SqlServerFixture sql)
             => inner.CompleteAsync(id, status, at, errorCode, ct);
 
         public Task<bool> RetryAsync(long id, string errorCode, CancellationToken ct) => inner.RetryAsync(id, errorCode, ct);
+
+        public Task<bool> IsReturnUnfinishedAsync(int year, CancellationToken ct) => inner.IsReturnUnfinishedAsync(year, ct);
     }
 
     /// <summary>Справжній виконавець повернення; запам'ятовує стан вікна на момент виклику й дає підмінити поведінку.</summary>

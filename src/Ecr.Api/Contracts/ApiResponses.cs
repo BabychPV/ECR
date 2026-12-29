@@ -73,7 +73,9 @@ public sealed record UserIdResponse(int UserId);
 /// Задача формул нового рядка (колонки <c>SHEETNAME()</c>); <c>null</c> — задачі немає. Клієнт стежить за нею, як за
 /// <c>recalculationJobId</c> PATCH.
 /// </param>
-public sealed record RowKeyResponse(string RowKey, string? RecalculationJobId = null);
+/// <param name="LeftOut">F13: the approved months that do not take the row; <c>null</c> - every month takes it.</param>
+public sealed record RowKeyResponse(
+    string RowKey, string? RecalculationJobId = null, Ecr.Application.Documents.Dto.RowsLeftOutDto? LeftOut = null);
 
 /// <summary>Видалений рядок динамічної таблиці (D3).</summary>
 /// <param name="RecalculationJobId">Задача перерахунку, поставлена видаленням; <c>null</c> — таблиця без колонок.</param>

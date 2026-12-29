@@ -268,8 +268,9 @@ public sealed partial class PatchCellsHandler
 
         context.MirrorInstances = null;
         context.MirrorAnchor = null;
+        context.ClosedToNewRows = null;
 
-        if (context.Creations.Count == 0 || monthRouter is not { Enabled: true } || context.Instance.SheetCopyId is not null
+        if (RowsToCreate(context).Count == 0 || monthRouter is not { Enabled: true } || context.Instance.SheetCopyId is not null
             || !monthRouter.AppliesToTable(context.Table)
             || await monthRouter.GetDocumentAsync(context.Instance.DocumentId, ct).ConfigureAwait(false) is not { } document
             || await monthRouter.AnchorOfAsync(document.ProjectId, context.PeriodKey.Year, ct).ConfigureAwait(false) is not { } anchor)
@@ -286,20 +287,21 @@ public sealed partial class PatchCellsHandler
 
     /// <summary>
     /// ✎ B134: нові рядки батчу — у кожному екземплярі року, де ключа ще немає (одним <c>CreateRowsBatchAsync</c>).
-    /// Повертає Id рядків ЕКЗЕМПЛЯРА ЗАПИТУ в порядку <c>Creations</c> і журнал «додано рядок» для всіх екземплярів.
+    /// Повертає Id рядків ЕКЗЕМПЛЯРА ЗАПИТУ в порядку <paramref name="creations"/> і журнал «додано рядок» для всіх екземплярів.
     /// </summary>
     private async Task<(IReadOnlyList<long> OwnIds, List<RowChangeRecord> Journal)> CreateMirroredRowsAsync(
-        PatchCellsRequest request, RequestContext context, IReadOnlyList<TableInstanceRef> mirror, DateTime now,
-        CancellationToken ct)
+        PatchCellsRequest request, RequestContext context, IReadOnlyList<PatchRow> creations, IReadOnlyList<TableInstanceRef> mirror,
+        DateTime now, CancellationToken ct)
     {
-        var keys = context.Creations.Select(r => RowKey.Create(r.RowKey)).ToList();
+        var keys = creations.Select(r => RowKey.Create(r.RowKey)).ToList();
         // R4: a month approved before the row doesn't get it, as with an added empty row.
-        var (batches, _) = await MirroredRowCreation
+        var (batches, _, closed) = await MirroredRowCreation
             .BatchesAsync(
                 rowStore, mirror, keys, ordinal: 0, ct,
                 new MirroredRowCreation.ApprovedMonths(
                     context.Table.SheetDefId, [context.Instance.TableInstanceId, context.MirrorAnchor!.TableInstanceId]))
             .ConfigureAwait(false);
+        context.ClosedToNewRows = closed;
         var created = await rowStore.CreateRowsBatchAsync(batches, ct).ConfigureAwait(false);
 
         var own = batches.FindIndex(b => b.TableInstanceId == context.Instance.TableInstanceId);
@@ -336,7 +338,7 @@ public sealed partial class PatchCellsHandler
     /// </remarks>
     private void EnsureNewRowsShown(RequestContext context, DocumentStatus status)
     {
-        if (context.Creations.Count > 0 && context.MirrorInstances is not null && status == DocumentStatus.Approved
+        if (context.MirrorInstances is not null && status == DocumentStatus.Approved
             && !IsYearly(context))
         {
             throw NewRowsOfApprovedMonth(context);
@@ -356,37 +358,42 @@ public sealed partial class PatchCellsHandler
         RequestContext context, (SortedSet<int> Months, List<string> RowKeys) valuesOf)
     {
         var count = valuesOf.RowKeys.Count;
-        var months = string.Join(", ", valuesOf.Months.Select(p => MonthText(new PeriodKey(p))));
+        var months = string.Join(", ", valuesOf.Months.Select(PeriodText));
         return new AccessDeniedException(
             "ECR-ACCS-0403",
-            $"New rows have values of approved months ({months}).",
+            $"New rows have values of approved periods ({months}).",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-ACCS-0403.newRowApprovedMonthValues",
                 ["months"] = months,
+                ["documentId"] = DocumentText(context),
                 ["count"] = count.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 ["rowKeys"] = string.Join(", ", valuesOf.RowKeys.Take(MaxConflictDetails)),
             });
     }
 
-    private static string MonthText(PeriodKey period)
-        => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"{period.Sequence:00}.{period.Year}");
+    /// <summary>The key: with the document beside it the answer names the month, the quarter or the year (<c>ReadableNames</c>).</summary>
+    private static string PeriodText(int periodKey) => periodKey.ToString(System.Globalization.CultureInfo.InvariantCulture);
+
+    private static string DocumentText(RequestContext context)
+        => context.Instance.DocumentId.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <remarks>
     /// No <c>reason</c>: with it the grid shows its own short text for the cell, without the month and the ways out.
     /// </remarks>
     private static AccessDeniedException NewRowsOfApprovedMonth(RequestContext context)
     {
-        var month = MonthText(context.PeriodKey);
+        var month = PeriodText(context.PeriodKey.Value);
         return new AccessDeniedException(
             "ECR-ACCS-0403",
-            $"No rows can be added while {month} is shown: the sheet is approved for that month.",
+            $"No rows can be added while period {month} is shown: the sheet is approved for it.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-ACCS-0403.addRowsMonthApproved",
                 ["month"] = month,
-                ["count"] = context.Creations.Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
-                ["rowKeys"] = string.Join(", ", context.Creations.Take(MaxConflictDetails).Select(r => r.RowKey)),
+                ["documentId"] = DocumentText(context),
+                ["count"] = RowsToCreate(context).Count.ToString(System.Globalization.CultureInfo.InvariantCulture),
+                ["rowKeys"] = string.Join(", ", RowsToCreate(context).Take(MaxConflictDetails).Select(r => r.RowKey)),
             });
     }
 
@@ -508,7 +515,8 @@ public sealed partial class PatchCellsHandler
             physical = logical;
             if (ownerPeriod == context.PeriodKey.Value)
             {
-                return true;
+                // F110: a clearing whose row was not created - there is nothing to clear here.
+                return !IsPlaceholder(logical.TableRowId);
             }
 
             if (!ownerRowIds.TryGetValue(ownerPeriod, out var rows)

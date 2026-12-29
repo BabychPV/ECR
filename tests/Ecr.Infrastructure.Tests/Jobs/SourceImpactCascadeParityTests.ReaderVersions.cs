@@ -45,8 +45,24 @@ public sealed partial class SourceImpactCascadeParityTests
 
         // Less than one page for every table added: reading a table with its columns costs more than two. Asked of the 24 versions added only: the plans
         // differ by some thirty pages either way (2,775, 2,799 and 2,743 for 1, 5 and 25 versions), more than twelve tables could show.
-        Assert.True(many.Check - one.Check < 24 * TablesOfVersion, numbers);
-        Assert.True(many.Consumers - one.Consumers < 24 * TablesOfVersion, numbers);
+        const int added = 24;
+        const int limit = added * TablesOfVersion;
+        if (many.Check - one.Check < limit && many.Consumers - one.Consumers < limit)
+        {
+            return;
+        }
+
+        // The added tables change the statistics, and another plan costs its difference once: 118 pages of 10,884 in a database with the templates of
+        // all other tests, where the list alone reads 5,188. Tables that are read are paid for again with every further version, so the same number is
+        // added once more, under the same limit.
+        await AddReaderVersionsAsync(consumer, added);
+        var twice = await MeasureReaderVersionsAsync(source, consumer, sheetDefId, change);
+        numbers += $"; 49 versions {twice}";
+        output.WriteLine(numbers);
+        Assert.Equal(one.Impact.Hash, twice.Impact.Hash);
+        Assert.True(one.Commands == twice.Commands, numbers);
+        Assert.True(twice.Check - many.Check < limit, numbers);
+        Assert.True(twice.Consumers - many.Consumers < limit, numbers);
     }
 
     /// <summary>

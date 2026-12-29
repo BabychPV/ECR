@@ -79,7 +79,30 @@ public sealed partial class ReportDatasetsHealthCheck(
             return HealthCheckResult.Degraded(await Unreadable(cancellationToken).ConfigureAwait(false));
         }
 
-        var behind = states.Where(s => !s.IsCurrent).ToList();
+        var behind = states.Where(s => !s.IsCurrent && !s.IsRebuilding && !s.IsRebuildFailed).ToList();
+        if (behind.Count == 0 && states.Any(s => s.IsRebuildFailed))
+        {
+            return HealthCheckResult.Degraded(
+                await Text(
+                    "health.reportdatasets.rebuildFailed",
+                    "The last rebuild of the report views did not finish, so new documents may be missing in report datasets: {views}. "
+                    + "Open the page Jobs, read why the job of the report views failed, and restart it.",
+                    new Dictionary<string, string>(StringComparer.Ordinal) { ["views"] = Views(states.Where(s => s.IsRebuildFailed)) },
+                    cancellationToken).ConfigureAwait(false),
+                data: new Dictionary<string, object>(StringComparer.Ordinal) { ["datasets"] = states.Count });
+        }
+
+        if (behind.Count == 0 && states.Any(s => s.IsRebuilding))
+        {
+            return HealthCheckResult.Healthy(
+                await Text(
+                    "health.reportdatasets.rebuilding",
+                    "The report views are being rebuilt; until this ends, new documents may be missing in report datasets: {views}.",
+                    new Dictionary<string, string>(StringComparer.Ordinal) { ["views"] = Views(states.Where(s => s.IsRebuilding)) },
+                    cancellationToken).ConfigureAwait(false),
+                new Dictionary<string, object>(StringComparer.Ordinal) { ["datasets"] = states.Count });
+        }
+
         if (behind.Count == 0)
         {
             var ok = await Text(
@@ -90,15 +113,9 @@ public sealed partial class ReportDatasetsHealthCheck(
                 new Dictionary<string, object>(StringComparer.Ordinal) { ["datasets"] = states.Count });
         }
 
-        var details = string.Join(
-            ", ",
-            behind.Take(MaxListed).Select(s => string.Create(
-                CultureInfo.InvariantCulture,
-                $"rpt.{s.ViewName} ({s.State}, revision {s.PublishedRevision})")));
-        if (behind.Count > MaxListed)
-        {
-            details += ", …";
-        }
+        var details = Listed(behind.Select(s => string.Create(
+            CultureInfo.InvariantCulture,
+            $"rpt.{s.ViewName} ({s.State}, revision {s.PublishedRevision})")));
 
         var stale = await Text(
             "health.reportdatasets.stale",
@@ -114,6 +131,15 @@ public sealed partial class ReportDatasetsHealthCheck(
                 ["behind"] = behind.Count,
                 ["views"] = string.Join(", ", behind.Take(MaxListed).Select(s => s.ViewName)),
             });
+    }
+
+    private static string Views(IEnumerable<DatasetViewState> states) => Listed(states.Select(s => $"rpt.{s.ViewName}"));
+
+    /// <summary>The first names; "…" at the end says that there are more.</summary>
+    private static string Listed(IEnumerable<string> names)
+    {
+        var all = names.ToList();
+        return string.Join(", ", all.Take(MaxListed)) + (all.Count > MaxListed ? ", …" : string.Empty);
     }
 
     private Task<string> Unreadable(CancellationToken ct)

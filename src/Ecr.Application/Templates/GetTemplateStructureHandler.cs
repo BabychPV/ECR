@@ -65,7 +65,7 @@ public sealed class GetTemplateStructureHandler(
         // показував би «тип: Decimal» і жодної підказки, у чому саме
         // вимірюється колонка (`ФВ-16.1`).
         var catalogue = await units.GetAsync(ct).ConfigureAwait(false);
-        var symbolById = catalogue.Units.Values.ToDictionary(u => u.Id, u => u.Code);
+        var symbolById = catalogue.Units.Values.ToDictionary(u => u.Id, u => Units.UnitSymbolText.Of(u).Get(currentUser.Language) ?? u.Code);
 
         // ⚠ Директива "live-попередження про порушення SheetGroupRule":
         // правила складу читаються ОКРЕМИМ легким запитом поверх кешованого

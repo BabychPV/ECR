@@ -45,6 +45,13 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
 
     private const string ArchivePartBefore = "AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS hot WHERE hot.PeriodKey = ti.PeriodKey AND hot.Id = ti.Id)";
 
+    /// <summary>F252: the rows and cells of the owner months are looked up by key; golden leaves the way to the server.</summary>
+    private static readonly (string Now, string Before)[] OwnerSeeks =
+    [
+        ("JOIN doc.TableRow AS ow WITH (FORCESEEK) ON ", "JOIN doc.TableRow AS ow ON "),
+        ("JOIN doc.CellValue AS x WITH (FORCESEEK (1 (PeriodKey, TableRowId))) ON x.PeriodKey = ow.PeriodKey ", "JOIN doc.CellValue AS x ON x.PeriodKey = ow.PeriodKey "),
+    ];
+
     /// <summary>The own run is not read for a row of a year sheet, whose numbers come from the owner months.</summary>
     private const string OwnRunLeftOut = " AND NOT (p.PeriodKind = 0 AND ti.SheetCopyId IS NULL)";
 
@@ -117,12 +124,12 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
                 Assert.All(actions, x => Assert.True(x == "Unchanged" || (!again && x == "Altered"), x));
             }
 
-            // F170: the names of the sheet, one column for each language, are not in golden; what they hold is asked in RptNameViewTests.
+            // F170: the names of the sheet, one column for each language, are not in golden; what they hold is asked in RptNameViewTests. Nor is the mark of F13.
             var made = await SnapshotAsync(prefixes);
             Assert.All(made.Views, view => Assert.Contains("[_SheetName_en]", view.Value, StringComparison.Ordinal));
             var current = made with
             {
-                Views = made.Views.ToDictionary(v => v.Key, v => Regex.Replace(v.Value, @",\r?\n[^\n]*\[_SheetName_\w+\]", string.Empty), StringComparer.Ordinal),
+                Views = made.Views.ToDictionary(v => v.Key, v => Regex.Replace(v.Value, @",\r?\n[^\n]*\[(_SheetName_\w+|_AddedAfterApproval)\]", string.Empty), StringComparer.Ordinal),
             };
             Assert.Equal(golden.Views.Keys.Order(StringComparer.Ordinal), current.Views.Keys.Order(StringComparer.Ordinal));
             var withRule = 0;
@@ -139,6 +146,7 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
                 var followsLog = current.Views[name];
                 var bare = string.Join('\n', followsLog.Split('\n').Where(l => !ArchivedMonthLines.Any(x => l.Contains(x, StringComparison.Ordinal))))
                     .Replace(ArchivePart, ArchivePartBefore, StringComparison.Ordinal)
+                    .Replace(" AND ISJSON(g.NameOverrideL10n) = 1", string.Empty, StringComparison.Ordinal)   // F238: a name that is no JSON is no name
                     .Replace(LeftoverRule, string.Empty, StringComparison.Ordinal);
                 Assert.True(name.EndsWith("_m", StringComparison.Ordinal) || bare.Length < followsLog.Length, $"view {name} does not ask where a month lies");
                 var lines = bare.Split('\n');
@@ -160,7 +168,7 @@ public sealed class ReportViewGenerationWorkTests : IAsyncLifetime
                     withOwnRun++;
                 }
 
-                now = WithoutOwnerSource(now);
+                now = OwnerSeeks.Aggregate(WithoutOwnerSource(now), (t, seek) => t.Replace(seek.Now, seek.Before, StringComparison.Ordinal));
 
                 // Where a join hint fixes the order, the sheet is joined before the rows: the same lines in another place.
                 if (now.Contains(" HASH JOIN ", StringComparison.Ordinal) || now.Contains(" LOOP JOIN ", StringComparison.Ordinal))

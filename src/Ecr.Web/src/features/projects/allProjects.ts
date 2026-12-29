@@ -1,3 +1,4 @@
+import type { QueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { PagedProjects } from '@/api/types';
 
@@ -35,3 +36,18 @@ export const projectsQuery = {
   queryKey: queryKeys.projects.all(),
   queryFn: fetchAllProjects,
 } as const;
+
+/**
+ * F318: what the server has just answered about one project, put into the list that is already read (`null` - it is gone). The dialog closes on
+ * the answer, not after the next reading, and the page must not offer the same action a second time until then.
+ */
+export function noteProject(client: QueryClient, projectId: number, change: Partial<PagedProjects['items'][number]> | null): void {
+  client.setQueryData<PagedProjects>(projectsQuery.queryKey, (list) =>
+    list === undefined
+      ? undefined
+      : {
+          ...list,
+          items: list.items.flatMap((item) => (item.id !== projectId ? [item] : change === null ? [] : [{ ...item, ...change }])),
+        },
+  );
+}

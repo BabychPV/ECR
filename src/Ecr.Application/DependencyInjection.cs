@@ -336,6 +336,7 @@ public static class DependencyInjection
         services.AddScoped<Permits.History.UndoRowPermitHandler>();
         services.AddScoped<Permits.History.AddHeaderPermitHandler>();
         services.AddScoped<Permits.History.UndoHeaderPermitHandler>();
+        services.AddScoped<Calculations.ShownResults>();   // F200: the numbers of methodologies a history offers to divide
         services.AddScoped<Permits.History.GetPermitHistoryHandler>();
         services.AddScoped<Permits.History.ImportSplitCells>();
         services.AddScoped<Permits.History.SaveCellSplitsHandler>();
@@ -343,7 +344,7 @@ public static class DependencyInjection
         services.TryAddSingleton<Ports.IProjectWindowResolver>(Projects.ProjectWindowResolver.Instance); // project-window
 
         // Робочий процес (модулі 3.4–3.6)
-        // ✎ P-1124-3 (D-NEW, людина 24.11): проведення стану аркушів у зрізи звітності прибрано разом
+        // ✎ P-1124-3 (D-609, людина 24.11): проведення стану аркушів у зрізи звітності прибрано разом
         // із конструктором зрізів — звітність лише SSRS над сирим шаром rpt.*.
 
         // ✎ D-451: листи «Аркуш подано/повернуто» (вимкнені, доки немає правила матриці) — після коміту дії.
@@ -361,7 +362,9 @@ public static class DependencyInjection
         services.AddScoped<Documents.DocumentSheetCopyHandler>();
         services.AddScoped<Documents.ChangeDocumentKeyHandler>();
         services.AddScoped<Documents.VersionMigration.MigrateDocumentVersionHandler>();
+        services.AddScoped<Documents.VersionMigration.CellBindingCarry>(); // F342
         services.AddScoped<Workflow.GetWorkflowHistoryHandler>();
+        services.AddScoped<Documents.VersionMigration.GetDocumentVersionMovesHandler>();
         services.AddScoped<Audit.SheetActivityQuery>();
         services.AddScoped<Audit.GetSheetActivityHandler>();
         services.AddScoped<Audit.SheetChangesSinceSubmission>();
@@ -388,6 +391,7 @@ public static class DependencyInjection
         services.AddScoped<Workflow.ApprovalQueue.ListMyApprovalQueueHandler>();
         // ✎ D-449: «Повернуто на доопрацювання» у «My tasks».
         services.AddScoped<Workflow.ReturnedSheets.ListMyReturnedSheetsHandler>();
+        services.AddScoped<Permits.MyTasks.ListMyPermitTasksHandler>(); // F295: "My tasks"
         services.AddScoped<Projects.MyTasks.ListMyProjectTasksHandler>(); // project-window (етап 6): «Мої завдання»
         services.AddScoped<Documents.EditAssignments.EditorSetsHandler>();
         services.AddScoped<Documents.EditAssignments.BatchEditAssignmentsHandler>();
@@ -448,6 +452,7 @@ public static class DependencyInjection
         services.AddScoped<Registries.SaveRegistryDefinitionHandler>();
         services.AddScoped<Registries.Retirement.RegistryFieldRetirementHandler>();
         services.AddScoped<Registries.Retirement.RegistryFieldReaders>();
+        services.AddScoped<Registries.Retirement.GetRegistryValueReadersHandler>();
         services.AddScoped<Registries.Retirement.GetRetiredFieldReadsHandler>();
         services.AddScoped<Registries.GetRegistryDefinitionDraftHandler>();
         services.AddScoped<Registries.SaveRegistryDefinitionDraftHandler>();
@@ -532,6 +537,8 @@ public static class DependencyInjection
         services.AddScoped<Calculations.ListMethodologiesHandler>();
         services.AddScoped<Calculations.PublishMethodologyHandler>();
         services.AddScoped<Calculations.MethodologyPublishedIntentHandler>();
+        services.AddScoped<Calculations.ChangedSettingsIntentHandler>();
+        services.AddScoped<Templates.TemplateConnectedIntentHandler>();
         services.AddScoped<Calculations.IFormulaLinkRebuilder>(sp => sp.GetRequiredService<Calculations.PublishMethodologyHandler>());
 
         // PSS-23: ворота золотого набору для перемикання рушія — той самий scoped обробник публікації, явною реєстрацією.
@@ -627,9 +634,11 @@ public static class DependencyInjection
 
         // Етап 5: обмін із Excel, звітність, інтеграція, стан задач.
         services.AddScoped<Documents.GetDocumentTablesHandler>();
+        services.AddScoped<Documents.Opening.GetDocumentOpeningHandler>();
         services.AddScoped<Documents.GetTableStatusHandler>();
         services.AddScoped<Documents.ExportDocumentHandler>();
         services.AddScoped<Documents.DownloadExportHandler>();
+        services.AddScoped<Documents.ExportMarksReader>();
         services.AddScoped<Documents.DocumentDataExporter>();
         services.AddScoped<Documents.PreviewImportHandler>();
         services.AddScoped<Documents.ApplyImportHandler>();
@@ -644,8 +653,10 @@ public static class DependencyInjection
         services.AddScoped<Calculations.Subjects.CalcSubjectViewRefresh>(); // ✎ calc-pi-2b: rpt.cs_<Code>
         services.AddScoped<Calculations.Subjects.CalcSubjectCompositionSweep>(); // ✎ integ-flert-ui (AC-4)
         services.AddScoped<Calculations.Subjects.ExportCalcSubjectResultsHandler>(); // ✎ integ-flert-ui: вивантаження «Flaring»
-        services.AddScoped<GasComposition.GasCompositionService>(); // D-NEW: сторінка «Склад газу» (власник — ECR)
+        services.AddScoped<GasComposition.GasCompositionService>(); // D-610: сторінка «Склад газу» (власник — ECR)
+        services.AddScoped<Registries.LockedMonthsAtCommit>();
         services.AddScoped<Registries.FlaringRegistryLock>(); // DESIGN-sg-flaring §5.7 (C4): замкнені місяці довідників факелів
+        services.AddScoped<Localization.ReadableNames>();
         services.AddScoped<Integration.GetJobStatusHandler>();
         services.AddScoped<Integration.ListJobsHandler>();
         services.AddScoped<Integration.GetJobsSummaryHandler>();

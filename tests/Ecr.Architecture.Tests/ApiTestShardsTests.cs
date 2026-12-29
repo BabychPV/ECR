@@ -235,7 +235,7 @@ public sealed partial class ApiTestShardsTests
             var prefixes = PrefixList().Match(line) is { Success: true } p
                 ? Quoted().Matches(p.Groups[1].Value).Select(q => q.Groups[1].Value).ToArray()
                 : Array.Empty<string>();
-            shards.Add(new Shard(int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture),line.Contains("Rest", StringComparison.Ordinal), prefixes));
+            shards.Add(new Shard(int.Parse(m.Groups[1].Value, System.Globalization.CultureInfo.InvariantCulture), int.Parse(m.Groups[2].Value, System.Globalization.CultureInfo.InvariantCulture),line.Contains("Rest = $true", StringComparison.Ordinal), prefixes));
         }
 
         Assert.NotEmpty(shards);

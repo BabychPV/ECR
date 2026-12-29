@@ -20,6 +20,10 @@ namespace Ecr.Application.Documents.Issues;
 /// reads the source as it is now), the short-lived gates and the note «the check is out of date» (they are not issues).
 /// </para>
 /// <para>
+/// The line "and N more numbers are not listed" of the unit limits counts as N. A check saved before that has it as one until the next check
+/// of the month: the version stays, or every document with a source would say "at least" until then.
+/// </para>
+/// <para>
 /// Saved as the first two elements of the array in <c>wf.ValidationResult.MessagesJson</c>: the list reads only the start of the text.
 /// The store adds them and takes them off (<see cref="AddTo"/>, <see cref="Strip"/>), so no reader of the
 /// findings sees them. A check without them (older, or with too many sheets) is counted from its findings.
@@ -83,8 +87,8 @@ public sealed record CheckIssueCounts(
                     .OrderBy(g => g.Key)
                     .Select(g => new CheckSheetCount(
                         g.Key,
-                        g.Count(m => m.Severity == ValidationSeverity.Error),
-                        g.Count(m => m.Severity != ValidationSeverity.Error),
+                        g.Where(m => m.Severity == ValidationSeverity.Error).Sum(UnitLimitIssues.NumbersOf),
+                        g.Where(m => m.Severity != ValidationSeverity.Error).Sum(UnitLimitIssues.NumbersOf),
                         g.Count(m => m.Severity == ValidationSeverity.Error && m.RuleCode == EmptyRequiredInputRule),
                         g.Count(m => m.Severity != ValidationSeverity.Error && m.RuleCode == EmptyRequiredInputRule))
                     {
@@ -102,9 +106,7 @@ public sealed record CheckIssueCounts(
         {
             Source = source is not null && messages.Any(SheetMonthState.IsShortLivedGate)
                 ? source with { RunId = CheckSourceNote.Awaited }
-                : source is null
-                    ? null
-                    : source with { Outdated = messages.Count(m => m.MessageKey == SourceCascadePendingCheck.SourceDataChangedMessageKey) },
+                : source,
         };
     }
 
@@ -176,16 +178,6 @@ public sealed record CheckSourceNote(
     /// recalculation that fails clears nothing; no run has this number, so the list says «at least» until the next check.
     /// </summary>
     public const long Awaited = -1;
-
-    /// <summary>
-    /// How many findings of the check say that the source has changed since the calculation. They are among the counts of the sheets too:
-    /// the list takes them off when it counts them anew. <c>null</c> - not known (a check saved before this, or one made while a
-    /// recalculation was awaited), and then nothing is counted anew.
-    /// </summary>
-    [JsonPropertyName("o")]
-    [JsonPropertyOrder(-1)]
-    [JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)]
-    public int? Outdated { get; init; }
 }
 
 /// <summary>Issues of one sheet in a saved check.</summary>

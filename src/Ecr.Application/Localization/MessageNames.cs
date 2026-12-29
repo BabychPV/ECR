@@ -36,6 +36,24 @@ public static class MessageNames
     /// <summary>Fields of the header by their labels, beside <c>headerFieldCodes</c>.</summary>
     public const string HeaderFieldNames = "headerFieldNames";
 
+    /// <summary>Name of the project, beside <c>projectId</c> (<see cref="ReadableNames"/>).</summary>
+    public const string ProjectName = "projectName";
+
+    /// <summary>Key of the document, beside <c>documentId</c>.</summary>
+    public const string DocumentKey = "documentKey";
+
+    /// <summary>List of documents by key, beside <c>documentIds</c>.</summary>
+    public const string DocumentKeys = "documentKeys";
+
+    /// <summary>Name of the source entity, beside <c>sourceEntityId</c>.</summary>
+    public const string SourceEntityName = "sourceEntityName";
+
+    /// <summary>Name of the data source, beside <c>dataSourceId</c>.</summary>
+    public const string DataSourceName = "dataSourceName";
+
+    /// <summary>Code of the unit a mapping declares, beside <c>declaredUnitId</c>.</summary>
+    public const string DeclaredUnitCode = "declaredUnitCode";
+
     /// <summary>Which name stands in the sentence instead of which code or number.</summary>
     public static readonly IReadOnlyDictionary<string, string> NameOf = new Dictionary<string, string>(StringComparer.Ordinal)
     {
@@ -49,6 +67,12 @@ public static class MessageNames
         ["sheets"] = SheetNames,
         ["months"] = SheetMonths,
         ["headerFieldCodes"] = HeaderFieldNames,
+        ["projectId"] = ProjectName,
+        ["documentId"] = DocumentKey,
+        ["documentIds"] = DocumentKeys,
+        ["sourceEntityId"] = SourceEntityName,
+        ["dataSourceId"] = DataSourceName,
+        ["declaredUnitId"] = DeclaredUnitCode,
     };
 
     /// <summary>Between the parameter and the language of a stored name; no parameter has this character.</summary>

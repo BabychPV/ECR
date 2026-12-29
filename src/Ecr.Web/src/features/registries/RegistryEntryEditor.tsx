@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Alert, Box, Button, Fieldset, Group, Modal, Skeleton, Stack, Text, TextInput } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
@@ -15,6 +15,7 @@ import type {
 import { dataTypeLabel } from '@/features/templates/enumLabels';
 import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { LocalizedInput, hasAnyText, type LocalizedValue } from '@/shared/ui/LocalizedInput';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { problemText } from '@/shared/ui/problemText';
@@ -22,14 +23,17 @@ import { t } from '@/shared/i18n';
 import { RegistryExternalKeysPanel } from './RegistryExternalKeysPanel';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { isExternalRegistry, isGasCompositionRegistryCode } from './externalRegistry';
+import { useSaveWithReaders } from './readers/useSaveWithReaders';
 import { useSystemRegistryCodes } from './systemRegistryCodes';
+import { ReadersQuestionAlert } from '@/features/registries/readers/ReadersQuestionAlert';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 // ✎ D-132: `isExternalRegistry` is in `./externalRegistry`, so the registry data page does not pull the entry editor
 // into the route chunk for the sake of one check. The re-export is for existing imports.
 export { isExternalRegistry };
 
 /** A1-02: the date field is behind `import()` (`D-132`), the same technique as `DocumentHeaderPanel`. */
-const DateOnlyInput = lazy(async () => ({
+const DateOnlyInput = lazyPart(async () => ({
   default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput,
 }));
 
@@ -79,12 +83,15 @@ function entryFormOf(detail: RegistryEntryDetailDto): EntryFormState {
  * — as an empty string (the server merges the name with the existing one: a missing language stays,
  * an empty one is removed). Field values — only those that changed; an erased
  * field — `null` ("clear"). What is unchanged is not sent at all, so it is not overwritten.
+ *
+ * D01: `version` — the one `initial` was read with; the server refuses the save when the record has another one.
  */
 export function entryBody(
   registry: RegistryDefDto,
   entry: RegistryEntryDto | null,
   initial: EntryFormState,
   current: EntryFormState,
+  version: string | null = null,
 ): RegistryEntryUpsertDto {
   const display: Record<string, string> = { ...current.display };
 
@@ -111,6 +118,7 @@ export function entryBody(
     display: { values: display },
     parentEntryId: entry?.parentEntryId ?? null,
     values,
+    ...(entry === null ? {} : { baseVersion: version }),
   } as RegistryEntryUpsertDto;
 }
 
@@ -151,7 +159,7 @@ export function RegistryEntryEditor({
     >
       {opened &&
         (entry === null ? (
-          <EntryForm registry={registry} entry={null} initial={EmptyForm} onClose={onClose} />
+          <EntryForm registry={registry} entry={null} opened={{ ...EmptyForm, version: null }} onClose={onClose} />
         ) : (
           <ExistingEntry registry={registry} entry={entry} onClose={onClose} />
         ))}
@@ -180,17 +188,23 @@ function ExistingEntry({
     gcTime: 0,
   });
 
-  if (detail.error !== null) {
-    return <ErrorAlert error={detail.error} onRetry={() => void detail.refetch()} />;
-  }
+  const { lost, notice } = keptRead(detail);
+  if (lost !== null) return lost;
 
-  if (detail.isPending) {
+  if (detail.data === undefined) {
     return <Skeleton height={160} radius="sm" data-registry-entry="pending" />;
   }
 
   return (
     <>
-      <EntryForm registry={registry} entry={entry} initial={entryFormOf(detail.data)} onClose={onClose} />
+      {notice}
+      {/* D01: the parent as it is now, not the one of the list the dialog was opened from: the save writes it. */}
+      <EntryForm
+        registry={registry}
+        entry={{ ...entry, parentEntryId: detail.data.parentEntryId }}
+        opened={{ ...entryFormOf(detail.data), version: detail.data.version ?? null }}
+        onClose={onClose}
+      />
       {/* S2: relations only for an EXISTING entry — a new one has no Id yet. */}
       <RegistryExternalKeysPanel registryCode={registry.code} entryId={entry.id} />
     </>
@@ -199,19 +213,23 @@ function ExistingEntry({
 
 function EntryForm({
   registry,
-  entry,
-  initial,
+  entry: current,
+  opened,
   onClose,
 }: {
   registry: RegistryDefDto;
   entry: RegistryEntryDto | null;
-  initial: EntryFormState;
+  opened: EntryFormState & { readonly version: string | null };
   onClose: () => void;
 }): JSX.Element {
   const queryClient = useQueryClient();
 
+  // ⛔ D01: what the form was opened with, once. The record is read again behind an open form (return to the window), and compared with
+  // that read the untouched old values would count as typed and go back over the change of another person.
+  const [{ entry, initial, version }] = useState({ entry: current, initial: opened, version: opened.version });
+
   // D-211: External — view only; the fields and saving are inactive, the hint says where to edit.
-  // D-NEW: gas composition (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) is written only by the "Gas composition" page — view only here too.
+  // D-610: gas composition (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) is written only by the "Gas composition" page — view only here too.
   const systemCodes = useSystemRegistryCodes();
   const gasComposition = isGasCompositionRegistryCode(registry.code, systemCodes.data);
   // ✎ #1242 review: the codes are still unknown (loading or the server refused) — view only too, otherwise the gas composition registry
@@ -228,7 +246,7 @@ function EntryForm({
         `/api/v1/registries/${encodeURIComponent(registry.code)}/entries`,
         {
           method: 'POST',
-          body: JSON.stringify(entryBody(registry, entry, initial, { code, display, values })),
+          body: JSON.stringify(entryBody(registry, entry, initial, { code, display, values }, version)),
         },
       ),
     onSuccess: async () => {
@@ -242,8 +260,13 @@ function EntryForm({
     },
   });
 
+  // F158: before a changed value of an existing entry is saved - which formulas and scripts read it.
+  const changed = entry === null ? [] : Object.keys(entryBody(registry, entry, initial, { code, display, values }).values);
+  const canSave = !readOnly && code.trim().length > 0 && hasAnyText(display);
+  const checked = useSaveWithReaders(registry.code, changed, canSave && !upsert.isPending, () => upsert.mutate());
+
   // ⚠ `FR-14.26`: the spinner on the button — only after 100 ms of the action, not from the first frame.
-  const upsertLoading = usePendingLoading(upsert.isPending);
+  const upsertLoading = usePendingLoading(upsert.isPending || checked.asking);
 
   // Catalog text in the user's language (`detail` by `messageKey`); without it — the problem name.
   const nameProblem = isEntryNameRequired(upsert.error) ? problemText(upsert.error) : null;
@@ -317,17 +340,16 @@ function EntryForm({
         </Stack>
       )}
 
+      <ReadersQuestionAlert question={checked.question} />
+
       <Group justify="flex-end" mt="md">
         <Button variant="default" onClick={onClose}>
           {t('common.cancel')}
         </Button>
         <Button
-          disabled={readOnly || code.trim().length === 0 || !hasAnyText(display)}
+          disabled={!canSave}
           loading={upsertLoading}
-          onClick={() => {
-            if (upsert.isPending) return;
-            upsert.mutate();
-          }}
+          onClick={checked.request}
         >
           {t('common.save')}
         </Button>
@@ -360,13 +382,35 @@ export function ValidityEditor({
 
   const [from, setFrom] = useState('');
   const [to, setTo] = useState('');
-  const [loadedFor, setLoadedFor] = useState<number | null>(null);
+  // What the dialog was opened with; `version` is `undefined` until the record itself has been read.
+  const [opening, setOpening] = useState<{ readonly id: number; readonly version?: string | null } | null>(null);
 
-  if (entry !== null && loadedFor !== entry.id) {
-    setLoadedFor(entry.id);
-    setFrom(entry.validFrom ?? '');
-    setTo(entry.validTo ?? '');
+  // D01: the list the dialog was opened from may be old. The dates and the version of the save are those of the record as it is now.
+  const detail = useQuery({
+    queryKey: registryEntryKey(registryCode, entry?.id ?? 0),
+    queryFn: () =>
+      apiFetch<RegistryEntryDetailDto>(
+        `/api/v1/registries/${encodeURIComponent(registryCode)}/entries/${String(entry?.id ?? 0)}`,
+      ),
+    enabled: entry !== null,
+    gcTime: 0,
+    staleTime: 0,
+  });
+
+  if (entry === null) {
+    // The next opening reads the record again, also when it is the same one.
+    if (opening !== null) setOpening(null);
+  } else if (opening?.id !== entry.id) {
+    setOpening({ id: entry.id });
+  } else if (opening.version === undefined && detail.data !== undefined && !detail.isFetching) {
+    // Once: a later read behind the open dialog must not pass the typed dates off as an answer to somebody else's.
+    setOpening({ id: entry.id, version: detail.data.version ?? null });
+    setFrom(detail.data.validFrom ?? '');
+    setTo(detail.data.validTo ?? '');
   }
+
+  // No date is typed before the record is read: it would be saved with the version of a change this person has not seen.
+  const reading = entry !== null && opening?.version === undefined;
 
   const save = useMutation({
     mutationFn: () =>
@@ -379,6 +423,7 @@ export function ValidityEditor({
             // string: the server's `DateOnly?` tells them apart, and `''` would give 400.
             from: from.length === 0 ? null : from,
             to: to.length === 0 ? null : to,
+            baseVersion: opening?.version ?? null,
           } satisfies SetValidityRequest),
         },
       ),
@@ -395,19 +440,29 @@ export function ValidityEditor({
 
   return (
     <Modal opened={entry !== null} onClose={onClose} title={t('registries.validity')}>
+      {detail.error !== null && <ErrorAlert error={detail.error} onRetry={() => void detail.refetch()} />}
+
       <Suspense fallback={<Skeleton height="var(--ecr-ctl-height)" />}>
-        <DateOnlyInput
-          label={t('registries.validFrom')}
-          description={t('registries.validityHint')}
-          value={from}
-          onChange={setFrom}
-          autoFocus
-        />
+        {reading ? (
+          <Skeleton height="var(--ecr-ctl-height)" />
+        ) : (
+          <DateOnlyInput
+            label={t('registries.validFrom')}
+            description={t('registries.validityHint')}
+            value={from}
+            onChange={setFrom}
+            autoFocus
+          />
+        )}
       </Suspense>
 
       <Box mt="sm">
         <Suspense fallback={<Skeleton height="var(--ecr-ctl-height)" />}>
-          <DateOnlyInput label={t('registries.validTo')} value={to} onChange={setTo} />
+          {reading ? (
+            <Skeleton height="var(--ecr-ctl-height)" />
+          ) : (
+            <DateOnlyInput label={t('registries.validTo')} value={to} onChange={setTo} />
+          )}
         </Suspense>
       </Box>
 
@@ -416,6 +471,7 @@ export function ValidityEditor({
           {t('common.cancel')}
         </Button>
         <Button
+          disabled={reading}
           loading={saveLoading}
           onClick={() => {
             // ⛔ B145b: a closing dialog (`entry` already cleared, `Modal` still ~200 ms in the DOM) sends no request —

@@ -218,8 +218,60 @@ public sealed class SubmitBlockedMessageOrderTests(SqlServerFixture sql)
         Assert.Equal(monthCode, (string?)only.GetType().GetProperty("ColumnCode")!.GetValue(only));
     }
 
+    /// <summary>
+    /// F245: period 2 of a project of quarters is April-June. A row with a value of April and without the value it needs all year is refused; a
+    /// row with nothing but a value in the column of February has no data of the quarter and is not refused.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F245")]
+    [InlineData(4, true)]
+    [InlineData(2, false)]
+    public async Task Submission_of_the_second_quarter_goes_by_the_columns_of_April_to_June(int filledMonth, bool refused)
+    {
+        var arranged = await ArrangeAsync(periodKey: 202602);
+        var columns = arranged.Tables.Single(t => t.TableDefId == arranged.Document.TableDefId).Columns.OrderBy(c => c.Ordinal).ToList();
+        ColumnSpec Renamed(ColumnSpec column) => columns.FindIndex(c => c.Id == column.Id) switch
+        {
+            0 => column with { Required = false, Code = "KIND" },
+            1 => column with { Required = false, Code = "QTY_M02", Month = 2 },
+            2 => column with { Required = false, Code = "QTY_M04", Month = 4 },
+            _ => column with { Required = false },
+        };
+        var doc = arranged with { Tables = [.. arranged.Tables.Select(t => t with { Columns = [.. t.Columns.Select(Renamed)] })] };
+        var first = doc.Tables.Single(t => t.TableDefId == doc.Document.TableDefId);
+        var started = first.Rows.OrderBy(r => r.Id).First();
+        var filled = first.Columns.Single(c => c.Month == filledMonth);
+
+        await using (var db = CreateContext())
+        {
+            await new NormalizedCellStore(db).ApplyAsync(
+                new CellChangeSet(
+                    doc.Document.TableInstanceId,
+                    [new CellRecord(new CellAddress(doc.PeriodKey, started.Id, filled.Id), first.TableDefId, new CellValueData { ValueNumeric = 5m })],
+                    [], [], UserId, IsLateEdit: false),
+                CancellationToken.None);
+        }
+
+        await using var context = CreateContext();
+        var submit = BuildSubmit(context, doc, DerivedRequiredInputs(
+            first.TableDefId, "QTY", new PeriodBounds(new DateOnly(2026, 4, 1), new DateOnly(2026, 6, 30)), alsoReads: "KIND"));
+        var error = await Record.ExceptionAsync(() => submit.HandleAsync(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value, CancellationToken.None));
+
+        var blocked = error is BusinessRuleException rule && Equals(rule.Details?["messageKey"], "err.ECR-SUB-4221.validationBlocked")
+            ? Assert.IsAssignableFrom<System.Collections.IEnumerable>(rule.Details!["messages"]).Cast<object>()
+                .Select(m => (
+                    (string?)m.GetType().GetProperty("RowKey")!.GetValue(m), (string?)m.GetType().GetProperty("ColumnCode")!.GetValue(m)))
+                .ToList()
+            : [];
+        List<(string?, string?)> expected = refused ? [(started.Key, "KIND")] : [];
+        Assert.Equal(expected, blocked);
+    }
+
     /// <summary>Сканер над версією-скриптом із правилом, без заведених вимог: виведена вимога — з поля <paramref name="readField"/>.</summary>
-    private static Ecr.Application.Documents.RequiredInputs.RequiredInputsScanner DerivedRequiredInputs(int tableDefId, string readField)
+    private static Ecr.Application.Documents.RequiredInputs.RequiredInputsScanner DerivedRequiredInputs(
+        int tableDefId, string readField, PeriodBounds? bounds = null, string? alsoReads = null)
     {
         const int MethodologyId = 4_578;
         var at = new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc);
@@ -241,13 +293,14 @@ public sealed class SubmitBlockedMessageOrderTests(SqlServerFixture sql)
         store.GetRequiredInputsOfVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
              .Returns(new List<Ecr.Domain.Entities.Calculations.MethodologyRequiredInput>());
         store.GetReadFieldsOfVersionsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
-             .Returns(new List<MethodologyReadFieldInfo> { new(version.Id, "", false), new(version.Id, readField, false) });
+             .Returns(new List<string?> { "", readField, alsoReads }
+                 .OfType<string>().Select(field => new MethodologyReadFieldInfo(version.Id, field, false)).ToList());
         store.GetVersionLabelsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
              .Returns(new Dictionary<int, MethodologyVersionLabel> { [version.Id] = new(version.Id, "MW_TEST", "1.0") });
 
         var periods = Substitute.For<IPeriodStore>();
         periods.FindPeriodBoundsAsync(Arg.Any<long>(), Arg.Any<int>(), Arg.Any<CancellationToken>())
-               .Returns(new PeriodBounds(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31)));
+               .Returns(bounds ?? new PeriodBounds(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31)));
         return new Ecr.Application.Documents.RequiredInputs.RequiredInputsScanner(store, periods);
     }
 
@@ -313,10 +366,10 @@ public sealed class SubmitBlockedMessageOrderTests(SqlServerFixture sql)
     /// Документ з <see cref="TableCount"/> таблицями одного аркуша, без жодної
     /// клітинки: кожен рядок порушує кожну обов'язкову колонку.
     /// </summary>
-    private async Task<Scenario> ArrangeAsync()
+    private async Task<Scenario> ArrangeAsync(int periodKey = 202601)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
-        var doc = await builder.BuildAsync(columnCount: ColumnsPerTable, rowCount: RowsPerTable);
+        var doc = await builder.BuildAsync(periodKey, columnCount: ColumnsPerTable, rowCount: RowsPerTable);
         var now = new DateTime(2026, 1, 15, 10, 0, 0, DateTimeKind.Utc);
         var loader = new BulkCellLoader(sql.ConnectionString, 1000);
 

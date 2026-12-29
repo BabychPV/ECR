@@ -1,9 +1,11 @@
 // src/Ecr.Infrastructure/Persistence/SourceDocumentReader.cs
+using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Expressions.Binding;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -85,25 +87,19 @@ public sealed class SourceDocumentReader(
     {
         ArgumentNullException.ThrowIfNull(templateCode);
 
-        var instances =
-            from t in db.Templates.AsNoTracking()
-            where t.Code == templateCode
-            join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
-            join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
-            join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-            join i in db.TableInstances.AsNoTracking() on d.Id equals i.TableDefId
-            where i.SheetCopyId == null && i.PeriodKeyValue >= year * 100 && i.PeriodKeyValue < (year + 1) * 100
-            join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
-            where doc.ProjectId == projectId
-            select new { i.Id, doc.ModifiedAt };
-
-        var rows = await (
-                from i in instances
-                join r in db.TableRows.AsNoTracking() on i.Id equals r.TableInstanceId
-                select (DateTime?)r.ModifiedAt)
-            .MaxAsync(ct).ConfigureAwait(false);
-        var document = await instances.Select(i => (DateTime?)i.ModifiedAt).MaxAsync(ct).ConfigureAwait(false);
-        var changed = rows is null ? document : document is null ? rows : (rows > document ? rows : document);
+        // TOP keeps the order: first which tables are of the template, then their rows. Without it the server asked for the rows of every
+        // table of every document without a template and dropped them afterwards.
+        const string newest = $"""
+            {OwnTables}
+            SELECT MAX(own.ModifiedAt) AS DocumentsAt, MAX(newest.At) AS RowsAt
+              FROM (SELECT TOP (9223372036854775807) o.PeriodKey, o.Id, o.ModifiedAt FROM own AS o) AS own
+             OUTER APPLY (SELECT MAX(r.ModifiedAt) AS At
+                            FROM doc.TableRow AS r WHERE r.PeriodKey = own.PeriodKey AND r.TableInstanceId = own.Id) AS newest
+            """;
+        var live = (await db.Database.SqlQueryRaw<LastChange>(newest, OwnParameters(projectId, templateCode, year))
+            .ToListAsync(ct).ConfigureAwait(false))[0];
+        DateTime? changed = live.DocumentsAt is not { } document ? null
+            : DateTime.SpecifyKind(live.RowsAt is { } row && row > document ? row : document, DateTimeKind.Utc);
 
         // The year lies in the archive (or a part of it): its rows and documents carry the same times there.
         var archived = await ArchivedAsync(projectId, templateCode, year, ct).ConfigureAwait(false);
@@ -127,18 +123,8 @@ public sealed class SourceDocumentReader(
     {
         ArgumentNullException.ThrowIfNull(templateCode);
 
-        var live = await (
-                from t in db.Templates.AsNoTracking()
-                where t.Code == templateCode
-                join v in db.TemplateVersions.AsNoTracking() on t.Id equals v.TemplateId
-                join s in db.SheetDefs.AsNoTracking() on v.Id equals s.TemplateVersionId
-                join d in db.TableDefs.AsNoTracking() on s.Id equals d.SheetDefId
-                join i in db.TableInstances.AsNoTracking() on d.Id equals i.TableDefId
-                where i.SheetCopyId == null && i.PeriodKeyValue >= year * 100 && i.PeriodKeyValue < (year + 1) * 100
-                join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
-                where doc.ProjectId == projectId
-                select doc.Id)
-            .Distinct()
+        const string ids = $"{OwnTables} SELECT DISTINCT own.DocumentId AS Value FROM own";
+        var live = await db.Database.SqlQueryRaw<long>(ids, OwnParameters(projectId, templateCode, year))
             .ToListAsync(ct).ConfigureAwait(false);
         var archived = await ArchivedAsync(projectId, templateCode, year, ct).ConfigureAwait(false);
         return [.. live.Union(archived.Select(a => a.DocumentId))];
@@ -172,14 +158,15 @@ public sealed class SourceDocumentReader(
             return [];
         }
 
-        var document = await (
-                from i in db.TableInstances.AsNoTracking()
-                where tables.Contains(i.TableDefId) && i.SheetCopyId == null
-                      && i.PeriodKeyValue >= year * 100 && i.PeriodKeyValue < (year + 1) * 100
-                join doc in db.Documents.AsNoTracking() on i.DocumentId equals doc.Id
-                where doc.ProjectId == projectId
-                select (long?)i.DocumentId)
-            .MaxAsync(ct).ConfigureAwait(false);
+        const string last = $"""
+            {OwnTables}
+            SELECT MAX(own.DocumentId) AS Value
+              FROM own WHERE own.TableDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON(@tables) AS j)
+            """;
+        var document = (await db.Database.SqlQueryRaw<long?>(
+                last,
+                [.. OwnParameters(projectId, templateCode, year), new SqlParameter("@tables", JsonSerializer.Serialize(tables))])
+            .ToListAsync(ct).ConfigureAwait(false))[0];
         var archived = await ArchivedSourceDocuments.InstancesAsync(db, tables, projectId, (year, year), ct).ConfigureAwait(false);
         document = archived.Select(a => (long?)a.DocumentId).Append(document).Max();
         if (document is not { } documentId)
@@ -196,6 +183,50 @@ public sealed class SourceDocumentReader(
                 .OrderBy(p => p.Month).ThenBy(p => p.PartId),
         ];
     }
+
+    /// <summary>
+    /// The live tables of the template in the year, from the documents of the project and not from the instances of the year (they are those of
+    /// every project): those that name the template and those that name none, by one seek of <c>UQ_Document</c>, then a seek per month for each
+    /// (<c>UQ_TableInstance</c>). The second branch finds a period key of the year that is not month 1-12, normally none. The same rule as in
+    /// <see cref="SourceDocumentCompositionReader"/>: a document gets its template when it is created and keeps it.
+    /// </summary>
+    /// <remarks>
+    /// Not by <c>IX_Document_Template</c>: it has no project, so each document of the template in every other project would be looked up.
+    /// Price: a look-up for each document of the project, and 12 seeks for each that names this template or none (YearLookupPagesTests).
+    /// </remarks>
+    private const string OwnTables = """
+        WITH src AS (
+            SELECT t.Id AS TemplateId, d.Id, d.ModifiedAt
+              FROM cfg.Template AS t
+             INNER LOOP JOIN doc.Document AS d WITH (FORCESEEK (UQ_Document (ProjectId))) ON d.ProjectId = @project
+             WHERE t.Code = @code AND (d.TemplateId = t.Id OR d.TemplateId IS NULL)),
+        found AS (
+            SELECT src.TemplateId, src.Id AS DocumentId, src.ModifiedAt, i.PeriodKey, i.Id, i.TableDefId
+              FROM src
+             CROSS JOIN (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS m (M)
+             INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                   ON i.PeriodKey = @year * 100 + m.M AND i.DocumentId = src.Id
+             WHERE i.SheetCopyId IS NULL
+            UNION ALL
+            SELECT src.TemplateId, src.Id, src.ModifiedAt, i.PeriodKey, i.Id, i.TableDefId
+              FROM src
+             CROSS JOIN (VALUES (0, 0), (13, 99)) AS g (Lo, Hi)
+             INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey)))
+                   ON i.PeriodKey >= @year * 100 + g.Lo AND i.PeriodKey <= @year * 100 + g.Hi AND i.DocumentId = src.Id
+             WHERE i.SheetCopyId IS NULL),
+        own AS (
+            SELECT found.DocumentId, found.ModifiedAt, found.PeriodKey, found.Id, found.TableDefId
+              FROM found
+              JOIN cfg.TableDef AS d ON d.Id = found.TableDefId
+              JOIN cfg.SheetDef AS s ON s.Id = d.SheetDefId
+              JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId AND v.TemplateId = found.TemplateId)
+        """;
+
+    private static object[] OwnParameters(int projectId, string templateCode, int year)
+        => [new SqlParameter("@project", projectId), new SqlParameter("@code", templateCode), new SqlParameter("@year", year)];
+
+    /// <summary>The newest moments of the documents and of the rows; <c>null</c> - there is none.</summary>
+    private sealed record LastChange(DateTime? DocumentsAt, DateTime? RowsAt);
 
     /// <summary>The archived tables of the template's documents of the project in the year.</summary>
     private async Task<List<ArchivedSourceDocuments.Instance>> ArchivedAsync(int projectId, string templateCode, int year, CancellationToken ct)
@@ -261,6 +292,15 @@ public sealed class SourceDocumentReader(
                     .Select(r => SourceExportNames.Row(r.RowKeyValue, r.ExportName, r.ExportAliasesJson))
                     .ToList());
 
+        // F332: a month column of the type Calculated is a methodology's result, and DOCVALUE takes stored cells.
+        var resultColumns = (await db.ColumnDefs.AsNoTracking()
+                .Where(c => tableIds.Contains(c.TableDefId) && !c.IsDeleted && c.IsMonthColumn && c.MonthNumber != null
+                            && c.DataType == CellDataType.Calculated)
+                .OrderBy(c => c.Ordinal)
+                .Select(c => new { c.TableDefId, c.Code })
+                .ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(c => c.TableDefId, c => c.Code);
+
         var shapes = new List<SourceTemplateShape>();
         foreach (var template in templates.OrderBy(t => t.Code, StringComparer.Ordinal))
         {
@@ -272,7 +312,8 @@ public sealed class SourceDocumentReader(
             var own = new List<SourceTableShape>();
             foreach (var table in tables.Where(t => t.TemplateVersionId == versionId).OrderBy(t => t.Code, StringComparer.Ordinal))
             {
-                own.Add(new SourceTableShape(table.Code, Indicators(rowKeys.GetValueOrDefault(table.Id) ?? [])));
+                own.Add(new SourceTableShape(
+                    table.Code, Indicators(rowKeys.GetValueOrDefault(table.Id) ?? []), [.. resultColumns[table.Id]]));
             }
 
             // ✎ hse400-direct-ref P2 (AC-20): кандидати — усі шаблони «один документ на проєкт», але DOCVALUE читає лише

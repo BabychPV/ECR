@@ -158,14 +158,14 @@ SELECT v.[Key], v.Lang, v.Val
     (N'audit.reason.projectCloned', N'kz', N'{code} жобасының клоны'),
     (N'audit.reason.registryCsvImported', N'ru', N'Импорт CSV справочника «{registry}»: добавлено {added}, обновлено {updated}.'),
     (N'audit.reason.registryCsvImported', N'kz', N'«{registry}» анықтамалығын CSV импорттау: қосылды {added}, жаңартылды {updated}.'),
-    (N'audit.reason.flaringRegistryProvisioned', N'ru', N'SGF-flaring (DESIGN-sg-flaring §5.7): справочник факелов заведён вместе со составом газа.'),
-    (N'audit.reason.flaringRegistryProvisioned', N'kz', N'SGF-flaring (DESIGN-sg-flaring §5.7): алау анықтамалығы газ құрамымен бірге құрылды.'),
-    (N'audit.reason.flertMirrorProvisioned', N'ru', N'FLERT F0 (D-476): справочник зеркала состава газа заведён задачей синка (FEATURE-REGISTRY-TABLES §11.4).'),
-    (N'audit.reason.flertMirrorProvisioned', N'kz', N'FLERT F0 (D-476): газ құрамы айна анықтамалығын синк тапсырмасы құрды (FEATURE-REGISTRY-TABLES §11.4).'),
-    (N'audit.reason.flertGasOwnedByEcr', N'ru', N'D-NEW (человек 24.11): состав газа — собственность ECR; бывшее зеркало FLERT редактируется на странице «Состав газа».'),
-    (N'audit.reason.flertGasOwnedByEcr', N'kz', N'D-NEW (адам 24.11): газ құрамы — ECR меншігі; бұрынғы FLERT айнасы «Газ құрамы» бетінде өңделеді.'),
-    (N'audit.reason.registryRelinked', N'ru', N'Синк справочника «{registry}»: элемент AF пересоздан с новым GUID (путь {path}) — связь записи {entryId} перепривязана с «{oldId}» на «{newId}» (D-212 (7)).'),
-    (N'audit.reason.registryRelinked', N'kz', N'«{registry}» анықтамалығын синктеу: AF элементі жаңа GUID-пен қайта құрылды (жол {path}) — {entryId} жазбасының байланысы «{oldId}» мәнінен «{newId}» мәніне қайта байланыстырылды (D-212 (7)).')
+    (N'audit.reason.flaringRegistryProvisioned', N'ru', N'Справочник факелов создан вместе с составом газа.'),
+    (N'audit.reason.flaringRegistryProvisioned', N'kz', N'Алау анықтамалығы газ құрамымен бірге құрылды.'),
+    (N'audit.reason.flertMirrorProvisioned', N'ru', N'Справочник для состава газа из FLERT создан автоматически.'),
+    (N'audit.reason.flertMirrorProvisioned', N'kz', N'FLERT-тен алынатын газ құрамына арналған анықтамалық автоматты түрде құрылды.'),
+    (N'audit.reason.flertGasOwnedByEcr', N'ru', N'Состав газа теперь ведётся и редактируется в ECR, на странице «Состав газа». Из FLERT он больше не копируется.'),
+    (N'audit.reason.flertGasOwnedByEcr', N'kz', N'Газ құрамы енді ECR-де, «Газ құрамы» бетінде жүргізіледі және өңделеді. Ол бұдан былай FLERT-тен көшірілмейді.'),
+    (N'audit.reason.registryRelinked', N'ru', N'Синк справочника «{registry}»: элемент AF пересоздан с новым GUID (путь {path}) — связь записи {entryId} перепривязана с «{oldId}» на «{newId}».'),
+    (N'audit.reason.registryRelinked', N'kz', N'«{registry}» анықтамалығын синктеу: AF элементі жаңа GUID-пен қайта құрылды (жол {path}) — {entryId} жазбасының байланысы «{oldId}» мәнінен «{newId}» мәніне қайта байланыстырылды.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -180,11 +180,30 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'audit.reason.permitRenewed', N'en', N'Permit "{number}" ({type}) renewed: {from} — {to}, rows copied: {copied}.', 1),
     (N'audit.reason.projectCloned', N'en', N'Clone of project {code}', 1),
     (N'audit.reason.registryCsvImported', N'en', N'CSV import of registry "{registry}": added {added}, updated {updated}.', 1),
-    (N'audit.reason.flaringRegistryProvisioned', N'en', N'SGF-flaring (DESIGN-sg-flaring §5.7): the flare registry was created together with the gas composition.', 1),
-    (N'audit.reason.flertMirrorProvisioned', N'en', N'FLERT F0 (D-476): the gas composition mirror registry was created by the sync job (FEATURE-REGISTRY-TABLES §11.4).', 1),
-    (N'audit.reason.flertGasOwnedByEcr', N'en', N'D-NEW (human, 24.11): the gas composition is owned by ECR; the former FLERT mirror is edited on the "Gas composition" page.', 1),
-    (N'audit.reason.registryRelinked', N'en', N'Registry "{registry}" sync: the AF element was recreated with a new GUID (path {path}) — the link of entry {entryId} was relinked from "{oldId}" to "{newId}" (D-212 (7)).', 1)
+    (N'audit.reason.flaringRegistryProvisioned', N'en', N'The flare registry was created together with the gas composition.', 1),
+    (N'audit.reason.flertMirrorProvisioned', N'en', N'The registry for the gas composition from FLERT was created automatically.', 1),
+    (N'audit.reason.flertGasOwnedByEcr', N'en', N'The gas composition is now kept and edited in ECR, on the “Gas composition” page. It is no longer copied from FLERT.', 1),
+    (N'audit.reason.registryRelinked', N'en', N'Registry "{registry}" sync: the AF element was recreated with a new GUID (path {path}) — the link of entry {entryId} was relinked from "{oldId}" to "{newId}".', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
 -- I18N:audit-reasons-en ── кінець секції ──
+-- I18N:audit-reasons-plain ── texts of the change history without the numbers of decisions and documents ──
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'audit.reason.flaringRegistryProvisioned', N'en', N'SGF-flaring (DESIGN-sg-flaring §5.7): the flare registry was created together with the gas composition.', N'The flare registry was created together with the gas composition.'),
+    (N'audit.reason.flaringRegistryProvisioned', N'ru', N'SGF-flaring (DESIGN-sg-flaring §5.7): справочник факелов заведён вместе со составом газа.', N'Справочник факелов создан вместе с составом газа.'),
+    (N'audit.reason.flaringRegistryProvisioned', N'kz', N'SGF-flaring (DESIGN-sg-flaring §5.7): алау анықтамалығы газ құрамымен бірге құрылды.', N'Алау анықтамалығы газ құрамымен бірге құрылды.'),
+    (N'audit.reason.flertMirrorProvisioned', N'en', N'FLERT F0 (D-476): the gas composition mirror registry was created by the sync job (FEATURE-REGISTRY-TABLES §11.4).', N'The registry for the gas composition from FLERT was created automatically.'),
+    (N'audit.reason.flertMirrorProvisioned', N'ru', N'FLERT F0 (D-476): справочник зеркала состава газа заведён задачей синка (FEATURE-REGISTRY-TABLES §11.4).', N'Справочник для состава газа из FLERT создан автоматически.'),
+    (N'audit.reason.flertMirrorProvisioned', N'kz', N'FLERT F0 (D-476): газ құрамы айна анықтамалығын синк тапсырмасы құрды (FEATURE-REGISTRY-TABLES §11.4).', N'FLERT-тен алынатын газ құрамына арналған анықтамалық автоматты түрде құрылды.'),
+    (N'audit.reason.flertGasOwnedByEcr', N'en', N'D-NEW (human, 24.11): the gas composition is owned by ECR; the former FLERT mirror is edited on the "Gas composition" page.', N'The gas composition is now kept and edited in ECR, on the “Gas composition” page. It is no longer copied from FLERT.'),
+    (N'audit.reason.flertGasOwnedByEcr', N'ru', N'D-NEW (человек 24.11): состав газа — собственность ECR; бывшее зеркало FLERT редактируется на странице «Состав газа».', N'Состав газа теперь ведётся и редактируется в ECR, на странице «Состав газа». Из FLERT он больше не копируется.'),
+    (N'audit.reason.flertGasOwnedByEcr', N'kz', N'D-NEW (адам 24.11): газ құрамы — ECR меншігі; бұрынғы FLERT айнасы «Газ құрамы» бетінде өңделеді.', N'Газ құрамы енді ECR-де, «Газ құрамы» бетінде жүргізіледі және өңделеді. Ол бұдан былай FLERT-тен көшірілмейді.'),
+    (N'audit.reason.registryRelinked', N'en', N'Registry "{registry}" sync: the AF element was recreated with a new GUID (path {path}) — the link of entry {entryId} was relinked from "{oldId}" to "{newId}" (D-212 (7)).', N'Registry "{registry}" sync: the AF element was recreated with a new GUID (path {path}) — the link of entry {entryId} was relinked from "{oldId}" to "{newId}".'),
+    (N'audit.reason.registryRelinked', N'ru', N'Синк справочника «{registry}»: элемент AF пересоздан с новым GUID (путь {path}) — связь записи {entryId} перепривязана с «{oldId}» на «{newId}» (D-212 (7)).', N'Синк справочника «{registry}»: элемент AF пересоздан с новым GUID (путь {path}) — связь записи {entryId} перепривязана с «{oldId}» на «{newId}».'),
+    (N'audit.reason.registryRelinked', N'kz', N'«{registry}» анықтамалығын синктеу: AF элементі жаңа GUID-пен қайта құрылды (жол {path}) — {entryId} жазбасының байланысы «{oldId}» мәнінен «{newId}» мәніне қайта байланыстырылды (D-212 (7)).', N'«{registry}» анықтамалығын синктеу: AF элементі жаңа GUID-пен қайта құрылды (жол {path}) — {entryId} жазбасының байланысы «{oldId}» мәнінен «{newId}» мәніне қайта байланыстырылды.')
+       ) AS v ([Key], Lang, OldVal, NewVal);
+GO
+-- I18N:audit-reasons-plain ── end ──

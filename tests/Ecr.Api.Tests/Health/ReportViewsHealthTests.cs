@@ -145,14 +145,19 @@ public sealed class ReportViewsHealthTests
         var said = await CheckAsync(status);
 
         Assert.Equal(HealthStatus.Healthy, said.Status);
-        Assert.Contains("rpt.v_A_S_T (3), rpt.v_B_S_T (24)", said.Description, StringComparison.Ordinal);
-        Assert.Contains("join rpt.v_RegistryEntryName", said.Description, StringComparison.Ordinal);
+        Assert.Contains("one row has no room for them", said.Description, StringComparison.Ordinal);
+
+        // The names are a list of their own for the page, not a paragraph of the sentence.
+        Assert.DoesNotContain("rpt.v_A_S_T", said.Description, StringComparison.Ordinal);
+        Assert.Equal(
+            [new ViewWithoutNamesDto("rpt.v_A_S_T", 3), new ViewWithoutNamesDto("rpt.v_B_S_T", 24)],
+            Assert.IsType<List<ViewWithoutNamesDto>>(said.Data["viewsWithoutNames"]));
         Assert.Equal(2, said.Data["namesLeftOut"]);
 
         status.RowWidth("v_C_S_T", "template C, sheet S, table T: 9000 bytes, the limit is 8060");
         var both = await CheckAsync(status);
         Assert.Contains("template C, sheet S", both.Description, StringComparison.Ordinal);
-        Assert.Contains("rpt.v_B_S_T (24)", both.Description, StringComparison.Ordinal);
+        Assert.Contains("one row has no room for them", both.Description, StringComparison.Ordinal);
 
         status.NamesLeftOut("v_A_S_T", 0);
         status.NamesLeftOut("v_B_S_T", 0);

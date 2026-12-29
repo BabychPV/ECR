@@ -115,7 +115,17 @@ public sealed record DependentMonthsBlockDto(string SheetCode, IReadOnlyList<int
 /// <param name="ErrorCode">Код (<c>#DIV/0</c>, <c>#REF</c>, <c>#VALUE</c>, <c>#UNIT</c>, <c>#BUDGET</c>, <c>#N/A</c>, <c>#MULTI</c>…).</param>
 /// <param name="Since">Відколи (UTC).</param>
 /// <param name="Source">Комірка-причина для <c>Blocked</c>; <c>null</c> — для <c>Error</c> або джерело читачеві закрите.</param>
-public sealed record CellCalcErrorDto(string Kind, string ErrorCode, DateTime Since, FormulaErrorSourceDto? Source);
+/// <param name="Miss">
+/// The registry search that found nothing (<c>#N/A</c>); <c>null</c> - another error, not recorded, or the reader may not read that registry or
+/// one of the inputs.
+/// </param>
+public sealed record CellCalcErrorDto(
+    string Kind, string ErrorCode, DateTime Since, FormulaErrorSourceDto? Source, RegistryMissDto? Miss = null);
+
+/// <summary>A registry search of a formula that found no record.</summary>
+/// <param name="Registry">Name of the registry in the language of the reader.</param>
+/// <param name="Value">Value that was looked for, cut to 100 characters; the parts of a compound key with commas.</param>
+public sealed record RegistryMissDto(string Registry, string Value);
 
 /// <summary>✎ C-1 (D-475): адреса комірки-причини помилки.</summary>
 /// <param name="TableCode">Код таблиці.</param>
@@ -165,7 +175,10 @@ public sealed record FormulaManualCellDto(string Reason, string? SetBy, DateTime
     /// <summary>✎ D-603: ручне значення замінює значення PI (прив'язка комірки).</summary>
     public const string PiSource = "Pi";
 
-    /// <summary>✎ D-603: що замінено — <c>"Formula"</c> чи <c>"Pi"</c>.</summary>
+    /// <summary>P61: the typed number replaces nothing: the version has no formula for the cell any more. It can be corrected or cleared.</summary>
+    public const string NoSource = "None";
+
+    /// <summary>✎ D-603: що замінено — <c>"Formula"</c>, <c>"Pi"</c> чи <c>"None"</c>.</summary>
     public string Source { get; init; } = FormulaSource;
 
     /// <summary>✎ D-603: останнє значення PI, яке ручне значення замінює (повернення запише саме його); <c>null</c> — ще немає.</summary>
@@ -327,8 +340,14 @@ public sealed record ColumnDto(
     /// <summary>False: the template switched the total of the column off, the page leaves the place under it empty.</summary>
     public bool ShowTotal { get; init; } = true;
 
+    /// <summary>E06: the unit column after the whole group of number columns this one stands in: the unit of each row for these numbers; null - none, or not visible to the reader.</summary>
+    public string? UnitColumnCode { get; init; }
+
     /// <summary>The column is empty here for that reason; false with months named - the page of a year shows the value of the open ones.</summary>
     public bool IsLeftOut { get; init; }
+
+    /// <summary>The page of a year whose first month is approved: the total leaves out the rows added after that (<c>RowDto.AddedAfterApproval</c>).</summary>
+    public bool LeavesLateRowsOut { get; init; }
 }
 
 /// <summary>
@@ -389,6 +408,7 @@ public sealed record CellStyleDto(
 /// nest (Group -> Group -> Item). <c>null</c> - a root template row, a parent that is deleted, or a user-added row (no
 /// <c>RowDef</c>): the client then places the row by row order.
 /// </param>
+/// <param name="UnitId">Unit of the numbers in this row, for the columns that have none of their own; <c>null</c> - not set.</param>
 public sealed record RowDto(
     string RowKey,
     int Ordinal,
@@ -399,4 +419,12 @@ public sealed record RowDto(
     bool IsOrphaned = false,
     CellStyleDto? Style = null,
     IReadOnlyDictionary<string, string>? Defaults = null,
-    string? ParentRowKey = null);
+    string? ParentRowKey = null,
+    int? UnitId = null)
+{
+    /// <summary>
+    /// The page of a year shows a row added after its first month was approved: not counted in the columns that say so
+    /// (<c>ColumnDto.LeavesLateRowsOut</c>) until that month is returned to work.
+    /// </summary>
+    public bool AddedAfterApproval { get; init; }
+}

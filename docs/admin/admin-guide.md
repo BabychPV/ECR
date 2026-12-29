@@ -9,7 +9,7 @@
 
 ## 1. Ролі й права
 
-Каталог прав і вбудовані ролі засіває `src/Ecr.Infrastructure/Persistence/Sql/09-seed.sql`.
+Каталог прав і вбудовані ролі засіває `src/Ecr.Infrastructure/Persistence/Sql/seed/`.
 Сід виконується на **кожному** старті застосунку (`SeedRunner`, `StartupSequence.cs`) і лише
 додає відсутні права, ролі й пари «роль–право». ⚠ Тому зняти право з вбудованої ролі не
 вийде — на наступному старті воно повернеться; потрібен інший набір — створіть власну роль.
@@ -20,24 +20,26 @@
 
 | Роль | Що має за замовчуванням |
 |---|---|
-| `SystemAdministrator` | усі безпечні права (`%`) **і десять небезпечних прав керування** (рішення людини 2026-10-11 і 2026-10-12, секція сіду `FP:sysadmin-rights`): `Security.ManageUsers`, `Security.ManageRoles`, `Security.Simulate`, `Integration.Manage`, `System.ManageNotifications`, `System.RunJob`, `Report.ViewCampaign`, `Calculation.Publish`, `Period.Reopen`, `Document.ChangeKey`. **Не** має `Report.EditDefinition` (лише `Approver`, `D-203`) |
-| `TemplateAdministrator` | `Template.*`, `Registry.View`, `Calculation.View`, `Document.View`, `System.ViewHealth` |
-| `PeriodAdministrator` | `Period.*` (крім небезпечного `Period.Reopen`), `Project.Manage`, `Document.View`, `System.ViewHealth` |
-| `DataEntry` | `Document.View/Create/Import/Export/Submit`, `Template.View`, `Registry.View`, `Calculation.View`, `Report.Export` |
-| `Approver` | `Document.View/Export/Reopen`, `Registry.View`, `Calculation.View`, `Report.*` без небезпечних (`ViewRegulatory`, `ViewSnapshot`, `BuildSnapshot`, `Export`) і окремим рядком — небезпечне `Report.EditDefinition` (`D-203`) |
-| `Viewer` | `Document.View`, `Registry.View`, `Calculation.View`, `Report.ViewRegulatory`, `Report.Export` |
-| `Auditor` | `Document.View`, `Registry.View`, `Calculation.View`, `Template.View`, `Integration.View`, `Report.ViewRegulatory`, `Report.ViewSnapshot` (без `Report.Export`), `Security.ViewAudit`, `System.ViewHealth` |
-| `ReportViewer` | `Report.ViewRegulatory`, `Report.ViewSnapshot`, `Report.Export` (секція `SEC:RPT` сіду). Без ресурсного гранта Read на проєкт не бачить нічого. Стартова сторінка — «Report snapshots» (без `Document.View` перелік документів недоступний); перелік проєктів для вибору (`GET /api/v1/projects`) віддається і за `Report.ViewRegulatory` (FP-1) |
-| `RegistryDeleter` | ✎ 29.11 (P-1129-REGDEL-ROLE): «Видалення довідників» — `Registry.Delete`, `Registry.View` (секція `REG:delete-role` у `00-prelude.sql`). Архівує, повертає з архіву й остаточно видаляє невикористаний довідник (Configure → Registries → довідник → «Archive and delete»). `Registry.EditDefinition` не має: опис довідника не змінює. Адміністратор видає роль будь-якому користувачу на `/admin/users` |
+| `SystemAdministrator` | усі безпечні права (`%`) **і одинадцять небезпечних прав керування** (рішення людини 2026-10-11, 2026-10-12 і 2026-11-30, секція сіду `FP:sysadmin-rights`): `Security.ManageUsers`, `Security.ManageRoles`, `Security.Simulate`, `Integration.Manage`, `System.ManageNotifications`, `System.RunJob`, `Report.ViewCampaign`, `Calculation.Publish`, `Period.Reopen`, `Document.ChangeKey`, `Document.AdministerAll`. **Не** має лише `ReportDataset.PreviewData` (перегляд значень звітного набору) |
+| `TemplateAdministrator` | `Template.*`, `Permit.EditType/PublishType`, `Registry.View`, `Calculation.View`, `GasComposition.View`, `Document.View/Discuss`, `System.ViewHealth` |
+| `PeriodAdministrator` | `Period.*` (крім небезпечного `Period.Reopen`), `Project.Manage`, `Document.View/Discuss`, `System.ViewHealth` |
+| `DataEntry` | `Document.View/Create/Import/Export/Submit/Discuss`, `Template.View`, `Registry.View`, `Calculation.View`, `GasComposition.View` |
+| `Approver` | `Document.View/Export/Reopen/Discuss`, `Registry.View`, `Calculation.View`, `GasComposition.View`, `Report.ViewRegulatory` |
+| `Viewer` | `Document.View/Discuss`, `Registry.View`, `Calculation.View`, `GasComposition.View`, `Report.ViewRegulatory` |
+| `Auditor` | `Document.View/ViewAll/Discuss`, `Registry.View`, `Calculation.View`, `GasComposition.View`, `Template.View`, `Integration.View`, `Report.ViewRegulatory`, `Security.ViewAudit`, `System.ViewHealth` |
+| `ReportViewer` | `Report.ViewRegulatory` (секція `SEC:RPT` сіду). Без ресурсного гранта Read на проєкт не бачить нічого. Стартова сторінка — пояснення, що звіти відкриваються в SSRS (без `Document.View` перелік документів недоступний); перелік проєктів для вибору (`GET /api/v1/projects`) віддається і за `Report.ViewRegulatory` (FP-1) |
+| `RegistryDeleter` | `Registry.Delete`, `Registry.View` (секція `REG:delete-role` у `00-prelude.sql`). ✎ 29.11 (P-1129-REGDEL-ROLE): «Видалення довідників». Архівує, повертає з архіву й остаточно видаляє невикористаний довідник (Configure → Registries → довідник → «Archive and delete»). `Registry.EditDefinition` не має: опис довідника не змінює. Адміністратор видає роль будь-якому користувачу на `/admin/users` |
+| `DocumentSupervisor` | `Document.View/ViewAll/ApproveAny/Export/Reopen/Discuss`, `Registry.View` |
+| `DocumentDeputy` | `Document.View/ViewAll/ActAsDeputy/ApproveAny/Import/Export/Reopen/Discuss`, `Registry.View` |
 | `BootstrapAdministrator` | лише `Security.ManageUsers`, `Security.ManageRoles` |
 
 ⛔ Шаблонні роздачі сіду фільтруються `WHERE p.IsDangerous = 0` у самому `MERGE`.
 Поіменні винятки — окремими `MERGE`: `BootstrapAdministrator` (`Security.ManageUsers`,
-`Security.ManageRoles`), `Approver` (`Report.EditDefinition`, `D-203`) і `SystemAdministrator`
-(десять прав: вісім адмін-прав керування 2026-10-11 і з 2026-10-12 ще `Period.Reopen`,
-`Document.ChangeKey`; секція `FP:sysadmin-rights`). Решту небезпечних
-прав (`Report.EditDefinition` для всіх, крім `Approver`)
-адміністратор дає, **створюючи роль** із ними (п. 2.3); у журналі безпеки — подія
+`Security.ManageRoles`) і `SystemAdministrator`
+(одинадцять прав: вісім адмін-прав керування 2026-10-11, з 2026-10-12 ще `Period.Reopen`,
+`Document.ChangeKey`, з 2026-11-30 `Document.AdministerAll`; секція `FP:sysadmin-rights`). Останнє небезпечне
+право (`ReportDataset.PreviewData`) не має жодна вбудована роль: його
+адміністратор дає, **створюючи роль** із ним (п. 2.3); у журналі безпеки — подія
 `DangerousPermissionsGranted`. Призначення групі AD ролі з небезпечними правами
 (зокрема `SystemAdministrator`) вимагає підтвердження.
 
@@ -86,32 +88,47 @@ Known limitations (не цього циклу): (а) заборона, дода�
 | `Template.View` | | перегляд шаблонів і версій | TemplateAdm, DataEntry, Auditor, SysAdm |
 | `Template.Edit` | | редагування шаблонів, екран `/admin/templates` | TemplateAdm, SysAdm |
 | `Template.Publish` | | публікація версії шаблону | TemplateAdm, SysAdm |
-| `Registry.View` | | довідники, `/admin/registries`; потрібне для вибору запису довідника (Lookup) у шапці/комірці - PeriodAdm і BootstrapAdm його не мають за задумом (`D-454`), кому треба - видається View/DataEntry | TemplateAdm, DataEntry, Approver, Viewer, Auditor, SysAdm |
+| `Template.Import` | | імпорт пакетів шаблонів | TemplateAdm, SysAdm |
+| `Registry.View` | | довідники, `/admin/registries`; потрібне для вибору запису довідника (Lookup) у шапці/комірці - PeriodAdm і BootstrapAdm його не мають за задумом (`D-454`), кому треба - видається View/DataEntry | TemplateAdm, DataEntry, Approver, Viewer, Auditor, RegistryDeleter, DocumentSupervisor, DocumentDeputy, SysAdm |
 | `Registry.EditData` | | записи довідників | SysAdm |
 | `Registry.EditDefinition` | | структура довідника (конструктор) | SysAdm |
 | `Registry.Publish` | | публікація довідника | SysAdm |
 | `Registry.Delete` | | ✎ 29.11: архів (зворотний) і остаточне видалення невикористаного архівованого довідника — набраний код і причина, події `RegistryArchived`/`RegistryRestored`/`RegistryDeleted` у журналі безпеки; глобальне | RegistryDeleter, SysAdm |
-| `Document.View` | | перегляд документів | TemplateAdm, PeriodAdm, DataEntry, Approver, Viewer, Auditor, SysAdm |
+| `Document.View` | | перегляд документів | TemplateAdm, PeriodAdm, DataEntry, Approver, Viewer, Auditor, DocumentSupervisor, DocumentDeputy, SysAdm |
 | `Document.Create` | | створення документа | DataEntry, SysAdm |
 | `Document.Delete` | | видалення документа | SysAdm |
-| `Document.Import` / `Document.Export` | | імпорт / експорт Excel; експорт (xlsx/CSV/JSON) включає **поля шапки** документа з підписами (A2-12). Окремого рівня доступу до поля шапки немає — шапка вивантажується за тим самим правилом, що й сам документ (видимість документа, перевірка до постановки задачі); приховування на рівні поля, як для колонок, неможливе | DataEntry (обидва), Approver (Export), SysAdm |
-| `Document.Reopen` | | повторне відкриття поданого | Approver, SysAdm |
+| `Document.Import` | | імпорт Excel | DataEntry, DocumentDeputy, SysAdm |
+| `Document.Export` | | експорт (xlsx/CSV/JSON); включає **поля шапки** документа з підписами (A2-12). Окремого рівня доступу до поля шапки немає — шапка вивантажується за тим самим правилом, що й сам документ (видимість документа, перевірка до постановки задачі); приховування на рівні поля, як для колонок, неможливе | DataEntry, Approver, DocumentSupervisor, DocumentDeputy, SysAdm |
+| `Document.Reopen` | | повторне відкриття поданого | Approver, DocumentSupervisor, DocumentDeputy, SysAdm |
 | `Document.Submit` | | подання (і відкликання автором) аркуша на погодження для рівня гранта `Write` (`D-285`, варіант B′): подати можна з рівнем `Submit` і вище АБО з рівнем `Write` разом із цим правом; сам `Write` подання не дає, а право без рівня `Write` нічого не підіймає. Проєктне; **не** звужується областю аркуша/періоду. Заборона (`IsDeny`) на проєкт/аркуш/таблицю/колонку перемагає | DataEntry, SysAdm |
-| `Document.ChangeKey` | так | зміна бізнес-ключа (номера справи) документа | — |
+| `Document.ChangeKey` | так | зміна бізнес-ключа (номера справи) документа | SysAdm |
+| `Document.AdministerAll` | так | адміністратор усіх документів у режимі власника (`P-1130-ADMIN-ALL`) | SysAdm |
+| `Document.ViewAll` | | усі документи проєкту в режимі власника | Auditor, DocumentSupervisor, DocumentDeputy, SysAdm |
+| `Document.ApproveAny` | | затвердження даних будь-якого документа в режимі власника | DocumentSupervisor, DocumentDeputy, SysAdm |
+| `Document.ActAsDeputy` | | заповнення й подання будь-якого документа замість власника | DocumentDeputy, SysAdm |
+| `Document.Discuss` | | писати в чаті таблиці, яку людина бачить; має кожна роль із `Document.View` | TemplateAdm, PeriodAdm, DataEntry, Approver, Viewer, Auditor, DocumentSupervisor, DocumentDeputy, SysAdm |
+| `Document.DiscussModerate` | | видаляти чужі повідомлення в чаті | SysAdm |
+| `Document.OverrideFormula` | | заміна розрахованого числа (формула, PI) введеним | SysAdm |
+| `Document.RowLock` | | блокування й розблокування рядків документа | SysAdm |
 | `Project.Manage` | | проєкти | PeriodAdm, SysAdm |
+| `Project.Unarchive` / `Project.DeleteWithData` | | повернення проєкту з архіву / видалення проєкту з усіма даними | SysAdm |
+| `Permit.EditType` / `Permit.PublishType` | | зміна й публікація типів дозволів | TemplateAdm, SysAdm |
+| `GasComposition.View` | | перегляд складу газів | TemplateAdm, DataEntry, Approver, Viewer, Auditor, SysAdm |
+| `GasComposition.Edit` | | зміна складу газів | SysAdm |
 | `Period.Configure` | | календар періодів, `/admin/periods` | PeriodAdm, SysAdm |
-| `Period.Reopen` | так | повторне відкриття закритого періоду | — |
+| `Period.Reopen` | так | повторне відкриття закритого періоду | SysAdm |
 | `Calculation.View` | | методики, одиниці (`/admin/methodologies`, `/admin/units`) | TemplateAdm, DataEntry, Approver, Viewer, Auditor, SysAdm |
 | `Calculation.EditFormula` / `EditRule` | | формули, правила (✎ 18.12: `EditConstant` прибрано — константи лише в скрипті, `const`) | SysAdm |
 | `Calculation.ManageRequiredInputs` | | обов'язкові входи | SysAdm |
 | `Calculation.Recalculate` | | проєктний/масовий перерахунок (перерахунок СВОГО документа кнопкою «Recalculate» — за читанням, `Document.View` + видимість документа). Виконавець без `Calculation.Recalculate` ставить перерахунок документа без витіснення: повторні запити зливаються з наявною задачею; витіснення доступне лише власникам `Calculation.Recalculate`. Частота — дві межі разом (однаково для власників `Calculation.Recalculate`): 6 запитів на хвилину на пару «користувач + документ» (`Security:RateLimit:RecalculatePermitPerMinute`) і 30 на хвилину на користувача для всіх документів разом (`Security:RateLimit:RecalculateUserPermitPerMinute`, мінімум 1); понад будь-яку з них — `429`. Запит, відхилений `4xx` (`403`/`404`/`422`), обидві межі не витрачає; `5xx` і скасований клієнтом запит — витрачають (робота могла вже статися). Відмова межі пари повертає дозвіл користувацької межі. | SysAdm |
 | `Calculation.Publish` | так | публікація версії методики | SysAdm |
-| `Report.ViewRegulatory` | | регуляторні зрізи, `/admin/snapshots` | Approver, Viewer, ReportViewer, Auditor, SysAdm |
-| `Report.ViewSnapshot` | | вміст зрізу: «View rows», книга `.xlsx` (разом із `Report.Export`); потрібен ще грант Read на проєкт | Approver, ReportViewer, Auditor, SysAdm |
-| `Report.BuildSnapshot` | | побудова зрізу | Approver, SysAdm |
-| `Report.Export` | | вивантаження звіту | DataEntry, Approver, Viewer, ReportViewer, SysAdm |
-| `Report.EditDefinition` | так | авторство державної форми | Approver (явним рядком seed, `D-203`) |
+| `Calculation.ManageSourceBinding` | | прив'язки документа до документів-джерел | SysAdm |
+| `Calculation.RecalculateApprovedDependents` | | перерахунок і затверджених залежних документів | SysAdm |
+| `Calculation.ReopenSubjectPeriod` | | повернення затвердженого місяця потоку розрахунку в роботу | SysAdm |
+| `Report.ViewRegulatory` | | перелік проєктів без `Document.View`; екран зрізів прибрано 2026-11-24 (`D-609`), звіти будує SSRS | Approver, Viewer, ReportViewer, Auditor, SysAdm |
 | `Report.ViewCampaign` | так | огляд кампанії `/admin/campaign`: усі проєкти періоду без меж грантів | SysAdm |
+| `ReportDataset.View` / `Edit` / `Publish` | | перегляд, зміна й публікація наборів даних звітів | SysAdm |
+| `ReportDataset.PreviewData` | так | перегляд значень звітного набору | — |
 | `Integration.View` | | джерела даних (лише перегляд) | Auditor, SysAdm |
 | `Integration.Manage` | так | джерела, з'єднання, мапінг (`/admin/sources`, `/admin/mapping`) | SysAdm |
 | `Integration.EditSchedule` | | розклад збору | SysAdm |
@@ -122,13 +139,13 @@ Known limitations (не цього циклу): (а) заборона, дода�
 | `Security.Simulate` | так | перегляд системи очима іншого користувача | SysAdm |
 | `System.ViewHealth` | | стан, задачі, узгодженість (`/admin/health`, `/admin/jobs`, `/admin/consistency`) | TemplateAdm, PeriodAdm, Auditor, SysAdm |
 | `System.RunJob` | так | ручний запуск системних задач, зокрема перевірки узгодженості; скасування й повтор ЧУЖИХ і системних задач (S-2, D-496) | SysAdm |
+| `System.ManageJobSchedules` | | розклад фонових задач | SysAdm |
 | `System.ManageLocalization` | | рядки інтерфейсу, `/admin/ui-strings` | SysAdm |
 | `System.ManageNotifications` | так | SMTP (панель «SMTP (outgoing mail)»), канали, правила й журнал доставок сповіщень, `/admin/notifications`; керує адресатами, паролем SMTP і секретами каналів | SysAdm |
 
-⚠ **Одразу після встановлення** `SystemAdministrator` може все з наведеного, **крім**: авторства
-державних форм (`Report.EditDefinition`), повторного відкриття закритих періодів
-(`Period.Reopen`) і зміни бізнес-ключа документа (`Document.ChangeKey`). Ці три права
-дає лише нова роль, створена з ними (п. 2.3). До 2026-10-11 роль не мала й решти
+⚠ **Одразу після встановлення** `SystemAdministrator` може все з наведеного, **крім** перегляду
+значень звітного набору (`ReportDataset.PreviewData`): це право дає лише нова роль, створена з ним (п. 2.3). Повторне відкриття закритих періодів (`Period.Reopen`) і зміну
+бізнес-ключа документа (`Document.ChangeKey`) роль має з 2026-10-12. До 2026-10-11 вона не мала й решти
 небезпечних прав (публікація методик, джерела й мапінг, сповіщення, користувачі й ролі,
 системні задачі, огляд кампанії, «View as») — на стендах, розгорнутих раніше, вони з'являться
 на наступному старті застосунку (сід додає відсутні пари).
@@ -690,7 +707,7 @@ dotnet run --project tools/Ecr.Bootstrap.Excel -- `
 
 | Екран | Право |
 |---|---|
-| `/admin/sources` | `Integration.View` або `Integration.Manage` — перегляд з'єднань, сутностей, журналу прогонів і подій покриття; лише `Integration.Manage` — дії (збір, правка, вкладки «Сутності» і «Події з PI»); вкладка «Розклад» — `Integration.EditSchedule` |
+| `/admin/sources` | `Integration.View` або `Integration.Manage` — перегляд з'єднань, сутностей, журналу прогонів і подій покриття; лише `Integration.Manage` — дії (читання, правка, «Налаштування» у «Що читається», вкладка «Події з PI», кошик); вкладка «Розклад» — `Integration.EditSchedule` |
 | `/admin/mapping` | `Integration.Manage` |
 | `/admin/pi-data` | `Integration.View` або `Integration.Manage` (`D-463`) |
 
@@ -710,7 +727,7 @@ AF (C-3), обліковий запис для з'єднання.
 `collectionScheduleExists`). Право — `Integration.EditSchedule` (типово SysAdm); воно
 потрібне навіть для перегляду переліку.
 
-**Де:** `/admin/sources` → шухляда з'єднання → вкладка «Розклад» (перелік розкладів цього
+**Де:** `/admin/sources` → з'єднання ліворуч → вкладка «Розклад» (перелік розкладів цього
 з'єднання з колонкою «Залежить від» і форма для вибраної сутності). Без
 `Integration.EditSchedule` вкладка показує відмову 403.
 
@@ -813,7 +830,7 @@ NetBIOS-ім'я) завжди дає `422 ECR-REQ-0422` `dataSourceEndpointMalfo
   одиниця, якість, коли отримано, номер прогону.
 - **Чому значення не потрапили в документи** — події журналу покриття цієї сутності (закритий
   період, ручне значення, неповне покриття, стеля точок тощо); журнал прогонів сутності —
-  посилання на `/admin/sources?entity=<id>`.
+  посилання на `/admin/sources?entity=<id>&tab=runs`.
 - **Експорт CSV** — потоком, UTF-8 з BOM, час UTC ISO 8601; текстові значення, що починаються
   з `= + - @`, нейтралізуються апострофом. Стеля — `Integration:RawDataExportMaxRows`
   (`appsettings.json`, типово 100 000); понад неї — відмова «звузьте період». Кожен експорт —
@@ -907,7 +924,7 @@ NetBIOS-ім'я) завжди дає `422 ECR-REQ-0422` `dataSourceEndpointMalfo
 редагуються по одному.
 
 ⚠ Імпорту чи експорту CSV для рядків інтерфейсу в коді **немає**. Масова заливка
-можлива лише через `09-seed.sql` при оновленні версії.
+можлива лише через сід (`Sql/seed/`) при оновленні версії.
 
 ## 8. Журнал аудиту
 
@@ -1151,7 +1168,8 @@ runbook, п. 3.
 | `rpt.v_<Шаблон>_<Аркуш>_<Таблиця>_v<Версія>` | та сама таблиця однієї версії | лише для звіту «на конкретну версію»; після переносу проєкту на нову версію його дані тут зникають |
 | `rpt.v_DocumentCells` | довга вʼюха: рядок на комірку | постійна |
 | `rpt.v_DocumentCellsByPermit` | числові комірки за дозволом-власником (поділ місяця між дозволами) | постійна |
-| `rpt.v_DocumentNumbersByPermit` | те саме разом із числами формул шаблону; розраховане число ціле належить дозволу останнього дня місяця, поки людина його не поділить | постійна |
+| `rpt.v_DocumentNumbersByPermit` | те саме разом із числами формул шаблону; розраховане число ціле належить дозволу останнього дня місяця, поки людина його не поділить; у річному аркуші, де місяці - рядки, місяць числа - це місяць його рядка, хоча саме число зберігається в першому місяці року | постійна |
+| `rpt.v_CalculationResultByPermit` | результати методик за дозволом: поділений людиною результат має рядок на кожну частину, інший - один рядок; у річному аркуші, де місяці - рядки, результат ділять і рахують за дозволами місяця його рядка | постійна |
 | `rpt.v_Permit`, `rpt.v_PermitAirSource`, `rpt.v_PermitAirSourceSubstance` | дозволи та їхні ліміти | постійні |
 | `rpt.v_RegistryEntry`, `rpt.v_Unit`, `rpt.v_TemplateColumn` | розшифрування Id: назви записів довідників, одиниць і підписи колонок (en/ru/kz) | постійні (R-4) |
 | `rpt.v_StateName`, `rpt.v_RegistryEntryName`, `rpt.v_UnitName`, `rpt.v_ColumnName` | назви кожною активною мовою застосунку: станів і видів, записів довідників, одиниць, аркушів, таблиць і колонок | постійні |
@@ -1235,18 +1253,24 @@ SELECT v._RowKey, v.[VALUE]
 | Колонка | Зміст |
 |---|---|
 | `_ProjectId`, `_ProjectCode`, `_DocumentId`, `_DocumentKey` | проєкт і документ рядка |
-| `_PeriodKey` | період `РРРРММ`. **Фільтруйте завжди**: за ним SQL Server відсікає партиції гарячих даних і сегменти архіву |
+| `_PeriodKey` | період `РРРРММ`. **Фільтруйте завжди**: за ним SQL Server відсікає партиції гарячих даних і сегменти архіву. Останні дві цифри — номер періоду в році, а не завжди місяць: у проєкті кварталів `202602` — це квітень-червень. Так само `[Month]` у `rpt.v_CalculationRowStatus`. Календарний місяць — `MONTH(PeriodStart)` з `doc.Period` за `ProjectId` і `PeriodKey` |
 | `_Status` | стан подання аркуша: 0 Draft, 1 Submitted, 2 Approved, 3 Rejected. Вʼюха не фільтрує — звіт регулятору обирає `_Status = 2` сам (`D-380`) |
 | `_RowId`, `_RowKey`, `_RowOrdinal` | рядок таблиці |
 | `_TemplateVersion` | версія шаблону, якій належить САМЕ ЦЕЙ рядок (один проєкт може мати періоди різних версій) |
 | `_SheetCopyOrdinal`, `_SheetDisplayName` | копії аркушів: 1 — оригінал, 2… — копії; звіт «лише оригінал» фільтрує `_SheetCopyOrdinal = 1` |
 | `<Код>_Text` | для колонок `Formula`/`Calculated` — рядковий результат обчислення |
-| `_IsArchived` | 1 — рядок прочитано з архіву (`arc.*`); у `rpt.v_DocumentCells`, `rpt.v_DocumentCellsByPermit` і `rpt.v_DocumentNumbersByPermit` колонка зветься `IsArchived` (R-1, `D-498`) |
+| `_IsArchived` | 1 — рядок прочитано з архіву (`arc.*`); у `rpt.v_DocumentCells`, `rpt.v_DocumentCellsByPermit`, `rpt.v_DocumentNumbersByPermit`, `rpt.v_CalculationResult`, `rpt.v_CalculationResultByPermit` і `rpt.v_CalculationRowStatus` колонка зветься `IsArchived` (R-1, `D-498`) |
 | `_WorkflowMode` | режим погодження версії шаблону, якій належить САМЕ ЦЕЙ рядок: 0 — з поданням і затвердженням, 1 — без них (дані видно одразу після запису, `_Status` лишається 0 — такі рядки за `_Status = 2` не фільтруйте); у `rpt.v_DocumentCells` зветься так само, з підкресленням (B138, D-537) |
 | `_RecalculatedAfterSubmission` | 1 — аркуш рядка (аркуш × копія × період документа) поданий, і після подання його перераховано — те саме, що позначка в картці документа; повторне подання чи затвердження повертає 0; у `rpt.v_DocumentCells` зветься так само (B138 / B146, D-536) |
+| `_AddedAfterApproval` | лише в `rpt.v_DocumentCells` і в таблицях річної розкладки: 1 - рядок додано після затвердження першого місяця року. Сторінка року його показує, але доки місяць не повернуто в роботу, не бере до підсумків його числа в колонках цього місяця й у колонках без місяця; у колонках інших місяців рядок рахується. У `rpt.v_DocumentCells` і в `…_m` / `…_mm` позначка стоїть біля кожного числа окремо, тож `_AddedAfterApproval = 0` дає підсумок сторінки. У широкій таблиці й у наборі з одним рядком на рік усі місяці стоять в одному рядку: там 1 стосується лише колонок першого місяця й колонок без місяця, і стоїть вона в рядку першого місяця. Число колонки, якої перший місяць на час затвердження ще не мав, широка таблиця показує в рядку пізнішого місяця, і там позначка 0; чи взяла його сторінка до підсумків, видно в `rpt.v_DocumentCells`. Не відкидайте такий рядок цілком, бо зникнуть і числа інших місяців, а беріть `CASE WHEN v._AddedAfterApproval = 0 THEN v.[<Код>] END` для цих колонок. У копії аркуша завжди 0. У розкладці «таблиця на місяць» такого рядка у звіті немає зовсім. У `rpt.v_DocumentCellsByPermit` і `rpt.v_DocumentNumbersByPermit` колонки немає: приєднайте `rpt.v_DocumentCells` за `RowId`, `ColumnCode` і `PeriodKey` |
 | `_RowName_<мова>`, `_RowParentKey`, `_RowMonth`, `_RowKind` | лише в таблиць із фіксованими рядками, останніми: назва рядка з шаблону кожною його мовою, ключ рядка, під яким він стоїть, місяць, вид (`Total`, `Group`, `Item`, `Balance`, `Note`, `Header`). У рядка, який додав користувач, порожні. У довгих вʼюхах - `RowNameL10n`, `RowParentKey`, `RowMonth`, `RowKind`. Нові колонки коштують часу лише тому звіту, що їх бере: пишіть перелік колонок, а не `SELECT *` |
 | `_SheetName_<мова>`, `<Код>_Name_<мова>` | назва аркуша, запису довідника чи одиниці кожною активною мовою. Аркуш має назву, яку дав йому документ, а де документ її цією мовою не давав - назву з шаблону. Найширші вʼюхи мають не всі назви (рядок для сортування - до 8060 байтів): пропущені перелічено в перших рядках вʼюхи й на картці стану, беріть їх приєднанням `rpt.v_RegistryEntryName` чи `rpt.v_UnitName` |
 | `SheetNameL10n`, `ColumnMonth`, `ColumnKind` (лише `rpt.v_DocumentCells`) | назви аркуша всіма мовами разом; номер місяця колонки; вид колонки: `Month` - число місяця, `YearOfMonths` - пораховане з місяців (і з підсумків місяців, скільки б кроків не було), `Common` - решта. Порожньо - вид ще не пораховано: він зʼявляється разом із вʼюхами опублікованої версії; якщо порожнім лишається, виконайте `EXEC rpt.usp_KeepColumnKinds` |
+
+**Сортування дуже широких таблиць.** Рядок, який SQL Server сортує, вміщує щонайбільше 8060 байтів. Заповнене число займає в ньому 17 байтів, текст - по 2 байти на
+літеру. Тому в таблиці з кількома сотнями колонок `SELECT * … ORDER BY` може закінчитися помилкою `511`: вона зʼявляється, щойно рядки заповнено, і стосується й
+вʼюхи `_m` тієї самої таблиці. Без `ORDER BY` та сама вʼюха віддає всі колонки. Що робити у звіті: перелічити лише потрібні колонки (до 400 чисел без довгих текстів
+вміщуються) або брати рядки без `ORDER BY` і сортувати їх у самому звіті.
 
 **Статус рядка року.** Число, спільне для всього року, стоїть у звіті один раз. Рядок року має статус першого місяця, що показує число. Зазвичай це перший місяць
 року; якщо його затверджено ще без цієї колонки - перший місяць, у якому вона є. Пізніші місяці цей статус не знижують.
@@ -1275,15 +1299,22 @@ SELECT v._RowKey, v.[VALUE]
 
 ### 13.5. Архівні роки (R-1, `D-498`)
 
-- Стабільні вʼюхи, `rpt.v_DocumentCells`, `rpt.v_DocumentCellsByPermit` і `rpt.v_DocumentNumbersByPermit` віддають рік і після `arc.usp_ArchiveYear`:
-  ті самі рядки, `_IsArchived` / `IsArchived` = 1. Звіт за заархівований рік будується без повернення року.
-- Вʼюхи `_v<Версія>` архіву **не показують** — лише живі дані `doc.*` (ліміт кількості таблиць у запиті SQL Server).
-- Під час архівації чи повернення, коли екземпляр таблиці лежить в обох схемах, рядок не дублюється: показується
-  гаряча копія (те саме правило, що в застосунку).
+- Стабільні вʼюхи і вʼюхи версій `_v<Версія>` (разом з їхніми `_m` і `_p`) та вʼюхи наборів даних (`_IsArchived` = 1),
+  `rpt.v_DocumentCells`, `rpt.v_DocumentCellsByPermit`,
+  `rpt.v_DocumentNumbersByPermit`, `rpt.v_CalculationResult`, `rpt.v_CalculationResultByPermit` і `rpt.v_CalculationRowStatus`
+  (`IsArchived` = 1) віддають рік і після `arc.usp_ArchiveYear`: ті самі рядки. Звіт за заархівований рік будується без
+  повернення року.
+- Під час архівації чи повернення, коли екземпляр таблиці лежить в обох схемах, рядок не дублюється: копію вибирає останнє
+  завершене перенесення місяця, в архів чи назад (те саме правило, що в застосунку). Доки архівація не завершена, показуються живі дані; доки не
+  завершене повернення, також обірване посередині, - архів.
 - Архівний рік не показує оформлення комірок і позначок ручних значень замість формул: вони теж перенесені в `arc.*`,
   а вʼюхи їх не читають.
-- Якщо DBA архівував лише ЧАСТИНУ року таблиці з консолідацією місячних стовпців (розділ 12), значення місяців
-  архівних рядків беруться з їхніх власних комірок, а не з власників у гарячій частині року. Архівуйте роками.
+- Рік лежить в архіві або поза ним цілком. `arc.usp_ArchiveYear` і `arc.usp_RestoreYear` відмовляють (`50026`, нічого не змінено), якщо після
+  виклику частина місяців року лишилася б в архіві, а частина - ні; у тексті відмови є виклик, який треба виконати натомість. Закінчити
+  вже розпочате (перенести решту року або повернути решту) можна.
+- Якщо такий рік усе ж є (частину перенесли до цієї версії, або проєкт отримав місяці в заархівованому році), вʼюхам аркушів року він не
+  підходить: числа місяців з іншої частини року в рядку порожні, а дозвіл у вʼюхах за дозволами може бути відсутній або не той. Нічна
+  перевірка називає такий рік на `/admin/consistency` (правило `ARCHIVE_PART_OF_YEAR`) разом з викликом, який це виправляє.
 - Ціна читання архіву залежить від обсягу: `arc.*` — колонкове сховище без B-tree. Заміряйте звіт на копії своєї бази
   (`SET STATISTICS IO, TIME ON`, фільтр `_PeriodKey`) перш ніж виносити його в розклад.
 
@@ -1314,7 +1345,7 @@ EXEC rpt.usp_GenerateStableViews   @MonthRouting = 0;   -- стабільні в
 ### 13.7. Як додавати числа: готові запити
 
 Вʼюхи віддають аркуш таким, яким він є: з рядками «Разом», з копіями аркуша, з відкритими місяцями. Тому просте `SUM` часто рахує
-щось двічі, і помилки при цьому немає. Нижче — вісім запитів, які дають правильну суму. Назви шаблонів, колонок і числа вигадані;
+щось двічі, і помилки при цьому немає. Нижче — девʼять запитів, які дають правильну суму. Назви шаблонів, колонок і числа вигадані;
 кожен запит звідси виконує тест `ReportGuideSumsTests` і порівнює відповідь із таблицею під ним.
 
 Дані прикладів: проєкт `PLANT_A` з місячним шаблоном `AIR_MONTH` (аркуш `AIR`: котли, паливо, спалювання газу), де січень і лютий
@@ -1377,6 +1408,31 @@ SELECT v._SheetDisplayName, v._Status, SUM(v.NOX) AS Nox
 |---|---|---|
 | Air emissions 1 | 2 | 30 |
 | Air emissions 2 | 0 | 5 |
+
+#### Приєднання іншої таблиці, коли є копії аркуша
+
+Копія аркуша має ті самі ключі рядків (`_RowKey`), що й оригінал. Якщо поєднати дві таблиці лише за документом, періодом і рядком, кожен рядок оригіналу
+знайде ще й рядок копії, і сума подвоїться. Тому в умові стоїть і `_SheetCopyOrdinal`. Те саме в редакторі наборів даних: приєднання «Інша таблиця
+документа» само порівнює лише документ і період, тож до ключів допишіть `_SheetCopyOrdinal`. Якщо друга таблиця стоїть на іншому аркуші, у якого своя
+кількість копій, візьміть її оригінал: `_SheetCopyOrdinal = 1`.
+
+<!-- sum-example: join-copies -->
+```sql
+SELECT b._RowKey, b._SheetCopyOrdinal, b.NOX, t.NOX AS Total
+  FROM rpt.v_AIR_MONTH_AIR_BOILERS AS b
+  JOIN rpt.v_AIR_MONTH_AIR_BOILERS AS t            -- друга таблиця; тут та сама, її рядок «Разом»
+    ON t._DocumentId = b._DocumentId AND t._PeriodKey = b._PeriodKey
+   AND t._SheetCopyOrdinal = b._SheetCopyOrdinal   -- та сама копія аркуша
+   AND t._RowKey = N'TOTAL'
+ WHERE b._PeriodKey = 202601 AND b._RowKey NOT IN (N'TOTAL') AND b.NOX IS NOT NULL
+ ORDER BY b._RowKey, b._SheetCopyOrdinal;
+```
+
+| `_RowKey` | `_SheetCopyOrdinal` | NOX | Total |
+|---|---|---|---|
+| BOILER_1 | 1 | 10 | 30 |
+| BOILER_1 | 2 | 5 | 5 |
+| BOILER_2 | 1 | 20 | 30 |
 
 #### Підпис і одиниця колонки
 
@@ -1470,18 +1526,31 @@ SELECT c.PermitNumber, SUM(c.ValueNumeric) AS Gas
 
 - Колонка з формулою шаблону - `rpt.v_DocumentNumbersByPermit`. Це ті самі колонки й рядки плюс числа формул, а в кінці `DataType` (6 - формула), `SheetNameL10n`,
   `ColumnMonth`, `ColumnKind` (`Month`, `YearOfMonths`, `Common`; як у `rpt.v_DocumentCells`) і `PartState` (нижче).
-- Колонка, яку заповнює методика, - `rpt.v_CalculationResult`: в кінці стоять `PermitId`, `PermitEntryCode`, `PermitNumber` і `PermitSource`.
+- Колонка, яку заповнює методика, - `rpt.v_CalculationResultByPermit` (нижче). У `rpt.v_CalculationResult` кожен результат цілий, а в кінці стоїть дозвіл,
+  чинний в останній день місяця: `PermitId`, `PermitEntryCode`, `PermitNumber` і `PermitSource`. У річному аркуші, де місяці - рядки,
+  це останній день місяця рядка, а не першого місяця року.
 
 Система сама не ділить розраховане число: воно ціле належить дозволу, чинному в останній день місяця, навіть якщо введені числа того самого рядка поділено. Тому
-частки введених і розрахованих чисел за одним дозволом можуть різнитися. Число формули шаблону людина може поділити сама: клітинка, панель Info («Сведения»), кнопка
-Divide between permits («Разделить между разрешениями»). Частини мають точно дати розраховане число. Колонка `PartState` у `rpt.v_DocumentNumbersByPermit` каже, що використав звіт:
+частки введених і розрахованих чисел за одним дозволом можуть різнитися. Число формули шаблону або методики людина може поділити сама: клітинка, панель Info («Сведения»), кнопка
+Divide between permits («Разделить между разрешениями»). Частини мають точно дати розраховане число. Колонка `PartState` в обох вʼюхах каже, що використав звіт:
 
 - `Valid` - число поділено, рядок є для кожної частини (`IsPart = 1`);
 - `OutOfDate` - частини введено, але число відтоді змінилося: воно знову ціле в дозволу останнього дня. Поділіть його ще раз; перевірка документа нагадає про це;
 - `None` - частин немає.
 
-Число, яке заповнює методика, поділити поки не можна: звіт рахує його цілим за дозволом, чинним в останній день місяця. У кожному випадку сума за всіма дозволами, разом із рядками без дозволу, дорівнює сумі таблиці. Таблиці без
-колонки дозволу в документі, де й у шапці дозволу не вибрано, у цих двох вʼюхах немає зовсім: її числа беріть з `rpt.v_DocumentCells`.
+У `rpt.v_CalculationResultByPermit` ті самі колонки, що й у `rpt.v_CalculationResult`, у тому самому порядку, але `Value` і дозвіл належать частині. У кінці
+додано `IsPart`, `PartNo`, `DayFrom`, `DayTo`, `PartState` і `WholeValue` - увесь результат. `WholeValue` повторюється в кожній частині, тому не додавайте його.
+Як і там, беріть `Kind = 0` і один `OutputCode`.
+
+Не ділиться число комірки, яке складається з кількох результатів, по одному на речовину: частина не належала б жодному з них. Панель Info каже це, а звіт рахує
+кожен такий результат цілим. Результат, порахований до того, як система почала запамʼятовувати таблицю, спершу перерахуйте. Число, спільне для всього
+року, ділиться в тому місяці, до якого воно належить.
+
+Поділ коштує часу лише там, де він є: запит до `rpt.v_CalculationResultByPermit` читає частини тільки своїх результатів, скільки б комірок не поділили в інших
+проєктах.
+
+У кожному випадку сума за всіма дозволами, разом із рядками без дозволу, дорівнює сумі таблиці. Таблиці без
+колонки дозволу в документі, де й у шапці дозволу не вибрано, у вʼюхах `rpt.v_DocumentCellsByPermit` і `rpt.v_DocumentNumbersByPermit` немає зовсім: її числа беріть з `rpt.v_DocumentCells`.
 
 <!-- sum-example: permits-formulas -->
 ```sql
@@ -1533,6 +1602,9 @@ SELECT m._PeriodKey, e.Name_en, SUM(m.WEIGHT) AS Weight
 У `rpt.v_CalculationResult` поруч лежать остаточні результати (`Kind = 0`) і проміжні кроки (`Kind = 1`), а одна величина може бути записана у двох
 одиницях. Беріть лише `Kind = 0` і не додавайте різні `OutputCode`.
 
+Якщо від методики відʼєднали колонку, коли проєкт місяця вже закінчився, представлення `rpt.v_CalculationResult` і далі показує старі результати цього
+місяця без жодної позначки: місяць перерахують, лише коли його знову відкриють. У незатвердженому місяці сторінка документа й звіти за колонками таких чисел не показують; затверджений місяць і там зберігає числа свого затвердження.
+
 <!-- sum-example: results -->
 ```sql
 SELECT r.PeriodKey, r.MethodologyCode, r.OutputCode, r.UnitCode, SUM(r.Value) AS Result
@@ -1558,7 +1630,7 @@ SELECT r.PeriodKey, r.MethodologyCode, r.OutputCode, r.UnitCode, SUM(r.Value) AS
 
 `PermitId`, `PermitEntryCode`, `PermitNumber` і `PermitSource` (`row` - дозвіл рядка, `header` - дозвіл документа) називають дозвіл, чинний в останній день
 місяця. `PermitSource = 'row'`, а `PermitId` порожній - у рядку дозволу не вибрано; це найчастіша причина. Обидва порожні - таблиця не має дозволу або місце
-результату невідоме.
+результату невідоме. Дві останні колонки вʼюхи, `_TableDefId` і `_SheetCopyId`, службові: за ними `rpt.v_CalculationResultByPermit` знаходить частини результату.
 
 Ключ рядка `SourceRowKey` може бути в кількох таблицях і копіях. Щоб поєднати результати з `rpt.v_DocumentCells`, беріть разом `DocumentId`,
 `PeriodKey`, `SheetCode`, `TableCode`, `SheetCopyOrdinal` і ключ рядка, інакше число повториться. На рядок `v_DocumentCells` має кілька комірок, тож

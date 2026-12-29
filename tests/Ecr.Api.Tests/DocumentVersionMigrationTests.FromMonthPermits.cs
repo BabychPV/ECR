@@ -34,7 +34,7 @@ public sealed partial class DocumentVersionMigrationTests
             : "PMB" + w.S.Tag + "_v" + templateVersionId.ToString(System.Globalization.CultureInfo.InvariantCulture);
 
     /// <summary>Додає ролі користувача світу права, яких бракує для дозволів (читання довідників і шаблонів).</summary>
-    private async Task L2GrantAsync(FromMonthWorld w, params string[] permissions)
+    internal async Task L2GrantAsync(FromMonthWorld w, params string[] permissions)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var roleId = await db.RoleAssignments.AsNoTracking()
@@ -179,7 +179,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
     }
 
-    private static async Task<JsonElement> L2PermitHistoryAsync(FromMonthWorld w, int periodKey)
+    internal static async Task<JsonElement> L2PermitHistoryAsync(FromMonthWorld w, int periodKey)
     {
         using var response = await w.Client.GetAsync(
             new Uri($"/api/v1/documents/{w.DocumentId}/permit-history?periodKey={periodKey}", UriKind.Relative)).ConfigureAwait(false);

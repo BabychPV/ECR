@@ -120,6 +120,18 @@ export function useMonthColumnToShow(documentId: number): (AskedMonth & { readon
   return asked?.documentId === documentId ? asked : null;
 }
 
+/** The month the page of a year document stands on by the person's choice (in its address); `null` - none was chosen. */
+let chosenMonth: { readonly documentId: number; readonly periodKey: number } | null = null;
+
+/** No notification: a table asks once, when it is shown for the first time. A later choice comes to it as a wish (`showMonthColumn`). */
+export function publishChosenMonth(documentId: number, periodKey: number | null): void {
+  chosenMonth = periodKey === null ? null : { documentId, periodKey };
+}
+
+export function chosenMonthOf(documentId: number): number | null {
+  return chosenMonth?.documentId === documentId ? chosenMonth.periodKey : null;
+}
+
 /** The person's choice for a sheet: `decide` / `reopen`. */
 export function decisionPicks(documentId: number, sheetDefId: number): { readonly decide: number | null; readonly reopen: number | null } {
   return entries.get(keyOf(documentId, sheetDefId))?.picks ?? { decide: null, reopen: null };

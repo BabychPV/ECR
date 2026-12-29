@@ -22,6 +22,7 @@ public sealed class BuildPeriodCalendarHandler(
     /// </summary>
     /// <param name="projectId">Проєкт.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="known">C06: the reader's profile the caller has already read in this request; <c>null</c> - it is read here.</param>
     /// <returns>Скільки періодів створено цим викликом (0 — нічого не будувалося).</returns>
     /// <remarks>
     /// ⛔ A1-01 (аудит 09.10c). Обробник викликається з <c>GET …/periods</c> перед читанням. Доти він ВИМАГАВ грант
@@ -32,7 +33,7 @@ public sealed class BuildPeriodCalendarHandler(
     /// дія лише для того, хто й так може писати в проєкт (грант <c>Write</c>+ і <c>Document.View</c> у ньому), і
     /// ніколи — у симуляції; усі інші просто читають наявне.
     /// </remarks>
-    public async Task<int> HandleAsync(int projectId, CancellationToken ct)
+    public async Task<int> HandleAsync(int projectId, CancellationToken ct, Security.AccessProfile? known = null)
     {
         // ⛔ A1-01: симуляція «очима користувача» — лише читання, навіть на GET.
         if (currentUser.SimulationSessionId is not null || currentUser.UserId is not { } userId)
@@ -40,7 +41,7 @@ public sealed class BuildPeriodCalendarHandler(
             return 0;
         }
 
-        var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+        var profile = known ?? await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
 
         // ⛔ Q-246/S17: без гранта на проєкт — не пишемо нічого (і не розповідаємо, чи проєкт є: відмову дасть
         // читання). ⛔ A1-01: запис календаря — рівень ПРОЄКТУ, тож потрібен грант на запис у сам проєкт; грант
@@ -53,6 +54,16 @@ public sealed class BuildPeriodCalendarHandler(
 
         var now = clock.UtcNow;
         var createdCount = 0;
+
+        // ⛔ F319: the calendar is complete almost always, and every page that opens a project asks. The row of the project is locked only when there
+        // is something to write: the lock made all of them wait for each other and for whoever holds the row (a return from the archive).
+        // It decides nothing by itself: below, everything is read and worked out again under the lock.
+        if (await periods.ReadCalendarCopyAsync(projectId, ct).ConfigureAwait(false) is { } copy
+            && PeriodCalendarMaterializer.IsUpToDate(copy, now))
+        {
+            BuiltAt = now;
+            return 0;
+        }
 
         // ⛔ B158 (b10): добудова — під блоком рядка проєкту, і проєкт із періодами читається ПІСЛЯ блоку. Доти два
         // одночасні `GET …/periods` обидва бачили «періодів немає», будували той самий календар, і другий падав на

@@ -104,13 +104,17 @@ public sealed class CreateCellBindingsHandler(
     IClock clock,
     ICellSourceCatalog? cellSources = null,
     IMonthColumnRouter? monthRouter = null,
-    ICellFillers? fillers = null)
+    ICellFillers? fillers = null,
+    IMaterializationScheduler? materialization = null)
 {
     /// <summary>Операція в журналі структурних змін.</summary>
     public const string AuditOperation = "CreateCellSourceBinding";
 
     /// <summary>Операція журналу для «сирого» мапінгу, заведеного разом із прив'язками.</summary>
     public const string FieldMapAuditOperation = "CreateEntityFieldMap";
+
+    /// <summary>Audit operation: a field collected without units took the unit of the cell it is bound to.</summary>
+    public const string FieldMapUnitAuditOperation = "DeclareEntityFieldMapUnit";
 
     /// <summary>The reason in the mark of a number that was there before the binding (shown in the hint of the cell).</summary>
     public const string ManualReason = "Entered before the cell was bound to PI";
@@ -244,14 +248,14 @@ public sealed class CreateCellBindingsHandler(
         // The rest: a formula of the row or of the cell, and the time windows of the rows. A column refused above keeps its first refusal.
         foreach (var filler in fillers is null ? [] : await fillers.FindAsync(columnIds, rowKey, ct).ConfigureAwait(false))
         {
-            Refuse(filler.ColumnDefId, CellFillerRefusals.Of(filler, rowKey));
+            Refuse(filler.ColumnDefId, SameAsBefore(filler, rowKey) ?? CellFillerRefusals.Of(filler, rowKey));
         }
 
         var checks = ordered.Select(c => ColumnCheck(c, refusals.GetValueOrDefault(c.Id))).ToList();
         var passing = ordered.Where(c => !refusals.ContainsKey(c.Id)).ToList();
 
         var existingMap = await store.FindFieldMapAsync(command.SourceEntityId, sourceField, ct).ConfigureAwait(false);
-        var newMap = existingMap is null && !command.DryRun ? await RawMapAsync(command.SourceEntityId, sourceField, ordered[0], rowKey, ct).ConfigureAwait(false) : null;
+        var newField = existingMap is null && !command.DryRun;
 
         var userId = EntityFieldMapLifecycle.RequireUserId(currentUser);
         var now = clock.UtcNow;
@@ -283,16 +287,30 @@ public sealed class CreateCellBindingsHandler(
         List<CellSourceBinding> created = [];
         var map = existingMap;
         var kept = 0;
+
+        // The points of a field that is collected already are here; the next collection reads only its own last days.
+        var collected = !newField;
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
-            if (newMap is not null)
+            // Asked once more, now under the lock: somebody may have set up another filler since the answer above.
+            await CellFillerRefusals.HoldFreeAsync(
+                fillers, columnIds, rowKey, static _ => true, innerCt,
+                (found, _) => Task.FromResult(found.Select(f => SameAsBefore(f, rowKey)).FirstOrDefault(r => r is not null))).ConfigureAwait(false);
+            if (newField)
             {
-                map = await sources.AddFieldMapAsync(newMap, innerCt).ConfigureAwait(false);
+                // Made here, not before: after a lost deadlock the transaction runs again, and a mapping saved once already keeps the number of the
+                // first attempt, with which it cannot be added a second time.
+                map = await sources.AddFieldMapAsync(
+                        await RawMapAsync(command.SourceEntityId, sourceField, ordered[0], rowKey, innerCt).ConfigureAwait(false), innerCt).ConfigureAwait(false);
                 await IntegrationConfigAudit.WriteAsync(
                     audit, clock, currentUser, IntegrationConfigAudit.FieldMapType, map.Id, FieldMapAuditOperation,
                     oldJson: null, newJson: IntegrationConfigAudit.Snapshot(map),
                     reason: IntegrationConfigAudit.Reason("integrationAudit.fieldMapCreated", ("field", map.SourceField), ("entity", map.SourceEntityId)),
                     innerCt).ConfigureAwait(false);
+            }
+            else if (existingMap is { TargetKind: FieldTargetKind.Column, SourceUnitId: null, TargetUnitId: null, TargetRowKey: null })
+            {
+                await DeclareUnitAsync(existingMap.Id, ordered[0], rowKey, innerCt).ConfigureAwait(false);
             }
 
             created = Build(map!.Id);
@@ -312,14 +330,23 @@ public sealed class CreateCellBindingsHandler(
                         "integrationAudit.cellBindingCreated", ("column", passing[i].Code), ("row", rowKey), ("field", sourceField)),
                     innerCt).ConfigureAwait(false);
             }
+
+            if (collected && materialization is { EnlistsInCallerTransaction: true })
+            {
+                await materialization.EnqueueAfterBindingChangeAsync([.. created.Select(b => b.Id)], innerCt).ConfigureAwait(false);
+            }
         }, ct).ConfigureAwait(false);
 
         // ✎ D-603 (крок 5): нова прив'язка діє на доступ і зріз одразу — кеш прив'язок версії скинуто після коміту.
         await (cellSources?.InvalidateTableAsync(tableDefId, ct) ?? Task.CompletedTask).ConfigureAwait(false);
+        if (collected && materialization is { EnlistsInCallerTransaction: false })
+        {
+            await materialization.EnqueueAfterBindingChangeAsync([.. created.Select(b => b.Id)], ct).ConfigureAwait(false);
+        }
 
         return Result(
             dryRun: false,
-            new CellBindingFieldMapDto(map!.Id, command.SourceEntityId, sourceField, newMap is not null, map.IsActive),
+            new CellBindingFieldMapDto(map!.Id, command.SourceEntityId, sourceField, newField, map.IsActive),
             created,
             passing,
             command.SourceEntityId,
@@ -343,19 +370,56 @@ public sealed class CreateCellBindingsHandler(
                 ["rowKey"] = rowKey,
             });
 
+    /// <summary>
+    /// A binding or a mapping saved after the two checks above is refused in their words, not in the general ones; <c>null</c> - something else.
+    /// </summary>
+    private static BusinessRuleException? SameAsBefore(CellFiller filler, string rowKey)
+        => filler.Kind switch
+        {
+            CellFillerKind.Binding => CellTaken(filler.Column, rowKey),
+            CellFillerKind.Mapping => LegacyMapped(filler.Column, rowKey),
+            _ => null,
+        };
+
     /// <summary>«Сирий» мапінг пари: адресат — перша колонка, рядка немає (не матеріалізується); одиниці — колонки, а без неї — рядка.</summary>
     private async Task<EntityFieldMap> RawMapAsync(int sourceEntityId, string sourceField, ColumnDef column, string rowKey, CancellationToken ct)
     {
         var map = EntityFieldMap.ToColumn(sourceEntityId, sourceField, column.Id);
-        var declared = await sources.FindColumnUnitIdAsync(column.Id, ct).ConfigureAwait(false)
-                       ?? await store.FindRowUnitIdAsync(column.TableDefId, rowKey, ct).ConfigureAwait(false);
-        if (declared is { } unitId)
+        if (await UnitOfCellAsync(column, rowKey, ct).ConfigureAwait(false) is { } unitId)
         {
             // F1-02: оголошення одиниці колонки — перший збір звірить її з UOM атрибута (ФВ-16.9).
             map.SetUnits(unitId, unitId);
         }
 
         return map;
+    }
+
+    private async Task<int?> UnitOfCellAsync(ColumnDef column, string rowKey, CancellationToken ct)
+        => await sources.FindColumnUnitIdAsync(column.Id, ct).ConfigureAwait(false)
+           ?? await store.FindRowUnitIdAsync(column.TableDefId, rowKey, ct).ConfigureAwait(false);
+
+    /// <summary>
+    /// A field that is collected already, without units, and fills no cell yet takes the unit of the cell, as a new one does: without it the
+    /// number of the source would land as it is. A field that fills other cells or a registry keeps its units: they would change there too.
+    /// </summary>
+    private async Task DeclareUnitAsync(int fieldMapId, ColumnDef column, string rowKey, CancellationToken ct)
+    {
+        if (await UnitOfCellAsync(column, rowKey, ct).ConfigureAwait(false) is not { } unitId
+            || await store.FieldMapHasBindingsAsync(fieldMapId, ct).ConfigureAwait(false)
+            || await sources.FindFieldMapAsync(fieldMapId, ct).ConfigureAwait(false)
+                is not { TargetKind: FieldTargetKind.Column, SourceUnitId: null, TargetUnitId: null, TargetRowKey: null } map)
+        {
+            return;
+        }
+
+        var before = IntegrationConfigAudit.Snapshot(map);
+        map.SetUnits(unitId, unitId);
+        await store.SaveAsync(ct).ConfigureAwait(false);
+        await IntegrationConfigAudit.WriteAsync(
+            audit, clock, currentUser, IntegrationConfigAudit.FieldMapType, map.Id, FieldMapUnitAuditOperation,
+            before, IntegrationConfigAudit.Snapshot(map),
+            IntegrationConfigAudit.Reason("integrationAudit.fieldMapUnitAccepted", ("field", map.SourceField)),
+            ct).ConfigureAwait(false);
     }
 
     private static int CurrentYear(DateTime utcNow, string zoneId)
@@ -428,7 +492,8 @@ public sealed class UpdateCellBindingHandler(
     IUnitOfWork uow,
     IAuditWriter audit,
     IClock clock,
-    ICellSourceCatalog? cellSources = null)
+    ICellSourceCatalog? cellSources = null,
+    IMaterializationScheduler? materialization = null)
 {
     /// <summary>Операція в журналі структурних змін.</summary>
     public const string AuditOperation = "UpdateCellSourceBinding";
@@ -468,10 +533,14 @@ public sealed class UpdateCellBindingHandler(
             ?? throw new InvalidOperationException($"Прив'язка {id} зникла між двома читаннями.");
         var old = IntegrationConfigAudit.Snapshot(CellBindingSupport.ToDto(row));
 
+        var before = Rule(binding);
         var now = clock.UtcNow;
         binding.ChangeFold(command.Aggregation, command.IsStep, now);
         binding.ChangeWindow(window, now);
         binding.SetAllowManualOverride(command.AllowManualOverride, now);
+
+        // The permission to type over the number does not change it.
+        var refold = before != Rule(binding);
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -481,13 +550,25 @@ public sealed class UpdateCellBindingHandler(
                 old, IntegrationConfigAudit.Snapshot(CellBindingSupport.ToDto(binding, row.ColumnCode, row.MonthNumber, row.SourceEntityId, row.SourceField)),
                 IntegrationConfigAudit.Reason("integrationAudit.cellBindingChanged", ("column", row.ColumnCode), ("row", binding.RowKey)),
                 innerCt).ConfigureAwait(false);
+            if (refold && materialization is { EnlistsInCallerTransaction: true })
+            {
+                await materialization.EnqueueAfterBindingChangeAsync([id], innerCt).ConfigureAwait(false);
+            }
         }, ct).ConfigureAwait(false);
 
         // ✎ D-603 (крок 5): дозвіл ручного значення діє на доступ одразу.
         await (cellSources?.InvalidateTableAsync(binding.TableDefId, ct) ?? Task.CompletedTask).ConfigureAwait(false);
+        if (refold && materialization is { EnlistsInCallerTransaction: false })
+        {
+            await materialization.EnqueueAfterBindingChangeAsync([id], ct).ConfigureAwait(false);
+        }
 
         return CellBindingSupport.ToDto(binding, row.ColumnCode, row.MonthNumber, row.SourceEntityId, row.SourceField);
     }
+
+    /// <summary>What the number is worked out by: the fold and the bounds of the window as they are stored.</summary>
+    private static (AggregationKind Fold, bool IsStep, CellWindowKind Kind, (int, int, int) From, (int, int, int) To) Rule(CellSourceBinding b)
+        => (b.Aggregation, b.IsStep, b.WindowKind, (b.StartMonthOffset, b.StartDay, b.StartHour), (b.EndMonthOffset, b.EndDay, b.EndHour));
 }
 
 /// <summary>

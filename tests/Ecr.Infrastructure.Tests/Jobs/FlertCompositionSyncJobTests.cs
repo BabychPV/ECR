@@ -76,7 +76,7 @@ public sealed partial class FlertCompositionSyncJobTests(SqlServerFixture sql)
         await using (var db = Context())
         {
             var defs = await db.RegistryDefs.AsNoTracking().Where(d => d.Code.EndsWith(_tag)).ToListAsync();
-            // D-NEW: власник складу — ECR (Local); правки загальними редакторами відхиляє ExternalRegistryGuard за кодом.
+            // D-610: власник складу — ECR (Local); правки загальними редакторами відхиляє ExternalRegistryGuard за кодом.
             Assert.Equal(RegistrySourceKind.Local, defs.Single(d => d.Code == Codes.Stream).SourceKind);
             Assert.Equal(RegistrySourceKind.Local, defs.Single(d => d.Code == Codes.Composition).SourceKind);
             Assert.Equal(RegistrySourceKind.Local, defs.Single(d => d.Code == Codes.Component).SourceKind);
@@ -105,7 +105,7 @@ public sealed partial class FlertCompositionSyncJobTests(SqlServerFixture sql)
         Assert.True(await BoolAsync(Codes.Case, "C12_20220101", FlertCompositionSchema.CaseNoComposition));
         Assert.Equal(new DateOnly(2022, 1, 1), (await EntryAsync(Codes.Case, "C10_20220101")).ValidFrom);
 
-        // D-NEW: без втрат — розбіжний дубль FLERT (Carbon_Monoxide = 2 проти CO = 1) збережено на версії.
+        // D-610: без втрат — розбіжний дубль FLERT (Carbon_Monoxide = 2 проти CO = 1) збережено на версії.
         Assert.Equal("Carbon_Monoxide=2", (await ValueAsync(Codes.Case, "C10_20220101", FlertCompositionSchema.CaseFlertAliases))?.ValueString);
 
         var revisions = await RevisionsAsync();
@@ -225,7 +225,7 @@ public sealed partial class FlertCompositionSyncJobTests(SqlServerFixture sql)
         var dataSource = await ArrangeSourceAsync();
         await using var provider = BuildProvider();
 
-        // Порожня база (D-NEW: імпорт лише в неї) — FLERT недоступний, нічого не заведено.
+        // Порожня база (D-610: імпорт лише в неї) — FLERT недоступний, нічого не заведено.
         source.Failure = new BusinessRuleException(
             "ECR-INT-0503",
             "SQL-джерело недоступне.",

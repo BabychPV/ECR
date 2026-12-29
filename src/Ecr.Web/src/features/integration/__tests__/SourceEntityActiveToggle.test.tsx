@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { ReactElement } from 'react';
 import type { SourceEntityStatus } from '@/api/types';
-import { SourceEntitiesTab } from '@/features/integration/SourceEntitiesTab';
+import { SetupTab } from './SetupTab';
 import { SourceEntityActiveToggle } from '@/features/integration/SourceEntityActiveToggle';
 import { SourceEntityPage } from '@/features/integration/SourceEntityPage';
 import type { DataSource } from '@/features/integration/dataSourceApi';
@@ -80,7 +80,7 @@ afterEach(() => {
 describe('fx-source-entity-active-toggle', () => {
   it('вкладка Entities: вимкнена сутність сіра з чипом, кнопка «Switch on»; вимкнення іншої — PUT {isActive:false}', async () => {
     serve();
-    wrap(<SourceEntitiesTab source={{ code: 'CONN-A', id: 7, transport: 'PiSqlClient' } as unknown as DataSource} />);
+    wrap(<SetupTab source={{ code: 'CONN-A', id: 7, transport: 'PiSqlClient' } as unknown as DataSource} />);
 
     const row = await screen.findByText((_, el) => el?.getAttribute('data-entity-row') === 'Unit_Y_Element');
     expect(row.getAttribute('data-entity-active')).toBe('false');
@@ -96,7 +96,7 @@ describe('fx-source-entity-active-toggle', () => {
 
   it('AC-U: сутність іншого зʼєднання вмикається тим самим шляхом — PUT {isActive:true}', async () => {
     serve([{ ...OtherConnection, isActive: false }]);
-    wrap(<SourceEntitiesTab source={{ code: 'CONN-B', id: 8, transport: 'PiSqlClient' } as unknown as DataSource} />);
+    wrap(<SetupTab source={{ code: 'CONN-B', id: 8, transport: 'PiSqlClient' } as unknown as DataSource} />);
 
     fireEvent.click(await screen.findByText((_, el) => el?.getAttribute('data-entity-active-toggle') === 'Other_View_V'));
     await waitFor(() => expect(puts).toHaveLength(1));
@@ -127,19 +127,20 @@ describe('fx-source-entity-active-toggle', () => {
     serve();
     wrap(
       <SourceEntityPage
-        entityId={32}
+        entity={Inactive as unknown as SourceEntityStatus}
+        context={{ connectionNames: new Map(), schedules: new Map() }}
         canManage
         canSchedule={false}
         mayCollect
         collecting={false}
         onCollect={() => undefined}
-        onBack={() => undefined}
+        onDeleted={() => undefined}
       />,
     );
 
     const page = await screen.findByText((_, el) => el?.getAttribute('data-source-entity-page') === 'Unit_Y_Element');
     expect(page.querySelector('[data-entity-inactive="Unit_Y_Element"]')).not.toBeNull();
-    expect((page.querySelector('[data-source-entity-read]') as HTMLButtonElement).disabled).toBe(true);
+    expect((page.querySelector('[data-entity-collect]') as HTMLButtonElement).disabled).toBe(true);
     expect(within(page).getByText('⟦sources.entityActive.activate⟧')).toBeTruthy();
   });
 });

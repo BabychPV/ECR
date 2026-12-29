@@ -1,4 +1,4 @@
-import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { Anchor, Button, Group, Stack, Text, TextInput, VisuallyHidden } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
@@ -6,6 +6,8 @@ import { Link, useParams } from 'react-router-dom';
 import { EcrApiError } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import { isExternalRegistry, isGasCompositionRegistryCode } from '@/features/registries/externalRegistry';
+import { unitTextsOf } from '@/features/units/unitTexts';
+import { useSaveWithReaders } from '@/features/registries/readers/useSaveWithReaders';
 import { useSystemRegistryCodes } from '@/features/registries/systemRegistryCodes';
 import { RegistryExportButton } from '@/features/registries/export/RegistryExportButton';
 import { saveBatch, type RegistryBatchResult, type RegistryRow } from '@/features/registries/rows/api';
@@ -14,6 +16,7 @@ import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { joinedError } from '@/shared/ui/failedRead';
 import { Banner } from '@/shared/ui/Banner';
 import { listPartText, type ListPart } from '@/shared/ui/listPart';
 import { showApiError } from '@/shared/ui/notify';
@@ -49,8 +52,12 @@ import {
   type RegistryField,
   type RowDraft,
 } from './rowModel';
+import { ReadersQuestionAlert } from '@/features/registries/readers/ReadersQuestionAlert';
+import { DrawerNotLoaded } from '@/shared/ui/drawerNotLoaded';
+import { lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
-const DateInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
+const DateInput = lazyPart(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
 
 /**
  * The record drawer — as a separate chunk (`D-132`): it opens on click/Enter on a row, and pulled into the route
@@ -66,7 +73,7 @@ interface CutPaste {
   readonly text: string;
   readonly part: ListPart;
 }
-const EntryDrawer = lazy(async () => ({ default: (await loadEntryDrawer()).EntryDrawer }));
+const EntryDrawer = lazyPart(async () => ({ default: (await loadEntryDrawer()).EntryDrawer }), DrawerNotLoaded);
 
 /** Pause before the live `dryRun` check (§8.4). */
 export const LiveCheckDelayMs = 600;
@@ -127,7 +134,7 @@ export function RegistryDataPage(): JSX.Element {
   // sees the target's rights: without this condition the grid would be editable, and every save and the live `dryRun`
   // check (also a POST) would fail with 403 (L9-18; the same as `SheetActions` in the document grid).
   const simulation = session.data?.isSimulation === true;
-  // D-NEW (human 24.11): gas composition registries (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) are written only by the "Gas composition" page
+  // D-610 (human 24.11): gas composition registries (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) are written only by the "Gas composition" page
   // (version timeline, closed periods, Σ) — here they are read-only, with a link there. Before the import from FLERT or the first stream the
   // registry does not exist — this is an expected state, not an error: neutral text instead of a red "not found" and no "New entry".
   const definitionMissing = definition.error instanceof EcrApiError && definition.error.problem.status === 404;
@@ -250,7 +257,9 @@ export function RegistryDataPage(): JSX.Element {
         else if ('part' in hit) cuts.push({ text: cell.text.trim(), part: hit.part });
         else onEdit(rowKey, field.code, hit.id, hit.display);
       } else if (field.dataType === 'Unit') {
-        const unit = units.data?.find((u) => u.code.toLowerCase() === cell.text.toLowerCase());
+        // The same reading as in a document: `Mg` is not taken for `mg`, nor one of two units that differ in case alone.
+        const found = units.data === undefined ? [] : unitTextsOf(units.data).find(cell.text.trim());
+        const unit = found.length === 1 ? units.data?.find((u) => u.id === found[0]) : undefined;
         if (unit === undefined) misses += 1;
         else onEdit(rowKey, field.code, String(unit.id), unit.code);
       } else if (field.dataType === 'Bool') {
@@ -319,9 +328,10 @@ export function RegistryDataPage(): JSX.Element {
   });
 
   const canSave = !readOnly && dirty.length > 0 && !locallyInvalid && duplicates.size === 0 && !save.isPending;
-  const doSave = (): void => {
-    if (canSave) save.mutate();
-  };
+  // F158: before a changed value of an existing entry is saved - which formulas and scripts read it.
+  const changedFields = [...new Set(dirty.filter((d) => d.id !== null && !d.deleted).flatMap((d) => Object.keys(d.values)))];
+  const checked = useSaveWithReaders(code, changedFields, canSave, () => save.mutate());
+  const doSave = checked.request;
 
   // Ctrl+S — save (§8.8). Ref: the window handler sees fresh state without re-subscribing.
   const saveRef = useRef(doSave);
@@ -352,7 +362,7 @@ export function RegistryDataPage(): JSX.Element {
   // The drawer chunk — in advance, as soon as there are rows: the first click on a row opens it without waiting for the network.
   const hasRows = rows.data !== undefined;
   useEffect(() => {
-    if (hasRows) void loadEntryDrawer();
+    if (hasRows) preloadPart(loadEntryDrawer);
   }, [hasRows]);
 
   const name = registry ? localized(registry.nameL10n) : code;
@@ -442,6 +452,8 @@ export function RegistryDataPage(): JSX.Element {
         />
       )}
 
+      <ReadersQuestionAlert question={checked.question} />
+
       {gasMissing ? (
         // The gas composition registry does not exist yet: the "managed by the Gas composition page" strip above already explains what to do.
         null
@@ -481,7 +493,7 @@ export function RegistryDataPage(): JSX.Element {
 
           <AsyncBoundary
             isPending={definition.isPending || rows.isPending}
-            error={systemCodes.error ?? definition.error ?? rows.error}
+            error={joinedError(systemCodes, definition, rows)}
             data={gridRows}
             isEmpty={(data) => data.length === 0}
             emptyTitle={debouncedSearch !== '' ? t('registries.searchNoMatches') : t('registries.data.emptyTitle')}
@@ -495,9 +507,10 @@ export function RegistryDataPage(): JSX.Element {
             }
             skeleton="table"
             // ⛔ Description refusal: it is exactly the description that must be retried — otherwise "retry" is dead.
-            onRetry={() =>
-              void (systemCodes.error !== null ? systemCodes.refetch() : definition.error !== null ? definition.refetch() : rows.refetch())
-            }
+            onRetry={() => {
+              const failed = [systemCodes, definition, rows].filter((read) => read.error !== null);
+              for (const read of failed) void read.refetch();
+            }}
           >
             {() => (
               <>
@@ -507,7 +520,7 @@ export function RegistryDataPage(): JSX.Element {
                   rows={gridRows}
                   totalCount={totalCount + newKeys.length}
                   readOnly={readOnly}
-                  busy={save.isPending}
+                  busy={save.isPending || checked.asking}
                   manualCode={manualCode}
                   problems={problems}
                   duplicates={duplicates}

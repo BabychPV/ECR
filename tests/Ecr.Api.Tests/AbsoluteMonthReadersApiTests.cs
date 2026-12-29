@@ -389,17 +389,13 @@ public sealed class AbsoluteMonthReadersApiTests(SqlServerFixture sql, ITestOutp
     /// <summary>Waits until no job of the document was seen for so many questions, five a second; two minutes at the most.</summary>
     private static async Task QuietAsync(World w, int polls)
     {
-        var id = w.Doc.DocumentId;
         await using var db = w.Builder.CreateContext();
         var quiet = 0;
         for (var i = 0; i < 600 && quiet < polls; i++)
         {
             await Task.Delay(200).ConfigureAwait(false);
-            var live = (await db.Database.SqlQuery<int>($"""
-                SELECT COUNT(*) AS [Value] FROM itg.JobProgress
-                 WHERE (DocumentId = {id} OR TargetKey LIKE CONCAT('%doc', {id}, '-%')) AND State IN ('Queued', 'Running')
-                """).ToListAsync().ConfigureAwait(false)).Single();
-            quiet = live == 0 ? quiet + 1 : 0;
+            var open = await DocumentJobs.OpenAsync(db, w.Doc.DocumentId).ConfigureAwait(false);
+            quiet = open.Count == 0 ? quiet + 1 : 0;
         }
 
         Assert.True(quiet >= polls, $"The jobs of the document do not end. {await StateAsync(w).ConfigureAwait(false)}");
@@ -455,8 +451,9 @@ public sealed class AbsoluteMonthReadersApiTests(SqlServerFixture sql, ITestOutp
         await using var db = w.Builder.CreateContext();
         var id = w.Doc.DocumentId;
         var jobs = await db.Database.SqlQuery<string>($"""
-            SELECT CONCAT(JobCode, ' ', State, ' ', TargetKey, ' ', Error, ' ', LEFT(Payload, 300)) AS Value
-              FROM itg.JobProgress WHERE DocumentId = {id} OR TargetKey LIKE CONCAT('%doc', {id}, '-%')
+            SELECT CONCAT(JobId, ' ', State, ' ', TargetKey, ' ', Error, ' ', LEFT(Payload, 300)) AS Value
+              FROM itg.JobProgress
+             WHERE DocumentId = {id} OR JobId LIKE CONCAT('%doc', {id}, '-%') OR TargetKey LIKE CONCAT('%doc', {id}, '-%')
             """).ToListAsync().ConfigureAwait(false);
         var errors = await db.FormulaErrors.AsNoTracking().Where(e => e.DocumentId == id)
             .Select(e => $"{e.RowKey} {e.Kind} {e.ErrorCode}").ToListAsync().ConfigureAwait(false);

@@ -4,6 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClientProvider } from '@tanstack/react-query';
 import { createQueryClient } from '@/app/queryClient';
 import { VersionMigrationDialog, itemKindText, refusalText } from '@/features/documents/VersionMigrationDialog';
+import { formatPeriodKey } from '@/shared/format';
 import { testTheme } from '@/test/render';
 
 /**
@@ -26,6 +27,9 @@ let affected: { readonly count: number; readonly listed: number } | null = null;
 
 /** F183: the preview names a column whose typed numbers the next load may replace. */
 let typedInDoubt = false;
+
+/** J10, B08, NEW2: what one test puts over the report. */
+let over: Record<string, unknown> = {};
 
 function report(): Record<string, unknown> {
   return {
@@ -73,6 +77,7 @@ function report(): Record<string, unknown> {
     itemsTruncated: false,
     otherProjectsOnSourceVersion: 0,
     otherDocumentsOnSourceVersion: 0,
+    ...over,
   };
 }
 
@@ -127,6 +132,7 @@ afterEach(() => {
   lostFormulaOverrides = null;
   lockedOverridesLost = null;
   typedInDoubt = false;
+  over = {};
   moreSheets = false;
   affected = null;
 });
@@ -177,11 +183,72 @@ describe('VersionMigrationDialog: ручні значення замість ф�
     expect(document.querySelector('[data-migrate-warn-typed]')).toBeNull();
   });
 
+  it('B08: 51 other differences come first - the column with typed numbers is still named', async () => {
+    typedInDoubt = true;
+    const first = Array.from({ length: 51 }, (_, i) => ({ path: `S1.T1.L${String(i)}`, kind: 'LockedMonthValue', changeClass: 'Presentation', values: 1 }));
+    over = { items: [...first, { path: 'S1.T1.C8', kind: 'TypedNotRecognised', changeClass: 'Presentation', values: 5, newValue: null }] };
+    await openAndDryRun();
+
+    expect(within(screen.getByRole('row', { name: /S1\.T1\.C8/ })).getByText('⟦documents.migrateKindTypedNotRecognised⟧')).toBeTruthy();
+    expect(screen.getByText('⟦documents.migrateMoreItems (count=1)⟧')).toBeTruthy();
+  });
+
+  it('F342: names the cell that loses its PI source, also when 51 other differences come first', async () => {
+    const first = Array.from({ length: 51 }, (_, i) => ({ path: `S1.T1.L${String(i)}`, kind: 'LockedMonthValue', changeClass: 'Presentation', values: 1 }));
+    over = {
+      warnings: [{ code: 'piSourcesLost', messageKey: 'documents.migrateWarnPiSourcesLost' }],
+      items: [
+        ...first,
+        { path: 'S1.T1.C8 [R1] ← ENTITY / tag', kind: 'PiSourceTaken', changeClass: 'Presentation', values: 1, newValue: null },
+        { path: 'S1.T1.C9 ← ENTITY / tag', kind: 'PiSourceRemoved', changeClass: 'Presentation', values: 7, newValue: null },
+        { path: 'S1.T1.C10 [R1]', kind: 'PiSourceNotFitting', changeClass: 'Presentation', values: 1, newValue: null },
+        { path: 'S1.T1.C11 [R1]', kind: 'PiSourceSharedVersion', changeClass: 'Presentation', values: 1, newValue: null },
+      ],
+    };
+    await openAndDryRun();
+
+    expect(document.querySelector('[data-migrate-warn-pi-sources]')?.textContent).toBe('⟦documents.migrateWarnPiSourcesLost⟧');
+    expect(within(screen.getByRole('row', { name: /S1\.T1\.C8 \[R1\] ← ENTITY \/ tag/ })).getByText('⟦documents.migrateKindPiSourceTaken⟧')).toBeTruthy();
+    const removed = screen.getByRole('row', { name: /S1\.T1\.C9 / });
+    expect(within(removed).getByText('⟦documents.migrateKindPiSourceRemoved⟧')).toBeTruthy();
+    expect(within(removed).getByText('7')).toBeTruthy();
+    expect(screen.getByText('⟦documents.migrateKindPiSourceNotFitting⟧')).toBeTruthy();
+    expect(screen.getByText('⟦documents.migrateKindPiSourceSharedVersion⟧')).toBeTruthy();
+  });
+
+  it('J10: a list of differences the server has cut does not say that it knows how many are left', async () => {
+    lostFormulaOverrides = 3;
+    over = { itemsTruncated: true };
+    await openAndDryRun();
+
+    expect(screen.getByText('⟦documents.migrateMoreItemsUnknown⟧')).toBeTruthy();
+    expect(screen.queryByText(/migrateMoreItems \(/)).toBeNull();
+  });
+
+  it.each([
+    { what: 'sheets the move would change', field: 'lockedSheetItems', count: 'lockedSheetsAffected', block: '[data-migrate-locked-affected]' },
+    { what: 'sheets with manual values', field: 'lockedOverrideItems', count: 'lockedOverrideSheets', block: '[data-migrate-locked-overrides]' },
+  ])('J10, NEW2: the list of $what names 50 and says how many more there are', async ({ field, count, block }) => {
+    lockedOverridesLost = 300;
+    over = {
+      [field]: Array.from({ length: 200 }, (_, i) => ({ documentId: i + 1, sheetCode: 'S1', periodKey: 202601, status: 'Submitted', affected: true })),
+      [count]: 230,
+    };
+    await openAndDryRun();
+
+    const list = document.querySelector(block) as HTMLElement;
+    expect(within(list).getAllByText(/migrateLockedItem/)).toHaveLength(50);
+    expect(within(list).getByText('⟦documents.migrateMoreSheets (count=180)⟧')).toBeTruthy();
+  });
+
   it('names the kinds of an approved month that would change', () => {
     expect(itemKindText('LockedMonthValue')).toBe('⟦documents.migrateKindLockedMonthValue⟧');
     expect(itemKindText('DefaultValue')).toBe('⟦documents.migrateKindDefaultValue⟧');
     expect(itemKindText('LockedMonthRowsAppear')).toBe('⟦documents.migrateKindLockedMonthRowsAppear⟧');
     expect(itemKindText('LockedMonthRowsDisappear')).toBe('⟦documents.migrateKindLockedMonthRowsDisappear⟧');
+    expect(itemKindText('NumberWithoutFormula')).toBe('⟦documents.migrateKindNumberWithoutFormula⟧');
+    expect(itemKindText('NumberKeptWithoutFormula')).toBe('⟦documents.migrateKindNumberKeptWithoutFormula⟧');
+    expect(itemKindText('TypedNotOnYearSheet')).toBe('⟦documents.migrateKindTypedNotOnYearSheet⟧');
     expect(itemKindText('ColumnAfterApproval')).toBe('⟦documents.migrateKindColumnAfterApproval⟧');
     expect(itemKindText('YearTotalFormula')).toBe('⟦documents.migrateKindYearTotalFormula⟧');
   });
@@ -207,8 +274,8 @@ describe('VersionMigrationDialog: ручні значення замість ф�
   });
 
   it.each([
-    [200, 200, false, '⟦documents.migrateMoreLockedSheets (count=150)⟧'],
-    [230, 200, false, '⟦documents.migrateMoreLockedSheets (count=180)⟧'],
+    [200, 200, false, '⟦documents.migrateMoreSheets (count=150)⟧'],
+    [230, 200, false, '⟦documents.migrateMoreSheets (count=180)⟧'],
     [2, 2, false, undefined],
     [2, 1, true, '⟦documents.migrateMoreLockedSheets (count=1)⟧'],
   ])('a shortened list says how many sheets are left out: %s, %s listed', async (count, listed, hidden, text) => {
@@ -216,7 +283,7 @@ describe('VersionMigrationDialog: ручні значення замість ф�
     moreSheets = hidden;
     await openAndDryRun();
 
-    expect(document.querySelector('[data-migrate-more-locked]')?.textContent).toBe(text);
+    expect(document.querySelector('[data-migrate-more="locked"]')?.textContent).toBe(text);
   });
 
   it('V-7: refusalText знає причину lockedOverridesLost', () => {
@@ -236,7 +303,7 @@ describe('VersionMigrationDialog: ручні значення замість ф�
     expect(block).not.toBeNull();
     expect(within(block).getByText('⟦documents.migrateLockedOverrides (count=1)⟧')).toBeTruthy();
     expect(
-      within(block).getByText('⟦documents.migrateLockedItem (sheet=S1, period=202601, status=Approved)⟧'),
+      within(block).getByText(`⟦documents.migrateLockedItem (sheet=S1, period=${formatPeriodKey(202601)}, status=⟦status.sheet.Approved⟧)⟧`),
     ).toBeTruthy();
 
     // Це інша причина, ніж «план зачіпає аркуш» (`sheetsLocked`): того блоку немає.

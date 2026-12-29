@@ -10,7 +10,7 @@ namespace Ecr.Architecture.Tests;
 /// is red until somebody has made sure that it only reads.
 /// </summary>
 /// <remarks>Mutation: pass <c>true</c> in <c>IntegrationCellPatcher</c>, which writes - red.</remarks>
-public sealed partial class RowsKeptForOneReadingGuardTests
+public sealed class RowsKeptForOneReadingGuardTests
 {
     private static readonly Dictionary<string, string> Reviewed = new(StringComparer.Ordinal)
     {
@@ -27,7 +27,7 @@ public sealed partial class RowsKeptForOneReadingGuardTests
         var found = Directory.EnumerateFiles(Path.Combine(root, "src"), "*.cs", SearchOption.AllDirectories)
             .Select(file => (Path: Path.GetRelativePath(root, file).Replace('\\', '/'), File: file))
             .Where(f => !f.Path.Split('/').Any(p => p is "bin" or "obj" or "node_modules" or "Migrations"))
-            .Where(f => Passes().IsMatch(File.ReadAllText(f.File)))
+            .Where(f => Passes.IsMatch(File.ReadAllText(f.File)))
             .Select(f => f.Path)
             .Order(StringComparer.Ordinal);
 
@@ -41,7 +41,7 @@ public sealed partial class RowsKeptForOneReadingGuardTests
     [InlineData("using (access?.ReuseSliceContexts(\n    true))", true)]
     [InlineData("using (access?.ReuseSliceContexts())", false)]
     [InlineData("public IDisposable ReuseSliceContexts(bool rowsStayAsTheyAre = false)", false)]
-    public void The_search_sees_the_argument(string code, bool passes) => Assert.Equal(passes, Passes().IsMatch(code));
+    public void The_search_sees_the_argument(string code, bool passes) => Assert.Equal(passes, Passes.IsMatch(code));
 
     private static string Root()
     {
@@ -54,6 +54,8 @@ public sealed partial class RowsKeptForOneReadingGuardTests
         return directory?.FullName ?? throw new InvalidOperationException("Ecr.sln was not found.");
     }
 
-    [GeneratedRegex(@"\.ReuseSliceContexts\(\s*[^\s)]", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex Passes();
+    // No match limit: it is wall-clock time, so a paused thread fails the guard. NonBacktracking is linear without one.
+    private static readonly Regex Passes = new(
+        @"\.ReuseSliceContexts\(\s*[^\s)]",
+        RegexOptions.NonBacktracking);
 }

@@ -7,9 +7,12 @@ import { useLayoutEffect, useSyncExternalStore } from 'react';
  * (the header chunk is still loading, a separate render in tests), the owner draws in its own place, as before.
  */
 /** ✎ doc-head-a2: `strip` — the place of the month strip in the document title row (`PageHeader` of the page). */
-export type HeadSlotName = 'header' | 'headerTools' | 'inspector' | 'strip';
+/** `changes` - "Changed since the submission", left of "Discussion"; `changesFull` - the same in the bar of the full-screen table. */
+export type HeadSlotName = 'changes' | 'changesFull' | 'header' | 'headerTools' | 'inspector' | 'strip';
 
-const slots: Record<HeadSlotName, HTMLElement | null> = { header: null, headerTools: null, inspector: null, strip: null };
+const slots: Record<HeadSlotName, HTMLElement | null> = {
+  changes: null, changesFull: null, header: null, headerTools: null, inspector: null, strip: null,
+};
 const listeners = new Set<() => void>();
 
 function setSlot(name: HeadSlotName, element: HTMLElement | null): void {
@@ -20,6 +23,8 @@ function setSlot(name: HeadSlotName, element: HTMLElement | null): void {
 
 /** Ref callbacks of the places (stable: the same function between renders). */
 export const headSlotRef = {
+  changes: (element: HTMLElement | null): void => setSlot('changes', element),
+  changesFull: (element: HTMLElement | null): void => setSlot('changesFull', element),
   header: (element: HTMLElement | null): void => setSlot('header', element),
   inspector: (element: HTMLElement | null): void => setSlot('inspector', element),
   /**

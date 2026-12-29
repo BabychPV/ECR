@@ -80,8 +80,8 @@ public static class SourceMonthApprovalCheck
         {
             return new BusinessRuleException(
                 ErrorCodes.SubmitBlocked,
-                string.Create(CultureInfo.InvariantCulture, $"{action}: month {missing.SourcePeriodKey} of a source document is not approved yet."),
-                new Dictionary<string, object?>
+                string.Create(CultureInfo.InvariantCulture, $"{action}: period {missing.SourcePeriodKey} of a source document is not approved yet."),
+                new Dictionary<string, object?>(KindOf(missing))
                 {
                     ["messageKey"] = HiddenMessageKey,
                     ["sourcePeriodKey"] = missing.SourcePeriodKey.ToString(CultureInfo.InvariantCulture),
@@ -93,7 +93,7 @@ public static class SourceMonthApprovalCheck
             string.Create(
                 CultureInfo.InvariantCulture,
                 $"{action} неможливе: місяць {missing.SourcePeriodKey} документа-джерела {missing.SourceDocumentId} ще не затверджено."),
-            new Dictionary<string, object?>
+            new Dictionary<string, object?>(KindOf(missing))
             {
                 ["messageKey"] = MessageKey,
                 ["sourceDocumentId"] = missing.SourceDocumentId.ToString(CultureInfo.InvariantCulture),
@@ -102,4 +102,10 @@ public static class SourceMonthApprovalCheck
                 ["sourceDocumentKey"] = missing.SourceDocumentKey,
             });
     }
+
+    /// <summary>What says whether 202602 is a month or a quarter; nothing when the gate does not know it.</summary>
+    private static Dictionary<string, object?> KindOf(UnapprovedSourceMonth missing)
+        => missing.SourcePeriodKind is { } kind
+            ? new(StringComparer.Ordinal) { [Localization.UiStringResolver.PeriodKindDetail] = kind.ToString() }
+            : [];
 }

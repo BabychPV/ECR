@@ -47,10 +47,20 @@ describe('RowEditor: unit of the row', () => {
     const onChange = renderEditor();
 
     const unit = await screen.findByRole<HTMLInputElement>('textbox', { name: /rows\.unit/ });
-    expect(unit.value).toBe('pct_vol (Dimensionless)');
+    expect(unit.value).toBe('% vol (⟦units.dim.Dimensionless⟧)');
     fireEvent.click(unit);
-    fireEvent.click(await screen.findByRole('option', { name: 'kg_per_m3 (Density)' }));
+    fireEvent.click(await screen.findByRole('option', { name: 'kg/m³ (Density)' }));
     expect(onChange).toHaveBeenLastCalledWith(expect.objectContaining({ unitId: 4 }));
+  });
+
+  it('is found by the code that formulas use', async () => {
+    renderEditor();
+
+    const unit = await screen.findByRole<HTMLInputElement>('textbox', { name: /rows\.unit/ });
+    fireEvent.click(unit);
+    fireEvent.change(unit, { target: { value: 'kg_per_m3' } });
+    expect(await screen.findByRole('option', { name: 'kg/m³ (Density)' })).toBeTruthy();
+    expect(screen.getAllByRole('option')).toHaveLength(1);
   });
 
   it('says that the catalogue could not be read instead of an empty list', async () => {

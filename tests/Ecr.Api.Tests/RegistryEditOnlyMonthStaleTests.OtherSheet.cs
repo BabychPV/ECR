@@ -217,7 +217,9 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
             await Task.Delay(200).ConfigureAwait(false);
             await using var db = s.Builder.CreateContext();
             alive = await db.Database.SqlQuery<int>($"""
-                SELECT (SELECT COUNT(*) FROM itg.JobProgress WHERE DocumentId = {s.Document.DocumentId} AND [State] IN ('Queued', 'Running'))
+                SELECT (SELECT COUNT(*) FROM itg.JobProgress
+                         WHERE (DocumentId = {s.Document.DocumentId} OR JobId LIKE CONCAT('%doc', {s.Document.DocumentId}, '-%')
+                                OR TargetKey LIKE CONCAT('%doc', {s.Document.DocumentId}, '-%')) AND [State] IN ('Queued', 'Running'))
                      + (SELECT COUNT(*) FROM itg.RecalcOutbox WHERE DedupKey = {key} AND DispatchedAt IS NULL) AS Value
                 """).SingleAsync().ConfigureAwait(false);
         }

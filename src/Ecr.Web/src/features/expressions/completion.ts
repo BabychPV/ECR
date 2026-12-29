@@ -156,7 +156,8 @@ const Prefixes: readonly {
   readonly dialects: readonly ExpressionDialect[];
 }[] = [
   { text: 'CST.', kind: 'constant', dialects: ['Methodology'] },
-  { text: 'HDR.', kind: 'header', dialects: ['Methodology', 'Template'] },
+  // A methodology does not get the document header: the server refuses such a read.
+  { text: 'HDR.', kind: 'header', dialects: ['Template'] },
   // ⛔ In the template dialect `!` is negation (`02b` §2, line 8), not a
   // reference to a formula: suggesting formula names after it would
   // teach writing an expression that cannot be resolved.

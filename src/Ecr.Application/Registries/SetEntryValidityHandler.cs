@@ -26,7 +26,9 @@ public sealed class SetEntryValidityHandler(
     ICurrentUser currentUser,
     IClock clock,
     Keys.RegistryKeyService? keys = null,
-    FlaringRegistryLock? flaring = null)
+    FlaringRegistryLock? flaring = null,
+    IRegistryRowsQuery? rows = null,
+    IUiStringCatalog? texts = null)
 {
     // ⚠ `keys` необов'язковий лише для тестів, що будують обробник руками (як в
     // `UpsertRegistryEntryHandler`); контейнер підставляє `RegistryKeyService` завжди. Що
@@ -41,12 +43,18 @@ public sealed class SetEntryValidityHandler(
     /// <param name="from">Початок вікна; <c>null</c> — без обмеження.</param>
     /// <param name="to">Кінець вікна; <c>null</c> — без обмеження.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="baseVersion">
+    /// Version of the record the dates were shown with (D01); <c>null</c> - not compared. A date this person did not change stays as it is now.
+    /// </param>
     /// <returns>Скільки рядків змінили ознаку — у той чи інший бік.</returns>
     /// <exception cref="NotFoundException">
     /// Довідника немає чи він схований забороною, запису немає чи він іншого довідника — <c>ECR-REG-0404</c>.
     /// </exception>
+    /// <exception cref="ConcurrencyConflictException">
+    /// <c>409 ECR-REG-4093</c>: a date this person changes was changed by somebody else after <paramref name="baseVersion"/>.
+    /// </exception>
     public async Task<int> HandleAsync(
-        string registryCode, long registryEntryId, DateOnly? from, DateOnly? to, CancellationToken ct)
+        string registryCode, long registryEntryId, DateOnly? from, DateOnly? to, CancellationToken ct, string? baseVersion = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(registryCode);
 
@@ -67,6 +75,16 @@ public sealed class SetEntryValidityHandler(
             .ConfigureAwait(false);
 
         var definition = await lookup.RequireAsync(ct).ConfigureAwait(false);
+
+        // ⛔ D01: the version before the record itself, and once more under the locks (see UpsertRegistryEntryHandler).
+        DateTime? seen = null;
+        if (baseVersion is not null)
+        {
+            var query = rows ?? throw new InvalidOperationException("IRegistryRowsQuery is required to compare the version of a record.");
+            var now = await query.ReadRowsAsync([registryEntryId], asOfUtc: null, ct).ConfigureAwait(false);
+            seen = now.Versions.GetValueOrDefault(registryEntryId);
+        }
+
         var entry = await registries.FindEntryAsync(registryEntryId, ct).ConfigureAwait(false);
 
         // ⛔ L5-15: видалений запис — та сама `404`, що й неіснуючий (`FindEntryAsync` видалених не фільтрує):
@@ -74,6 +92,11 @@ public sealed class SetEntryValidityHandler(
         if (entry is null || entry.IsDeleted || entry.RegistryDefId != definition.Id)
         {
             throw RegistryAccess.EntryNotFound(registryEntryId, registryCode);
+        }
+
+        if (seen is { } current)
+        {
+            (from, to) = await OnTopOfOthersAsync(entry, from, to, baseVersion, current, ct).ConfigureAwait(false);
         }
 
         var previousFrom = entry.ValidFrom;
@@ -130,6 +153,11 @@ public sealed class SetEntryValidityHandler(
         // базу коректно.
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            if (seen is { } still)
+            {
+                await RegistryEntryVersionCheck.EnsureStillAsync(rows!, registries, definition, entry, still, innerCt).ConfigureAwait(false);
+            }
+
             // ⛔ RT-10b (§4.4): рядки ключів ДЗЕРКАЛЯТЬ вікно запису, тож перераховуються тут,
             // у тій самій транзакції, — інакше в `dic.RegistryEntryKey` лишилося б старе вікно.
             // І перевіряються: нове вікно може перетнутися з дублем ключа, якого старе не
@@ -170,6 +198,45 @@ public sealed class SetEntryValidityHandler(
         // Повертається масштаб наслідку, а не «ок»: той, хто звузив вікно, має
         // бачити, скільки рядків щойно заблокував.
         return affected;
+    }
+
+    /// <summary>The dates this person changed, the others as they are now.</summary>
+    private async Task<(DateOnly? From, DateOnly? To)> OnTopOfOthersAsync(
+        Domain.Entities.Dictionaries.RegistryEntry entry, DateOnly? from, DateOnly? to, string? baseVersion, DateTime current, CancellationToken ct)
+    {
+        var readable = Rows.RegistryRowVersion.TryDecode(baseVersion, out var opened);
+        if (readable && opened == current)
+        {
+            return (from, to);
+        }
+
+        var then = readable ? await rows!.FindEntryAsOfAsync(entry.Id, opened, ct).ConfigureAwait(false) : null;
+        if (then is null)
+        {
+            throw RegistryEntryVersionCheck.Changed(entry);
+        }
+
+        var labels = new List<string>();
+        var first = Merged(from, then.ValidFrom, entry.ValidFrom, "registries.validFrom");
+        var last = Merged(to, then.ValidTo, entry.ValidTo, "registries.validTo");
+        return labels.Count == 0
+            ? (first, last)
+            : throw await RegistryEntryVersionCheck.SameFieldsAsync(entry, labels, [], texts, currentUser, ct).ConfigureAwait(false);
+
+        DateOnly? Merged(DateOnly? typed, DateOnly? before, DateOnly? stored, string label)
+        {
+            if (typed == before)
+            {
+                return stored;
+            }
+
+            if (typed != stored && before != stored)
+            {
+                labels.Add(label);
+            }
+
+            return typed;
+        }
     }
 
     private static string Window(DateOnly? from, DateOnly? to)

@@ -114,6 +114,43 @@ public sealed class FlaringRegistryLockTests
             _split, [FlaringRegistryEdit.Insert(new ValidityWindow(new DateOnly(2026, 3, 1), new DateOnly(2026, 4, 1)))], default);
     }
 
+    /// <summary>F245: a refusal names the period it is about. The second quarter is not February, and nobody can reopen a February it does not have.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F245")]
+    public void The_second_quarter_is_not_called_February()
+    {
+        var quarter = new GasLockedPeriod(202602, GasLockedPeriod.Closed, new DateOnly(2026, 4, 1), new DateOnly(2026, 6, 30));
+
+        Assert.NotEqual("2026-02", quarter.Label);
+    }
+
+    /// <summary>F245: the name of a locked period comes from its dates, whatever number it has in its project.</summary>
+    /// <param name="key">Period key.</param>
+    /// <param name="from">First day; <c>null</c> - not known.</param>
+    /// <param name="to">Last day.</param>
+    /// <param name="label">Name in the refusal.</param>
+    [Theory]
+    [InlineData(202602, "2026-04-01", "2026-06-30", "2026-04 - 2026-06")]
+    [InlineData(202603, "2026-03-01", "2026-03-31", "2026-03")]
+    [InlineData(202601, "2026-01-01", "2026-12-31", "2026")]
+    [InlineData(202601, "2026-01-10", "2026-02-15", "2026-01-10 - 2026-02-15")]
+    [InlineData(202603, null, null, "2026-03")]
+    [InlineData(202600, null, null, "2026")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F245")]
+    public void A_locked_period_is_named_by_its_dates(int key, string? from, string? to, string label)
+    {
+        var culture = System.Globalization.CultureInfo.InvariantCulture;
+        var period = new GasLockedPeriod(
+            key,
+            GasLockedPeriod.Closed,
+            from is null ? null : DateOnly.Parse(from, culture),
+            to is null ? null : DateOnly.Parse(to, culture));
+
+        Assert.Equal(label, period.Label);
+    }
+
     /// <summary>C4(b): перевіряється і СТАРЕ вікно — звуження версії, що читалась у замкненому місяці, теж 409.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]

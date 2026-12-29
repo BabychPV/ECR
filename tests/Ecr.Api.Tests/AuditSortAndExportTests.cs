@@ -170,21 +170,25 @@ public sealed class AuditSortAndExportTests(SqlServerFixture sql)
         Assert.Equal(JsonValueKind.Null, items[1].GetProperty("entityLabel").ValueKind);
     }
 
-    [Fact]
+    [Theory]
+    [InlineData(0, "2026-01")]
+    [InlineData(1, "Q1 2026")]
+    [InlineData(2, "2026")]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Структура_підписує_виняток_місяця_номером_документа_і_місяцем()
+    public async Task Структура_підписує_виняток_місяця_номером_документа_і_місяцем(int periodKind, string period)
     {
         using var app = new EcrApiFactory(sql);
         var client = await LoginAsync(app, ["Security.ViewAudit"]);
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(ct: CancellationToken.None);
         var author = await CreateUserAsync("Reopener");
+        await ScalarStringAsync($"UPDATE doc.Project SET PeriodKind = {periodKind} WHERE Id = {doc.ProjectId}; SELECT N'';");
 
         var (reopenId, businessKey) = await WriteReopenAsync(doc.DocumentId, 202601, author);
         await WriteStructureAsync("DocumentPeriodReopen", reopenId, Base, author);
 
         var items = await ItemsAsync(client, $"/api/v1/audit/structure?{Window()}&changedByUserId={author}&sort=ChangedAtAsc");
-        Assert.Equal($"{businessKey} · 2026-01", items[0].GetProperty("entityLabel").GetString());
+        Assert.Equal($"{businessKey} · {period}", items[0].GetProperty("entityLabel").GetString());
     }
 
     /// <remarks>
@@ -229,6 +233,31 @@ public sealed class AuditSortAndExportTests(SqlServerFixture sql)
                 null,
             ],
             items.Select(i => i.GetProperty("entityLabel").GetString()).ToList());
+    }
+
+    /// <summary>F248: a row label that is no JSON costs the name of that row, not the page of the change log.</summary>
+    /// <remarks>Mutation: take <c>ISJSON</c> out of the query of the row names in <c>AuditReader.PermitLabels.cs</c> - the page answers with an error.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F248")]
+    public async Task A_row_label_that_is_no_json_does_not_stop_the_change_log()
+    {
+        using var app = new EcrApiFactory(sql);
+        var client = await LoginAsync(app, ["Security.ViewAudit"]);
+        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(ct: CancellationToken.None);
+        var author = await CreateUserAsync("Broken label");
+        var businessKey = await ScalarStringAsync($"SELECT BusinessKey FROM doc.Document WHERE Id = {doc.DocumentId}");
+        var tableCode = await ScalarStringAsync($"SELECT Code FROM cfg.TableDef WHERE Id = {doc.TableDefId}");
+        var rowKey = await ScalarStringAsync($"SELECT RowKey FROM doc.TableRow WHERE Id = {doc.RowIds[0]}");
+        Assert.Equal("1", await ScalarStringAsync(
+            $"UPDATE cfg.RowDef SET LabelL10n = N'no json' WHERE TableDefId = {doc.TableDefId} AND RowKey = N'{rowKey}'; SELECT CAST(@@ROWCOUNT AS nvarchar(10));"));
+        var segment = $$"""{"documentId":{{doc.DocumentId}},"table":"{{tableCode}}","rowKey":"{{rowKey}}","sheetCopyId":null,"column":"PERMIT","headerField":null,"validFrom":"2026-03-15","permit":"B-2","permitId":12,"previousPermit":"A-1","previousPermitId":11}""";
+        await WriteStructureAsync("PermitSegment", 2_000_000_023, Base, author, "Add", newJson: segment);
+
+        var items = await ItemsAsync(client, $"/api/v1/audit/structure?{Window()}&changedByUserId={author}&sort=ChangedAtAsc");
+
+        Assert.Equal($"{businessKey} · row 1 · A-1 · A-1 → B-2 · 2026-03-15", Assert.Single(items).GetProperty("entityLabel").GetString());
     }
 
     // ---------- експорт ----------

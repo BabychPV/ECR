@@ -5,7 +5,7 @@ import { Link } from 'react-router-dom';
 import { registryUsage, type UsageResponse } from '@/features/registries/api';
 import { UsageKindLabel } from '@/features/usage/UsageKindLabel';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 
 /**
  * The "where used" cache key of a registry.
@@ -37,15 +37,19 @@ export function RegistryUsagePanel({ code }: { code: string }): JSX.Element {
     queryFn: () => registryUsage(code),
   });
 
-  if (usage.error !== null) {
-    return <ErrorAlert error={usage.error} onRetry={() => void usage.refetch()} />;
-  }
+  const { lost, notice } = keptRead(usage);
+  if (lost !== null) return lost;
 
-  if (usage.isPending) {
+  if (usage.data === undefined) {
     return <Skeleton height={120} radius="sm" data-registry-usage="pending" />;
   }
 
-  return <RegistryUsageList usage={usage.data} />;
+  return (
+    <>
+      {notice}
+      <RegistryUsageList usage={usage.data} />
+    </>
+  );
 }
 
 /**

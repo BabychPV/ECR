@@ -45,6 +45,22 @@ public sealed class MigrateDocumentVersionMessageTests
         Assert.Equal(("jobs.migrateDoneTypedMore", "2", "\u2014"), (key, columns["count"], columns["columns"]));
     }
 
+    /// <summary>B09: the sentence about the mappings stands before the list and takes its place from the same 400 characters.</summary>
+    [Fact]
+    [Trait("Finding", "B09")]
+    public void The_mappings_of_the_sources_stand_before_the_list_and_fit_with_it()
+    {
+        var mappings = new Dictionary<string, string>(StringComparer.Ordinal) { ["mappingsRemapped"] = "12", ["mappingsPaused"] = "3" };
+
+        var message = MigrateDocumentVersionJob.TypedMessage(Moved, [.. Enumerable.Range(1, 600).Select(n => $"SHEET.TABLE.COLUMN{n}")], mappings);
+
+        Assert.True(message.Length <= JobProgressMessageCodec.MaxEncodedLength, $"{message.Length}");
+        Assert.True(JobProgressMessageCodec.TryDecode(message, out var envelope), message);
+        Assert.Equal(("jobs.migrateMappings", "3"), (envelope.Key, envelope.Params!["mappingsPaused"]));
+        Assert.Equal(("jobs.migrateDoneTypedMore", "600"), (envelope.Inner!.Key, envelope.Inner.Params!["count"]));
+        Assert.StartsWith("SHEET.TABLE.COLUMN1", envelope.Inner.Params["columns"], StringComparison.Ordinal);
+    }
+
     private static (string Key, IReadOnlyDictionary<string, string> Params) Read(IReadOnlyList<string> columns)
     {
         var message = MigrateDocumentVersionJob.TypedMessage(Moved, columns);

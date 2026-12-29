@@ -509,6 +509,61 @@ public sealed class NotificationJobCoverageDigestTests(SqlServerFixture sql)
     /// Джерело (вимкнене — щоб не жовтити <c>/health/ready</c> сусідам) і
     /// «попередній» прогін зведення на <c>now - 1 год</c>.
     /// </summary>
+    /// <summary>F314: a source that feeds a project of months and a project of quarters - the line has the period as each of them calls it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F314")]
+    public async Task The_line_of_a_source_names_the_period_by_each_kind_of_its_projects()
+    {
+        var now = new DateTime(2035, 11, 11, 9, 0, 0, DateTimeKind.Utc);
+        var world = await ArrangeAsync(now);
+
+        try
+        {
+            var builder = new TestDocumentBuilder(sql.ConnectionString);
+            var months = await builder.BuildAsync(ct: CancellationToken.None);
+            var quarters = await builder.BuildAsync(ct: CancellationToken.None);
+            await using (var setup = CreateContext())
+            {
+                await setup.Projects.Where(p => p.Id == quarters.ProjectId)
+                    .ExecuteUpdateAsync(u => u.SetProperty(p => p.PeriodKind, Ecr.Domain.Enums.PeriodKind.Quarterly));
+                foreach (var document in new[] { months, quarters })
+                {
+                    await setup.Database.ExecuteSqlInterpolatedAsync(
+                        $"INSERT INTO ext.SourceEventMap (SourceEntityId, DocumentId, TableDefId, VolumeMode, IsActive) VALUES ({world.EntityId}, {document.DocumentId}, {document.TableDefId}, 0, 0)");
+                }
+
+                setup.CollectionCoverages.Add(CollectionCoverage.Skipped(
+                    world.EntityId, 202601, CollectionCoverage.SkippedPeriodClosed, "closed", now.AddMinutes(-30)));
+                await setup.SaveChangesAsync(CancellationToken.None);
+            }
+
+            var catalog = Substitute.For<IUiStringCatalog>();
+            catalog.GetScopedAsync(NotificationJob.DigestLanguage, UiStringScope.Private, Arg.Any<CancellationToken>())
+                .Returns(new UiStringCatalog(NotificationJob.DigestLanguage, 1, new Dictionary<string, string>
+                {
+                    ["notifications.digest.coverageLine"] = "P[{period}] x{count}",
+                    ["periods.monthOf"] = "{month} {year}",
+                    ["periods.month.1"] = "January",
+                    ["periods.quarterOf"] = "Q{quarter} {year}",
+                }));
+
+            var (_, messages) = await RunJobAsync(now, NotificationSeverity.Info, catalog);
+
+            Assert.Contains("P[January 2026 / Q1 2026] x1", LineOf(Assert.Single(messages).Body, world.EntityCode), StringComparison.Ordinal);
+        }
+        finally
+        {
+            await using (var db = CreateContext())
+            {
+                await db.SourceEventMaps.Where(m => m.SourceEntityId == world.EntityId).ExecuteDeleteAsync();
+            }
+
+            await CleanupAsync(world.EntityId);
+        }
+    }
+
     private async Task<World> ArrangeAsync(DateTime now)
     {
         await using var db = CreateContext();

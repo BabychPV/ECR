@@ -3,7 +3,7 @@ using Microsoft.Extensions.Configuration;
 
 namespace Ecr.Infrastructure.Jobs;
 
-/// <summary>Налаштування разового імпорту складу газу FLERT → ECR (<c>D-476</c> F2; D-NEW: імпорт, не щоденний синк).</summary>
+/// <summary>Налаштування разового імпорту складу газу FLERT → ECR (<c>D-476</c> F2; D-610: імпорт, не щоденний синк).</summary>
 /// <param name="Enabled">Чи застосовувати знімок (рушій; задача імпорту завжди передає <c>true</c> — це явна дія людини).</param>
 /// <param name="DataSourceCode">
 /// Код джерела <c>ext.DataSource</c> (транспорт <c>Sql</c>) з <see cref="DataSourceCodeKey"/>; <c>null</c> — не налаштовано:
@@ -17,7 +17,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// <remarks>
 /// ⚠ Ключі — ЛІТЕРАЛАМИ (сторож <c>ConfigurationKeysTests</c> шукає повний рядок ключа).
 /// <para>
-/// ⛔ D-NEW: ключа «увімкнено» і розкладу більше немає — FLERT читається один раз, кнопкою на сторінці «Склад газу», і лише
+/// ⛔ D-610: ключа «увімкнено» і розкладу більше немає — FLERT читається один раз, кнопкою на сторінці «Склад газу», і лише
 /// в порожню базу. З'єднання — джерело <c>ext.DataSource</c> з кодом <see cref="DataSourceCodeKey"/>; запит — несекретний
 /// <see cref="CompositionQueryKey"/> з налаштувань майданчика, який перекриває канал секретів
 /// <c>Secrets:Sql:&lt;код&gt;:CompositionQuery</c>, якщо там щось задано.

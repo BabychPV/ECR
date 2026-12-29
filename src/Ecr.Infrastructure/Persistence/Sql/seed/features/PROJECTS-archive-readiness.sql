@@ -2,7 +2,7 @@
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'err.ECR-PRD-0409.archiveSubmittedNotApproved', N'en', N'Project {projectId} has submitted sheets that are not approved yet ({count}): {sheets}. Approve or reject them, then archive.', 1),
+    (N'err.ECR-PRD-0409.archiveSubmittedNotApproved', N'en', N'Project "{projectId}" has submitted sheets that are not approved yet ({count}): {sheets}. Approve or reject them, then archive.', 1),
     (N'err.ECR-PRD-0409.archivePeriodsChanged',      N'en', N'Project {projectCode} was not archived: some of its periods changed while it was being archived ({count}): {periods}. Check these periods and archive the project again.', 1),
     (N'err.ECR-PRD-0409.waiverExists',               N'en', N'This sheet of document {document} is already marked as not submitted for this period.', 1),
     (N'err.ECR-PRD-0409.waiverSubmittedOrApproved',  N'en', N'A submitted or approved sheet cannot be marked as not submitted ({count}): {sheets}.', 1),
@@ -10,7 +10,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-PRD-0422.waiverReasonRequired',       N'en', N'Enter the reason why the sheet is not submitted.', 1),
     (N'err.ECR-PRD-0422.waiverReasonTooLong',        N'en', N'The reason is too long: up to {max} characters.', 1),
     (N'err.ECR-PRD-0422.waiverPeriodNotInProject',   N'en', N'Period {periodKey} is not in project {projectCode}.', 1),
-    (N'err.ECR-REQ-0422.waiverSheetNotInDocument',   N'en', N'This sheet is not part of document {document}.', 1),
     (N'err.ECR-REQ-0422.waiverNothingToWaive',       N'en', N'Nothing to mark: no sheet of document {document} is expected here.', 1),
     (N'err.ECR-DOC-0404.waiverNotFound',             N'en', N'This "not submitted" mark was not found in the project.', 1),
     (N'err.ECR-PRJ-0422.yearArchived',               N'en', N'This year is already moved to the archive: a project for it cannot be created.', 1),
@@ -26,8 +25,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'projects.archiveReadiness.autoMarkOn',        N'en', N'Automatic marking is on: the project is marked archived once the window closes and the year is ready.', 1),
     (N'projects.archiveReadiness.autoMarkOff',       N'en', N'Automatic marking is off: archive the project with the Archive action.', 1),
     (N'projects.archiveReadiness.blocker.WindowOpen', N'en', N'The project window is still open.', 1),
-    (N'projects.archiveReadiness.blocker.OpenPeriods', N'en', N'Some months are not locked.', 1),
-    (N'projects.archiveReadiness.blocker.DocumentReopens', N'en', N'Some months are reopened for single documents.', 1),
+    (N'projects.archiveReadiness.blocker.OpenPeriods', N'en', N'Some periods are not locked.', 1),
+    (N'projects.archiveReadiness.blocker.DocumentReopens', N'en', N'Some periods are reopened for single documents.', 1),
     (N'projects.archiveReadiness.blocker.SubmittedNotApproved', N'en', N'Submitted sheets not approved yet: {count}.', 1),
     (N'projects.archiveReadiness.blocker.Recalculations', N'en', N'Recalculations are queued or running.', 1),
     (N'projects.archiveReadiness.blocker.StreamSyncs', N'en', N'Stream synchronisations are queued or running.', 1),
@@ -61,8 +60,8 @@ GO
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'err.ECR-PRD-0409.archiveSubmittedNotApproved', N'ru', N'В проекте {projectId} есть поданные, но не согласованные листы ({count}): {sheets}. Согласуйте или отклоните их, затем архивируйте.'),
-    (N'err.ECR-PRD-0409.archiveSubmittedNotApproved', N'kz', N'{projectId} жобасында тапсырылған, бірақ келісілмеген парақтар бар ({count}): {sheets}. Оларды келісіңіз немесе қабылдамаңыз, содан кейін мұрағаттаңыз.'),
+    (N'err.ECR-PRD-0409.archiveSubmittedNotApproved', N'ru', N'В проекте «{projectId}» есть поданные, но не согласованные листы ({count}): {sheets}. Согласуйте или отклоните их, затем архивируйте.'),
+    (N'err.ECR-PRD-0409.archiveSubmittedNotApproved', N'kz', N'«{projectId}» жобасында тапсырылған, бірақ келісілмеген парақтар бар ({count}): {sheets}. Оларды келісіңіз немесе қабылдамаңыз, содан кейін мұрағаттаңыз.'),
     (N'err.ECR-PRD-0409.archivePeriodsChanged',      N'ru', N'Проект {projectCode} не перенесён в архив: некоторые его периоды изменились во время архивации ({count}): {periods}. Проверьте эти периоды и архивируйте проект снова.'),
     (N'err.ECR-PRD-0409.archivePeriodsChanged',      N'kz', N'{projectCode} жобасы мұрағатталмады: мұрағаттау кезінде оның кейбір кезеңдері өзгерді ({count}): {periods}. Осы кезеңдерді тексеріп, жобаны қайта мұрағаттаңыз.'),
     (N'err.ECR-PRD-0409.waiverExists',               N'ru', N'Этот лист документа {document} уже отмечен как не подаваемый за этот период.'),
@@ -77,8 +76,6 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-PRD-0422.waiverReasonTooLong',        N'kz', N'Себеп тым ұзын: {max} таңбаға дейін.'),
     (N'err.ECR-PRD-0422.waiverPeriodNotInProject',   N'ru', N'Периода {periodKey} нет в проекте {projectCode}.'),
     (N'err.ECR-PRD-0422.waiverPeriodNotInProject',   N'kz', N'{projectCode} жобасында {periodKey} кезеңі жоқ.'),
-    (N'err.ECR-REQ-0422.waiverSheetNotInDocument',   N'ru', N'Этого листа нет в составе документа {document}.'),
-    (N'err.ECR-REQ-0422.waiverSheetNotInDocument',   N'kz', N'Бұл парақ {document} құжатының құрамында жоқ.'),
     (N'err.ECR-REQ-0422.waiverNothingToWaive',       N'ru', N'Нечего отмечать: здесь не ожидается ни один лист документа {document}.'),
     (N'err.ECR-REQ-0422.waiverNothingToWaive',       N'kz', N'Белгілейтін ештеңе жоқ: мұнда {document} құжатының бірде-бір парағы күтілмейді.'),
     (N'err.ECR-DOC-0404.waiverNotFound',             N'ru', N'Отметка «не подаётся» в проекте не найдена.'),
@@ -109,10 +106,10 @@ SELECT v.[Key], v.Lang, v.Val
     (N'projects.archiveReadiness.autoMarkOff',       N'kz', N'Автоматты белгі өшірулі: жобаны «Мұрағаттау» әрекетімен мұрағаттаңыз.'),
     (N'projects.archiveReadiness.blocker.WindowOpen', N'ru', N'Окно проекта ещё открыто.'),
     (N'projects.archiveReadiness.blocker.WindowOpen', N'kz', N'Жоба терезесі әлі ашық.'),
-    (N'projects.archiveReadiness.blocker.OpenPeriods', N'ru', N'Не все месяцы заблокированы.'),
-    (N'projects.archiveReadiness.blocker.OpenPeriods', N'kz', N'Барлық айлар бұғатталмаған.'),
-    (N'projects.archiveReadiness.blocker.DocumentReopens', N'ru', N'Некоторые месяцы открыты для отдельных документов.'),
-    (N'projects.archiveReadiness.blocker.DocumentReopens', N'kz', N'Кейбір айлар жекелеген құжаттар үшін ашық.'),
+    (N'projects.archiveReadiness.blocker.OpenPeriods', N'ru', N'Не все периоды заблокированы.'),
+    (N'projects.archiveReadiness.blocker.OpenPeriods', N'kz', N'Барлық кезеңдер бұғатталмаған.'),
+    (N'projects.archiveReadiness.blocker.DocumentReopens', N'ru', N'Некоторые периоды открыты для отдельных документов.'),
+    (N'projects.archiveReadiness.blocker.DocumentReopens', N'kz', N'Кейбір кезеңдер жекелеген құжаттар үшін ашық.'),
     (N'projects.archiveReadiness.blocker.SubmittedNotApproved', N'ru', N'Поданы, но не согласованы листы: {count}.'),
     (N'projects.archiveReadiness.blocker.SubmittedNotApproved', N'kz', N'Тапсырылған, бірақ келісілмеген парақтар: {count}.'),
     (N'projects.archiveReadiness.blocker.Recalculations', N'ru', N'Пересчёты в очереди или выполняются.'),

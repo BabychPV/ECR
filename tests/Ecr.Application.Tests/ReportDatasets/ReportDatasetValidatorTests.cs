@@ -205,6 +205,42 @@ public sealed class ReportDatasetValidatorTests
         Assert.Contains(diagnostics, d => d is { Level: DatasetDiagnosticLevel.Info, MessageKey: "rds.check.joinUnused" });
     }
 
+    /// <summary>
+    /// D06: a copy of a sheet has the row keys of the original, so a join of another table of the document without the copy among its keys gives
+    /// every row once for each copy: the report counts double, and nobody says so.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "D06")]
+    public void A_join_of_another_table_of_the_document_without_the_sheet_copy_among_its_keys_is_a_warning()
+    {
+        var table = new DatasetSourceSchema(
+            "v_Land_Water_Aux",
+            Exists: true,
+            [
+                new DatasetSourceColumn("_RowKey", "nvarchar", ReportDatasetColumnKind.Text, true, false),
+                new DatasetSourceColumn("_SheetCopyOrdinal", "smallint", ReportDatasetColumnKind.Number, true, false),
+                new DatasetSourceColumn("Permit_Number", "nvarchar", ReportDatasetColumnKind.Text, false, false),
+            ]);
+        var byRow = PermitJoin with
+        {
+            Kind = ReportDatasetJoinKind.TemplateTable,
+            Target = new DatasetJoinTarget(Sheet: "Water", Table: "Aux"),
+            Keys = [new("Note", "_RowKey")],
+        };
+        var byRowAndCopy = byRow with { Keys = [.. byRow.Keys, new("Unit_Id", "_SheetCopyOrdinal")] };
+
+        var warning = Assert.Single(ValidateJoins([byRow], permitView: table), d => d.MessageKey == "rds.check.joinSheetCopy");
+        Assert.Equal(DatasetDiagnosticLevel.Warning, warning.Level);
+        Assert.Equal(1, warning.SourceOrdinal);
+        Assert.Equal("permit", warning.MessageParams!["join"]);
+        Assert.Empty(Errors(ValidateJoins([byRow], permitView: table)));   // a sheet may have no copies: the data set can be saved
+
+        Assert.DoesNotContain(ValidateJoins([byRowAndCopy], permitView: table), d => d.MessageKey == "rds.check.joinSheetCopy");
+        Assert.DoesNotContain(ValidateJoins([PermitJoin]), d => d.MessageKey == "rds.check.joinSheetCopy");
+        Assert.DoesNotContain(
+            ValidateJoins([PermitJoin, byRow with { Alias = "spare" }]), d => d.MessageKey == "rds.check.joinSheetCopy");   // not in the view
+    }
+
     [Fact]
     public void Стеля_приєднань_на_джерело()
     {

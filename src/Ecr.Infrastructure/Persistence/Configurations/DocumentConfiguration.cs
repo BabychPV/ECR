@@ -242,7 +242,8 @@ public sealed class DocumentConfiguration : IEntityTypeConfiguration<Document>
                .WithMany()
                .HasForeignKey(x => x.TemplateId)
                .HasConstraintName("FK_Document_Template");
-        builder.HasIndex(x => x.TemplateId).HasDatabaseName("IX_Document_Template");
+        // With the project: the documents of a template in one project are asked for beside those of all others (SourceDocumentCompositionReader).
+        builder.HasIndex(x => new { x.TemplateId, x.ProjectId }).HasDatabaseName("IX_Document_Template");
 
         builder.Navigation(x => x.Sheets).UsePropertyAccessMode(PropertyAccessMode.Field);
 
@@ -284,6 +285,12 @@ public sealed class DocumentSheetConfiguration : IEntityTypeConfiguration<Docume
                .IsUnique().HasFilter("[CopyOfId] IS NULL").HasDatabaseName("UQ_DocumentSheet");
         builder.HasIndex(x => new { x.CopyOfId, x.CopyOrdinal })
                .IsUnique().HasFilter("[CopyOfId] IS NOT NULL").HasDatabaseName("UQ_DocumentSheet_Copy");
+
+        // F304: the only way from a document to ALL its sheets. The two above hold either the originals or the copies, so a question that wants both
+        // read the sheets of all documents. The own name of a sheet is in it for the archive readiness: without it each cell looked its sheet up in the table.
+        builder.HasIndex(x => x.DocumentId)
+               .IncludeProperties(x => new { x.SheetDefId, x.IsIncluded, x.CopyOfId, x.CopyOrdinal, x.NameOverrideL10n })
+               .HasDatabaseName("IX_DocumentSheet_Document");
 
         builder.HasOne<DocumentSheet>()
                .WithMany()

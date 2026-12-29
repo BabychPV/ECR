@@ -3,10 +3,14 @@ using Ecr.Application.Documents.Dto;
 using Ecr.Application.Integration.SourceEvents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.External;
+using Ecr.Domain.Entities.Integration;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
@@ -210,6 +214,58 @@ public sealed partial class SourceEventSyncJobTests
             + $"confirmed {r.Request.ConfirmRemoval} {string.Join(", ", (r.Request.ConfirmedRemovals ?? []).Select(c => $"{c.MapId}:{c.Candidates}"))}"));
         Assert.Equal($"{SourceEventSyncTarget.OfConfirmed(stand.EntityId)}: 202601, 202602, confirmed True {stand.MapId}:3", told);
         Assert.Equal("EF-E1", Assert.Single(await RowsAsync(stand)).RowKey);
+    }
+
+    /// <summary>
+    /// A mapping that got no turn has not been read to the end: the bound of the changes stays where it was, and the repeat reads everything,
+    /// also after a run that read changes only. Otherwise what this run has not written would never be read again.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "sweep-F106")]
+    public async Task A_run_whose_mapping_got_no_turn_leaves_the_bound_of_changes_and_its_repeat_reads_everything()
+    {
+        await using var stand = await ArrangeAsync();
+        await using (var db = sql.CreateContext())
+        {
+            var entity = await db.SourceEntities.SingleAsync(e => e.Id == stand.EntityId);
+            entity.ConfigureColumns(
+                SourceReadMethod.Sql,
+                "SELECT ID, StartTime, Modified, Volume FROM [Master].[Category].[V] WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd AND Modified >= @Modified",
+                [
+                    ("ID", SourceColumnRole.Key, "EventId", "Guid"),
+                    ("StartTime", SourceColumnRole.Start, "StartTime", "DateTime"),
+                    ("Modified", SourceColumnRole.ChangedAt, "Modified", "DateTime"),
+                    ("Volume", SourceColumnRole.Value, "Volume", "Double"),
+                ]);
+            db.CollectionSchedules.Add(new CollectionSchedule(stand.EntityId, "0 * * * *"));
+            await db.SaveChangesAsync();
+        }
+
+        var source = new FakeEventSource(Ev("E1", Start, End, volume: 10m) with { ModifiedUtc = Start });
+        var repeats = new List<SourceEventSyncRequest>();
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnqueueCoalescedDelayedAsync<ISourceEventSyncJob>(default!, default, default, default, default).ReturnsForAnyArgs(call =>
+        {
+            repeats.Add((SourceEventSyncRequest)call.ArgAt<object>(1));
+            return Task.FromResult("repeat");
+        });
+
+        DateTime? afterFull = null;
+        await RunInterruptedAsync(stand, source, stand.EntityId, async () =>
+        {
+            await RunAsync(stand, source, options: ShortWait, jobs: jobs);
+            afterFull = await WatermarkAsync(stand);
+            await RunAsync(stand, source, changedSince: Start, options: ShortWait, jobs: jobs);
+        });
+
+        Assert.Null(afterFull);
+        Assert.Equal(2, repeats.Count);
+        Assert.All(repeats, r => Assert.Null(r.ChangedSinceUtc));
+
+        // The run that had the table has read and written everything, so it moves the bound.
+        Assert.Equal(Now - SourceEventSyncJob.FullReadClockMargin, await WatermarkAsync(stand));
     }
 
     /// <summary>A person saves a cell of the table while a synchronisation is between its planning and its writing: nobody waits.</summary>

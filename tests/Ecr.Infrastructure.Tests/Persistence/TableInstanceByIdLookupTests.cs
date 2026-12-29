@@ -157,6 +157,7 @@ public sealed class TableInstanceByIdLookupTests(SqlServerFixture sql) : IDispos
                 {
                     // Read with the instance and nothing found, not "not read" (null): these documents have no approval.
                     HasLateColumns = false,
+                    HasApprovedSheet = false,
                 })
             .SingleAsync();
 

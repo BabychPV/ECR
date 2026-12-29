@@ -1,6 +1,7 @@
-import { formatDate, formatPeriodKey } from '@/shared/format';
+import { formatDate } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
+import { periodNameOf, type PeriodName } from '../documentPeriod';
 import type { IssueItem } from '../issues/documentIssuesModel';
 import type { RetiredFieldReads } from './api';
 
@@ -12,7 +13,11 @@ export function retiredAdvice(reads: RetiredFieldReads): string {
 /**
  * One entry of Issues for each calculation and retired field it reads. An approved month says nothing: it does not change.
  */
-export function retiredReadIssues(reads: RetiredFieldReads | undefined, yearLayout: boolean): readonly IssueItem[] {
+export function retiredReadIssues(
+  reads: RetiredFieldReads | undefined,
+  yearLayout: boolean,
+  periodName: PeriodName = periodNameOf,
+): readonly IssueItem[] {
   if (reads == null || !Array.isArray(reads.items) || reads.monthApproved) return [];
 
   return reads.items.map((read, index): IssueItem => ({
@@ -28,7 +33,7 @@ export function retiredReadIssues(reads: RetiredFieldReads | undefined, yearLayo
       registry: localized(read.registryName),
       date: formatDate(read.retiredAt),
     }),
-    where: yearLayout ? read.periodKeys.map((key) => formatPeriodKey(key)).join(', ') : '',
+    where: yearLayout ? read.periodKeys.map((key) => periodName(key)).join(', ') : '',
     why: retiredAdvice(reads),
     count: 1,
     unit: 'issues',

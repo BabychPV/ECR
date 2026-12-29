@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useState, type JSX } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useState, type JSX } from 'react';
 import { Button, Checkbox, Group, Modal, Progress, Stack, Text, UnstyledButton } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { Link, generatePath } from 'react-router-dom';
@@ -40,21 +40,22 @@ import { StatusBadge, statusKey } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { TwoLine } from '@/shared/ui/TwoLine';
 import { useUrlParamsSetter, useUrlState } from '@/shared/ui/useUrlState';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /** Job drawer content — a lazy chunk: the drawer is closed by default (`L2`). */
-const JobDetailBody = lazy(() => import('@/features/jobs/JobDetailBody'));
+const JobDetailBody = lazyPart(() => import('@/features/jobs/JobDetailBody'));
 
 /** «Statistics» tab — a lazy chunk: it is opened less often than the log (`D-132`). */
-const JobStatisticsPanel = lazy(() => import('@/features/jobs/statistics/JobStatisticsPanel'));
+const JobStatisticsPanel = lazyPart(() => import('@/features/jobs/statistics/JobStatisticsPanel'));
 
 /** Value of the statistics tab's `?tab=`; the log — without a parameter. */
 const StatisticsTab = 'stats';
 
 /** ✎ integ-job-windows-screen: «Schedules» tab (time of background jobs) — a lazy chunk. */
-const JobWindowsPanel = lazy(() => import('@/features/jobs/windows/JobWindowsPanel'));
+const JobWindowsPanel = lazyPart(() => import('@/features/jobs/windows/JobWindowsPanel'));
 
 /** «Find a job by id» dialog — a lazy chunk: needed rarely. */
-const FindJobModal = lazy(() => import('@/features/jobs/FindJobModal'));
+const FindJobModal = lazyPart(() => import('@/features/jobs/FindJobModal'), DialogNotLoaded);
 
 /** Job document address — from the route registry (`JobFacts` knows nothing about routes). */
 function documentHrefOf(id: number): string {

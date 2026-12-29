@@ -2,6 +2,7 @@ import { lazy, Suspense, type JSX } from 'react';
 import { t } from '@/shared/i18n';
 import { tableName, type TableNavigatorProps } from './tableNavigatorParts';
 import './tableNavigator.css';
+import { loadTwice } from '@/shared/ui/partFailures';
 
 const load = () => import('./TableNavigator');
 
@@ -33,12 +34,10 @@ function PlainList({ id, items, hidden = false, selectedTableInstanceId, onSelec
 
 // ⛔ Grid chunk budget (PSS-20): the list stands beside the table and is asked for with the workspace, before the rows are.
 const Panel = lazy(() =>
-  load()
-    .catch(load)
-    .then(
-      (module) => ({ default: module.TableNavigator }),
-      () => ({ default: PlainList }),
-    ),
+  loadTwice(load).then(
+    (module) => ({ default: module.TableNavigator }),
+    () => ({ default: PlainList }),
+  ),
 );
 
 /** The list of the tables of a sheet (`TableNavigator`). */

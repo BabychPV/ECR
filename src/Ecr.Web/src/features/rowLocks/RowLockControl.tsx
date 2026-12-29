@@ -1,4 +1,4 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Button, VisuallyHidden } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
@@ -13,10 +13,11 @@ import { useSession } from '@/shared/session/useSession';
 import { mayLockRows } from './mayLockRows';
 import { activeLocksByRow, MaxLockRows, pickedRowKeys, type LockTable } from './rowLockModel';
 import { useRowLocksRefresh } from './useRowLocks';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 // ⛔ D-132: the dialog and the list are separate chunks, on first open (the document grid does not pull them).
-const RowLockDialog = lazy(() => import('./RowLockDialog'));
-const RowLocksPanel = lazy(() => import('./RowLocksPanel'));
+const RowLockDialog = lazyPart(() => import('./RowLockDialog'), DialogNotLoaded);
+const RowLocksPanel = lazyPart(() => import('./RowLocksPanel'), DialogNotLoaded);
 
 export { mayLockRows, RowLockPermission } from './mayLockRows';
 

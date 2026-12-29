@@ -51,10 +51,11 @@ public sealed class ArchiveReadinessTests
                 .Build());
         _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(EditDecision.Allow());
+        ReadableSheets.Arrange(_access, 10);
         _store.ReadAsync(Arg.Any<int>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(Data());
         _store.FindTargetAsync(Arg.Any<long>(), Arg.Any<long?>(), Arg.Any<CancellationToken>())
-            .Returns(call => new SheetWaiverTarget(call.ArgAt<long>(0), 10, "DOC-1", true));
+            .Returns(call => new SheetWaiverTarget(call.ArgAt<long>(0), 10, "DOC-1", true, "F1"));
     }
 
     // ───────────────────────── оцінювач ─────────────────────────
@@ -377,6 +378,29 @@ public sealed class ArchiveReadinessTests
                 r.Operation == "Archive" && r.ChangedByUserId == 0 && r.ChangeReason!.Contains("audit.reason.projectAutoArchived")),
             Arg.Any<CancellationToken>());
         await _notifier.Received(1).ArchivedAsync(project.Id, project.Code, Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>F325: a project whose move to another version has not ended is left alone and named, and the run goes on with the next one.</summary>
+    /// <remarks>Mutation: throw instead of <c>VersionMove: true</c> in <c>ProjectArchiving</c> - the project is among the errors.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    public async Task A_project_with_an_unfinished_move_is_left_alone_and_the_run_goes_on()
+    {
+        var project = ArrangeClosed();
+        const int moving = 777;
+        _periods.FindProjectAsync(moving, Arg.Any<CancellationToken>()).Returns(project);
+        _periods.IsVersionMoveUnfinishedAsync(project.Id, Arg.Any<CancellationToken>()).Returns(true, false);
+        _clock.UtcNow.Returns(June2027);
+        _settings.ReadSettingAsync(ProjectAutoArchiveRunner.EnabledKey, Arg.Any<CancellationToken>()).Returns("1");
+        _store.ListAutoArchiveCandidatesAsync(Arg.Any<DateOnly>(), Arg.Any<CancellationToken>()).Returns([moving, project.Id]);
+        _store.ReadAsync(project.Id, Arg.Any<DateTime>(), Arg.Any<CancellationToken>()).Returns(Data([]));
+
+        var summary = await Runner().RunAsync(CancellationToken.None);
+
+        Assert.Equal(project.Code, Assert.Single(summary.Moving).Code);
+        Assert.Single(summary.Archived);
+        Assert.Empty(summary.Errors);
+        Assert.Empty(summary.NotReady);
     }
 
     /// <summary>

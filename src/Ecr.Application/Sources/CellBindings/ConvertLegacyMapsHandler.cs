@@ -353,7 +353,7 @@ public sealed class ConvertLegacyMapsHandler(
             // і вибирати тег за людину перевод не має права.
             return new BusinessRuleException(
                 ErrorCodes.EntityFieldMapStateConflict,
-                $"Комірку «{column.Code}» рядка «{rowKey}» наповнюють {candidate.SharedCount} мапінги: лишіть один.",
+                $"На комірку «{column.Code}» рядка «{rowKey}» спрямовано мапінгів: {candidate.SharedCount} (призупинені теж рахуються). Лишіть один, решту видаліть.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-INT-0409.legacyMapCellShared",

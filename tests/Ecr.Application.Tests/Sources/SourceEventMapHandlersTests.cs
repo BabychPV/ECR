@@ -245,6 +245,13 @@ public sealed class SourceEventMapHandlersTests : SourceEventMapTestBase
             refused ? "err.ECR-INT-0409.columnFilledByRowWindow" : null,
             (refusal as BusinessRuleException)?.Details!["messageKey"]);
         await Store.Received(refused ? 0 : 1).AddMapAsync(Arg.Any<Ecr.Domain.Entities.External.SourceEventMap>(), Arg.Any<CancellationToken>());
+
+        // Asked under the lock: otherwise two people in the same moment both pass.
+        Received.InOrder(() =>
+        {
+            _ = fillers.HoldAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
+            _ = fillers.FindAsync(Arg.Any<IReadOnlyCollection<int>>(), null, Arg.Any<CancellationToken>());
+        });
     }
 
     private CreateSourceEventMapHandler Create(

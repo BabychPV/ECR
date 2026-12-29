@@ -308,8 +308,8 @@ BEGIN
     FROM (VALUES
         ('documentMove.waiting.refused', N'The document was not moved: values of a source wait to be written ({count}). This move cannot take them along, and left behind they would be lost.'),
         ('documentMove.waiting.relocated', N'The target project is monthly, so these columns move to the period of their own month, and a waiting value has no place there yet.'),
-        ('documentMove.waiting.reopen', N'An approved month never changes by itself. Reopen for edits: {months}. A closed period has to be opened first. When the values are written, approve again, then run PreImage and the move once more.'),
-        ('documentMove.waiting.collect', N'Not held back by an approved month: {count}. Collect the source again and look at Issues of the document, then run PreImage and the move once more.'),
+        ('documentMove.waiting.reopen', N'An approved period never changes by itself. Reopen for edits: {months}. A closed period has to be opened first. When the values are written, approve again, then run PreImage and the move once more.'),
+        ('documentMove.waiting.collect', N'Not held back by an approved period: {count}. Collect the source again and look at Issues of the document, then run PreImage and the move once more.'),
         ('documentMove.waiting.cells', N'Where they wait (all of them are in Issues of the document): {cells}'),
         ('documentMove.waiting.cell', N'{sheet}, {table}, row {row}, column {column}, {month}: {value}'),
         ('issues.waiting.empty', N'empty'),

@@ -75,7 +75,8 @@ public sealed record SheetActivityItem(
 /// <summary>Сторінка журналу дій аркуша.</summary>
 /// <param name="Items">Рядки, найновіші перші.</param>
 /// <param name="NextCursor">Непрозорий курсор наступної сторінки; <c>null</c> — далі нічого немає.</param>
-public sealed record SheetActivityPage(IReadOnlyList<SheetActivityItem> Items, string? NextCursor);
+/// <param name="MayMissEntries">Some entries may be missing: the moves of the project leave it open to which column they belong.</param>
+public sealed record SheetActivityPage(IReadOnlyList<SheetActivityItem> Items, string? NextCursor, bool MayMissEntries = false);
 
 /// <summary>Види рядків <see cref="SheetActivityItem.Kind"/>.</summary>
 public static class SheetActivityKinds

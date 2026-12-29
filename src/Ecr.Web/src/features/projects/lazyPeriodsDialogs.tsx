@@ -1,6 +1,7 @@
-import { Suspense, lazy, type ComponentProps, type JSX } from 'react';
+import { Suspense, type ComponentProps, type JSX } from 'react';
 import type { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import type { ReasonModal } from '@/shared/ui/ReasonModal';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /*
  * The "Activate"/"Recalculate" confirmation and the "Make current" reason on the periods page — as lazy chunks
@@ -11,11 +12,11 @@ import type { ReasonModal } from '@/shared/ui/ReasonModal';
  * loads together with the page, and returning focus to the button after closing works as before (Mantine
  * remembers the opener on the `opened` false → true transition).
  */
-const ConfirmModalChunk = lazy(async () => ({
+const ConfirmModalChunk = lazyPart(async () => ({
   default: (await import('@/shared/ui/ConfirmModal')).ConfirmModal,
 }));
 
-const ReasonModalChunk = lazy(async () => ({
+const ReasonModalChunk = lazyPart(async () => ({
   default: (await import('@/shared/ui/ReasonModal')).ReasonModal,
 }));
 

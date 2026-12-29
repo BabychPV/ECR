@@ -140,6 +140,7 @@ GO
 --   • частини місяця — у версії, що діє для ПЕРІОДУ частини (`doc.ProjectTemplateVersion`, RPT-STABLE Part B; без
 --     рядків — версія проєкту), і лише коли в документа за цей період/копію екземпляр таблиці стоїть на НОВІЙ
 --     таблиці, а на старій — немає (період «з місяця» до X лишається на старих Id разом зі своїм екземпляром).
+--     F308: the period of a part is the one that keeps its number (rpt.fn_PeriodOfParts), not always its key.
 --
 -- ⚠ Консервативно: рядок без відповідника (таблицю/колонку/поле прибрано або перейменовано мапою), рядок, чиє
 -- місце вже зайняте (історію додали заново після переносу), і кілька старих рядків на одне нове місце — НЕ
@@ -217,6 +218,56 @@ WHERE  c.SameTarget = 1
 SET @changed += @@ROWCOUNT;
 
 -- 3. Частини місяця (партиціоновані: PeriodKey у кожній умові).
+-- F308: this runs at every start, so it asks for little: once through the parts for the tables that divided numbers lie in. Usually none is of a document with
+-- another version, and nothing more is read. A project once moved "from a month" keeps two versions for good: its parts are gone through once more, and the
+-- period that keeps the number is asked once for a column and month of the project, however many documents it has (it does not depend on them).
+-- Both tables are made always: a statement that names a missing one fails even behind a condition that is not met, and then the application does not start.
+DROP TABLE IF EXISTS #partTable;
+DROP TABLE IF EXISTS #partHome;
+CREATE TABLE #partTable (DocumentId bigint NOT NULL, TableDefId int NOT NULL, RowVersionId int NOT NULL, ProjectId int NOT NULL, TemplateId int NULL);
+CREATE TABLE #partHome (ProjectId int NOT NULL, TemplateId int NULL, PeriodKey int NOT NULL, TableDefId int NOT NULL, ColumnDefId int NOT NULL, IsCopy int NOT NULL,
+                        HomeKey int NOT NULL, RowVersionId int NOT NULL, VersionId int NOT NULL);
+
+INSERT INTO #partTable (DocumentId, TableDefId, RowVersionId, ProjectId, TemplateId)
+SELECT x.DocumentId, x.TableDefId, s.TemplateVersionId, d.ProjectId, d.TemplateId
+FROM   (SELECT DISTINCT DocumentId, TableDefId FROM doc.CellPermitPart) AS x
+JOIN   doc.Document AS d   ON d.Id = x.DocumentId
+JOIN   doc.Project AS pr   ON pr.Id = d.ProjectId
+LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = d.ProjectId AND pt.TemplateId = d.TemplateId
+JOIN   cfg.TableDef AS t   ON t.Id = x.TableDefId
+JOIN   cfg.SheetDef AS s   ON s.Id = t.SheetDefId
+WHERE  s.TemplateVersionId <> COALESCE(pt.CurrentTemplateVersionId, pr.TemplateVersionId)
+   OR  EXISTS (SELECT 1 FROM doc.ProjectTemplateVersion AS v
+               WHERE  v.ProjectId = pr.Id AND (d.TemplateId IS NULL OR v.TemplateId = d.TemplateId) AND v.TemplateVersionId <> s.TemplateVersionId);
+
+IF EXISTS (SELECT 1 FROM #partTable)
+BEGIN
+
+-- The columns whose parts are not on the version of the period that keeps the number.
+INSERT INTO #partHome (ProjectId, TemplateId, PeriodKey, TableDefId, ColumnDefId, IsCopy, HomeKey, RowVersionId, VersionId)
+SELECT k.ProjectId, k.TemplateId, k.PeriodKey, k.TableDefId, k.ColumnDefId, k.IsCopy, h.PeriodKey AS HomeKey, k.RowVersionId,
+       COALESCE(ev.TemplateVersionId, pt.CurrentTemplateVersionId, pr.TemplateVersionId) AS VersionId
+FROM   (SELECT c.ProjectId, c.TemplateId, p.PeriodKey, p.TableDefId, p.ColumnDefId, IIF(p.SheetCopyId IS NULL, 0, 1) AS IsCopy, c.RowVersionId,
+               MIN(p.DocumentId) AS DocumentId, NULLIF(MIN(ISNULL(p.SheetCopyId, 0)), 0) AS SheetCopyId -- a NULL in MIN would put a warning into the log of every start
+        FROM   doc.CellPermitPart AS p
+        JOIN   #partTable AS c ON c.DocumentId = p.DocumentId AND c.TableDefId = p.TableDefId
+        GROUP  BY c.ProjectId, c.TemplateId, p.PeriodKey, p.TableDefId, p.ColumnDefId, IIF(p.SheetCopyId IS NULL, 0, 1), c.RowVersionId) AS k
+JOIN   doc.Project AS pr   ON pr.Id = k.ProjectId
+-- ✎ B74 P3 (D-576): шкала й версія ПАРИ проєкт × шаблон документа.
+LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = k.ProjectId AND pt.TemplateId = k.TemplateId
+CROSS APPLY rpt.fn_PeriodOfParts(k.PeriodKey, k.DocumentId, k.SheetCopyId, k.ColumnDefId) AS h
+OUTER APPLY (SELECT TOP (1) v.TemplateVersionId
+             FROM   doc.ProjectTemplateVersion AS v
+             WHERE  v.ProjectId = pr.Id AND v.FromPeriodKey <= h.PeriodKey
+               AND  (k.TemplateId IS NULL OR v.TemplateId = k.TemplateId)
+             ORDER  BY v.FromPeriodKey DESC) AS ev
+WHERE  k.RowVersionId <> COALESCE(ev.TemplateVersionId, pt.CurrentTemplateVersionId, pr.TemplateVersionId);
+
+END;
+
+IF EXISTS (SELECT 1 FROM #partHome)
+BEGIN
+
 WITH c AS (
     SELECT p.PeriodKey, p.Id, nt.Id AS NewTableId, nc.Id AS NewColumnId,
            MIN(p.ColumnDefId) OVER (PARTITION BY p.PeriodKey, p.DocumentId, nt.Id, p.SheetCopyId, p.RowKey, nc.Id) AS MinSource,
@@ -224,33 +275,27 @@ WITH c AS (
     FROM   doc.CellPermitPart AS p
     JOIN   doc.Document AS d          ON d.Id = p.DocumentId
     JOIN   doc.Project AS pr          ON pr.Id = d.ProjectId
-    -- ✎ B74 P3 (D-576): шкала й версія ПАРИ проєкт × шаблон документа.
-    LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = d.ProjectId AND pt.TemplateId = d.TemplateId
-    OUTER APPLY (SELECT TOP (1) v.TemplateVersionId
-                 FROM   doc.ProjectTemplateVersion AS v
-                 WHERE  v.ProjectId = pr.Id AND v.FromPeriodKey <= p.PeriodKey
-                   AND  (d.TemplateId IS NULL OR v.TemplateId = d.TemplateId)
-                 ORDER  BY v.FromPeriodKey DESC) AS ev
+    JOIN   #partHome AS h        ON h.ProjectId = d.ProjectId AND (h.TemplateId = d.TemplateId OR (h.TemplateId IS NULL AND d.TemplateId IS NULL))
+                                     AND h.PeriodKey = p.PeriodKey AND h.TableDefId = p.TableDefId AND h.ColumnDefId = p.ColumnDefId
+                                     AND h.IsCopy = IIF(p.SheetCopyId IS NULL, 0, 1)
     JOIN   cfg.TableDef AS ot         ON ot.Id = p.TableDefId
     JOIN   cfg.SheetDef AS os         ON os.Id = ot.SheetDefId
     JOIN   cfg.ColumnDef AS oc        ON oc.Id = p.ColumnDefId AND oc.TableDefId = ot.Id
     JOIN   cfg.TemplateVersion AS ov  ON ov.Id = os.TemplateVersionId
-    JOIN   cfg.TemplateVersion AS pv  ON pv.Id = COALESCE(ev.TemplateVersionId, pt.CurrentTemplateVersionId, pr.TemplateVersionId)
-                                     AND pv.TemplateId = ov.TemplateId
+    JOIN   cfg.TemplateVersion AS pv  ON pv.Id = h.VersionId AND pv.TemplateId = ov.TemplateId
     JOIN   cfg.SheetDef AS ns         ON ns.TemplateVersionId = pv.Id AND ns.IsDeleted = 0
                                      AND ns.Code = os.Code COLLATE Latin1_General_100_BIN2
     JOIN   cfg.TableDef AS nt         ON nt.SheetDefId = ns.Id AND nt.IsDeleted = 0
                                      AND nt.Code = ot.Code COLLATE Latin1_General_100_BIN2
     JOIN   cfg.ColumnDef AS nc        ON nc.TableDefId = nt.Id AND nc.IsDeleted = 0
                                      AND nc.Code = oc.Code COLLATE Latin1_General_100_BIN2
-    WHERE  os.TemplateVersionId <> pv.Id
-      AND  ISNULL(CASE WHEN ISJSON(pr.ExternalSettingsJson) = 1
+    WHERE  ISNULL(CASE WHEN ISJSON(pr.ExternalSettingsJson) = 1
                        THEN JSON_VALUE(pr.ExternalSettingsJson, '$.migratingTo') END, N'') = N''
       AND  NOT EXISTS (SELECT 1 FROM doc.TableInstance AS i
-                       WHERE  i.PeriodKey = p.PeriodKey AND i.DocumentId = p.DocumentId AND i.TableDefId = p.TableDefId
+                       WHERE  i.PeriodKey = h.HomeKey AND i.DocumentId = p.DocumentId AND i.TableDefId = p.TableDefId
                          AND  (i.SheetCopyId = p.SheetCopyId OR (i.SheetCopyId IS NULL AND p.SheetCopyId IS NULL)))
       AND  EXISTS (SELECT 1 FROM doc.TableInstance AS i
-                   WHERE  i.PeriodKey = p.PeriodKey AND i.DocumentId = p.DocumentId AND i.TableDefId = nt.Id
+                   WHERE  i.PeriodKey = h.HomeKey AND i.DocumentId = p.DocumentId AND i.TableDefId = nt.Id
                      AND  (i.SheetCopyId = p.SheetCopyId OR (i.SheetCopyId IS NULL AND p.SheetCopyId IS NULL)))
 )
 UPDATE p
@@ -263,6 +308,8 @@ WHERE  c.MinSource = c.MaxSource
                      AND  x.RowKey = p.RowKey AND x.ColumnDefId = c.NewColumnId
                      AND  (x.SheetCopyId = p.SheetCopyId OR (x.SheetCopyId IS NULL AND p.SheetCopyId IS NULL)));
 SET @changed += @@ROWCOUNT;
+
+END;
 
 -- 4. Лишок — рядки, яких скрипт не чіпав: сегменти не на версії проєкту; частини не на версії свого періоду, у
 -- яких за цей період/копію немає екземпляра їхньої (старої) таблиці. ⛔ Не видаляються й не вгадуються (рішення
@@ -296,25 +343,20 @@ LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = d.ProjectId AND pt.Templat
 JOIN   cfg.HeaderFieldDef AS h  ON h.Id = g.HeaderFieldDefId
 WHERE  h.TemplateVersionId <> COALESCE(pt.CurrentTemplateVersionId, pr.TemplateVersionId);
 
+-- The columns are asked by their former address, so the parts step 3 has moved are not among them.
+IF EXISTS (SELECT 1 FROM #partHome)
 INSERT @stale (EntityType, EntityId, PeriodKey, DocumentId, DetailsJson)
 SELECT N'doc.CellPermitPart', p.Id, p.PeriodKey, p.DocumentId,
        CONCAT(N'{"documentId":', p.DocumentId, N',"periodKey":', p.PeriodKey, N',"tableDefId":', p.TableDefId,
               N',"columnDefId":', p.ColumnDefId, N',"partNo":', p.PartNo,
-              N',"periodVersionId":', COALESCE(ev.TemplateVersionId, pt.CurrentTemplateVersionId, pr.TemplateVersionId), N',"rowVersionId":', s.TemplateVersionId, N'}')
+              N',"periodVersionId":', h.VersionId, N',"rowVersionId":', h.RowVersionId, N'}')
 FROM   doc.CellPermitPart AS p
-JOIN   doc.Document AS d   ON d.Id = p.DocumentId
-JOIN   doc.Project AS pr   ON pr.Id = d.ProjectId
-LEFT JOIN doc.ProjectTemplate AS pt ON pt.ProjectId = d.ProjectId AND pt.TemplateId = d.TemplateId   -- ✎ B74 P3: версія пари
-JOIN   cfg.TableDef AS t   ON t.Id = p.TableDefId
-JOIN   cfg.SheetDef AS s   ON s.Id = t.SheetDefId
-OUTER APPLY (SELECT TOP (1) v.TemplateVersionId
-             FROM   doc.ProjectTemplateVersion AS v
-             WHERE  v.ProjectId = pr.Id AND v.FromPeriodKey <= p.PeriodKey
-               AND  (d.TemplateId IS NULL OR v.TemplateId = d.TemplateId)
-             ORDER  BY v.FromPeriodKey DESC) AS ev
-WHERE  s.TemplateVersionId <> COALESCE(ev.TemplateVersionId, pt.CurrentTemplateVersionId, pr.TemplateVersionId)
-  AND  NOT EXISTS (SELECT 1 FROM doc.TableInstance AS i
-                   WHERE  i.PeriodKey = p.PeriodKey AND i.DocumentId = p.DocumentId AND i.TableDefId = p.TableDefId
+JOIN   doc.Document AS d       ON d.Id = p.DocumentId
+JOIN   #partHome AS h        ON h.ProjectId = d.ProjectId AND (h.TemplateId = d.TemplateId OR (h.TemplateId IS NULL AND d.TemplateId IS NULL))
+                                     AND h.PeriodKey = p.PeriodKey AND h.TableDefId = p.TableDefId AND h.ColumnDefId = p.ColumnDefId
+                                     AND h.IsCopy = IIF(p.SheetCopyId IS NULL, 0, 1)
+WHERE  NOT EXISTS (SELECT 1 FROM doc.TableInstance AS i
+                   WHERE  i.PeriodKey = h.HomeKey AND i.DocumentId = p.DocumentId AND i.TableDefId = p.TableDefId
                      AND  (i.SheetCopyId = p.SheetCopyId OR (i.SheetCopyId IS NULL AND p.SheetCopyId IS NULL)));
 
 SET @left = (SELECT COUNT(*) FROM @stale);
@@ -331,6 +373,9 @@ WHERE  NOT EXISTS (SELECT 1 FROM aud.ConsistencyIssue AS c
                    WHERE  c.RuleCode = N'PERMIT_HISTORY_STALE_VERSION' AND c.EntityType = x.EntityType
                      AND  c.EntityId = x.EntityId AND c.ResolvedAt IS NULL
                      AND  (c.PeriodKey = x.PeriodKey OR (c.PeriodKey IS NULL AND x.PeriodKey IS NULL)));
+
+DROP TABLE IF EXISTS #partTable;
+DROP TABLE IF EXISTS #partHome;
 
 PRINT CONCAT(N'permit-history-repair: ', @changed, N' rows; left unmatched: ', @left);
 GO

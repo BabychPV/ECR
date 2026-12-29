@@ -137,13 +137,38 @@ public sealed class ProjectRolloverRecipientResolver(IProjectRolloverRecipientSt
             return true;
         }
 
+        return ProjectVisibility.IsKnownByRole(await ProfileAsync(access, userId, ct).ConfigureAwait(false), projectId);
+    }
+
+    /// <summary>
+    /// The sheets of a list that the person sees, in the same order: the document, and in it the sheet in that period, as on the page and in the
+    /// mails about a sheet. Without the access service (hand-made constructions of tests) - all.
+    /// </summary>
+    /// <param name="userId">Person the list is sent to.</param>
+    /// <param name="sheets">Sheets.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<IReadOnlyList<SheetPeriodStatus>> SheetsSeenAsync(
+        int userId, IReadOnlyList<SheetPeriodStatus> sheets, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(sheets);
+        if (access is null || sheets.Count == 0)
+        {
+            return sheets;
+        }
+
+        var profile = await ProfileAsync(access, userId, ct).ConfigureAwait(false);
+        return (await Archive.ArchiveSheetsSeen.ReadAsync(access, profile, sheets.Select(s => s.DocumentId), ct).ConfigureAwait(false)).Of(sheets);
+    }
+
+    private async Task<AccessProfile> ProfileAsync(IAccessDecisionService service, int userId, CancellationToken ct)
+    {
         if (!_profiles.TryGetValue(userId, out var profile))
         {
-            profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+            profile = await service.BuildProfileAsync(userId, ct).ConfigureAwait(false);
             _profiles[userId] = profile;
         }
 
-        return ProjectVisibility.IsKnownByRole(profile, projectId);
+        return profile;
     }
 
     private async Task<IReadOnlyList<ProjectRolloverRecipient>> VisibleAsync(

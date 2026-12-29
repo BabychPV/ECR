@@ -57,7 +57,7 @@ public sealed class DocumentPermitMonthsTests(SqlServerFixture sql)
         Assert.Contains("KZ-MARCH", detail, StringComparison.Ordinal);
         Assert.Contains("01.03.2026 – 30.11.2026", detail, StringComparison.Ordinal);
         Assert.Contains("Jan 2026", detail, StringComparison.Ordinal);
-        Assert.Contains("Pick a permit valid in those months", detail, StringComparison.Ordinal);
+        Assert.Contains("Pick a permit valid in those periods", detail, StringComparison.Ordinal);
         Assert.Null(await StoredPermitAsync(s).ConfigureAwait(true));
     }
 
@@ -227,7 +227,7 @@ public sealed class DocumentPermitMonthsTests(SqlServerFixture sql)
         Assert.Contains("KZ-MARCH", message, StringComparison.Ordinal);
         Assert.Contains("01.03.2026 – 30.11.2026", message, StringComparison.Ordinal);
         Assert.Contains("01.2026", message, StringComparison.Ordinal);
-        Assert.Contains("valid in that month", message, StringComparison.Ordinal);
+        Assert.Contains("valid in that period", message, StringComparison.Ordinal);
         Assert.DoesNotContain("clear", message, StringComparison.OrdinalIgnoreCase);
     }
 
@@ -279,7 +279,7 @@ public sealed class DocumentPermitMonthsTests(SqlServerFixture sql)
         Assert.Contains("KZ-MARCH", message, StringComparison.Ordinal);
         Assert.Contains("01.03.2026 – 30.11.2026", message, StringComparison.Ordinal);
         Assert.Contains("01.2026", message, StringComparison.Ordinal);
-        Assert.Contains("valid in that month or extend", message, StringComparison.Ordinal);
+        Assert.Contains("valid in that period or extend", message, StringComparison.Ordinal);
         Assert.DoesNotContain("clear", message, StringComparison.OrdinalIgnoreCase);
     }
 

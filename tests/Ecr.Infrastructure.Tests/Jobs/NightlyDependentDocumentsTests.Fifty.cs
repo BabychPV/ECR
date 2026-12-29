@@ -54,15 +54,15 @@ public sealed partial class NightlyDependentDocumentsTests
                 break;
         }
 
-        // The first pass compiles the statements.
-        await w.ReasonsAsync(others);
-        counter.Tally.Reset();
-        var before = await w.LogicalReadsAsync();
-        var reasons = await w.ReasonsAsync(others);
-        var reads = await w.LogicalReadsAsync() - before;
+        var (reads, (reasons, commands)) = await w.PricedAsync(async () =>
+        {
+            counter.Tally.Reset();
+            var answer = await w.ReasonsAsync(others);
+            return (answer, counter.Tally.Snapshot().Total);
+        });
         var woken = reasons.Count(r => r is not null);
         output.WriteLine(
-            $"{change}, {(oneTemplate ? "2 templates" : "50 templates")}: woken {woken} of {Documents}, commands {counter.Tally.Snapshot().Total - 2}, logical reads {reads}");
+            $"{change}, {(oneTemplate ? "2 templates" : "50 templates")}: woken {woken} of {Documents}, commands {commands}, logical reads {reads}");
 
         Assert.Equal(expected, woken);
         Assert.Equal(expected == 1, reasons[0] is not null);
@@ -110,10 +110,7 @@ public sealed partial class NightlyDependentDocumentsTests
                     one => new NightlyInputProbe(one.ProjectId, one.DocumentId, Since, [one.TemplateVersionId], []))],
                 CancellationToken.None);
 
-        /// <summary>Pages read by this session so far.</summary>
-        public async Task<long> LogicalReadsAsync()
-            => (await db.Database
-                .SqlQueryRaw<long>("SELECT s.logical_reads AS Value FROM sys.dm_exec_sessions AS s WHERE s.session_id = @@SPID")
-                .ToListAsync()).Single();
+        /// <summary>The pages of a question of this session, without those of compiling.</summary>
+        public Task<(long Pages, T Answer)> PricedAsync<T>(Func<Task<T>> call) => PagesOf.SmallestAsync(db, call);
     }
 }

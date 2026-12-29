@@ -165,7 +165,7 @@ public sealed class DependentMonthsGateRaceTests(SqlServerFixture sql)
     /// Місяць B затверджено між рішенням і записом — записувач (PATCH, книга) під СПІЛЬНИМИ замками місяців B (у
     /// каноничному порядку з замками аркуша правки) перечитує стан B і відмовляє <c>DependentMonthsLocked</c> з
     /// <c>sheets = [{ B, [січень] }]</c>; нічого не записано. Контроль — B лише поданий: запис проходить.
-    /// МУТАЦІЯ (локально): у <c>EnsureSheetStillEditableAsync</c>/<c>EnsureColumnPeriodsEditableAsync</c> прибрати
+    /// МУТАЦІЯ (локально): у <c>EnsureSheetStillEditableAsync</c>/<c>EnsureWorkbookSheetsEditable</c> прибрати
     /// <c>DependentReaderLocks.ThrowIfLocked</c> — рядки <c>Approved</c> червоніють.
     /// </remarks>
     [Theory]

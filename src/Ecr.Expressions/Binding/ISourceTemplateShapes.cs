@@ -38,7 +38,8 @@ public sealed record SourceTemplateShape(
 /// <summary>Таблиця шаблону-джерела.</summary>
 /// <param name="Code">Код таблиці.</param>
 /// <param name="Rows">Рядки, які читає <c>DOCVALUE</c> (показники складу).</param>
-public sealed record SourceTableShape(string Code, IReadOnlyList<string> Rows)
+/// <param name="ResultColumns">Month columns that a methodology fills: DOCVALUE takes stored cells and finds nothing there.</param>
+public sealed record SourceTableShape(string Code, IReadOnlyList<string> Rows, IReadOnlyList<string>? ResultColumns = null)
 {
     /// <summary>Чи є такий рядок (без регістру).</summary>
     /// <param name="row">Рядок.</param>

@@ -63,7 +63,8 @@ public sealed class ForbiddenApiTests
     {
         // D-66: застосунок не має DDL-прав. DDL у коді означає або що прав
         // йому все-таки дали, або що він упаде в проді на першому виклику.
-        var ddl = new Regex(@"\b(CREATE|ALTER|DROP)\s+(TABLE|INDEX|VIEW|PROCEDURE|DATABASE|SCHEMA)\b",
+        // A temporary table (#name) is not meant: it stands in tempdb for one session, and the application needs no right for it.
+        var ddl = new Regex(@"\b(CREATE|ALTER|DROP)\s+(TABLE|INDEX|VIEW|PROCEDURE|DATABASE|SCHEMA)\b(?!\s+#)",
             RegexOptions.IgnoreCase);
 
         // Знову по коду: `ALTER DATABASE … WITH ROLLBACK IMMEDIATE` є в

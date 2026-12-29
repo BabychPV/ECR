@@ -871,6 +871,39 @@ public sealed partial class MethodologyScriptApiTests(SqlServerFixture sql)
             TemplateVersionStatus.Draft,
             (await db.MethodologyVersions.AsNoTracking().SingleAsync(v => v.Id == created.VersionId).ConfigureAwait(true)).Status);
     }
+
+    /// <summary>
+    /// F333: saving a script that reads the document header keeps the text and says it, publication refuses with the same words. The way
+    /// round is shown end to end by <see cref="HeaderChangeWithoutResultTests"/>: header, template formula, methodology.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F333")]
+    public async Task A_script_that_reads_the_document_header_is_saved_with_a_finding_and_not_published()
+    {
+        var stand = await ArrangeAsync().ConfigureAwait(true);
+        using var baseApp = new EcrApiFactory(sql);
+        using var app = baseApp.WithWebHostBuilder(b => b.ConfigureTestServices(s => { WithoutRealScriptModule(s); s.AddSingleton<ICalculationModule>(new FakeScriptModule()); }));
+        var (author, _) = await SignInAsync(app, Editor).ConfigureAwait(true);
+        var (publisher, _) = await SignInAsync(app, ["Calculation.View", "Calculation.Publish"]).ConfigureAwait(true);
+        var created = await CreateScriptVersionAsync(author).ConfigureAwait(true);
+
+        var text = $"rows from {stand.TableCode};\noutput OUT_A : t = header.Factor;";
+        using var saved = await JsonAsync(
+            await PutAsync(author, Script(created.MethodologyId, created.VersionId), new { text }).ConfigureAwait(true),
+            HttpStatusCode.OK).ConfigureAwait(true);
+        var finding = Assert.Single(saved.RootElement.GetProperty("diagnostics").EnumerateArray());
+        Assert.Equal("script.headerNotAvailable", finding.GetProperty("messageKey").GetString());
+
+        using var response = await PostAsync(
+            publisher, $"/api/v1/methodologies/{created.MethodologyId}/versions/{created.VersionId}/publish",
+            new { changeReason = "F333", effectiveFrom = "2099-01-01" }).ConfigureAwait(true);
+        using var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
+        Assert.Contains(
+            problem.RootElement.GetProperty("problems").EnumerateArray(),
+            p => p.GetProperty("messageKey").GetString() == "script.headerNotAvailable");
+    }
 }
 
 internal static class ScriptApiTestExtensions

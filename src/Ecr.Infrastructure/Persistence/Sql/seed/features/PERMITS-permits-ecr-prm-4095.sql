@@ -16,8 +16,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-PRM-0422.typeNotPublished', N'kz', N'«{typeCode}» рұқсат түрі әлі жарияланбаған: ол бойынша рұқсат жасау мүмкін емес.'),
     (N'err.ECR-PRM-4095', N'ru', N'Разрешение уже существует'),
     (N'err.ECR-PRM-4095', N'kz', N'Рұқсат бұрыннан бар'),
-    (N'err.ECR-PRM-4095.number', N'ru', N'Разрешение «{number}» типа «{typeCode}» с началом {validFrom} уже существует (Id {id}).'),
-    (N'err.ECR-PRM-4095.number', N'kz', N'«{typeCode}» түріндегі {validFrom} басталатын «{number}» рұқсаты бұрыннан бар (Id {id}).')
+    (N'err.ECR-PRM-4095.number', N'ru', N'Разрешение «{number}» типа «{typeCode}» с началом {validFrom} уже существует. Откройте его в списке разрешений либо укажите другой номер или дату начала.'),
+    (N'err.ECR-PRM-4095.number', N'kz', N'«{typeCode}» түріндегі {validFrom} басталатын «{number}» рұқсаты бұрыннан бар. Оны рұқсаттар тізімінен ашыңыз немесе басқа нөмір не басталу күнін көрсетіңіз.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -34,7 +34,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-PRM-0422.validityOrder', N'en', N'The permit must end after it starts: {from} - {to}. The end date is the first day it is no longer valid.', 1),
     (N'err.ECR-PRM-0422.typeNotPublished', N'en', N'The permit type "{typeCode}" is not published yet, so a permit cannot be created for it.', 1),
     (N'err.ECR-PRM-4095', N'en', N'Permit already exists', 1),
-    (N'err.ECR-PRM-4095.number', N'en', N'A permit "{number}" of type "{typeCode}" valid from {validFrom} already exists (id {id}).', 1)
+    (N'err.ECR-PRM-4095.number', N'en', N'A permit "{number}" of type "{typeCode}" valid from {validFrom} already exists. Open it in the list of permits, or give another number or start date.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

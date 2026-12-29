@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { Badge } from '@mantine/core';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { periodNameOf } from './documentPeriod';
 import { t } from '@/shared/i18n';
 import { Hint } from '@/shared/ui/Hint';
 import { toneFills } from '@/shared/ui/StatusBadge';
@@ -8,6 +8,8 @@ import { toneFills } from '@/shared/ui/StatusBadge';
 interface SourceChangedMarkProps {
   /** Approved periods of the document (`yyyyMM`) whose source changed after approval (`sourceChangedPeriods`). */
   readonly periods: readonly number[];
+  /** `PeriodKind` of the project of the document. */
+  readonly kind?: string | null | undefined;
 }
 
 /**
@@ -18,10 +20,10 @@ interface SourceChangedMarkProps {
  * ⚠ The same form as `LateEditsMark`: `<Hint focusable>` (keyboard, touch, screen reader), the label carries the meaning, the
  * "attention" color from `toneFills` is the second carrier (`FR-14.18`).
  */
-export function SourceChangedMark({ periods }: SourceChangedMarkProps): JSX.Element | null {
+export function SourceChangedMark({ periods, kind }: SourceChangedMarkProps): JSX.Element | null {
   if (periods.length === 0) return null;
   const fill = toneFills.warning;
-  const months = periods.map((period) => formatPeriodKey(period) || String(period)).join(', ');
+  const months = periods.map((period) => periodNameOf(period, kind)).join(', ');
 
   return (
     <Hint label={t('documents.sourceChangedHint', { months })} focusable>

@@ -95,8 +95,8 @@ internal static class LateColumnReader
     }
 
     /// <summary>
-    /// The columns that an approval of the document does not have, for every sheet; of one value for the whole year also a sheet that only reads the
-    /// column (<c>VersionMigrationPlan.LateColumnReaders</c>). One command.
+    /// The columns that an approval of the document does not have, for every sheet, also one that only reads the column
+    /// (<c>VersionMigrationPlan.LateColumnReaders</c>): of one value for the whole year, and since B11 of a page per month too. One command.
     /// </summary>
     /// <param name="db">Context.</param>
     /// <param name="documentId">Document.</param>

@@ -85,7 +85,7 @@ public sealed record HeldYearResults(
         var held = worked.Keys.Union(before.Keys)
             .Where(k => Holds(k.Output, k.Row))
             .SelectMany(k => Columns[k.Output].Select(column => (Column: column, k.Row, Same: worked.TryGetValue(k, out var now)
-                                                                                         && before.TryGetValue(k, out var old) && now == old)))
+                                                                                         && before.TryGetValue(k, out var old) && AreSame(now, old))))
             .Where(c => !c.Same || IsChanged(c.Column))
             .Select(c => (c.Column, c.Row, Gave: true));
         var waiting = worked.Keys
@@ -100,6 +100,10 @@ public sealed record HeldYearResults(
             .ToList();
         return (written, differing);
     }
+
+    /// <summary>A number in another unit is another one on the page, which shows the unit of the column; a zero is the same in all.</summary>
+    private static bool AreSame((decimal Value, int UnitId) now, (decimal Value, int UnitId) old)
+        => now == old || (now.Value == 0m && old.Value == 0m);
 
     private bool IsChanged(string column) => ChangedColumns?.Contains(column) == true;
 

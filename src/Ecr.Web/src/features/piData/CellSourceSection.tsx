@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Badge, Box, Button, Group, Stack, Text, Title } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { isHumanOrigin } from '@/features/audit/api';
@@ -8,6 +8,7 @@ import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { t } from '@/shared/i18n';
 import { formatMonthYear } from '@/shared/format/period';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 import { ListPartNote } from '@/shared/ui/ListPartNote';
 import type { ListPart } from '@/shared/ui/listPart';
 import { fetchCellSource, type CellFoldView, type CellRef, type CellSourceItem, type CellSourceView } from './api';
@@ -18,7 +19,7 @@ import { exactDecimal } from './RawPointsTable';
 import { CellBindingBlock } from './CellBindingBlock';
 
 /** Window with the chart and points — a separate lazy chunk: it is opened rarely, while the section is seen in every cell. */
-const CellSourceModal = lazy(async () => ({ default: (await import('./CellSourceModal')).CellSourceModal }));
+const CellSourceModal = lazyPart(async () => ({ default: (await import('./CellSourceModal')).CellSourceModal }), DialogNotLoaded);
 
 /**
  * «Where this value comes from» (`D-463`) — a section of the document inspector's Info tab for a cell fed by a PI mapping.
@@ -204,15 +205,26 @@ function Sources({ cell, view }: { readonly cell: CellRef; readonly view: CellSo
   );
 }
 
-/** F145: what becomes of an empty cell of a source: the next load writes its number, or the source has not given one yet. */
-type EmptyCellWait = 'comesBack' | 'stillAsked';
+/** F145: what becomes of an empty cell of a source: the next load writes its number, the source has not given one yet, or nobody asks it. */
+type EmptyCellWait = 'comesBack' | 'stillAsked' | 'sourceOff';
+
+function emptyCellText(wait: EmptyCellWait): string {
+  switch (wait) {
+    case 'comesBack':
+      return t('cellSource.emptyComesBack');
+    case 'stillAsked':
+      return t('cellSource.emptyStillAsked');
+    case 'sourceOff':
+      return t('cellSource.emptySourceOff');
+  }
+}
 
 function EmptyCellNote({ wait }: { readonly wait: EmptyCellWait | null }): JSX.Element | null {
   if (wait === null) return null;
 
   return (
     <Text size="sm" mb="xs" data-cell-source-waits={wait}>
-      {wait === 'comesBack' ? t('cellSource.emptyComesBack') : t('cellSource.emptyStillAsked')}
+      {emptyCellText(wait)}
     </Text>
   );
 }
@@ -222,6 +234,8 @@ function emptyCellWait(view: CellSourceView): EmptyCellWait | null {
   if (view.binding != null) {
     const { binding } = view;
     if (binding.cellValue !== null || binding.override !== null || binding.closedMonth != null) return null;
+    // The mapping the binding stands on is the last of the list.
+    if (view.sources[view.sources.length - 1]?.sourceIsActive === false) return 'sourceOff';
     return binding.piValue === null ? 'stillAsked' : 'comesBack';
   }
 
@@ -232,8 +246,10 @@ function emptyCellWait(view: CellSourceView): EmptyCellWait | null {
       isHumanOrigin(fold.storedOrigin) &&
       (fold.storedValue == null || fold.storedValue === ''),
   );
-  if (emptied.some(({ fold }) => fold?.state === 'Value')) return 'comesBack';
-  return emptied.some(({ fold }) => fold?.state === 'NoData') ? 'stillAsked' : null;
+  const asked = emptied.filter(({ sourceIsActive }) => sourceIsActive !== false);
+  if (asked.some(({ fold }) => fold?.state === 'Value')) return 'comesBack';
+  if (asked.some(({ fold }) => fold?.state === 'NoData')) return 'stillAsked';
+  return emptied.length > asked.length ? 'sourceOff' : null;
 }
 
 function items(view: CellSourceView, source: CellSourceItem): KeyValueItem[] {

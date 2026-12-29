@@ -1750,6 +1750,104 @@
         ],
         "type": "object"
       },
+      "ApprovedMarkItem": {
+        "description": "Approved months of a sheet that a move may mark as out of date (F268).",
+        "properties": {
+          "documentId": {
+            "description": "Document: one that moves, or one of the project that reads it.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "periodKeys": {
+            "description": "Months in ascending order.",
+            "items": {
+              "format": "int32",
+              "type": "integer"
+            },
+            "type": "array"
+          },
+          "sheetCode": {
+            "description": "Sheet; a copy has its number: `GAS (2)`.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "documentId",
+          "sheetCode",
+          "periodKeys"
+        ],
+        "type": "object"
+      },
+      "ApprovedMonthCauseDto": {
+        "description": "What has changed since the approval of a month.",
+        "properties": {
+          "dataChanged": {
+            "description": "Data that the calculations of the month may use has changed.",
+            "type": "boolean"
+          },
+          "versionCount": {
+            "description": "How many changes of version there are in all: a methodology counts twice when two sheets were approved with different versions.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "versions": {
+            "description": "Methodologies and libraries another version of which is valid for the month now, by code; the first five.",
+            "items": {
+              "$ref": "#/components/schemas/ApprovedMonthVersionDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "dataChanged",
+          "versions",
+          "versionCount"
+        ],
+        "type": "object"
+      },
+      "ApprovedMonthVersionDto": {
+        "description": "A methodology or library that would calculate an approved month with another version today.",
+        "properties": {
+          "approvedVersion": {
+            "description": "The version valid for the month at the approval; `null` - none was.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "code": {
+            "description": "Its code.",
+            "type": "string"
+          },
+          "methodologyId": {
+            "description": "Methodology or library.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "nameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Its name."
+          },
+          "publishedAt": {
+            "description": "When that version was published, UTC.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "version": {
+            "description": "The version valid for the month now.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "methodologyId",
+          "code",
+          "nameL10n",
+          "approvedVersion",
+          "version",
+          "publishedAt"
+        ],
+        "type": "object"
+      },
       "ApproverEditAvailabilityDto": {
         "description": "Чи може поточний користувач вирішувати щодо поданого аркуша (Approve/Reject).",
         "properties": {
@@ -2041,6 +2139,11 @@
             },
             "type": "array"
           },
+          "returnedNotNamed": {
+            "description": "How many of the returned ones the reader does not see: counted here and in the total, named nowhere.",
+            "format": "int32",
+            "type": "integer"
+          },
           "returnedTotal": {
             "description": "Повернутих на доопрацювання аркушів×періодів усього (подавали, нині чернетка чи відхилено).",
             "format": "int32",
@@ -2060,6 +2163,11 @@
           },
           "submittedNotApprovedTotal": {
             "description": "Поданих, але не погоджених усього.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "submittedNotNamed": {
+            "description": "The same among the submitted, not approved ones.",
             "format": "int32",
             "type": "integer"
           },
@@ -2105,7 +2213,9 @@
           "recalculationsActive",
           "streamSyncsActive",
           "waivers",
-          "canWaive"
+          "canWaive",
+          "returnedNotNamed",
+          "submittedNotNamed"
         ],
         "type": "object"
       },
@@ -2547,6 +2657,8 @@
           "OutputWithoutColumn",
           "NotConnected",
           "MonthNotLinked",
+          "OtherUnit",
+          "SeveralUnits",
           "SwitchedOff",
           "Condition",
           "OtherTable",
@@ -2790,6 +2902,17 @@
       "CalcStaleMonthDto": {
         "description": "Застарілий місяць документа.",
         "properties": {
+          "cause": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ApprovedMonthCauseDto",
+                "description": "What has changed since the approval of the month; `null` - no approved month, or the reader may not see methodologies."
+              }
+            ]
+          },
           "lockedReason": {
             "description": "Чому не перерахує (CalcLockedReasons): `closed`, `notOpen`, `approved`, `archived`;\n`null` — bool CalcStaleMonthDto.Recalculable.",
             "type": [
@@ -2973,6 +3096,16 @@
           "compositionChanged": {
             "description": "✎ integ-flert-ui (AC-4): склад газу змінився після прогону — відкритий період уже стоїть у черзі на перерахунок,\nпогоджений лишається як є (екран: «склад змінено після погодження»).",
             "type": "boolean"
+          },
+          "compositions": {
+            "description": "Gas compositions the shown numbers were calculated with although their components do not add up to 100 %: 20 at most are named and one\nmore entry counts the others; `null` — none.",
+            "items": {
+              "$ref": "#/components/schemas/CompositionIssueDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           },
           "lastAttempt": {
             "oneOf": [
@@ -4466,6 +4599,37 @@
               "string"
             ]
           },
+          "miss": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RegistryMissDto",
+                "description": "The registry search that found nothing; `null` - another error, not recorded, or this reader may not see it."
+              }
+            ]
+          },
+          "reads": {
+            "description": "What the step read from other tables; `null` - nothing, or nothing this reader may see.",
+            "items": {
+              "$ref": "#/components/schemas/CalculationStepReadDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "readsHidden": {
+            "default": false,
+            "description": "A part of the step is not shown to this reader.",
+            "type": "boolean"
+          },
+          "readsLeftOut": {
+            "default": false,
+            "description": "The step read more than its record keeps.",
+            "type": "boolean"
+          },
           "stepCode": {
             "description": "Код кроку (формула чи вихід).",
             "type": "string"
@@ -4536,6 +4700,97 @@
           "code",
           "value",
           "unit"
+        ],
+        "type": "object"
+      },
+      "CalculationStepReadColumnDto": {
+        "description": "A column a step read.",
+        "properties": {
+          "month": {
+            "description": "The month it holds; `null` - it is not a column of a month.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "name": {
+            "description": "Its name in the template.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "name",
+          "month"
+        ],
+        "type": "object"
+      },
+      "CalculationStepReadDto": {
+        "description": "What a step of a calculation read from another table, one entry per read (never one per row).",
+        "properties": {
+          "columns": {
+            "description": "Columns the value is made of; empty - rows were counted.",
+            "items": {
+              "$ref": "#/components/schemas/CalculationStepReadColumnDto"
+            },
+            "type": "array"
+          },
+          "row": {
+            "description": "Name of the row, when there was one and it has a name.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rowNumber": {
+            "description": "Its number on the sheet, when it has no name; `null` - several rows, or the row is gone.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "rows": {
+            "description": "Rows that counted, also those with an empty cell.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "table": {
+            "description": "Name of the table, or of all the read went over; `null` - the document has it no more.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "times": {
+            "description": "More than one - the read was repeated with different results.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "unit": {
+            "description": "Unit of a single cell.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "value": {
+            "description": "What the formula got; `null` - nothing, or different values each time.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "table",
+          "columns",
+          "rows",
+          "row",
+          "rowNumber",
+          "value",
+          "unit",
+          "times"
         ],
         "type": "object"
       },
@@ -4757,7 +5012,7 @@
         "type": "object"
       },
       "CalculationYearMonthDto": {
-        "description": "Місяць року.",
+        "description": "Період року (місяць, квартал або рік - за проєктом).",
         "properties": {
           "calculatedAt": {
             "description": "Коли завершився прогін, що дав числа місяця (UTC).",
@@ -4768,7 +5023,7 @@
             ]
           },
           "month": {
-            "description": "1…12.",
+            "description": "Number of the period in the year, from 1.",
             "format": "int32",
             "type": "integer"
           },
@@ -4840,7 +5095,7 @@
             ]
           },
           "monthsIncluded": {
-            "description": "Скільки місяців увійшло в суму (з 12).",
+            "description": "Скільки періодів року увійшло в суму.",
             "format": "int32",
             "type": "integer"
           },
@@ -4849,7 +5104,7 @@
             "type": "string"
           },
           "states": {
-            "description": "12 літер: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід\nпорожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито;\n`l` - the month was approved before the column was added, so it has no number and the total does without it.",
+            "description": "Літера на період року: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід\nпорожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито;\n`l` - the month was approved before the column was added, so it has no number and the total does without it.",
             "type": "string"
           },
           "substance": {
@@ -4869,7 +5124,7 @@
             ]
           },
           "values": {
-            "description": "12 значень; `null` — числа немає.",
+            "description": "Значення за періодами року; `null` — числа немає.",
             "type": "array"
           },
           "yearTotal": {
@@ -5021,11 +5276,18 @@
             "type": "array"
           },
           "months": {
-            "description": "Рівно 12 місяців, січень першим.",
+            "description": "Periods the project has in the year, the first one first: 12 months, 4 quarters or the year itself.",
             "items": {
               "$ref": "#/components/schemas/CalculationYearMonthDto"
             },
             "type": "array"
+          },
+          "periodKind": {
+            "description": "`PeriodKind` of the project: what a period of the year is called.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "problemRows": {
             "description": "Із них — «проблемних» (bool CalculationYearFilter.IsProblem(IReadOnlyList&lt;CalculationYearMonthDto&gt; months, CalculationYearRowDto row)).",
@@ -6215,6 +6477,17 @@
             "description": "`Error` — власна помилка; `Blocked` — не оновлено через помилку в Source.",
             "type": "string"
           },
+          "miss": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RegistryMissDto",
+                "description": "The registry search that found nothing (`#N/A`); `null` - another error, not recorded, or the reader may not read that registry or\none of the inputs."
+              }
+            ]
+          },
           "since": {
             "description": "Відколи (UTC).",
             "format": "date-time",
@@ -6353,6 +6626,44 @@
           "newValue",
           "oldType",
           "newType"
+        ],
+        "type": "object"
+      },
+      "CellChangePage": {
+        "description": "A page of the log of cell changes.",
+        "properties": {
+          "items": {
+            "description": "The changes.",
+            "items": {
+              "$ref": "#/components/schemas/CellChangeView"
+            },
+            "type": "array"
+          },
+          "mayMissEntries": {
+            "description": "Some entries may be missing: the moves of the project leave it open to which column they belong.",
+            "type": "boolean"
+          },
+          "nextCursor": {
+            "description": "Cursor of the next page; `null` - the end.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "totalCount": {
+            "description": "The number of all changes; `null` - not counted.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "totalCount",
+          "mayMissEntries"
         ],
         "type": "object"
       },
@@ -6532,6 +6843,13 @@
             "description": "Звітний період.",
             "format": "int32",
             "type": "integer"
+          },
+          "periodKind": {
+            "description": "Name of the `PeriodKind` of the project (J17), filled by the list; `null` - not known.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "reason": {
             "description": "✎ D-461: причина ручного значення замість формули (`aud.CellChange.Reason`, `Origin = FormulaOverride`);\n`null` — інші походження.",
@@ -6983,6 +7301,10 @@
               "string"
             ]
           },
+          "sourceIsActive": {
+            "description": "`false` - the source is switched off, itself or its connection: nobody asks it for a number.",
+            "type": "boolean"
+          },
           "sourcePath": {
             "description": "Тег.",
             "type": "string"
@@ -7331,7 +7653,7 @@
           },
           "isCalculated": {
             "default": false,
-            "description": "F200: the number is calculated. It may be divided and never blocks Submit; its parts without `IsSplit` are out of date.",
+            "description": "F200: the number is calculated. It may be divided. The number of a formula never blocks Submit; one a person put over the formula does until `IsSplit`. Parts of a formula without `IsSplit` are out of date.",
             "type": "boolean"
           },
           "isSplit": {
@@ -7345,6 +7667,13 @@
           "total": {
             "description": "The stored value (the sum once split; the single «unsplit» value before).",
             "format": "decimal",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "wholeBecause": {
+            "description": "F200: why the number of a methodology cannot be divided: `severalResults`, `placeUnknown`; `null` - it can.",
             "type": [
               "null",
               "string"
@@ -7974,6 +8303,11 @@
             },
             "type": "array"
           },
+          "mayMissEntries": {
+            "default": false,
+            "description": "Some entries may be missing: the moves of the project leave it open to which column they belong.",
+            "type": "boolean"
+          },
           "nextCursor": {
             "description": "Cursor of the next page; `null` — the end.",
             "type": [
@@ -8187,6 +8521,13 @@
       "CollectionRunStatus": {
         "description": "Підсумок прогону збору.",
         "properties": {
+          "errorMessage": {
+            "description": "F294: why the run did not succeed, as the run log keeps it (an envelope of a key and parameters); `null` - it did. The same right and\nthe same text as in the details of the run.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "finishedAt": {
             "description": "Коли завершився; `null` — ще виконується.",
             "format": "date-time",
@@ -9032,6 +9373,10 @@
             "default": false,
             "type": "boolean"
           },
+          "leavesLateRowsOut": {
+            "description": "The page of a year whose first month is approved: the total leaves out the rows added after that (`RowDto.AddedAfterApproval`).",
+            "type": "boolean"
+          },
           "lookupFilter": {
             "type": [
               "null",
@@ -9084,6 +9429,13 @@
               {
                 "$ref": "#/components/schemas/CellStyleDto"
               }
+            ]
+          },
+          "unitColumnCode": {
+            "description": "E06: the unit column after the whole group of number columns this one stands in: the unit of each row for these numbers; null - none, or not visible to the reader.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "unitId": {
@@ -9263,6 +9615,16 @@
             "description": "Sum of the addends.",
             "format": "decimal",
             "type": "string"
+          },
+          "units": {
+            "description": "E06: the same by the units of the rows, in the order the units first appear; nothing is converted. Absent - no row of the column has a\nunit of its own. With several units `Sum` goes over all of them and is not shown as a total.",
+            "items": {
+              "$ref": "#/components/schemas/UnitTotalDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
           }
         },
         "required": [
@@ -9351,6 +9713,13 @@
       "CompactRowDto": {
         "description": "✎ perf-doc93: рядок компактного зрізу. Поле, якого немає, — типове значення RowDto.",
         "properties": {
+          "a": {
+            "description": "bool RowDto.AddedAfterApproval; absent - `false`.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "c": {
             "description": "Пари «індекс у IReadOnlyList&lt;string&gt; CompactTableSliceDto.CellColumns, значення» поспіль: `[0, \"1.5\", 3, null]`.\nПрисутня пара зі значенням `null` — явна порожнеча, відсутня — «не заповнювали» (R-B4), як і в IReadOnlyDictionary&lt;string, object?&gt; RowDto.Cells.",
             "type": "array"
@@ -9405,6 +9774,14 @@
           "t": {
             "description": "string RowDto.RowKind.",
             "type": "string"
+          },
+          "u": {
+            "description": "int? RowDto.UnitId; absent - `null`.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "v": {
             "description": "Версія рядка (string RowDto.RowVersion).",
@@ -9478,6 +9855,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "anchorUnapprovedSourcePeriodKind": {
+            "description": "As in SubmissionTargetDto.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "monthColumnCodes": {
@@ -10426,6 +10810,13 @@
               "null",
               "integer"
             ]
+          },
+          "periodKinds": {
+            "description": "`PeriodKind` of the projects the entity gives values to, for the name of int? CoverageEventView.PeriodKey: 202602 is February in one of them\n        and the second quarter in another. Empty - no project has the period.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
           },
           "sourceEntityCode": {
             "description": "Код сутності.",
@@ -12431,6 +12822,13 @@
             "format": "int32",
             "type": "integer"
           },
+          "periodKinds": {
+            "description": "`PeriodKind` of the projects that have the template of the source, for the name of int DatasetOutOfRangeRows.PeriodKey. Empty - the source is\n        one of months (its months are columns, or it is an external calculation).",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "rows": {
             "description": "Кількість рядків із даними.",
             "format": "int64",
@@ -12495,6 +12893,22 @@
               "type": "array"
             },
             "type": "array"
+          },
+          "viewsRebuildFailedAt": {
+            "description": "When (UTC) the last rebuild of these views ended without finishing. `null` - it finished, or runs now.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "viewsRebuildingSince": {
+            "description": "Since when (UTC) the report views the rows come from are being built again: new documents may be missing here. `null` - they are not.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -13359,6 +13773,14 @@
             "format": "int32",
             "type": "integer"
           },
+          "readAt": {
+            "description": "When the server began to read this state (UTC). Answers do not come in the order they were read; the page keeps the later one (F80).",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "resultsStale": {
             "description": "Застаріло хоч в одному місяці, який МОЖНА перерахувати (Q3, рішення людини 26.11): застарілість закритих, ще не\nвідкритих, затверджених місяців і архівованого проєкту — не попередження, а довідка (IReadOnlyList&lt;CalcStaleMonthDto&gt; DocumentCalcStatusDto.StaleMonths з\n`recalculable = false`). `null` — не визначено (ResultsStaleUndeterminedReason? DocumentCalcStatusDto.ResultsStaleUndetermined).",
             "type": [
@@ -13651,6 +14073,48 @@
           "approved",
           "rejected",
           "withIssues"
+        ],
+        "type": "object"
+      },
+      "DocumentOpeningDto": {
+        "description": "What a page needs to open a document whose link names no month.",
+        "properties": {
+          "calendar": {
+            "$ref": "#/components/schemas/PeriodCalendarDto",
+            "description": "The same as `GET /projects/{id}/periods`."
+          },
+          "document": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DocumentSummary",
+                "description": "The same as `GET /documents/{id}?periodKey=` for that month; `null` - the reader sees nothing of it there."
+              }
+            ]
+          },
+          "periodKey": {
+            "description": "The month it opens on: the current one of the project, for a year document the first month of that year. `null` - the project has\nnone; then only the calendar is told.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "tables": {
+            "description": "The same as `GET /documents/{id}/tables?periodKey=` for that month.",
+            "items": {
+              "$ref": "#/components/schemas/DocumentTableDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "periodKey",
+          "calendar",
+          "document",
+          "tables"
         ],
         "type": "object"
       },
@@ -14598,6 +15062,16 @@
               "integer"
             ]
           },
+          "monthInstances": {
+            "description": "Source events are written into this table of a year document, each into the month it happened in, so every month has its own rows: the\nmonths that already have an instance and that the reader may see. `null` - an ordinary table, the same for the whole year.",
+            "items": {
+              "$ref": "#/components/schemas/TableMonthInstanceDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "permitBinding": {
             "oneOf": [
               {
@@ -14878,6 +15352,24 @@
             "description": "Перенос виконано.",
             "type": "boolean"
           },
+          "approvedMarkMonths": {
+            "description": "How many approved months of sheets there are in all, also those the list does not have. `null` - none.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "approvedMarks": {
+            "description": "F268, only in a check: approved sheets with the months that may be marked as out of date after the move; the numbers in them stay. Not more than\n`MaxLockedItems`, and only what the reader sees. `null` - none.",
+            "items": {
+              "$ref": "#/components/schemas/ApprovedMarkItem"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "blockedGrantCount": {
             "description": "Скільки грантів на ресурсах (аркуш/таблиця/колонка) вихідної версії не мають відповідника за кодом у новій і\nчерез це блокують перенос; `null`, коли таких немає. ⛔ Лише кількість — які саме ресурси й ролі, не\nрозкривається, доки перелік не фільтрується через AccessProfile.",
             "format": "int32",
@@ -14993,6 +15485,14 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "lockedOverrideSheets": {
+            "description": "How many submitted or approved sheets (each month of it) hold the manual values that would go; `lockedOverrideItems` names not more than\n`MaxLockedItems` of them. `null` - none.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "lockedOverridesLost": {
@@ -15276,6 +15776,83 @@
           "currentVersionId",
           "currentVersion",
           "targets"
+        ],
+        "type": "object"
+      },
+      "DocumentVersionMoveDto": {
+        "description": "One move of the project of the document to another version of the template (F191).",
+        "properties": {
+          "at": {
+            "description": "When, UTC.",
+            "format": "date-time",
+            "type": "string"
+          },
+          "byDisplayName": {
+            "description": "Who moved it; `#id` when the user is no longer there.",
+            "type": "string"
+          },
+          "fromPeriodKey": {
+            "description": "The first month that moved, when it is one of the months the reader sees; `null` - it is not, or the whole project moved\n(`WholeProject`).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "fromVersion": {
+            "description": "Number of the version before.",
+            "type": "string"
+          },
+          "toVersion": {
+            "description": "Number of the version after.",
+            "type": "string"
+          },
+          "typedColumns": {
+            "description": "Columns with numbers people typed that the next load of a source may replace, as the move knew them: `SHEET.TABLE.COLUMN`, \"old → new\" where\nthe move changed the code. They are those of all documents of the project. Only columns the reader may see.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "typedColumnsOmitted": {
+            "description": "There were others: the record has a limit, or it cannot be told whether the reader may see them.",
+            "type": "boolean"
+          },
+          "wholeProject": {
+            "description": "The whole project moved, not from some month on.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "at",
+          "byDisplayName",
+          "fromVersion",
+          "toVersion",
+          "fromPeriodKey",
+          "typedColumns",
+          "typedColumnsOmitted",
+          "wholeProject"
+        ],
+        "type": "object"
+      },
+      "DocumentVersionMovesDto": {
+        "description": "Moves of the project of the document to other versions of the template, newest first (F191).",
+        "properties": {
+          "moves": {
+            "description": "The moves since the document was created; empty - none since the system began to keep them.",
+            "items": {
+              "$ref": "#/components/schemas/DocumentVersionMoveDto"
+            },
+            "type": "array"
+          },
+          "olderOmitted": {
+            "description": "The project has older moves that are not here.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "moves",
+          "olderOmitted"
         ],
         "type": "object"
       },
@@ -16920,6 +17497,17 @@
             "description": "`Error` — власна помилка комірки (корінь); `Blocked` — комірки, не оновлені через помилку в\n        Source, корінь якої в переліку не показаний (адреса — перша з таких комірок).",
             "type": "string"
           },
+          "miss": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RegistryMissDto",
+                "description": "The registry search that found nothing (`#N/A`); `null` - as in the slice of the table."
+              }
+            ]
+          },
           "monthNumber": {
             "description": "✎ LAND-YEAR L6: місяць (1..12) періоду, у якому лежить помилка, — лише документ річної розкладки\n(`YearWithMonthColumns`); `null` — інша розкладка.",
             "format": "int32",
@@ -17070,7 +17658,7 @@
             ]
           },
           "source": {
-            "description": "✎ D-603: що замінено — `\"Formula\"` чи `\"Pi\"`.",
+            "description": "✎ D-603: що замінено — `\"Formula\"`, `\"Pi\"` чи `\"None\"`.",
             "type": "string"
           }
         },
@@ -17520,7 +18108,7 @@
             ]
           },
           "lowSumVersions": {
-            "description": "Those of them with 0 &lt; Σ &lt; 90 %: most likely an incomplete composition.",
+            "description": "Those of them with 0 &lt; Σ below the limit of the sum rule (lowSumBelow): most likely an incomplete composition.",
             "format": "int32",
             "type": "integer"
           },
@@ -17630,6 +18218,11 @@
       "GasSumCheckDto": {
         "description": "The comparison of the sum of the components with 100 %, as the rule of the registry of cases sets it.",
         "properties": {
+          "lowSumBelow": {
+            "description": "Below this sum, mol %, a composition is most likely incomplete: as the rule sets it, otherwise 90.",
+            "format": "decimal",
+            "type": "string"
+          },
           "registryCode": {
             "description": "Code of the registry of cases that holds the rule.",
             "type": "string"
@@ -17653,7 +18246,8 @@
         "required": [
           "registryCode",
           "ruleCode",
-          "tolerance"
+          "tolerance",
+          "lowSumBelow"
         ],
         "type": "object"
       },
@@ -19492,6 +20086,30 @@
         ],
         "type": "object"
       },
+      "IncompleteSumDto": {
+        "description": "The sum of parts of which a check reads the limit of an incomplete sum. A rule over another sum has no use for the limit.",
+        "properties": {
+          "child": {
+            "description": "Code of the registry of the parts.",
+            "type": "string"
+          },
+          "field": {
+            "description": "Field that is added up.",
+            "type": "string"
+          },
+          "target": {
+            "description": "The sum the rule asks for.",
+            "format": "decimal",
+            "type": "string"
+          }
+        },
+        "required": [
+          "child",
+          "field",
+          "target"
+        ],
+        "type": "object"
+      },
       "InputClosedMark": {
         "description": "\"Recalculated after input closed\": the month, and what happened in it.",
         "properties": {
@@ -20099,6 +20717,20 @@
               "string"
             ]
           },
+          "errorDetails": {
+            "description": "The whole reason when `error` had to leave entries of a list out; `null` - that one is whole, or\n`errorDetailsWithheld`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "errorDetailsWithheld": {
+            "description": "There is a whole reason, but the reader does not see everything in the document of the job, and the reason may name\nsuch a sheet; `null` - nothing is withheld.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "estimatedStartAt": {
             "description": "✎ PERF-10: ОРІЄНТОВНИЙ старт (UTC) — медіана кроку за добу × кроки попереду ÷ місця; `null` — оцінити нема з чого.",
             "format": "date-time",
@@ -20210,6 +20842,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "canRepeat": {
+            "description": "Whether the reader of the list may repeat this job: only a failed one, of a kind and with the rights that the repeat asks for. `null` - nobody asked.",
+            "type": [
+              "null",
+              "boolean"
             ]
           },
           "correlationId": {
@@ -23364,6 +24003,51 @@
         ],
         "type": "object"
       },
+      "MixedUnitsDto": {
+        "description": "Formulas of one table that combine amounts of rows with different units.",
+        "properties": {
+          "chosenInRows": {
+            "description": "A person chooses the unit in each row, so it may be any.",
+            "type": "boolean"
+          },
+          "formulas": {
+            "description": "Number of formulas.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "namesL10n": {
+            "description": "Columns of the first formulas; for a formula of a whole row, the row.",
+            "items": {
+              "$ref": "#/components/schemas/LocalizedText"
+            },
+            "type": "array"
+          },
+          "sheetNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Sheet name."
+          },
+          "tableNameL10n": {
+            "$ref": "#/components/schemas/LocalizedText",
+            "description": "Table name."
+          },
+          "unitsL10n": {
+            "description": "The units the template gives; empty when each row gets its unit in the document.",
+            "items": {
+              "$ref": "#/components/schemas/LocalizedText"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "sheetNameL10n",
+          "tableNameL10n",
+          "namesL10n",
+          "formulas",
+          "unitsL10n",
+          "chosenInRows"
+        ],
+        "type": "object"
+      },
       "MonthColumnRefDto": {
         "description": "✎ W15z M4: місячна колонка таблиці аркуша — код і місяць (без стану).",
         "properties": {
@@ -23436,6 +24120,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "unapprovedSourcePeriodKind": {
+            "description": "Name of the `PeriodKind` of the project of the source (J17); `null` - no obstacle, or not known.",
+            "type": [
+              "null",
+              "string"
             ]
           }
         },
@@ -23580,6 +24271,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "unapprovedSourcePeriodKind": {
+            "description": "As in MonthColumnStatusDto.",
+            "type": [
+              "null",
+              "string"
             ]
           }
         },
@@ -24916,39 +25614,6 @@
         ],
         "type": "object"
       },
-      "PagedResultOfCellChangeView": {
-        "description": "Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —\nперевіряється архітектурним тестом.",
-        "properties": {
-          "items": {
-            "description": "Елементи сторінки.",
-            "items": {
-              "$ref": "#/components/schemas/CellChangeView"
-            },
-            "type": "array"
-          },
-          "nextCursor": {
-            "description": "Курсор наступної сторінки; `null` — кінець.",
-            "type": [
-              "null",
-              "string"
-            ]
-          },
-          "totalCount": {
-            "description": "Загальна кількість; `null`, якщо підрахунок дорогий.",
-            "format": "int32",
-            "type": [
-              "null",
-              "integer"
-            ]
-          }
-        },
-        "required": [
-          "items",
-          "nextCursor",
-          "totalCount"
-        ],
-        "type": "object"
-      },
       "PagedResultOfCollectionRunView": {
         "description": "Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —\nперевіряється архітектурним тестом.",
         "properties": {
@@ -25771,6 +26436,17 @@
               "array"
             ]
           },
+          "leftOut": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RowsLeftOutDto",
+                "description": "F13: new rows that approved months do not take; `null` - every month takes them."
+              }
+            ]
+          },
           "outOfWindow": {
             "description": "Адреси `rowKey:columnCode` комірок, записаних за політикою `Warn`\nпоза вікном доступу (`ФВ-2.16`, `D-239`): у журналі вони\nпозначені `IsOutOfWindow`. Порожній — таких не було.",
             "items": {
@@ -26157,6 +26833,14 @@
             "description": "`Year*100 + Sequence`; він же ключ партиції.",
             "format": "int32",
             "type": "integer"
+          },
+          "periodStart": {
+            "description": "First calendar day of the period: it does not follow from the key in a project of quarters.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "reopenedUntil": {
             "description": "Якщо період відкрито повторно — до якого моменту.",
@@ -27886,6 +28570,71 @@
         ],
         "type": "object"
       },
+      "PermitTaskItemDto": {
+        "description": "A permit that documents use and nothing follows.",
+        "properties": {
+          "endsInDays": {
+            "description": "Days until then; zero or less - it has ended.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "endsOn": {
+            "description": "The first day it is not in force.",
+            "format": "date",
+            "type": "string"
+          },
+          "id": {
+            "description": "The permit.",
+            "format": "int64",
+            "type": "integer"
+          },
+          "number": {
+            "description": "Its number.",
+            "type": "string"
+          },
+          "typeCode": {
+            "description": "Code of its type.",
+            "type": "string"
+          },
+          "typeNameL10n": {
+            "additionalProperties": {
+              "type": "string"
+            },
+            "description": "Name of its type.",
+            "type": "object"
+          }
+        },
+        "required": [
+          "id",
+          "number",
+          "typeCode",
+          "typeNameL10n",
+          "endsOn",
+          "endsInDays"
+        ],
+        "type": "object"
+      },
+      "PermitTasksDto": {
+        "description": "F295: the permits the caller has to replace, the most urgent first.",
+        "properties": {
+          "hasMore": {
+            "description": "There are more than Items.",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "The permits: the ended ones first, then by the day of the end.",
+            "items": {
+              "$ref": "#/components/schemas/PermitTaskItemDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "items",
+          "hasMore"
+        ],
+        "type": "object"
+      },
       "PermitTypeColumnDto": {
         "description": "Стовпець таблиці типу дозволу (і поле шапки) — у запиті й у відповіді (Permits, PM-03).",
         "properties": {
@@ -28818,6 +29567,13 @@
             "format": "int32",
             "type": "integer"
           },
+          "periodKinds": {
+            "description": "Kinds of the projects that have the period: 202602 is February in one of them and the second quarter in another.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "state": {
             "type": "string"
           },
@@ -28941,6 +29697,13 @@
           "periodKey": {
             "format": "int32",
             "type": "integer"
+          },
+          "periodKind": {
+            "description": "Kind of the periods of the document's project.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "rowKey": {
             "type": "string"
@@ -32771,6 +33534,17 @@
             "format": "int32",
             "type": "integer"
           },
+          "incompleteSum": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/IncompleteSumDto",
+                "description": "The sum of which a check reads the parameter `incompleteBelow` of a rule; `null` - of none."
+              }
+            ]
+          },
           "isTemporal": {
             "description": "Чи мають записи вікно чинності.",
             "type": "boolean"
@@ -33085,6 +33859,13 @@
             },
             "description": "Значення полів: код поля → текст в інваріантному форматі, який приймає\n`POST …/entries`; `null` — поле не заповнене.",
             "type": "object"
+          },
+          "version": {
+            "description": "Version for `RegistryEntryUpsertDto.BaseVersion` of the next save; `null` - the names of a document, without values.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -33359,6 +34140,13 @@
             "description": "Чи записано зміни.",
             "type": "boolean"
           },
+          "changedFields": {
+            "description": "Codes of every field the file changes in existing records, also of the changes not shown in `Changes`.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
           "changes": {
             "description": "Зміни значень полів НАЯВНИХ записів, які файл приносить (у перевірці `dryRun`) або приніс:\nстаре й нове значення текстом; не більше за 1000 (Y5-07).",
             "items": {
@@ -33535,6 +34323,13 @@
       "RegistryEntryUpsertDto": {
         "description": "Створення або оновлення запису довідника.",
         "properties": {
+          "baseVersion": {
+            "description": "Version the form was opened with (`RegistryEntryDetailDto.Version`). A field of this save that was changed since is\n`409 entryFieldsChanged`, changes of other fields stay;\n`null` - not compared.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "code": {
             "description": "Стабільний код; не змінюється при перейменуванні (`ФВ-8.8`).",
             "type": "string"
@@ -34054,6 +34849,11 @@
             "description": "`Open` або `Grace`.",
             "type": "string"
           },
+          "projectId": {
+            "description": "Project of the document: its kind tells what the period is.",
+            "format": "int32",
+            "type": "integer"
+          },
           "via": {
             "description": "What reads the registry, sorted: `methodology:&lt;code&gt;`, or `formula:&lt;sheet&gt;.&lt;table&gt;` for a formula of the template.",
             "items": {
@@ -34557,6 +35357,24 @@
           "sourceUnitCode",
           "targetUnitCode",
           "isActive"
+        ],
+        "type": "object"
+      },
+      "RegistryMissDto": {
+        "description": "A registry search of a formula that found no record.",
+        "properties": {
+          "registry": {
+            "description": "Name of the registry in the language of the reader.",
+            "type": "string"
+          },
+          "value": {
+            "description": "Value that was looked for, cut to 100 characters; the parts of a compound key with commas.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "registry",
+          "value"
         ],
         "type": "object"
       },
@@ -35074,6 +35892,39 @@
           "isActive",
           "childCount",
           "isMatch"
+        ],
+        "type": "object"
+      },
+      "RegistryValueReadersDto": {
+        "description": "Which formulas and scripts read the values a person is about to change.",
+        "properties": {
+          "items": {
+            "description": "The first ones, the certain before the others; empty without the names.",
+            "items": {
+              "$ref": "#/components/schemas/UsageItemDto"
+            },
+            "type": "array"
+          },
+          "mayRead": {
+            "description": "How many of them may read these values: it cannot be told from their text.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "namesShown": {
+            "description": "The names are given; only to a person who may see where the registry is used.",
+            "type": "boolean"
+          },
+          "total": {
+            "description": "All of them.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "total",
+          "mayRead",
+          "namesShown",
+          "items"
         ],
         "type": "object"
       },
@@ -35894,6 +36745,22 @@
               "type": "string"
             },
             "type": "array"
+          },
+          "viewsRebuildFailedAt": {
+            "description": "When (UTC) the last rebuild of these views ended without finishing: new documents may be missing until it is repeated. `null` - it\nfinished, or runs now.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "viewsRebuildingSince": {
+            "description": "Since when (UTC) the report views of one of its templates are being built again: until this ends, new documents may be missing.\n`null` - they are not.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -37215,6 +38082,10 @@
       "RowDto": {
         "description": "Рядок зі значеннями. Ключ у Cells — код колонки.",
         "properties": {
+          "addedAfterApproval": {
+            "description": "The page of a year shows a row added after its first month was approved: not counted in the columns that say so\n(`ColumnDto.LeavesLateRowsOut`) until that month is returned to work.",
+            "type": "boolean"
+          },
           "cells": {
             "additionalProperties": {},
             "description": "Значення; ключ — код колонки. Присутній ключ зі значенням\n            `null` означає <b>явну порожнечу</b>, відсутній ключ — «не заповнювали» (R-B4).",
@@ -37276,6 +38147,14 @@
                 "description": "Стиль рядка шаблону (`RowDef.StyleId` → `StyleDef`); `null` — стилю рядка немає (для\nдинамічного рядка, якого немає в шаблоні, — завжди `null`). Порядок шарів у сітці: стиль колонки, стиль\nрядка, користувацьке оформлення, умовний формат."
               }
             ]
+          },
+          "unitId": {
+            "description": "Unit of the numbers in this row, for the columns that have none of their own; `null` - not set.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -37291,6 +38170,17 @@
       "RowKeyResponse": {
         "description": "Створений рядок динамічної таблиці.",
         "properties": {
+          "leftOut": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/RowsLeftOutDto",
+                "description": "F13: the approved months that do not take the row; `null` - every month takes it."
+              }
+            ]
+          },
           "recalculationJobId": {
             "description": "Задача формул нового рядка (колонки `SHEETNAME()`); `null` — задачі немає. Клієнт стежить за нею, як за\n`recalculationJobId` PATCH.",
             "type": [
@@ -37685,6 +38575,41 @@
         },
         "required": [
           "rowKeys"
+        ],
+        "type": "object"
+      },
+      "RowsLeftOutDto": {
+        "description": "F13: new rows that approved months do not take. They count there only after the month is returned to work.",
+        "properties": {
+          "hiddenMonths": {
+            "description": "There are others, which he may not see.",
+            "type": "boolean"
+          },
+          "months": {
+            "description": "The approved months the reader may see, named by the kind of the periods of the project; `null` - he sees none of them.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "rowNames": {
+            "description": "The first of the rows, as the table shows them: the number of the row, never a technical key.",
+            "items": {
+              "type": "string"
+            },
+            "type": "array"
+          },
+          "rows": {
+            "description": "How many rows there are.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "months",
+          "hiddenMonths",
+          "rowNames",
+          "rows"
         ],
         "type": "object"
       },
@@ -40835,6 +41760,13 @@
       "SetValidityRequest": {
         "description": "Запит на зміну вікна дії запису довідника.",
         "properties": {
+          "baseVersion": {
+            "description": "Version the dates were read with (`RegistryEntryDetailDto.Version`). A date of this save that was changed since is\n`409 entryFieldsChanged`; `null` - not compared.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "from": {
             "description": "Початок дії; `null` — без обмеження.",
             "format": "date",
@@ -41080,6 +42012,11 @@
               "$ref": "#/components/schemas/SheetActivityItem"
             },
             "type": "array"
+          },
+          "mayMissEntries": {
+            "default": false,
+            "description": "Some entries may be missing: the moves of the project leave it open to which column they belong.",
+            "type": "boolean"
           },
           "nextCursor": {
             "description": "Непрозорий курсор наступної сторінки; `null` — далі нічого немає.",
@@ -42848,6 +43785,14 @@
               "string"
             ]
           },
+          "gapOverDays": {
+            "description": "F294: the gap is older than the days looked back, so OldestGap is only the edge of the look-back and not the day the\nreading stopped; `null` - the date is the real one.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "id": {
             "description": "Ідентифікатор сутності.",
             "format": "int32",
@@ -42880,7 +43825,7 @@
             ]
           },
           "oldestGap": {
-            "description": "Початок найстарішої непокритої прогалини; `null` — покриття суцільне.",
+            "description": "Початок найстарішої непокритої прогалини; `null` — покриття суцільне. ⚠ F294: the time since the last read is no gap while the next\nread of the schedule is not due yet, or when the entity never had a schedule (it is read by hand) and the last read succeeded; an entity never read, and one not read as points (registry, view, event template) has no gap.",
             "format": "date-time",
             "type": [
               "null",
@@ -42905,6 +43850,27 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "removalBlocked": {
+            "default": false,
+            "description": "F294: there is no gap in the reading; OldestGap is the moment when a mass deletion of events was stopped by the limit\nand waits for a person.",
+            "type": "boolean"
+          },
+          "scheduleOff": {
+            "default": false,
+            "description": "F294: the entity has a schedule, and it is switched off: nothing is read by itself any more, so the time since the last read is a gap.",
+            "type": "boolean"
+          },
+          "target": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/SourceEntityTarget",
+                "description": "Where the entity writes; `null` - nowhere yet (F294)."
+              }
             ]
           },
           "transport": {
@@ -42947,6 +43913,69 @@
           "validToInclusive"
         ],
         "type": "object"
+      },
+      "SourceEntityTarget": {
+        "description": "Where a collection entity writes (F294).",
+        "properties": {
+          "code": {
+            "description": "Its code; `null` - no right.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "id": {
+            "description": "Identifier of the calculation or of the registry; `null` - the reader has no right to see it.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "kind": {
+            "$ref": "#/components/schemas/SourceEntityTargetKind",
+            "description": "External calculation or registry."
+          },
+          "methodologyCode": {
+            "description": "Code of this methodology.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "methodologyId": {
+            "description": "Methodology of the calculation.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "nameL10n": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/LocalizedText",
+                "description": "Name of the registry; `null` - a calculation, or no right."
+              }
+            ]
+          }
+        },
+        "required": [
+          "kind",
+          "id",
+          "code"
+        ],
+        "type": "object"
+      },
+      "SourceEntityTargetKind": {
+        "description": "What a collection entity writes to.",
+        "enum": [
+          "Calculation",
+          "Registry"
+        ]
       },
       "SourceEvent": {
         "description": "Подія джерела — нейтральне поняття ядра (V-16); у PI AF це Event Frame.",
@@ -43577,6 +44606,13 @@
               "integer"
             ]
           },
+          "periodKind": {
+            "description": "`PeriodKind` of the project of the document: what int? SourceEventRowDto.PeriodKey is called.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "primaryElement": {
             "description": "Первинний елемент події (Location/Equipment) у ключовому вигляді — верхній регістр; `null` — не зберігся.",
             "type": [
@@ -44055,9 +45091,16 @@
             ]
           },
           "sourcePeriodKey": {
-            "description": "Місяць документа-джерела `yyyyMM`.",
+            "description": "Period of the source document that has the month (J17): 202602 is February or the second quarter.",
             "format": "int32",
             "type": "integer"
+          },
+          "sourcePeriodKind": {
+            "description": "Name of the `PeriodKind` of the project of the source; `null` - not known, the key is a month.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "sourceProjectCode": {
             "description": "Код проєкту документа-джерела; `null` — читач не може відкрити документ-джерело.",
@@ -44878,6 +45921,13 @@
               "null",
               "integer"
             ]
+          },
+          "unapprovedSourcePeriodKind": {
+            "description": "Name of the `PeriodKind` of the project of the source (J17); `null` - no obstacle, or not known.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -44897,6 +45947,13 @@
             "type": [
               "null",
               "integer"
+            ]
+          },
+          "anchorUnapprovedSourcePeriodKind": {
+            "description": "Name of the `PeriodKind` of the project of that source (J17); `null` - no obstacle, or not known.",
+            "type": [
+              "null",
+              "string"
             ]
           },
           "monthColumnCodes": {
@@ -45168,6 +46225,13 @@
             "description": "Month.",
             "format": "int32",
             "type": "integer"
+          },
+          "periodKind": {
+            "description": "Name of the `PeriodKind` of the project; `null` - a publication stored before it was written.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -45545,6 +46609,13 @@
             "description": "Період повідомлення.",
             "format": "int32",
             "type": "integer"
+          },
+          "periodKind": {
+            "description": "Name of the `PeriodKind` of the project: 202602 is February or the second quarter; `null` - not known.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "sheetCode": {
             "description": "✎ Порція 6: аркуш таблиці — посилання веде саме на неї.",
@@ -45952,6 +47023,26 @@
           "Static",
           "PerPeriodInstance"
         ]
+      },
+      "TableMonthInstanceDto": {
+        "description": "A month of a table that has its own rows in every month.",
+        "properties": {
+          "periodKey": {
+            "description": "Month.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "tableInstanceId": {
+            "description": "The table in that month.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "periodKey",
+          "tableInstanceId"
+        ],
+        "type": "object"
       },
       "TablePagingDto": {
         "description": "doc-server-paging (PR 1): Options `Documents:Paging` and the page size derived for one table.",
@@ -46835,13 +47926,21 @@
             "description": "Result columns that stay empty.",
             "format": "int32",
             "type": "integer"
+          },
+          "mixedUnits": {
+            "description": "Formulas that combine amounts of rows with different units.",
+            "items": {
+              "$ref": "#/components/schemas/MixedUnitsDto"
+            },
+            "type": "array"
           }
         },
         "required": [
           "connectedColumns",
           "leftColumns",
           "connected",
-          "left"
+          "left",
+          "mixedUnits"
         ],
         "type": "object"
       },
@@ -50193,6 +51292,13 @@
       "UnarchiveProjectResult": {
         "description": "Чим закінчився запит повернення.",
         "properties": {
+          "jobId": {
+            "description": "The job that opens the project; only with string UnarchiveProjectHandler.ReturningState.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "projectId": {
             "description": "Проєкт.",
             "format": "int32",
@@ -50207,7 +51313,7 @@
             ]
           },
           "state": {
-            "description": "string UnarchiveProjectHandler.ActiveState або string UnarchiveProjectHandler.PendingRestoreState.",
+            "description": "string UnarchiveProjectHandler.ActiveState, string UnarchiveProjectHandler.PendingRestoreState or string UnarchiveProjectHandler.ReturningState.",
             "type": "string"
           },
           "window": {
@@ -50229,6 +51335,57 @@
         ],
         "type": "object"
       },
+      "UnarchiveReturnView": {
+        "description": "H14: the return of a project that runs as a job, for everybody who manages the project.",
+        "properties": {
+          "error": {
+            "description": "Why it failed, in the language of the reader; only for `Failed`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "jobId": {
+            "description": "Job.",
+            "type": "string"
+          },
+          "mayStop": {
+            "description": "Whether the reader may stop it: it runs, and he started it or may stop the jobs of others.",
+            "type": "boolean"
+          },
+          "message": {
+            "description": "What it does now, in the language of the reader.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "percent": {
+            "description": "Progress, 0-100.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "state": {
+            "description": "`Queued`, `Running`, `Failed` or `Cancelled`.",
+            "type": "string"
+          },
+          "updatedAtUtc": {
+            "description": "When it said so last (UTC).",
+            "format": "date-time",
+            "type": "string"
+          }
+        },
+        "required": [
+          "jobId",
+          "state",
+          "percent",
+          "message",
+          "error",
+          "updatedAtUtc",
+          "mayStop"
+        ],
+        "type": "object"
+      },
       "UnarchiveStateView": {
         "description": "✎ P8b: стан повернення проєкту з архіву для вкладки Lifecycle.",
         "properties": {
@@ -50247,6 +51404,17 @@
             "description": "Проєкт.",
             "format": "int32",
             "type": "integer"
+          },
+          "return": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/UnarchiveReturnView",
+                "description": "The job that opens the project now, or the last one that did not open it; `null` - neither."
+              }
+            ]
           }
         },
         "required": [
@@ -50264,7 +51432,9 @@
           "ChangedByPerson",
           "SeveralTemplates",
           "YearColumn",
-          "Cycle"
+          "Cycle",
+          "OtherUnit",
+          "SeveralUnits"
         ]
       },
       "UncoveredColumn": {
@@ -50529,6 +51699,35 @@
           "id",
           "code",
           "dimensionId"
+        ],
+        "type": "object"
+      },
+      "UnitTotalDto": {
+        "description": "Total of the rows of one unit.",
+        "properties": {
+          "count": {
+            "description": "How many cells took part.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sum": {
+            "description": "Sum of the addends.",
+            "format": "decimal",
+            "type": "string"
+          },
+          "unitId": {
+            "description": "Unit; `null` - the rows whose unit is not known.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          }
+        },
+        "required": [
+          "unitId",
+          "sum",
+          "count"
         ],
         "type": "object"
       },
@@ -51567,6 +52766,11 @@
             "description": "Текст виразу.",
             "type": "string"
           },
+          "isRule": {
+            "default": false,
+            "description": "A rule of validation: it may read a methodology's results, a formula may not.",
+            "type": "boolean"
+          },
           "rowKey": {
             "description": "Рядок формули; `null` для формул рівня колонки.",
             "type": [
@@ -51648,6 +52852,14 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "numbers": {
+            "description": "How many issues the finding stands for: the line about the numbers that are not listed; `null` - one.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "periodKey": {
@@ -52005,7 +53217,7 @@
             ]
           },
           "kind": {
-            "description": "`Added` — нове в цільовій версії; `Removed` — зникає без даних;\n        `Lost` — зникає разом із введеними значеннями; `Modified` —\n        змінюється тлумачення (тип, одиниця, довідник, обов'язковість);\n        `Presentation` — лише вигляд.",
+            "description": "`Added` — нове в цільовій версії; `Removed` — зникає без даних;\n        `Lost` — зникає разом із введеними значеннями; `Modified` —\n        змінюється тлумачення (тип, одиниця, довідник, обов'язковість);\n        `Presentation` — лише вигляд; `NumberWithoutFormula` — calculated numbers that go with their formula\n        (Values of them, NewValue names the months);\n        `TypedNotOnYearSheet` - numbers typed over a formula in months the year sheet does not show (counted and named the same way).",
             "type": "string"
           },
           "newValue": {
@@ -52604,6 +53816,13 @@
             "description": "Звітний період.",
             "format": "int32",
             "type": "integer"
+          },
+          "periodKind": {
+            "description": "Name of the `PeriodKind` of the project (J17), filled by the list; `null` - not known.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "sheetCode": {
             "description": "Код аркуша; `null` — визначення вже немає.",
@@ -53558,17 +54777,17 @@
             "content": {
               "application/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PagedResultOfCellChangeView"
+                  "$ref": "#/components/schemas/CellChangePage"
                 }
               },
               "text/json": {
                 "schema": {
-                  "$ref": "#/components/schemas/PagedResultOfCellChangeView"
+                  "$ref": "#/components/schemas/CellChangePage"
                 }
               },
               "text/plain": {
                 "schema": {
-                  "$ref": "#/components/schemas/PagedResultOfCellChangeView"
+                  "$ref": "#/components/schemas/CellChangePage"
                 }
               }
             },
@@ -70211,6 +71430,68 @@
         ]
       }
     },
+    "/api/v1/documents/{id}/opening": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentOpeningDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentOpeningDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentOpeningDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Opens a document whose link names no month: the month it opens on, the calendar of its project, the card and the tables of that month.\nThe right is `Document.View`.",
+        "tags": [
+          "Documents"
+        ]
+      }
+    },
     "/api/v1/documents/{id}/purge": {
       "post": {
         "description": "Тіло — набраний ключ документа (точний збіг) і обов'язкова причина (`422 ECR-DOC-0422`: `purgeCodeMismatch`,\n`purgeReasonRequired`). Відмова `409 ECR-DOC-0409`: `purgeArchived` (B69), `purgeHasEventMap`,\n`purgeHasDependants` (B80). Одна транзакція; подія журналу безпеки `DocumentDeletedWithData` з причиною й\nпідсумком. Проєкт і сусідні документи лишаються.",
@@ -72973,6 +74254,87 @@
         "summary": "Останній результат перевірки. Право `Document.View`.",
         "tags": [
           "Documents"
+        ]
+      }
+    },
+    "/api/v1/documents/{id}/version-moves": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Document.",
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int64",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "Period: only moves that touched it.",
+            "in": "query",
+            "name": "periodKey",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "A document of the year layout: moves that touched any month of the year of the period.",
+            "in": "query",
+            "name": "year",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentVersionMovesDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentVersionMovesDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/DocumentVersionMovesDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "F191: moves of the project of the document to other versions of the template, newest first: who, when, from what to what, and the columns\nwhose typed numbers the next load of a source may replace. Right `Document.View`; only columns the reader may see are named.",
+        "tags": [
+          "DocumentWorkflowHistory"
         ]
       }
     },
@@ -76814,6 +78176,76 @@
         "summary": "Змінює назву й склад набору (`baseVersion` обов'язкова).",
         "tags": [
           "MeEditorSets"
+        ]
+      }
+    },
+    "/api/v1/me/permit-tasks": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Rows at most, 1..200 (50 by default).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "description": "For the number on a button: the places may be up to five minutes old, the rights of the caller never. Without it the answer is exact.",
+            "in": "query",
+            "name": "counter",
+            "schema": {
+              "default": false,
+              "type": "boolean"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermitTasksDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermitTasksDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/PermitTasksDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          }
+        },
+        "summary": "Permits that documents use and nothing follows, ended or ending within 30 days, the most urgent first. Rights: `Registry.View`\nand `Registry.EditData` (or a grant to write the type); only documents that the caller sees count. Computed on the fly: the row is\ngone as soon as the replacement is active.",
+        "tags": [
+          "MePermitTasks"
         ]
       }
     },
@@ -90762,7 +92194,7 @@
         ]
       },
       "post": {
-        "description": "⚠ Обидва результати — `200`: `202` у цьому API означає задачу з `jobId`, а запит черги — не задача.\n`409 ECR-PRD-0409`: `unarchivePending` (уже поставлено), `unarchiveNotArchived`,\n`unarchiveInProgress`, `templateWindowWider`; `422`: `unarchiveReasonRequired`,\n`unarchiveWindowTooShort`, зміщення поза межами; `403` — без права, гранта чи видимості всіх документів.",
+        "description": "⚠ Обидва результати — `200`: `202` у цьому API означає задачу з `jobId`, а запит черги — не задача.\n`202` (`state = Returning`, `jobId`): the typed numbers of the returned year have still to be marked, a job does it and opens\nthe project; a second press gets the same job. Its progress is in `GET` (`return`).\n`409 ECR-PRD-0409`: `unarchivePending` (уже поставлено), `unarchiveNotArchived`,\n`unarchiveInProgress`, `templateWindowWider`; `422`: `unarchiveReasonRequired`,\n`unarchiveWindowTooShort`, зміщення поза межами; `403` — без права, гранта чи видимості всіх документів.",
         "parameters": [
           {
             "description": "Проєкт.",
@@ -90817,6 +92249,26 @@
               }
             },
             "description": "OK"
+          },
+          "202": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnarchiveProjectResult"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnarchiveProjectResult"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/UnarchiveProjectResult"
+                }
+              }
+            },
+            "description": "Accepted"
           },
           "403": {
             "content": {
@@ -95475,6 +96927,78 @@
         "summary": "Де використано довідник. Право `Registry.EditDefinition` (`BE-24`).",
         "tags": [
           "Registries"
+        ]
+      }
+    },
+    "/api/v1/registries/{code}/value-readers": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Registry code.",
+            "in": "path",
+            "name": "code",
+            "required": true,
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Codes of the fields with a changed value.",
+            "in": "query",
+            "name": "field",
+            "schema": {
+              "items": {
+                "type": "string"
+              },
+              "type": "array"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryValueReadersDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryValueReadersDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/RegistryValueReadersDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Which formulas and scripts read the values about to be changed. Right `Registry.EditData` or the grant `Write`.",
+        "tags": [
+          "RegistryValueReaders"
         ]
       }
     },
@@ -112767,6 +114291,9 @@
       "name": "MeEditorSets"
     },
     {
+      "name": "MePermitTasks"
+    },
+    {
       "name": "MeProjectTasks"
     },
     {
@@ -112897,6 +114424,9 @@
     },
     {
       "name": "RegistryRows"
+    },
+    {
+      "name": "RegistryValueReaders"
     },
     {
       "name": "ReportDatasets"

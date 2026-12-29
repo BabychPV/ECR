@@ -51,7 +51,7 @@ namespace Ecr.Application.Tests.Calculations;
 /// ⚠ Запис ребер у SQL (<c>RegistryUseStore</c>) і тест
 /// <c>Публікація_записує_використання</c> — окремий крок на реальній БД; тут — порт у пам'яті.
 /// </remarks>
-public sealed class MethodologyRegistryPublishTests
+public sealed partial class MethodologyRegistryPublishTests
 {
     private const int Author = 7;
     private const int Reviewer = 9;
@@ -651,6 +651,24 @@ public sealed class MethodologyRegistryPublishTests
                 _module, _store, _formulas, _bindings, _units, _uow, _audit, _access, _user, _clock,
                 _registries, _keys, _uses, sourceDocuments: Sources)
             .HandleAsync(VersionId, "AC-14", From, CancellationToken.None);
+
+    /// <summary>F333: a methodology does not get the header of the document; the refusal names the field and the way round.</summary>
+    /// <remarks>Mutation: remove <c>HeaderReads.Problems</c> from the publication - the version is published.</remarks>
+    [Theory]
+    [InlineData("HDR.Train * 2")]
+    [InlineData("IF(1 = 1, 0, -ROUND(HDR.Train, 2))")]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Finding", "F333")]
+    public async Task A_formula_that_reads_the_document_header_is_not_published(string expression)
+    {
+        Formulas([Formula(1, "M", expression)]);
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(PublishWithSources);
+
+        Assert.Equal("err.ECR-CALC-0422.publishChecksFailed", error.Details!["messageKey"]);
+        Assert.Contains("M: A methodology does not get the document header, so it cannot read \"Train\"", error.Message, StringComparison.Ordinal);
+        Assert.False(_version.IsPublished);
+    }
 
     private void Script(string text)
     {

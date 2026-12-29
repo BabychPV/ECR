@@ -16,7 +16,7 @@ namespace Ecr.Api.Tests;
 /// kept in January, with the default 9. The move of a document writes the pair (approval, column); here the test writes it.
 /// </summary>
 /// <remarks>MUTATION: let <c>RowStore.GetLateColumnsAsync</c> return nothing - every test of this file is red.</remarks>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorLateRowsTests
 {
     /// <summary>
     /// The approved January has a page of its own: the cell is empty there and the column says why. October, which nobody approved,

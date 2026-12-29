@@ -178,15 +178,23 @@ public sealed class LayerRulesTests
         // Names of the month columns that were read by key just above: twelve a table and version. A name left out would be offered to a second value.
         ("src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs", "SqlQuery<MonthNameRow>", 1),
 
+        // At most one row for each template: those whose report views are behind. One left out would call its data sets current (F336).
+        ("src/Ecr.Infrastructure/Persistence/ReportDatasetStore.cs", "SqlQuery<ReportViewRebuild>", 1),
+
         // One row for each column of the edit, read by its key; a column left out would leave the months that read it without their mark.
-        ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<WrittenColumn>", 1),
         ("src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs", "SqlQuery<ColumnOfVersion>", 1),
 
-        // At most two rows for each sheet of one document; a sheet left out would be approved without a word about it.
-        ("src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs", "SqlQuery<OwnMonth>", 1),
+        // At most two rows for each table of one document; a table left out would let its sheet be approved without a word about it.
+        ("src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs", "SqlQuery<OwnTable>", 1),
 
         // One row for each column changed in another month of the year; one left out could name the wrong person.
         ("src/Ecr.Infrastructure/Persistence/ChangedInputStore.cs", "SqlQuery<OtherMonth>", 1),
+
+        // The archived ones of the asked months, each found by its key: at most as many as were asked. One left out would lose its note.
+        ("src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs", "SqlQuery<int>", 1),
+
+        // The columns are the parameter; a filler left out would empty numbers that a methodology or a rollup gives.
+        ("src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.WithoutFormula.cs", "SqlQuery<int>", 1),
 
         // Time zones of the projects decide when a role ends; a cut ends it by a wrong midnight, a refusal closes the sign-in.
         ("src/Ecr.Infrastructure/Security/RoleValidityZones.cs", "db.Projects", 1),
@@ -226,9 +234,6 @@ public sealed class LayerRulesTests
         // The documents of the list and its months are in the two queries this one joins; one row for each document and column with a late edit.
         ("src/Ecr.Infrastructure/Persistence/DocumentStore.cs", "from l in late", 1),
 
-        // Not a whole table: the document and the month are in the query this one is built on.
-        ("src/Ecr.Infrastructure/Persistence/RowStore.cs", "TableInstancesQuery(db, documentId, periodKey)", 1),
-
         // The rows of one page: their ids are the parameter, each a seek.
         ("src/Ecr.Infrastructure/Persistence/CellStyleStore.cs", "FROM OPENJSON({ids})", 1),
 
@@ -237,6 +242,10 @@ public sealed class LayerRulesTests
 
         // Reads no table: one row for each month the caller put into the parameter.
         ("src/Ecr.Infrastructure/Persistence/MonthTemplateVersions.cs", "FROM OPENJSON({json})", 1),
+
+        // The permits are the parameter, the text of the command stands in a constant: one row for each permit and document that uses it, as the same
+        // question to the cells and the archive gives. They are counted together, so a limit would give a wrong number of documents (F340).
+        ("src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs", "SqlQuery<ArchivedEntryUsage.EntryDocument>", 1),
     ];
 
     /// <summary>
@@ -344,7 +353,17 @@ public sealed class LayerRulesTests
             last = text.LastIndexOf("select new", StringComparison.Ordinal);
         }
 
-        return last >= 0 && System.Text.RegularExpressions.Regex.IsMatch(
-            text[last..], @"^(=>|select) new\s*(\{[^;]*)?$", System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        if (last < 0)
+        {
+            return false;
+        }
+
+        // A named object with properties behind its arguments counts too, when the arguments are whole: in
+        // <c>foreach (var x in y.Select(a => new B(a))) {</c> one parenthesis more is closed, and the brace opens a body.
+        var match = System.Text.RegularExpressions.Regex.Match(
+            text[last..], @"^(=>|select) new\s*(?<named>[\w.]+\s*(?<args>\([^;{}]*\))\s*(?=\{))?(\{[^;]*)?$",
+            System.Text.RegularExpressions.RegexOptions.CultureInvariant);
+        var args = match.Groups["args"].Value;
+        return match.Success && args.Count(c => c == '(') == args.Count(c => c == ')');
     }
 }

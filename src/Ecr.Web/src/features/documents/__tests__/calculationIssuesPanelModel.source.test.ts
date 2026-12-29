@@ -52,6 +52,19 @@ function rows(sourceIssues: readonly SourceIssue[] | undefined, formulaErrors: F
   return { issues: [], hints: [], finishedAt: null, formulaErrors, ...(sourceIssues === undefined ? {} : { sourceIssues }) };
 }
 
+describe('calculationIssuesPanelModel: the periods of the source are named by their kind (J17)', () => {
+  it('a source of quarters: its quarter once for the three months that read it, and the link opens that quarter', () => {
+    const quarter = (monthNumber: number): SourceIssue =>
+      source({ monthNumber, sourcePeriodKey: 202602, ...{ sourcePeriodKind: 'Quarterly' } });
+
+    const [cause] = buildIssueCauses(rows([quarter(4), quarter(5), quarter(6)]), []);
+
+    expect(cause?.subjects).toEqual([formatPeriodKey(202602, 'Quarterly')]);
+    expect(cause?.count).toBe(3);
+    expect(cause?.source?.periodKey).toBe(202602);
+  });
+});
+
 describe('calculationIssuesPanelModel: змінені дані джерела за Any (F5-R, D-570)', () => {
   /** Мутація: прибрати `variant` з ключа групи — червоне (одна причина замість двох); `latestChange` → перший — червоне. */
   it('окрема причина від ApprovedOnly, дата зміни — найпізніша в групі', () => {

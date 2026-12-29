@@ -16,6 +16,15 @@ type Schemas = components['schemas'];
 export type UnarchiveStateView = Schemas['UnarchiveStateView'];
 export type UnarchiveProjectRequest = Schemas['UnarchiveProjectRequest'];
 export type UnarchiveProjectResult = Schemas['UnarchiveProjectResult'];
+export type UnarchiveReturnView = Schemas['UnarchiveReturnView'];
+
+/** How often the page asks for the state of a return that runs, ms. */
+export const ReturnPollMs = 3000;
+
+/** Whether the return is still on its way: only then the page asks again and the button is off. */
+export function returnRuns(current: UnarchiveReturnView | null | undefined): boolean {
+  return current?.state === 'Queued' || current?.state === 'Running';
+}
 
 /** Smallest window extension from today (owner decision П9) — the same limit as on the server. */
 export const MinDaysAhead = 7;

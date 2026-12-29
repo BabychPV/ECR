@@ -47,10 +47,18 @@ public sealed record PiEventMapView(
     bool HasMonthColumnFields);
 
 /// <summary>Період проєкту, що перетинає вікно.</summary>
-public sealed record PiEventPeriodView(int PeriodKey, string State, DateTime FromUtc, DateTime ToUtc);
+public sealed record PiEventPeriodView(int PeriodKey, string State, DateTime FromUtc, DateTime ToUtc)
+{
+    /// <summary>Kinds of the projects that have the period: 202602 is February in one of them and the second quarter in another.</summary>
+    public IReadOnlyList<string> PeriodKinds { get; init; } = [];
+}
 
 /// <summary>Рядок документа, у який лягла подія (лише для того, хто документ бачить).</summary>
-public sealed record PiEventRowView(long DocumentId, string DocumentKey, int PeriodKey, long TableInstanceId, string RowKey);
+public sealed record PiEventRowView(long DocumentId, string DocumentKey, int PeriodKey, long TableInstanceId, string RowKey)
+{
+    /// <summary>Kind of the periods of the document's project.</summary>
+    public string? PeriodKind { get; init; }
+}
 
 /// <summary>Подія PI з порівнянням атрибутів.</summary>
 /// <param name="LinkId">Зв'язок.</param>
@@ -193,6 +201,8 @@ public sealed class PiEventDataHandler(
                     period.State.ToString(),
                     DateTime.SpecifyKind(period.Bounds.StartUtc, DateTimeKind.Utc),
                     DateTime.SpecifyKind(period.Bounds.EndUtc, DateTimeKind.Utc)));
+                var known = periods[period.PeriodKey];
+                periods[period.PeriodKey] = known with { PeriodKinds = [.. known.PeriodKinds.Union([map.PeriodKind.ToString()])] };
             }
         }
 
@@ -263,10 +273,13 @@ public sealed class PiEventDataHandler(
                     documents[(documentId, table)] = visible;
                 }
 
-                var key = row.MapId is { } mid && maps.TryGetValue(mid, out var m2) ? m2.DocumentKey : null;
-                if (visible && key is not null)
+                var written = row.MapId is { } mid ? maps.GetValueOrDefault(mid) : null;
+                if (visible && written is not null)
                 {
-                    shown = new PiEventRowView(documentId, key, periodKey, instance, rowKey);
+                    shown = new PiEventRowView(documentId, written.DocumentKey, periodKey, instance, rowKey)
+                    {
+                        PeriodKind = written.PeriodKind.ToString(),
+                    };
                 }
                 else
                 {
@@ -534,6 +547,9 @@ public sealed class PiEventDataHandler(
             SourceEventPeriods.Locate(link.StartUtc, context.Periods)?.PeriodKey,
             hasRow && documentVisible
                 ? new PiEventRowView(map.DocumentId, map.DocumentKey, link.PeriodKey!.Value, link.TableInstanceId!.Value, link.RowKey!)
+                {
+                    PeriodKind = map.PeriodKind.ToString(),
+                }
                 : null,
             hasRow && !documentVisible,
             DateTime.SpecifyKind(link.FirstSeenAt, DateTimeKind.Utc),

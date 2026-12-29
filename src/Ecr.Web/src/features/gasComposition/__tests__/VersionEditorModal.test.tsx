@@ -9,7 +9,7 @@ import type { GasComponent, GasSumCheck, GasVersion } from '../api';
 import { VersionEditorModal, type VersionEditorTarget } from '../VersionEditorModal';
 
 /**
- * Gas composition version editor (D-NEW): live Σ, a sum off 100 % is a finding and not a refusal, a "Previous" column with change marks and
+ * Gas composition version editor (D-610): live Σ, a sum off 100 % is a finding and not a refusal, a "Previous" column with change marks and
  * `decimal` values as full-precision strings — an unchanged FLERT value goes to the server as the same string.
  *
  * ⛔ Proof: add `!off` to `canSave` → "a sum off 100 %…" is red (the button is not available);
@@ -55,7 +55,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-const Check: GasSumCheck = { registryCode: 'CASES', ruleCode: 'PARTS_SUM', tolerance: '0.5' };
+const Check: GasSumCheck = { registryCode: 'CASES', ruleCode: 'PARTS_SUM', tolerance: '0.5', lowSumBelow: '90' };
 
 function show(target: VersionEditorTarget, onSaved = vi.fn(), sumCheck: GasSumCheck = Check): ReturnType<typeof vi.fn> {
   render(
@@ -73,7 +73,7 @@ const input = (name: string): HTMLInputElement =>
 
 const saveButton = (): HTMLButtonElement => screen.getByRole('button', { name: Catalog['gasComposition.editor.save']! });
 
-describe('D-NEW: редактор версії складу газу', () => {
+describe('D-610: редактор версії складу газу', () => {
   it('компонент показано людською назвою поруч із кодом: власна з довідника, інакше типова; без назви — сам код', () => {
     show({ kind: 'newCase' });
 
@@ -132,12 +132,12 @@ describe('D-NEW: редактор версії складу газу', () => {
     expect(screen.getByTestId('gas-sum-text').textContent).toBe(Catalog['gasComposition.editor.sumOk']!.replace('{tolerance}', '3'));
     cleanup();
 
-    show({ kind: 'new', caseName: 'A', copyFrom: wide }, vi.fn(), { registryCode: 'CASES', ruleCode: null, tolerance: null });
+    show({ kind: 'new', caseName: 'A', copyFrom: wide }, vi.fn(), { registryCode: 'CASES', ruleCode: null, tolerance: null, lowSumBelow: '90' });
     expect(screen.getByTestId('gas-sum-text').textContent).toBe(Catalog['gasComposition.sumNotChecked']!.replace('{registry}', 'CASES'));
     cleanup();
 
     // The rule is there, but its tolerance is not a number.
-    show({ kind: 'new', caseName: 'A', copyFrom: wide }, vi.fn(), { registryCode: 'CASES', ruleCode: 'SUM', tolerance: null });
+    show({ kind: 'new', caseName: 'A', copyFrom: wide }, vi.fn(), { registryCode: 'CASES', ruleCode: 'SUM', tolerance: null, lowSumBelow: '90' });
     expect(screen.getByTestId('gas-sum-text').textContent).toBe(
       Catalog['gasComposition.sumBadTolerance']!.replace('{registry}', 'CASES').replace('{rule}', 'SUM'),
     );

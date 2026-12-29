@@ -8,8 +8,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// a column per month the source reader (<see cref="SourceDocumentCompositionReader.OwnerFirst"/>) takes March from the instance of March
 /// and, where that has no number, from another one: a year that was moved as one document has all its months in the first instance. The
 /// fingerprint of March covered only the instance of March, so a change of such a number woke nobody (H04). With a page for each month the
-/// pages have all month columns too, and the reader takes the first number it finds, so January's may be the one of March as well (F104). The
-/// same goes for the results of the calculation of January for March.
+/// pages have all month columns too: March is read from its own page and, where that has no number, from the first other one that has
+/// (F104, F217). The same goes for the results of the calculation of January for March.
 /// </summary>
 internal sealed partial class DocumentSourceIssues
 {
@@ -137,7 +137,7 @@ internal sealed partial class DocumentSourceIssues
                                                  AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS own WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
                                                                   WHERE own.Status = N'Current' AND own.ProjectId = d.ProjectId AND own.PeriodKey = y.Y * 100 + n.N
                                                                     AND own.DocumentId = y.D)) AS cr
-                                 INNER LOOP JOIN calc.CalculationResult AS own WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                                 INNER LOOP JOIN calc.CalculationResult AS own WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
                                        ON own.PeriodKey = cr.PeriodKey AND own.DocumentId = y.D AND own.CalculationRunId = cr.Id) AS res
                                ON pg.PeriodKey = res.PeriodKey AND pg.Id = res.TableInstanceId AND pg.D = res.D AND pg.Routed = 0)
                                ON rd.TableDefId = pg.T AND rd.RowKey = res.SourceRowKey)

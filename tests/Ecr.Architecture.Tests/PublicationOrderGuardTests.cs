@@ -42,6 +42,11 @@ public sealed class PublicationOrderGuardTests
         Assert.DoesNotContain("await JudgeAsync(", locked, StringComparison.Ordinal);
         Assert.DoesNotContain("await BuildDiffAsync(", locked, StringComparison.Ordinal);
 
+        // The formula path saves in its own transaction and takes the same turns.
+        AssertOrder(
+            methodology, " SaveFormulaPublicationAsync(\n", ".EnterMethodologyAsync(", "EnterRetirementTurnAsync(",
+            ".WritePublicationEventAsync(");
+
         // Nobody else takes it: a third holder needs its own look at the order.
         Assert.Equal(
             [Path.GetFileName(Methodology), Path.GetFileName(Template)],

@@ -27,6 +27,8 @@ export interface ResultLabels {
   readonly outputText: (row: ResultRow) => string;
   readonly unit: (row: ResultRow) => string;
   readonly month: (month: number) => string;
+  /** The same with its year, for a text away from the columns of that year. */
+  readonly period: (month: number) => string;
 }
 
 interface CalcResultsGridProps {
@@ -266,11 +268,11 @@ export function CalcResultsGrid({
     return (
       <td
         className={`ecr-cr-tot${stale ? ' ecr-cr-tot--warn' : ''}`}
-        title={[t('calcResults.totalOf', { n: row.monthsIncluded }), withoutHint].filter(Boolean).join('. ')}
+        title={[t('calcResults.totalOf', { n: row.monthsIncluded, total: months.length }), withoutHint].filter(Boolean).join('. ')}
         data-cr-total-without={withoutMark}
       >
         {text}
-        <small>{`${String(row.monthsIncluded)}/12`}</small>
+        <small>{`${String(row.monthsIncluded)}/${String(months.length)}`}</small>
         {without !== null && <small className="ecr-cr-without">{t('calcResults.totalWithout', { months: without })}</small>}
       </td>
     );

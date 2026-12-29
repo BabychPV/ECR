@@ -21,6 +21,14 @@ public sealed class SnapshotTypeContext(TemplateVersionSnapshot snapshot) : ITyp
     /// <remarks>✎ hse400-direct-ref P1: шаблони-джерела для перевірки <c>DOCVALUE</c>; <c>null</c> — перевірки структури немає.</remarks>
     public ISourceTemplateShapes? SourceTemplates { get; init; }
 
+    /// <summary>Table that holds the expression; <c>null</c> - not known (the editor without a table).</summary>
+    public int? OwnTableDefId { get; private init; }
+
+    /// <summary>The same types for an expression of one table: a name without a table is a column of it.</summary>
+    /// <param name="tableDefId">Table that holds the expression.</param>
+    public SnapshotTypeContext OfTable(int tableDefId)
+        => new(snapshot) { SourceTemplates = SourceTemplates, OwnTableDefId = tableDefId };
+
     /// <inheritdoc />
     public ExpressionValueType GetReferenceType(CellReferenceNode reference)
     {
@@ -33,15 +41,7 @@ public sealed class SnapshotTypeContext(TemplateVersionSnapshot snapshot) : ITyp
             return ExpressionValueType.Number;
         }
 
-        // Код таблиці не унікальний між аркушами: `[SHEET].[TABLE]…` шукає колонку лише в аркуші SHEET.
-        var column = PublishChecks.LiveTables(snapshot.Sheets.Where(s => reference.SheetCode is null
-                                                                         || string.Equals(
-                                                                             s.Code, reference.SheetCode, StringComparison.OrdinalIgnoreCase)))
-            .Where(t => reference.TableCode is null
-                        || string.Equals(t.Code, reference.TableCode, StringComparison.OrdinalIgnoreCase))
-            .SelectMany(t => t.Columns)
-            .FirstOrDefault(c => !c.IsDeleted
-                                 && string.Equals(c.Code, reference.ColumnSelector, StringComparison.OrdinalIgnoreCase));
+        var column = SnapshotReferences.Column(snapshot, reference, OwnTableDefId);
 
         // Нерезолвлене посилання — не помилка ТИПУ: про нього вже сказав
         // резолвер, і другий раз казати те саме означало б подвоїти список.

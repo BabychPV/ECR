@@ -727,8 +727,12 @@ public sealed partial class CrossPeriodRoutedSqlTests(SqlServerFixture sql, Xuni
         => PatchFromAsync(world, jobs, ViewMonth, routing, book, rows);
 
     /// <summary>Те саме, що <see cref="PatchAsync"/>, але з екземпляра місяця <paramref name="month"/>.</summary>
-    private static async Task PatchFromAsync(
+    private static Task PatchFromAsync(
         World world, IBackgroundJobScheduler jobs, int month, bool routing, bool book, params PatchRow[] rows)
+        => PatchFromAsync(world, jobs, month, routing, book, book ? "Import" : "UserEdit", rows);
+
+    private static async Task PatchFromAsync(
+        World world, IBackgroundJobScheduler jobs, int month, bool routing, bool book, string origin, params PatchRow[] rows)
     {
         const int userId = 1;
         var snapshot = await world.Metadata.GetAsync(world.Doc.TemplateVersionId, CancellationToken.None);
@@ -806,7 +810,13 @@ public sealed partial class CrossPeriodRoutedSqlTests(SqlServerFixture sql, Xuni
             rowAudit: new RowChangeAudit(db));
 
         var instanceId = month == ViewMonth ? world.Doc.TableInstanceId : world.Others[month].TableInstanceId;
-        var request = new PatchCellsRequest(instanceId, Period(month), book ? "Import" : "UserEdit", [.. rows]);
+        var request = new PatchCellsRequest(instanceId, Period(month), origin, [.. rows]);
+        if (origin == CellChangeOrigins.Integration)
+        {
+            Assert.Null(Assert.Single(await handler.HandleManyAsync([request], CancellationToken.None)).Refusal);
+            return;
+        }
+
         if (!book)
         {
             await handler.HandleAsync(request, CancellationToken.None);
@@ -959,7 +969,7 @@ public sealed partial class CrossPeriodRoutedSqlTests(SqlServerFixture sql, Xuni
             new PatchRow("R4ONE", null, [new PatchCell("M11", 1m)]), new PatchRow("R4TWO", null, [new PatchCell("M11", 2m)])));
 
         Assert.Equal("err.ECR-ACCS-0403.addRowsMonthApproved", refused.Details!["messageKey"]);
-        Assert.Equal($"{ViewMonth:00}.{Period(ViewMonth) / 100}", refused.Details["month"]);
+        Assert.Equal(Period(ViewMonth).ToString(CultureInfo.InvariantCulture), refused.Details["month"]); // named by the answer
         Assert.Equal("R4ONE, R4TWO", refused.Details["rowKeys"]);
         Assert.Equal("2", refused.Details["count"]);
         Assert.Empty(await RowPeriodsAsync(world, "R4ONE"));

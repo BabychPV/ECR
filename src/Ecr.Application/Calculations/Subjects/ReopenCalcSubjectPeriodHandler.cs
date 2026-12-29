@@ -4,6 +4,7 @@ using System.Text.Json;
 using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Application.Projects;
 using Ecr.Application.Security;
@@ -197,6 +198,7 @@ public sealed class ReopenCalcSubjectPeriodHandler(
             ["messageKey"] = messageKey,
             ["code"] = subject.Code,
             ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+            [UiStringResolver.PeriodKindDetail] = nameof(PeriodKind.Monthly),
         };
         if (owner is not null)
         {

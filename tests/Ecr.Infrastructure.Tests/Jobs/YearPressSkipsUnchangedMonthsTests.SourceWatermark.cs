@@ -177,7 +177,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         var (builder, document, sources) = await SeenSourceAsync();
         await using (var db = Sql.CreateContext())
         {
-            var legacy = await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db))
+            var legacy = await new Ecr.Infrastructure.Persistence.DocumentSourceIssues(db, SourceDependencyWorld.Graph(db, _graphMemory))
                 .SourceStatesJsonAsync(document.DocumentId, [Year], CancellationToken.None, legacy: true);
             Assert.Contains($":{sources[0].DocumentId}:202603\"", legacy, StringComparison.Ordinal);
             Assert.DoesNotContain(Ecr.Infrastructure.Persistence.DocumentSourceIssues.ResultsMarkerV2, legacy, StringComparison.Ordinal);

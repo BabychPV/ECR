@@ -161,8 +161,16 @@ internal sealed class SharedNumberLocks
     /// <param name="isTemplateRow">Whether the template defines a row.</param>
     public bool KeepsRelation(
         RollupRelation? rollup, TableDef? table, CellAddress address, string? rowKey, Func<string, bool> hasMonth, Func<string, bool> isTemplateRow)
-        => (rollup is null || !Kinds.IsMadeOfMonths(rollup))
-           && table is not null && rowKey is not null
+        => (rollup is null || !Kinds.IsMadeOfMonths(rollup)) && Shows(table, address, rowKey, hasMonth, isTemplateRow);
+
+    /// <summary>Whether the cell is a number of the year that an approved month shows.</summary>
+    /// <param name="table">Table of the cell; <c>null</c> - not known.</param>
+    /// <param name="address">Cell.</param>
+    /// <param name="rowKey">Its row; <c>null</c> - not known.</param>
+    /// <param name="hasMonth">Whether a row belongs to one month.</param>
+    /// <param name="isTemplateRow">Whether the template defines a row.</param>
+    public bool Shows(TableDef? table, CellAddress address, string? rowKey, Func<string, bool> hasMonth, Func<string, bool> isTemplateRow)
+        => table is not null && rowKey is not null
            && AnnualPeriodRule.IsKeptOnce(table.LayoutKind)
            && table.Columns.Any(c => c.Id == address.ColumnDefId && !c.IsMonthColumn)
            && !hasMonth(rowKey)

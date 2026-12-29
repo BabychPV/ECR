@@ -149,6 +149,88 @@ public sealed class ValidationEngine(IFormulaEngine formulaEngine)
         return messages;
     }
 
+    /// <summary>F334: the cells of its own table a rule reads, to tell the month that answers for it.</summary>
+    /// <param name="rule">Rule of the table.</param>
+    /// <param name="table">Table with its columns and rows.</param>
+    /// <param name="snapshot">Template version of the table.</param>
+    /// <returns>
+    /// The columns, each with the row the rule names (<c>null</c> - the row it is checked in); <c>null</c> - not all reads are known (the rule
+    /// is broken, picks rows by a condition, or names another table or period), so no month may leave it to another one.
+    /// </returns>
+    public IReadOnlyList<(ColumnDef Column, string? RowKey)>? CellReads(
+        ValidationRule rule, TableDef table, Domain.Entities.Configuration.TemplateVersionSnapshot snapshot)
+    {
+        ArgumentNullException.ThrowIfNull(rule);
+        ArgumentNullException.ThrowIfNull(table);
+        ArgumentNullException.ThrowIfNull(snapshot);
+
+        var parsed = ParseRule(rule.Expression);
+        return parsed is { IsSuccess: true, Expression: { } expression } ? CellReads(expression.Root, rule, table, snapshot) : null;
+    }
+
+    /// <summary>The same for a rule that is parsed already.</summary>
+    /// <param name="root">The rule, parsed.</param>
+    /// <param name="rule">Rule of the table.</param>
+    /// <param name="table">Table with its columns and rows.</param>
+    /// <param name="snapshot">Template version of the table.</param>
+    internal static IReadOnlyList<(ColumnDef Column, string? RowKey)>? CellReads(
+        Ecr.Expressions.Ast.AstNode root, ValidationRule rule, TableDef table, Domain.Entities.Configuration.TemplateVersionSnapshot snapshot)
+    {
+        var unresolved = new List<Ecr.Expressions.Parsing.ExpressionDiagnostic>();
+        var reads = new Ecr.Expressions.Binding.DependencyExtractor(
+                new Ecr.Expressions.Binding.ReferenceResolver(snapshot), new Ecr.Expressions.Binding.RangeExpander())
+            .Extract(
+                root, table.Id, currentRowKey: null, new Dictionary<int, TableDef> { [table.Id] = table }, unresolved,
+                rule.ColumnDefId);
+        if (unresolved.Count > 0)
+        {
+            return null;
+        }
+
+        var cells = new List<(ColumnDef Column, string? RowKey)>();
+        foreach (var read in reads)
+        {
+            // A field of a registry entry comes with a read of its lookup cell; the header is one for all months.
+            if (read.DependsOnKind is Ecr.Expressions.Binding.DependencyExtractor.KindRegistry
+                or Ecr.Expressions.Binding.DependencyExtractor.KindHeader)
+            {
+                continue;
+            }
+
+            if (read.DependsOnKind != Ecr.Expressions.Binding.DependencyExtractor.KindCell
+                || read.TableDefId != table.Id
+                || read.FilterJson is not null
+                || table.Columns.FirstOrDefault(c => c.Id == read.ColumnDefId) is not { } column)
+            {
+                return null;
+            }
+
+            cells.Add((column, read.RowKey));
+        }
+
+        return cells;
+    }
+
+    /// <summary>F335: whether an active rule reads what a methodology fills, or may: not all of its reads are known (a row named in a table where people add rows). A broken rule reads nothing.</summary>
+    /// <param name="rule">Rule of the table.</param>
+    /// <param name="table">Table of the rule.</param>
+    /// <param name="results">Results of the template version.</param>
+    /// <param name="snapshot">Template version of the table.</param>
+    internal bool ReadsResult(
+        ValidationRule rule, TableDef table, Templates.MethodologyResultReads results,
+        Domain.Entities.Configuration.TemplateVersionSnapshot snapshot)
+        => NamesResult(rule, table, results)
+           || (rule.IsActive && ParseRule(rule.Expression).IsSuccess && CellReads(rule, table, snapshot) is null);
+
+    /// <summary>F335: whether an active rule names a column or a row that a methodology fills.</summary>
+    /// <param name="rule">Rule of the table.</param>
+    /// <param name="table">Table of the rule.</param>
+    /// <param name="results">Results of the template version.</param>
+    internal bool NamesResult(ValidationRule rule, TableDef table, Templates.MethodologyResultReads results)
+        => rule.IsActive
+           && ParseRule(rule.Expression) is { IsSuccess: true, Expression: { } parsed }
+           && results.FindForRule(parsed.Root, table.Id, rule.ColumnDefId).Count > 0;
+
     /// <summary>
     /// Які поля довідника читають правила таблиці через <c>REGFIELD</c>:
     /// пари (Lookup-колонка, код поля).

@@ -34,10 +34,12 @@ public sealed partial class SourceDocumentReaderTests
         await AddMonthAsync(s, MovedPeriod + 1, "Ethane", 0.44m);
         await AddExtraRowsAsync(s, MovedPeriod, 5000);
 
+        await PlansAnewAsync();
         var liveBefore = (One: await CostAsync(s, Year, 1), Many: await CostAsync(s, Year, 12));
         await MoveAsync(s);
         try
         {
+            await PlansAnewAsync();
             var live = (One: await CostAsync(s, Year, 1), Many: await CostAsync(s, Year, 12));
             var moved = (One: await CostAsync(s, MovedYear, 1), Many: await CostAsync(s, MovedYear, 12));
             var report = $"live year before the move {liveBefore}\nlive year {live}\nmoved year {moved}";
@@ -55,6 +57,27 @@ public sealed partial class SourceDocumentReaderTests
         {
             await ReturnAsync(s);
         }
+    }
+
+    /// <summary>
+    /// Ceiling: a reading of a table with one row costs the same beside 60,000 rows of another year. The stamp of the rows was taken from every row of
+    /// the database, also with fresh statistics: 521 pages beside 50,000 rows and 2,085 beside 200,000 (SQL Server 2019), 10,747 beside 5,000 (2025).
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "perf-recalc-source-scan")]
+    public async Task A_reading_does_not_look_at_the_rows_of_another_year()
+    {
+        const int Other = ((Year - 1) * 100) + 1;
+        var s = await ArrangeAsync();
+        await AddMonthAsync(s, Other, RowKeyValue, 0.33m);
+        await PlansAnewAsync();
+        var alone = await CostAsync(s, Year, 1);
+        await AddExtraRowsAsync(s, Other, 60_000);
+        await PlansAnewAsync();
+        var beside = await CostAsync(s, Year, 1);
+
+        // The indexes get a level deeper and a plan for many rows makes a seek twice: some tens of pages. The rows of the others are 600 and more.
+        Assert.True(beside.Commands == alone.Commands && beside.Pages <= alone.Pages + 250, $"alone {alone}, beside 60,000 rows {beside}");
     }
 
     /// <summary>One cache for the whole life of a year: read, moved, given back, corrected, moved again; the instance and row ids stay the same.</summary>
@@ -206,18 +229,18 @@ public sealed partial class SourceDocumentReaderTests
     /// <summary>What the readings of one job cost.</summary>
     private sealed record Cost(int Commands, long Pages, int LiveCellReads, int ArchiveCellReads);
 
-    /// <summary>A job of a consumer with a new process cache reads the year; the second such job is measured, with the plans of the first.</summary>
+    /// <summary>A job of a consumer with a new process cache reads the year, with the plans made before.</summary>
     private async Task<Cost> CostAsync(Scene s, int year, int readings)
     {
         var counter = new TextCounter();
         await using var db = sql.CreateContext(counter);
-        await db.Database.OpenConnectionAsync();
-        var cost = new Cost(0, 0, 0, 0);
-        for (var job = 0; job < 2; job++)
+
+        // A later job may compile a statement again, when the statistics have changed since: 88 pages for one statement of 24. The cheapest of
+        // several is the price; what a job reads itself, each of them reads.
+        var (pages, texts) = await PagesOf.SmallestAsync(db, async () =>
         {
             var reader = new SourceDocumentReader(
                 db, new CalculationResultStore(db, new TestClock(DateTime.UtcNow)), new SourceDocumentCompositionCache());
-            var before = await SessionReadsAsync();
             counter.Texts.Clear();
             using (CalculationJobCache.Begin(Consumer))
             {
@@ -227,18 +250,14 @@ public sealed partial class SourceDocumentReaderTests
                 }
             }
 
-            var texts = counter.Texts.ToList();
-            cost = new Cost(
-                texts.Count,
-                await SessionReadsAsync() - before,
-                texts.Count(t => t.Contains("[doc].[CellValue]", StringComparison.Ordinal)),
-                texts.Count(t => t.Contains("arc.CellValue", StringComparison.Ordinal)));
-        }
+            return counter.Texts.ToList();
+        });
 
-        return cost;
-
-        Task<long> SessionReadsAsync() => db.Database
-            .SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+        return new Cost(
+            texts.Count,
+            pages,
+            texts.Count(t => t.Contains("[doc].[CellValue]", StringComparison.Ordinal)),
+            texts.Count(t => t.Contains("arc.CellValue", StringComparison.Ordinal)));
     }
 
     /// <summary>A month of a source document of project A: one row of the source table with a number in its month column.</summary>
@@ -261,6 +280,23 @@ public sealed partial class SourceDocumentReaderTests
         var column = await db.ColumnDefs.Where(c => c.TableDefId == source.TableDefId).Select(c => c.Id).SingleAsync();
         db.CellValues.Add(new CellValue(new CellAddress(key, row, column), source.TableDefId, new CellValueData { ValueNumeric = value }));
         await db.SaveChangesAsync();
+    }
+
+    /// <summary>
+    /// The plans of the next readings are made from what the tables hold now. Kept ones were made from the rows of the tests before: a plan for many
+    /// rows makes each seek twice (prefetch), 26 pages and not 14, and two such readings cannot be compared.
+    /// </summary>
+    private async Task PlansAnewAsync()
+    {
+        await using var db = sql.CreateContext();
+        await db.Database.ExecuteSqlRawAsync("""
+            UPDATE STATISTICS doc.Document WITH FULLSCAN;
+            UPDATE STATISTICS doc.Period WITH FULLSCAN;
+            UPDATE STATISTICS doc.TableInstance WITH FULLSCAN;
+            UPDATE STATISTICS doc.TableRow WITH FULLSCAN;
+            UPDATE STATISTICS doc.CellValue WITH FULLSCAN;
+            ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE;
+            """);
     }
 
     /// <summary>Rows with a number that the source table does not define: size only, no value for a reader.</summary>

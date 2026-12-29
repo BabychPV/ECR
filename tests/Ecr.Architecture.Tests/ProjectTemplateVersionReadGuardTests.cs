@@ -41,6 +41,9 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         // direct-ref P4: «чи жива виведена версія шаблону» — чинна версія незаархівованого проєкту (поряд — пара і шкала періодів).
         ["src/Ecr.Infrastructure/Persistence/SourceBindingDropSql.cs"] = (1, Kind.Current),
 
+        // G10: only the main template of the project, for a document that names none; no version is asked.
+        ["src/Ecr.Infrastructure/Jobs/RecalculationJob.SwitchedMonth.cs"] = (1, Kind.Current),
+
         // Нові документи/періоди й аудит - за чинною версією.
         ["src/Ecr.Application/Documents/GetDocumentTemplateHandler.cs"] = (1, Kind.Current),
         ["src/Ecr.Application/Periods/ReopenPeriodHandler.cs"] = (1, Kind.Current),
@@ -89,6 +92,8 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs"] = (2, Kind.Current),
         // The same question about the documents that read a changed registry: only those of a template with such a formula are asked.
         ["src/Ecr.Infrastructure/Jobs/RegistryMonthMarks.cs"] = (1, Kind.Current),
+        // F342: which PROJECTS stand on the target version: the main one, the current one of a pair and every step of the timeline together.
+        ["src/Ecr.Infrastructure/Persistence/CellBindingCarryStore.cs"] = (1, Kind.Current),
     };
 
     [Fact]
@@ -156,6 +161,7 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Infrastructure/DocumentDependencies/DependencyGraphProvider.cs"] = (2, "версії відкритих періодів — кроки шкали; чинна лише запасна для пари без кроку"),
         ["src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs"] = (1, "живі версії: основна, чинна пари і ВСІ версії шкали (B2 L3, знахідка 11)"),
         ["src/Ecr.Infrastructure/Persistence/BindingMonthStore.cs"] = (1, "проєкти, що мають версію цих таблиць: основна, чинна пари і ВСІ версії шкали разом; місяці — через екземпляри"),
+        ["src/Ecr.Infrastructure/Persistence/CellBindingCarryStore.cs"] = (1, "F342: which PROJECTS stand on the target version: the main one, the current one of a pair and every step of the timeline together"),
         ["src/Ecr.Infrastructure/Persistence/CollectionStore.cs"] = (1, "проєкти, що вживають колонку: без екземплярів — за чинною версією; старі версії — через екземпляри"),
         ["src/Ecr.Infrastructure/Persistence/DocumentStore.cs"] = (8, "версія за замовчуванням картки/переліку без періоду й ознака Multi; реалізація GetTemplateVersionIdAsync; запасна чинна для шкали"),
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] = (2, "автор переносу: джерело — чинна версія пари; пари на версії"),
@@ -191,11 +197,11 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
     private static readonly Dictionary<string, (int Max, string Reason)> PeriodlessRouterDocumentReads = new(StringComparer.Ordinal)
     {
         ["src/Ecr.Infrastructure/Persistence/MonthColumnRouter.cs"] = (1, "сам маршрутизатор: невалідний період — як виклик без періоду"),
-        ["src/Ecr.Adapters.Excel/ExcelImporter.cs"] = (1, "записувач (імпорт): лише ворота «маршрутизація діє»; таблиця — AppliesToTable версії періоду"),
         ["src/Ecr.Application/Documents/CreateRowHandler.cs"] = (1, "записувач: дзеркало рядка в році — лише ProjectId і якір"),
         ["src/Ecr.Application/Documents/DeleteRowHandler.cs"] = (1, "записувач: ворота дзеркального видалення рядка"),
         ["src/Ecr.Application/Documents/PatchCellsHandler.MonthRouting.cs"] = (3, "записувач: базовий стан gate-у, дзеркало рядків, власники введених колонок"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = (1, "записувач (інтеграція): власники введених колонок"),
+        ["src/Ecr.Application/Documents/PatchCellsHandler.PermitValidity.cs"] = (1, "the writer asks again what its routing has asked: only the project is read, not the version"),
         ["src/Ecr.Infrastructure/Jobs/SharedMonthColumns.cs"] = (1, "whether the setting applies to the document at all; the version of the answer is not read"),
         ["src/Ecr.Infrastructure/Persistence/RowStore.cs"] = (1, "записувач: дзеркала рядків якоря в новому екземплярі; таблиці — AppliesToTable"),
     };

@@ -101,10 +101,10 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
 
         // Each wait is longer than the one before an automatic recalculation.
         await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(true);
-        await QuietAsync(s).ConfigureAwait(true);
+        await DocumentJobs.EndAsync(s.Builder, RecalcDeadline, s.Document.DocumentId).ConfigureAwait(true);
         var calls = broken.Calls;
         await Task.Delay(TimeSpan.FromSeconds(5)).ConfigureAwait(true);
-        await QuietAsync(s).ConfigureAwait(true);
+        await DocumentJobs.EndAsync(s.Builder, RecalcDeadline, s.Document.DocumentId).ConfigureAwait(true);
 
         Assert.All(waiting, w => Assert.InRange(w, 0, 1));
         Assert.InRange(calls, 1, Edits);
@@ -148,27 +148,6 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
                 JsonSerializer.Serialize(new FormulaRecalculationRequest(s.Document.TableInstanceId, s.PeriodKey, [new DirtyCell(row, column)])),
                 CancellationToken.None)
             .ConfigureAwait(false);
-    }
-
-    /// <summary>No job of the document waits or runs any more.</summary>
-    private static async Task QuietAsync(Scenario s)
-    {
-        var deadline = DateTime.UtcNow + RecalcDeadline;
-        var target = string.Create(CultureInfo.InvariantCulture, $"doc{s.Document.DocumentId}-");
-        while (true)
-        {
-            await using var db = s.Builder.CreateContext();
-            var open = await db.JobProgresses.AsNoTracking()
-                .CountAsync(j => (j.DocumentId == s.Document.DocumentId || (j.TargetKey != null && j.TargetKey.Contains(target)))
-                                 && (j.State == "Queued" || j.State == "Running")).ConfigureAwait(false);
-            if (open == 0)
-            {
-                return;
-            }
-
-            Assert.True(DateTime.UtcNow < deadline, string.Create(CultureInfo.InvariantCulture, $"{open} jobs of the document are still open"));
-            await Task.Delay(200).ConfigureAwait(false);
-        }
     }
 
     private static async Task<int> JobsAsync(Scenario s, string target, string state)

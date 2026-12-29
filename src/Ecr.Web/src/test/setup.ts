@@ -59,6 +59,18 @@ if (typeof window !== 'undefined') {
     } as unknown as typeof ResizeObserver;
   }
 
+  // In Node a `BroadcastChannel` reaches every worker thread, so a sign-out for idleness in one test file signed out the page of another
+  // one that ran at the same time. Each file is a browser of its own.
+  const SharedChannel = globalThis.BroadcastChannel;
+  if (SharedChannel !== undefined) {
+    const browser = `${String(Math.random())}:`;
+    globalThis.BroadcastChannel = class extends SharedChannel {
+      constructor(name: string) {
+        super(browser + name);
+      }
+    };
+  }
+
   /*
    * ⛔ `IntersectionObserver` у jsdom НЕМАЄ зовсім, а `SheetTables.tsx` монтує
    * сітки документа саме за ним. Без заглушки кожен тест, що рендерить таблиці

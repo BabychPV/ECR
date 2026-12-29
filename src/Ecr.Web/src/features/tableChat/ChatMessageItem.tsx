@@ -1,7 +1,7 @@
 import { useState, type JSX } from 'react';
 import { Button, Group, Text, Textarea } from '@mantine/core';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { t } from '@/shared/i18n';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { MaxBodyLength } from './api';
@@ -32,6 +32,7 @@ export interface ChatMessageItemProps {
 export function ChatMessageItem({ message, nowMs, unread, onSave, onRemove }: ChatMessageItemProps): JSX.Element {
   const [mode, setMode] = useState<'view' | 'edit' | 'confirm'>('view');
   const [draft, setDraft] = useState('');
+  const periodName = usePeriodName();
   const [busy, setBusy] = useState(false);
   const loading = usePendingLoading(busy);
 
@@ -86,7 +87,7 @@ export function ChatMessageItem({ message, nowMs, unread, onSave, onRemove }: Ch
             <Timestamp value={message.createdAt} />
           </Text>
           <span className="ecr-chat-tag" data-chat-period="">
-            {formatPeriodKey(message.periodKey)}
+            {periodName(message.periodKey)}
           </span>
           {message.editedAt !== null && !message.isDeleted && (
             <Text span size="xs" c="dimmed" data-chat-edited="">

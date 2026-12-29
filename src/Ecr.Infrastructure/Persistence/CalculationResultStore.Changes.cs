@@ -11,7 +11,7 @@ public sealed partial class CalculationResultStore
     /// <summary>
     /// Triples "methodology : table instance : output" where the set of numbers of the new run (<c>@newRun</c>) and of the current runs
     /// (<c>@current</c>, JSON array) differs: a symmetric difference by two <c>EXCEPT</c>. Both sides are a seek on
-    /// <c>(PeriodKey, DocumentId, CalculationRunId)</c>, like reading the current one. One string column
+    /// <c>(DocumentId, PeriodKey, CalculationRunId)</c>, like reading the current one. One string column
     /// (<c>methodology:instance:numbers:output</c>, the instance is empty for a result without one), so as not to introduce a type for the query.
     /// </summary>
     private const string ChangedResultsSql = """

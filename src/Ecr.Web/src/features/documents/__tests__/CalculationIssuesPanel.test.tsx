@@ -224,6 +224,15 @@ describe('CalculationIssuesPanel (B78)', () => {
     expect(unmatched!.textContent).not.toContain('document.calcIssues.fillMarked');
   });
 
+  it('an input kept by month in a longer period: the row is not told to fill cells that may be filled already', () => {
+    show(rowsOf({ issues: [issue(1, 2, { kind: 'InputsByMonth' })] }));
+
+    const row = screen.getByTestId('document-calc-issue');
+    expect(row.getAttribute('data-kind')).toBe('inputsByMonth');
+    expect(row.textContent).toContain('document.calcIssues.inputsByMonth.title');
+    expect(row.textContent).not.toContain('document.calcIssues.fillMarked');
+  });
+
   it.each([
     ['#APPROVED', 'approvedNumber'],
     ['#NOTCALCULATED', 'notCalculated'],

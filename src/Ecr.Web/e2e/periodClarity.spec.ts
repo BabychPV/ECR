@@ -112,8 +112,8 @@ test.describe('Period clarity', () => {
 
     await section.getByRole('button', { name: /^Pin/ }).click();
     const dialog = page.getByRole('dialog');
-    await dialog.getByRole('textbox', { name: /Month to pin/ }).click();
-    await page.getByRole('listbox', { name: /Month to pin/ }).getByRole('option').first().click();
+    await dialog.getByRole('textbox', { name: /Period to pin/ }).click();
+    await page.getByRole('listbox', { name: /Period to pin/ }).getByRole('option').first().click();
     await dialog.getByRole('textbox', { name: /Reason/ }).fill('e2e: period clarity pin');
     await dialog.getByRole('button', { name: /^Make current$/ }).click();
 

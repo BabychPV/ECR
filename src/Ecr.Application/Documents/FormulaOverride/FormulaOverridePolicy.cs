@@ -24,21 +24,32 @@ public sealed class FormulaOverridePolicy
         new Dictionary<(string, int), FormulaDef>();
 
     /// <summary>Таблиця без формул колонки/комірки.</summary>
-    public static readonly FormulaOverridePolicy None = new(NoColumns, NoCells);
+    public static readonly FormulaOverridePolicy None = new(NoColumns, NoCells, computed: false, static () => static (_, _) => false);
 
     private readonly IReadOnlyDictionary<int, FormulaDef> _columns;
     private readonly IReadOnlyDictionary<(string RowKey, int ColumnDefId), FormulaDef> _cells;
+    private readonly bool _computed;
+    private readonly Lazy<Func<string, int, bool>> _totals;
 
     private FormulaOverridePolicy(
         IReadOnlyDictionary<int, FormulaDef> columns,
-        IReadOnlyDictionary<(string RowKey, int ColumnDefId), FormulaDef> cells)
+        IReadOnlyDictionary<(string RowKey, int ColumnDefId), FormulaDef> cells,
+        bool computed,
+        Func<Func<string, int, bool>> totals)
     {
         _columns = columns;
         _cells = cells;
+        _computed = computed;
+        _totals = new Lazy<Func<string, int, bool>>(totals);
     }
 
     /// <summary>У таблиці є хоч одна формула колонки чи комірки.</summary>
     public bool HasTargets => _columns.Count > 0 || _cells.Count > 0;
+
+    /// <summary>
+    /// Whether the table can hold typed numbers with a mark: over its formulas, or in a computed column that has lost its formula with a new version (P61).
+    /// </summary>
+    public bool CanHoldTyped => HasTargets || _computed;
 
     /// <summary>Хоч одна формула таблиці дозволяє ручне значення.</summary>
     public bool AnyAllows => _columns.Values.Any(f => f.AllowManualOverride) || _cells.Values.Any(f => f.AllowManualOverride);
@@ -80,11 +91,14 @@ public sealed class FormulaOverridePolicy
             }
         }
 
-        return columns is null && cells is null
+        var computed = table.Columns.Any(c => c is { IsDeleted: false, IsComputed: true });
+        return columns is null && cells is null && !computed
             ? None
             : new FormulaOverridePolicy(
                 (IReadOnlyDictionary<int, FormulaDef>?)columns ?? NoColumns,
-                (IReadOnlyDictionary<(string, int), FormulaDef>?)cells ?? NoCells);
+                (IReadOnlyDictionary<(string, int), FormulaDef>?)cells ?? NoCells,
+                computed,
+                () => Recalculation.FormulaOutputs.TotalsOfRows(table));
     }
 
     /// <summary>
@@ -118,4 +132,17 @@ public sealed class FormulaOverridePolicy
 
     /// <summary>Чи дозволяє формула цієї комірки ручне значення ЗАРАЗ (прапорець увімкнено).</summary>
     public bool Allows(string rowKey, ColumnDef column) => FormulaOf(rowKey, column)?.AllowManualOverride == true;
+
+    /// <summary>
+    /// P61: no formula fills the computed cell, not even the total of its row. A number typed there before the formula was taken away stays, and a person
+    /// can correct or clear it. Whether the cell holds one is for the caller to know: an empty cell is not opened by this.
+    /// </summary>
+    public bool HasLostFormula(string rowKey, ColumnDef column)
+        => FormulaOf(rowKey, column) is null && column.IsComputed && !_totals.Value(rowKey, column.Id);
+
+    /// <summary>
+    /// Whether a cell that the access decision has opened as a manual one takes a new number: its formula allows it, or there is no formula any more and
+    /// the cell is open because it holds a typed number.
+    /// </summary>
+    public bool TakesTyped(string rowKey, ColumnDef column) => Allows(rowKey, column) || HasLostFormula(rowKey, column);
 }

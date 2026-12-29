@@ -9,6 +9,8 @@ interface NoticeSlotProps {
   readonly priority: number;
   /** Stops the person's next action — always visible in the notice row. */
   readonly blocking?: boolean;
+  /** Not in the row above the grid: the component shows the summary in a place of its own. */
+  readonly quiet?: boolean;
   readonly tone: 'error' | 'warning' | 'info';
   /** The summary in ONE line (the row above the grid). */
   readonly text: string;
@@ -27,11 +29,12 @@ interface NoticeSlotProps {
  * the row — a summary with the main action and "Details", the full content in the Status tab. Elsewhere (another screen, a single test) —
  * content in place, as before.
  */
-export function NoticeSlot({ id, priority, blocking, tone, text, actions = [], onDismiss, testId, data, children }: NoticeSlotProps): JSX.Element | null {
+export function NoticeSlot({ id, priority, blocking, quiet, tone, text, actions = [], onDismiss, testId, data, children }: NoticeSlotProps): JSX.Element | null {
   const openStatus = useOpenStatus();
   const hosted = useNoticeHost(id, {
     priority,
     ...(blocking === true ? { blocking: true } : {}),
+    ...(quiet === true ? { quiet: true } : {}),
     render: () => (
       <NoticeRow
         tone={tone}

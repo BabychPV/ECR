@@ -325,6 +325,9 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
         };
     }
 
+    /// <inheritdoc />
+    public string? RegistryOf(long entryId) => _entries.TryGetValue(entryId, out var entry) ? entry.Registry.Code : null;
+
     /// <summary>Значення виразу → типізована частина ключа для <see cref="RegistryKeyNormalizer"/>.</summary>
     /// <returns>
     /// <c>false</c> — тип не приводиться; <c>true</c> з <paramref name="part"/> = <c>null</c> —

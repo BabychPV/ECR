@@ -42,6 +42,9 @@ public sealed record NamedMonths(bool All, IReadOnlyDictionary<int, IReadOnlyLis
             .ToDictionary(c => (c.TableInstanceId, c.ColumnDefId), c => c.Months);
     }
 
-    private bool MayName(int tableDefId, int month)
+    /// <summary>Whether the reader may be told about a table in a month.</summary>
+    /// <param name="tableDefId">Table.</param>
+    /// <param name="month">Month.</param>
+    public bool MayName(int tableDefId, int month)
         => All || (ClosedTables.TryGetValue(month, out var closed) && !closed.Contains(tableDefId));
 }

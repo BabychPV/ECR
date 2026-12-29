@@ -90,6 +90,39 @@ public sealed class PublishBindingUnpublishedMethodologyApiTests(SqlServerFixtur
             $"{(int)response.StatusCode}: {await response.Content.ReadAsStringAsync()}\n{app.ErrorsText}");
     }
 
+    /// <summary>One result goes to a column in kg and to one in t: the version is refused with the names of both columns, and passes with one unit.</summary>
+    [Theory]
+    [InlineData("t", true)]
+    [InlineData("kg", false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_version_with_one_result_in_two_units_is_not_published(string secondUnit, bool isRefused)
+    {
+        var stand = await ArrangeAsync(publishedMethodology: true, bindingActive: true);
+        await using (var db = Context())
+        {
+            var units = await db.Units.Where(u => u.Code == "kg" || u.Code == secondUnit).ToDictionaryAsync(u => u.Code, u => u.Id);
+            var first = await db.ColumnDefs.SingleAsync(c => c.Id == stand.ColumnId);
+            first.SetUnit(units["kg"]);
+            var second = new ColumnDef(first.TableDefId, EcrCode.Create("C2"), Name("C2"), 2, CellDataType.Calculated);
+            second.SetUnit(units[secondUnit]);
+            db.ColumnDefs.Add(second);
+            await db.SaveChangesAsync();
+            db.CalculationBindings.Add(new CalculationBinding(first.TableDefId, second.Id, stand.MethodologyId, "GONE", "{}"));
+            await db.SaveChangesAsync();
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app);
+
+        using var response = await PublishAsync(client, stand);
+        var body = await response.Content.ReadAsStringAsync();
+
+        Assert.True(response.IsSuccessStatusCode != isRefused, $"{(int)response.StatusCode}: {body}\n{app.ErrorsText}");
+        Assert.Equal(isRefused, body.Contains("err.ECR-TMPL-0422.bindingUnitConflict", StringComparison.Ordinal));
+        Assert.Equal(isRefused, body.Contains("CC (kg), C2 (t)", StringComparison.Ordinal));
+    }
+
     /// <remarks>
     /// Вимкнення прив'язки — спосіб зняти відмову публікації. Наявна прив'язка вимикається,
     /// навіть коли жодна версія методології вже не оголошує її виходу.

@@ -121,6 +121,29 @@ describe('DatasetPreviewPanel', () => {
     expect(fetchMock).not.toHaveBeenCalled();
   });
 
+  it('says above the rows that the report views are being rebuilt, or that the last rebuild did not finish', async () => {
+    const user = userEvent.setup();
+    const answer = { columns: ['_PeriodKey'], rows: [[202601]] };
+    fetchMock.mockResolvedValueOnce({ ...answer, viewsRebuildingSince: '2026-12-28T09:30:00Z' } as never);
+    open(false);
+    await user.click(screen.getByRole('textbox', { name: 'Project' }));
+    await user.click(await screen.findByRole('option', { name: 'KPO' }));
+    const show = screen.getByRole('button', { name: 'Show rows' });
+
+    await user.click(show);
+    expect(await screen.findByText(/have been rebuilding since .*2026/)).toBeTruthy();
+
+    fetchMock.mockResolvedValueOnce({ ...answer, viewsRebuildFailedAt: '2026-12-28T09:50:00Z' } as never);
+    await user.click(show);
+    expect(await screen.findByText(/did not finish \(.*2026/)).toBeTruthy();
+    expect(screen.queryByText(/have been rebuilding/)).toBeNull();
+
+    fetchMock.mockResolvedValueOnce(answer as never);
+    await user.click(show);
+    await vi.waitFor(() => expect(screen.queryByText(/did not finish/)).toBeNull());
+    expect(await screen.findByText('Rows: 1')).toBeTruthy();
+  });
+
   it('каже про журнал безпеки', () => {
     open(false);
 

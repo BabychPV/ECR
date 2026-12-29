@@ -19,9 +19,10 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// ⚠ Окремий файл від `ConsistencyCheckJobTests`: той клас перевіряє ТЕКСТ
 /// джерела (виявлення правил), а не поведінку запису — саме тому N+1 у
 /// `WriteIssuesAsync` не був помічений жодним існуючим тестом.
+/// <para>A database of its own: the job checks the whole database and writes in portions, so the findings of other tests would add commands.</para>
 /// </remarks>
-[Collection("SqlServer")]
-public sealed class ConsistencyCheckJobWriteTests(SqlServerFixture sql)
+[Collection(SqlServerLargeCollection.Name)]
+public sealed class ConsistencyCheckJobWriteTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>
 {
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]

@@ -7,7 +7,7 @@ import { groupBySheet } from '@/features/documents/sheetCopies/sheetGroups';
 import { useWorkflowHistory, type WorkflowEvent } from '@/features/workflow/api';
 import { approvalReasonText } from '@/features/workflow/outOfDate';
 import { countsSourceValues, sourceRefreshText } from '@/features/workflow/sourceRefresh';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
@@ -62,6 +62,8 @@ function actionLabel(action: string): string {
 
 /** One row of the transition log. */
 function EventRow({ event, sheetName }: { event: WorkflowEvent; sheetName: SheetNameOf }): JSX.Element {
+  const periodName = usePeriodName();
+
   return (
     <Group gap="xs" role="listitem" data-testid="workflow-history-event">
       <Text size="sm" c="dimmed">
@@ -90,7 +92,7 @@ function EventRow({ event, sheetName }: { event: WorkflowEvent; sheetName: Sheet
       )}
       {event.reason !== null && (
         <Text size="sm" style={{ whiteSpace: 'pre-line', overflowWrap: 'anywhere' }}>
-          {countsSourceValues(event.action) ? sourceRefreshText(event.reason) : approvalReasonText(event.reason)}
+          {countsSourceValues(event.action) ? sourceRefreshText(event.reason) : approvalReasonText(event.reason, periodName)}
         </Text>
       )}
     </Group>
@@ -116,17 +118,19 @@ export function groupEventsByMonth(events: readonly WorkflowEvent[]): { periodKe
 }
 
 function YearHistory({ events, sheetName }: { events: readonly WorkflowEvent[]; sheetName: SheetNameOf }): JSX.Element {
+  const periodName = usePeriodName();
+
   return (
     <Stack gap="sm" data-testid="workflow-history-year">
       {groupEventsByMonth(events).map((group) => (
         <section
           key={group.periodKey ?? 'none'}
-          aria-label={group.periodKey === null ? t('workflow.history') : formatPeriodKey(group.periodKey)}
+          aria-label={group.periodKey === null ? t('workflow.history') : periodName(group.periodKey)}
           data-workflow-history-month={group.periodKey ?? ''}
         >
           {group.periodKey !== null && (
             <Title order={3} size="sm" mb="xs">
-              {formatPeriodKey(group.periodKey) || String(group.periodKey)}
+              {periodName(group.periodKey)}
             </Title>
           )}
           <Stack gap="xs" role="list">

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useState, type JSX, type ReactNode } from 'react';
+import { Suspense, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { Alert, Badge, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -7,27 +7,38 @@ import type { CloneProjectRequest, PeriodCalendarDto, ProjectIdResponse } from '
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { hasProjectGrant } from '@/features/documents/projectGrant';
 import { useDocumentListSummary } from '@/features/documents/api';
+import { useCancelJob } from '@/features/jobs/api';
 import { ArchiveReadinessPanel } from '@/features/projects/ArchiveReadinessPanel';
 import { archiveReadinessKey, fetchArchiveReadiness } from '@/features/projects/archiveReadinessApi';
-import { cancelUnarchive, fetchUnarchiveState, MaxRestoreAttempts, unarchiveStateKey } from '@/features/projects/archive/unarchiveApi';
-import { projectsQuery } from '@/features/projects/allProjects';
+import { ArchiveReturn } from '@/features/projects/archive/ArchiveReturn';
+import {
+  cancelUnarchive,
+  fetchUnarchiveState,
+  MaxRestoreAttempts,
+  returnRuns,
+  ReturnPollMs,
+  unarchiveStateKey,
+} from '@/features/projects/archive/unarchiveApi';
+import { noteProject, projectsQuery } from '@/features/projects/allProjects';
 import { MountedLazyConfirmModal } from '@/features/projects/lazyPeriodsDialogs';
 import { projectTabPath } from '@/features/projects/projectPaths';
 import { useDeleteProject } from '@/features/projects/deleteProject';
 import { PurgeProjectModal } from '@/features/projects/PurgeProjectModal';
 import { DocumentAccessModeRow } from '@/features/projects/DocumentAccessModeRow';
 import { NextYearPanel } from '@/features/projects/NextYearPanel';
+import { NotReadAgain } from '@/shared/ui/NotReadAgain';
 import { archiveBlock, calendarYears, deleteAllowed, monthList, type ArchiveBlock } from '@/features/projects/projectYear';
 import { t } from '@/shared/i18n';
 import { can, MeQueryKey, useSession } from '@/shared/session/useSession';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { statusKey } from '@/shared/ui/StatusBadge';
 import './projects.css';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /* ✎ P8b: діалог «Повернути з архіву» (з полем дати) — за `import()` (бюджет маршруту `D-132`): потрібен лише після кліку. */
-const UnarchiveDialog = lazy(async () => ({
+const UnarchiveDialog = lazyPart(async () => ({
   default: (await import('@/features/projects/archive/UnarchiveDialog')).UnarchiveDialog,
-}));
+}), DialogNotLoaded);
 
 /**
  * Документів у проєкті за його роки (зведення сервера за рік — та сама межа видимості, що й перелік).
@@ -142,6 +153,8 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
     queryKey: unarchiveStateKey(projectId),
     queryFn: () => fetchUnarchiveState(projectId),
     enabled: archivedProject && managesProject,
+    // H14: a return that runs as a job is followed to its end.
+    refetchInterval: (query) => (returnRuns(query.state.data?.return) ? ReturnPollMs : false),
     retry: false,
   });
   const summary = useDocumentListSummary(null, undefined, projectId, year);
@@ -160,6 +173,33 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
   const [unarchiving, setUnarchiving] = useState(false);
   // ✎ archive-tails: «Скасувати повернення» — з підтвердженням.
   const [cancellingUnarchive, setCancellingUnarchive] = useState(false);
+  // H14: stopping a return that runs as a job is asked first.
+  const [askingStop, setAskingStop] = useState(false);
+
+  const shown = useRef(true);
+  useEffect(() => {
+    shown.current = true;
+    return () => {
+      shown.current = false;
+    };
+  }, []);
+
+  // F318: the button that opened the dialog is off after the answer and cannot take the focus back: then the progress takes it, or the actions.
+  const actions = useRef<HTMLDivElement>(null);
+  const dialogOpen = archiving || unarchiving || cloning;
+  const hadDialog = useRef(false);
+  useEffect(() => {
+    const closed = hadDialog.current && !dialogOpen;
+    hadDialog.current = dialogOpen;
+    if (!closed) return undefined;
+    // After Mantine has tried to give it back (10 ms).
+    const timer = window.setTimeout(() => {
+      const at = document.activeElement;
+      if (at !== null && at !== document.body && at.closest('[role="dialog"]') === null && !at.matches(':disabled')) return;
+      (document.querySelector<HTMLElement>('[data-unarchive-return]') ?? actions.current)?.focus({ preventScroll: true });
+    }, 50);
+    return () => window.clearTimeout(timer);
+  }, [dialogOpen]);
 
   const refresh = async (): Promise<void> => {
     await queryClient.invalidateQueries({ queryKey: projectsQuery.queryKey });
@@ -186,9 +226,11 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
   const archive = useMutation({
     mutationFn: () => apiFetch(`/api/v1/projects/${String(projectId)}/archive`, { method: 'POST' }),
     onSuccess: async () => {
-      await refresh();
+      // F318: closed on the answer; the page says "archived" from it, so nobody archives a second time while it is read again.
+      noteProject(queryClient, projectId, { status: 'Archived' });
       setArchiving(false);
       showDone(t('periods.archived'));
+      await refresh();
     },
     onError: showApiError,
   });
@@ -203,11 +245,13 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
     onSuccess: async (result) => {
       // ⚠ fx-activate-after-clone: грант Manage на НОВИЙ проєкт приходить лише з /me; staleTime профілю 30 с (#1157) без цього лишав
       // вкладку Lifecycle клону з вимкненою Activate («немає права»).
-      await queryClient.invalidateQueries({ queryKey: MeQueryKey });
-      await refresh();
+      // F318: the dialog is closed at once, the button of the page is busy until the clone can be opened.
       setCloning(false);
       setCloneCode('');
       showDone(t('periods.cloned'));
+      await Promise.all([queryClient.invalidateQueries({ queryKey: MeQueryKey }), refresh()]);
+      // Whoever has left the page meanwhile is not taken away from where he is.
+      if (!shown.current) return;
       void navigate(projectTabPath(result.projectId, 'templates'));
     },
     onError: showApiError,
@@ -227,6 +271,14 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
       showApiError(error);
     },
   });
+
+  // A request, not an end: the state says when the return has stopped, or that it was over before.
+  const stopReturn = useCancelJob();
+  const askStop = async (jobId: string): Promise<void> => {
+    await stopReturn.mutateAsync(jobId).catch(() => undefined);
+    setAskingStop(false);
+    await queryClient.invalidateQueries({ queryKey: unarchiveStateKey(projectId) });
+  };
 
   // ФВ-14.26: спінер — лише коли дія триває довше за поріг (`usePendingLoading`), а не з першого кадру.
   const activating = usePendingLoading(activate.isPending);
@@ -263,8 +315,16 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
   // ✎ P8b (§10.5): «Повернути з архіву» — рядок бачить лише носій `Project.Unarchive` (нікому автоматично — П7) і лише
   // для заархівованого проєкту; решта перевірок сервера — видимою причиною.
   const unarchives = can(session.data, 'Project.Unarchive') && project.status === 'Archived';
-  const pending = unarchiveState.data?.pending ?? null;
-  const unarchiveWhy = noRight ?? (pending === null ? null : t('projects.unarchive.pendingReason'));
+  // The answer about a return stays in the cache when the list already says that the project is open: then nothing is being returned.
+  const pending = archivedProject ? (unarchiveState.data?.pending ?? null) : null;
+  const returning = archivedProject ? (unarchiveState.data?.return ?? null) : null;
+  const unarchiveWhy =
+    noRight ??
+    (returnRuns(returning)
+      ? t('projects.unarchiveReturn.runningReason')
+      : pending === null
+        ? null
+        : t('projects.unarchive.pendingReason'));
   // c1/c2: лише чернетка без документів; кількість невідома — заборона з причиною «перевіряємо», а не дозвіл.
   const deleteWhy =
     noRight ??
@@ -277,8 +337,12 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
             count: documents,
           }));
 
+  // F318: a reading after an action that failed. The layout says it about the list of projects.
+  const stale = [calendar, unarchiveState].find((query) => query.isRefetchError);
+
   return (
     <>
+      {stale !== undefined && <NotReadAgain error={stale.error} since={stale.dataUpdatedAt} onRetry={() => void refresh()} />}
       {/* ✎ b29 AC-5: видалення проєкту обірвалось — видно всім, хто відкрив проєкт; продовжити може лише носій права. */}
       {project.purgeIncomplete != null && (
         <Alert color="statusError" mb="sm" data-purge-incomplete-banner="">
@@ -304,7 +368,23 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
           )}
         </Group>
       )}
-      <div className="ecr-lifecycle" data-project-lifecycle="">
+      <ArchiveReturn
+        current={returning}
+        stopping={stopReturn.isSuccess && stopReturn.variables === returning?.jobId}
+        onStop={() => setAskingStop(true)}
+        onEnded={(opened) => {
+          void refresh();
+          if (opened && pending === null) showDone(t('projects.unarchive.done', { code: project.code }));
+        }}
+      />
+      <div
+        ref={actions}
+        tabIndex={-1}
+        role="group"
+        aria-label={t('projects.tab.lifecycle')}
+        className="ecr-lifecycle"
+        data-project-lifecycle=""
+      >
         <ActionRow
           id="activate"
           description={t('projects.lifecycle.activate.desc')}
@@ -325,7 +405,13 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
           description={t('projects.lifecycle.clone.desc')}
           reason={noRight}
           button={(describedBy) => (
-            <Button variant="default" disabled={noRight !== null} onClick={() => setCloning(true)} aria-describedby={describedBy}>
+            <Button
+              variant="default"
+              disabled={noRight !== null || clone.isPending}
+              loading={cloningBusy && !cloning}
+              onClick={() => setCloning(true)}
+              aria-describedby={describedBy}
+            >
               {t('projects.lifecycle.clone')}
             </Button>
           )}
@@ -387,6 +473,7 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
         )}
         <DocumentAccessModeRow
           projectId={projectId}
+          periodKind={project.periodKind}
           mode={project.documentAccessMode ?? 'Legacy'}
           canChange={manages && project.status !== 'Archived' && can(session.data, 'Security.ManageRoles')}
         />
@@ -412,6 +499,7 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
         <PurgeProjectModal
           projectId={projectId}
           code={project.code}
+          periodKind={project.periodKind}
           opened={purging}
           onClose={() => setPurging(false)}
           onDeleted={() => {
@@ -427,7 +515,7 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
         </Text>
       )}
       {/* ✎ project-window (етап 7, §10.1–10.2): готовність року і «не подається» — для активного проєкту й керівника. */}
-      {manages && project.status === 'Active' && <ArchiveReadinessPanel projectId={projectId} />}
+      {manages && project.status === 'Active' && <ArchiveReadinessPanel projectId={projectId} periodKind={project.periodKind} />}
 
       {/* ✎ project-window (етап 5, §8.5): попередній / наступний рік, дія «створити проєкт наступного року». */}
       <NextYearPanel projectId={projectId} projectStatus={project.status} canManage={manages} />
@@ -480,6 +568,19 @@ export function ProjectLifecycleTab({ projectId }: { readonly projectId: number 
           if (!cancelRestore.isPending) cancelRestore.mutate();
         }}
         onClose={() => setCancellingUnarchive(false)}
+      />
+
+      <MountedLazyConfirmModal
+        opened={askingStop && returning?.mayStop === true}
+        title={t('projects.unarchiveReturn.stopTitle', { code: project.code })}
+        text={t('projects.unarchiveReturn.stopText')}
+        verb={t('projects.unarchiveReturn.stop')}
+        danger={false}
+        isPending={stopReturn.isPending}
+        onConfirm={() => {
+          if (returning !== null && !stopReturn.isPending) void askStop(returning.jobId);
+        }}
+        onClose={() => setAskingStop(false)}
       />
 
       <MountedLazyConfirmModal

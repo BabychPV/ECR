@@ -198,7 +198,7 @@ public sealed partial class PartitionKeyQueryTests
     private static string QueryStringOf(EcrDbContext db, MethodInfo factory)
     {
         var arguments = factory.GetParameters()
-            .Select(p => p.ParameterType == typeof(EcrDbContext) ? db : SampleOf(p))
+            .Select(p => p.ParameterType == typeof(EcrDbContext) ? db : IsOtherSource(p) ? null : SampleOf(p))
             .ToArray();
 
         var query = (IQueryable?)factory.Invoke(null, arguments)
@@ -206,6 +206,10 @@ public sealed partial class PartitionKeyQueryTests
 
         return query.ToQueryString();
     }
+
+    /// <summary>The caller may name where the same rows are read (a table with a hint); left out, it is the table itself, and the conditions are the same.</summary>
+    private static bool IsOtherSource(ParameterInfo parameter)
+        => parameter is { HasDefaultValue: true, DefaultValue: null } && typeof(IQueryable).IsAssignableFrom(parameter.ParameterType);
 
     /// <summary>
     /// Зразкове значення параметра фабрики.

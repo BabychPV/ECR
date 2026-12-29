@@ -1,8 +1,9 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Button } from '@mantine/core';
 import type { RegistryDefDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /*
  * ⚠ The dialog is a lazy chunk (D-132): Mantine `Checkbox`/`Select`/`Textarea` are needed only after
@@ -14,7 +15,7 @@ import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
  * Mantine's `returnFocus`: a click before the chunk arrives mounts the dialog already open, Mantine
  * does not see the `opened` false → true transition, and after closing the focus fell to `BODY`.
  */
-const SourceKindSwitchDialog = lazy(async () => ({
+const SourceKindSwitchDialog = lazyPart(async () => ({
   default: (await import('./SourceKindSwitchDialog')).SourceKindSwitchDialog,
 }));
 

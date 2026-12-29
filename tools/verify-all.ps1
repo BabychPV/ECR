@@ -359,28 +359,58 @@ Step 'Тести .NET' {
 # Security ≈ 185 с (лишається в core). Jobs ділиться за першою літерою класу: `Jobs.S*` + `Jobs.A*`
 # (≈ 414 с) проти решти (≈ 396 с). Три кроки + «Тести .NET» — взаємні заперечення одних і тих самих
 # префіксів (`~X` / `!~X`), тож тест не випадає й не дублюється; сторож `CiCoreShardsTests`.
+# 2026-12-28: not C, N or R beside A (run 52252423904, 20 tests red): the parts share a database, and those tests met an archived month 202601 and a failed
+# `archive-transfer` there. YearPressSkipsUnchangedMonthsTests was what made part 1 long: 1,013 s before its steps shared the graph cache, 223 s after.
+# Both parts with the tests of the jobs (queue, locks, recalculation, nightly check: most of the raw SQL) run on the collation of databases
+# created without COLLATE, as the stand is: there a statement may have another plan or none (8622). It is set here and not in ci.yml, so that a class
+# that moves to the other part keeps it. Guard: LiveCollationCoverageTests.
+$standCollation = 'SQL_Latin1_General_CP1_CI_AS'
+
+function Invoke-OnStandCollation {
+    param([scriptblock] $Tests)
+
+    $before = $env:ECR_TEST_COLLATION
+    $env:ECR_TEST_COLLATION = $standCollation
+    try { & $Tests }
+    finally { $env:ECR_TEST_COLLATION = $before }
+}
+
 Step 'Тести Infrastructure (Jobs 1)' {
     if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
 
-    & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
-        --logger 'console;verbosity=normal' `
-        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.S&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.A'
+    Invoke-OnStandCollation {
+        & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
+            --logger 'console;verbosity=normal' `
+            --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.S&FullyQualifiedName!~Ecr.Infrastructure.Tests.Jobs.A'
+    }
 }
 
 Step 'Тести Infrastructure (Jobs 2)' {
     if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
 
-    & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
-        --logger 'console;verbosity=normal' `
-        --filter '(FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.S|FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.A)'
+    Invoke-OnStandCollation {
+        & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
+            --logger 'console;verbosity=normal' `
+            --filter '(FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.S|FullyQualifiedName~Ecr.Infrastructure.Tests.Jobs.A)'
+    }
 }
 
-Step 'Тести Infrastructure (Reporting)' {
+# 2026-12-29: two parts. As one it had 712 tests and took 39 of the 40 minutes of its job (run 52478690819), and was cut off once
+# (52474528091). Part 1: the classes ReportViewW*, ReportViewY* and DocumentCells* (about 45 % of the time); part 2: all the others.
+Step 'Тести Infrastructure (Reporting 1)' {
     if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
 
     & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
         --logger 'console;verbosity=normal' `
-        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Reporting.'
+        --filter '(FullyQualifiedName~Ecr.Infrastructure.Tests.Reporting.ReportViewW|FullyQualifiedName~Ecr.Infrastructure.Tests.Reporting.ReportViewY|FullyQualifiedName~Ecr.Infrastructure.Tests.Reporting.DocumentCells)'
+}
+
+Step 'Тести Infrastructure (Reporting 2)' {
+    if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
+
+    & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
+        --logger 'console;verbosity=normal' `
+        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Reporting.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Reporting.ReportViewW&FullyQualifiedName!~Ecr.Infrastructure.Tests.Reporting.ReportViewY&FullyQualifiedName!~Ecr.Infrastructure.Tests.Reporting.DocumentCells'
 }
 
 # ⛔ `Ecr.Infrastructure.Tests.Persistence.*` — окремий крок (✎ 2026-10-19, CI-борг:
@@ -402,12 +432,16 @@ Step 'Тести Infrastructure (Reporting)' {
 # частина 2 = ЗАПЕРЕЧЕННЯ тих самих чотирьох префіксів (решта, ≈ 760 с). Об'єднання фільтрів = колишній
 # ~Persistence., а друга частина — точне доповнення першої, тож клас не випадає й не дублюється;
 # сторожі CiCoreShardsTests і CiPersistenceStepTests.
+# 2026-12-28 (full run 52222815135): part 2 took 35.7 minutes of tests and its job was stopped at 40; part 1 took 23.2. The classes from E to N went to part 1:
+# 1654 s and 1655 s of tests by that run, about 34 and 33 minutes for a job on a runner as slow as that one, about 25 on a usual one.
+# 2026-12-29 (run 52522839965): part 1 took 34 of the 40 minutes of its job, 2007 tests in 1675 s. The classes in D (727 tests, 898 s) are part 3 now;
+# part 1 keeps 1280 tests, 777 s. Part 2 is unchanged: everything that is in neither of the two.
 Step 'Тести Infrastructure (Persistence 1)' {
     if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
 
     & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
         --logger 'console;verbosity=normal' `
-        --filter '(FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.A|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.B|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.C|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.D)'
+        --filter '(FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.A|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.B|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.C|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.E|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.F|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.G|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.H|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.I|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.J|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.L|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.M|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.N)'
 }
 
 Step 'Тести Infrastructure (Persistence 2)' {
@@ -415,7 +449,15 @@ Step 'Тести Infrastructure (Persistence 2)' {
 
     & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
         --logger 'console;verbosity=normal' `
-        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.A&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.B&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.C&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.D'
+        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.A&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.B&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.C&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.D&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.E&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.F&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.G&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.H&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.I&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.J&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.L&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.M&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.N'
+}
+
+Step 'Тести Infrastructure (Persistence 3)' {
+    if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
+
+    & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
+        --logger 'console;verbosity=normal' `
+        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.D'
 }
 
 # ⛔ `Ecr.Api.Tests` — ЧОТИРМА кроками (✎ 2026-10-12), щоб конвеєр гнав їх

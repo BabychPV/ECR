@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type JSX } from 'react';
+import { Suspense, useCallback, useEffect, useMemo, useReducer, useRef, useState, type JSX } from 'react';
 import { Alert, Badge, Box, Button, Group, Stack, Tabs, Text, Tooltip } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -57,9 +57,10 @@ import { showApiError, showDone, showWarning } from '@/shared/ui/notify';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 import { apiFetch } from '@/api/client';
 import type { MethodologyDto } from '@/api/types';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /** The "Required columns" panel — an existing component in its own chunk (`D-132`). */
-const MethodologyRequiredInputsPanel = lazy(async () => {
+const MethodologyRequiredInputsPanel = lazyPart(async () => {
   const loaded = await import('@/features/methodologies/MethodologyContentPanels');
 
   return { default: loaded.MethodologyRequiredInputsPanel };
@@ -70,19 +71,19 @@ const MethodologyRequiredInputsPanel = lazy(async () => {
  * saving and validation are in the page chunk; the preview (document choice, period, table), tests form, the dialogs
  * "coefficient table" and "comparison" load in parallel with data (tabs) or on action (dialogs).
  */
-const ScriptPreviewPanel = lazy(async () => ({
+const ScriptPreviewPanel = lazyPart(async () => ({
   default: (await import('@/features/methodologyScript/ScriptPreviewPanel')).ScriptPreviewPanel,
 }));
-const ScriptTestsPanel = lazy(async () => ({
+const ScriptTestsPanel = lazyPart(async () => ({
   default: (await import('@/features/methodologyScript/ScriptTestsPanel')).ScriptTestsPanel,
 }));
-const ScriptOutlinePanel = lazy(async () => ({
+const ScriptOutlinePanel = lazyPart(async () => ({
   default: (await import('@/features/methodologyScript/ScriptOutlinePanel')).ScriptOutlinePanel,
 }));
-const ConstTableDialog = lazy(async () => ({
+const ConstTableDialog = lazyPart(async () => ({
   default: (await import('@/features/methodologyScript/ConstTableDialog')).ConstTableDialog,
 }));
-const ScriptCompareModal = lazy(async () => ({
+const ScriptCompareModal = lazyPart(async () => ({
   default: (await import('@/features/methodologyScript/ScriptCompareModal')).ScriptCompareModal,
 }));
 

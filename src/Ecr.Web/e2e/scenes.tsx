@@ -10,6 +10,7 @@ import { draftOf } from '../src/features/permits/typeEditor/draftModel';
 import { TypeEditorContext, type TypeEditorApi } from '../src/features/permits/typeEditor/editorContext';
 import { HeaderPanel } from '../src/features/permits/typeEditor/header/HeaderPanel';
 import { column, permitType } from '../src/features/permits/typeEditor/__tests__/fixtures';
+import { PermitDefTable } from '../src/features/permits/table/PermitDefTable';
 import { HeaderFieldsTable } from '../src/features/permits/typeEditor/header/HeaderFieldsTable';
 import { t } from '../src/shared/i18n';
 import { mantineProviderProps } from '../src/shared/theme/provider';
@@ -83,6 +84,13 @@ const scenes: Readonly<Record<string, () => ReactNode>> = {
           rowKey={(item) => String(item.id)}
         />
       </div>
+    </MemoryRouter>
+  ),
+  /** Tables whose name is only for a screen reader. */
+  hiddenCaptions: () => (
+    <MemoryRouter>
+      <DataTable caption="Made-up projects" captionHidden columns={[{ key: 'id', label: 'Id' }]} rows={[{ id: 'a' }]} rowKey={(row) => row.id} />
+      <PermitDefTable caption="Made-up permit" columns={[{ code: 'Name', label: 'Name', type: 'text' }]} rows={[]} />
     </MemoryRouter>
   ),
 };

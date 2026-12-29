@@ -33,10 +33,10 @@ internal sealed class ManualCellIndex
     /// <summary>Opaque id of the set: another value under a mark leaves it, a mark set or taken away changes it.</summary>
     public string Token { get; }
 
-    /// <summary>Whether a cell of the table can be manual: it has formulas or cells fed from PI.</summary>
+    /// <summary>Whether a cell of the table can be manual: it has formulas, computed columns or cells fed from PI.</summary>
     /// <param name="policy">Formulas of the table.</param>
     /// <param name="hasBindings">The table has cells bound to PI.</param>
-    public static bool CanHoldManualValues(FormulaOverride.FormulaOverridePolicy policy, bool hasBindings) => policy.HasTargets || hasBindings;
+    public static bool CanHoldManualValues(FormulaOverride.FormulaOverridePolicy policy, bool hasBindings) => policy.CanHoldTyped || hasBindings;
 
     /// <summary>Builds the index.</summary>
     /// <param name="rowKeys">Live rows in grid order.</param>
@@ -174,7 +174,8 @@ public sealed class ManualCellsHandler(
         var columns = VisibleColumns(open);
         var ownerBlocked = await MonthOwnerReadScope
             .BlockedColumnsAsync(monthRouter, documentId, open.Table, open.Instance.PeriodKey, open.AnyPeriod, ct).ConfigureAwait(false);
-        var page = await LateRows.OfPageAsync(rowStore, monthRouter, open.Table, open.Instance, ct).ConfigureAwait(false);
+        var page = await LateRows
+            .OfPageAsync(rowStore, monthRouter, open.Table, open.Instance, open.Snapshot.YearLayout, ct).ConfigureAwait(false);
         var found = await ReadAsync(open, columns, ownerBlocked, page, ct).ConfigureAwait(false);
         return new ManualCellsDto(found.Cells.Count, found.Token, found.Step(step, rowKey, columnCode, index));
     }

@@ -140,7 +140,7 @@ test.describe('myTasksCollapse: My tasks sections collapse and approval months g
 
     // Автоматичний період — «найраніший відкритий місяць», а не «за датою»: пояснення у діалозі дії.
     await page.getByRole('button', { name: /^Pin current period…$/ }).click();
-    await expect(page.locator('[data-current-period-explain]')).toHaveText(/earliest open month|no month is open/);
+    await expect(page.locator('[data-current-period-explain]')).toHaveText(/earliest open period|no period is open/);
     await page.keyboard.press('Escape');
 
     // Маршрут — одним рядком на Templates; опис дії — для читалки (visually hidden), пов'язаний через aria-describedby.

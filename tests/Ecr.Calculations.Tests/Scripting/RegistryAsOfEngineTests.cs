@@ -113,6 +113,94 @@ public sealed class RegistryAsOfEngineTests(ITestOutputHelper output)
         Assert.Equal("Date", clauseValues.Single(v => v.Name == "d").ValueType);
     }
 
+    /// <summary>F159: the step of an output that found no record names the registry and the value; a step of another error does not.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [InlineData("REGFIELD(REGFIND(\"GAS\", \"NONE\"), \"MOL\")", "GAS|NONE")]
+    [InlineData("REGFIELD(REGFIND(\"GAS\", \"H2S\"), \"MOL\") / 0", null)]
+    public async Task The_step_of_a_search_that_found_nothing_names_it(string expression, string? expected)
+    {
+        var (stand, _) = Monthly($"rows from T1;\noutput X : t = {expression};\n");
+
+        var (output, _) = await stand.RunAsync("R1");
+
+        var step = FailedExpression(output);
+        using var json = System.Text.Json.JsonDocument.Parse(step.Detail!);
+        var found = json.RootElement.TryGetProperty("miss", out var miss);
+        Assert.Equal(expected, found ? $"{miss.GetProperty("registry").GetString()}|{miss.GetProperty("value").GetString()}" : null);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "trace-dependencies")]
+    public void A_snapshot_names_the_registry_of_an_entry()
+    {
+        var snapshot = GasSource(new DateOnly(2099, 1, 15)).Build(new DateOnly(2099, 1, 31));
+
+        Assert.Equal("GAS", snapshot.RegistryOf(5002));
+        Assert.Null(snapshot.RegistryOf(1));
+    }
+
+    /// <summary>A step records the registries its value rests on, so that the panel follows the rights of the reader.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "trace-dependencies")]
+    [InlineData("output X : t = REGFIELD(REGFIND(\"GAS\", \"H2S\"), \"MOL\");", "GAS")]
+    [InlineData("var a = REGFIELD(REGFIND(\"GAS\", \"H2S\"), \"MOL\");\nvar b = a * 2;\noutput X : t = b > 0 ? 1 : 2;", "GAS")]
+    [InlineData("var a = REGFIELD(REGFIND(\"GAS\", \"H2S\"), \"MOL\");\noutput X : t = Count(G where G.V > a);", "GAS")]
+    [InlineData("if (REGFIELD(REGFIND(\"GAS\", \"H2S\"), \"MOL\") > 0) { output X : t = 1; } else { output Z : t = 0; }", "GAS")]
+    [InlineData("output X : t when (REGFIELD(REGFIND(\"GAS\", \"H2S\"), \"MOL\") > 0) = 1;", "GAS")]
+    [InlineData("function mol(k) = REGFIELD(REGFIND(\"GAS\", k), \"MOL\");\noutput X : t = mol(\"H2S\");", "GAS")]
+    [InlineData("var a = REGFIELD(REGFIND(\"GAS\", \"H2S\"), \"MOL\");\noutput X : t = 1;", "")]
+    public async Task A_step_records_the_registries_it_rests_on(string body, string expected)
+    {
+        var (stand, _) = Monthly("rows from T1;\ntable G = T2;\n" + body);
+        stand.AddTable("T2").Column("V").Row("G1", ("V", 10m));
+
+        var (output, _) = await stand.RunAsync("R1");
+
+        var step = Assert.Single(output.Trace, s => s.StepCode == "X" && s.Detail?.Contains("\"inputs\"", StringComparison.Ordinal) == true);
+        using var json = System.Text.Json.JsonDocument.Parse(step.Detail!);
+        Assert.True(json.RootElement.TryGetProperty("registries", out var registries), "The step says nothing of registries.");
+        Assert.Equal(expected, string.Join(',', registries.EnumerateArray().Select(r => r.GetString())));
+    }
+
+    /// <summary>
+    /// The key is named only when it is made of the row, constants and plain functions. Read through a function of the script, from another
+    /// document or as a parameter, it isn't, and a step that reads another document names no search at all.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [InlineData("REGFIND(\"GAS\", 1 == 1 ? row.S : \"H2S\")", "GAS|NONE")]
+    [InlineData("REGFIND(\"GAS\", mol(\"H2S\") > 0 ? \"NONE\" : \"H2S\")", null)]
+    [InlineData("mol(\"NONE\")", null)]
+    [InlineData("Sum(G.V + REGFIND(\"GAS\", \"NONE\") where G.V > 0)", null)]
+    [InlineData("REGFIND(\"GAS\", DOCVALUE(\"HSE400\", \"FG_Internal\", \"Density20\") > 0 ? \"NONE\" : \"H2S\")", null)]
+    [InlineData("REGFIND(\"GAS\", \"NONE\") + DOCVALUE(\"HSE400\", \"FG_Internal\", \"Density20\")", null)]
+    public async Task A_key_that_is_not_only_of_the_row_is_not_named(string expression, string? expected)
+    {
+        var loader = new CountingLoader(GasSource(new DateOnly(2099, 1, 15)));
+        var stand = new ScriptStand(
+            $"rows from T1;\ntable G = T2;\nfunction mol(k) = REGFIELD(REGFIND(\"GAS\", k), \"MOL\");\noutput X : t = {expression};\n")
+        {
+            RegistryLoader = loader,
+            SourceDocuments = new FakeSourceDocumentValues()
+                .Document(ScriptStand.DocumentId, projectId: 5)
+                .Value(5, "HSE400", 2099, 1, "FG_Internal", "Density20", 0.8m),
+        };
+        stand.RegistryDefinitions.Add(loader.Gas);
+        stand.AddTable("T1").Column("S", CellDataType.String).Row("R1", ("S", "NONE"));
+        stand.AddTable("T2").Column("V").Row("G1", ("V", 1m));
+
+        var (output, _) = await stand.RunAsync("R1");
+
+        var step = FailedExpression(output);
+        Assert.Contains("\"error\":\"#N/A\"", step.Detail, StringComparison.Ordinal);
+        using var json = System.Text.Json.JsonDocument.Parse(step.Detail!);
+        var found = json.RootElement.TryGetProperty("miss", out var miss);
+        Assert.Equal(expected, found ? $"{miss.GetProperty("registry").GetString()}|{miss.GetProperty("value").GetString()}" : null);
+    }
+
     // ───── AC-2: порожня дата або дата поза періодом → відхилено з причиною ─────
 
     [Theory]
@@ -576,6 +664,10 @@ public sealed class RegistryAsOfEngineTests(ITestOutputHelper output)
     }
 
     private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
+    /// <summary>A failed output has two steps: its expression, and after it the note, without an expression, that no value was written.</summary>
+    private static CalculationTraceStep FailedExpression(CalculationOutput output)
+        => Assert.Single(output.Trace, s => s.StepCode == "X" && s.Expression is not null && s.Detail?.Contains("\"error\":\"#", StringComparison.Ordinal) == true);
 
     /// <summary>Завантажувач, що лічить читання «БД».</summary>
     private sealed class CountingLoader(RegistrySnapshotSource source) : IRegistrySnapshotLoader

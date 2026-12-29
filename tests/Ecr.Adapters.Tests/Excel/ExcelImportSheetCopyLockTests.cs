@@ -60,6 +60,7 @@ public sealed class ExcelImportSheetCopyLockTests
     public ExcelImportSheetCopyLockTests()
     {
         BatchStoreStubs.DelegateToSingle(_rows, _cells, _access);
+        BatchStoreStubs.SheetsOneByOne(_gate);
         _clock.UtcNow.Returns(new DateTime(2026, 1, 20, 9, 0, 0, DateTimeKind.Utc));
         _user.UserId.Returns(9);
         _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(Profile());
@@ -120,6 +121,34 @@ public sealed class ExcelImportSheetCopyLockTests
         var error = await Assert.ThrowsAnyAsync<EcrException>(() => Importer().ApplyAsync(DocumentId, Token, CancellationToken.None));
 
         Assert.Equal("ECR-ACCS-0403", error.ErrorCode);
+        Assert.Equal(0, _writes);
+    }
+
+    /// <summary>
+    /// A shared value of a copy belongs to all months of the copy: its approved February refuses the import, as it refuses the edit in
+    /// the grid. The February of the original is still a draft and says nothing about the copy.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "H09")]
+    public async Task An_approved_month_of_the_copy_refuses_the_import_though_the_original_is_a_draft()
+    {
+        States(original: DocumentStatus.Draft, copy: DocumentStatus.Draft);
+        _gate.EnterCopyEditNoWaitAsync(DocumentId, SheetDefId, new PeriodKey(Period + 1), CopyId, Arg.Any<CancellationToken>())
+             .Returns(Task.FromResult(DocumentStatus.Approved));
+        _access.CanEditCellsAsync(
+                   Arg.Any<AccessProfile>(), Instance, Arg.Any<PeriodKey>(),
+                   Arg.Any<IReadOnlyCollection<CellAddress>>(), Arg.Any<CancellationToken>())
+               .Returns(new Dictionary<CellAddress, EditDecision>
+               {
+                   [new CellAddress(PeriodKey.Parse(Period), RowId, ColumnId)] =
+                       EditDecision.Allow() with { AnnualPeriods = [Period, Period + 1], SharedYearInput = true },
+               });
+
+        var error = await Assert.ThrowsAsync<AccessDeniedException>(
+            () => Importer().ApplyAsync(DocumentId, Token, CancellationToken.None));
+
+        Assert.Equal(nameof(EditDenyReason.DependentMonthsLocked), error.Details!["reason"]?.ToString());
         Assert.Equal(0, _writes);
     }
 

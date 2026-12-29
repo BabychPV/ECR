@@ -4,8 +4,8 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'projects.recalcFailed.title', N'ru', N'Документы, не поставленные на пересчёт: {count}'),
     (N'projects.recalcFailed.title', N'kz', N'Қайта есептеуге қойылмаған құжаттар: {count}'),
-    (N'projects.recalcFailed.what', N'ru', N'После открытия месяцев или переноса на новую версию шаблона система не смогла поставить их на пересчёт, последняя попытка {at}: {reason}. Числа этих документов могут быть старыми.'),
-    (N'projects.recalcFailed.what', N'kz', N'Айлар ашылғаннан немесе үлгінің жаңа нұсқасына көшірілгеннен кейін жүйе оларды қайта есептеуге қоя алмады, соңғы әрекет {at}: {reason}. Бұл құжаттардың сандары ескі болуы мүмкін.'),
+    (N'projects.recalcFailed.what', N'ru', N'После открытия периодов или переноса на новую версию шаблона система не смогла поставить их на пересчёт, последняя попытка {at}: {reason}. Числа этих документов могут быть старыми.'),
+    (N'projects.recalcFailed.what', N'kz', N'Кезеңдер ашылғаннан немесе үлгінің жаңа нұсқасына көшірілгеннен кейін жүйе оларды қайта есептеуге қоя алмады, соңғы әрекет {at}: {reason}. Бұл құжаттардың сандары ескі болуы мүмкін.'),
     (N'projects.recalcFailed.next', N'ru', N'Откройте вкладку с периодами и нажмите «Пересчитать проект…». Если такой кнопки нет или сообщение не исчезает, сообщите администратору.'),
     (N'projects.recalcFailed.next', N'kz', N'Кезеңдер қойындысын ашып, «Жобаны қайта есептеу…» батырмасын басыңыз. Ондай батырма болмаса немесе хабар жоғалмаса, әкімшіге хабарлаңыз.'),
     (N'projects.recalcUnknown.title', N'ru', N'Неизвестно, ждут ли документы пересчёта'),
@@ -23,7 +23,7 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'projects.recalcFailed.title', N'en', N'Documents not queued for recalculation: {count}', 1),
-    (N'projects.recalcFailed.what', N'en', N'After months were opened or documents moved to a new template version, the system could not queue them for recalculation; last attempt {at}: {reason}. The numbers of these documents may be old.', 1),
+    (N'projects.recalcFailed.what', N'en', N'After periods were opened or documents moved to a new template version, the system could not queue them for recalculation; last attempt {at}: {reason}. The numbers of these documents may be old.', 1),
     (N'projects.recalcFailed.next', N'en', N'Open the tab with the periods and press "Recalculate project…". If there is no such button, or this message stays, tell the administrator.', 1),
     (N'projects.recalcUnknown.title', N'en', N'It is not known whether documents wait for recalculation', 1),
     (N'projects.recalcUnknown.what', N'en', N'The state of the recalculation of this project could not be read. Some documents may still wait for it, and their numbers may be old.', 1),

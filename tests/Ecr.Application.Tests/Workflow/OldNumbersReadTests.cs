@@ -461,6 +461,33 @@ public sealed class OldNumbersReadTests
     }
 
     /// <summary>
+    /// A was submitted after the change while some registry was being saved, so nobody can tell whether the change is in its numbers, and then approved.
+    /// B may hold the number of before, and nothing but B itself can still be calculated: C is held until that is done, and not longer. A change after
+    /// the submission is in no number of A.
+    /// </summary>
+    [Fact]
+    public async Task An_approved_source_submitted_while_a_registry_was_being_saved_leaves_its_readers_old()
+    {
+        Reads(_b, _a, Cell);
+        Reads(_c, _b, Cell);
+        _months[March] = Since(new ChangedFormulaRegistry("R1", _a.Table)) with { ApprovedSheets = [_a.Sheet] };
+        _submitted[(_a.Sheet, March)] = new(SubmissionReadAt.BeforeAnyChange, Found.AddMinutes(5), Approved: true);
+        Assert.Equal([March], await BehindAsync(_c.Sheet));
+        Assert.Empty(await BehindAsync(_b.Sheet)); // Its own submission takes the number of A.
+
+        _submitted[(_b.Sheet, March)] = At(Found.AddMinutes(6));
+        Assert.Empty(await BehindAsync(_c.Sheet));
+
+        _submitted.Remove((_b.Sheet, March));
+        _months[March] = _months[March] with { RunStartedAt = Found.AddMinutes(10) };
+        Assert.Empty(await BehindAsync(_c.Sheet));
+
+        _months[March] = Since(new ChangedFormulaRegistry("R1", _a.Table)) with { ApprovedSheets = [_a.Sheet] };
+        _submitted[(_a.Sheet, March)] = new(SubmissionReadAt.BeforeAnyChange, Found.AddMinutes(-5), Approved: true);
+        Assert.Empty(await BehindAsync(_c.Sheet));
+    }
+
+    /// <summary>
     /// A was submitted before the change, recalculated alone after it, and approved: B holds the old number of A. A run of the document that calculated
     /// both ends it, and the next run of one sheet, after which nobody can tell what the one before it did, brings no refusal back.
     /// </summary>
@@ -804,6 +831,29 @@ public sealed class OldNumbersReadTests
         Assert.Equal([february], await BehindAsync(_b.Sheet));
 
         _submitted[(_a.Sheet, february)] = At(Found.AddMinutes(1));
+        Assert.Empty(await BehindAsync(_b.Sheet));
+    }
+
+    /// <summary>
+    /// A sheet was renamed, and the month before stands on another version of the template: its mark names a table that the version of the reader does not
+    /// have. What reads the number made from the name there is old; a sheet without such a formula holds nobody.
+    /// </summary>
+    /// <remarks>Mutation: the tables of <c>RenamedSheetTables</c> that this version does not have are passed over - B is submitted with the old number.</remarks>
+    [Fact]
+    [Trait("Finding", "B23-54")]
+    public async Task A_sheet_renamed_in_a_month_on_another_template_version_is_a_cause()
+    {
+        const int february = 202602;
+        const int ofAnotherVersion = 9000;
+        Reads(_b, _named, CrossPeriod, -1);
+        Reads(_d, _a, CrossPeriod, -1);
+        _months[february] = Fresh() with { RenamedSheetTables = new Dictionary<int, DateTime> { [ofAnotherVersion] = Found } };
+        Assert.Equal([february], await BehindAsync(_b.Sheet));
+        Assert.Empty(await BehindAsync(_d.Sheet));
+        var causes = await Question().CausesAsync(_b.Sheet, CancellationToken.None);
+        Assert.Equal((_named.Sheet, february, Found, CellChangeOrigins.SheetNameChanged), Assert.Single(causes.Changed));
+
+        _submitted[(_named.Sheet, february)] = At(Found.AddMinutes(1));
         Assert.Empty(await BehindAsync(_b.Sheet));
     }
 

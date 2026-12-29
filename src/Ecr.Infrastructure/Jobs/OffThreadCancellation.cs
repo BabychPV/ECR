@@ -4,7 +4,7 @@ using Microsoft.Extensions.Logging;
 namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
-/// The token of a job, cancelled by the stop of the service without holding the thread that stops it.
+/// The token of a job, cancelled without holding the thread that cancels it: the stop of the service, the renewal of the lease.
 /// </summary>
 /// <remarks>
 /// ⛔ Not a linked source: its callbacks run on the thread that cancels, and <c>SqlCommand.Cancel</c> waits for a statement that is being
@@ -25,7 +25,7 @@ internal sealed partial class OffThreadCancellation : IDisposable
     {
         this.logger = logger;
         this.jobId = jobId;
-        registration = followed.UnsafeRegister(static self => _ = ((OffThreadCancellation)self!).CancelAsync(), this);
+        registration = followed.UnsafeRegister(static self => _ = ((OffThreadCancellation)self!).CancelLoggedAsync(), this);
     }
 
     /// <summary>The source, for what cancels the job on its own.</summary>
@@ -34,6 +34,9 @@ internal sealed partial class OffThreadCancellation : IDisposable
     /// <summary>The token for the work.</summary>
     public CancellationToken Token => Source.Token;
 
+    /// <summary>Cancels the job without waiting for the callbacks: they last as long as the statement being run.</summary>
+    public void Cancel() => _ = CancelLoggedAsync();
+
     /// <inheritdoc />
     public void Dispose()
     {
@@ -41,7 +44,7 @@ internal sealed partial class OffThreadCancellation : IDisposable
         Source.Dispose();
     }
 
-    private async Task CancelAsync()
+    private async Task CancelLoggedAsync()
     {
         try
         {
@@ -56,6 +59,6 @@ internal sealed partial class OffThreadCancellation : IDisposable
         }
     }
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Job {JobId}: a callback of its cancellation failed while the service was stopping.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Job {JobId}: a callback of its cancellation failed.")]
     private static partial void LogCallbackFailed(ILogger logger, string jobId, Exception exception);
 }

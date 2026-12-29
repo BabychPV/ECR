@@ -22,7 +22,7 @@ public readonly record struct ImportCellAddress(int TableDefId, long? SheetCopyI
 /// </summary>
 /// <remarks>
 /// Two cases, by the rules of the cell write itself: a stored value that already has parts (a workbook would replace them), and one
-/// number for a month, quarter or year that two permits share (<c>EnsureSharedMonthsAreSplitAsync</c> would refuse the whole workbook).
+/// number for a month, quarter or year that two permits share (<see cref="SharedMonthRule"/>: the write would refuse the whole workbook).
 /// The number of reads does not depend on the number of tables, rows and cells.
 /// </remarks>
 public sealed class ImportSplitCells(
@@ -43,6 +43,7 @@ public sealed class ImportSplitCells(
     /// <param name="rowPermitOf">The permit stored in a permit cell of a row; <c>null</c> — none.</param>
     /// <param name="canReadColumn">Whether the person sees a column.</param>
     /// <param name="ct">Cancellation.</param>
+    /// <param name="storedOf">What a cell holds now; <c>null</c> - nothing.</param>
     /// <returns>
     /// Divided cells with their parts in date order; a part without a value is not entered yet. <c>null</c> instead of the parts: the
     /// person may not see the permit column of the table, and the permit history hides such rows as well.
@@ -55,7 +56,8 @@ public sealed class ImportSplitCells(
         IReadOnlyDictionary<ImportCellAddress, bool> writes,
         Func<ImportCellAddress, long?> rowPermitOf,
         Func<int, bool> canReadColumn,
-        CancellationToken ct)
+        CancellationToken ct,
+        Func<ImportCellAddress, CellValueData?>? storedOf = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(canReadColumn);
@@ -63,37 +65,54 @@ public sealed class ImportSplitCells(
         ArgumentNullException.ThrowIfNull(writes);
         ArgumentNullException.ThrowIfNull(rowPermitOf);
 
-        // C-10: the parts of a month column are kept under its month, those of any other column under the period of the cell.
+        // C-10: the parts of a month column are kept under its month, those of any other column under the period of the cell. F05: a year sheet shows a
+        // number it keeps once in the workbook of every month; its parts are under the month of its row, as the write that follows takes them.
         var byId = tables.DistinctBy(t => t.Id).ToDictionary(t => t.Id);
         var monthOf = byId.Values
             .SelectMany(PermitMonthCoverage.MonthColumns)
             .ToDictionary(c => c.Id, c => (int)c.MonthNumber!.Value);
-        int PartKeyOf(int columnDefId) => monthOf.TryGetValue(columnDefId, out var month) ? (period.Year * 100) + month : period.Value;
 
+        // A number over a calculated one is written whole, as on the page: the parts of the calculated number are no parts of the new one.
         var candidates = writes
-            .Where(w => CanBeDivided(byId[w.Key.TableDefId], monthOf, w.Key.ColumnDefId))
+            .Where(w => CanBeDivided(byId[w.Key.TableDefId], monthOf, w.Key.ColumnDefId)
+                        && !(w.Value && SharedMonthRule.IsCalculated(storedOf?.Invoke(w.Key))))
             .ToDictionary(w => w.Key, w => w.Value);
         if (candidates.Count == 0)
         {
             return new Dictionary<ImportCellAddress, IReadOnlyList<ImportSplitPart>?>();
         }
 
+        PeriodBounds? bounds = null;
+        YearNumbers? yearNumbers = null;
+        if (snapshot.YearLayout && candidates.Keys.Any(c => !monthOf.ContainsKey(c.ColumnDefId)))
+        {
+            bounds = await periods.FindPeriodBoundsAsync(documentId, period.Value, ct).ConfigureAwait(false);
+            yearNumbers = await YearNumbers.ReadAsync(periods, snapshot, documentId, period, bounds, ct).ConfigureAwait(false);
+        }
+
+        int PartKeyOf(ImportCellAddress cell) => monthOf.TryGetValue(cell.ColumnDefId, out var month)
+            ? (period.Year * 100) + month
+            : yearNumbers?.MonthOf(byId[cell.TableDefId], cell.SheetCopyId, cell.RowKey) ?? period.Value;
+
         var isPermitTarget = await PermitTargets.LoadAsync(permitTargets, ct).ConfigureAwait(false);
         var permitColumns = byId.ToDictionary(
             t => t.Key,
             t => t.Value.Columns.Where(c => !c.IsDeleted && c.LookupRegistryDefId is { } r && isPermitTarget(r)).Select(c => c.Id).ToList());
 
-        var keys = candidates.Keys.Select(c => PartKeyOf(c.ColumnDefId)).Distinct().ToList();
+        var keys = candidates.Keys.Select(PartKeyOf).Distinct().ToList();
         var stored = (await permitHistory.PartsAsync(documentId, keys, ct).ConfigureAwait(false))
             .GroupBy(p => (Cell: new ImportCellAddress(p.TableDefId, p.SheetCopyId, p.RowKey, p.ColumnDefId), p.PeriodKeyValue))
-            .Where(g => candidates.ContainsKey(g.Key.Cell) && g.Key.PeriodKeyValue == PartKeyOf(g.Key.Cell.ColumnDefId))
+            .Where(g => candidates.ContainsKey(g.Key.Cell) && g.Key.PeriodKeyValue == PartKeyOf(g.Key.Cell))
             .ToDictionary(g => g.Key.Cell, g => g.OrderBy(p => p.PartNo).ToList());
 
         // A cell whose parts are all empty is not divided yet: clearing it takes nothing away.
         var divided = stored
             .Where(s => s.Value.Any(p => p.ValueNumeric is not null))
             .ToDictionary(s => s.Key, s => s.Value.ConvertAll(Part.Of));
-        await AddSharedAsync(documentId, period, snapshot, permitColumns, monthOf, candidates, rowPermitOf, divided, ct).ConfigureAwait(false);
+        await AddSharedAsync(
+                documentId, period, snapshot, bounds, PartKeyOf, permitColumns, monthOf, candidates,
+                byId.Values.SelectMany(t => t.Columns).ToDictionary(c => c.Id), storedOf, rowPermitOf, divided, ct)
+            .ConfigureAwait(false);
         if (divided.Count == 0)
         {
             return new Dictionary<ImportCellAddress, IReadOnlyList<ImportSplitPart>?>();
@@ -123,14 +142,22 @@ public sealed class ImportSplitCells(
         long documentId,
         PeriodKey period,
         TemplateVersionSnapshot snapshot,
+        PeriodBounds? bounds,
+        Func<ImportCellAddress, int> partKeyOf,
         Dictionary<int, List<int>> permitColumns,
         Dictionary<int, int> monthOf,
         Dictionary<ImportCellAddress, bool> candidates,
+        Dictionary<int, ColumnDef> columnOf,
+        Func<ImportCellAddress, CellValueData?>? storedOf,
         Func<ImportCellAddress, long?> rowPermitOf,
         Dictionary<ImportCellAddress, List<Part>> divided,
         CancellationToken ct)
     {
-        var numbers = candidates.Where(c => c.Value && !divided.ContainsKey(c.Key)).Select(c => c.Key).ToList();
+        var numbers = candidates
+            .Where(c => c.Value && !divided.ContainsKey(c.Key)
+                        && SharedMonthRule.AsksForParts(columnOf[c.Key.ColumnDefId], storedOf?.Invoke(c.Key)))
+            .Select(c => c.Key)
+            .ToList();
         if (numbers.Count == 0)
         {
             return;
@@ -165,14 +192,16 @@ public sealed class ImportSplitCells(
                 .GetValueOrDefault(ofHeader!.Key)?.ValueRegistryEntryId ?? 0;
         var headerSpans = relying.Count == 0 ? null : PermitHistoryCoverage.SpansOf(headerPermit, ofHeader!);
 
-        var bounds = numbers.Any(n => !monthOf.ContainsKey(n.ColumnDefId))
-            ? await periods.FindPeriodBoundsAsync(documentId, period.Value, ct).ConfigureAwait(false)
-            : null;
+        if (bounds is null && numbers.Any(n => !monthOf.ContainsKey(n.ColumnDefId)))
+        {
+            bounds = await periods.FindPeriodBoundsAsync(documentId, period.Value, ct).ConfigureAwait(false);
+        }
 
         foreach (var cell in numbers)
         {
-            var unit = monthOf.TryGetValue(cell.ColumnDefId, out var month)
-                ? PermitSplitUnit.Month(new DateOnly(period.Year, month, 1))
+            var partKey = partKeyOf(cell);
+            var unit = monthOf.ContainsKey(cell.ColumnDefId) || partKey != period.Value
+                ? PermitSplitUnit.Month(new DateOnly(period.Year, partKey % 100, 1))
                 : bounds is not null
                     ? PermitSplitUnit.OfPeriod(period, bounds)
                     : PermitSplitUnit.Month(new DateOnly(period.Year, period.Sequence, 1));

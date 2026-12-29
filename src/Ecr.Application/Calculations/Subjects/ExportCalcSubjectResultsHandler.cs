@@ -1,6 +1,7 @@
 using System.Globalization;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Enums;
@@ -69,6 +70,7 @@ public sealed class ExportCalcSubjectResultsHandler(
                 {
                     ["messageKey"] = TooLargeKey,
                     ["periodKey"] = periodKey.ToString(CultureInfo.InvariantCulture),
+                    [UiStringResolver.PeriodKindDetail] = nameof(PeriodKind.Monthly),
                     ["max"] = MaxRows.ToString(CultureInfo.InvariantCulture),
                 });
         }

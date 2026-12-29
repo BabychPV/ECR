@@ -14,6 +14,7 @@ import { testTheme } from '@/test/render';
 let flag = true;
 let shifted = false;
 let more = false;
+let kind = 'Monthly';
 const posts: Record<string, unknown>[] = [];
 
 function report(): Record<string, unknown> {
@@ -45,6 +46,8 @@ function stubServer(): void {
         return json(report());
       }
 
+      if (url.includes('/api/v1/projects')) return json({ items: [{ id: 7, code: 'P7', periodKind: kind }], nextCursor: null, totalCount: 1 });
+
       return json({
         projectId: 7, currentVersionId: 1, currentVersion: '1.0', fromMonthEnabled: flag,
         targets: [{ id: 2, version: '2.0', status: 'Published', presentationRevision: 0, clonedFromVersionId: 1, publishedAt: null }],
@@ -74,6 +77,7 @@ afterEach(() => {
   flag = true;
   shifted = false;
   more = false;
+  kind = 'Monthly';
 });
 
 describe('VersionMigrationDialog: обсяг переносу (RPT-STABLE Part B)', () => {
@@ -105,6 +109,16 @@ describe('VersionMigrationDialog: обсяг переносу (RPT-STABLE Part B
     expect(posts[0]).toMatchObject({ range: 'FromMonth', fromPeriodKey: 202607, dryRun: true });
     expect(document.querySelector('[data-migrate-effective="202607"]')).not.toBeNull();
     expect(document.querySelector('[data-migrate-warn-january]')).toBeNull();
+  });
+
+  it('the report names the period by the kind of the project: a quarter, not a month', async () => {
+    kind = 'Quarterly';
+    shifted = true;
+    await open();
+    fireEvent.click(screen.getByTestId('migrate-dry-run'));
+
+    await waitFor(() => expect(document.querySelector('[data-migrate-effective]')?.textContent).toContain('periods.quarterOf (quarter=1, year=2026)'));
+    expect(document.querySelector('[data-migrate-effective]')?.textContent).not.toContain('January');
   });
 
   it('Q-17: ефективний січень відрізняється від X - звіт показує попередження', async () => {

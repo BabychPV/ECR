@@ -7,8 +7,10 @@ import type { AvailableResultDto, ColumnShownResultDto, TableResultsDto } from '
 import { formatMonthName, formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
+import { unitNames } from '@/features/units/unitChoice';
 import type { ColumnDraft } from './column';
+import { useUnitOptions } from './useUnitOptions';
 
 const same = (a: string, b: string | null): boolean => b !== null && a.toUpperCase() === b.toUpperCase();
 
@@ -32,6 +34,7 @@ export function ColumnResultField({
   readonly disabled: boolean;
   readonly onChange: (next: ColumnDraft) => void;
 }): JSX.Element | null {
+  const { units } = useUnitOptions(true);
   const results = useQuery({
     queryKey: queryKeys.templates.tableResults(templateVersionId, tableId),
     queryFn: () =>
@@ -49,8 +52,9 @@ export function ColumnResultField({
     if (moved) onChange({ ...draft, result: { name: draft.monthNumber === null ? '' : chosen, wholeGroup: false } });
   }, [moved, chosen, draft, onChange]);
 
-  if (results.error !== null) return <ErrorAlert error={results.error} onRetry={() => void results.refetch()} />;
-  if (results.isPending) return <Skeleton height={60} radius="sm" data-column-result="pending" />;
+  const { lost, notice } = keptRead(results);
+  if (lost !== null) return lost;
+  if (results.data === undefined) return <Skeleton height={60} radius="sm" data-column-result="pending" />;
   if (results.data.canChoose !== true) return null;
 
   if (draft.monthNumber === null) {
@@ -62,9 +66,15 @@ export function ColumnResultField({
   const set = (next: string, wholeGroup: boolean): void => onChange({ ...draft, result: { name: next, wholeGroup } });
   const wholeGroup = draft.result?.wholeGroup ?? false;
   const { available, columns } = results.data;
+  // The server names the unit of a result by its code; a code that is in no catalogue stays as it is.
+  const unitName = (code: string): string => {
+    const unit = units.data?.find((known) => known.code === code);
+    return unit === undefined ? code : unitNames(units.data ?? [])(unit);
+  };
 
   return (
     <Stack gap="xs" data-column-result="">
+      {notice}
       <Autocomplete
         label={t('columns.result')}
         description={t('columns.result.hint')}
@@ -72,7 +82,7 @@ export function ColumnResultField({
         disabled={disabled}
         maxLength={64}
         data={[...new Set(available.map((item) => item.result))]}
-        renderOption={({ option }) => <Option name={option.value} available={available} />}
+        renderOption={({ option }) => <Option name={option.value} available={available} unitName={unitName} />}
         value={draft.result?.name ?? chosen ?? ''}
         onChange={(value) => set(value, wholeGroup)}
       />
@@ -84,11 +94,19 @@ export function ColumnResultField({
   );
 }
 
-function Option({ name, available }: { readonly name: string; readonly available: readonly AvailableResultDto[] }): JSX.Element {
+function Option({
+  name,
+  available,
+  unitName,
+}: {
+  readonly name: string;
+  readonly available: readonly AvailableResultDto[];
+  readonly unitName: (code: string) => string;
+}): JSX.Element {
   const own = available.filter((item) => item.result === name);
   return (
     <Group gap="xs">
-      <Text size="sm">{`${name}, ${own[0]?.unitCode ?? ''}`}</Text>
+      <Text size="sm">{`${name}, ${unitName(own[0]?.unitCode ?? '')}`}</Text>
       <Text size="xs" c="dimmed">
         {own.map((item) => localized(item.methodologyNameL10n)).join(', ')}
       </Text>

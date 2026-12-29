@@ -12,7 +12,11 @@ namespace Ecr.Application.Ports;
 /// <param name="OtherMonths">Rows of year tables with months in rows that belong to another month: their changes are not of this sheet.</param>
 public sealed record SubmittedSheetScope(
     long DocumentId, int SheetDefId, int PeriodKey, long? SheetCopyId, DateTime SubmittedAt, IReadOnlyList<int> ColumnDefIds,
-    IReadOnlyList<CellChangeOwnerColumns>? SharedColumns, IReadOnlyList<RowOfTable>? OtherMonths = null);
+    IReadOnlyList<CellChangeOwnerColumns>? SharedColumns, IReadOnlyList<RowOfTable>? OtherMonths = null)
+{
+    /// <summary>Of some columns of earlier versions it is not certain that they are among these: their changes are not read.</summary>
+    public bool MayMissEntries { get; init; }
+}
 
 /// <summary>A row of the template by its key.</summary>
 /// <param name="TableDefId">Table.</param>

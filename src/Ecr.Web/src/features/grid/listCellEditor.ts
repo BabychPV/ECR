@@ -36,6 +36,8 @@ export interface ListOption {
   readonly label: string;
   /** Second, dimmed part of the row (record code, unit dimension). */
   readonly hint?: string | undefined;
+  /** Found by it, not shown: the code of a unit, which files and formulas use. */
+  readonly code?: string | undefined;
 }
 
 /** Where the editor takes options from at the moment of opening. */

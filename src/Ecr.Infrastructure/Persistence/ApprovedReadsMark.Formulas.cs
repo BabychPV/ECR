@@ -18,7 +18,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// </content>
 /// <remarks>
 /// Not marked: an approved month whose total of the year became another one, or whose number is made of such a total (<see cref="YearTotals"/>: the
-/// total belongs to the year, not to the month), and a value of another sheet of the same month, also one that was calculated from another month.
+/// total belongs to the year, not to the month), and a value of another sheet of the same month, also one that was calculated from another month:
+/// the pass of the formulas works that number out and marks it itself, for the original and for each copy (<c>ApprovedMonthMarks</c>).
 /// <para>
 /// A number that a person typed over such a total does mark, however many records follow it. Whether the approved number was a typed one is read from
 /// the journal: where its record has gone to the archive, a number typed again and taken away marks nothing.
@@ -52,7 +53,31 @@ internal static partial class ApprovedReadsMark
         DECLARE @named TABLE (RowSet int NOT NULL, RowKey nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL, PRIMARY KEY (RowSet, RowKey));
         INSERT INTO @named (RowSet, RowKey)
         SELECT DISTINCT S, K COLLATE DATABASE_DEFAULT FROM OPENJSON(@formulaRows) WITH (S int, K nvarchar(100));
-        """;
+        """
+        + ColumnsReadSql + "@f" + ColumnsReadEndSql + "\n" + TypedReadSql;
+
+    /// <summary>
+    /// The records that typed a value over a calculated one or took it away (<c>@h</c>), each with the record of people before it. Usually there are few.
+    /// </summary>
+    private const string TypedReadSql =
+        """
+
+        DECLARE @h TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL,
+                          TakenAway bit NOT NULL, HandBefore datetime2(3) NULL, OriginBefore nvarchar(32) NULL,
+                          PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id));
+        INSERT INTO @h (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, TakenAway, HandBefore, OriginBefore)
+        SELECT x.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.Id,
+        """
+        + " CASE WHEN x.Origin = N'" + CellChangeOrigins.FormulaRestored + "' THEN 1 ELSE 0 END, x.HandBefore, x.OriginBefore\n"
+        + """
+          FROM (SELECT w.PeriodKey, w.TableRowId, w.ColumnDefId, w.ChangedAt, w.Id, w.Origin,
+                       LAG(w.ChangedAt) OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId ORDER BY w.ChangedAt, w.Id) AS HandBefore,
+                       LAG(w.Origin) OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId ORDER BY w.ChangedAt, w.Id) AS OriginBefore
+                  FROM @w AS w
+                 WHERE w.Origin NOT IN (
+        """
+        + CellChangeOrigins.NotInputOriginsSql + ")) AS x\n"
+        + "         WHERE x.Origin IN (N'" + CellChangeOrigins.FormulaOverride + "', N'" + CellChangeOrigins.FormulaRestored + "')\nOPTION (RECOMPILE);";
 
     /// <summary>
     /// The end of the window (<see cref="WindowSql"/>): in a month with more records than it holds, all records of the cells that a person typed over a total
@@ -92,28 +117,33 @@ internal static partial class ApprovedReadsMark
 
     /// <summary>
     /// Of a total: the value is a typed one, or a typed one was approved and is taken away. No calculation writes over a typed value, so the first record
-    /// after the approval that is not of one tells what was approved: taken away - a typed number. Typed - either; then the last such record before the
-    /// approval tells it, by the key of the cell. That is asked only for a cell where a number was typed and taken away since.
+    /// after the approval that is not of one tells what was approved (<see cref="TypedReadSql"/>): taken away - a typed number. Typed - either; then the
+    /// last such record before the approval tells it, by the key of the cell where the window does not hold it. That is asked only for a cell where a
+    /// number was typed and taken away since.
     /// </summary>
     private const string TypedSql =
-        "           AND (k.Typed = 0 OR v.Origin NOT IN (N'" + CellChangeOrigins.Recalculation + "', N'" + CellChangeOrigins.FormulaRestored + "')\n"
-        + "                OR EXISTS (\n"
-        + "                   SELECT 1\n"
-        + "                     FROM (SELECT TOP (1) c.Origin FROM @w AS c\n"
-        + "                            WHERE c.PeriodKey = v.PeriodKey AND c.TableRowId = v.TableRowId AND c.ColumnDefId = v.ColumnDefId\n"
-        + "                              AND c.ChangedAt > t.Since AND c.Origin NOT IN (" + CellChangeOrigins.NotInputOriginsSql + ")\n"
-        + "                            ORDER BY c.ChangedAt, c.Id) AS a\n"
-        + "                    WHERE N'" + CellChangeOrigins.FormulaRestored + "' = a.Origin\n"
-        + "                       OR (N'" + CellChangeOrigins.FormulaOverride + "' = a.Origin AND N'" + CellChangeOrigins.FormulaOverride + "' = (\n"
-        + "                          SELECT TOP (1) b.Origin\n"
-        + "                            FROM (SELECT v.ColumnDefId AS C UNION SELECT o.C FROM @same AS o WHERE o.K = v.ColumnDefId) AS n\n"
-        + "                           CROSS APPLY (SELECT TOP (1) j.Origin, j.ChangedAt, j.Id\n"
-        + "                                          FROM aud.CellChange AS j WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))\n"
-        + "                                         WHERE j.DocumentId = @document AND j.TableRowId = v.TableRowId AND j.ColumnDefId = n.C\n"
-        + "                                           AND j.PeriodKey = v.PeriodKey AND j.ChangedAt <= t.Since\n"
-        + "                                           AND j.Origin NOT IN (" + CellChangeOrigins.NotInputOriginsSql + ")\n"
-        + "                                         ORDER BY j.ChangedAt DESC, j.Id DESC) AS b\n"
-        + "                           ORDER BY b.ChangedAt DESC, b.Id DESC))))";
+        """
+                  AND (k.Typed = 0 OR v.LastTyped = 1
+                       OR EXISTS (
+                          SELECT 1
+                            FROM @h AS h
+                           WHERE h.PeriodKey = v.PeriodKey AND h.TableRowId = v.TableRowId AND h.ColumnDefId = v.ColumnDefId
+                             AND h.ChangedAt > t.Since AND (h.HandBefore IS NULL OR h.HandBefore <= t.Since)
+        """
+        + "\n                     AND (h.TakenAway = 1 OR N'" + CellChangeOrigins.FormulaOverride + "' = ISNULL(h.OriginBefore, (\n"
+        + """
+                                  SELECT TOP (1) b.Origin
+                                    FROM (SELECT v.ColumnDefId AS C UNION SELECT o.C FROM @same AS o WHERE o.K = v.ColumnDefId) AS n
+                                   CROSS APPLY (SELECT TOP (1) j.Origin, j.ChangedAt, j.Id
+                                                  FROM aud.CellChange AS j WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
+                                                 WHERE j.DocumentId = @document AND j.TableRowId = v.TableRowId AND j.ColumnDefId = n.C
+                                                   AND j.PeriodKey = v.PeriodKey AND j.ChangedAt <= t.Since
+        """
+        + "\n                                           AND j.Origin NOT IN (" + CellChangeOrigins.NotInputOriginsSql + ")\n"
+        + """
+                                                 ORDER BY j.ChangedAt DESC, j.Id DESC) AS b
+                                   ORDER BY b.ChangedAt DESC, b.Id DESC)))))
+        """;
 
     /// <summary>
     /// As <see cref="DiffersSelectSql"/>, for the formulas: only the months they read, and only the rows. A row that is gone counts, nothing tells
@@ -125,34 +155,33 @@ internal static partial class ApprovedReadsMark
         SELECT t.N, h.Since
           FROM @t AS t
          CROSS APPLY (
-               SELECT TOP (1) f.ChangedAt AS Since
-                 FROM @n AS v
-                 JOIN @f AS k ON k.N = t.N AND k.ColumnDefId = v.ColumnDefId
-                 JOIN cfg.ColumnDef AS d ON d.Id = v.ColumnDefId
+               SELECT TOP (1) v.Since
+                 FROM @f AS k
+                INNER HASH JOIN
         """
-        + "\n" + FirstRecordSql + "\n"
+        + "\n" + ChangedCellsSql + "\n"
         + """
-                WHERE v.PeriodKey / 100 = t.PeriodKey / 100 AND v.ChangedAt > t.Since AND k.Months & POWER(2, v.PeriodKey % 100) <> 0
+                WHERE k.N = t.N AND v.PeriodKey / 100 = t.PeriodKey / 100 AND k.Months & POWER(2, v.PeriodKey % 100) <> 0
                   AND NOT EXISTS (SELECT 1
-                                    FROM doc.TableRow AS r
-                                    JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                                    FROM doc.TableRow AS r WITH (FORCESEEK)
+                                    JOIN doc.TableInstance AS i WITH (FORCESEEK) ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
                                    WHERE r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
                                      AND (ISNULL(i.SheetCopyId, 0) <> k.SheetCopyId
                                           OR (k.RowSet IS NOT NULL
                                               AND NOT EXISTS (SELECT 1 FROM @named AS x WHERE x.RowSet = k.RowSet AND x.RowKey = r.RowKey))))
         """
         + "\n" + TypedSql
-        + "\n" + LateRowSql + "\n" + OtherValueSql
+        + "\n" + LateRowSql + "\n"
         + """
+                ORDER BY v.Since
                ) AS h
         UNION ALL
         SELECT t.N, t.Since
           FROM @t AS t
           JOIN @f AS k ON k.N = t.N AND k.ColumnDefId = 0
-         WHERE EXISTS (SELECT 1 FROM @w AS w
-                        WHERE w.Older = 0 AND w.PeriodKey / 100 = t.PeriodKey / 100 AND k.Months & POWER(2, w.PeriodKey % 100) <> 0
-                        GROUP BY w.PeriodKey
-                       HAVING COUNT(*) > @rows AND MIN(w.ChangedAt) > t.CalculationsSince)
+         WHERE EXISTS (SELECT 1 FROM @o AS o
+                        WHERE o.PeriodKey / 100 = t.PeriodKey / 100 AND k.Months & POWER(2, o.PeriodKey % 100) <> 0
+                          AND o.Oldest > t.CalculationsSince)
         """;
 
     /// <summary>
@@ -172,30 +201,46 @@ internal static partial class ApprovedReadsMark
             .AsNoTracking()
             .ExceptWorkflowNone(db)
             .Where(a => a.DocumentId == documentId && a.Status == DocumentStatus.Approved)
-            .Join(db.SheetDefs, a => a.SheetDefId, s => s.Id, (a, s) => s.TemplateVersionId)
+            .Join(db.SheetDefs, a => a.SheetDefId, s => s.Id, (a, s) => new
+            {
+                Id = s.TemplateVersionId,
+                ByMonths = db.Documents.Any(d => d.Id == a.DocumentId
+                                                   && db.Projects.Any(p => p.Id == d.ProjectId && p.PeriodKind == PeriodKind.Monthly)),
+            })
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        var graph = new TemplateVersionStore(db, metadata);
-
-        // The setting says which columns are kept once a year, so what was made without it is not the answer with it.
-        var kind = router is { AllVersions: true } ? FormulasKind + "-setting" : FormulasKind;
         var formulas = new Dictionary<int, FormulasOfVersion>();
-        foreach (var id in versions)
+        foreach (var version in versions)
         {
-            formulas[id] = await metadata
-                .GetDerivedAsync(
-                    id,
-                    kind,
-                    async token => FormulasOfVersion.Of(
-                        await metadata.GetAsync(id, token).ConfigureAwait(false),
-                        await graph.ListFormulaDependenciesAsync(id, token).ConfigureAwait(false),
-                        router),
-                    ct)
-                .ConfigureAwait(false);
+            formulas[version.Id] = await FormulasOfAsync(db, version.Id, version.ByMonths, metadata, router, ct).ConfigureAwait(false);
         }
 
         return formulas;
+    }
+
+    /// <summary>What the formulas of one version read, kept with the version.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="versionId">Template version.</param>
+    /// <param name="ofYear">C06: nothing is kept once a year in a project that does not go by months, and the number of its period is no month.</param>
+    /// <param name="metadata">The versions of the template.</param>
+    /// <param name="router">Router of the columns.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private static Task<FormulasOfVersion> FormulasOfAsync(
+        EcrDbContext db, int versionId, bool ofYear, IMetadataCache metadata, IMonthColumnRouter? router, CancellationToken ct)
+    {
+        // The setting says which columns are kept once a year, so what was made without it is not the answer with it.
+        var kind = router is { AllVersions: true } ? FormulasKind + "-setting" : FormulasKind;
+        var graph = new TemplateVersionStore(db, metadata);
+        return metadata.GetDerivedAsync(
+            versionId,
+            ofYear ? kind : kind + "-periods",
+            async token => FormulasOfVersion.Of(
+                await metadata.GetAsync(versionId, token).ConfigureAwait(false),
+                await graph.ListFormulaDependenciesAsync(versionId, token).ConfigureAwait(false),
+                router,
+                ofYear),
+            ct);
     }
 
     /// <summary>
@@ -230,7 +275,8 @@ internal static partial class ApprovedReadsMark
 
     /// <summary>
     /// When the first row that a formula of the approved sheet may read in another month was deleted; <c>null</c> - none. The deletion of a row leaves
-    /// no record of its cells. A row that was added has records of its values, and one without values changes no number.
+    /// no record of its cells. A row that was added has records of its values, and one without values changes no number. A formula reads the tables of its
+    /// own sheet in its own copy and those of another sheet in the original.
     /// </summary>
     private static DateTime? RowsGone(
         FormulasOfVersion formulas, VersionReads version, Target target, List<RowsChanged> rows, RowApprovals approvals, bool routed)
@@ -240,6 +286,7 @@ internal static partial class ApprovedReadsMark
         {
             if (version.Tables.Find(t => t.Code == change.TableCode) is { } table
                 && (change.PeriodKey != target.PeriodKey || table.SheetDefId != target.SheetDefId)
+                && (change.SheetCopyId is not { } copy || copy == (table.SheetDefId == target.SheetDefId ? target.SheetCopyId ?? 0 : 0))
                 && ShowsOtherRows(change, table, target.PeriodKey, approvals)
                 && formulas.ReadsRows(target, table.Id, change.PeriodKey % 100, routed))
             {
@@ -326,7 +373,7 @@ internal static partial class ApprovedReadsMark
         }
 
         public static FormulasOfVersion Of(
-            TemplateVersionSnapshot snapshot, IReadOnlyList<FormulaDependency> dependencies, IMonthColumnRouter? router)
+            TemplateVersionSnapshot snapshot, IReadOnlyList<FormulaDependency> dependencies, IMonthColumnRouter? router, bool mayBeOfYear)
         {
             var tables = snapshot.Sheets.SelectMany(s => s.Tables).Where(t => !t.IsDeleted).ToDictionary(t => t.Id);
             var formulas = tables.Values
@@ -352,7 +399,8 @@ internal static partial class ApprovedReadsMark
                 {
                     if (!columns.TryGetValue(column.Id, out var read))
                     {
-                        columns[column.Id] = read = new ColumnRead(column, source.SheetDefId == sheet, snapshot, router);
+                        columns[column.Id] = read = new ColumnRead(
+                            column, source.SheetDefId == sheet, snapshot, router, mayBeOfYear && snapshot.YearLayout);
                     }
 
                     read.Add(cells.Read(formula, tables[formula.TableDefId], dependency, source, column), dependency.RowKey);
@@ -458,14 +506,14 @@ internal static partial class ApprovedReadsMark
     }
 
     /// <summary>A column that formulas of one sheet read.</summary>
-    private sealed class ColumnRead(ColumnDef column, bool ownSheet, TemplateVersionSnapshot snapshot, IMonthColumnRouter? router)
+    private sealed class ColumnRead(ColumnDef column, bool ownSheet, TemplateVersionSnapshot snapshot, IMonthColumnRouter? router, bool ofYear)
     {
         /// <summary>The rows of each way to read the column, by name; <c>null</c> - any row.</summary>
         private readonly Dictionary<Edge, HashSet<string>?> _edges = [];
-        private readonly bool _ofYear = snapshot.YearLayout;
+        private readonly bool _ofYear = ofYear;
         private readonly bool _setting = router is { AllVersions: true };
-        private readonly bool _shared = SharedMonthColumns.IsShared(router, snapshot.YearLayout, routed: false, snapshot, column);
-        private readonly bool _sharedIfRouted = SharedMonthColumns.IsShared(router, snapshot.YearLayout, routed: true, snapshot, column);
+        private readonly bool _shared = SharedMonthColumns.IsShared(router, ofYear, routed: false, snapshot, column);
+        private readonly bool _sharedIfRouted = SharedMonthColumns.IsShared(router, ofYear, routed: true, snapshot, column);
         private readonly int? _month = column.IsMonthColumn ? column.MonthNumber : null;
 
         /// <summary>Table of the column.</summary>

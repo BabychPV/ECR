@@ -182,9 +182,9 @@ test.describe('piWizardInline: «+ New stream» і «+ New registry» на кр�
       await page.setViewportSize(viewport);
       const writes = await mockPi(page);
       await signIn(page);
-      await page.goto('/admin/sources');
+      await page.goto(`/admin/sources?panel=${Connection}`);
 
-      const card = page.locator(`[data-connection-card="${Connection}"]`);
+      const card = page.locator(`[data-connection-page="${Connection}"]`);
       await expect(card).toBeVisible({ timeout: 30_000 });
       await card.locator(`[data-add-pi-data="${Connection}"]`).click();
       const dialog = page.getByRole('dialog').filter({ has: page.locator('[data-wizard-steps]') });

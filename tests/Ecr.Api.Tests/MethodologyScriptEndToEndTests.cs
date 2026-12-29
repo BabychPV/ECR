@@ -253,7 +253,8 @@ public sealed partial class MethodologyScriptEndToEndTests(SqlServerFixture sql)
 
     // ───────────────────────────── стенд ─────────────────────────────
 
-    private async Task<Stand> ArrangeAsync(int periodKey, string[] calculated, (string Kind, decimal Value)[] rows)
+    private async Task<Stand> ArrangeAsync(
+        int periodKey, string[] calculated, (string Kind, decimal Value)[] rows, string? calculatedUnit = null)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync(periodKey, columnCount: 3, rowCount: rows.Length, rowMode: TableRowMode.Fixed).ConfigureAwait(false);
@@ -271,11 +272,20 @@ public sealed partial class MethodologyScriptEndToEndTests(SqlServerFixture sql)
             .Select(r => r.RowKeyValue)
             .ToListAsync().ConfigureAwait(false);
 
+        // The unit is set before the publication: a published version refuses it (structurallyFrozen).
+        int? unitId = calculatedUnit is null
+            ? null
+            : await db.Units.Where(u => u.Code == calculatedUnit).Select(u => u.Id).SingleAsync().ConfigureAwait(false);
         var added = new List<ColumnDef>();
         var ordinal = 20;
         foreach (var code in calculated)
         {
             var column = new ColumnDef(table.Id, EcrCode.Create(code), Name(code), ordinal++, CellDataType.Calculated);
+            if (unitId is { } unit)
+            {
+                column.SetUnit(unit);
+            }
+
             db.ColumnDefs.Add(column);
             added.Add(column);
         }

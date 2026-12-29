@@ -20,7 +20,8 @@ import {
   type CampaignGrouping,
   type SheetStage,
 } from '@/features/campaign/campaignView';
-import { formatDate, formatPeriodKey } from '@/shared/format';
+import { useProjectsPeriodName } from '@/features/projects/projectPeriodName';
+import { formatDate } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
@@ -102,6 +103,7 @@ export function CampaignOverview({ periodKey }: CampaignOverviewProps): JSX.Elem
             <ScopeNote
               periodKey={periodKey}
               project={page.projects.find((p) => p.projectId === projectId)}
+              projects={page.projects}
               search={search.trim()}
             />
           )}
@@ -158,13 +160,17 @@ export function CampaignOverview({ periodKey }: CampaignOverviewProps): JSX.Elem
 function ScopeNote({
   periodKey,
   project,
+  projects,
   search,
 }: {
   readonly periodKey: number;
+  /** All projects of the campaign: without a chosen one the numbers are over them. */
+  readonly projects: readonly CampaignProjectRow[];
   readonly project: CampaignProjectRow | undefined;
   readonly search: string;
 }): JSX.Element {
-  const period = formatPeriodKey(periodKey) || String(periodKey);
+  const counted = useMemo(() => (project === undefined ? projects : [project]).map((p) => p.projectId), [project, projects]);
+  const period = useProjectsPeriodName(counted)(periodKey);
   const filtered = project !== undefined || search.length > 0;
   const text =
     project === undefined

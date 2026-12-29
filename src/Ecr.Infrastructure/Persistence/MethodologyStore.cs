@@ -910,6 +910,8 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                     VersionId = version.Id,
                     TemplateId = template.Id,
                     TemplateCode = template.Code,
+                    version.Layout,
+                    table.LayoutKind,
                 })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -979,6 +981,8 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                 [.. aliases.Where(a => a.TableDefId == l.TableDefId).Select(a => a.Alias).Distinct(StringComparer.OrdinalIgnoreCase)])
             {
                 MonthLinks = [.. aliases.Where(a => a.TableDefId == l.TableDefId).Select(a => new Domain.Services.MonthLink(a.Alias, a.MonthNumber, a.ColumnDefId))],
+                Layout = l.Layout,
+                LayoutKind = l.LayoutKind,
             }),
         ];
     }
@@ -1752,7 +1756,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
                   FROM (SELECT y.TableDefId, MAX(y.At) AS At FROM (
                         SELECT cd.TableDefId, c.ChangedAt AS At
                           FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
-                          JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
+                          JOIN cfg.ColumnDef AS cd WITH (FORCESEEK (PK_ColumnDef (Id))) ON cd.Id = c.ColumnDefId
                          WHERE c.DocumentId = {documentId} AND c.PeriodKey = {periodKey} AND c.ChangedAt > {since}
                            AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
                         UNION ALL
@@ -1810,36 +1814,47 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
     /// </summary>
     /// <remarks>
     /// Asked only when nothing was found in the tables of today: what was written after the move is newer than what was written before it. ⛔ The move sets
-    /// <c>ModifiedAt</c> of each table it moves; without such a table the journal is not looked through once more.
+    /// <c>ModifiedAt</c> of each table it moves; without such a table the journal is not looked through once more. That is why the conditions are steps of
+    /// <c>CASE</c>: joined by <c>AND</c>, the server reads them in the order it likes.
+    /// ⛔ The way goes from the entries of the document's month to their tables, step by step: each <c>APPLY</c> with <c>TOP</c> cuts nothing and is a barrier.
+    /// As a plain join the server, told that few sheets exist, began from every table of the database and sought the journal for each of them again:
+    /// a year of six sheets beside some 500 tables of others read 163,000 pages. A column and a table are looked up once, however many entries name them.
     /// </remarks>
     /// <param name="filterTables">Only the tables of parameter 3; the whole document needs no such question, every entry counts.</param>
     /// <param name="run">The run in the statement.</param>
     /// <param name="period">The month in the statement.</param>
     private static string MovedAfter(bool filterTables, string run, string period) => filterTables
         ? $$"""
-            CASE WHEN {{run}}.LastInputAt IS NULL
-                  AND EXISTS (SELECT 1
-                                FROM doc.TableInstance AS ti
+            CASE WHEN {{run}}.LastInputAt IS NULL THEN
+            CASE WHEN EXISTS (SELECT 1
+                                FROM doc.TableInstance AS ti WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                                WHERE ti.PeriodKey = {{period}} AND ti.DocumentId = {0} AND ti.ModifiedAt > {{run}}.Since
-                                 AND ti.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j))
-                  AND EXISTS (SELECT 1
-                                FROM (SELECT cd.TableDefId
-                                        FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
-                                        JOIN cfg.ColumnDef AS cd ON cd.Id = c.ColumnDefId
-                                       WHERE c.DocumentId = {0} AND c.PeriodKey = {{period}} AND c.ChangedAt > {{run}}.Since
-                                         AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')
-                                      UNION ALL
-                                      SELECT rc.TableDefId
-                                        FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
-                                       WHERE rc.DocumentId = {0} AND rc.PeriodKey = {{period}} AND rc.ChangedAt > {{run}}.Since
-                                         AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')) AS e
-                                JOIN cfg.TableDef AS t ON t.Id = e.TableDefId
-                                JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
-                               WHERE s.TemplateVersionId NOT IN (SELECT s0.TemplateVersionId
+                                 AND ti.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j)) THEN
+            CASE WHEN EXISTS (SELECT 1
+                                FROM (SELECT DISTINCT TOP (2147483647) o.TemplateVersionId AS TemplateVersionId
+                                        FROM (SELECT DISTINCT TOP (2147483647) e.TableDefId AS TableDefId
+                                                FROM (SELECT cd.TableDefId AS TableDefId
+                                                        FROM (SELECT DISTINCT TOP (2147483647) c.ColumnDefId AS ColumnDefId
+                                                                FROM aud.CellChange AS c WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
+                                                               WHERE c.DocumentId = {0} AND c.PeriodKey = {{period}} AND c.ChangedAt > {{run}}.Since
+                                                                 AND c.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')) AS cc
+                                                       CROSS APPLY (SELECT TOP (1) d.TableDefId AS TableDefId
+                                                                      FROM cfg.ColumnDef AS d WITH (FORCESEEK)
+                                                                     WHERE d.Id = cc.ColumnDefId) AS cd
+                                                      UNION ALL
+                                                      SELECT rc.TableDefId AS TableDefId
+                                                        FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey, ChangedAt)))
+                                                       WHERE rc.DocumentId = {0} AND rc.PeriodKey = {{period}} AND rc.ChangedAt > {{run}}.Since
+                                                         AND rc.Origin NOT IN (N'Recalculation', N'CalcError', N'CalcErrorResolved')) AS e) AS w
+                                       CROSS APPLY (SELECT TOP (1) t.SheetDefId AS SheetDefId FROM cfg.TableDef AS t WITH (FORCESEEK) WHERE t.Id = w.TableDefId) AS ws
+                                       CROSS APPLY (SELECT TOP (1) s.TemplateVersionId AS TemplateVersionId
+                                                      FROM cfg.SheetDef AS s WITH (FORCESEEK)
+                                                     WHERE s.Id = ws.SheetDefId) AS o) AS v
+                               WHERE v.TemplateVersionId NOT IN (SELECT s0.TemplateVersionId
                                                                    FROM OPENJSON({3}) AS j0
                                                                    JOIN cfg.TableDef AS t0 ON t0.Id = CAST(j0.value AS int)
                                                                    JOIN cfg.SheetDef AS s0 ON s0.Id = t0.SheetDefId))
-                 THEN {{run}}.Since END
+                 THEN {{run}}.Since END END END
             """
         : "CAST(NULL AS datetime2)";
 
@@ -1855,6 +1870,8 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
     /// any other document it walks all documents' edits since the run. For the tables of a sheet each entry is looked up for its column, and when the
     /// document has much of the journal the server took one read of the journal of everybody instead, kept for the question: 272,000 pages for a month with
     /// three edits beside 50,000 entries of others, 34 with the index. Statistics were fresh.
+    /// ⛔ The key of the column is named for the same reason: told of some 500 edits the server copied the columns of all templates into a spool first, once
+    /// for each sheet, to look up 36 of them there (10,900 pages of 11,800 beside 5,100 columns).
     /// The price that stays: about three pages for each entry after the run. 100,000 of them in a month cost 313,434 pages, with this index too.
     /// </remarks>
     /// <param name="period">The month in the statement.</param>
@@ -1864,7 +1881,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
         var cellTables = filterTables
             ? """
               AND EXISTS (SELECT 1
-                            FROM cfg.ColumnDef AS cd
+                            FROM cfg.ColumnDef AS cd WITH (FORCESEEK (PK_ColumnDef (Id)))
                            WHERE cd.Id = c.ColumnDefId
                              AND cd.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({3}) AS j))
               """
@@ -1947,9 +1964,10 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
         """;
 
     /// <summary>The approved sheets of a document in a month; asked beside the run, since a month without one has approved sheets too.</summary>
+    /// <remarks>By the document, in the one index that has all it needs: which one the server takes is not left to its guess.</remarks>
     private static string ApprovedSheets(string document, string period) => $"""
         STUFF((SELECT CONCAT(N',', a.SheetDefId)
-                 FROM wf.ApprovalState AS a
+                 FROM wf.ApprovalState AS a WITH (FORCESEEK (IX_ApprovalState_Document (DocumentId, PeriodKey)))
                  JOIN cfg.SheetDef AS sd ON sd.Id = a.SheetDefId
                  JOIN cfg.TemplateVersion AS tv ON tv.Id = sd.TemplateVersionId AND tv.WorkflowMode = 0
                 WHERE a.DocumentId = {document} AND a.PeriodKey = {period} AND a.SheetCopyId IS NULL AND a.Status = 2

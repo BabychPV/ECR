@@ -6,6 +6,7 @@ using System.Text;
 using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
+using Ecr.Infrastructure.Jobs;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Storage;
@@ -516,7 +517,7 @@ internal sealed partial class SupersededResultsPurger(
                 }
 
                 // ⚠ Для результатів документного прогону - ще DocumentId: seek по IX_CalculationResult_DocRun
-                // (PeriodKey, DocumentId, CalculationRunId). Кроки й входи цього індексу не мають - кластерне вікно.
+                // (DocumentId, PeriodKey, CalculationRunId). Кроки й входи цього індексу не мають - кластерне вікно.
                 var where = new StringBuilder($"t.CalculationRunId IN ({ids})");
                 if (group.Key.DocumentId is { } documentId && table == ResultTable)
                 {
@@ -567,6 +568,177 @@ internal sealed partial class SupersededResultsPurger(
         }
 
         return free;
+    }
+
+    /// <summary>
+    /// I24: results of present runs whose table is no more (alias <c>cr</c>): the copy of a sheet was deleted before its deletion took them along,
+    /// so the reports go on adding them up. A result that says no table stays.
+    /// </summary>
+    /// <param name="held">Locks on the states of the sheets: empty for a question, held to the end of the statement for the deletion.</param>
+    /// <remarks>
+    /// ⛔ Never in a month of the document with an approved sheet, nor in one the archive holds (of a project that is archived or of which tables of
+    /// the document are in the archive): their numbers do not change by themselves. The next calculation of an open month leaves them out anyway.
+    /// </remarks>
+    private static string OfDeletedTablesSql(string held) => $"{OfDeletedTablesNotArchivedSql} AND NOT {ApprovedMonthSql(held)}";
+
+    /// <summary>The month of the result (<c>cr</c>) has an approved sheet of its document.</summary>
+    private static string ApprovedMonthSql(string held) => $"""
+        EXISTS (SELECT 1 FROM wf.ApprovalState AS sa{held}
+                 WHERE sa.DocumentId = cr.DocumentId AND sa.PeriodKey = cr.PeriodKey AND sa.Status = {(int)Domain.Enums.DocumentStatus.Approved})
+        """;
+
+    /// <summary><see cref="OfDeletedTablesSql"/> without the question about approved sheets.</summary>
+    private static string OfDeletedTablesNotArchivedSql => $"""
+        cr.TableInstanceId IS NOT NULL
+        AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS ti WHERE ti.PeriodKey = cr.PeriodKey AND ti.Id = cr.TableInstanceId)
+        AND EXISTS (SELECT 1 FROM calc.CalculationRun AS ru WHERE ru.Id = cr.CalculationRunId AND ru.Status = N'Current')
+        AND EXISTS (SELECT 1 FROM doc.Document AS d JOIN doc.Project AS p ON p.Id = d.ProjectId
+                     WHERE d.Id = cr.DocumentId AND p.Status <> {(int)Domain.Enums.ProjectStatus.Archived})
+        AND NOT EXISTS (SELECT 1 FROM arc.TableInstance AS ta WHERE ta.PeriodKey = cr.PeriodKey AND ta.DocumentId = cr.DocumentId)
+        """;
+
+    /// <summary>For a question about all results: each table is looked for once and not once per number (256,000 results: 6 instead of 500 thousand pages).</summary>
+    private const string ResultsByTableSql = $"""
+        (SELECT PeriodKey, DocumentId, CalculationRunId, TableInstanceId, COUNT(*) AS Numbers
+           FROM {ResultTable} WHERE TableInstanceId IS NOT NULL
+          GROUP BY PeriodKey, DocumentId, CalculationRunId, TableInstanceId)
+        """;
+
+    /// <summary>
+    /// How many results <see cref="PurgeOfDeletedTablesAsync"/> would remove, and how many of the same kind it leaves because a sheet of their month
+    /// is approved.
+    /// </summary>
+    internal async Task<(int Removable, int Kept)> CountOfDeletedTablesAsync(CancellationToken ct)
+    {
+        await using var scope = await ConnectionScope.OpenAsync(db, ct).ConfigureAwait(false);
+        await using var command = CreateCommand(
+            $"""
+            SELECT ISNULL(SUM(CASE WHEN x.Approved = 0 THEN x.Numbers ELSE 0 END), 0), ISNULL(SUM(CASE WHEN x.Approved = 1 THEN x.Numbers ELSE 0 END), 0)
+              FROM (SELECT cr.Numbers, CASE WHEN {ApprovedMonthSql(string.Empty)} THEN 1 ELSE 0 END AS Approved
+                      FROM {ResultsByTableSql} AS cr WHERE {OfDeletedTablesNotArchivedSql}) AS x;
+            """,
+            []);
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        await reader.ReadAsync(ct).ConfigureAwait(false);
+        return (reader.GetInt32(0), reader.GetInt32(1));
+    }
+
+    /// <summary>Where the results are that stay because a sheet of their month is approved: the first <paramref name="limit"/> months of documents.</summary>
+    internal async Task<List<SupersededSweepKept>> KeptOfDeletedTablesAsync(int limit, CancellationToken ct)
+    {
+        await using var scope = await ConnectionScope.OpenAsync(db, ct).ConfigureAwait(false);
+        await using var command = CreateCommand(
+            $"""
+            SELECT TOP (@limit) cr.DocumentId, cr.PeriodKey, SUM(cr.Numbers)
+              FROM {ResultsByTableSql} AS cr
+             WHERE {OfDeletedTablesNotArchivedSql} AND {ApprovedMonthSql(string.Empty)}
+             GROUP BY cr.DocumentId, cr.PeriodKey
+             ORDER BY cr.PeriodKey, cr.DocumentId;
+            """,
+            [new SqlParameter("@limit", SqlDbType.Int) { Value = limit }]);
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        var kept = new List<SupersededSweepKept>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            kept.Add(new SupersededSweepKept(reader.GetInt64(0), reader.GetInt32(1), reader.GetInt32(2)));
+        }
+
+        return kept;
+    }
+
+    /// <summary>I24: removes the results of tables that are no more (<see cref="OfDeletedTablesSql"/>) in portions.</summary>
+    /// <remarks>
+    /// Every portion asks again whether the month may be touched, in the statement that deletes: the states of the sheets are read with locks to its
+    /// end, so an approval that is going on is waited for and one that comes later waits.
+    /// </remarks>
+    /// <param name="budget">Budget of batches.</param>
+    /// <param name="betweenBatches">Check before the first batch and between the batches.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>How many were removed.</returns>
+    internal async Task<int> PurgeOfDeletedTablesAsync(
+        Budget budget, Func<CancellationToken, Task<bool>> betweenBatches, CancellationToken ct)
+    {
+        await using var scope = await ConnectionScope.OpenAsync(db, ct).ConfigureAwait(false);
+        var removed = 0;
+        for (var again = true; again;)
+        {
+            var runs = await RunsWithDeletedTablesAsync(ct).ConfigureAwait(false);
+            if (runs.Count > 0 && removed == 0 && !await betweenBatches(ct).ConfigureAwait(false))
+            {
+                budget.Stopped = true;
+                return 0;
+            }
+
+            var before = removed;
+            foreach (var (periodKey, documentId, runId) in runs)
+            {
+                for (var deleted = options.BatchSize; deleted >= options.BatchSize;)
+                {
+                    if (!budget.CanContinue)
+                    {
+                        return removed;
+                    }
+
+                    deleted = await ExecuteCountAsync(
+                            $"""
+                            SET DEADLOCK_PRIORITY LOW;
+                            SET LOCK_TIMEOUT 5000;
+                            DELETE TOP (@batch) cr FROM {ResultTable} AS cr
+                             WHERE cr.PeriodKey = @p AND cr.DocumentId = @doc AND cr.CalculationRunId = @run
+                               AND {OfDeletedTablesSql(" WITH (HOLDLOCK, FORCESEEK (IX_ApprovalState_Document (DocumentId, PeriodKey)))")};
+                            SELECT @@ROWCOUNT;
+                            """,
+                            () =>
+                            [
+                                new SqlParameter("@batch", SqlDbType.Int) { Value = options.BatchSize },
+                                new SqlParameter("@p", SqlDbType.Int) { Value = periodKey },
+                                new SqlParameter("@doc", SqlDbType.BigInt) { Value = documentId },
+                                new SqlParameter("@run", SqlDbType.BigInt) { Value = runId },
+                            ],
+                            ct)
+                        .ConfigureAwait(false);
+                    if (deleted == 0)
+                    {
+                        break;
+                    }
+
+                    removed += deleted;
+                    budget.Remaining--;
+                    budget.Done++;
+                    LogBatch(logger, ResultTable, runId, deleted);
+                    if (!await AfterBatchAsync(budget, betweenBatches, ct, pause: deleted >= options.BatchSize).ConfigureAwait(false))
+                    {
+                        return removed;
+                    }
+                }
+            }
+
+            // A full list may not be all of them; a round that could remove nothing isn't asked again tonight.
+            again = runs.Count == options.BatchSize && removed > before;
+        }
+
+        return removed;
+    }
+
+    /// <summary>The runs <see cref="PurgeOfDeletedTablesAsync"/> has work in, at most as many as a batch has rows.</summary>
+    private async Task<List<(int PeriodKey, long DocumentId, long RunId)>> RunsWithDeletedTablesAsync(CancellationToken ct)
+    {
+        await using var command = CreateCommand(
+            $"""
+            SELECT DISTINCT TOP (@batch) cr.PeriodKey, cr.DocumentId, cr.CalculationRunId
+              FROM {ResultsByTableSql} AS cr
+             WHERE {OfDeletedTablesSql(string.Empty)}
+             ORDER BY cr.PeriodKey, cr.DocumentId, cr.CalculationRunId;
+            """,
+            [new SqlParameter("@batch", SqlDbType.Int) { Value = options.BatchSize }]);
+        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+        var runs = new List<(int PeriodKey, long DocumentId, long RunId)>();
+        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        {
+            runs.Add((reader.GetInt32(0), reader.GetInt64(1), reader.GetInt64(2)));
+        }
+
+        return runs;
     }
 
     /// <summary>Умова на рядок таблиці (<c>t</c>): його прогін підлягає прибиранню.</summary>
@@ -685,10 +857,14 @@ internal sealed partial class SupersededResultsPurger(
     {
         for (var attempt = 1; ; attempt++)
         {
+            var reset = false;
             try
             {
-                await using var command = CreateCommand(sql, parameters());
-                return Convert.ToInt32(await command.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+                // The settings of the session go back with the statement itself; only one that failed needs a command more (ResetSessionAsync).
+                await using var command = CreateCommand($"{sql}\n{SessionDefaultsSql}", parameters());
+                var count = Convert.ToInt32(await command.ExecuteScalarAsync(ct).ConfigureAwait(false), CultureInfo.InvariantCulture);
+                reset = true;
+                return count;
             }
             catch (SqlException ex)
                 when ((ex.Number is DeadlockVictimError or LockTimeoutError) && attempt < Attempts)
@@ -697,7 +873,10 @@ internal sealed partial class SupersededResultsPurger(
             }
             finally
             {
-                await ResetSessionAsync().ConfigureAwait(false);
+                if (!reset)
+                {
+                    await ResetSessionAsync().ConfigureAwait(false);
+                }
             }
         }
     }
@@ -712,12 +891,15 @@ internal sealed partial class SupersededResultsPurger(
     private static SqlParameter Clone(SqlParameter p)
         => new(p.ParameterName, p.SqlDbType) { Value = p.Value };
 
+    /// <summary>What the statements of the cleaning change for their session, as it was.</summary>
+    private const string SessionDefaultsSql = "SET DEADLOCK_PRIORITY NORMAL; SET LOCK_TIMEOUT -1; SET XACT_ABORT OFF;";
+
     private async Task ResetSessionAsync()
     {
         try
         {
             await using var command = db.Database.GetDbConnection().CreateCommand();
-            command.CommandText = "SET DEADLOCK_PRIORITY NORMAL; SET LOCK_TIMEOUT -1; SET XACT_ABORT OFF;";
+            command.CommandText = SessionDefaultsSql;
             command.Transaction = db.Database.CurrentTransaction?.GetDbTransaction();
             await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
         }

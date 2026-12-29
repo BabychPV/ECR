@@ -50,13 +50,22 @@ internal static class ApprovedNumbersMoment
     /// <summary>The approvals of a document with that moment, to be joined into a LINQ query: the same text, so the readers cannot differ.</summary>
     /// <param name="db">Context.</param>
     /// <param name="documentId">Document.</param>
-    public static IQueryable<ApprovalMoment> OfDocument(EcrDbContext db, long documentId)
+    public static IQueryable<ApprovalMoment> OfDocument(EcrDbContext db, long documentId) => Of(db, "a.DocumentId = {0}", documentId);
+
+    /// <summary>The same for all documents of a project, in one query.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="projectId">Project.</param>
+    public static IQueryable<ApprovalMoment> OfProject(EcrDbContext db, int projectId)
+        => Of(db, "a.DocumentId IN (SELECT p.Id FROM doc.Document AS p WHERE p.ProjectId = {0})", projectId);
+
+    private static IQueryable<ApprovalMoment> Of(EcrDbContext db, string which, object id)
         => db.Database.SqlQuery<ApprovalMoment>(FormattableStringFactory.Create(
             $$"""
-            SELECT a.Id AS Id, COALESCE(o.Since, r.Since, a.ApprovedAt) AS Since, ISNULL(o.Since, a.ApprovedAt) AS CalculationsSince
+            SELECT a.Id AS Id, COALESCE(o.Since, r.Since, a.ApprovedAt) AS Since, COALESCE(o.Since, r.CalculationsSince, a.ApprovedAt) AS CalculationsSince
               FROM wf.ApprovalState AS a
              CROSS APPLY (SELECT {{OfOldNumbers("a")}} AS Since) AS o
-             OUTER APPLY (SELECT TOP (1) TRY_CONVERT(datetime2(3), JSON_VALUE(c.NewJson, '$.{{ApprovedNumbersRecord.SinceKey}}'), 126) AS Since
+             OUTER APPLY (SELECT TOP (1) TRY_CONVERT(datetime2(3), JSON_VALUE(c.NewJson, '$.{{ApprovedNumbersRecord.SinceKey}}'), 126) AS Since,
+                                 TRY_CONVERT(datetime2(3), JSON_VALUE(c.NewJson, '$.{{ApprovedNumbersRecord.CalculationsSinceKey}}'), 126) AS CalculationsSince
                             FROM aud.StructureChange AS c
                            WHERE o.Since IS NULL AND c.EntityType = N'{{RecalculationSkips.AuditEntityType}}'
                              AND c.Operation = N'{{ApprovedNumbersRecord.Operation}}'
@@ -64,9 +73,9 @@ internal static class ApprovedNumbersMoment
                              -- The same moment written twice: one may be cut to the millisecond, the other rounded.
                              AND c.ChangedAt BETWEEN DATEADD(millisecond, -1, a.ApprovedAt) AND DATEADD(millisecond, 1, a.ApprovedAt)
                            ORDER BY c.ChangedAt DESC, c.Id DESC) AS r
-             WHERE a.DocumentId = {0}
+             WHERE {{which}}
             """,
-            documentId));
+            id));
 
     /// <summary>An approval and since when its numbers hold what they read; <c>null</c> - its moment is not known.</summary>
     internal sealed class ApprovalMoment
@@ -76,9 +85,9 @@ internal static class ApprovedNumbersMoment
         public DateTime? Since { get; init; }
 
         /// <summary>
-        /// Since when what a calculation writes is a change: the approval has judged every one that was committed before it. ⚠ One that took its moment
-        /// before the approval and was committed after it is not seen: its record looks older than the approval. Of an approval with old numbers the
-        /// same as <see cref="Since"/>: it was told that they are old, and that stays true.
+        /// Since when what a calculation writes is a change: the approval has judged every one that was committed before it, and one that commits later has a
+        /// later moment (<see cref="ApprovalOrder"/>). If one was open at the approval, the approval has written an earlier moment down: the start of the
+        /// calculation of its numbers. Of an approval with old numbers the same as <see cref="Since"/>: it was told that they are old, and that stays true.
         /// </summary>
         public DateTime? CalculationsSince { get; init; }
     }

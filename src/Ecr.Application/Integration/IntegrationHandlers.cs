@@ -147,12 +147,28 @@ public sealed class ListSourceEntitiesHandler(
     /// <param name="ct">Скасування.</param>
     public async Task<IReadOnlyList<SourceEntityStatus>> HandleAsync(CancellationToken ct)
     {
-        await PermissionCheck
+        var profile = await PermissionCheck
             .RequireAnyAsync(access, currentUser, [ViewPermission, Permission], ct)
             .ConfigureAwait(false);
 
-        return await sources.ListSourceEntitiesAsync(ct).ConfigureAwait(false);
+        var rows = await sources.ListSourceEntitiesAsync(ct).ConfigureAwait(false);
+        var targets = await sources.ListSourceEntityTargetsAsync(ct).ConfigureAwait(false);
+
+        return [.. rows.Select(row => row with { Target = targets.TryGetValue(row.Id, out var target) ? Visible(target, profile) : null })];
     }
+
+    /// <summary>
+    /// The names of calculations and registries need their own rights, as in their own lists; without them the answer says only that the
+    /// entity writes to one.
+    /// </summary>
+    private static SourceEntityTarget Visible(SourceEntityTarget target, AccessProfile profile)
+        => PermissionCheck.IsGranted(
+            profile,
+            target.Kind == SourceEntityTargetKind.Registry
+                ? Registries.GetRegistryTargetHandler.Permission
+                : Calculations.Subjects.CalcSubjectService.ViewPermission)
+            ? target
+            : new SourceEntityTarget(target.Kind, null, null);
 }
 
 /// <summary>
@@ -169,9 +185,13 @@ public sealed class GetJobStatusHandler(
     IUiStringCatalog catalog,
     IJobProgressStore? progressStore = null,
     IJobQueuePosition? queuePosition = null,
+    Localization.ReadableNames? names = null,
 
     // The sheets of the document of a job, for the months its message names; `null` - factories of tests.
-    IDocumentStore? documents = null)
+    IDocumentStore? documents = null,
+
+    // The kind of the periods its message names; `null` - factories of tests.
+    IPeriodStore? periods = null)
 {
     /// <summary>Право на перегляд стану системи (`02-contracts.md` §9).</summary>
     public const string Permission = "System.ViewHealth";
@@ -246,9 +266,11 @@ public sealed class GetJobStatusHandler(
 
         // Months outside the role are not named; what is computed from the message below still reads it as it is stored.
         var months = new JobMonthsByRight(access, profile, documents);
+        var kinds = new JobPeriodKinds(periods);
         var resolvedMessage = await JobProgressMessageResolver
             .ResolveAsync(
-                catalog, currentUser.Language, await months.MessageAsync(status.Message, status.DocumentId, ct).ConfigureAwait(false), ct)
+                catalog, currentUser.Language, await months.MessageAsync(status.Message, status.DocumentId, ct).ConfigureAwait(false), ct,
+                periodKind: await kinds.OfAsync(status.Message, status.DocumentId, ct).ConfigureAwait(false))
             .ConfigureAwait(false);
 
         // ⛔ Розклад на дочірні задачі (P4): батько `Succeeded` = «розкладено», не «пораховано».
@@ -264,16 +286,28 @@ public sealed class GetJobStatusHandler(
             ? await queuePosition.GetAsync(jobId, ct).ConfigureAwait(false)
             : null;
 
+        // The whole reason is long and only a failed job may have one: a read of its own, not a column of the polled state.
+        var (details, targetKey) = progressStore is not null && string.Equals(status.State, "Failed", StringComparison.Ordinal)
+            ? await progressStore.GetErrorDetailsAsync(jobId, ct).ConfigureAwait(false) ?? default
+            : default;
+        var withheld = details is { Length: > 0 }
+            && !await SeesAllOfAsync(profile, targetKey ?? jobId, status.DocumentId, ct).ConfigureAwait(false);
+
+        // The reason is stored with numbers: what they are called is decided by what THIS reader may see.
+        async Task<string?> ReasonAsync(string? stored) => await JobProgressMessageResolver.ResolveAsync(
+            catalog, currentUser.Language, stored, ct,
+            names is null ? null : parameters => names.OfAsync(profile, parameters, currentUser.Language, ct),
+            await kinds.OfAsync(stored, status.DocumentId, ct).ConfigureAwait(false)).ConfigureAwait(false);
+
         return status with
         {
+            ErrorDetails = withheld ? null : await ReasonAsync(details).ConfigureAwait(false),
+            ErrorDetailsWithheld = withheld ? true : null,
             QueuePosition = position?.Position,
             EstimatedStartAt = position?.EstimatedStartAt,
             Message = resolvedMessage,
             // ✎ fx-live-1214-texts AC-2: помилка проваленої задачі — конвертом ключа каталогу (мовою читача тут); старий текст — як є.
-            Error = await JobProgressMessageResolver
-                .ResolveAsync(
-                    catalog, currentUser.Language, await months.MessageAsync(status.Error, status.DocumentId, ct).ConfigureAwait(false), ct)
-                .ConfigureAwait(false),
+            Error = await ReasonAsync(await months.MessageAsync(status.Error, status.DocumentId, ct).ConfigureAwait(false)).ConfigureAwait(false),
             ResultUrl = JobResultUrl.For(
                 profile, jobId, null, status.State, status.Message, status.DocumentId),
             CreatedByUserId = createdByUserId,
@@ -291,6 +325,42 @@ public sealed class GetJobStatusHandler(
             // D-464: блок ліміту видалення синку подій — теж із сирого конверта.
             EventRemovalBlocked = SourceEvents.SourceEventSyncOutcome.RemovalBlockOf(status.State, status.Message),
         };
+    }
+
+    /// <summary>
+    /// Whether the reader sees every sheet of every document of the project the job worked in: the whole reason may name them, also for a job
+    /// of one document, and it is text, so one of them cannot be taken out for one reader. A job whose document or project is not known, or is
+    /// gone, is closed to everybody but an administrator of everything.
+    /// </summary>
+    /// <param name="profile">The reader.</param>
+    /// <param name="target">What the job was put for: the key of its target, or its identifier, which begins with it in the queue in memory.</param>
+    /// <param name="documentId">Document of the job.</param>
+    /// <param name="ct">Cancellation.</param>
+    private async Task<bool> SeesAllOfAsync(AccessProfile profile, string target, long? documentId, CancellationToken ct)
+    {
+        if (profile.AdministersAll)
+        {
+            return true;
+        }
+
+        if (documentId is not { } document)
+        {
+            return JobListKinds.ProjectIdOfTarget(target) is { } project
+                   && profile.SeesDocumentsOf(project)
+                   && !Documents.DocumentSheetVisibility.HasRestrictions(profile);
+        }
+
+        try
+        {
+            return (await access.CanReadDocumentAsync(profile, document, ct).ConfigureAwait(false)).IsAllowed
+                   && !await Documents.DocumentSheetVisibility
+                       .IsRestrictedInAsync(access, profile, document, periodKey: 0, ct, values: true).ConfigureAwait(false);
+        }
+        catch (NotFoundException)
+        {
+            // Deleted since: the job itself is still there to be read.
+            return false;
+        }
     }
 }
 
@@ -353,7 +423,10 @@ public sealed class ListJobsHandler(
     IJobQueuePosition? queuePosition = null,
 
     // The sheets of the document of a job, for the months its message names; `null` - factories of tests.
-    IDocumentStore? documents = null)
+    IDocumentStore? documents = null,
+
+    // The kind of the periods its message names; `null` - factories of tests.
+    IPeriodStore? periods = null)
 {
     /// <summary>✎ PERF-10: стеля задач переліку, яким рахується місце в черзі (по запиту на задачу).</summary>
     public const int MaxPositioned = 10;
@@ -554,8 +627,16 @@ public sealed class ListJobsHandler(
             shown.Add(await months.MessageAsync(item.Message, item.DocumentId, ct).ConfigureAwait(false));
         }
 
+        var kinds = new JobPeriodKinds(periods);
+        await kinds.ReadAsync(items.Select((item, i) => (shown[i], item.DocumentId)), ct).ConfigureAwait(false);
+        var kindOf = new List<string?>(items.Count);
+        for (var i = 0; i < items.Count; i++)
+        {
+            kindOf.Add(await kinds.OfAsync(shown[i], items[i].DocumentId, ct).ConfigureAwait(false));
+        }
+
         var messages = await JobProgressMessageResolver
-            .ResolveManyAsync(catalog, currentUser.Language, shown, ct)
+            .ResolveManyAsync(catalog, currentUser.Language, shown, ct, kindOf)
             .ConfigureAwait(false);
 
         // ✎ PERF-10 (D-564c): «Мої задачі» — місце й орієнтовний старт задач, що чекають у черзі (перші MaxPositioned).
@@ -584,6 +665,7 @@ public sealed class ListJobsHandler(
                                  ?? JobCompletionWarning.EffectiveStateOf(item.State, item.Message),
                 ResultUrl = JobResultUrl.For(
                     profile, item.JobId, item.JobCode, item.State, item.Message, item.DocumentId),
+                CanRepeat = string.Equals(item.State, "Failed", StringComparison.Ordinal) && RestartJobHandler.Offers(profile, userId, item),
             }),
         ];
     }
@@ -840,6 +922,41 @@ public sealed class RestartJobHandler(
         var dash = jobId.AsSpan().IndexOfAny('-', '~');
         return dash > 0 ? jobId[..dash] : jobId;
     }
+
+    /// <summary>
+    /// Whether a list shows "Repeat" for this failed job: the rule of <see cref="HandleAsync"/> as far as it can be told without a command for each row,
+    /// so that nobody is offered a button that answers 403. A kind the author may not repeat (the return of a project from the archive: its own page
+    /// starts a new one) has no button for him.
+    /// </summary>
+    /// <remarks>
+    /// Two things stay for the press itself: a right in the document alone (here the right in its project counts), and a recalculation whose payload names
+    /// approved months.
+    /// </remarks>
+    /// <param name="profile">Rights of the reader.</param>
+    /// <param name="userId">The reader.</param>
+    /// <param name="job">Job of the list.</param>
+    internal static bool Offers(AccessProfile profile, int userId, JobSummary job)
+    {
+        var allowed = job.CreatedByUserId == userId
+            ? PermissionCheck.IsGranted(profile, GetJobStatusHandler.Permission) || OffersOwn(profile, job)
+            : PermissionCheck.IsGranted(profile, CancelJobHandler.ForeignJobPermission);
+
+        return allowed
+               && (DangerousActionPermission(job.JobId) is not { } action || PermissionCheck.IsGranted(profile, action))
+               && (!job.JobId.Contains(Calculations.CalculationTrigger.DependentsApprovedSuffix, StringComparison.Ordinal)
+                   || PermissionCheck.IsGranted(profile, Workflow.SourceImpactCheck.RecalculateApprovedPermission));
+    }
+
+    /// <summary><see cref="MayRepeatOwnAsync"/> without a command.</summary>
+    private static bool OffersOwn(AccessProfile profile, JobSummary job)
+        => JobCodeOf(job.JobId) switch
+        {
+            nameof(IRecalculationJob) or nameof(IFormulaRecalculationJob)
+                => job.DocumentId is not null && job.ProjectId is { } project
+                   && PermissionCheck.IsGrantedIn(profile, Documents.RecalculateDocumentHandler.Permission, project),
+            nameof(IExcelExportJob) or nameof(IExcelImportJob) => true,
+            _ => DangerousActionPermission(job.JobId) is not null,
+        };
 
     /// <summary>
     /// Чи ще має автор право на САМУ дію задачі (L1-19): за типом задачі (префікс

@@ -6,7 +6,7 @@ import type { UnitRef } from '@/api/types';
 import { getPermit } from '../api/permitsApi';
 import { getPermitType } from '../api/typesApi';
 import type { Permit, PermitType } from '../api/types';
-import { unitLabels } from './names';
+import { unitLabels } from './unitLabels';
 
 /*
  * Permit header queries — separate from `usePermitData.ts` (D-132, `PermitPage` route budget): the page and Overview

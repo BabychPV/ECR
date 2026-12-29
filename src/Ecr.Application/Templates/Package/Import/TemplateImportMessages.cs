@@ -1,5 +1,6 @@
 // src/Ecr.Application/Templates/Package/Import/TemplateImportMessages.cs
 using System.Globalization;
+using Ecr.Expressions.Parsing;
 
 namespace Ecr.Application.Templates.Package.Import;
 
@@ -21,6 +22,16 @@ public static class TemplateImportMessages
     public static TemplateImportIssueDto Issue(
         string kind, string name, string location, string detail, params (string Key, string Value)[] values)
         => new(kind, location, detail) { MessageKey = IssuePrefix + name, Params = ToMap(values) };
+
+    /// <summary>
+    /// A finding with a text of its own for the reader (<see cref="MethodologyResultReads"/>) keeps it: the import says what saving says. Any other
+    /// finding is the text of the parser inside the message <paramref name="name"/>.
+    /// </summary>
+    internal static TemplateImportIssueDto Finding(
+        string kind, string name, string location, string detail, ExpressionDiagnostic finding, params (string Key, string Value)[] values)
+        => finding.MessageKey is MethodologyResultReads.ColumnKey or MethodologyResultReads.RowKey or MethodologyResultReads.RelationKey
+            ? new(kind, location, detail) { MessageKey = finding.MessageKey, Params = finding.MessageParams }
+            : Issue(kind, name, location, detail, values);
 
     /// <summary>Параметр-перелік: коди через кому.</summary>
     public static string List(IEnumerable<string> items) => string.Join(", ", items);

@@ -1,5 +1,6 @@
-import type { JSX, ReactNode } from 'react';
+import type { CSSProperties, JSX, ReactNode } from 'react';
 import { Group, Input, type GroupProps } from '@mantine/core';
+import './FieldRow.css';
 
 /** A label as high as that of the neighbours, with nothing to read in it. */
 const NoLabel = '\u00a0';
@@ -19,11 +20,23 @@ export function FieldRow({ children, gap = 'xs', ...rest }: Omit<GroupProps, 'al
   );
 }
 
+/**
+ * Fields side by side whose labels, hints or errors may take a different number of lines each (a long language, a narrow window): label by label,
+ * hint by hint, input by input. All the fields have the same parts.
+ */
+export function AlignedFields({ columns, maw, children }: { readonly columns: number; readonly maw?: number; readonly children: ReactNode }): JSX.Element {
+  return (
+    <div className="ecr-aligned-fields" style={{ '--ecr-aligned-columns': columns, maxWidth: maw } as CSSProperties}>
+      {children}
+    </div>
+  );
+}
+
 /** What stands beside the fields without a label of its own: exactly at the height of the field. `size` - that of the fields, for the height of the label; buttons are `sm`. */
 export function FieldRowActions({ size = 'sm', children }: { readonly size?: 'xs' | 'sm'; readonly children: ReactNode }): JSX.Element {
   return (
     <Input.Wrapper size={size} label={NoLabel} labelElement="div" labelProps={{ 'aria-hidden': true }}>
-      <Group gap="xs" wrap="nowrap" mih={FieldHeight}>
+      <Group gap="xs" wrap="wrap" mih={FieldHeight}>
         {children}
       </Group>
     </Input.Wrapper>

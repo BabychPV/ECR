@@ -12,7 +12,7 @@ import {
 } from '@mantine/core';
 import { useInfiniteQuery } from '@tanstack/react-query';
 import { listNotificationDeliveries } from '@/features/notifications/api';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { Hint } from '@/shared/ui/Hint';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
@@ -78,9 +78,10 @@ export function DeliveriesPanel(): JSX.Element {
   // ⛔ 1. FAILURE. First and unconditional: a failed request also leaves the list
   // empty, and any emptiness check before this one would turn
   // "could not read" into "there were no notifications".
-  if (pages.isError) {
-    body = <ErrorAlert error={pages.error} onRetry={() => void pages.refetch()} />;
-  } else if (pages.isPending) {
+  const { lost, notice } = keptRead(pages);
+  if (lost !== null) {
+    body = lost;
+  } else if (pages.data === undefined) {
     // ⚠ 2. IN FLIGHT. A skeleton, not an empty table: the shape of the upcoming markup
     // is visible at once, and nothing jumps under the cursor (`FR-14.25`).
     body = (
@@ -98,7 +99,7 @@ export function DeliveriesPanel(): JSX.Element {
   } else {
     // 3. DATA. We get here only after a successful response, so the emptiness
     // below is already a genuine statement about the past, not ignorance.
-    const rows = (pages.data?.pages ?? []).flatMap((page) => page.items);
+    const rows = (pages.data.pages).flatMap((page) => page.items);
 
     body =
       rows.length === 0 ? (
@@ -193,6 +194,7 @@ export function DeliveriesPanel(): JSX.Element {
           would break `heading-order`. Bold text carries the same thing without
           promising heading navigation. */}
       <Text fw={600}>{t('notifications.deliveries')}</Text>
+      {notice}
       {body}
     </Stack>
   );

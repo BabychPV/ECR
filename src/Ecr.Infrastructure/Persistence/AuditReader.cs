@@ -2,6 +2,7 @@ using System.Data;
 using System.Globalization;
 using System.Text;
 using Ecr.Application.Common;
+using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -832,6 +833,36 @@ public sealed partial class AuditReader(
         return rows;
     }
 
+    /// <summary>One seek in each month of the archive since <c>@since</c> (<c>IX_StructureChange_Entity</c>); it stops at the first record.</summary>
+    internal const string ArchivedStructureChangeSql = """
+        SELECT CAST(CASE WHEN EXISTS (SELECT 1 FROM arc.AuditStructureChange AS a
+                                       WHERE a.EntityType = @type AND a.EntityId = @id AND a.ChangedAt >= @since)
+                         THEN 1 ELSE 0 END AS bit);
+        """;
+
+    /// <inheritdoc />
+    public Task<bool> HasArchivedStructureChangeAsync(string entityType, int entityId, DateTime since, CancellationToken ct)
+        => WithArchiveFallbackAsync(
+            async withArchive =>
+            {
+                if (!withArchive)
+                {
+                    return false;
+                }
+
+                await using var connection = new SqlConnection(db.Database.GetConnectionString());
+                await connection.OpenAsync(ct).ConfigureAwait(false);
+                await using var command = connection.CreateCommand();
+                command.CommandText = ArchivedStructureChangeSql;
+                command.Parameters.Add("@type", SqlDbType.NVarChar, 64).Value = entityType;
+                command.Parameters.Add("@id", SqlDbType.Int).Value = entityId;
+                var from = command.Parameters.Add("@since", SqlDbType.DateTime2);
+                from.Scale = 3;
+                from.Value = since;
+                return (bool)(await command.ExecuteScalarAsync(ct).ConfigureAwait(false))!;
+            },
+            log);
+
     /// <inheritdoc />
     public async Task<IReadOnlyList<StructureChangeView>> ReadRegistrySetSwitchesAsync(
         string registryCode, int limit, CancellationToken ct)
@@ -910,7 +941,7 @@ public sealed partial class AuditReader(
             SELECT s.Id, s.ChangedAt, s.EntityType, s.EntityId, s.Operation,
                    s.OldJson, s.NewJson, s.ChangeReason, s.ChangedByUserId, u.DisplayName
               FROM (
-                    {AuditPaging.TopPage("Id, ChangedAt, EntityType, EntityId, Operation, OldJson, NewJson, ChangeReason, ChangedByUserId", "aud.StructureChange", where.ToString(), order)}
+                    {AuditPaging.TopPage(JournalColumns, "aud.StructureChange", where.ToString(), order)}
                    ) AS s
               LEFT JOIN sec.[User] AS u ON u.Id = s.ChangedByUserId
              ORDER BY {outerOrder}{AuditPaging.Hint(outerOrder)};
@@ -950,6 +981,13 @@ public sealed partial class AuditReader(
             TotalCount: null);
     }
 
+    /// <summary>
+    /// The columns of a page of the journal. The path of a project (<see cref="VersionPathRecord"/>) stays out: up to 700 KB of ids for the system; its reason
+    /// says in one line what a person may want to know.
+    /// </summary>
+    private const string JournalColumns =
+        $"Id, ChangedAt, EntityType, EntityId, Operation, OldJson, CASE WHEN EntityType = N'{VersionPathRecord.EntityType}' THEN NULL ELSE NewJson END AS NewJson, ChangeReason, ChangedByUserId";
+
     /// <summary>Tables whose code/key is shown instead of a number in the "Entity" column (a type without a schema prefix → table, column).</summary>
     private static readonly Dictionary<string, (string Table, string Label)> EntityLabelSources =
         new(StringComparer.OrdinalIgnoreCase)
@@ -959,14 +997,21 @@ public sealed partial class AuditReader(
             ["SheetDef"] = ("cfg.SheetDef", "Code"),
             ["RowDef"] = ("cfg.RowDef", "RowKey"),
             ["RegistryDef"] = ("cfg.RegistryDef", "Code"),
+            ["VersionPath"] = ("doc.Project", "Code"), // F187: Project.VersionPath
 
-            // Acceptance 08.11 (i5): "Document period reopen · 1" said nothing — the caption is "document number · 2026-01".
+            // Acceptance 08.11 (i5): "Document period reopen · 1" said nothing — the caption is "document number · 2026-01", for a project of
+            // quarters "· Q1 2026", of years "· 2026" (as `HeaderSheetLayout.PeriodLabel`).
             // The number is a subquery by the row key (not a join, to keep the query shape shared); CONCAT does not produce NULL.
             ["DocumentPeriodReopen"] = (
                 "doc.DocumentPeriodReopen r",
                 "CONCAT((SELECT d.BusinessKey FROM doc.Document d WHERE d.Id = r.DocumentId), N' · ', "
-                + "r.PeriodKey / 100, N'-', RIGHT(CONCAT(N'0', r.PeriodKey % 100), 2))"),
+                + "(SELECT CASE p.PeriodKind "
+                + "WHEN 1 THEN CONCAT(N'Q', r.PeriodKey % 100, N' ', r.PeriodKey / 100) "
+                + "WHEN 2 THEN CONCAT(N'', r.PeriodKey / 100) "
+                + "ELSE CONCAT(r.PeriodKey / 100, N'-', RIGHT(CONCAT(N'0', r.PeriodKey % 100), 2)) END "
+                + "FROM doc.Document d JOIN doc.Project p ON p.Id = d.ProjectId WHERE d.Id = r.DocumentId))"),
             ["Project"] = ("doc.Project", "Code"),
+            ["VersionMove"] = ("doc.Project", "Code"), // F191: Project.VersionMove
         };
 
     /// <summary>

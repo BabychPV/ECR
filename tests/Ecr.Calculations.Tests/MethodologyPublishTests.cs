@@ -387,8 +387,12 @@ public sealed class MethodologyPublishTests
               });
         _uow.SaveChangesAsync(Arg.Any<CancellationToken>()).Returns(_ =>
         {
-            saveInTransaction = _inTransaction;
-            return Task.FromException<int>(new InvalidOperationException("deadlock"));
+            saveInTransaction = (saveInTransaction ?? true) && _inTransaction;
+
+            // The version is saved before the record (the importers are compared in between): the save after the record fails.
+            return auditInTransaction is null
+                ? Task.FromResult(1)
+                : Task.FromException<int>(new InvalidOperationException("deadlock"));
         });
 
         await Assert.ThrowsAsync<InvalidOperationException>(

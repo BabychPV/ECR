@@ -413,7 +413,7 @@ public sealed partial class RowWindowMapsApiTests(SqlServerFixture sql)
         var sentence = answer.GetProperty("detail").GetString()!;
         Assert.Equal("err.ECR-INT-0422.rowWindowTargetNotInTable", answer.GetProperty("messageKey").GetString());
         Assert.Equal(readsTemplates, sentence.Contains("Volume A (RWA_", StringComparison.Ordinal));
-        Assert.Equal(!readsTemplates, sentence.Contains($"table {stand.ForeignTableDefId}.", StringComparison.Ordinal));
+        Assert.Equal(!readsTemplates, sentence.Contains($"table \"{stand.ForeignTableDefId}\".", StringComparison.Ordinal));
     }
 
     /// <summary>The target of a refused binding is named to a reader of templates; a role that only manages the integration gets the code.</summary>

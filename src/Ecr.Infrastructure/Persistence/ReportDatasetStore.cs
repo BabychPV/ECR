@@ -34,6 +34,7 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             .Select(s => new { s.RevisionId, s.TemplateCode })
             .Distinct()
             .ToListAsync(ct).ConfigureAwait(false);
+        var rebuilds = await ViewRebuildsAsync(ct).ConfigureAwait(false);
 
         var result = new List<ReportDatasetListItem>(datasets.Count);
         foreach (var d in datasets)
@@ -50,11 +51,31 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
                 continue;
             }
 
+            var (since, failedAt) = ReportViewRebuild.Of(rebuilds, d.IsActive ? codes : []);
             result.Add(new ReportDatasetListItem(
-                d.Id, d.Code, d.NameL10n.Values, d.Consumer, d.IsActive, published?.Revision, published?.PublishedAt, draft is not null, codes));
+                d.Id, d.Code, d.NameL10n.Values, d.Consumer, d.IsActive, published?.Revision, published?.PublishedAt, draft is not null, codes)
+            {
+                ViewsRebuildingSince = since,
+                ViewsRebuildFailedAt = failedAt,
+            });
         }
 
         return result;
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<ReportViewRebuild>> ViewRebuildsAsync(CancellationToken ct)
+    {
+        var rows = await db.Database
+            .SqlQuery<ReportViewRebuild>($"SELECT TemplateCode, RebuildingSince, FailedAt FROM rpt.fn_ReportViewRebuilds()")
+            .ToListAsync(ct).ConfigureAwait(false);
+        return
+        [
+            .. rows.Select(r => new ReportViewRebuild(
+                r.TemplateCode,
+                r.RebuildingSince is { } since ? DateTime.SpecifyKind(since, DateTimeKind.Utc) : null,
+                r.FailedAt is { } failedAt ? DateTime.SpecifyKind(failedAt, DateTimeKind.Utc) : null)),
+        ];
     }
 
     /// <inheritdoc />
@@ -290,6 +311,11 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
                 return null;
             }
 
+            if (await ReadsShadowAsync(draft.Id, ct).ConfigureAwait(false))
+            {
+                return null;
+            }
+
             // ⛔ Спершу попередню — заміненою, окремим записом: діюча редакція одна (унікальний фільтрований індекс), і
             // два оновлення в одному SaveChanges могли б піти в порядку «нова діюча раніше, ніж стара замінена».
             var previous = await db.ReportDatasetRevisions
@@ -318,6 +344,23 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             return null;
         }
     }
+
+    /// <summary>
+    /// Whether a stream of the revision has become a shadow since the check of the request. The calculations are locked first and in the order
+    /// of their id, as the mark "Shadow of" does (<see cref="CalcSubjectStreamAdminStore"/>): whichever of the two comes second sees the other.
+    /// </summary>
+    private async Task<bool> ReadsShadowAsync(int revisionId, CancellationToken ct)
+        => await db.Database
+            .SqlQuery<int>($"""
+                SELECT COUNT(s.ShadowOfId) AS Value
+                  FROM (SELECT DISTINCT TOP (1000) c.Id
+                          FROM cfg.ReportDatasetSource AS r
+                          JOIN calc.CalcSubject AS c ON c.Code = r.CalcSubjectCode
+                         WHERE r.RevisionId = {revisionId}
+                         ORDER BY c.Id) AS wanted
+                 INNER LOOP JOIN calc.CalcSubject AS s WITH (UPDLOCK, HOLDLOCK, FORCESEEK) ON s.Id = wanted.Id
+                """)
+            .SingleAsync(ct).ConfigureAwait(false) > 0;
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<ReportDatasetRevisionInfo>> ListRevisionsAsync(int datasetId, CancellationToken ct)

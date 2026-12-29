@@ -49,6 +49,7 @@ public sealed class CalculationYearInstanceReadTests(SqlServerFixture sql)
     public async Task Екземпляри_року_одним_запитом_збігаються_з_читанням_по_місяцях()
     {
         var s = await ArrangeAsync().ConfigureAwait(true);
+        await ApprovedMonths.ApproveAsync(sql, s.DocumentId, s.SheetDefId, PeriodKey.Create(2026, 3)).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var scope = app.Services.CreateScope();
         var rows = scope.ServiceProvider.GetRequiredService<IRowStore>();
@@ -70,6 +71,10 @@ public sealed class CalculationYearInstanceReadTests(SqlServerFixture sql)
         Assert.DoesNotContain(expected, i => i.TableInstanceId == s.ArchivedJanuaryTwinId);
         // ✎ C-1: січневий гарячий екземпляр має помилку формули — прапорець мусить збігтися з поштучним читанням.
         Assert.Single(expected, i => i.HasFormulaErrors);
+
+        // March is approved, January is not, May lies in the archive: nobody asked there.
+        Assert.Equal(
+            new (int, bool?)[] { (202601, false), (202603, true), (202605, null) }, expected.Select(i => (i.PeriodKey, i.HasApprovedSheet)).Distinct());
         Assert.Equal(expected, actual);
     }
 
@@ -143,7 +148,7 @@ public sealed class CalculationYearInstanceReadTests(SqlServerFixture sql)
         return JsonDocument.Parse(body).RootElement.GetProperty("totalRows").GetInt32();
     }
 
-    private sealed record Scenario(long DocumentId, string UserName, long ArchivedJanuaryTwinId);
+    private sealed record Scenario(long DocumentId, int SheetDefId, string UserName, long ArchivedJanuaryTwinId);
 
     /// <summary>
     /// Документ: січень 2026 (відкритий, гарячий екземпляр із рядками R1/R2 і архівний «двійник», який фолбек мусить
@@ -202,7 +207,7 @@ public sealed class CalculationYearInstanceReadTests(SqlServerFixture sql)
                     {rowKeys[0]}, {output}, CAST(1 AS decimal(34,16)), {unit}, {b.TableInstanceId})
             """).ConfigureAwait(false);
 
-        return new Scenario(b.DocumentId, userName, archived + 1);
+        return new Scenario(b.DocumentId, b.SheetDefId, userName, archived + 1);
     }
 
     private static async Task<string> UserAsync(EcrDbContext db, int projectId)

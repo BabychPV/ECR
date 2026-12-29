@@ -35,7 +35,7 @@ const rows = [
 function show(): void {
   render(
     <MantineProvider theme={testTheme}>
-      <GridStatusBar tableInstanceId={9} periodKey={202610} slice={slice} columns={[{ prop: 'A' }, { prop: 'B' }]} rows={rows} />
+      <GridStatusBar unitName={String} tableInstanceId={9} periodKey={202610} slice={slice} columns={[{ prop: 'A' }, { prop: 'B' }]} rows={rows} />
     </MantineProvider>,
   );
 }
@@ -76,7 +76,7 @@ describe('GridStatusBar', () => {
     // A new element on every call (like a parent repaint), the inputs are the same references.
     const tree = (): JSX.Element => (
       <MantineProvider theme={testTheme}>
-        <GridStatusBar tableInstanceId={9} periodKey={202610} slice={slice} columns={columns} rows={rows} />
+        <GridStatusBar unitName={String} tableInstanceId={9} periodKey={202610} slice={slice} columns={columns} rows={rows} />
       </MantineProvider>
     );
     const view = render(tree());
@@ -101,7 +101,7 @@ describe('GridStatusBar: a long table', () => {
   const showLong = (note: string | null = null): void => {
     render(
       <MantineProvider theme={testTheme}>
-        <GridStatusBar tableInstanceId={9} periodKey={202610} slice={long} columns={[{ prop: 'A' }, { prop: 'B' }]} rows={models} totals={totals} totalsNote={note} />
+        <GridStatusBar unitName={String} tableInstanceId={9} periodKey={202610} slice={long} columns={[{ prop: 'A' }, { prop: 'B' }]} rows={models} totals={totals} totalsNote={note} />
       </MantineProvider>,
     );
   };

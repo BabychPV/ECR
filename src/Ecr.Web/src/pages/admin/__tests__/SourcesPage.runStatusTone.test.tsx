@@ -16,10 +16,8 @@ import { statusTable } from '@/shared/ui/StatusBadge';
  * a part — had ONE colour. The operator saw yellow where there is no data
  * at all, and would look for the difference only in the number of points next to it.
  *
- * ⚠ The tone is read from the badge markup (`data-status-tone`), not from the CSS colour:
- * the colour is a consequence of the tone via `toneFills`, and checking it would mean
- * checking Mantine, not the decision itself. The contrast of the tones themselves is already guarded by
- * `shared/ui/__tests__/statusBadgeContrast.test.ts`.
+ * ⚠ F294: the state in the list is a word under the time of the read, not a badge; the tone is read from the class of the word
+ * (`ecr-src-danger`/`ecr-src-warning`), whose colours are guarded by `shared/theme/__tests__/contrast.test.ts`.
  */
 function sourceWith(status: string, id: number) {
   return {
@@ -28,8 +26,10 @@ function sourceWith(status: string, id: number) {
     displayName: `Source ${String(id)}`,
     entityPath: null,
     isActive: true,
-    lastRun: { status, pointsRetrieved: 0, startedUtc: '2026-09-19T00:00:00Z' },
+    lastRun: { status, pointsRetrieved: 5, startedAt: '2026-09-19T00:00:00Z', finishedAt: '2026-09-19T00:01:00Z' },
     oldestGap: null,
+    dataSourceCode: 'FIELD',
+    dataSourceId: 5,
     transport: 'Rest',
   };
 }
@@ -98,7 +98,11 @@ function show(): void {
 }
 
 function toneOf(state: string): string | null {
-  return document.querySelector(`[data-status-state="${state}"]`)?.getAttribute('data-status-tone') ?? null;
+  const read = document.querySelector(`[data-last-read="${state}"]`);
+  expect(read, `the read in the state ${state}`).not.toBeNull();
+  if (read?.querySelector('.ecr-src-danger') != null) return 'danger';
+
+  return read?.querySelector('.ecr-src-warning') == null ? 'neutral' : 'warning';
 }
 
 afterEach(() => {
@@ -126,8 +130,7 @@ describe('SourcesPage: стан останнього збору', () => {
      * (`schema.d.ts`), so a new server state will arrive without a single complaint from
      * the compiler. The ternary turned any such state into a warning —
      * i.e. a new `Aborted` would have looked like «almost success» for years and nowhere
-     * left a trace. The suite instead sets `data-status-known="false"`, by
-     * which it is visible both in the DOM and in the snapshot.
+     * left a trace. The list instead shows the name of the state itself, without a tone it does not know.
      */
     expect(statusTable.collectionRun['Aborted'], 'фікстура має бути СПРАВДІ невідомим станом').toBeUndefined();
 
@@ -157,8 +160,7 @@ describe('SourcesPage: стан останнього збору', () => {
 
     await screen.findByText('Source 9');
 
-    const badge = document.querySelector('[data-status-state="Aborted"]');
-    expect(badge?.getAttribute('data-status-known')).toBe('false');
-    expect(badge?.getAttribute('data-status-tone')).toBe('warning');
+    expect(document.querySelector('[data-last-read="Aborted"]')?.textContent).toContain('Aborted');
+    expect(toneOf('Aborted')).toBe('neutral');
   });
 });

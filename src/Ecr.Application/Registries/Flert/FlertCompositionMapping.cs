@@ -77,7 +77,7 @@ public sealed record FlertCaseEntry(
 {
     /// <summary>
     /// Значення довгих колонок-дублів, що розійшлися з коротким кодом (<c>Carbon_Monoxide=0.016982; …</c>); <c>null</c> —
-    /// розбіжностей немає. Імпорт без втрат (D-NEW): у склад іде коротка назва, розбіжне значення FLERT зберігається тут.
+    /// розбіжностей немає. Імпорт без втрат (D-610): у склад іде коротка назва, розбіжне значення FLERT зберігається тут.
     /// </summary>
     public string? FlertAliases { get; init; }
 
@@ -480,7 +480,7 @@ public static class FlertCompositionMapping
             bool value => value,
             int value when value is 0 or 1 => value == 1,
 
-            // ⛔ D-NEW (імпорт на копії live 24.11): прапорці FLERT — `smallint` (isOnshore, isSour, isHMB, excludeInListBox),
+            // ⛔ D-610 (імпорт на копії live 24.11): прапорці FLERT — `smallint` (isOnshore, isSour, isHMB, excludeInListBox),
             // тобто Int16 з SqlDataReader. Без цієї гілки КОЖЕН рядок справжнього FLERT давав unreadableValue і знімок не
             // застосовувався зовсім (тести дзеркала будували знімок із bool/int і цього не бачили).
             short value when value is 0 or 1 => value == 1,

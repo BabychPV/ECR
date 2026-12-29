@@ -21,6 +21,9 @@ namespace Ecr.Application.Projects.Archive;
 /// ✎ етап 7, порція 2 (P2): листи автопозначки — «не готовий» і «заархівовано»; викликаються ВСЕРЕДИНІ транзакції позначки.
 /// <c>null</c> — без листів (кнопка, тестові фабрики).
 /// </param>
+/// <param name="Held">
+/// Told, right before the refusal of the button, which submitted sheets hold the year: the caller names those the person sees, after the locks are gone.
+/// </param>
 public sealed record ProjectArchivingPorts(
     IPeriodStore Periods,
     IUnitOfWork Uow,
@@ -29,12 +32,14 @@ public sealed record ProjectArchivingPorts(
     IAuditWriter? Audit,
     IProjectWindowDefaults? WindowDefaults,
     IProjectWindowResolver? WindowResolver,
-    IArchiveReadinessNotifier? Notifier = null);
+    IArchiveReadinessNotifier? Notifier = null,
+    Action<IReadOnlyList<SheetPeriodStatus>>? Held = null);
 
 /// <summary>Чим закінчилась спроба позначки.</summary>
 /// <param name="Archived">Проєкт позначено заархівованим.</param>
 /// <param name="Readiness">Оцінка готовності (під замком); <c>null</c> — сховища фактів немає.</param>
-public sealed record ProjectArchivingResult(bool Archived, ArchiveReadiness? Readiness);
+/// <param name="VersionMove">Left alone: a move of the project to another version of a template has not ended.</param>
+public sealed record ProjectArchivingResult(bool Archived, ArchiveReadiness? Readiness, bool VersionMove = false);
 
 /// <summary>
 /// ✎ project-window (етап 7, §10.1): позначка «заархівовано» — ОДНЕ ядро для кнопки (<see cref="ArchiveProjectHandler"/>) і
@@ -202,11 +207,34 @@ public static class ProjectArchiving
                     });
             }
 
+            // F325: a move to another version locks the row of the project; until it ends, neither its sheets nor its states are to be judged. After the
+            // months, as the update of this row below and the job of the months do it, and only now: what is refused above doesn't take this lock.
+            // F328: exclusive, so a submission that has asked "is it archived" and has not ended is waited for here, before the sheets are judged.
+            await ports.Periods.LockProjectForArchivingAsync(projectId, innerCt).ConfigureAwait(false);
+            if (await ports.Periods.IsVersionMoveUnfinishedAsync(projectId, innerCt).ConfigureAwait(false))
+            {
+                if (mode == ArchiveMode.Automatic)
+                {
+                    result = new ProjectArchivingResult(false, null, VersionMove: true);
+                    return;
+                }
+
+                throw new ConcurrencyConflictException(
+                    "ECR-PRD-0409",
+                    $"Project {projectId} is being moved to another version of its template: it can't be archived now.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-PRD-0409.archiveVersionMove",
+                        ["projectId"] = projectId.ToString(CultureInfo.InvariantCulture),
+                        ["projectCode"] = project.Code,
+                    });
+            }
+
             ArchiveReadiness? readiness = null;
             if (ports.Readiness is not null)
             {
                 var data = await ports.Readiness.ReadAsync(projectId, now, innerCt).ConfigureAwait(false);
-                readiness = ArchiveReadinessRule.Evaluate(new ArchiveReadinessFacts(now, window.EndsAtUtc, [], data));
+                readiness = ArchiveReadinessRule.Evaluate(new ArchiveReadinessFacts(now, window.EndsAtUtc, [], data)) with { PeriodKind = project.PeriodKind };
                 if (mode == ArchiveMode.Automatic)
                 {
                     if (!readiness.IsReady)
@@ -226,6 +254,7 @@ public static class ProjectArchiving
                 }
                 else if (readiness.SubmittedNotApproved.Count > 0)
                 {
+                    ports.Held?.Invoke(readiness.SubmittedNotApproved);
                     throw SubmittedNotApproved(projectId, readiness.SubmittedNotApproved);
                 }
             }
@@ -291,12 +320,13 @@ public static class ProjectArchiving
     /// <summary>Відмова кнопки: є подані, але не погоджені аркуші — з переліком.</summary>
     /// <param name="projectId">Проєкт.</param>
     /// <param name="sheets">Аркуші.</param>
-    public static ConcurrencyConflictException SubmittedNotApproved(int projectId, IReadOnlyList<SheetPeriodStatus> sheets)
+    /// <param name="named">Those of them the person sees; the others are only counted. <c>null</c> - all.</param>
+    public static ConcurrencyConflictException SubmittedNotApproved(
+        int projectId, IReadOnlyList<SheetPeriodStatus> sheets, IReadOnlyList<SheetPeriodStatus>? named = null)
     {
         ArgumentNullException.ThrowIfNull(sheets);
-        var listed = sheets.Take(MaxListedSheets).ToList();
-        var more = sheets.Count - listed.Count;
-        var rest = more > 0 ? string.Create(CultureInfo.InvariantCulture, $" … (+{more})") : string.Empty;
+        var listed = (named ?? sheets).Take(MaxListedSheets).ToList();
+        var rest = Rest(sheets.Count - listed.Count, listed.Count);
 
         return new ConcurrencyConflictException(
             "ECR-PRD-0409",
@@ -310,11 +340,17 @@ public static class ProjectArchiving
                 ["sheetNames"] = MessageNames.Compose(
                     listed.Select(s => s.SheetName),
                     language => string.Join(", ", listed.Select(s => Describe(s, MessageNames.Text(s.SheetName, language, s.SheetCode)))) + rest),
-                ["items"] = sheets.Take(MaxListedSheets)
+                ["items"] = listed
                     .Select(s => new { documentId = s.DocumentId, document = s.DocumentName, sheet = s.SheetCode, periodKey = s.PeriodKey })
                     .ToList(),
             });
     }
+
+    /// <summary>End of a list in a refusal: how many sheets it does not name.</summary>
+    /// <param name="more">How many.</param>
+    /// <param name="listed">How many are named before it.</param>
+    internal static string Rest(int more, int listed)
+        => more <= 0 ? string.Empty : string.Create(CultureInfo.InvariantCulture, $"{(listed > 0 ? " " : string.Empty)}… (+{more})");
 
     private static ConcurrencyConflictException DocumentReopensActive(Project project, IReadOnlyList<ProjectDocumentReopenItem> reopens)
     {

@@ -176,10 +176,12 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         }
 
         expected["K007"] = "not measured";   // a calculation may answer with a text: it stands in K007_Text, the number is empty
+        expected["E003"] = "n/a";            // a text in the cell of an entered number: the number is empty, not 0 and not the neighbour's
         await SeedPeriodAsync(doc, v, methodology, period, columns, expected);
         await GenerateAsync(v.VersionId, routing: false);
         expected["K007"] = null;
         expected["K007_Text"] = "not measured";
+        expected["E003"] = null;
         expected["K001_Text"] = null;
 
         var stable = Sanitize($"v_{tpl}_S_T");
@@ -683,6 +685,16 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
                     links * 2 * languages,
                     (int)(await QueryAsync($"SELECT COUNT(*) FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') AND name LIKE N'[LU]00_[_]Name[_]%'"))[0][0]!);
 
+                if (suffix != "_m")
+                {
+                    // Both halves of the view look a name up by its key, also where the server expects few records: one lookup for links, one for units.
+                    var text = await DefinitionAsync(view);
+                    var archive = text.IndexOf("arc.TableInstance", StringComparison.Ordinal);
+                    Assert.True(archive > 0, $"{view}: no archive half");
+                    Assert.Equal(2, Regex.Count(text[..archive], @"\bnm WITH \(FORCESEEK\)"));
+                    Assert.Equal(2, Regex.Count(text[archive..], @"\bnm WITH \(FORCESEEK\)"));
+                }
+
                 // The view of months carries the names through its list of months: a report that asks for none must not look them up there either.
                 Assert.DoesNotMatch(NameLookup, await PlanAsync($"SELECT _RowKey, E001 FROM rpt.[{view}]"));
                 var plan = await PlanAsync($"SELECT * FROM rpt.[{view}]");
@@ -802,6 +814,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
             var all = (await QueryAsync($"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') ORDER BY column_id")).Select(r => (string)r[0]!).ToList();
             var names = all.Where(c => c.Contains("_Name_", StringComparison.Ordinal) || c.StartsWith("_SheetName_", StringComparison.Ordinal)).ToList();
             Assert.Equal(numbers, all.Count(c => c.Length == 4 && c[0] == 'E'));
+            Assert.Contains("_AddedAfterApproval", all);   // F13: the mark of a late row is no name, it stays also where no name fits
 
             var list = string.Join(", ", all.Select(c => $"[{c}]"));
             foreach (var query in new[]
@@ -884,6 +897,42 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         Assert.Equal(before.Select(r => r[0]), (await NamesAsync(stable)).Select(r => r[0]));
         Assert.True(await ExistsAsync(stable + "_v2"));
         Assert.Empty(await NamesAsync(stable + "_v2"));
+    }
+
+    /// <summary>
+    /// F13: a view made before the mark of a late row, whose names take every place that is left. The mark gets its place first, a name gives way:
+    /// without the mark a report can't get the sum of the page.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "F13")]
+    public async Task The_mark_of_a_late_row_takes_a_place_before_the_names_a_view_has()
+    {
+        var (templateId, tpl) = await NewTemplateAsync();
+        var v = await AddColumnsVersionAsync(templateId, TableLayoutKind.MonthsInColumns, Codes("E", 3, CellDataType.Decimal));
+        await SetLayoutAsync(v.VersionId, 0);
+        await GenerateAsync(v.VersionId, routing: false);
+        var view = Sanitize($"v_{tpl}_S_T");
+        var had = (await QueryAsync($"SELECT name FROM sys.columns WHERE object_id = OBJECT_ID(N'rpt.[{view}]') ORDER BY column_id")).Select(r => (string)r[0]!).ToList();
+        var names = had.Where(c => c.StartsWith("_SheetName_", StringComparison.Ordinal)).ToList();
+        Assert.NotEmpty(names);
+        Assert.DoesNotContain("_AddedAfterApproval", had);
+        await SetLayoutAsync(v.VersionId, 1);
+
+        async Task<(string Sql, string? LeftOut)> ColumnsAsync(int room)
+        {
+            var row = Assert.Single(await QueryAsync($"SELECT Sql, LeftOut FROM rpt.fn_NameColumnsSql(N'{v.TableId}', N'{view}', {room}, 8060, N'[]', N'')"));
+            return ((string)row[0]!, (string?)row[1]);
+        }
+
+        var enough = await ColumnsAsync(names.Count + 1);
+        Assert.Contains("[_AddedAfterApproval]", enough.Sql, StringComparison.Ordinal);
+        Assert.All(names, n => Assert.Contains($"[{n}]", enough.Sql, StringComparison.Ordinal));
+        Assert.Null(enough.LeftOut);
+
+        var full = await ColumnsAsync(names.Count);
+        Assert.Contains("[_AddedAfterApproval]", full.Sql, StringComparison.Ordinal);
+        Assert.Contains("_SheetName_", full.LeftOut, StringComparison.Ordinal);
+        Assert.DoesNotContain("_AddedAfterApproval", full.LeftOut, StringComparison.Ordinal);
     }
 
     /// <summary>

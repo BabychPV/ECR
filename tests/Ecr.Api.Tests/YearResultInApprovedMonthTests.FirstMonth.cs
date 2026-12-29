@@ -57,6 +57,48 @@ public sealed partial class YearResultInApprovedMonthTests
     }
 
     /// <summary>
+    /// The value of May is typed back: the approved number is the one of today again, so nobody is asked to reopen the month for it. As for what an
+    /// approved month reads (<c>ApprovedReadsMark</c>).
+    /// </summary>
+    /// <param name="place">Where the column of the whole year is.</param>
+    /// <param name="press">The person also presses "recalculate" after each edit.</param>
+    [Theory]
+    [InlineData(SharedColumn.BesideMonthColumns, false)]
+    [InlineData(SharedColumn.BesideMonthColumns, true)]
+    [InlineData(SharedColumn.InYearTable, true)]
+    [Trait("Requirement", "F21")]
+    public async Task A_value_typed_back_takes_the_entry_of_the_number_of_the_year_away(SharedColumn place, bool press)
+    {
+        var w = await ArrangeAsync(place);
+        using var app = Boot();
+        using var writer = await SignInAsync(app, w.Writer);
+        using var approver = await SignInAsync(app, w.Approver);
+        await EditAsync(10m, pressed: true);
+        await WorkflowAsync(app, writer, w, "submit", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), acknowledgeWarnings = true });
+        await WorkflowAsync(app, approver, w, "approve", new { sheetDefId = w.Doc.SheetDefId, periodKey = Period(1), approved = true });
+        var inList = await IssuesInListAsync(writer, w);
+
+        await EditAsync(30m, press);
+        Assert.Single(await HeldAsync(writer, w));
+        await EditAsync(press ? 20m : null, press);
+        Assert.Single(await HeldAsync(writer, w));
+
+        await EditAsync(10m, press);
+        Assert.Equal(20m, await ShownAsync(writer, w, 1));
+        Assert.Empty(await HeldAsync(writer, w));
+        Assert.Equal(inList, await IssuesInListAsync(writer, w));
+
+        async Task EditAsync(decimal? value, bool pressed)
+        {
+            await PatchMayAsync(app, writer, w, value);
+            if (pressed)
+            {
+                await RecalculateAsync(app, writer, w);
+            }
+        }
+    }
+
+    /// <summary>
     /// January has another sheet that is open, so January is calculated after the edit; the approved numbers are only carried over, and the
     /// entry stays. The other sheet reads nothing of May and is not named, even when it is approved too.
     /// </summary>

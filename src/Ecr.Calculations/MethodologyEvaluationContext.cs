@@ -80,6 +80,29 @@ public sealed class MethodologyEvaluationContext(
     /// <remarks>✎ calc-pi-2b: довідкові потоки прив'язки для <c>STREAMVALUE</c>; <c>null</c> — не готувались.</remarks>
     public IReferenceStreamLookup? ReferenceStreams { get; init; }
 
+    /// <summary>Notes the registries the formulas rest on; <c>null</c> - the steps of the row are not recorded.</summary>
+    internal FormulaRegistries? Tracked { get; init; }
+
+    private Dictionary<string, StepDependencies>? _registriesOf;
+
+    /// <summary>Keeps what the result of a formula rests on: whoever reads the result rests on it too.</summary>
+    /// <param name="code">Code of the formula.</param>
+    /// <param name="registries">Its registries.</param>
+    internal void KeepRegistries(string code, StepDependencies registries)
+        => (_registriesOf ??= new Dictionary<string, StepDependencies>(StringComparer.OrdinalIgnoreCase))[code] = registries;
+
+    /// <summary>Takes the result of a formula, with what it rests on, from another context of the same row.</summary>
+    /// <param name="code">Code of the formula.</param>
+    /// <param name="from">The context it was worked out in.</param>
+    internal void TakeFormulaResult(string code, MethodologyEvaluationContext from)
+    {
+        SetFormulaResult(code, from.GetFormulaResult(code));
+        if (from._registriesOf?.GetValueOrDefault(code) is { } known)
+        {
+            KeepRegistries(code, known);
+        }
+    }
+
     /// <summary>Записує результат формули, доступний далі як <c>!Code</c>.</summary>
     /// <param name="code">Код формули.</param>
     /// <param name="value">Обчислене значення.</param>
@@ -151,6 +174,11 @@ public sealed class MethodologyEvaluationContext(
     {
         if (_formulaResults.TryGetValue(name, out var value))
         {
+            if (_registriesOf?.GetValueOrDefault(name) is { } known)
+            {
+                Tracked?.Add(known);
+            }
+
             return value;
         }
 
@@ -164,6 +192,7 @@ public sealed class MethodologyEvaluationContext(
             return ExpressionValue.Error(ExpressionErrors.RuntimeCycle);
         }
 
+        var outer = Tracked?.Begin();
         try
         {
             if (resolve(name) is not { } resolved)
@@ -177,6 +206,10 @@ public sealed class MethodologyEvaluationContext(
         finally
         {
             _resolving.Remove(name);
+            if (Tracked is { } tracked)
+            {
+                KeepRegistries(name, tracked.End(outer));
+            }
         }
     }
 

@@ -44,6 +44,25 @@ public sealed class CategoryRuleRegistryTests
         Assert.Equal(10m, Assert.Single(output.Values).Value);
     }
 
+    /// <summary>The constants of a formula follow the key of the category: its step rests on the registries of the rule.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "trace-dependencies")]
+    public async Task A_step_records_the_registries_of_the_category_rule()
+    {
+        var bindings = Substitute.For<ICalculationBindingStore>();
+        bindings.ListLookupRegistryIdsAsync(MethodologyId, Arg.Any<CancellationToken>()).Returns([StreamRegistryId]);
+
+        var output = await Module(bindings, Loader(fuel: "Gas"), "REGFIELD(@Stream, 'NAME')").ExecuteAsync(
+            Input() with { Methodology = Descriptor() with { TraceLevel = TraceLevel.Full } }, CancellationToken.None);
+
+        foreach (var code in new[] { "CategoryRule", "Mass" })
+        {
+            var step = Assert.Single(output.Trace, s => s.StepCode == code);
+            Assert.Contains("\"registries\":[\"STREAM\"]", step.Detail, StringComparison.Ordinal);
+        }
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     public async Task REGFIND_літерал_лише_в_правилі_категорії_потрапляє_в_знімок()

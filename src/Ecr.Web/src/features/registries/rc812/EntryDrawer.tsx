@@ -1,4 +1,4 @@
-﻿import { Suspense, lazy, useState, type JSX } from 'react';
+﻿import { Suspense, useState, type JSX } from 'react';
 import { Button, Group, Stack, Table, Tabs, Text } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import type { RegistryDefDto } from '@/api/types';
@@ -6,18 +6,19 @@ import { getRegistryRows, type RegistryRow } from '@/features/registries/rows/ap
 import { RegistryEntryEditor, ValidityEditor } from '@/features/registries/RegistryEntryEditor';
 import { formatDateOnly } from '@/shared/format';
 import { localized } from '@/shared/i18n/localized';
+import { lazyPart } from '@/shared/ui/lazyPart';
 import { t } from '@/shared/i18n';
 import { DetailDrawer } from '@/shared/ui/DetailDrawer';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { KeyValue } from '@/shared/ui/KeyValue';
-import { rowsKey } from './data';
+import { rowsKey, useCellText } from './data';
 import { entryPanelId } from './entryPanel';
 import type { RegistryField } from './rowModel';
 
-const DateInput = lazy(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
+const DateInput = lazyPart(async () => ({ default: (await import('@/shared/dates/DateInputWithStyles')).DateInput }));
 
 /** The entry change log (RT-15) — a separate chunk, only when the "History" tab is opened. */
-const EntryHistoryLog = lazy(() => import('./EntryHistoryLog'));
+const EntryHistoryLog = lazyPart(() => import('./EntryHistoryLog'));
 
 // ✎ D-132: `entryPanelId` is in `./entryPanel`: the data page reads `?panel=` without this module (the drawer is lazy).
 export { entryPanelId };
@@ -49,6 +50,11 @@ export interface EntryDrawerProps {
  */
 export function EntryDrawer({ registry, row, fields, asOf, readOnly }: EntryDrawerProps): JSX.Element {
   const queryClient = useQueryClient();
+  const cellText = useCellText(fields);
+  const shown = (of: RegistryRow, field: RegistryField): string => {
+    const value = of.values[field.code];
+    return cellText(field, value?.value ?? null, value?.display ?? value?.value ?? '');
+  };
   // D-212: a non-temporal registry has no calendar validity — no date fields and no "Validity" action.
   const temporal = registry.isTemporal || asOf !== null;
   const [day, setDay] = useState<Date | null>(null);
@@ -102,7 +108,7 @@ export function EntryDrawer({ registry, row, fields, asOf, readOnly }: EntryDraw
                   .filter((field) => field.isRetired !== true || (row.values[field.code]?.value ?? '') !== '')
                   .map((field) => ({
                     label: `${localized(field.nameL10n) || field.code}${field.isRetired === true ? ` (${t('registries.field.retired')})` : ''}`,
-                    value: row.values[field.code]?.display ?? row.values[field.code]?.value ?? '',
+                    value: shown(row, field),
                   })),
               ]}
             />
@@ -161,8 +167,8 @@ export function EntryDrawer({ registry, row, fields, asOf, readOnly }: EntryDraw
                 </Table.Thead>
                 <Table.Tbody>
                   {fields.map((field) => {
-                    const before = shown(then, field.code);
-                    const now = shown(row, field.code);
+                    const before = shown(then, field);
+                    const now = shown(row, field);
                     const changed = before !== now;
                     return (
                       <Table.Tr key={field.code} data-changed={changed ? 'true' : undefined}>
@@ -188,7 +194,3 @@ export function EntryDrawer({ registry, row, fields, asOf, readOnly }: EntryDraw
   );
 }
 
-function shown(row: RegistryRow, field: string): string {
-  const value = row.values[field];
-  return value?.display ?? value?.value ?? '';
-}

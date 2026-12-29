@@ -78,7 +78,7 @@ public sealed class ScriptSourceCompiler(IMethodologyDraftStore drafts, IMethodo
     /// Версія рівня <c>Module</c> (HSE400): речення <c>rows</c> не вимагається (набір аргументів складає модуль). Стосується
     /// лише самого скрипта-власника, а не його бібліотек.
     /// </param>
-    /// <param name="findLibrary">How to load an imported library; a caller that compiles many texts passes its memory.</param>
+    /// <param name="memory">Libraries loaded so far; a caller that compiles many texts passes one, and learns from it what this text reached.</param>
     /// <returns>Результат компіляції з діагностиками.</returns>
     public async Task<ScriptCompilation> CompileAsync(
         string text,
@@ -89,14 +89,16 @@ public sealed class ScriptSourceCompiler(IMethodologyDraftStore drafts, IMethodo
         CancellationToken ct,
         IReadOnlyDictionary<int, MethodologyScript>? shadowScripts = null,
         bool isModuleLevel = false,
-        Func<string, CancellationToken, Task<Methodology?>>? findLibrary = null)
+        ScriptLibraryMemory? memory = null)
     {
         ArgumentNullException.ThrowIfNull(text);
         ArgumentNullException.ThrowIfNull(ownerCode);
 
+        memory ??= new ScriptLibraryMemory();
+        memory.Begin();
         var result = await CompileCoreAsync(
                 text, numericMode, isLibrary, onDate, [ownerCode],
-                new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase), shadowScripts, findLibrary ?? drafts.FindByCodeAsync,
+                new Dictionary<string, Entry>(StringComparer.OrdinalIgnoreCase), shadowScripts, memory,
                 ct, isModuleLevel)
             .ConfigureAwait(false);
         return result.Compilation;
@@ -179,7 +181,7 @@ public sealed class ScriptSourceCompiler(IMethodologyDraftStore drafts, IMethodo
         List<string> chain,
         Dictionary<string, Entry> memo,
         IReadOnlyDictionary<int, MethodologyScript>? shadowScripts,
-        Func<string, CancellationToken, Task<Methodology?>> findLibrary,
+        ScriptLibraryMemory memory,
         CancellationToken ct,
         bool isModuleLevel = false)
     {
@@ -224,7 +226,7 @@ public sealed class ScriptSourceCompiler(IMethodologyDraftStore drafts, IMethodo
 
             if (!memo.TryGetValue(name, out var entry))
             {
-                entry = await ComputeEntryAsync(name, onDate, chain, memo, shadowScripts, findLibrary, ct)
+                entry = await ComputeEntryAsync(name, onDate, chain, memo, shadowScripts, memory, ct)
                     .ConfigureAwait(false);
                 memo[name] = entry;
             }
@@ -277,10 +279,10 @@ public sealed class ScriptSourceCompiler(IMethodologyDraftStore drafts, IMethodo
         List<string> chain,
         Dictionary<string, Entry> memo,
         IReadOnlyDictionary<int, MethodologyScript>? shadowScripts,
-        Func<string, CancellationToken, Task<Methodology?>> findLibrary,
+        ScriptLibraryMemory memory,
         CancellationToken ct)
     {
-        var library = await findLibrary(name, ct).ConfigureAwait(false);
+        var library = await memory.LibraryAsync(name, drafts, ct).ConfigureAwait(false);
         if (library is null)
         {
             return new Entry(EntryKind.Missing, null, null, [name]);
@@ -296,7 +298,7 @@ public sealed class ScriptSourceCompiler(IMethodologyDraftStore drafts, IMethodo
             }
             else if (found.Engine == MethodologyEngine.Script || shadowScripts is not null)
             {
-                script = await methodologies.GetScriptAsync(found.Id, ct).ConfigureAwait(false);
+                script = await memory.ScriptAsync(found.Id, methodologies, ct).ConfigureAwait(false);
             }
         }
 
@@ -309,8 +311,15 @@ public sealed class ScriptSourceCompiler(IMethodologyDraftStore drafts, IMethodo
         try
         {
             var inner = await CompileCoreAsync(
-                    script.Text, script.NumericMode, script.IsLibrary, onDate, chain, memo, shadowScripts, findLibrary, ct)
+                    script.Text, script.NumericMode, script.IsLibrary, onDate, chain, memo, shadowScripts, memory, ct)
                 .ConfigureAwait(false);
+
+            // The script that imports it can look sound, but a calculation compiles every library on the way and stops here.
+            if (inner.Compilation.Diagnostics.Count > 0)
+            {
+                memory.Fault ??= (library.Code, inner.Compilation.Diagnostics[0]);
+            }
+
             return new Entry(EntryKind.Compiled, inner.Compilation.Script, inner.CyclePath, [name, .. inner.Below]);
         }
         finally

@@ -7,6 +7,7 @@ import {
   UnsavedSettleMs,
   unsavedCount,
 } from '@/shared/ui/unsavedSources';
+import { onPartFailureClaimed } from '@/shared/ui/partFailures';
 
 /**
  * Застаріла збірка у відкритій вкладці (`DAT-08`, клієнтська половина).
@@ -48,6 +49,15 @@ import {
 
 /** Чи вже відомо, що на сервері інша збірка. */
 let stale = false;
+
+/**
+ * Failed loads nobody has answered for. ⚠ A failure is said by Vite before the `import()` is rejected, so a part with a message of its own
+ * (`shared/ui/partFailures.ts`) claims it a few microtasks later, before anything is painted: the banner is then taken back.
+ */
+const unanswered = new Set<unknown>();
+
+/** The save started by a failed load, while it is on its way. */
+let flushing = false;
 
 /**
  * Що сталося з незбереженим, коли збірка виявилась застарілою.
@@ -117,6 +127,8 @@ function setSaveState(next: StaleSaveState): void {
 /** Скидає стан — лише для тестів (модульний стан переживає розмонтування). */
 export function resetStaleVersion(): void {
   stale = false;
+  unanswered.clear();
+  flushing = false;
   saveState = 'none';
   unsavedLeft = 0;
   for (const listener of listeners) listener();
@@ -142,7 +154,8 @@ export function resetStaleVersion(): void {
  *   `UnsavedSettleMs`; проп існує заради тестів.
  */
 function watchPreloadErrors(settleTimeoutMs: number = UnsavedSettleMs): () => void {
-  const onPreloadError = (): void => {
+  const onPreloadError = (event: Event): void => {
+    unanswered.add((event as Event & { readonly payload?: unknown }).payload ?? event);
     if (stale) return;
 
     const dirty = hasUnsavedChanges();
@@ -152,14 +165,17 @@ function watchPreloadErrors(settleTimeoutMs: number = UnsavedSettleMs): () => vo
     saveState = dirty ? 'saving' : 'none';
     markStaleVersion();
 
-    if (!dirty) return;
+    if (!dirty || flushing) return;
+    flushing = true;
 
     void flushUnsaved(settleTimeoutMs).then(
       (saved) => {
+        flushing = false;
         unsavedLeft = saved ? 0 : unsavedCount();
         setSaveState(saved ? 'saved' : 'failed');
       },
       () => {
+        flushing = false;
         // ⚠ Безпечний бік помилки той самий, що й у таймауту: «не збережено».
         unsavedLeft = unsavedCount();
         setSaveState('failed');
@@ -168,9 +184,15 @@ function watchPreloadErrors(settleTimeoutMs: number = UnsavedSettleMs): () => vo
   };
 
   window.addEventListener('vite:preloadError', onPreloadError);
+  const forgetClaims = onPartFailureClaimed((error) => {
+    if (!unanswered.delete(error) || unanswered.size > 0 || !stale) return;
+    stale = false;
+    for (const listener of listeners) listener();
+  });
 
   return () => {
     window.removeEventListener('vite:preloadError', onPreloadError);
+    forgetClaims();
   };
 }
 

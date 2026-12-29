@@ -15,7 +15,7 @@ namespace Ecr.Api.Tests;
 /// fx-common-column-added-mid-year, second part: the common column added after an approval is CALCULATED. The open months get the number, the
 /// approved month is named: in the head of the column on the page, and in the overview of the results of the year next to the total.
 /// </summary>
-public sealed partial class MonthMirrorRowsApiTests
+public sealed partial class MonthMirrorLateRowsTests
 {
     private const string LateFormula = "LF";
 

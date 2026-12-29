@@ -45,7 +45,7 @@ afterEach(() => {
 
 describe('B149: AirRowEditor — один запис на збереження', () => {
   it('подвійний сабміт шле один запит; після успіху форму знято з дерева', async () => {
-    const server = holdWrites({ write: () => ({ body: { applied: true, rows: [] } }) });
+    const server = holdWrites({ read: () => ({ total: 0, mayRead: 0, namesShown: true, items: [] }), write: () => ({ body: { applied: true, rows: [] } }) });
 
     function Host(): JSX.Element | null {
       const [open, setOpen] = useState(true);
@@ -74,5 +74,26 @@ describe('B149: AirRowEditor — один запис на збереження',
     });
     expect(server.sent).toEqual([first]);
     expect(first).toMatch(/^POST \/api\/v1\/registries\/AIR_SOURCES\//);
+  });
+
+  it('F246: a changed value that formulas read is saved only after the answer', async () => {
+    const asked: string[] = [];
+    const server = holdWrites({
+      read: (url) => {
+        if (url.endsWith('/value-readers')) asked.push(url);
+        return { total: 1, mayRead: 0, namesShown: false, items: [] };
+      },
+      write: () => ({ body: { applied: true, rows: [] } }),
+    });
+    renderKeepMounted(<AirRowEditor target={Target} permitId={4} onClose={() => undefined} />);
+    fireEvent.change(screen.getByLabelText('Name'), { target: { value: 'Boiler 1A' } });
+    fireEvent.submit(screen.getByRole('dialog').querySelector('form') as HTMLFormElement);
+
+    const saveAnyway = await screen.findByRole('button', { name: /registries\.readers\.saveAnyway/ });
+    expect(asked).toEqual(['/api/v1/registries/AIR_SOURCES/value-readers']);
+    expect(server.sent).toHaveLength(0);
+
+    fireEvent.click(saveAnyway);
+    await waitFor(() => expect(server.sent).toHaveLength(1));
   });
 });

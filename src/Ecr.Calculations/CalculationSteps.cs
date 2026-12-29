@@ -22,6 +22,7 @@ internal static class CalculationSteps
     /// <param name="values">Куди пишеться.</param>
     /// <param name="version">Версія рядка — режим арифметики й ідентифікатор.</param>
     /// <param name="binding">Контекст прив'язки — масштаби колонок-приймачів.</param>
+    /// <param name="tableDefId">Table of the row: the unit of its column; <c>null</c> - the row is of no document.</param>
     /// <param name="numeric">Числова політика версії.</param>
     /// <param name="trace">Трейс рядка.</param>
     /// <param name="code">Код виходу або видимої формули.</param>
@@ -33,6 +34,7 @@ internal static class CalculationSteps
         List<CalculationOutputValue> values,
         MethodologyDescriptor version,
         CalculationBindingContext binding,
+        int? tableDefId,
         NumericPolicy numeric,
         TraceRecorder trace,
         string code,
@@ -89,6 +91,20 @@ internal static class CalculationSteps
             trace.Masked(code, null, number, masked.Reason);
         }
 
+        // The page shows the unit of the column: the number is stored in it, converted before it is rounded to the scale of that column.
+        var storedUnitId = binding.OutputUnits?.UnitFor(tableDefId, code, unitId) ?? unitId;
+        if (storedUnitId != unitId)
+        {
+            if (binding.OutputUnits!.Convert(number, unitId, storedUnitId) is not { } converted)
+            {
+                trace.OutputFailed(code, Expressions.ExpressionErrors.BadValue);
+                trace.Failed(code, null, Expressions.ExpressionErrors.BadValue);
+                return;
+            }
+
+            number = converted;
+        }
+
         // ⛔ Скільки знаків несе результат — КОНФІГУРАЦІЯ КОЛОНКИ, у
         // яку він потрапляє (рішення людини 2026-09-20), а не спільна
         // константа рушія. Колонка мовчить — беруться всі шістнадцять
@@ -101,12 +117,19 @@ internal static class CalculationSteps
             ? declared
             : null;
 
+        var stored = numeric.RoundOutput(number, scale);
+        if (storedUnitId != unitId && trace.Records(visible: true))
+        {
+            // The step of the formula has the number before the conversion; without this line nobody finds the one of the page.
+            trace.Step(code, "stored in " + binding.OutputUnits!.NameOf(storedUnitId), stored, visible: true);
+        }
+
         values.Add(new CalculationOutputValue(
             version.MethodologyVersionId,
             substance is null ? null : checked((int)substance.SubstanceEntryId),
             code,
-            numeric.RoundOutput(number, scale),
-            unitId,
+            stored,
+            storedUnitId,
             kind));
     }
 
@@ -147,7 +170,7 @@ internal static class CalculationSteps
                 code,
                 expression,
                 result.ErrorCode!,
-                trace.RecordsFailures ? describe(state) : null,
+                trace.RecordsFailures ? DetailOf(describe(state), result.Miss, expression) : null,
                 source);
             return result;
         }
@@ -179,6 +202,11 @@ internal static class CalculationSteps
 
         return result;
     }
+
+    // As the errors of a table: a step that reads another document names no search, that document has its own access.
+    private static TraceDetail? DetailOf(TraceDetail? detail, RegistryMiss? miss, string? expression)
+        => miss is null || expression is null || expression.Contains(SourceDocumentForms.Name, StringComparison.OrdinalIgnoreCase)
+            ? detail : (detail ?? new TraceDetail(null, [])) with { Miss = miss };
 
     /// <summary>Календарний контекст періоду за режимом версії.</summary>
     /// <param name="periods">Межі періодів.</param>

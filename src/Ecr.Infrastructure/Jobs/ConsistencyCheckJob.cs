@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
@@ -77,6 +78,18 @@ public sealed class ConsistencyCheckJob(
 
     /// <summary>Entity type of <see cref="RecalculationUnreadableRule"/>.</summary>
     public const string RecalculationEntityType = "itg.RecalcOutbox";
+
+    /// <summary>Rule code (F329): some months of a year are in the archive and some are not.</summary>
+    public const string ArchivePartOfYearRule = "ARCHIVE_PART_OF_YEAR";
+
+    /// <summary>Entity type of <see cref="ArchivePartOfYearRule"/>; the id is the year.</summary>
+    public const string ArchiveYearEntityType = "arc.Year";
+
+    /// <summary>Rule code: a source fills a cell that has a unit, and its mapping is not set to write in that unit.</summary>
+    public const string SourceUnitNotOfCellRule = "SOURCE_UNIT_NOT_OF_CELL";
+
+    /// <summary>Entity type of <see cref="SourceUnitNotOfCellRule"/>.</summary>
+    public const string FieldMapEntityType = "ext.EntityFieldMap";
 
     /// <summary>Префікс ключа каталогу тексту знахідки; повний ключ — префікс + код правила.</summary>
     /// <remarks>
@@ -276,6 +289,8 @@ public sealed class ConsistencyCheckJob(
         var tamper = await new ArchiveTamperCheck(db).RunAsync(clock.UtcNow, ArchiveTamperCheck.Budget, ct).ConfigureAwait(false);
         Collect(TamperIssues(tamper), ArchiveChecksumRule, ArchiveTamperCheck.EntityType, tamper.Complete);
 
+        Collect(await PartlyArchivedYearsAsync(ct).ConfigureAwait(false), ArchivePartOfYearRule, ArchiveYearEntityType, true);
+
         await progress.ReportKeyAsync(70, "jobs.consistencyUnboundCalculated", ct).ConfigureAwait(false);
         Collect(await UnboundCalculatedColumnsAsync(ct).ConfigureAwait(false), UnboundCalculatedRule, "cfg.ColumnDef", true);
         Collect(await UnsourcedFormulaColumnsAsync(ct).ConfigureAwait(false), UnsourcedFormulaRule, "cfg.ColumnDef", true);
@@ -291,6 +306,8 @@ public sealed class ConsistencyCheckJob(
         Collect(await StaleApprovedDependentsAsync(ct).ConfigureAwait(false), StaleApprovedDependentRule, StaleApprovedDependentCheck.EntityType, true);
 
         Collect(await UnreadableRecalculationsAsync(ct).ConfigureAwait(false), RecalculationUnreadableRule, RecalculationEntityType, true);
+
+        Collect(await SourceUnitsNotOfCellAsync(ct).ConfigureAwait(false), SourceUnitNotOfCellRule, FieldMapEntityType, true);
 
         // ✎ 24.11 (аудит «Consistency issues»): результати розрахунку й методології — R1–R5, R7, R8.
         // ✎ R3 F2 (AC-13/AC-14): провайдер і роутер — з контейнера (без власного кешу); без них — фабрика, звільняється тут.
@@ -667,8 +684,10 @@ public sealed class ConsistencyCheckJob(
                 StaleApprovedDependentRule,
                 ("documentId", s.DocumentId),
                 ("periodKey", s.PeriodKey),
+                ("periodKind", s.PeriodKind?.ToString() ?? string.Empty),
                 ("sourceDocumentId", s.SourceDocumentId),
                 ("sourcePeriodKey", s.SourcePeriodKey),
+                ("sourcePeriodKind", s.SourcePeriodKind?.ToString() ?? string.Empty),
                 ("reason", s.Reason)),
             s.PeriodKey))];
     }
@@ -697,6 +716,129 @@ public sealed class ConsistencyCheckJob(
     }
 
     private sealed record UnreadableRecalculation(long Id, string DedupKey);
+
+    /// <summary>
+    /// F329: years with some months in the archive and some outside of it. The procedures refuse a call that would leave a year so; an older call,
+    /// or a project that got its months in an archived year, may have. The nightly transfer leaves such a year alone, so the finding names the call
+    /// that ends it: the rest follows when it is one range and every project in it is archived, otherwise the year comes back.
+    /// </summary>
+    /// <remarks>Price: two reads of the journal and one of <c>doc.Period</c> in the years it names; one read while no year was ever archived.</remarks>
+    private async Task<List<ConsistencyIssue>> PartlyArchivedYearsAsync(CancellationToken ct)
+    {
+        var moved = await db.ArchiveRuns.AsNoTracking()
+            .Where(r => r.Status == "Completed" && r.Direction == ArchiveRun.ToArchive)
+            .GroupBy(_ => 1)
+            .Select(g => new { From = g.Min(r => r.FromPeriodKey), To = g.Max(r => r.ToPeriodKey) })
+            .FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        if (moved is null)
+        {
+            return [];
+        }
+
+        var firstKey = moved.From / 100 * 100;
+        var lastKey = (moved.To / 100 * 100) + 99;
+        var months = await (from period in db.Periods.AsNoTracking()
+                            join project in db.Projects.AsNoTracking() on period.ProjectId equals project.Id
+                            where period.PeriodKeyValue >= firstKey && period.PeriodKeyValue <= lastKey
+                            group project by period.PeriodKeyValue into g
+                            orderby g.Key
+                            select new
+                            {
+                                PeriodKey = g.Key,
+                                ProjectId = g.Min(p => p.Id),
+                                Open = g.Count(p => p.Status != ProjectStatus.Archived),
+                            })
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (months.Count == 0)
+        {
+            return [];
+        }
+
+        var archivedKeys = (await new ArchiveReadinessStore(db)
+            .ArchivedPeriodKeysAsync(months[0].PeriodKey, months[^1].PeriodKey, ct).ConfigureAwait(false)).ToHashSet();
+
+        var issues = new List<ConsistencyIssue>();
+        foreach (var year in months.GroupBy(m => m.PeriodKey / 100))
+        {
+            var archived = year.Where(m => archivedKeys.Contains(m.PeriodKey)).ToList();
+            var live = year.Where(m => !archivedKeys.Contains(m.PeriodKey)).ToList();
+            if (archived.Count == 0 || live.Count == 0)
+            {
+                continue;
+            }
+
+            var canFollow = live.All(m => m.Open == 0)
+                            && !archived.Any(m => m.PeriodKey > live[0].PeriodKey && m.PeriodKey < live[^1].PeriodKey);
+            var (procedure, range) = canFollow ? ("arc.usp_ArchiveYear", live) : ("arc.usp_RestoreYear", archived);
+            issues.Add(new ConsistencyIssue(
+                ArchivePartOfYearRule, Severity: 2, ArchiveYearEntityType, year.Key,
+                FindingText(
+                    ArchivePartOfYearRule,
+                    ("year", year.Key),
+                    ("archived", string.Join(", ", archived.Select(m => m.PeriodKey))),
+                    ("live", string.Join(", ", live.Select(m => m.PeriodKey))),
+                    ("call", FormattableString.Invariant(
+                        $"EXEC {procedure} @ProjectId = {year.Min(m => m.ProjectId)}, @FromPeriodKey = {range[0].PeriodKey}, @ToPeriodKey = {range[^1].PeriodKey};")))));
+        }
+
+        return issues;
+    }
+
+    /// <summary>
+    /// Active mappings that write into a cell with a unit (of the column, and without it of the row) but not in that unit: the number
+    /// of the source lands as it is. New mappings take the unit of the cell, so these were set up before that, or their field fills
+    /// cells with different units. One finding per mapping, with its first such cell; only templates that projects work with.
+    /// </summary>
+    /// <remarks>Price: two commands per run over the settings: the versions in use and the integration; no data of documents is read.</remarks>
+    private async Task<List<ConsistencyIssue>> SourceUnitsNotOfCellAsync(CancellationToken ct)
+    {
+        var versions = JsonSerializer.Serialize(await LiveTemplateVersions(db).Distinct().ToListAsync(ct).ConfigureAwait(false));
+        var whole = (byte)CellDataType.Int;
+        var fraction = (byte)CellDataType.Decimal;
+        var found = await db.Database
+            .SqlQuery<ForeignUnitRow>(
+                $"""
+                SELECT TOP ({MaxIssues}) f.MapId, f.Field, f.Source, f.TableCode, f.ColumnCode, f.RowKey, f.CellUnit, f.MapUnit
+                  FROM (SELECT m.Id AS MapId, m.SourceField AS Field, e.Code AS Source, t.Code AS TableCode, c.Code AS ColumnCode,
+                               x.RowKey, u.Code AS CellUnit, mu.Code AS MapUnit,
+                               ROW_NUMBER() OVER (PARTITION BY m.Id ORDER BY c.Id, x.RowKey) AS Place
+                          FROM (SELECT o.Id AS MapId, o.TargetColumnDefId AS ColumnDefId, o.TargetRowKey AS RowKey
+                                  FROM ext.EntityFieldMap AS o
+                                 WHERE o.TargetRowKey IS NOT NULL AND o.TargetColumnDefId IS NOT NULL
+                                UNION ALL
+                                SELECT b.EntityFieldMapId, b.ColumnDefId, b.RowKey
+                                  FROM ext.CellSourceBinding AS b
+                                 WHERE b.IsActive = 1) AS x
+                          JOIN ext.EntityFieldMap AS m ON m.Id = x.MapId AND m.IsActive = 1
+                          JOIN ext.SourceEntity AS e ON e.Id = m.SourceEntityId AND e.IsActive = 1
+                          JOIN cfg.ColumnDef AS c ON c.Id = x.ColumnDefId AND c.IsDeleted = 0 AND c.DataType IN ({whole}, {fraction})
+                          JOIN cfg.TableDef AS t ON t.Id = c.TableDefId AND t.IsDeleted = 0
+                          JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId AND s.IsDeleted = 0
+                          LEFT JOIN cfg.RowDef AS r ON r.TableDefId = c.TableDefId AND r.RowKey = x.RowKey AND r.IsDeleted = 0
+                          JOIN uom.Unit AS u ON u.Id = COALESCE(c.UnitId, r.UnitId)
+                          LEFT JOIN uom.Unit AS mu ON mu.Id = m.TargetUnitId
+                         WHERE (m.TargetUnitId IS NULL OR m.TargetUnitId <> u.Id)
+                           AND s.TemplateVersionId IN (SELECT CAST(v.[value] AS int) FROM OPENJSON({versions}) AS v)) AS f
+                 WHERE f.Place = 1
+                 ORDER BY f.MapId
+                """)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        return found.ConvertAll(f => new ConsistencyIssue(
+            SourceUnitNotOfCellRule, Severity: 2, FieldMapEntityType, f.MapId,
+            FindingText(
+                SourceUnitNotOfCellRule,
+                ("field", f.Field),
+                ("source", f.Source),
+                ("table", f.TableCode),
+                ("column", f.ColumnCode),
+                ("row", f.RowKey),
+                ("unit", f.CellUnit),
+                ("mapUnit", f.MapUnit ?? "—"))));
+    }
+
+    private sealed record ForeignUnitRow(
+        int MapId, string Field, string Source, string TableCode, string ColumnCode, string RowKey, string CellUnit, string? MapUnit);
 
     /// <summary>
     /// Колонки типу <c>Calculated</c>, до яких не веде жодна ЧИННА прив'язка
@@ -1194,11 +1336,13 @@ public sealed class ConsistencyCheckJob(
         OrphanedCellRule,
         BrokenFkRule,
         ArchiveChecksumRule,
+        ArchivePartOfYearRule,
         UnboundCalculatedRule,
         UnsourcedFormulaRule,
         NonCurrentRunRowsRule,
         StaleApprovedDependentRule,
         RecalculationUnreadableRule,
+        SourceUnitNotOfCellRule,
         CalculationConsistencyChecks.ResultVersionNotEffectiveRule,
         CalculationConsistencyChecks.EffectiveVersionFormulasRule,
         CalculationConsistencyChecks.RowInputsCompleteNoResultRule,
@@ -1206,6 +1350,8 @@ public sealed class ConsistencyCheckJob(
         CalculationConsistencyChecks.IssueWithoutRunRule,
         CalculationConsistencyChecks.OutputWithoutBindingRule,
         CalculationConsistencyChecks.BindingDeadColumnRule,
+        CalculationConsistencyChecks.ResultColumnOtherUnitRule,
+        CalculationConsistencyChecks.BindingYearColumnRule,
         DataIntegrityInvariantChecks.DuplicateCurrentResultRule,
         DataIntegrityInvariantChecks.CurrentRunNotSucceededRule,
         DataIntegrityInvariantChecks.UnmarkedInputChangeRule,

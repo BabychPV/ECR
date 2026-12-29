@@ -643,6 +643,40 @@ public sealed class SubmitApproveTests
         Assert.Equal(DocumentStatus.Submitted, _sheets[Water].Status);
     }
 
+    /// <summary>NEW3: the only findings stand in a table the approver may not see: the refusal speaks of the approval and tells nothing of them.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Finding", "NEW3")]
+    public async Task Hidden_findings_refuse_the_approval_in_words_about_the_approval()
+    {
+        _sheets[Water].Submit(userId: 999, Now);
+        _access.ReadScopeAsync(Arg.Any<AccessProfile>(), Document, Arg.Any<CancellationToken>())
+            .Returns(async _ => DocumentReadScope.For(
+                new AccessBuilder()
+                    .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Approve)
+                    .Deny(ResourceKind.Table, 3)
+                    .Build(),
+                AccessBuilder.ProjectId,
+                await _metadata.GetAsync(TemplateVersion, CancellationToken.None)));
+        var recalculation = Substitute.For<Ecr.Application.Recalculation.ISubmitRecalculation>();
+        recalculation
+            .RecalculateSheetForSubmitAsync(Document, Water, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>(), Arg.Any<long?>())
+            .Returns([
+                new Ecr.Application.Recalculation.FormulaErrorCell(
+                    3, null, "7001001", 11, "Error", "#DIV/0", null, null, null, null),
+            ]);
+        var refresh = new ApprovalSnapshotRefresh(
+            Substitute.For<ISheetEditGate>(), _cells, _rows, _documents, _metadata, _headers, _workflow, recalculation);
+        var handler = new ApproveSheetHandler(_workflow, _access, _uow, _user, _clock, _audit, _documents, refresh);
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => handler.HandleAsync(Document, Water, Period, approved: true, reason: null, CancellationToken.None));
+
+        Assert.Equal("err.ECR-SUB-4221.hiddenIssuesApprove", error.Details!["messageKey"]);
+        Assert.DoesNotContain("7001001", System.Text.Json.JsonSerializer.Serialize(error.Details), StringComparison.Ordinal);
+        Assert.Equal(DocumentStatus.Submitted, _sheets[Water].Status);
+    }
+
     /// <summary>
     /// The approval goes in two steps and the document has moved since the submission: the first step asks for the new required column
     /// already. Its refusal keeps nothing, so the second one is never reached with the column empty.

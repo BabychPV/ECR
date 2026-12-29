@@ -755,6 +755,54 @@ const BindingSummaryFixture = {
   ],
 };
 
+const ReadAt = '2026-09-20T03:00:12Z';
+const sourceEntity = (id: number, code: string, over: Record<string, unknown>): Record<string, unknown> => ({
+  code,
+  dataSourceCode: 'PI-MAIN',
+  dataSourceId: 1,
+  displayName: null,
+  entityPath: null,
+  gapOverDays: null,
+  id,
+  isActive: true,
+  keyAttribute: null,
+  kind: 'TemplateView',
+  lastRun: { errorMessage: null, finishedAt: ReadAt, pointsRetrieved: 2880, startedAt: '2026-09-20T03:00:00Z', status: 'Succeeded' },
+  oldestGap: null,
+  onMissingInSource: 'MarkOrphaned',
+  registryDefId: null,
+  target: null,
+  transport: 'PiWebApi',
+  validFromAttribute: null,
+  validToAttribute: null,
+  validToInclusive: false,
+  ...over,
+});
+
+/** What is read from the connections of the fixture: every state of a row. */
+export const SourceEntitiesFixture = [
+  sourceEntity(12, 'FLOW-01', {
+    lastRun: { errorMessage: 'The source did not answer.', finishedAt: ReadAt, pointsRetrieved: 0, startedAt: ReadAt, status: 'Failed' },
+    oldestGap: '2026-09-18T03:00:00Z',
+    target: { kind: 'Calculation', id: 4, code: 'STACK_CALC', nameL10n: null, methodologyId: 9, methodologyCode: 'STACK-1' },
+  }),
+  sourceEntity(13, 'FLOW-02', {
+    gapOverDays: 45,
+    lastRun: { errorMessage: null, finishedAt: ReadAt, pointsRetrieved: 0, startedAt: ReadAt, status: 'Succeeded' },
+    oldestGap: '2026-08-06T03:00:00Z',
+  }),
+  sourceEntity(14, 'STACKS', {
+    kind: 'ElementTemplate',
+    lastRun: null,
+    registryDefId: 1,
+    target: { kind: 'Registry', id: 1, code: 'STACKS', nameL10n: { values: { en: 'Stack list' } }, methodologyId: null, methodologyCode: null },
+  }),
+  sourceEntity(15, 'FLOW-03', {
+    lastRun: { errorMessage: null, finishedAt: ReadAt, pointsRetrieved: 12, startedAt: ReadAt, status: 'Degraded' },
+  }),
+  sourceEntity(16, 'OLD-TABLE', { dataSourceCode: 'LAB-OLD', dataSourceId: 2, isActive: false, lastRun: null, transport: 'Rest' }),
+];
+
 export function emptyBodyFor(url: string): unknown {
   if (url.includes('/campaign/documents')) return CampaignDocumentsFixture;
 
@@ -1100,6 +1148,12 @@ export function emptyBodyFor(url: string): unknown {
       },
     ];
   }
+
+  /*
+   * ⛔ F294: що читається — НЕ порожньо: сканується таблиця з усіма станами рядка (збій, прогалина датою й «over 45 days»,
+   * 0 точок, ще не читано, вимкнено) і з трьома видами призначення.
+   */
+  if (/\/api\/v1\/sources(\?|$)/.test(url)) return SourceEntitiesFixture;
 
   /*
    * ⚠ Журнал прогонів (ФВ-5.23) — НЕ порожній: порожній перелік показав би

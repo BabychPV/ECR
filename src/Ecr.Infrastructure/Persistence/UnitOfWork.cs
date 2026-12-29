@@ -22,7 +22,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 public sealed class UnitOfWork(
     EcrDbContext db, IClock? clock = null, Application.Common.ICurrentUser? currentUser = null,
-    Application.Security.AdminBypassRecorder? bypass = null) : IUnitOfWork
+    Application.Security.AdminBypassRecorder? bypass = null,
+    Application.Registries.LockedMonthsAtCommit? lockedMonths = null) : IUnitOfWork
 {
     // ⚠ Годинник необов'язковий лише для тестів, що будують одиницю роботи
     // руками (`new UnitOfWork(db)`, їх десятки); контейнер завжди підставляє
@@ -77,10 +78,16 @@ public sealed class UnitOfWork(
         StampRegistryAuthors();
         var bumps = TakeRegistryRevisionBumps();
         var created = db.ChangeTracker.Entries<RegistryDef>().Where(e => e.State == EntityState.Added).Select(e => e.Entity).ToList();
+        var references = db.ChangeTracker.Entries<RegistryFieldDef>()
+            .Where(e => e.Entity.RefRegistryDefId is not null
+                        && (e.State == EntityState.Added
+                            || (e.State == EntityState.Modified && e.Property(f => f.RefRegistryDefId).IsModified)))
+            .Select(e => e.Entity)
+            .ToList();
 
         try
         {
-            if (bumps.Count == 0 && created.Count == 0)
+            if (bumps.Count == 0 && created.Count == 0 && references.Count == 0)
             {
                 return await db.SaveChangesAsync(ct).ConfigureAwait(false);
             }
@@ -96,6 +103,7 @@ public sealed class UnitOfWork(
                     await ApplyRegistryRevisionBumpsAsync(bumps, token).ConfigureAwait(false);
                     saved = await db.SaveChangesAsync(token).ConfigureAwait(false);
                     await RegistryArrivalUses.RecordAsync(db, created, token).ConfigureAwait(false);
+                    await RegistryArrivalUses.RecordReferencesAsync(db, references, token).ConfigureAwait(false);
 
                     // D1-03: мітку `DataChangedAt` буде переставлено перед КОМІТОМ транзакції.
                     foreach (var bump in bumps)
@@ -525,8 +533,8 @@ public sealed class UnitOfWork(
 
         // ⛔ Permits PM-03/PM-04. Два одночасні `POST /permit-types` з тим самим кодом проходять `FindByCodeAsync` обидва, і
         // другий відбивають `UQ_RegistryDef` (реєстр шапки `PRM_<код>` створюється ПЕРШИМ) або `UQ_PermitTypeDef` - голий 500
-        // на звичайну гонку. Та сама відмова, що й перевірка обробника (`409 ECR-PRM-4091`); публікація, яку випередили на
-        // реєстрі таблиці, перетворює її на 4093 сама (`PublishPermitTypeHandler`). Лише ці індекси й лише `PRM_`-реєстри.
+        // на звичайну гонку. Та сама відмова, що й перевірка обробника (`409 ECR-PRM-4091`). Лише ці індекси й лише
+        // `PRM_`-реєстри. Publications of one type wait for each other and don't come here; a creation asks for the type again.
         if (SqlConflict.ViolatesIndex(ex, "UQ_PermitTypeDef")
             && ex.Entries.FirstOrDefault(e => e.State == EntityState.Added && e.Entity is Domain.Entities.Configuration.PermitTypeDef)
                 is { Entity: Domain.Entities.Configuration.PermitTypeDef permitType })
@@ -546,7 +554,7 @@ public sealed class UnitOfWork(
             return new BusinessRuleException(
                 ErrorCodes.PermitTypeDuplicate,
                 $"Код реєстру «{permitRegistry.Code}» зайнятий.",
-                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-4091.registryCode", ["registryCode"] = permitRegistry.Code, ["concurrent"] = "true" });
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-4091.registryCode", ["registryCode"] = permitRegistry.Code });
         }
 
         // ⛔ Permits PRMG: той самий клас, що й `PRM_` вище. Два одночасні `POST /permit-groups` з тим самим кодом проходять
@@ -559,7 +567,7 @@ public sealed class UnitOfWork(
             return new BusinessRuleException(
                 ErrorCodes.PermitGroupDuplicate,
                 $"Група дозволів «{permitGroup.Code}» уже існує.",
-                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-4097.code", ["code"] = permitGroup.Code, ["concurrent"] = "true" });
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-4097.code", ["code"] = permitGroup.Code });
         }
 
         if (SqlConflict.ViolatesIndex(ex, "UQ_RegistryDef")
@@ -571,7 +579,7 @@ public sealed class UnitOfWork(
             return new BusinessRuleException(
                 ErrorCodes.PermitGroupDuplicate,
                 $"Код реєстру «{groupRegistry.Code}» зайнятий.",
-                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-4097.registryCode", ["registryCode"] = groupRegistry.Code, ["concurrent"] = "true" });
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-PRM-4097.registryCode", ["registryCode"] = groupRegistry.Code });
         }
 
         // ⛔ Permits PA-A-06/PA-A-11 (аудит, прохід A). Десять паралельних `PUT …/permit-bindings/{код}` на ту саму таблицю
@@ -894,6 +902,13 @@ public sealed class UnitOfWork(
                     checkpoint.Restore();
                 }
 
+                // H06: approvals of months that read a changed list - before this transaction holds anything, and without holding them after.
+                if (lockedMonths is { HasEdits: true })
+                {
+                    await using var wait = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
+                    await lockedMonths.WaitForApprovalsAsync(ct).ConfigureAwait(false);
+                }
+
                 await using var transaction = await db.Database.BeginTransactionAsync(ct).ConfigureAwait(false);
 
                 // Повтор стратегії починає транзакцію з нуля: довідники першої спроби вже відкочено.
@@ -918,6 +933,13 @@ public sealed class UnitOfWork(
     /// <summary>Останнє перед комітом: мітка змінених довідників (D1-03) і подія обходів адміністратора (AC-45).</summary>
     private async Task BeforeCommitAsync(CancellationToken ct)
     {
+        // H06: the months a changed list of the flares or of the gas composition may not touch, once more, after the approvals under way.
+        // Before the stamp of the lists: that one has to be as near to the commit as it can.
+        if (lockedMonths is { HasEdits: true })
+        {
+            await lockedMonths.EnsureUnlockedAsync(ct).ConfigureAwait(false);
+        }
+
         await RestampRegistryDataChangesAsync(ct).ConfigureAwait(false);
         if (bypass is { HasPending: true })
         {

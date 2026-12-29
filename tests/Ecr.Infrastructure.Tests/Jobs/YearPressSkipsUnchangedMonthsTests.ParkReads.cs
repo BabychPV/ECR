@@ -83,7 +83,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
 
         // The re-read after a park is the job's SECOND read: same context, same dependency-graph provider (already built).
         await using var db = Sql.CreateContext();
-        var issues = new DocumentSourceIssues(db, SourceDependencyWorld.Graph(db));
+        var issues = new DocumentSourceIssues(db, SourceDependencyWorld.Graph(db, _graphMemory));
         await issues.SourceStatesJsonAsync(documentId, [2026], CancellationToken.None);
         CountingSourceStates.Value = true;
         try

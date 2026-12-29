@@ -473,6 +473,7 @@ $scripts = @(
 '04-partition-maintenance.sql'
 '05-rpt-views.sql'
 '17-rpt-datasets.sql'
+'18-document-issue-counts.sql'
 '15-cell-tvp.sql'
 '10-triggers.sql'
 '06-rcsi.sql'

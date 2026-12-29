@@ -8,7 +8,8 @@ import {
   resetSignOutForTests,
   setReloadPageForTests,
 } from '@/api/client';
-import { cancelAutosave, registerSliceSaver, scheduleAutosave, useDocumentPending } from '../autosave';
+import { cancelAutosave, registerSliceSaver, scheduleAutosave } from '../autosave';
+import { useDocumentPending } from '../documentPending';
 import { markPendingRejected, putPendingEdit, resetPending } from '../pendingStore';
 import type { PendingEdit } from '../useCellPatch';
 

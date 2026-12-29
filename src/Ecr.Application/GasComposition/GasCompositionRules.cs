@@ -70,14 +70,34 @@ public sealed record GasLockedPeriod(int PeriodKey, string Reason, DateOnly? Per
 
     private int? Month => PeriodKey % 100 is var m and >= 1 and <= 12 ? m : null;
 
-    /// <summary>Підпис періоду для тексту відмови: <c>2026-03</c> або <c>2026</c>.</summary>
-    public string Label => Month is { } m
-        ? string.Create(CultureInfo.InvariantCulture, $"{PeriodKey / 100:D4}-{m:D2}")
-        : (PeriodKey / 100).ToString("D4", CultureInfo.InvariantCulture);
+    /// <summary>
+    /// Name of the period in a refusal, from its dates: <c>2026-03</c>, <c>2026-04 - 2026-06</c>, <c>2026</c>. ⛔ Not from the key: its
+    /// last two digits are the number of the period in the project, and the second quarter was called February.
+    /// </summary>
+    public string Label
+    {
+        get
+        {
+            var (first, next) = (Start, EndExclusive);
+            if (first.Day != 1 || next.Day != 1)
+            {
+                return string.Create(CultureInfo.InvariantCulture, $"{first:yyyy-MM-dd} - {next.AddDays(-1):yyyy-MM-dd}");
+            }
+
+            if (next == first.AddMonths(1))
+            {
+                return first.ToString("yyyy-MM", CultureInfo.InvariantCulture);
+            }
+
+            return first.Month == 1 && next == first.AddYears(1)
+                ? first.ToString("yyyy", CultureInfo.InvariantCulture)
+                : string.Create(CultureInfo.InvariantCulture, $"{first:yyyy-MM} - {next.AddMonths(-1):yyyy-MM}");
+        }
+    }
 }
 
 /// <summary>
-/// Правила шкали версій складу газу (D-NEW, людина 24.11): версія діє з 1-го числа місяця до початку наступної, вікна
+/// Правила шкали версій складу газу (D-610, людина 24.11): версія діє з 1-го числа місяця до початку наступної, вікна
 /// кейсу не перетинаються і не мають дірок усередині; історія, яку прочитав закритий або затверджений період, незмінна.
 /// </summary>
 /// <remarks>
@@ -91,6 +111,9 @@ public static class GasCompositionRules
 {
     /// <summary>What the components of a complete composition add up to, mol %.</summary>
     public const decimal FullSum = 100m;
+
+    /// <summary>Below this sum a composition is most likely incomplete, while the rule names no limit of its own (decision of the owner).</summary>
+    public const decimal DefaultLowSum = 90m;
 
     /// <summary>
     /// The check of the sum as the registry of cases describes it: its active rule "sum of the children" over the mol % of the composition
@@ -107,9 +130,11 @@ public static class GasCompositionRules
         // The same reading as the compiler of rules. A rule whose tolerance is not a number compares nothing, but is named.
         return rules
             .Where(r => AddsUpComposition(r.ParametersJson, compositionCode))
-            .Select(r => new GasSumCheckDto(registryCode, r.Code, RegistryRuleTemplates.Tolerance(r.ParametersJson)))
+            .Select(r => new GasSumCheckDto(
+                registryCode, r.Code, RegistryRuleTemplates.Tolerance(r.ParametersJson),
+                RegistryRuleTemplates.IncompleteBelow(r.ParametersJson) ?? DefaultLowSum))
             .OrderBy(r => r.Tolerance is null).ThenBy(r => r.Tolerance).ThenBy(r => r.RuleCode, StringComparer.Ordinal)
-            .FirstOrDefault() ?? new GasSumCheckDto(registryCode, null, null);
+            .FirstOrDefault() ?? new GasSumCheckDto(registryCode, null, null, DefaultLowSum);
     }
 
     /// <summary>Whether a version is a finding: it has no composition, or its sum is further from 100 than allowed.</summary>
@@ -139,6 +164,9 @@ public static class GasCompositionRules
 
     /// <summary>Ключ: операція змінює склад у замкненому періоді.</summary>
     public const string LockedKey = "err.ECR-REG-0409.gasCompositionLocked";
+
+    /// <summary>Key: a sheet calculated from the composition is being approved and the approval did not end in time.</summary>
+    public const string BeingApprovedKey = "err.ECR-DOC-4091.gasCompositionBeingApproved";
 
     /// <summary>Перевіряє, що дата — 1-ше число місяця.</summary>
     /// <param name="from">Дата дії.</param>

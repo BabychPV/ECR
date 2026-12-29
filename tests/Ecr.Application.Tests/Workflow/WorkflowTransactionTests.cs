@@ -314,6 +314,7 @@ public sealed partial class WorkflowTransactionTests(SqlServerFixture sql)
     private static IAccessDecisionService Access()
     {
         var access = Substitute.For<IAccessDecisionService>();
+        access.AnswerBatchesOneByOne();
 
         // ⚠ Будь-який `userId`, а не лише `UserId`: `Approve()` тепер кличе
         // цей самий фабричний метод із `Approver()` (F-25), і профіль мусить

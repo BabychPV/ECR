@@ -1,9 +1,10 @@
-import { Suspense, lazy, useCallback, useState, type ReactNode } from 'react';
+import { Suspense, useCallback, useState, type ReactNode } from 'react';
 import type { BindingTarget } from './bindingModel';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 // ⚠ Separate chunk: neither the table builder nor (later) the document grid carries the dialog until it is opened.
 // Budget: the grid chunk is already at the 185 KB ceiling — only `lazy` here, no static import of the dialog.
-const BindingModal = lazy(async () => ({ default: (await import('./BindingModal')).BindingModal }));
+const BindingModal = lazyPart(async () => ({ default: (await import('./BindingModal')).BindingModal }), DialogNotLoaded);
 
 export interface BindingModalHandle {
   /** Opens «Bind to PI…» for a row/cell or edits an existing binding. */

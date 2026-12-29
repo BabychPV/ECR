@@ -1,18 +1,19 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import type { PeriodCalendarDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import type { ProjectSummary } from './projectYear';
 import { SettingRow } from './SettingRow';
 import { dayText, projectYearRange, windowLastDay } from './windowModel';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /* Dialogs are behind `import()` (route budget `D-132`): needed only after a click. */
-const ProjectWindowDialog = lazy(async () => ({
+const ProjectWindowDialog = lazyPart(async () => ({
   default: (await import('./ProjectWindowDialog')).ProjectWindowDialog,
 }));
-const ProjectWindowDefaultDialog = lazy(async () => ({
+const ProjectWindowDefaultDialog = lazyPart(async () => ({
   default: (await import('./ProjectWindowDefaultDialog')).ProjectWindowDefaultDialog,
 }));
-const ProjectOwnerDialog = lazy(async () => ({
+const ProjectOwnerDialog = lazyPart(async () => ({
   default: (await import('./ProjectOwnerDialog')).ProjectOwnerDialog,
 }));
 

@@ -131,29 +131,34 @@ test.describe('Джерело змінено після затвердження
     await expect(page).toHaveURL(new RegExp(`periodKey=${String(arranged.anchor)}`), { timeout: 90_000 });
 
     const octoberPanel = `[data-testid="document-calc-issues"][data-period="${String(arranged.october)}"]`;
-    const issues = await revealCalcPanels(page, (list) => list.locator(octoberPanel));
-    // ✎ b57: Details кожного пункту місяця (StepError і «джерело змінено») малює ту саму панель місяця - вона законно може бути двічі; беремо першу.
-    const panel = issues.locator(octoberPanel).first();
+    // Each item of the month (the failed step, the changed source) has a panel of its own in its Details. The item is named by its kind, not by its
+    // place: since D-616 the changed source stands last, and the panel of the item above it may be drawn later, so "the first" changes under the test.
+    const sourceChanged = '[data-testid="document-calc-issue"][data-kind="sourceChanged"]';
+    const stepError = '[data-testid="document-calc-issue"][data-kind="stepError"]';
+    const issues = await revealCalcPanels(page, (list) => list.locator(octoberPanel).locator(stepError));
+    await revealCalcPanels(page, (list) => list.locator(octoberPanel).locator(sourceChanged));
+    const panel = issues.locator(octoberPanel).filter({ has: page.locator(sourceChanged) });
     await expect(panel, 'панелі проблем жовтня на якорі року немає').toBeVisible({ timeout: 60_000 });
     expect(yearRead, 'сторінка «рік» не читала проблеми року (year=true)').toBe(true);
     await expect(panel.getByTestId('document-calc-issues-title')).toContainText(/October|Жовт|Октябр|Қазан/i);
-    const cause = panel.getByTestId('document-calc-issue').first();
-    await expect(cause).toHaveAttribute('data-kind', 'sourceChanged');
+    const cause = panel.locator(sourceChanged);
     await expect(cause.getByTestId('document-calc-issue-detail')).toHaveText('HSE · HSE400-E2E');
     await expect(cause.getByTestId('document-calc-issue-source-hint')).not.toContainText('document.calcIssues');
     await expect(cause.getByTestId('document-calc-issue-open-source')).toBeVisible();
 
     // ✎ Огляд b11 (F): `scrollToCoordinate({ y })` RevoGrid — пікселі; рядок R40 за межами вікна сітки має стати видимим.
-    // ✎ b57-c: панель під пунктом «джерело змінено» не має рядка stepError — шукаємо його в усіх панелях жовтня.
     // ✎ fx-e2e-main-regress-1215b: на навантаженому стенді (повний e2e, shard 6) перше «Show rows» могло прийти, поки сітка
     // ще домальовувалась, — комірка R40 вже має мітку, але прокрутку скинув перемальований вигляд (на ab45dd35e ця ж перевірка
     // падала на першій спробі й проходила на повторі). Повторюємо саму дію «Show rows» і перевірку, а не лише очікування.
     await expect(async () => {
-      await issues.locator(octoberPanel).locator('[data-kind="stepError"]').getByTestId('document-calc-issue-show').first().click();
+      await issues.locator(octoberPanel).locator(stepError).getByTestId('document-calc-issue-show').click();
       await expect(page.locator('.ecr-cell-nav-target'), 'сітка не прокрутилась до рядка R40').toBeInViewport({ timeout: 8_000 });
     }).toPass({ timeout: 90_000, intervals: [1_000, 2_000, 4_000] });
     // ✎ Рішення людини 24.11: позначки «RevoGrid» (посилання attribution) під сіткою немає.
     await expect(page.locator('revo-grid a[href*="rv-grid.com"]')).toHaveCount(0);
+
+    // "Show rows" of the one item closes nothing of the other.
+    await expect(cause.getByTestId('document-calc-issue-open-source')).toBeVisible();
 
     // ✎ Огляд M4 (4): «Open HSE400» веде на МІСЯЦЬ річного документа (`?periodKey=жовтень`) — сторінка лишається на якорі
     // для даних, але сітка переходить до колонки жовтня (підсвічена комірка, заголовок «Month M10» у вікні).

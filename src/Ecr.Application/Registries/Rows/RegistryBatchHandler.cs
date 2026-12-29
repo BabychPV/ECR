@@ -103,7 +103,8 @@ public sealed partial class RegistryBatchHandler(
                         ? s.Item.Op == "delete" ? FlaringRegistryEdit.Remove(entry.Window) : FlaringRegistryEdit.Change(entry.Window)
                         : FlaringRegistryEdit.Insert(WindowOf(s.Item)))]),
                 flaring,
-                ct)
+                ct,
+                willWrite: !dryRun)
             .ConfigureAwait(false);
         ParseNumbers(definition, states);
         await CheckPermitNaeSourceAsync(definition, states, ct).ConfigureAwait(false);

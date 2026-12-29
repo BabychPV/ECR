@@ -252,6 +252,99 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>
+    /// The category is changed, then the project moves to another version of the template, and February is calculated for the first time after that. A move
+    /// leaves the records of the journal where they are, under the column of the version it left. The row showed 20 and shows nothing now, so March, approved
+    /// with that 20, is out of date, as without the move. A change of another column before the move is no change of the category, whether that column kept
+    /// its code or was renamed too: nothing is written down. March is out of date all the same, and was before February was calculated: its own script reads
+    /// the quantity of February, which was changed after the approval.
+    /// </summary>
+    /// <param name="former">Code of the changed column in the version that was left.</param>
+    /// <param name="renamed">What the project has renamed.</param>
+    /// <param name="expected">Records.</param>
+    [Theory]
+    [InlineData("CAT", Renamed.Nothing, 1)]
+    [InlineData("CATOLD", Renamed.ToCategory, 1)]
+    [InlineData("CATOLD", Renamed.ToCategoryOneVersionLater, 1)]
+    [InlineData("CATOLD", Renamed.ToAnotherColumn, 0)]
+    [InlineData("CATOLD", Renamed.Nothing, 0)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "a691-7")]
+    public async Task An_approved_month_is_told_when_the_category_changed_before_a_move_to_another_version(string former, Renamed renamed, int expected)
+    {
+        var world = await ArrangeReadersAsync(Change.InputOfTheYear, Library.None);
+        await CalculateYearAsync(world);
+        await ApproveAsync(world, 3);
+        var category = await AddCategoryAsync(world, "gas");
+        int left;
+        await using (var db = world.Builder.CreateContext())
+        {
+            var binding = await db.CalculationBindings.SingleAsync(b => b.TableDefId == world.Doc.TableDefId && b.OutputCode == "M02");
+            binding.Update(
+                JsonSerializer.Serialize(new Dictionary<string, string> { [category.ToString(CultureInfo.InvariantCulture)] = "gas" }), isActive: true);
+            await db.SaveChangesAsync();
+
+            // The version the project has left, with its own id of the column; the document stands on the version of today.
+            left = await FormerColumnAsync(world, db, former);
+            if (renamed != Renamed.Nothing)
+            {
+                var from = renamed == Renamed.ToCategoryOneVersionLater ? await FormerColumnAsync(world, db, former) : left;
+                var to = renamed == Renamed.ToAnotherColumn ? world.InputColumns[2] : category;
+                await db.Database.ExecuteSqlAsync(
+                    $"""
+                     INSERT cfg.ColumnRenameProject (FromColumnDefId, ToColumnDefId, ProjectId)
+                     VALUES ({from}, {to}, {world.Doc.ProjectId})
+                     """);
+            }
+        }
+
+        await SetInputAsync(world, month: 2, 30m);
+        await JournalAsync(world, month: 2, "10", "30", minutes: 1);
+        Assert.Equal([Period(3)], await MarkedAsync(world));
+        await ChangeCategoryAsync(world, category, "gas", "oil", minutes: 1, journaled: left);
+
+        await PressFebruaryAsync(world);
+
+        var recorded = await NumbersRecordedAsync(world);
+        var marked = await MarkedAsync(world);
+        Assert.True(
+            recorded == expected && marked.SequenceEqual([Period(3)]),
+            $"the category became 'oil' under the former column '{former}'; written down {recorded} times, expected {expected}; called out of date: "
+            + $"{(marked.Length == 0 ? "none" : string.Join(", ", marked))}");
+    }
+
+    /// <summary>What the project has renamed on its way to the version of today.</summary>
+    public enum Renamed
+    {
+        /// <summary>No column.</summary>
+        Nothing,
+
+        /// <summary>The changed column became the category.</summary>
+        ToCategory,
+
+        /// <summary>The changed column kept its code in the next version and became the category in the one after it.</summary>
+        ToCategoryOneVersionLater,
+
+        /// <summary>The changed column became another one.</summary>
+        ToAnotherColumn,
+    }
+
+    /// <summary>The category column in a further version of the template, with the code it had there.</summary>
+    private static async Task<int> FormerColumnAsync(World world, Ecr.Infrastructure.Persistence.EcrDbContext db, string code)
+    {
+        var version = await new Ecr.Infrastructure.Persistence.TemplateVersionStore(db).CloneAsync(
+            world.Doc.TemplateVersionId, FormattableString.Invariant($"7.{Guid.NewGuid().GetHashCode() & 0xFFFFFF}.0.1"), 1, Now, CancellationToken.None);
+        var column = await db.ColumnDefs
+            .Where(c => c.Code == "CAT"
+                        && db.TableDefs.Any(t => t.Id == c.TableDefId && t.Code == world.TableCode
+                                                 && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == version)))
+            .Select(c => c.Id)
+            .SingleAsync();
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.ColumnDef SET Code = {code} WHERE Id = {column}");
+        return column;
+    }
+
+    /// <summary>
     /// F92: two outputs of one methodology share a column, each for its own rows. One of the two bindings is switched on while the number of the other
     /// changes: that number is written down as well.
     /// </summary>
@@ -314,7 +407,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         return column.Id;
     }
 
-    private static async Task ChangeCategoryAsync(World world, int column, string was, string isNow, int minutes)
+    private static async Task ChangeCategoryAsync(World world, int column, string was, string isNow, int minutes, int? journaled = null)
     {
         await using var db = world.Builder.CreateContext();
         var row = world.Rows[1];
@@ -324,7 +417,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await db.Database.ExecuteSqlAsync(
             $"""
              INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
-             VALUES ({Now.AddMinutes(minutes)}, {Period(1)}, {world.Doc.DocumentId}, {row}, N'r', {column}, {was}, {isNow}, 7, N'UserEdit')
+             VALUES ({Now.AddMinutes(minutes)}, {Period(1)}, {world.Doc.DocumentId}, {row}, N'r', {journaled ?? column}, {was}, {isNow}, 7, N'UserEdit')
              """);
     }
 
@@ -376,6 +469,49 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await later.RunAsync(world, periodKey: Period(2));
 
         Assert.Equal((recordedBefore ? 1 : 0, 0), (await NumbersRecordedAsync(world), (await MarkedAsync(world)).Length));
+    }
+
+    /// <summary>
+    /// The column of February is switched off while its sheet is approved. The calculation of the document goes on with the other sheet and leaves this one as
+    /// it was, so its own moment is still the one before the switch. Returned and calculated, it shows the number no more, and March, approved with that
+    /// number, is out of date. The results are the same, the methodology fills another column too. A further calculation tells it no second time.
+    /// </summary>
+    /// <param name="wholeYear">The calculation between the switch and the return was of all months, not of February.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", VanishedNumber)]
+    public async Task A_column_switched_off_while_its_sheet_was_approved_is_told_when_the_sheet_is_returned(bool wholeYear)
+    {
+        var world = await ArrangeReadersAsync(Change.InputOfTheYear, Library.None);
+        await BindSecondColumnAsync(world);
+        var other = await AddTableAsync(world, TableLayoutKind.MonthsInColumns, ownSheet: false, [], Code("V", 2), Code("Q", 2));
+        await PublishOnAsync(world, other.TableDefId, other.Columns[Code("Q", 2)], "Q02", $"rows from {other.Code};\noutput Q02: kg = row.V[2] * 2;");
+        await SetCellAsync(world, other, month: 2, row: 0, Code("V", 2), 5m);
+        await CalculateYearAsync(world);
+        await ApproveAsync(world, 2);
+        await ApproveAsync(world, 3);
+        await SwitchSourceAsync(world, isActive: false, Now.AddMinutes(5));
+
+        await SetCellAsync(world, other, month: 2, row: 0, Code("V", 2), 7m);
+        await using (var passing = new Harness(sql.ConnectionString, Now.AddMinutes(10), running: true))
+        {
+            await passing.RefreshRegistryAsync();
+            await passing.RunAsync(world, periodKey: wholeYear ? null : Period(2));
+            await passing.RunPassesAsync(world);
+        }
+
+        Assert.Equal((0, 0), (await NumbersRecordedAsync(world), (await MarkedAsync(world)).Length));
+
+        await ReturnSheetAsync(world, world.Doc.SheetDefId, 2, minutes: 20);
+        await RunMonthAsync(world, 2, minutes: 30);
+        await RunMonthAsync(world, 2, minutes: 40);
+
+        Assert.Equal("Z|20", await ReaderValueAsync(world, 3));
+        Assert.Equal([Period(3)], await MarkedAsync(world));
+        Assert.Equal(1, await NumbersRecordedAsync(world));
     }
 
     /// <summary>The number goes once: a second calculation of February finds nothing gone and calls no month out of date again.</summary>

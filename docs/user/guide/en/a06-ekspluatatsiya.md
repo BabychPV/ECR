@@ -29,7 +29,7 @@ The log records every change of every number: who, when, what it was and what it
 
 - Tabs: “Cell changes”, “Structure changes”, “Security events”, “Workflow events”.
 - Filters: the dates “From” and “To”, “Document”, “User”, “Origin”, “Row key”, “Column”, the check box “Late edits only”. For the row key and the column you need a document: all three together give the history of one cell. The “Clear filters” button clears everything.
-- The “Archive (older than 24 months)” button sets the interval to 90 days before the archive boundary: older changes are read from the audit archive and marked with the label “Archive” (the values and access rules are the same). The “Export CSV” button exports the table (up to 100,000 rows; to get more, narrow the filters).
+- The “Show archive (older than 24 months)” button sets the interval to 90 days before the archive boundary: older changes are read from the audit archive and marked with the label “Archive” (the values and access rules are the same). The “Export CSV” button exports the table (up to 100,000 rows; to get more, narrow the filters).
 - Columns: “Changed at”, “User”, “Document · cell”, “Was → becomes” (crossed out is the old value, the label “NEW” is the new value), “Origin” (“Typed by a user”), “Late”.
 
 The audit log is kept for at least 120 months (the period is set on the “Session” tab of the “Security” screen, section A5.6). Cell changes older than 24 months are moved to the audit archive, but the “Archive” button shows them on the same screen.

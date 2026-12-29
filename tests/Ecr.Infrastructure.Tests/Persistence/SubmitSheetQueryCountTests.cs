@@ -109,7 +109,7 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         "SELECT [t].[Id], [t].[SheetDefId]",
         "SELECT [t].[TableDefId], [t].[SheetCopyId]",
         "SourceStateChangedAt",
-        "SELECT [a].[Id], [a].[DocumentId], [a].[PeriodKey], [a].[SheetDefId], [a].[Status], [a].[ApprovedAt]",
+        "SELECT [a].[Id], [a].[DocumentId], [a].[PeriodKey], [a].[SheetDefId], [a].[SheetCopyId], [a].[Status], [a].[ApprovedAt]",
 
         // The recorded state of the run of the month, own SQL since the marks are read for many documents at once: still one command.
         "WITH a AS (SELECT j.D, d.ProjectId, j.Periods",
@@ -121,6 +121,12 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
     /// </summary>
     private const string RegistryMoment = "SET LOCK_TIMEOUT 0;";
 
+    /// <summary>
+    /// F335: a rule in every table reads a methodology's result - the bindings and the results of all tables, once for the sheet. Without such a rule
+    /// the ceilings above hold as they were: the submission is built with the reader of results in every case.
+    /// </summary>
+    private const int MaxCommandsResultInRule = MaxCommandsBound + 2;
+
     private static readonly AsyncLocal<StrongBox<bool>?> Measuring = new();
 
     private static int _counter;
@@ -129,10 +135,12 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
     [InlineData(false, false)]
     [InlineData(true, false)]
     [InlineData(true, true)]
+    [InlineData(true, false, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "P3")]
-    public async Task Подання_аркуша_робить_стільки_ж_звернень_до_БД_на_3_і_на_12_таблицях(bool bindLastTable, bool requiredInputs)
+    public async Task Подання_аркуша_робить_стільки_ж_звернень_до_БД_на_3_і_на_12_таблицях(
+        bool bindLastTable, bool requiredInputs, bool resultInRule = false)
     {
         var warm = await ArrangeAsync(tableCount: 1, bindLastTable, requiredInputs);
 
@@ -154,10 +162,10 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         // The first submission pays for the EF model and the plan cache. It comes after ALL documents are arranged: the settings of the
         // sources are remembered for one set of templates (SourceLinks.LoadCachedAsync, read before the transaction and its locks),
         // and every arranged document adds a template, so the next submission reads them once more, whatever its number of tables.
-        await SubmitMeasuredAsync(warm, requiredInputs);
+        await SubmitMeasuredAsync(warm, requiredInputs, resultInRule);
 
-        var (smallCount, _, smallDetail) = await SubmitMeasuredAsync(small, requiredInputs);
-        var (largeCount, largeLocked, largeDetail) = await SubmitMeasuredAsync(large, requiredInputs);
+        var (smallCount, _, smallDetail) = await SubmitMeasuredAsync(small, requiredInputs, resultInRule);
+        var (largeCount, largeLocked, largeDetail) = await SubmitMeasuredAsync(large, requiredInputs, resultInRule);
 
         // ⛔ Подання справді зняло всі клітинки — інакше «мало звернень»
         // доводило б лише, що зріз порожній.
@@ -173,7 +181,7 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         Assert.Equal(1, CountOf(largeDetail, "ecr:f5-cascade-gate"));
         Assert.Contains("ecr:f5-cascade-gate */ DECLARE @t", largeDetail, StringComparison.Ordinal); // розширений шлях
 
-        var ceiling = requiredInputs ? MaxCommandsRequiredInputs : bindLastTable ? MaxCommandsBound : MaxCommandsUnbound;
+        var ceiling = resultInRule ? MaxCommandsResultInRule : requiredInputs ? MaxCommandsRequiredInputs : bindLastTable ? MaxCommandsBound : MaxCommandsUnbound;
         Assert.Equal(1, CountOf(largeDetail, RegistryMoment));
         Assert.True(
             largeDetail.IndexOf(RegistryMoment, StringComparison.Ordinal) < largeDetail.IndexOf("sp_getapplock", StringComparison.Ordinal),
@@ -251,11 +259,90 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         Assert.Empty(await store.GetMethodologyIdsBoundToTablesAsync([], CancellationToken.None));
     }
 
-    /// <summary>Одне подання під лічильником; повертає число звернень і їх розклад.</summary>
-    private async Task<(int Total, int Locked, string Detail)> SubmitMeasuredAsync(Scenario doc, bool requiredInputs = false)
+    /// <summary>
+    /// F335: "Validate" with a rule over a result in every table: the bindings and the results are read once, for 12 tables as for 3. Without such a
+    /// rule it is what it was.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F335")]
+    public async Task A_check_reads_the_results_once_for_all_tables()
+    {
+        var docs = new Dictionary<int, Scenario>
+        {
+            [3] = await ArrangeAsync(tableCount: 3, bindLastTable: true),
+            [12] = await ArrangeAsync(tableCount: 12, bindLastTable: true),
+        };
+        var seen = new Dictionary<(int Tables, bool Rule), (int Commands, long Pages)>();
+        foreach (var (tables, doc) in docs)
+        {
+            foreach (var rule in new[] { false, true })
+            {
+                seen[(tables, rule)] = await CheckMeasuredAsync(doc, rule);
+            }
+        }
+
+        var report = string.Join("; ", seen.Select(x => string.Create(
+            CultureInfo.InvariantCulture, $"{x.Key.Tables} tables, rule {x.Key.Rule}: {x.Value.Commands} commands, {x.Value.Pages} pages")));
+        Assert.True(seen[(3, false)].Commands == seen[(12, false)].Commands, report);
+        Assert.True(seen[(3, true)].Commands == seen[(12, true)].Commands, report);
+        Assert.True(seen[(12, true)].Commands == seen[(12, false)].Commands + 2, report);
+        Assert.True(seen[(12, true)].Pages - seen[(12, false)].Pages <= MaxPagesOfResults, report);
+    }
+
+    /// <summary>The bindings and the results of a small document; a scan of either table would be far above.</summary>
+    private const int MaxPagesOfResults = 200;
+
+    private async Task<(int Commands, long Pages)> CheckMeasuredAsync(Scenario doc, bool resultInRule)
     {
         await using var db = CreateContext();
-        var handler = BuildSubmit(db, doc, requiredInputs);
+        var clock = new FixedClock(new DateTime(2026, 2, 1, 9, 0, 0, DateTimeKind.Utc));
+        var methodologies = new MethodologyStore(db);
+        var headers = Substitute.For<IDocumentHeaderStore>();
+        headers.GetExpressionValuesAsync(Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(new Dictionary<string, ExpressionValue>());
+        var handler = new Ecr.Application.Documents.ValidateDocumentHandler(
+            new NormalizedCellStore(db), new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), clock), Metadata(doc, resultInRule),
+            Substitute.For<IValidationResultStore>(), new Ecr.Application.Validation.ValidationEngine(new RealFormulaEngine()), headers, clock,
+            Substitute.For<IUnitOfWork>(), Substitute.For<IAccessDecisionService>(), User(), new RegistryStore(db), new TemplateVersionStore(db),
+            methodologies: methodologies,
+            shownResults: new Ecr.Application.Calculations.ShownResults(methodologies, new CalculationResultStore(db, clock), router: null));
+
+        // The first call pays for the model and the plans.
+        await handler.RevalidateAsSystemAsync(doc.DocumentId, doc.PeriodKey, CancellationToken.None);
+        int commands;
+        using (var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value is { Value: true }))
+        {
+            var flag = new StrongBox<bool>(true);
+            Measuring.Value = flag;
+            try
+            {
+                await handler.RevalidateAsSystemAsync(doc.DocumentId, doc.PeriodKey, CancellationToken.None);
+            }
+            finally
+            {
+                flag.Value = false;
+                Measuring.Value = null;
+            }
+
+            counter.AssertObserved();
+            commands = counter.Tally.Snapshot().Total;
+        }
+
+        var (pages, _) = await PagesOf.SmallestAsync(db, async () =>
+        {
+            await handler.RevalidateAsSystemAsync(doc.DocumentId, doc.PeriodKey, CancellationToken.None);
+            return true;
+        });
+        return (commands, pages);
+    }
+
+    /// <summary>Одне подання під лічильником; повертає число звернень і їх розклад.</summary>
+    private async Task<(int Total, int Locked, string Detail)> SubmitMeasuredAsync(
+        Scenario doc, bool requiredInputs = false, bool resultInRule = false)
+    {
+        await using var db = CreateContext();
+        var handler = BuildSubmit(db, doc, requiredInputs, resultInRule);
 
         var texts = new List<string>();
         using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
@@ -278,7 +365,8 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         Measuring.Value = flag;
         try
         {
-            await handler.HandleAsync(doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value, CancellationToken.None);
+            await handler.HandleAsync(
+                doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value, acknowledgeWarnings: resultInRule, CancellationToken.None);
         }
         finally
         {
@@ -443,7 +531,8 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         return new Scenario(doc, tables);
     }
 
-    private static SubmitSheetHandler BuildSubmit(EcrDbContext db, Scenario doc, bool requiredInputs = false)
+    private static SubmitSheetHandler BuildSubmit(
+        EcrDbContext db, Scenario doc, bool requiredInputs = false, bool resultInRule = false)
     {
         var bulk = new BulkCellLoader(db.Database.GetConnectionString()!, 1000);
         var clock = new FixedClock(new DateTime(2026, 2, 1, 9, 0, 0, DateTimeKind.Utc));
@@ -473,7 +562,7 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
         // сама, що визначає, чи питати про застарілість) — у храповику.
         var methodologies = new MethodologyStore(db);
 
-        var metadata = Metadata(doc);
+        var metadata = Metadata(doc, resultInRule);
         var snapshot = metadata.GetAsync(doc.TemplateVersionId, CancellationToken.None).GetAwaiter().GetResult();
         access.ReadScopeAsync(Arg.Any<AccessProfile>(), doc.DocumentId, Arg.Any<CancellationToken>())
               .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), doc.ProjectId, snapshot));
@@ -491,7 +580,8 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
             new AuditWriter(db),
             cascadeGate: NonConsumerCascadeGate(db),
             requiredInputs: requiredInputs ? new Ecr.Application.Documents.RequiredInputs.RequiredInputsScanner(methodologies, new PeriodStore(db)) : null,
-            registrySaves: new RegistrySaves(db, clock));
+            registrySaves: new RegistrySaves(db, clock),
+            shownResults: new Ecr.Application.Calculations.ShownResults(methodologies, new CalculationResultStore(db, clock), router: null));
     }
 
     /// <summary>
@@ -551,7 +641,7 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
     }
 
     /// <summary>Знімок структури з реальними ідентифікаторами; перша колонка кожної таблиці обов'язкова.</summary>
-    private static IMetadataCache Metadata(Scenario doc)
+    private static IMetadataCache Metadata(Scenario doc, bool resultInRule = false)
     {
         var sheet = new SheetDef(doc.TemplateVersionId, EcrCode.Create($"SH{doc.SheetDefId}"), Name("Sheet"), 1);
         SetId(sheet, doc.SheetDefId);
@@ -566,11 +656,18 @@ public sealed class SubmitSheetQueryCountTests(SqlServerFixture sql)
 
             for (var c = 0; c < columnIds.Count; c++)
             {
-                var column = new ColumnDef(tableDefId, EcrCode.Create($"C{columnIds[c]}"), Name("Col"), c + 1, CellDataType.Decimal);
+                var column = new ColumnDef(tableDefId, EcrCode.Create($"C{columnIds[c]}"), Name("Col"), c + 1,
+                    resultInRule && c == columnIds.Count - 1 ? CellDataType.Calculated : CellDataType.Decimal);
                 SetId(column, columnIds[c]);
                 column.SetRequired(c == 0);
                 table.AddColumn(column);
                 columnsById[column.Id] = column;
+            }
+
+            if (resultInRule)
+            {
+                table.AddValidationRule(new ValidationRule(
+                    tableDefId, EcrCode.Create("RESULT"), ValidationSeverity.Warning, scope: 1, $"[C{columnIds[^1]}] >= 0", Name("Not below zero")));
             }
 
             sheet.AddTable(table);

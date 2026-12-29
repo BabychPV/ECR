@@ -1,16 +1,18 @@
-import { lazy, Suspense, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Menu } from '@mantine/core';
 import type { DocumentSummary } from '@/api/types';
 import { localized } from '@/shared/i18n/localized';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { t } from '@/shared/i18n';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * ✎ b18 D-132: the mutation and the confirmation dialog — a separate chunk (`DeleteDocumentHost`); the menu item stays in the route.
  * Loaded on first open, and in advance on hovering the item.
  */
 const loadDeleteDocumentHost = () => import('./DeleteDocumentHost');
-const DeleteDocumentHost = lazy(loadDeleteDocumentHost);
+const DeleteDocumentHost = lazyPart(loadDeleteDocumentHost, DialogNotLoaded);
 
 /** The permission under which the server accepts `DELETE /api/v1/documents/{id}`. */
 export const DeleteDocumentPermission = 'Document.Delete';
@@ -117,7 +119,7 @@ export function useDeleteDocumentAction({
       color="statusError"
       data-delete-document=""
       onClick={() => setOpened(true)}
-      onPointerEnter={() => void loadDeleteDocumentHost()}
+      onPointerEnter={() => preloadPart(loadDeleteDocumentHost)}
     >
       {t('documents.delete')}
     </Menu.Item>

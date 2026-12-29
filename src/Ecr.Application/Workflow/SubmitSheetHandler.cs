@@ -121,7 +121,10 @@ public sealed class SubmitSheetHandler(
     IUnitCatalog? units = null,
 
     // F82: the cells a source fills in, for the text of a finding; `null` - tests.
-    ICellSourceCatalog? cellSources = null)
+    ICellSourceCatalog? cellSources = null,
+
+    // F335: the numbers of methodologies, only for rules and comparisons that read them; `null` - tests.
+    Calculations.ShownResults? shownResults = null)
 {
     /// <summary>
     /// ✎ Огляд H4: стеля повідомлень у тілі відмови подання (як перелік при відкритті, <c>GetRequiredInputsHandler.MaxCells</c>):
@@ -332,6 +335,13 @@ public sealed class SubmitSheetHandler(
     {
         var decision = await access.CanSubmitOfAsync(profile, documentId, sheetDefId, key, sheetCopyId, ct)
                                    .ConfigureAwait(false);
+
+        // F328: an archived year has no sheet that waits for approval (the archiving refuses such a one), so the answer must hold until the commit.
+        if (decision.IsAllowed && await documents.IsProjectArchivedUnderLockAsync(documentId, ct).ConfigureAwait(false))
+        {
+            decision = EditDecision.Deny(EditDenyReason.ProjectArchived);
+        }
+
         if (!decision.IsAllowed)
         {
             throw new AccessDeniedException(
@@ -373,7 +383,8 @@ public sealed class SubmitSheetHandler(
         if (await SourceCascadePendingCheck.FindForSubmissionAsync(
                 cascadeGate, documentId, periodKey, outdated, "Подання", ct,
                 token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
-                Documents.SourceDocumentNames.For(access, profile), Documents.NamedMonths.For(access, profile, documents))
+                Documents.SourceDocumentNames.For(access, profile), Documents.NamedMonths.For(access, profile, documents),
+                new PeriodNames(periods, documentId))
                 .ConfigureAwait(false)
             is { } sourceRefusal)
         {
@@ -464,8 +475,10 @@ public sealed class SubmitSheetHandler(
                 tables.Keys, boundMethodologyIds, documentId, periodKey, ct,
                 new OldNumbersRead(
                     methodologies, versions, snapshot, templateVersionId, documentId, periodKey, periods,
-                    yearLayout: monthRouter?.RoutesComputedVersion(templateVersionId) == true, workflow: workflow,
-                    readerCopy: sheetCopyId is { } copyId ? (sheetDefId, copyId) : null), documents: documents).ConfigureAwait(false);
+                    yearLayout: await Documents.YearDocumentPeriods.HoldsYearAsync(monthRouter, templateVersionId, documentId, periodKey, ct).ConfigureAwait(false),
+                    workflow: workflow,
+                    readerCopy: sheetCopyId is { } copyId ? (sheetDefId, copyId) : null),
+                names: new PeriodNames(periods, documentId), documents: documents).ConfigureAwait(false);
             if (staleRefusal is not null)
             {
                 throw staleRefusal;
@@ -621,6 +634,14 @@ public sealed class SubmitSheetHandler(
             ? await columnDefaults.ForVersionAsync(templateVersionId, ct).ConfigureAwait(false)
             : Recalculation.ColumnDefaultSet.Empty;
 
+        // F335: the same numbers as in «Validate»; no rule over a result - nothing is read.
+        var resultsInRules = await Validation.ResultsInRules
+            .ReadAsync(
+                shownResults, validation, documentId, key, toValidate.Select(v => (v.Instance, v.Table, snapshot)), rowIdsByInstance,
+                cellsByInstance, ct)
+            .ConfigureAwait(false);
+
+        var ofYear = sheetCopyId is null ? monthRouter : null;
         foreach (var (instance, table, requiredColumns) in toValidate)
         {
             var rowIds = rowIdsByInstance.TryGetValue(instance.TableInstanceId, out var ids)
@@ -631,22 +652,27 @@ public sealed class SubmitSheetHandler(
                 table.Id, rowIds, key);
             rowIdsByTable[table.Id] = rowIds;
 
+            // F334: a year document shows the whole year in every month, and each month is stopped by its own cells only. A copy of the
+            // sheet keeps the values of all its columns itself: no other month finds them.
+            var scope = await Validation.UnitLimitScope.ForAsync(ofYear, documentId, key, table, ct).ConfigureAwait(false);
+
             if (table.ValidationRules.Count > 0)
             {
+                var ruleCells = resultsInRules.TryGetValue(instance.TableInstanceId, out var shown)
+                    ? defaults.Complete(shown, table.Id, rowIds, key)
+                    : cells;
                 var tableMessages = await Validation.TableValidation
-                    .RunAsync(validation, registries, snapshot, table, cells, rowIds, headerValues, currentUser.Language, ct)
+                    .RunAsync(validation, registries, snapshot, table, ruleCells, rowIds, headerValues, currentUser.Language, ct, scope)
                     .ConfigureAwait(false);
                 blocking.AddRange(tableMessages.Where(m => m.Severity == ValidationSeverity.Error));
                 warnings.AddRange(tableMessages.Where(m => m.Severity == ValidationSeverity.Warning));
             }
 
-            blocking.AddRange(Validation.TableValidation.MissingRequiredColumnMessages(table, requiredColumns, cells, rowIds, currentUser.Language));
+            blocking.AddRange(Validation.TableValidation.MissingRequiredColumnMessages(
+                table, requiredColumns, cells, rowIds, currentUser.Language, (column, rowKey) => scope.Includes(snapshot, column, rowKey)));
 
             if (unitLimits.Applies(table))
             {
-                // A copy of the sheet keeps the values of all its columns itself: no other month finds them.
-                var scope = await Validation.UnitLimitScope
-                    .ForAsync(sheetCopyId is null ? monthRouter : null, documentId, key, table, ct).ConfigureAwait(false);
                 blocking.AddRange(await unitLimits.FindAsync(
                         snapshot, table, cellsByInstance.GetValueOrDefault(instance.TableInstanceId) ?? [], rowIds, scope,
                         currentUser.Language, ct)
@@ -659,10 +685,16 @@ public sealed class SubmitSheetHandler(
         // жодного додаткового запиту. Свіжі комірки: Rollup уже перераховано вище під тим самим блокуванням.
         if (snapshot.HasActiveRollupOrCheck)
         {
-            var sheetInstances = instances.Where(i => tables.ContainsKey(i.TableDefId)).ToList();
+            // A comparison with a table of another sheet counts too, or two sheets that contradict each other are submitted without a word.
+            // The other side is the original sheet, as in "Validate"; a copy is compared within itself, as "Validate" says nothing about copies.
+            var compared = instances
+                .Where(i => tables.ContainsKey(i.TableDefId) || (sheetCopyId is null && i.SheetCopyId is null)).ToList();
             var relationMessages = await Validation.RelationCheckRunner
-                .RunAsync(versions, cellStore, rowStore, metadata, sheetInstances, key, currentUser.Language, ct, columnDefaults)
+                .RunAsync(versions, cellStore, rowStore, metadata, compared, key, currentUser.Language, ct, columnDefaults, ofYear,
+                    shownResults, tables.Keys)
                 .ConfigureAwait(false);
+
+            relationMessages = Validation.OtherSheetNote.Add(relationMessages, snapshot, tables.Keys, currentUser.Language);
             blocking.AddRange(relationMessages.Where(m => m.Severity == ValidationSeverity.Error));
             warnings.AddRange(relationMessages.Where(m => m.Severity == ValidationSeverity.Warning));
         }
@@ -676,7 +708,7 @@ public sealed class SubmitSheetHandler(
             var sheetInstances = instances.Where(i => tables.ContainsKey(i.TableDefId)).ToList();
             var permitMessages = await Validation.PermitCoverageIssues
                 .RunAsync(permitTargets, registries, cellStore, rowStore, periods, headers, dataMonths,
-                    snapshot, documentId, sheetInstances, key, currentUser.Language, ct, permitHistory, columnMapper)
+                    snapshot, documentId, sheetInstances, key, currentUser.Language, ct, permitHistory, columnMapper, monthRouter: ofYear)
                 .ConfigureAwait(false);
 
             // Only uncovered months with entered/imported data block; the partial-month note and the calculated-months
@@ -725,10 +757,11 @@ public sealed class SubmitSheetHandler(
                     : extraRows.GetValueOrDefault(id) ?? new Dictionary<string, long>(StringComparer.Ordinal);
                 var cells = cellsByInstance.TryGetValue(id, out var read) ? read : extraCells.GetValueOrDefault(id) ?? [];
                 rowIdsByTable.TryAdd(table.Id, rowIds);
+                var answers = (await Validation.UnitLimitScope.ForAsync(ofYear, documentId, key, table, ct).ConfigureAwait(false)).Answers(snapshot, table);
                 var listed = Documents.RequiredInputs.RequiredInputsScanner.Scan(
                     plans[(table.Id, instance.SheetCopyId)], table, snapshot.ColumnsById, cells, rowIds, currentUser.Language,
                     Math.Max(0, MaxRequiredInputMessages - requiredInputsListed),
-                    m => m.Severity == ValidationSeverity.Error, out var total);
+                    m => m.Severity == ValidationSeverity.Error && answers(m), out var total);
                 blocking.AddRange(listed);
                 requiredInputsListed += listed.Count;
                 requiredInputsTotal += total;
@@ -955,7 +988,7 @@ public sealed class SubmitSheetHandler(
         // коміту (`SheetWorkflowNotifier`). Тут, під винятковим блокуванням
         // аркуша, — як і доти, нічого.
 
-        // ✎ P-1124-3 (D-NEW): замороження зрізу звітності при поданні прибрано разом зі зрізами
+        // ✎ P-1124-3 (D-609): замороження зрізу звітності при поданні прибрано разом зі зрізами
         // (звітність — SSRS над сирим шаром). Перехід скидається в БД тут, у тій самій транзакції:
         // конфлікт `RowVersion` стану ловить `UnitOfWork` (409).
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);

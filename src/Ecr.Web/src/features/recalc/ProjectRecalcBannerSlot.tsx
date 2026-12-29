@@ -1,11 +1,12 @@
-import { lazy, Suspense, type JSX } from 'react';
+import { Suspense, type JSX } from 'react';
 import { inProjects, isRecalcActive, isRecentlyFinished } from './recalcProgress';
 import { useProjectRecalcProgress } from './useProjectRecalcProgress';
+import { lazyPart, PanelNotLoaded } from '@/shared/ui/lazyPart';
 
 /** Banner markup as a separate chunk (`D-132`): loaded only when there is something to show. */
-const ProjectRecalcBanner = lazy(async () => ({
+const ProjectRecalcBanner = lazyPart(async () => ({
   default: (await import('./ProjectRecalcBanner')).ProjectRecalcBanner,
-}));
+}), PanelNotLoaded);
 
 /**
  * ✎ UAT recalc-progress (08.11): the place for the recalculation progress banner on the page. The state request itself is static and

@@ -81,10 +81,7 @@ public sealed class UpdateSourceEventMapHandler(
 
         // Only the columns that are new here: a pair from before the check can still be paused or corrected.
         var known = map.Fields.Select(f => f.TargetColumnDefId).ToHashSet();
-        await CellFillerRefusals.RequireFreeAsync(
-            fillers,
-            [.. command.Fields.Select(f => f.TargetColumnDefId).Where(c => !known.Contains(c)).Distinct()],
-            rowKey: null, static k => k == CellFillerKind.RowWindow, ct).ConfigureAwait(false);
+        List<int> added = [.. command.Fields.Select(f => f.TargetColumnDefId).Where(c => !known.Contains(c)).Distinct()];
         map.SetVolumeMode(command.VolumeMode);
         map.SetFilter(command.FilterAttribute, command.FilterScope, command.FilterValue);
         store.ReleaseFields(map);
@@ -103,6 +100,7 @@ public sealed class UpdateSourceEventMapHandler(
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            await CellFillerRefusals.HoldFreeAsync(fillers, added, rowKey: null, static k => k == CellFillerKind.RowWindow, innerCt).ConfigureAwait(false);
             await store.SaveAsync(innerCt).ConfigureAwait(false);
 
             await IntegrationConfigAudit.WriteAsync(

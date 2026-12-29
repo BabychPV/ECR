@@ -82,11 +82,98 @@ public sealed class SaveCalculationBindingTests
             .Returns((IReadOnlyList<MethodologyOutput>)[new MethodologyOutput(70, EcrCode.Create("OUT1"), 5)]);
     }
 
-    private SaveCalculationBindingHandler Handler() => new(
+    /// <summary>
+    /// The result is in unit 5: a column in unit 6 of the same dimension takes it, one in unit 7 of another does not. A binding that works already is
+    /// not refused when its condition is changed.
+    /// </summary>
+    [Theory]
+    [InlineData(6, false, false)]
+    [InlineData(7, false, true)]
+    [InlineData(7, true, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task A_result_of_another_dimension_is_not_bound_to_the_column(int columnUnitId, bool worksAlready, bool isRefused)
+    {
+        _bindings.FindColumnAsync(ColumnDefId, Arg.Any<CancellationToken>())
+            .Returns(new BoundColumnRef(TableDefId, "Volume", CellDataType.Calculated, UnitId: columnUnitId));
+        if (worksAlready)
+        {
+            _bindings.FindAsync(ColumnDefId, MethodologyId, "OUT1", Arg.Any<CancellationToken>())
+                .Returns(new CalculationBinding(TableDefId, ColumnDefId, MethodologyId, "OUT1", "{\"1\":\"a\"}"));
+        }
+
+        var save = () => Handler(Units()).HandleAsync(MethodologyId, ColumnDefId, "OUT1", "{}", isActive: true, CancellationToken.None);
+
+        if (!isRefused)
+        {
+            Assert.True((await save()).IsActive);
+            return;
+        }
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(save);
+        Assert.Equal("err.ECR-CALC-0422.outputUnitOfOtherDimension", error.Details!["messageKey"]);
+        Assert.Equal(("t", "m3"), ((string)error.Details["outputUnit"]!, (string)error.Details["columnUnit"]!));
+        _bindings.DidNotReceiveWithAnyArgs().Add(null!);
+    }
+
+    /// <summary>
+    /// The result already goes to a column in t of the same table. One number is stored for a row and a result, so a second column in kg would show the
+    /// number of the first. The same unit, another table, a switched off binding or a removed column is no reason to refuse.
+    /// </summary>
+    [Theory]
+    [InlineData(6, TableDefId, true, false, true)]
+    [InlineData(5, TableDefId, true, false, false)]
+    [InlineData(6, TableDefId + 1, true, false, false)]
+    [InlineData(6, TableDefId, false, false, false)]
+    [InlineData(6, TableDefId, true, true, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    public async Task A_result_does_not_go_to_two_columns_of_a_table_in_different_units(
+        int columnUnitId, int boundTableId, bool isActive, bool isRemoved, bool isRefused)
+    {
+        _bindings.FindColumnAsync(ColumnDefId, Arg.Any<CancellationToken>())
+            .Returns(new BoundColumnRef(TableDefId, "Volume", CellDataType.Calculated, UnitId: columnUnitId));
+        _bindings.ListBindingFactsAsync(MethodologyId, Arg.Any<CancellationToken>())
+            .Returns(new List<BindingFact>
+            {
+                new(1, boundTableId, ColumnDefId + 1, "Mass", CellDataType.Calculated, false, null, isRemoved, "out1", "{}", isActive, 5),
+            });
+
+        var save = () => Handler(Units()).HandleAsync(MethodologyId, ColumnDefId, "OUT1", "{}", isActive: true, CancellationToken.None);
+
+        if (!isRefused)
+        {
+            Assert.True((await save()).IsActive);
+            return;
+        }
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(save);
+        Assert.Equal("err.ECR-CALC-0422.outputColumnsOfTwoUnits", error.Details!["messageKey"]);
+        Assert.Equal(
+            ("OUT1", "Mass", "t", "Volume", "kg"),
+            ((string)error.Details["output"]!, (string)error.Details["bound"]!, (string)error.Details["boundUnit"]!,
+                (string)error.Details["column"]!, (string)error.Details["columnUnit"]!));
+        _bindings.DidNotReceiveWithAnyArgs().Add(null!);
+    }
+
+    private static IUnitCatalog Units()
+    {
+        var units = Substitute.For<IUnitCatalog>();
+        units.GetAsync(Arg.Any<CancellationToken>()).Returns(new UnitCatalogSnapshot(
+            new Dictionary<string, UnitRef>(StringComparer.OrdinalIgnoreCase)
+            {
+                ["t"] = new(5, "t", 1, 1000m, DimensionCode: "Mass"),
+                ["kg"] = new(6, "kg", 1, DimensionCode: "Mass"),
+                ["m3"] = new(7, "m3", 2, DimensionCode: "Volume"),
+            },
+            new Dictionary<string, int>(StringComparer.Ordinal)));
+        return units;
+    }
+
+    private SaveCalculationBindingHandler Handler(IUnitCatalog? units = null) => new(
         _bindings, _drafts, _methodologies, _uow, _access, _user, _audit, _clock,
         Substitute.For<ITemplateVersionStore>(),
         Substitute.For<IRepository<TableDef, int>>(),
-        Substitute.For<IRepository<SheetDef, int>>());
+        Substitute.For<IRepository<SheetDef, int>>(),
+        units: units);
 
     /// <remarks>
     /// F-09 (четвертий раунд UX): <c>"not json"</c> зберігався з <c>200</c>, а

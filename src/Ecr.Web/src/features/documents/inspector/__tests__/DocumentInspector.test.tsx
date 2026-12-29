@@ -6,6 +6,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, useLocation } from 'react-router-dom';
 import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import { testTheme } from '@/test/render';
+import { DocumentPeriodContext } from '@/features/documents/documentPeriod';
+import { requestStatusTab } from '@/features/documents/notices/useOpenStatus';
 import { DocumentInspector, type SheetLogTarget } from '../DocumentInspector';
 import { clearInspectedCell, inspectedCell, publishInspectedCell, type InspectedCell } from '../inspectedCell';
 
@@ -226,6 +228,22 @@ describe('інспектор документа (UI-25)', () => {
     expect(items[0]?.querySelector('[data-issue-why]')?.textContent).toContain('inspector.issues.why.blocksSubmit');
     expect(items[0]?.querySelector('[data-issue-go]')).not.toBeNull();
     expect(items[1]?.getAttribute('data-severity')).toBe('Warning');
+  });
+
+  it('«Details» with the Messages tab already open: the focus goes to the tab again, and closing gives it back', async () => {
+    render(<><button type="button">asker</button><Harness /></>);
+    const asker = screen.getByRole('button', { name: 'asker' });
+    const selected = (): HTMLElement => within(screen.getByRole('complementary')).getByRole('tab', { selected: true });
+    asker.focus();
+    act(() => requestStatusTab());
+    await waitFor(() => expect(document.activeElement).toBe(selected()));
+
+    asker.focus();
+    act(() => requestStatusTab());
+    expect(document.activeElement).toBe(selected());
+
+    fireEvent.keyDown(selected(), { key: 'Escape' });
+    await waitFor(() => expect(document.activeElement).toBe(asker));
   });
 
   it('клік по зауваженню передає адресу сторінці (перехід у клітинку)', async () => {
@@ -454,7 +472,12 @@ describe('інспектор документа (UI-25)', () => {
       return fetchMock(input);
     });
     vi.stubGlobal('fetch', owner);
-    render(<Harness entry="/documents/1?panel=history" />);
+    // A project of quarters: the owner period is a quarter, not January.
+    render(
+      <DocumentPeriodContext.Provider value={{ periodKey: 202609, kind: 'Quarterly', start: null, end: null }}>
+        <Harness entry="/documents/1?panel=history" />
+      </DocumentPeriodContext.Provider>,
+    );
     act(() => publishInspectedCell(Cell));
     const cellRadio = screen.getByRole('radio', { name: '⟦inspector.history.modeCell⟧' }) as HTMLInputElement;
     await waitFor(() => expect(cellRadio.disabled).toBe(false));
@@ -465,6 +488,7 @@ describe('інспектор документа (UI-25)', () => {
     const note = document.querySelector('[data-inspector-owner-period]');
     expect(note?.getAttribute('data-inspector-owner-period')).toBe('202601');
     expect(note?.textContent).toContain('inspector.history.ownerPeriodNote');
+    expect(note?.textContent).toContain('periods.quarterOf (quarter=1, year=2026)');
     // Примітка — поза списком змін: у `role="list"` лише `listitem`.
     expect(note?.closest('[role="list"]')).toBeNull();
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
@@ -503,6 +527,21 @@ describe('інспектор документа (UI-25)', () => {
     expect(screen.getAllByRole('listitem')).toHaveLength(1);
     expect(document.querySelector('[data-inspector-owner-period]')).toBeNull();
     expect(document.body.textContent).not.toContain('inspector.history.ownerPeriodNote');
+  });
+
+  it('F183L1: the history of a cell says that some entries may be missing, also when it lists none', async () => {
+    const inDoubt = vi.fn(async (input: RequestInfo | URL) =>
+      String(input).includes('/api/v1/audit/cells')
+        ? jsonResponse({ items: [], nextCursor: null, totalCount: 0, mayMissEntries: true })
+        : fetchMock(input));
+    vi.stubGlobal('fetch', inDoubt);
+    render(<Harness entry="/documents/1?panel=history" />);
+    act(() => publishInspectedCell(Cell));
+    const cellRadio = screen.getByRole('radio', { name: '⟦inspector.history.modeCell⟧' }) as HTMLInputElement;
+    await waitFor(() => expect(cellRadio.disabled).toBe(false));
+    fireEvent.click(cellRadio);
+
+    expect(await screen.findByText('⟦inspector.history.mayMissEntries⟧')).toBeTruthy();
   });
 
   it('Q-17: зміни з періоду перегляду — без примітки про власника', async () => {

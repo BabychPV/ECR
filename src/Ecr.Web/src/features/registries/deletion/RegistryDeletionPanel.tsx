@@ -1,10 +1,15 @@
-import { useState, type JSX } from 'react';
+import { Suspense, useEffect, useState, type JSX } from 'react';
 import { Badge, Button, Group, Paper, Text } from '@mantine/core';
 import { useNavigate } from 'react-router-dom';
 import { t } from '@/shared/i18n';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 import { showDone } from '@/shared/ui/notify';
-import { RegistryDeletionModal } from './RegistryDeletionModal';
+import { preloadPart } from '@/shared/ui/partFailures';
 import { useRegistryDeletionPreview, type RegistryDeletionAction } from './registryDeletion';
+
+// Budget D-132: the dialogs of the constructor are loaded after its first screen.
+const loadModal = () => import('./RegistryDeletionModal');
+const RegistryDeletionModal = lazyPart(async () => ({ default: (await loadModal()).RegistryDeletionModal }), DialogNotLoaded);
 
 /**
  * The registry list — a literal, like `AdminSourcesPath` in `PurgeProjectModal`: the features layer does not import `app/routes`
@@ -21,6 +26,7 @@ const AdminRegistriesPath = '/admin/registries';
 export function RegistryDeletionPanel({ code }: { readonly code: string }): JSX.Element {
   const navigate = useNavigate();
   const preview = useRegistryDeletionPreview(code, true);
+  useEffect(() => preloadPart(loadModal), []);
   const [action, setAction] = useState<RegistryDeletionAction | null>(null);
   const archived = preview.data?.isArchived === true;
 
@@ -73,13 +79,15 @@ export function RegistryDeletionPanel({ code }: { readonly code: string }): JSX.
       </Group>
 
       {action !== null && (
-        <RegistryDeletionModal
-          code={code}
-          action={action}
-          opened
-          onClose={() => setAction(null)}
-          onDone={() => done(action)}
-        />
+        <Suspense fallback={null}>
+          <RegistryDeletionModal
+            code={code}
+            action={action}
+            opened
+            onClose={() => setAction(null)}
+            onDone={() => done(action)}
+          />
+        </Suspense>
       )}
     </Paper>
   );

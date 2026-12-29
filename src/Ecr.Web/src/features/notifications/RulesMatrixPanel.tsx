@@ -31,7 +31,7 @@ import {
   type EventKind,
   type Severity,
 } from '@/features/notifications/rulesDraft';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { statusKey } from '@/shared/ui/StatusBadge';
 import { showApiError, showDone } from '@/shared/ui/notify';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
@@ -200,19 +200,9 @@ export function RulesMatrixPanel(): JSX.Element {
   // ⛔ Step 1 — REFUSAL. It does not matter which of the two requests failed: without channels there is no
   // axis, without rules there are no values, and in both cases an assembled table would be
   // a fabrication that the save button would turn into truth.
-  const failure = rules.error ?? channels.error;
-
-  if (failure !== null) {
-    return (
-      <ErrorAlert
-        error={failure}
-        onRetry={() => {
-          void rules.refetch();
-          void channels.refetch();
-        }}
-      />
-    );
-  }
+  // ✎ F322: with both read before, a passing failure takes neither the table nor the changed cells away.
+  const { lost, notice } = keptRead(rules, channels);
+  if (lost !== null) return lost;
 
   /*
    * ⛔ Step 2 — PENDING. An empty matrix here would read as "there are no rules",
@@ -225,8 +215,6 @@ export function RulesMatrixPanel(): JSX.Element {
    * render in exactly the case we did not foresee.
    */
   if (
-    rules.isPending ||
-    channels.isPending ||
     rules.data === undefined ||
     channels.data === undefined
   ) {
@@ -323,6 +311,7 @@ export function RulesMatrixPanel(): JSX.Element {
 
   return (
     <Stack gap="sm">
+      {notice}
       {audience != null && audience.withoutEmail > 0 && mailRuleOn && (
         <Alert
           color="yellow"
@@ -447,7 +436,8 @@ export function RulesMatrixPanel(): JSX.Element {
             the matrix with what already exists — or with someone else's edit that the screen has not seen yet. */}
         <Button
           loading={save.isPending}
-          disabled={!dirty}
+          // F322: the server keeps no version of it, so what is shown could be written over a newer edit unseen.
+          disabled={!dirty || notice !== null}
           onClick={() => save.mutate(enabledRules())}
         >
           {t('notifications.saveRules')}

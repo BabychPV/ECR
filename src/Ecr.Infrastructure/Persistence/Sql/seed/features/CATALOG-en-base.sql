@@ -89,9 +89,9 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- колонку і що з нею робити: «тип колонки незмінний» — це не деталь, а
     -- єдина дія, яка лишається конфігураторові.
     (N'err.ECR-TMPL-4227.formulaOnManualColumn', N'en',
-     N'Column {columnCode} in table {tableCode} is {dataType}, a manual-entry column: a formula on it would silently overwrite what the operator typed at the next recalculation. Create a Formula column (the type cannot be changed) or remove the formula.', 1),
+     N'Column "{columnCode}" in table "{tableCode}" is {dataType}, a manual-entry column: a formula on it would silently overwrite what the operator typed at the next recalculation. Create a Formula column (the type cannot be changed) or remove the formula.', 1),
     (N'err.ECR-TMPL-4227.bindingOnManualColumn', N'en',
-     N'Column {columnCode} is {dataType}, a manual-entry column. The operator edits it by hand while the report takes the methodology result, and no screen shows that the two disagree. Bind the output to a Calculated column (the type cannot be changed).', 1),
+     N'Column "{columnCode}" is {dataType}, a manual-entry column. The operator edits it by hand while the report takes the methodology result, and no screen shows that the two disagree. Bind the output to a Calculated column (the type cannot be changed).', 1),
     -- ⛔ Q-30x: EcrCode.Create (Ecr.Domain — без доступу до IUiStringCatalog)
     -- будує лише ключ + підстановку `{code}`, не готове речення; це
     -- речення резолвить ExceptionHandlingMiddleware.LocalizedDetailAsync.
@@ -221,16 +221,16 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-INT-0503.queryNotConfigured',    N'en', N'Source "{dataSource}" has no query configured ({settingKey}): there is nothing to collect with. The table and column names of the source belong to the customer, so there is deliberately no default.', 1),
     (N'err.ECR-INT-0503.connectionStringBroken', N'en', N'The connection string of source "{dataSource}" cannot be parsed: fix the Endpoint field of the source.', 1),
     (N'err.ECR-INT-0503.connectFailed',         N'en', N'The SQL source "{dataSource}" cannot be reached.', 1),
-    (N'err.ECR-INT-0503.sourceMissing',         N'en', N'Data source {dataSourceId} does not exist or is switched off: there is nothing to collect.', 1),
+    (N'err.ECR-INT-0503.sourceMissing',         N'en', N'Nothing was collected: the data source "{dataSourceId}" does not exist or is switched off. Switch it on in the data sources and start the collection again.', 1),
     -- B-14 (UX-аудит, четвертий раунд): CollectionRunner.cs.
-    (N'err.ECR-INT-0503.sourceEntityUnavailable', N'en', N'Source entity {sourceEntityId} does not exist or is switched off: there is nothing to collect.', 1),
+    (N'err.ECR-INT-0503.sourceEntityUnavailable', N'en', N'Nothing was collected: the source entity "{sourceEntityId}" does not exist or is switched off. Switch it on in the data sources, or remove its schedule.', 1),
     (N'err.ECR-INT-0503.transportNotRegistered',  N'en', N'Transport "{transport}" is not registered.', 1),
     (N'err.ECR-INT-0502.authenticationRefused',   N'en', N'Source "{sourceCode}" refused authentication: retrying with the same credentials will not help, an administrator needs to step in.', 1),
     (N'err.ECR-INT-0503.controlCharacterInName',  N'en', N'The source object name contains a control character: the query cannot be built.', 1),
     (N'err.ECR-INT-0502.piWebApiUnauthorized',    N'en', N'PI Web API answered {status} on {path}: the source does not accept the credentials.', 1),
     (N'err.ECR-INT-0503.piWebApiErrorStatus',     N'en', N'PI Web API answered {status} on {path}.', 1),
     (N'err.ECR-INT-0503.piWebApiTimeout',         N'en', N'PI Web API did not answer {path} within {attempts} attempts: request timed out. The server or the network to it is too slow: one attempt waits 30 s, and no setting changes that. Try again later. If this repeats, ask the administrator to check the load of the PI Web API server and the network to it. If a data collection fails this way, the administrator can also lower Collection:ChunkDays in the settings of the ECR service (1 at least), so that one request covers fewer days, and restart the service.', 1),
-    (N'err.ECR-INT-0422.sourceUnitMismatch',      N'en', N'Attribute "{sourcePath}" reports unit "{actualUnitCode}", but the mapping declares unit {declaredUnitId}. Collection has stopped.', 1),
+    (N'err.ECR-INT-0422.sourceUnitMismatch',      N'en', N'Attribute "{sourcePath}" reports unit "{actualUnitCode}", but the mapping declares unit "{declaredUnitId}". Collection has stopped. Correct the unit in the mapping or in the source, then start the collection again.', 1),
     (N'err.ECR-INT-0422.unitMissingFromSnapshot', N'en', N'Unit {unitId} is not in the unit catalog: the conversion at the boundary cannot proceed.', 1),
     (N'err.ECR-INT-0503.sourcePathTooLong',     N'en', N'The entity path is longer than {maxLength} characters, so it cannot be sent to source "{dataSource}". A truncated path is not an error but silence: the source would answer "no such entity".', 1),
     (N'err.ECR-INT-0502.credentialsRefused',    N'en', N'The SQL source "{dataSource}" refused the service credentials. This is not a temporary outage: the collection will not retry.', 1),
@@ -330,7 +330,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- Приватна область: задачі видно лише після входу.
     (N'err.ECR-JOB-0404.job',                 N'en', N'Background job {jobId} does not exist.', 1),
     (N'err.ECR-JOB-0409.notActive',           N'en', N'Job {jobId} is in state {state}: there is nothing to cancel.', 1),
-    (N'err.ECR-AUTH-0403.jobNotYours',        N'en', N'This background job was started by someone else: permission {permission} is required to act on it.', 1),
+    (N'err.ECR-AUTH-0403.jobNotYours',        N'en', N'This background job was started by someone else: acting on it needs the permission "{permission}". Ask the person who started it, or your administrator for this permission.', 1),
     -- T10 #40, UX-09: ручний перезапуск проваленої задачі (`RestartJobHandler`).
     (N'err.ECR-JOB-0409.notFailed',           N'en', N'Job {jobId} is in state {state}: only a failed job can be restarted.', 1),
     (N'err.ECR-JOB-0404.restartUnavailable',  N'en', N'Job {jobId} cannot be restarted: its details did not survive a server restart.', 1),
@@ -437,7 +437,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REQ-0422.entityFieldMapSourceField',            N'en', N'The source field (sourceField) cannot be empty.', 1),
     (N'err.ECR-REQ-0422.entityFieldMapColumnExtraField',       N'en', N'A mapping to a column (targetKind=Column) does not accept targetRegistryFieldDefId.', 1),
     (N'err.ECR-REQ-0422.entityFieldMapColumnRequired',         N'en', N'A mapping to a column (targetKind=Column) requires targetColumnDefId.', 1),
-    (N'err.ECR-INT-0405.column',                               N'en', N'Column {columnDefId} does not exist, or it was deleted. Pick an existing column.', 1),
+    (N'err.ECR-INT-0405.column',                               N'en', N'Column "{columnDefId}" does not exist, or it was deleted. Pick an existing column.', 1),
     (N'err.ECR-REQ-0422.entityFieldMapRegistryFieldExtraColumn', N'en', N'A mapping to a registry field (targetKind=RegistryField) does not accept targetColumnDefId.', 1),
     (N'err.ECR-REQ-0422.entityFieldMapRegistryFieldRequired',  N'en', N'A mapping to a registry field (targetKind=RegistryField) requires targetRegistryFieldDefId.', 1),
     (N'err.ECR-INT-0405.registryField',                        N'en', N'Registry field {registryFieldDefId} does not exist.', 1),
@@ -509,14 +509,14 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- для обох обробників — той самий факт («таблиця не в цій версії»),
     -- незалежно від того, звідки код до нього дійшов.
     (N'err.ECR-TMPL-0422.periodAccessRuleNoTarget',  N'en', N'A period access rule must apply to a sheet or a table: leaving both empty means a rule that blocks nothing.', 1),
-    (N'err.ECR-TMPL-0422.sheetNotInVersion',         N'en', N'Sheet {sheetDefId} does not belong to template version {versionId}. Pick a sheet of this version.', 1),
-    (N'err.ECR-TMPL-0422.tableNotInVersion',         N'en', N'Table {tableDefId} does not belong to template version {versionId}. Pick a table of this version.', 1),
+    (N'err.ECR-TMPL-0422.sheetNotInVersion',         N'en', N'Sheet "{sheetDefId}" does not belong to template version {versionId}. Pick a sheet of this version.', 1),
+    (N'err.ECR-TMPL-0422.tableNotInVersion',         N'en', N'Table "{tableDefId}" does not belong to template version {versionId}. Pick a table of this version.', 1),
     (N'err.ECR-TMPL-0422.sourceWindowRequiresColumn', N'en', N'The SourceWindow kind requires a source column: without it the rule looks configured but blocks nothing.', 1),
     (N'err.ECR-TMPL-0422.unknownPeriodAccessRuleKind', N'en', N'Period access rule kind "{ruleKind}" does not exist.', 1),
     (N'err.ECR-TMPL-0404.periodAccessRule',          N'en', N'Rule {ruleId} was not found in template version {versionId}.', 1),
     (N'err.ECR-TMPL-0404.tableRelation',             N'en', N'Relation "{relationCode}" was not found in template version {versionId}.', 1),
     (N'err.ECR-SCHM-0409.templateRelationBreaking',  N'en', N'This change to relation "{relationCode}" is breaking: documents are already attached to this template version. Values in them were computed using the relation, and removing or changing it now would silently alter what was already submitted.', 1),
-    (N'err.ECR-TMPL-0422.relationSelfLink',          N'en', N'Relation "{relationCode}" links table {tableDefId} to itself: this is not allowed.', 1),
+    (N'err.ECR-TMPL-0422.relationSelfLink',          N'en', N'Relation "{relationCode}" links table "{tableDefId}" to itself: this is not allowed.', 1),
     (N'err.ECR-TMPL-0422.relationMatchRequired',     N'en', N'Relation "{relationCode}" has no row match (MatchJson): without it, it connects no rows while looking configured.', 1),
     (N'err.ECR-TMPL-0422.relationMatchNotObject',    N'en', N'The row match (MatchJson) of relation "{relationCode}" must be a JSON object.', 1),
     (N'err.ECR-TMPL-0422.relationMatchInvalidJson',  N'en', N'The row match (MatchJson) of relation "{relationCode}" is not valid JSON.', 1),
@@ -528,11 +528,11 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- Борг локалізації: конструктор колонки й таблиці (`ColumnDefHandlers`/
     -- `ColumnDef`, `TableDefHandlers`/`TableDef`). `table`/`sheet` — той самий
     -- факт, звідки б до нього не дійшли (створення/зміна чи видалення).
-    (N'err.ECR-TMPL-0404.table',                     N'en', N'Table {tableDefId} does not exist in template version {versionId}. Reload the template: the table may have been removed.', 1),
-    (N'err.ECR-TMPL-0404.columnCode',                N'en', N'Column "{columnCode}" does not exist in table {tableDefId}. Reload the template and pick an existing column.', 1),
+    (N'err.ECR-TMPL-0404.table',                     N'en', N'Table "{tableDefId}" does not exist in template version {versionId}. Reload the template: the table may have been removed.', 1),
+    (N'err.ECR-TMPL-0404.columnCode',                N'en', N'Column "{columnCode}" does not exist in table "{tableDefId}". Reload the template and pick an existing column.', 1),
     (N'err.ECR-TMPL-0404.sheet',                     N'en', N'Sheet "{sheetCode}" does not exist in template version {versionId}. Reload the template: the sheet may have been removed.', 1),
     (N'err.ECR-TMPL-0404.tableByCode',               N'en', N'Table "{tableCode}" does not exist on sheet "{sheetCode}". Reload the template: the table may have been removed.', 1),
-    (N'err.ECR-TMPL-0422.columnCodeTakenByDeleted',  N'en', N'Column code "{columnCode}" in table {tableDefId} is taken by a deleted column: cells still reference it by code, so it cannot be reused in this version. Use a different code or clone the version.', 1),
+    (N'err.ECR-TMPL-0422.columnCodeTakenByDeleted',  N'en', N'Column code "{columnCode}" in table "{tableDefId}" is taken by a deleted column: cells still reference it by code, so it cannot be reused in this version. Use a different code or clone the version.', 1),
     (N'err.ECR-TMPL-0422.columnDataTypeImmutable',   N'en', N'The data type of column "{columnCode}" cannot change after creation ({oldDataType} -> {newDataType}). Create a new column or clone the version.', 1),
     (N'err.ECR-TMPL-0422.scaleExceedsPrecision',     N'en', N'Scale ({scale}) cannot exceed precision ({precision}) in column "{columnCode}". Lower the scale or raise the precision.', 1),
     (N'err.ECR-TMPL-0422.lookupRequiresLookupType',  N'en', N'A registry can only be attached to a Lookup column; column "{columnCode}" has type {dataType}. Add a Lookup column for the registry.', 1),
@@ -544,13 +544,13 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- B-14 (UX-аудит, четвертий раунд): FormulaDefHandlers.cs. `.table` вище
     -- перевикористано (спільний SaveColumnDefHandler.FindTable), нижче — нові.
     (N'err.ECR-TMPL-0422.formulaScopeInvalid',       N'en', N'Formula scope {scope} is not accepted here: only Column or Row (Cell combines both addresses and has no single address).', 1),
-    (N'err.ECR-TMPL-0404.row',                       N'en', N'Row "{rowKey}" does not exist in table {tableDefId}. Reload the template and pick an existing row.', 1),
-    (N'err.ECR-TMPL-0404.formula',                   N'en', N'There is no formula on {scope} "{target}" in table {tableDefId}. Reload the template: the formula may already be removed.', 1),
+    (N'err.ECR-TMPL-0404.row',                       N'en', N'Row "{rowKey}" does not exist in table "{tableDefId}". Reload the template and pick an existing row.', 1),
+    (N'err.ECR-TMPL-0404.formula',                   N'en', N'There is no formula on {scope} "{target}" in table "{tableDefId}". Reload the template: the formula may already be removed.', 1),
     -- B-14: RowDefHandlers.cs.
-    (N'err.ECR-TMPL-0422.rowKeyTakenByDeleted',      N'en', N'Row key "{rowKey}" in table {tableDefId} is taken by a deleted row: cells still reference it by key, so it cannot be reused in this version. Use a different key or clone the version.', 1),
+    (N'err.ECR-TMPL-0422.rowKeyTakenByDeleted',      N'en', N'Row key "{rowKey}" in table "{tableDefId}" is taken by a deleted row: cells still reference it by key, so it cannot be reused in this version. Use a different key or clone the version.', 1),
     (N'err.ECR-TMPL-0422.rowKindImmutable',          N'en', N'The kind of row "{rowKey}" cannot change after creation ({oldRowKind} -> {newRowKind}). Create a new row or clone the version.', 1),
     (N'err.ECR-TMPL-0422.rowSelfParent',             N'en', N'Row "{rowKey}" cannot be its own parent.', 1),
-    (N'err.ECR-TMPL-0422.parentRowNotFound',         N'en', N'Parent row "{parentRowKey}" does not exist in table {tableDefId}. Add the parent row first or pick another one.', 1),
+    (N'err.ECR-TMPL-0422.parentRowNotFound',         N'en', N'Parent row "{parentRowKey}" does not exist in table "{tableDefId}". Add the parent row first or pick another one.', 1),
     (N'err.ECR-TMPL-0409.columnCodeTaken',           N'en', N'A column with code "{columnCode}" already exists in table "{tableCode}". Use a different code.', 1),
     (N'err.ECR-TMPL-0409.rowKeyTaken',               N'en', N'A row with key "{rowKey}" already exists in table "{tableCode}". Use a different key.', 1),
     (N'err.ECR-TMPL-0409.headerFieldCodeTaken',      N'en', N'A header field with code "{headerFieldCode}" already exists in this template version.', 1),
@@ -564,7 +564,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-SCHM-0409.presentationPatchBreaking', N'en', N'The patch changes {fieldCount} identity field(s) on a version that already has documents. This is a rejection, not a warning: cells reference column code and row key, so values already entered would stop being found after the rename. Cloning the version does not help here — there would be nowhere to carry the documents.', 1),
     (N'err.ECR-TMPL-0409.presentationPatchStructural', N'en', N'The patch changes {fieldCount} structural field(s), which are not allowed on a published version. Structural changes go through cloning the version.', 1),
     (N'err.ECR-TMPL-0422.sheetCodeTakenByDeleted',   N'en', N'Sheet code "{sheetCode}" in template version {versionId} is taken by a deleted sheet: it cannot be reused in this version. Use a different code or clone the version.', 1),
-    (N'err.ECR-TMPL-0404.validationRule',            N'en', N'Rule "{code}" does not exist in table {tableDefId}. Reload the template: the rule may already be removed.', 1),
+    (N'err.ECR-TMPL-0404.validationRule',            N'en', N'Rule "{code}" does not exist in table "{tableDefId}". Reload the template: the rule may already be removed.', 1),
     (N'err.ECR-CFG-0422.calculationBindingMatchRequired', N'en', N'The output binding "{outputCode}" has no match predicate: an empty string is neither "the whole table" (an empty JSON object) nor a narrowing.', 1),
     (N'err.ECR-TMPL-0422.formulaAssignScopeMismatch', N'en', N'A formula with scope {scope} cannot be assigned to a {expectedScope}: the scope must match the target.', 1),
     (N'err.ECR-TMPL-0409.tableCodeTaken',            N'en', N'A table with code "{tableCode}" already exists on sheet "{sheetCode}". Use a different code.', 1),
@@ -702,20 +702,20 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-PWD-0422.tooShort',              N'en', N'The new password is shorter than {minLength} characters.', 1),
     -- ⚠ Слово в слово як старший точковий шлях (`requiresPermission` + код
     -- права): той самий факт читається однаково, яким би шляхом не дійшов.
-    (N'err.ECR-AUTH-0403.permission',           N'en', N'Requires permission {permission}', 1),
-    (N'err.ECR-ACCS-0403.permission',           N'en', N'Requires permission {permission}', 1),
+    (N'err.ECR-AUTH-0403.permission',           N'en', N'This needs the permission "{permission}". Ask your administrator to give it to you.', 1),
+    (N'err.ECR-ACCS-0403.permission',           N'en', N'This needs the permission "{permission}". Ask your administrator to give it to you.', 1),
     (N'err.ECR-AUTH-0403.noDocumentAccess',     N'en', N'You have no access to document {documentId}: {reason}.', 1),
-    (N'err.ECR-AUTH-0403.noProjectGrant',       N'en', N'You have no grant on project {projectId}.', 1),
-    (N'err.ECR-AUTH-0403.noProjectWriteGrant',  N'en', N'You have no write grant on project {projectId}.', 1),
-    (N'err.ECR-AUTH-0403.noProjectManageGrant', N'en', N'You have no Manage grant on project {projectId}.', 1),
-    (N'err.ECR-ACCS-0403.submitDenied',         N'en', N'Sheet {sheetDefId} cannot be submitted: {reason}.', 1),
-    (N'err.ECR-ACCS-0403.approveDenied',        N'en', N'Sheet {sheetDefId} cannot be approved or rejected: {reason}.', 1),
-    (N'err.ECR-ACCS-0403.reopenDenied',         N'en', N'Sheet {sheetDefId} cannot be returned to work: {reason}.', 1),
+    (N'err.ECR-AUTH-0403.noProjectGrant',       N'en', N'You have no access to the project "{projectId}". Ask the manager of the project or your administrator for access.', 1),
+    (N'err.ECR-AUTH-0403.noProjectWriteGrant',  N'en', N'You cannot enter data in the project "{projectId}": your access to it is below the level "Write". Ask the manager of the project or your administrator for this level.', 1),
+    (N'err.ECR-AUTH-0403.noProjectManageGrant', N'en', N'You cannot manage the project "{projectId}": your access to it is below the level "Manage". Ask the manager of the project or your administrator for this level.', 1),
+    (N'err.ECR-ACCS-0403.submitDenied',         N'en', N'Sheet "{sheetDefId}" cannot be submitted: {reason}.', 1),
+    (N'err.ECR-ACCS-0403.approveDenied',        N'en', N'Sheet "{sheetDefId}" cannot be approved or rejected: {reason}.', 1),
+    (N'err.ECR-ACCS-0403.reopenDenied',         N'en', N'Sheet "{sheetDefId}" cannot be returned to work: {reason}.', 1),
     (N'err.ECR-ACCS-0403.addRowDenied',         N'en', N'A row cannot be added to this table: {reason}.', 1),
     (N'err.ECR-SUB-4221.orphanedRows',          N'en', N'The sheet cannot be submitted: {rowCount} row(s) lost their registry entry.', 1),
     (N'err.ECR-SUB-4221.validationBlocked',     N'en', N'The sheet cannot be submitted: {messageCount} blocking validation error(s).', 1),
     -- F-02/F-05 follow-up: a bound methodology result is stale (inputs changed after the calculation run) — submission is blocked until a recalculation.
-    (N'err.ECR-SUB-4221.staleMethodologyResults', N'en', N'The sheet cannot be submitted: its results are out of date — the inputs of the document or its template version changed after the calculation run. Month to recalculate: {month}. Press Recalculate, wait until it ends, then submit again. If you have no right to recalculate, ask someone who may view the whole project to press Recalculate.', 1),
+    (N'err.ECR-SUB-4221.staleMethodologyResults', N'en', N'The sheet cannot be submitted: its results are out of date — the inputs of the document or its template version changed after the calculation run. Period to recalculate: {month}. Press Recalculate, wait until it ends, then submit again. If you have no right to recalculate, ask someone who may view the whole project to press Recalculate.', 1),
     (N'err.ECR-PRD-4223.reopenPeriodFirst',     N'en', N'Period {periodKey} is closed: reopen the period first, then the sheet.', 1),
     (N'err.ECR-DOC-0409.reopenWrongState',      N'en', N'Only a submitted or approved sheet can be returned to work; the sheet is {status}.', 1),
     (N'err.ECR-DOC-0409.submitWrongState',      N'en', N'Only a draft or rejected sheet can be submitted; the sheet is {status}.', 1),
@@ -725,17 +725,17 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-DOC-0422.rejectCommentRequired', N'en', N'A comment is required to reject the sheet.', 1),
 
     -- BE-31: recall of a submitted sheet by its author.
-    (N'err.ECR-ACCS-0403.recallDenied',         N'en', N'Sheet {sheetDefId} cannot be recalled: the Submit grant level, or the Write level together with the Submit documents right, is required.', 1),
+    (N'err.ECR-ACCS-0403.recallDenied',         N'en', N'Sheet "{sheetDefId}" cannot be recalled: the Submit grant level, or the Write level together with the Submit documents right, is required.', 1),
     (N'err.ECR-ACCS-0403.recallNotAuthor',      N'en', N'Only the person who submitted the sheet can recall it.', 1),
     (N'err.ECR-DOC-0409.recallWrongState',      N'en', N'Only a submitted sheet can be recalled; the sheet is {status}.', 1),
     (N'err.ECR-DOC-0409.recallStepSigned',      N'en', N'The sheet can no longer be recalled: approval has already started.', 1),
     -- Document.Delete: only a draft document can be deleted (decision 2026-09-21).
-    (N'err.ECR-DOC-0409.deleteNotDraft',        N'en', N'Only a draft document can be deleted; sheet {sheetDefId} for period {periodKey} is {reason}.', 1),
+    (N'err.ECR-DOC-0409.deleteNotDraft',        N'en', N'Only a draft document can be deleted; sheet "{sheetDefId}" for {periodKey} is in the state "{reason}". A document that was submitted is kept: correct its data instead of deleting it.', 1),
     (N'err.ECR-DOC-0409.deleteHasHistory',      N'en', N'Only a draft document can be deleted; this document has already been through approval.', 1),
     -- ⛔ L10-06: мапа подій джерела посилається на документ — відмова 409, а не FK 547 → 500.
     (N'err.ECR-DOC-0409.deleteHasEventMap',     N'en', N'The document cannot be deleted: a source event mapping writes into it. Remove the mapping first.', 1),
     -- Document.ChangeKey: controlled business key change (FV-3.9).
-    (N'err.ECR-DOC-0409.rekeyLocked',           N'en', N'The document key cannot be changed: sheet {sheetDefId} for period {periodKey} is {reason}.', 1),
+    (N'err.ECR-DOC-0409.rekeyLocked',           N'en', N'The document key cannot be changed: sheet "{sheetDefId}" for {periodKey} is in the state "{reason}". Return the sheet to work first, then change the key.', 1),
     (N'err.ECR-DOC-0409.rekeyLockedHidden',     N'en', N'The document key cannot be changed: the document has submitted or approved sheets.', 1),
     (N'err.ECR-DOC-0409.rekeyDuplicate',        N'en', N'Another document of this project already has the key "{businessKey}".', 1),
     (N'err.ECR-DOC-0409.rekeyStale',            N'en', N'The document key has changed since it was read; it is now "{businessKey}".', 1),
@@ -746,20 +746,20 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-DOC-0422.sheetGroupRules',       N'en', N'The selected sheets break the sheet group rules.', 1),
     -- B-14 (Calculations + Workflow + Audit): ReplaceApprovalRouteHandler —
     -- two consecutive steps of a project's approval route share the same role.
-    (N'err.ECR-DOC-0422.approvalRouteConsecutiveRole', N'en', N'Steps {stepA} and {stepB} share the same role {roleId}: the second one would be passed by the same person right after the first, so it adds no approval.', 1),
+    (N'err.ECR-DOC-0422.approvalRouteConsecutiveRole', N'en', N'Steps {stepA} and {stepB} have the same role: the second one would be passed by the same person right after the first, so it adds no approval. Choose another role for one of them, or remove it.', 1),
     -- Sheet lock (SheetEditGate) not acquired in time: the other action is still running.
     (N'err.ECR-DOC-4091.sheetBeingSubmitted',   N'en', N'This sheet is being submitted right now. Your changes were not saved; try again in a moment.', 1),
     (N'err.ECR-DOC-4091.sheetBeingEdited',      N'en', N'This sheet is being saved or recalculated right now. The sheet was not submitted; try again in a moment.', 1),
     (N'err.ECR-ROW-0409.rowsFromTemplate',      N'en', N'Table "{tableCode}" has RowMode = {rowMode}: its rows come from the template, so rows cannot be added.', 1),
     (N'err.ECR-ROW-0409.rowLimitReached',       N'en', N'Table "{tableCode}" has reached its dynamic-row limit: {max}.', 1),
     (N'err.ECR-ROW-0409.rowKeyExists',          N'en', N'A row with key "{rowKey}" already exists in this table.', 1),
-    (N'err.ECR-PRJ-0404.project',               N'en', N'Project {projectId} was not found.', 1),
+    (N'err.ECR-PRJ-0404.project',               N'en', N'Project "{projectId}" was not found.', 1),
     (N'err.ECR-PRJ-0404.projectOfPeriod',       N'en', N'The project of period {periodId} was not found.', 1),
     (N'err.ECR-PRD-0404.period',                N'en', N'Period {periodId} was not found.', 1),
     -- B-14 (Calculations + Workflow + Audit): calculation-run entry points
     -- resolve a period by (documentId, periodKey) or (projectId, periodKey),
     -- not by the surrogate id `.period` above — different facts, same code.
-    (N'err.ECR-PRD-0404.periodForProject',      N'en', N'Period {periodKey} does not exist in project {projectId}.', 1),
+    (N'err.ECR-PRD-0404.periodForProject',      N'en', N'Period {periodKey} does not exist in project "{projectId}".', 1),
     (N'err.ECR-PRD-0404.periodForDocument',     N'en', N'Period {periodKey} does not exist for document {documentId}.', 1),
     (N'err.ECR-PRD-0409.projectArchived',      N'en', N'Project "{projectCode}" is archived: its periods cannot be reopened.', 1),
     (N'err.ECR-PRD-0409.transitionNotAllowed',  N'en', N'Period {periodKey} cannot go from {from} to {to}.', 1),
@@ -774,13 +774,13 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-TMPL-0422.versionRequired',      N'en', N'A project cannot be created without a template version.', 1),
     (N'err.ECR-PRD-0422.periodPolicyRequired',  N'en', N'A project cannot be created without a period policy.', 1),
     (N'err.ECR-PRJ-0422.notDraft',              N'en', N'Only a draft can be activated; the project is in state {status}.', 1),
-    (N'err.ECR-PRJ-0422.noPeriods',             N'en', N'The calendar of project {projectId} produced no period: check the period kind, the reporting year and the offset policy.', 1),
+    (N'err.ECR-PRJ-0422.noPeriods',             N'en', N'The calendar of project "{projectId}" produced no period: check the period kind, the reporting year and the offset policy.', 1),
     (N'err.ECR-PRD-0409.openPeriods',           N'en', N'Project {projectCode} was not archived: some of its periods are not locked yet ({count}): {periods}. Archive the project after all of them are locked.', 1),
     -- F-11 / F-12: архівований проєкт — кінцевий стан.
     (N'err.ECR-PRD-0409.projectAlreadyArchived', N'en', N'Project "{projectCode}" is already archived.', 1),
     (N'err.ECR-PRD-0409.archiveNotActive',      N'en', N'Only an active project can be archived; the project is {status}.', 1),
     (N'err.ECR-PRD-0409.projectArchivedCurrentPeriod', N'en', N'Project "{projectCode}" is archived: its current period cannot be changed.', 1),
-    (N'err.ECR-PRD-0409.projectArchivedNoDocuments', N'en', N'Project {projectId} is archived: new documents cannot be created in it.', 1),
+    (N'err.ECR-PRD-0409.projectArchivedNoDocuments', N'en', N'Project "{projectId}" is archived: new documents cannot be created in it.', 1),
     (N'err.ECR-PRD-4225.graceAfterHardClose',   N'en', N'The grace period ({graceOffsetDays} days) cannot be longer than the hard close ({hardCloseOffsetDays} days): the period would close for good before its own grace period ends.', 1),
     (N'err.ECR-PRD-4225.negativeYearGrace',     N'en', N'The year-end grace period ({yearGraceOffsetDays} days) cannot be negative.', 1),
     -- BE-25: only a never-published, never-used methodology version can be deleted.
@@ -788,7 +788,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-CALC-0404.constant',             N'en', N'Methodology version {methodologyVersionId} has no constant {code}.', 1),
     (N'err.ECR-CALC-0404.methodology',          N'en', N'Methodology {methodologyId} does not exist.', 1),
     (N'err.ECR-CALC-0404.formula',              N'en', N'Methodology version {methodologyVersionId} has no formula "{formulaCode}".', 1),
-    (N'err.ECR-TMPL-0404.column',               N'en', N'Column {columnDefId} does not exist or has been deleted. Reload the template and pick an existing column.', 1),
+    (N'err.ECR-TMPL-0404.column',               N'en', N'Column "{columnDefId}" does not exist or has been deleted. Reload the template and pick an existing column.', 1),
     (N'err.ECR-CALC-0409.versionNotDraft',      N'en', N'Only a draft methodology version can be deleted; version {version} is {reason}.', 1),
     (N'err.ECR-CALC-0409.versionUsedInCalculations', N'en', N'Methodology version {version} has already been used in calculations and cannot be deleted.', 1),
     -- Round 3 of the localization debt (Methodology authoring): container code
@@ -1254,7 +1254,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'deny.ArchivingInProgress',        N'en', N'Archiving is running: writing is temporarily unavailable.', 1),
     (N'deny.BusinessRule',               N'en', N'A domain rule blocks this change.', 1),
     (N'deny.SimulationReadOnly',         N'en', N'Permission simulation: writing is disabled regardless of permissions.', 1),
-    (N'deny.OutsidePermitWindow',        N'en', N'Outside the permit validity window: the permit did not cover this month.', 1),
+    (N'deny.OutsidePermitWindow',        N'en', N'Outside the permit validity window: the permit did not cover this period.', 1),
     (N'deny.InsufficientGrantLevel',     N'en', N'Your grant level is too low for this action: ask for a higher grant level, not a new grant.', 1),
     (N'deny.Unknown',                    N'en', N'Editing is blocked: {reason}.', 1),
     (N'password.title',                  N'en', N'Change password', 1),
@@ -1568,10 +1568,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'sources.entity',                  N'en', N'Entity', 1),
     (N'sources.transport',               N'en', N'Transport', 1),
     (N'sources.lastRun',                 N'en', N'Last run', 1),
-    (N'sources.gap',                     N'en', N'Gaps', 1),
     (N'sources.never',                   N'en', N'never', 1),
     (N'sources.inactive',                N'en', N'Inactive', 1),
-    (N'sources.collect',                 N'en', N'Collect', 1),
     (N'sources.queued',                  N'en', N'Collection queued as job {job}.', 1),
     -- Розклад збору сутності джерела (ФВ-14.3). Формат — Quartz: 6–7 полів,
     -- першим ідуть секунди, рівно одне з двох полів дня — `?`. Причини
@@ -1690,14 +1688,11 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- Журнал прогонів збору (ФВ-5.23), секція на /admin/sources. ⚠ Покриття
     -- показується інтервалами: банер усічення стоїть ПЕРЕД переліком, щоб
     -- людина не рахувала неповні інтервали як повні.
-    (N'collectionRuns.title',            N'en', N'Collection runs', 1),
-    (N'collectionRuns.entity',           N'en', N'Entity', 1),
     (N'collectionRuns.state',            N'en', N'State', 1),
     (N'collectionRuns.stateRunning',     N'en', N'Running', 1),
     (N'collectionRuns.stateSucceeded',   N'en', N'Succeeded', 1),
     (N'collectionRuns.stateDegraded',    N'en', N'Degraded', 1),
     (N'collectionRuns.stateFailed',      N'en', N'Failed', 1),
-    (N'collectionRuns.hasError',         N'en', N'with an error', 1),
     (N'collectionRuns.range',            N'en', N'Period', 1),
     (N'collectionRuns.catchUp',          N'en', N'catch-up', 1),
     (N'collectionRuns.duration',         N'en', N'Duration', 1),
@@ -1706,24 +1701,21 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'collectionRuns.triggeredBy',      N'en', N'Started by', 1),
     (N'collectionRuns.system',           N'en', N'schedule', 1),
     (N'collectionRuns.filterDataSource', N'en', N'Connection', 1),
-    (N'collectionRuns.filterEntity',     N'en', N'Entity', 1),
     (N'collectionRuns.filterState',      N'en', N'State', 1),
     (N'collectionRuns.filterFrom',       N'en', N'From', 1),
     (N'collectionRuns.filterTo',         N'en', N'To', 1),
     (N'collectionRuns.more',             N'en', N'Show more', 1),
-    (N'collectionRuns.empty',            N'en', N'No collection runs', 1),
+    (N'collectionRuns.empty',            N'en', N'Nothing has been read', 1),
     (N'collectionRuns.emptyHint',        N'en', N'Nothing has been collected in this window: no schedule has fired and nobody has started a collection by hand.', 1),
-    (N'collectionRuns.closeDetails',     N'en', N'Close run details', 1),
+    (N'collectionRuns.closeDetails',     N'en', N'Close read details', 1),
     (N'collectionRuns.error',            N'en', N'What went wrong', 1),
     (N'collectionRuns.coverage',         N'en', N'Covered intervals', 1),
     (N'collectionRuns.coverageEmpty',    N'en', N'The run covered no interval: nothing was collected.', 1),
     (N'collectionRuns.coverageTruncated', N'en', N'Only part of the intervals is shown; the run covered more.', 1),
     -- ІНТ-3.3, D-118: події журналу покриття — зібране, що НЕ лягло в комірки.
-    (N'coverageEvents.title',            N'en', N'Collected but not applied', 1),
     (N'coverageEvents.hint',             N'en', N'Values that were collected but did not reach the cells: the period was closed, a manual value was kept, or the field had too many points.', 1),
     (N'coverageEvents.empty',            N'en', N'No skipped or conflicting values', 1),
     (N'coverageEvents.emptyHint',        N'en', N'Everything collected so far has reached the cells.', 1),
-    (N'coverageEvents.entity',           N'en', N'Entity', 1),
     (N'coverageEvents.period',           N'en', N'Period', 1),
     (N'coverageEvents.status',           N'en', N'Reason', 1),
     (N'coverageEvents.details',          N'en', N'Details', 1),
@@ -1731,7 +1723,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'coverageEvents.filterStatus',     N'en', N'Reason', 1),
     (N'coverageEvents.more',             N'en', N'Show more', 1),
     (N'sources.connectionsEmpty',        N'en', N'No connections configured', 1),
-    (N'sources.connectionsEmptyHint',    N'en', N'A connection says where data is collected from; entities and schedules are attached to it.', 1),
     (N'sources.closeDetails',            N'en', N'Close connection details', 1),
     (N'sources.endpoint',                N'en', N'Endpoint', 1),
     (N'sources.secondaryEndpoint',       N'en', N'Secondary endpoint', 1),
@@ -1786,7 +1777,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- COLL:sources — сутність збору з вебу (ФВ-13.11) і прив'язка до довідника
     -- (ФВ-8.11): вкладка Entities шухляди з'єднання (`SourceEntitiesTab.tsx`),
     -- форма з каталогу (`AddSourceEntityModal.tsx`) і відмови сервера.
-    (N'sources.tabEntities',             N'en', N'Entities', 1),
     (N'sources.addEntity',               N'en', N'Add collection entity', 1),
     (N'sources.addEntityTitle',          N'en', N'Add collection entity: {name}', 1),
     (N'sources.addEntityHint',           N'en', N'Pick an element or attribute from the source catalog: names are not typed by hand.', 1),
@@ -1798,7 +1788,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'sources.catalogMore',             N'en', N'Show more', 1),
     (N'sources.entityChosen',            N'en', N'Chosen: {code}', 1),
     (N'sources.entityCreated',           N'en', N'Collection entity created', 1),
-    (N'sources.registry',                N'en', N'Registry', 1),
     (N'sources.registryNone',            N'en', N'Not bound', 1),
     (N'sources.registryBound',           N'en', N'Entity bound to the registry', 1),
     (N'sources.registryUnbound',         N'en', N'Entity unbound from the registry', 1),
@@ -1806,8 +1795,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REQ-0422.sourceEntityInvalid',                   N'en', N'The entity code is required and may be up to {maxCode} characters; the name and path up to {maxText}.', 1),
     (N'err.ECR-INT-0409.sourceEntityDuplicate',                 N'en', N'Connection "{dataSource}" already has a collection entity with code "{code}".', 1),
     (N'err.ECR-REQ-0422.entityFieldMapRegistryFieldMaterialization', N'en', N'A mapping to a registry field takes neither a target row nor an aggregation: they address rows of a document table, and a registry field has none.', 1),
-    (N'err.ECR-REQ-0422.entityFieldMapRegistryNotBound',        N'en', N'Source entity {sourceEntityId} is not bound to a registry: bind it first, then map its fields to that registry.', 1),
-    (N'err.ECR-REQ-0422.entityFieldMapRegistryFieldForeign',    N'en', N'Registry field {registryFieldDefId} belongs to a different registry than the one source entity {sourceEntityId} is bound to.', 1),
+    (N'err.ECR-REQ-0422.entityFieldMapRegistryNotBound',        N'en', N'Source entity "{sourceEntityId}" is not bound to a registry: bind it first, then map its fields to that registry.', 1),
+    (N'err.ECR-REQ-0422.entityFieldMapRegistryFieldForeign',    N'en', N'Registry field {registryFieldDefId} belongs to a different registry than the one source entity "{sourceEntityId}" is bound to.', 1),
     (N'jobs.pick',                       N'en', N'Enter a job id', 1),
     (N'jobs.pickHint',                   N'en', N'Long operations return a job id; paste it here to follow the progress.', 1),
     (N'jobs.restart',                    N'en', N'Restart', 1),
@@ -2034,7 +2023,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'version.accessMatrixHint',        N'en', N'Period x sheet, as the server will decide it', 1),
     (N'version.accessMatrixLegend',      N'en', N'Dot - open for entry; half circle - some tables of the sheet are locked; cross - the whole sheet is locked. Fix a wrong rule before publishing: after that the structure is frozen.', 1),
     (N'version.accessMatrixData',        N'en', N'depends on data', 1),
-    (N'version.accessMatrixDataHint',    N'en', N'A rule of this sheet reads the document itself - the validity window of a registry entry chosen in the row, or a condition over row values. The picture below is therefore incomplete: in a real document some months may be locked.', 1),
+    (N'version.accessMatrixDataHint',    N'en', N'A rule of this sheet reads the document itself - the validity window of a registry entry chosen in the row, or a condition over row values. The picture below is therefore incomplete: in a real document some periods may be locked.', 1),
     (N'version.accessEditable',          N'en', N'Open for entry', 1),
     (N'version.accessPartial',           N'en', N'Partly locked', 1),
     (N'version.accessBlocked',           N'en', N'Locked', 1),
@@ -2370,7 +2359,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'periods.policyYearGrace',         N'en', N'Year grace (days)', 1),
     (N'periods.policyCreate',            N'en', N'Add policy', 1),
     (N'periods.policyCreated',           N'en', N'The policy is created.', 1),
-    (N'periods.policyUpdated',           N'en', N'Policy saved. Month states updated.', 1),
+    (N'periods.policyUpdated',           N'en', N'Policy saved. Period states updated.', 1),
     -- T6/#52: зміна поясу майданчика — дозволена лише поки жоден період не
     -- відкривався (ФВ-1.1a); кнопка доступна лише чернетці з тієї ж причини,
     -- що й активація вище.
@@ -3243,7 +3232,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'health.sources.notRegistered',         N'en', N'The collection store is not registered in the container.', 1),
     (N'health.sources.noneActive',              N'en', N'No active collection sources.', 1),
     (N'health.sources.failedCount',             N'en', N'Collection entities with a failed last run: {count}.', 1),
-    (N'health.sources.gapsCount',                N'en', N'Collection entities never read or with a gap in the collected data: {count}. Documents and calculations may miss their values. Open the entity in Sources: the Reads tab shows what was read; check the schedule and press Collect.', 1),
+    (N'health.sources.gapsCount',                N'en', N'Collection entities never read or with a gap in the collected data: {count}. Documents and calculations may miss their values. Open the item in Sources: its page says what is wrong and what to do; check the schedule.', 1),
     (N'health.sources.allCollectedNoGaps',      N'en', N'All active sources are collected with no gaps.', 1),
 
     -- /admin/jobs (lane6 медіум-аудиту, `Q-325` → `Q-326`): жоден тип фонової
@@ -3572,7 +3561,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-IMP-0422.noMapSheet',            N'en', N'The workbook has no service sheet: only a file exported by this system can be imported.', 1),
     (N'err.ECR-IMP-0422.mapBroken',             N'en', N'The service sheet of the workbook is empty or damaged. Export the document again.', 1),
     -- ⛔ L6-01: понад стелю змін у таблиці — відмова всього імпорту, а не застосування перших 5000.
-    (N'err.ECR-IMP-0422.importTooManyChanges',  N'en', N'Table {tableCode} has more than {maxChanges} changes. Nothing was imported: split the changes into several files.', 1),
+    (N'err.ECR-IMP-0422.importTooManyChanges',  N'en', N'Table "{tableCode}" has more than {maxChanges} changes. Nothing was imported: split the changes into several files.', 1),
     -- Великий імпорт іде у фон (F-01): людина має знати, де шукати результат.
     (N'import.queued',                          N'en', N'The import is large and is being applied in the background. Follow it in My tasks.', 1),
     -- ⛔ F-27: у «My tasks» замість ідентифікатора файлу експорту.
@@ -3674,7 +3663,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'workflow.approveTitle', N'en', N'Approve this sheet?', 1),
     (N'workflow.approveHint', N'en', N'Approved figures become final for this period and go into regulatory reports. To change them later, the sheet has to be returned for edits.', 1),
     (N'document.lock.projectArchived', N'en', N'This project is archived: its documents are read-only.', 1),
-    (N'document.lock.periodClosed', N'en', N'{period} is locked: its data can no longer be edited, imported, submitted or recalculated. To edit it, reopen the month on Projects → Periods, or reopen it for this document if that action is offered to you.', 1),
+    (N'document.lock.periodClosed', N'en', N'{period} is locked: its data can no longer be edited, imported, submitted or recalculated. To edit it, reopen the period on Projects → Periods, or reopen it for this document if that action is offered to you.', 1),
     (N'document.lock.periodNotOpen', N'en', N'Period {period} is not open yet: data entry starts when it opens.', 1),
     (N'document.lock.sheetApproved', N'en', N'This sheet has been approved; editing is closed until it is returned for edits.', 1),
 
@@ -3746,7 +3735,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REQ-0422.registryRowsFilter', N'en', N'Cannot filter registry "{registryCode}" by {field} = "{value}": the field does not exist or the value does not match its type.', 1),
     -- RT-14 (FEATURE-REGISTRY-TABLES §7.1–7.2, D-166): пакетний запис рядків, застарілий baseVersion.
     (N'err.ECR-REG-4093', N'en', N'Changed by someone else', 1),
-    (N'err.ECR-REG-4093.entryChanged', N'en', N'Entry {entryCode} was changed after you opened it.', 1),
+    (N'err.ECR-REG-4093.entryFieldsChanged', N'en', N'Nothing was saved: after you opened entry {entryCode}, someone else changed what you are changing too: {fieldNames}. What you typed is still in the form. Open the entry again to see the new values and repeat your change if it is still needed.', 1),
+    (N'err.ECR-REG-4093.entryChanged', N'en', N'Entry {entryCode} was changed after you opened it. Nothing was saved: load it again and repeat your change.', 1),
     (N'err.ECR-REQ-0422.batchTooLarge', N'en', N'A batch can contain at most {max} rows; this one has {count}.', 1),
     (N'err.ECR-REQ-0422.batchItemInvalid', N'en', N'Batch row "{clientRowId}" cannot be processed: each row needs the action upsert or delete, a deletion needs the entry id, and an entry may appear in the batch only once.', 1),
     -- RT-17a (ФВ-8.18, FEATURE-REGISTRY-TABLES §6, §7.2; R-5): рушій правил довідника, компіляція правил в описі.

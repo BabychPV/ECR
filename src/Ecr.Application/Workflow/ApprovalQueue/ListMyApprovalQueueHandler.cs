@@ -100,7 +100,8 @@ public sealed class ListMyApprovalQueueHandler(
             return Empty;
         }
 
-        var routes = await store.ListActiveRoutesAsync(ct).ConfigureAwait(false);
+        // Read with the first sheet that is waiting: most people have none, and the routes cost up to four commands, depending on whose routes there are.
+        ApprovalQueueRoutes? routes = null;
 
         // ✎ b25: кандидат за ролями — лише там, де рольові гранти діють (Legacy, ViewAll, власний документ), тож режим
         // власника сам по собі черги не звужує (інакше один такий проєкт вимагав складу документа в усіх інших).
@@ -138,6 +139,11 @@ public sealed class ListMyApprovalQueueHandler(
             var ownWork = foreign.Count == 0
                 ? NoParticipations
                 : await store.ListOwnWorkAsync(profile.UserId, foreign, ct).ConfigureAwait(false);
+
+            if (batch.Count > 0)
+            {
+                routes ??= await store.ListActiveRoutesAsync(ct).ConfigureAwait(false);
+            }
 
             foreach (var row in batch)
             {
@@ -182,7 +188,7 @@ public sealed class ListMyApprovalQueueHandler(
                     snapshots[versionId] = snapshot;
                 }
 
-                var item = Evaluate(row, project, versionId, snapshot, profile, restricted, routes, scopes, resolved, grants,
+                var item = Evaluate(row, project, versionId, snapshot, profile, restricted, routes!, scopes, resolved, grants,
                     ownWork.TryGetValue(row.DocumentId, out var work) ? work : []);
                 if (item is null)
                 {

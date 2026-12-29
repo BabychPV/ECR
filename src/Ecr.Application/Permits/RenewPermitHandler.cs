@@ -70,7 +70,7 @@ public sealed class RenewPermitHandler(
         var source = all.FirstOrDefault(h => h.Entry.Id == permitId) ?? throw PermitErrors.NotFound(permitId);
         if (!source.Entry.IsActive || source.Entry.ValidTo is not { } newFrom)
         {
-            throw PermitErrors.NotRenewable(permitId);
+            throw PermitErrors.NotRenewable(permitId, source.Number);
         }
 
         var newTo = request?.ValidTo ?? newFrom.AddYears(1);

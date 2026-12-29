@@ -8,11 +8,14 @@ using Xunit;
 
 namespace Ecr.Api.Tests;
 
-/// <summary>fx-shared-number-of-approved-months: what a kept number does later - to the months approved with it, to the jobs and to the night.</summary>
-public sealed partial class MonthMirrorRowsApiTests
+public abstract partial class MonthMirrorTestsBase
 {
-    private const string Kept = "fx-shared-number-of-approved-months";
+    private protected const string Kept = "fx-shared-number-of-approved-months";
+}
 
+/// <summary>fx-shared-number-of-approved-months: what a kept number does later - to the months approved with it, to the jobs and to the night.</summary>
+public sealed partial class MonthMirrorSharedNumberWaysTests
+{
     /// <summary>
     /// January is approved with 10, the registry changes, and February is approved with the kept 10. January goes back to work: February's
     /// approval is later than the change, but it was given to the 10.
@@ -200,7 +203,7 @@ public sealed partial class MonthMirrorRowsApiTests
     /// <remarks>
     /// The sum of the months times a factor of a registry, so October is one of its inputs and the submission does look at the number. An old number
     /// that no approved month keeps does get its job:
-    /// <see cref="The_submission_of_october_asks_for_the_number_of_the_year_only_when_it_is_old"/>.
+    /// <see cref="MonthMirrorYearNumberTests.The_submission_of_october_asks_for_the_number_of_the_year_only_when_it_is_old"/>.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]

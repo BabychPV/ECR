@@ -143,8 +143,34 @@ public sealed class SchemaValidator(
         }
 
         await ValidatePhysicalModelAsync(ct).ConfigureAwait(false);
+        await ValidateRequiredProceduresAsync(ct).ConfigureAwait(false);
         await ValidateRuntimeOptionsAsync(ct).ConfigureAwait(false);
         await ValidateSqlOnlyProceduresAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Procedures of <c>Sql/*.sql</c> without which a page does not open; unlike <see cref="SqlOnlyProcedures"/> they stop the start.</summary>
+    internal static readonly string[] RequiredProcedures = [DocumentIssueCounts.Procedure];
+
+    /// <summary>
+    /// Stops the start when a required procedure is missing or the account may not run it: the two look the same from here, so the message names
+    /// both. Where not even a table can be seen, nothing is known and nothing is stopped.
+    /// </summary>
+    internal async Task ValidateRequiredProceduresAsync(CancellationToken ct)
+    {
+        var names = System.Text.Json.JsonSerializer.Serialize(RequiredProcedures);
+        var missing = await db.Database
+            .SqlQueryRaw<string>(
+                "SELECT n.value AS Value FROM OPENJSON({0}) n WHERE OBJECT_ID({1}, N'U') IS NOT NULL " +
+                "AND ISNULL(HAS_PERMS_BY_NAME(n.value, N'OBJECT', N'EXECUTE'), 0) = 0",
+                names, MetadataCanary)
+            .ToListAsync(ct).ConfigureAwait(false);
+        if (missing.Count > 0)
+        {
+            throw Incompatible(
+                $"The database has no procedure {string.Join(", ", missing)}, or the service account has no EXECUTE on it. Start stopped. " +
+                "Either the schema step of the update was left out - run deploy-ecr.ps1 without -SkipSchema (runbook, p. 8) - " +
+                "or the DBA has not run GRANT EXECUTE (runbook, rights of the service account).");
+        }
     }
 
     /// <summary>

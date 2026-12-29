@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Jobs/MonthsOfDocument.cs
+using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -18,8 +19,9 @@ internal static class MonthsOfDocument
         var (first, last) = ((year * 100) + 1, (year * 100) + 99);
         return db.Database
             .SqlQuery<MonthOnVersion>($"""
-                SELECT DISTINCT p.PeriodKey, s.TemplateVersionId
+                SELECT DISTINCT p.PeriodKey, s.TemplateVersionId, CAST(IIF(o.PeriodKind = {(byte)PeriodKind.Monthly}, 1, 0) AS bit) AS IsMonth
                   FROM doc.Document AS d
+                 INNER LOOP JOIN doc.Project AS o ON o.Id = d.ProjectId
                  INNER LOOP JOIN doc.Period AS p ON p.ProjectId = d.ProjectId AND p.PeriodKey BETWEEN {first} AND {last}
                  INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                     ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id
@@ -34,4 +36,5 @@ internal static class MonthsOfDocument
 /// <summary>A line of <see cref="MonthsOfDocument.ReadAsync"/>.</summary>
 /// <param name="PeriodKey">Month.</param>
 /// <param name="TemplateVersionId">Version its tables are of.</param>
-internal sealed record MonthOnVersion(int PeriodKey, int TemplateVersionId);
+/// <param name="IsMonth">The project goes by months; the periods of any other keep all their numbers themselves, whatever the layout (F245).</param>
+internal sealed record MonthOnVersion(int PeriodKey, int TemplateVersionId, bool IsMonth);

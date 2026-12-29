@@ -2,13 +2,13 @@ import { useState, type JSX } from 'react';
 import { Badge, Box, Button, Checkbox, Group, Text } from '@mantine/core';
 import { auditValueText, rowText } from '@/features/audit/auditValue';
 import { originLabel } from '@/features/audit/CellChangesTable';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { useSheetActivity, type SheetActivityItem } from '@/features/workflow/sheetActivityApi';
 import { approvalReasonText } from '@/features/workflow/outOfDate';
 import { countsSourceValues, sourceRefreshText } from '@/features/workflow/sourceRefresh';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { isOpaqueRowKey } from '@/features/grid/rowKeyText';
 import { addressChip } from './inspectorModel';
@@ -26,6 +26,8 @@ export interface SheetLogTarget {
   readonly tableCode: string;
   readonly rowKey: string;
   readonly columnCode: string;
+  /** Month of the edit. */
+  readonly periodKey?: number;
 }
 
 /** /** How many characters of a process comment are shown in the row (the full text is in `title`). */
@@ -64,6 +66,7 @@ export function SheetLog({ documentId, periodKey, sheet, onOpenCell, year = fals
     return <Empty title={t('inspector.sheetHistoryTitle')} hint={t('inspector.sheetHistoryEmpty')} />;
   }
 
+  const { lost, notice } = keptRead(log);
   const items = log.data?.pages.flatMap((page) => (Array.isArray(page.items) ? page.items : [])) ?? [];
 
   return (
@@ -78,23 +81,26 @@ export function SheetLog({ documentId, periodKey, sheet, onOpenCell, year = fals
         />
       </Box>
 
-      {log.error !== null && (
-        <Box p="sm">
-          <ErrorAlert error={log.error} onRetry={() => void log.refetch()} />
-        </Box>
-      )}
+      {(lost ?? notice) !== null && <Box p="sm">{lost ?? notice}</Box>}
 
-      {log.error === null && log.data === undefined && (
+      {lost === null && log.data === undefined && (
         <Text size="sm" c="dimmed" p="sm" role="status">
           {t('inspector.loading')}
         </Text>
       )}
 
-      {log.error === null && log.data !== undefined && items.length === 0 && (
+      {lost === null && log.data !== undefined && items.length === 0 && (
         <Empty title={t('inspector.sheetHistoryTitle')} hint={t('inspector.sheetHistoryEmpty')} />
       )}
 
-      {items.length > 0 && (
+      {/* F183L1: the project was moved between versions, and of some entries it is not certain to which column they belong. */}
+      {log.data?.pages[0]?.mayMissEntries && (
+        <Text size="xs" c="dimmed" px="sm" pb="xs" data-inspector-may-miss="">
+          {t('inspector.sheetHistoryMayMiss')}
+        </Text>
+      )}
+
+      {lost === null && items.length > 0 && (
         <div role="list" aria-label={t('inspector.sheetHistoryTitle')}>
           {items.map((item, index) => (
             // A row has no id of its own: the list is only read and read further from the end - position is an honest key.
@@ -142,9 +148,11 @@ export function SheetLogRow({
 
 /** /** ✎ LAND-YEAR L7b: the month of a year-log row ("September 2026") — by name, as in the table chat. */
 function MonthTag({ periodKey }: { periodKey: number }): JSX.Element {
+  const periodName = usePeriodName();
+
   return (
     <Text size="xs" c="dimmed" data-inspector-log-period={periodKey}>
-      {formatPeriodKey(periodKey) || String(periodKey)}
+      {periodName(periodKey)}
     </Text>
   );
 }
@@ -333,7 +341,7 @@ function CellEditRow({
         type="button"
         className="ecr-insp-hist ecr-insp-hist-open"
         title={`${t('document.validationGoTo')}: ${addressChip(rowKey, columnCode)}`}
-        onClick={() => onOpenCell({ sheetCode, tableCode, rowKey, columnCode })}
+        onClick={() => onOpenCell({ sheetCode, tableCode, rowKey, columnCode, ...(month === null ? {} : { periodKey: item.periodKey }) })}
       >
         {body}
       </button>
@@ -342,7 +350,8 @@ function CellEditRow({
 }
 
 function WorkflowRow({ item, month }: { item: SheetActivityItem; month: JSX.Element | null }): JSX.Element {
-  const reason = countsSourceValues(item.action) ? sourceRefreshText(item.reason) : approvalReasonText(item.reason);
+  const periodName = usePeriodName();
+  const reason = countsSourceValues(item.action) ? sourceRefreshText(item.reason) : approvalReasonText(item.reason, periodName);
   const clipped = reason.length > SheetLogReasonMax ? `${reason.slice(0, SheetLogReasonMax)}…` : reason;
 
   return (

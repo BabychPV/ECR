@@ -16,7 +16,7 @@ import type { TableDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { themeSurface } from '@/shared/theme/theme';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import type { ConditionalRule } from './conditionalFormat';
 import { conditionalFormatsKey, getConditionalFormats } from './conditionalFormatApi';
 import { dataTypeLabel, rowKindLabel } from './enumLabels';
@@ -95,11 +95,10 @@ export function TablePreview({
     queryFn: () => getConditionalFormats(templateVersionId),
   });
 
-  if (rules.error !== null) {
-    return <ErrorAlert error={rules.error} onRetry={() => void rules.refetch()} />;
-  }
+  const { lost, notice } = keptRead(rules);
+  if (lost !== null) return lost;
 
-  if (rules.isPending) {
+  if (rules.data === undefined) {
     return <Skeleton height={160} radius="sm" data-table-preview="pending" />;
   }
 
@@ -114,6 +113,7 @@ export function TablePreview({
 
   return (
     <Stack gap="sm">
+      {notice}
       <Text size="sm" c="dimmed">
         {t('tablePreview.hint')}
       </Text>

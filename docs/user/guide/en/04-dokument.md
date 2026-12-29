@@ -20,7 +20,7 @@ From top to bottom:
    - the result of the last calculation (“Calculated with issues” and the time);
    - who submitted the month and when (“Sent Dec 1, 2026, land-owner · March 2026”);
    - the summary by month (“Submitted: March–November. Approved: February. Draft: January, December”).
-4. On the right — the month selector (“Month: March 2026 — Submitted”) and the action buttons. Which buttons you see depends on the sheet state and your rights. In the example: “Reject”, “More”, “Approve”. Submitting and approving are described in section 5.
+4. On the right — the month selector (“Month: March 2026 — Submitted”) and the action buttons. Which buttons you see depends on the sheet state and your rights. In the example: “Return for edits”, “More”, “Approve”. Submitting and approving are described in section 5.
 5. The “Document header” block. It is collapsed and shows the main header fields: work area, contractor, region. Select it to expand it and edit.
 6. On the right in the same row: the number of issues (“0 on this sheet · 49 in the document”), the “Discussion” button and the clock icon (history).
 7. At the bottom of the screen — the sheet tabs, each with a state label (“Partly submitted”, “Draft”). The arrow buttons on the left scroll the tabs.
@@ -28,10 +28,12 @@ From top to bottom:
 ## 4.2. The table
 
 - To the left of the table there is a narrow column with the numbers of the tables on the sheet. The “>” arrow expands the list of tables. The button to the left of the table name hides and shows it.
-- Above the table — the table name and a hint: “Arrow keys — move · Enter or F2 — edit · Ctrl+V — paste from Excel”. Next to it are the links “Cell markers”, “Keyboard shortcuts” and “All months”, and the buttons “Refresh” and “expand to full screen”.
-- The toolbar: “Undo”, “Redo”, the mode selector (“Selection”), “Fill”, “Text color”, the “View” menu and the buttons “Add row” and “Delete row”.
+- Above the table — the table name and a hint: “Arrow keys — move · Enter or F2 — edit · Ctrl+V — paste from Excel”. Next to it are the links “Cell markers”, “Keyboard shortcuts” and “All periods”, and the buttons “Refresh” and “expand to full screen”.
+- The toolbar: “Undo”, “Redo”, the choice of what the color applies to (“Colour: selection”), “Fill”, “Text color”, the “View” menu and the buttons “Add row” and “Delete row”.
 - Above the grid — the line of the selected cell. While nothing is selected, it says: “Select a cell to see what is in it”.
 - You change the column width with the mouse — drag the edge of the heading. The width is remembered for you for this table. The reset-widths button brings back the template widths.
+- Totals stand under the columns. If the rows of a column have different units, each unit has a total of its own, with the unit beside the number. Rows without a unit have a total without a name. Numbers are not converted from one unit to another. The sum of cells that you select works the same way.
+- In a table with the months of a year side by side, a row added after the first period of the year was approved is not in the sums yet; the hint on its number says so. To count it, return that period to work and approve it again.
 - Columns that must be filled in are marked with an asterisk (for example, “Equipment type *”). The template sets the cell colors (for example, a red fill by value). You cannot change these rules from the document.
 - The unit of measure is shown only in the column heading (“Heading, unit”). The system does not convert units: you enter the value in the unit given in the heading.
 
@@ -48,6 +50,8 @@ From top to bottom:
 Ctrl+V pastes a block of values from Excel. Extra digits after the decimal separator are rounded to the precision of the column. The system shows the message “Rounded values: N” and explains that nothing is rounded silently.
 
 A value you type by hand with extra digits is not rounded by the server but rejected: “Some cells were not saved”.
+
+A unit may be written in another case (`KG` for `kg`), as long as it cannot be mistaken for another unit. `Mg` (megagram) is never read as `mg` (milligram): such a cell keeps your text, and you choose the unit from the list.
 
 ## 4.5. Autosave
 
@@ -85,20 +89,22 @@ If, when you save, it turns out that another user has already changed the cell, 
 4. An error blocks submitting the sheet. A warning does not (you can confirm it when you submit).
 5. If there are no issues, the system reports: “The check found no errors”.
 
-The number of issues is also visible in the status line and in the list of documents (the “Errors” column).
+The number of issues is also visible in the status line and in the list of documents (the “Errors” column). It is the same number everywhere. When there are only notes that are not counted, the button in the head of the document says “Issues: notes only”. For a number shared by the whole year the latest check counts: after you correct it, check any month that is not submitted, and its issue goes away in the other months too.
 
 ## 4.10. Recalculating methodology results
 
-Template formulas recalculate by themselves: after saving, “Recalculating…” appears, then “Recalculated at HH:MM”. The results of methodologies (emission calculations) are recalculated by a separate action:
+Template formulas recalculate by themselves: after saving, “Recalculating…” appears, then “Recalculated at HH:MM”. The results of methodologies (emission calculations) are recalculated by themselves too: a few seconds after an edit, a paste, an import, or adding or deleting a row. The calculation state in the status line shows it.
+
+You need the button when the banner “These results are out of date” stays: for example, a registry was changed, the document is very large (more than 20,000 rows in a month), or the administrator turned the automatic recalculation off. To recalculate yourself:
 
 1. Open the “More” menu and select “Recalculate”, or press F9. The data you typed is saved automatically.
 2. Wait for the message: “Recalculation finished: the numbers are up to date”.
 
-When recalculation is not available: the document has a submitted or approved sheet, the period is closed, or the screen is too narrow.
+When recalculation is not available: the sheet is approved, the month is closed and the project window has ended, the project is in the archive, or the screen is too narrow. A submitted sheet is recalculated, and the approver sees a mark about it.
 
 You can restart recalculation of one document no more than 6 times a minute, and of all documents together no more than 30 times a minute. If you go over the limit, the system asks you to wait.
 
-If the banner “These results are out of date” appears above the results table, the entered data changed after the last calculation. Select “Recalculate”. While the banner is there, you cannot submit a sheet that has a methodology attached.
+If the banner “These results are out of date” appears above the results table, the data changed after the last calculation. If you have just edited something, wait a few seconds: the banner goes away by itself. If it stays, select “Recalculate”. While the banner is there, you cannot submit a sheet that has a methodology attached.
 
 ## 4.11. History and comparing versions
 
@@ -120,6 +126,15 @@ You need the right to export. Open the “More” menu, the “Export” section
 
 The file is prepared in the background. While it is being built, “Preparing…” is shown. When it is ready, a message with a download link appears; the same link stays in “My tasks” (section 6). Formulas are always exported: in Excel as formulas, in CSV and JSON as the text of the expression. The document header fields are exported too.
 
+The file says about the numbers what the page says:
+
+- a number typed over a formula is exported as that number, not as the formula, with a note;
+- a number divided between permits has a note;
+- in a file of the year, a row added after the period was approved has a note: the sums of that period leave it out;
+- a column with results that are out of date says so in its header, if you see the whole document.
+
+In Excel the notes are comments on the cells, in CSV they are in the file `000-notes.csv`, in JSON they are fields next to the rows and columns.
+
 ## 4.14. Import from Excel
 
 You need the right to import. Only an .xlsx file is accepted.
@@ -128,7 +143,7 @@ You need the right to import. Only an .xlsx file is accepted.
 2. The “Review the import” window appears: what will change, what conflicts, which rows are rejected.
 3. Select “Apply”. The button works only if the check is clean.
 
-Import does not create new rows and does not change calculated cells. First add a new row in the document itself with the “Add row” button, then export the file again. If there is even one conflict or one rejected cell, the system says that the file cannot be applied as it is: correct the file and upload it again. The “Header” sheet in the file is ignored during import: the header is edited in the document. A large file is applied in the background, and you can see the progress in “My tasks”.
+Import does not create new rows and does not change calculated cells. An empty cell in the file clears the value, except in a required column: there the review names every such cell, and the stored value stays. First add a new row in the document itself with the “Add row” button, then export the file again. If there is even one conflict or one rejected cell, the system says that the file cannot be applied as it is: correct the file and upload it again. The “Document header” sheet in the file is ignored during import: the header is edited in the document. A large file is applied in the background, and you can see the progress in “My tasks”.
 
 ## 4.15. The “More” menu
 
@@ -159,7 +174,7 @@ The “Discussion” button in the row under the header opens the “Discussion�
 - The “Discussion” button shows unread messages, and if you were mentioned, the label changes to “Discussion — you were mentioned”.
 - Close the panel with the cross or Esc.
 
-The discussion is stored in the system together with the document and does not replace submitting and returning a sheet: the reason for a return is written in the “Reject” dialog.
+The discussion is stored in the system together with the document and does not replace submitting and returning a sheet: the reason for a return is written in the “Return for edits” dialog.
 
 ## 4.17. Compare versions
 
@@ -173,7 +188,7 @@ If you select the number of issues in the row under the header (“0 on this she
 
 ![Inspector: the “Issues” tab](img/user/issues-panel.webp)
 
-- “Issues” — the check result and calculation problems. The switch “This sheet” / “Whole document” changes the scope. Issues are grouped by table and block. Each has the buttons “Go to” (to the cell), “Where exactly”, “Show cells” and “Details”.
+- “Issues” — the check result and calculation problems. The switch “This sheet” / “Whole document” changes the scope. Issues are grouped by table and block. Each has the buttons “Go to” (to the cell), “Where exactly”, “Show cells” and “Details”. Below them, under “For your information, not counted”, stand lines that are in no number: for example, the source data changed after the approval, or a calculation reads a registry field that is no longer used.
 - “History” — changes of the selected cell: who, when, was → becomes.
 - “Info” — information about the selected cell, including the source of the value from PI (section 4.12). While no cell is selected, it says “No cell selected”.
 
@@ -221,9 +236,9 @@ Picture follows: The calculation state.
 
 ![The “View” menu](img/user/view-menu.webp)
 
-- “All months” — opens a table with all months of the year side by side.
+- “All periods” — opens a table with all periods of the year (12 months, 4 quarters or the year itself) side by side.
 
-![All months](img/user/all-months-view.webp)
+![All periods](img/user/all-months-view.webp)
 
 - The “Full screen” button expands the table to the full screen. “Refresh” re-reads the table from the server.
 - The “Fill” and “Text color” buttons color the selected cells only for your own convenience; this is not document data.

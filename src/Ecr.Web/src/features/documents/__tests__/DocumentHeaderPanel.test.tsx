@@ -1107,10 +1107,10 @@ describe('DocumentHeaderPanel: поле Unit (R-01)', () => {
 
     const select = await screen.findByLabelText('Header unit');
     await waitFor(() => expect(select.hasAttribute('disabled')).toBe(false));
-    expect((select as HTMLInputElement).value).toBe('kg · Mass');
+    expect((select as HTMLInputElement).value).toBe('kg (⟦units.dim.Mass⟧)');
 
     fireEvent.click(select);
-    fireEvent.click(await screen.findByRole('option', { name: 't · Mass' }));
+    fireEvent.click(await screen.findByRole('option', { name: 't (⟦units.dim.Mass⟧)' }));
     fireEvent.click(await screen.findByRole('button', { name: '⟦common.save⟧' }));
 
     await waitFor(() => expect(sent.length).toBe(1));

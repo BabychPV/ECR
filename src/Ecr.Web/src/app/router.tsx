@@ -63,7 +63,7 @@ import { childPath, relativePath, routes, type RouteHandle } from './routes';
  * незалежні (по одній на "монтування" і на "прогрів"), які могли б розійтися.
  *
  * ⛔ Маршрутів `/reports/*` НЕМАЄ: звітність лишається в SSRS (D-52) над сирим шаром `rpt.*`.
- * ✎ P-1124-3 (D-NEW, людина 24.11): `/admin/snapshots` (зрізи звітів) прибрано повністю.
+ * ✎ P-1124-3 (D-609, людина 24.11): `/admin/snapshots` (зрізи звітів) прибрано повністю.
  */
 const LoginPage = lazy(async () => ({ default: (await import('@/pages/LoginPage')).LoginPage }));
 // ✎ b4b: 403/404 за макетом стали більшими (піктограма, «Did you mean», копіювання) —

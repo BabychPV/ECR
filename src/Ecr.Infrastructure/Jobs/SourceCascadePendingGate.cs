@@ -285,26 +285,22 @@ public sealed partial class SourceCascadePendingGate(
         """;
 
     // The possible sources: documents of the project with a template of their own that is a source in the graph, and those without one when
-    // the template of the project is. Both indexes hold the key of the document, so none is opened. The index of the templates holds the documents
-    // of all projects: it is sought by template and only between the first and the last document of the project. The order of the joins is
-    // named: the index of the project is read once, not once per document.
+    // the template of the project is. The index of the templates has the project in its key and the document at its end: only the documents asked for are
+    // read, and none is opened.
     // @also - sources a test names itself; they may be in another project.
     private const string SourceRangeSql = """
         DECLARE @firstSource bigint = NULL, @lastSource bigint = NULL;
-        DECLARE @firstOwn bigint = NULL, @lastOwn bigint = NULL, @mainIsSource bit = 0;
-        SELECT @firstOwn = MIN(d.Id), @lastOwn = MAX(d.Id) FROM doc.Document AS d WITH (INDEX(UQ_Document), FORCESEEK) WHERE d.ProjectId = @project;
+        DECLARE @mainIsSource bit = 0;
         IF @main IN (SELECT CAST(s.[value] AS int) FROM OPENJSON(@sourceTemplates) AS s) SET @mainIsSource = 1;
-        SELECT @firstSource = MIN(own.Id), @lastSource = MAX(own.Id)
+        SELECT @firstSource = MIN(templated.Id), @lastSource = MAX(templated.Id)
           FROM (SELECT t.Id
                   FROM OPENJSON(@sourceTemplates) AS s
-                 INNER LOOP JOIN doc.Document AS t WITH (FORCESEEK(IX_Document_Template(TemplateId))) ON t.TemplateId = CAST(s.[value] AS int)
-                 WHERE t.Id BETWEEN @firstOwn AND @lastOwn
+                 INNER LOOP JOIN doc.Document AS t WITH (FORCESEEK(IX_Document_Template(TemplateId, ProjectId)))
+                       ON t.TemplateId = CAST(s.[value] AS int) AND t.ProjectId = @project
                 UNION ALL
                 SELECT t.Id
-                  FROM doc.Document AS t WITH (FORCESEEK(IX_Document_Template(TemplateId)))
-                 WHERE @mainIsSource = 1 AND t.TemplateId IS NULL AND t.Id BETWEEN @firstOwn AND @lastOwn) AS templated
-         INNER HASH JOIN doc.Document AS own WITH (INDEX(UQ_Document), FORCESEEK) ON own.Id = templated.Id
-         WHERE own.ProjectId = @project;
+                  FROM doc.Document AS t WITH (FORCESEEK(IX_Document_Template(TemplateId, ProjectId)))
+                 WHERE @mainIsSource = 1 AND t.TemplateId IS NULL AND t.ProjectId = @project) AS templated;
         IF @also <> N'[]'
             SELECT @firstSource = MIN(x.Id), @lastSource = MAX(x.Id)
               FROM (SELECT @firstSource AS Id UNION ALL SELECT @lastSource UNION ALL SELECT CAST(a.[value] AS bigint) FROM OPENJSON(@also) AS a) AS x
@@ -409,6 +405,11 @@ public sealed partial class SourceCascadePendingGate(
                 .FirstOrDefaultAsync(ct).ConfigureAwait(false);
 
         var self = upstream is null ? null : rows.Find(r => r.Kind == "T" && r.ConsumerTemplateId is not null);
+        if (upstream is not null && self is not null && rows.Exists(r => r.Kind == "V"))
+        {
+            upstream = await WithApprovedMonthsAsync(upstream, self, year, ConsumerProjectAsync, ct).ConfigureAwait(false);
+        }
+
         HashSet<int> templates = upstream is not null && self is not null ? AncestorsOf(upstream, self.ConsumerTemplateId!.Value) : [];
         HashSet<SourceNode>? sources = null;
 
@@ -738,15 +739,14 @@ public sealed partial class SourceCascadePendingGate(
                      WHERE i.SheetCopyId IS NULL AND {SourceLinks.ReadableTableSql}) AS f) AS has
             """;
 
-        // The own documents of the template, the newest first: both indexes hold the key of the document, so none is opened, also not the documents of
-        // other projects between them.
+        // The own documents of the template, the newest first: the index has the project in its key and the document at its end, so no document is opened
+        // and none of another project is read.
         static string Newest(string ofTemplate) => $"""
             SELECT TOP (1) d.Id
-              FROM (SELECT TOP (2147483647) mine.Id
-                      FROM doc.Document AS named WITH (FORCESEEK (IX_Document_Template (TemplateId)))
-                     INNER HASH JOIN doc.Document AS mine WITH (INDEX(UQ_Document), FORCESEEK) ON mine.Id = named.Id
-                     WHERE {ofTemplate} AND named.Id BETWEEN own.FirstId AND own.LastId AND mine.ProjectId = p.Id
-                     ORDER BY mine.Id DESC) AS d
+              FROM (SELECT TOP (2147483647) named.Id
+                      FROM doc.Document AS named WITH (FORCESEEK (IX_Document_Template (TemplateId, ProjectId)))
+                     WHERE {ofTemplate} AND named.ProjectId = p.Id
+                     ORDER BY named.Id DESC) AS d
                    {withTable}
              ORDER BY d.Id DESC
             """;
@@ -755,7 +755,6 @@ public sealed partial class SourceCascadePendingGate(
               FROM OPENJSON(@templates) WITH (Id int '$') AS t
              CROSS JOIN (SELECT p.Id, (SELECT v.TemplateId FROM cfg.TemplateVersion AS v WHERE v.Id = p.TemplateVersionId) AS MainTemplateId
                            FROM doc.Project AS p WHERE p.Id = @project AND p.ExcludeFromSources = 0) AS p
-             CROSS APPLY (SELECT MIN(o.Id) AS FirstId, MAX(o.Id) AS LastId FROM doc.Document AS o WHERE o.ProjectId = p.Id) AS own
              CROSS APPLY (SELECT MAX(x.Id) AS Id
                             FROM (SELECT ({Newest("named.TemplateId = t.Id")}) AS Id
                                   UNION ALL
@@ -786,7 +785,8 @@ public sealed partial class SourceCascadePendingGate(
 
             // Перерахунок — рік з payload чи цілі (невідомий — будь-який); формули людини — роки своїх комірок.
             var rowYears = row.SourcePeriodKind == 1 ? FormulaYears(row.Payload) : row.RowYear is { } y ? [y] : null;
-            return sources.Any(s => s.DocumentId == document && (rowYears is null || rowYears.Contains(s.Year)));
+            return sources.Any(s => s.DocumentId == document && (rowYears is null || rowYears.Contains(s.Year)))
+                   && ReachesApprovedMonth(upstream, document, row.TargetKey);
         }
 
         if (row.TargetKey is null
@@ -972,10 +972,16 @@ public sealed partial class SourceCascadePendingGate(
             return null;
         }
 
-        IReadOnlyCollection<int> auto = AutoBindingsProbe is not null
-            ? await AutoBindingsProbe(ct).ConfigureAwait(false)
-            : [.. (await gateCache!.GetAsync(db, ct).ConfigureAwait(false)).Links.Select(b => b.EdgeKey)];
-        return new Upstream(snapshot.TemplateDependencies, [.. auto]);
+        if (AutoBindingsProbe is not null)
+        {
+            return new Upstream(snapshot.TemplateDependencies, [.. await AutoBindingsProbe(ct).ConfigureAwait(false)]);
+        }
+
+        var links = await gateCache!.GetAsync(db, ct).ConfigureAwait(false);
+        return new Upstream(snapshot.TemplateDependencies, [.. links.Links.Select(b => b.EdgeKey)])
+        {
+            ApprovedSources = [.. links.ApprovedLinks.Select(b => b.EdgeKey)],
+        };
     }
 
     /// <summary>Тести: ребра (зв'язки), документні ланки яких ведуть до каскаду (замість знімка <see cref="SourceBindingGateCache"/>).</summary>
@@ -1086,7 +1092,14 @@ public sealed partial class SourceCascadePendingGate(
 
     /// <summary>Ребра графа й ключі ребер, документні ланки яких ведуть до каскаду.</summary>
     private sealed record Upstream(
-        IReadOnlyList<TemplateDependency> Edges, HashSet<int> AutoSources);
+        IReadOnlyList<TemplateDependency> Edges, HashSet<int> AutoSources)
+    {
+        /// <summary>A22: the edges whose readers take approved months only; they hold by <see cref="ApprovedMonths"/>.</summary>
+        public HashSet<int> ApprovedSources { get; init; } = [];
+
+        /// <summary>The approved periods of the source documents of <see cref="ApprovedSources"/> (<see cref="WithApprovedMonthsAsync"/>).</summary>
+        public ILookup<long, int> ApprovedMonths { get; init; } = Array.Empty<(long, int)>().ToLookup(p => p.Item1, p => p.Item2);
+    }
 
     /// <summary>
     /// ✎ F5 (огляд b9, п. 1): чи задача цілі <c>doc{id}-p{період}</c> — прохід читача (<c>foreignOwnerPass</c>, його ставить

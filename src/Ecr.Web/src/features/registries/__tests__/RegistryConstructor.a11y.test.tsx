@@ -1,7 +1,8 @@
 import { afterEach, describe, expect, it } from 'vitest';
 import { cleanup, render } from '@testing-library/react';
 import type { RegistryDefinitionDto } from '@/api/types';
-import { RegistryFields, RegistryRules } from '@/features/registries/RegistryConstructor';
+import { RegistryRules } from '@/features/registries/RegistryConstructor';
+import { RegistryFields } from '@/features/registries/RegistryFields';
 import { emptyField, emptyRule } from '@/features/registries/definition';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { Shell, Themes } from '@/test/__tests__/a11yFixtures';

@@ -95,7 +95,7 @@ public sealed class CompositionReadsTests
     }
 
     private static GasRegistriesWithSumCheck Registries(decimal tolerance)
-        => new(new GasRegistryIds(1, 2, 3, 4), new GasSumCheckDto(Cases, "SUM", tolerance), Rows);
+        => new(new GasRegistryIds(1, 2, 3, 4), new GasSumCheckDto(Cases, "SUM", tolerance, 90m), Rows);
 
     private static InMemoryRegistrySnapshot Snapshot()
         => new InMemoryRegistrySnapshot()

@@ -348,9 +348,9 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>One row of SHM in one month: the shared value, the shared calculated value and the value of its own month.</summary>
-    private sealed record SharedCell(int Period, string RowKey, decimal? Value, decimal? Calculated = null, decimal? Month = null);
+    internal sealed record SharedCell(int Period, string RowKey, decimal? Value, decimal? Calculated = null, decimal? Month = null);
 
-    private sealed record SharedStructure(int Sheet, int Table, int Value, int? Calculated, int? Month, int? Row);
+    internal sealed record SharedStructure(int Sheet, int Table, int Value, int? Calculated, int? Month, int? Row);
 
     private sealed record SharedSheets(SharedStructure Source, SharedStructure Target);
 
@@ -475,7 +475,7 @@ public sealed partial class DocumentVersionMigrationTests
         return new SharedStructure(sheet.Id, table.Id, value.Id, calculated?.Id, month?.Id, row?.Id);
     }
 
-    private static async Task PutSharedAsync(EcrDbContext db, long documentId, SharedStructure s, int period, SharedCell[] rows, long? copyId = null)
+    internal static async Task PutSharedAsync(EcrDbContext db, long documentId, SharedStructure s, int period, SharedCell[] rows, long? copyId = null)
     {
         var instance = (await db.Database.SqlQuery<long>($"SELECT NEXT VALUE FOR doc.TableInstanceSeq AS Value").ToListAsync().ConfigureAwait(false))[0];
         await db.Database.ExecuteSqlAsync($"""

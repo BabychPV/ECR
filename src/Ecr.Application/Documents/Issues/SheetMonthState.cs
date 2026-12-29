@@ -211,7 +211,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
 
         var stale = keys
             .Where(k => freshness.TryGetValue(k, out var f) && f.IsStale)
-            .Select(k => new StaleMonthFact(k, freshness[k].InputsChangedAt))
+            .Select(k => new StaleMonthFact(k, freshness[k].InputsChangedAt) { FormulasLost = freshness[k].LostFormulaTables.Count > 0 })
             .ToList();
         var reasons = (await classifier.ClassifyAsync(documentId, stale, bypassClosed, ct, viewer).ConfigureAwait(false))
             .ToDictionary(m => m.PeriodKey);
@@ -392,10 +392,12 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
                 .ReadWithoutVersionsAsync(deps.Methodologies, documentId, [periodKey], [.. presentTables], ct)
                 .ConfigureAwait(false);
 
+        var names = deps.Names ?? new Workflow.PeriodNames(deps.Periods, documentId);
         var messages = new List<ValidationMessage>();
         var oldNumbers = new Workflow.OldNumbersRead(
             deps.Methodologies, deps.Versions, snapshot, templateVersionId, documentId, periodKey, deps.Periods,
-            yearLayout: deps.MonthRouter?.RoutesComputedVersion(templateVersionId) == true, workflow: deps.Workflow, known: known,
+            yearLayout: await YearDocumentPeriods.HoldsYearAsync(deps.MonthRouter, templateVersionId, documentId, periodKey, ct).ConfigureAwait(false),
+            workflow: deps.Workflow, known: known,
             readerCopy: readerCopy);
         foreach (var sheet in snapshot.Sheets)
         {
@@ -410,7 +412,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
                 : [.. tableIds.SelectMany(t => ofMonth.MethodologiesOf(periodKey, null, t)).Distinct().Order()];
             var stale = await Workflow.SubmitBlockChecks.FindStaleMethodologyResultsAsync(
                 deps.Methodologies, deps.Versions, deps.ScriptRuntime, deps.Access, deps.Profile, snapshot, templateVersionId,
-                tableIds, bound, documentId, periodKey, ct, oldNumbers, year, deps.Documents).ConfigureAwait(false);
+                tableIds, bound, documentId, periodKey, ct, oldNumbers, year, names, deps.Documents).ConfigureAwait(false);
             if (stale is null)
             {
                 continue;
@@ -463,7 +465,8 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
         {
             var oldNumbers = new Workflow.OldNumbersRead(
                 deps.Methodologies, deps.Versions, snapshot, versionId, documentId, key.Value, deps.Periods,
-                yearLayout: deps.MonthRouter?.RoutesComputedVersion(versionId) == true, asked: ofMonth, workflow: deps.Workflow);
+                yearLayout: await YearDocumentPeriods.HoldsYearAsync(deps.MonthRouter, versionId, documentId, key.Value, ct).ConfigureAwait(false),
+                asked: ofMonth, workflow: deps.Workflow);
             foreach (var sheet in snapshot.Sheets.Where(s => s.Tables.Any(t => !t.IsDeleted && tables.Contains(t.Id))))
             {
                 if ((await oldNumbers.MonthsBehindAsync(sheet.Id, ct).ConfigureAwait(false)).Count > 0)
@@ -472,8 +475,41 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
                 }
             }
 
+            return await MayReadOldResultsOfOtherMonthsAsync(deps.Versions, snapshot, versionId, tables, key.Value, oldNumbers, ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>
+    /// F335: whether a rule or a comparison of the month reads the result of another month that may be out of date. One command, and only when there is
+    /// such a rule. For a month that has nothing out of date itself: that answers for its other sheets too.
+    /// </summary>
+    /// <param name="versions">Relations of the version.</param>
+    /// <param name="snapshot">Template version.</param>
+    /// <param name="templateVersionId">Its id.</param>
+    /// <param name="onlyTables">Tables that are asked; <c>null</c> - all.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="oldNumbers">State of the months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<bool> MayReadOldResultsOfOtherMonthsAsync(
+        ITemplateVersionStore versions, TemplateVersionSnapshot snapshot, int templateVersionId, IReadOnlySet<int>? onlyTables, int periodKey,
+        Workflow.OldNumbersRead oldNumbers, CancellationToken ct)
+    {
+        if (!oldNumbers.KeepsResultsByMonth)
+        {
             return false;
         }
+
+        var elsewhere = new HashSet<int>();
+        foreach (var sheet in snapshot.Sheets)
+        {
+            int[] ofSheet = [.. sheet.Tables.Where(t => !t.IsDeleted && onlyTables?.Contains(t.Id) != false).Select(t => t.Id)];
+            elsewhere.UnionWith((await ResultsReadElsewhere
+                    .FindAsync(versions, snapshot, templateVersionId, ofSheet, periodKey, byMonth: true, ct).ConfigureAwait(false))
+                .Select(p => p.PeriodKey).Where(p => p != periodKey));
+        }
+
+        return elsewhere.Count > 0
+            && (await oldNumbers.WholeAsync(elsewhere, ct).ConfigureAwait(false)).Values.Any(m => m.MayHaveSheetBehind);
     }
 
     /// <summary>
@@ -552,10 +588,12 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
     /// <param name="mayRecalculate">Whether the reader may recalculate the whole document (the text of a publish that keeps failing).</param>
     /// <param name="maySeeSource">Whether the reader may open a source document (its id), for both checks; <c>null</c> - no, it is not named.</param>
     /// <param name="seesMonth">Whether the reader sees a month of a document (<see cref="NamedMonths.For"/>); <c>null</c> - no, no month is named.</param>
+    /// <param name="names">Names of the periods; <c>null</c> - they are written as months.</param>
     public static async Task<IReadOnlyList<ValidationMessage>?> LiveGatesAsync(
         ISourceMonthApprovalGate? sourceMonthGate, ISourceCascadePendingGate? cascadeGate, long documentId, int periodKey,
         CancellationToken ct, Func<CancellationToken, Task<bool>>? mayRecalculate = null,
-        Func<long, CancellationToken, Task<bool>>? maySeeSource = null, Func<long, int, CancellationToken, Task<bool>>? seesMonth = null)
+        Func<long, CancellationToken, Task<bool>>? maySeeSource = null, Func<long, int, CancellationToken, Task<bool>>? seesMonth = null,
+        Workflow.PeriodNames? names = null)
     {
         if (sourceMonthGate is null && cascadeGate is null)
         {
@@ -571,7 +609,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
 
         var outdated = await Workflow.SourceCascadePendingCheck
             .IsOutdatedAsync(cascadeGate, documentId, periodKey, sheetDefId: null, sheetCopyId: null, ct).ConfigureAwait(false);
-        if (await Workflow.SourceCascadePendingCheck.FindForSubmissionAsync(cascadeGate, documentId, periodKey, outdated, "Подання", ct, mayRecalculate, maySeeSource, seesMonth).ConfigureAwait(false)
+        if (await Workflow.SourceCascadePendingCheck.FindForSubmissionAsync(cascadeGate, documentId, periodKey, outdated, "Подання", ct, mayRecalculate, maySeeSource, seesMonth, names).ConfigureAwait(false)
             is { } cascade)
         {
             gates.Add(HiddenValidationIssues.FromSubmitRefusal(cascade));
@@ -611,6 +649,7 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
 /// <param name="Periods">States of the other months a sheet reads; <c>null</c> - test factories.</param>
 /// <param name="MonthRouter">Whether the version has a year layout; <c>null</c> - it has not (test factories).</param>
 /// <param name="Workflow">When the sheets were submitted; <c>null</c> - test factories.</param>
+/// <param name="Names">Names of the periods, one for all months of the request; <c>null</c> - made here from <paramref name="Periods"/>.</param>
 /// <param name="Documents">Where the sheets of the document are read; <c>null</c> - test factories.</param>
 public sealed record StaleCheckDependencies(
     IMethodologyStore Methodologies,
@@ -621,4 +660,5 @@ public sealed record StaleCheckDependencies(
     IPeriodStore? Periods = null,
     IMonthColumnRouter? MonthRouter = null,
     IWorkflowStore? Workflow = null,
+    Workflow.PeriodNames? Names = null,
     IDocumentStore? Documents = null);

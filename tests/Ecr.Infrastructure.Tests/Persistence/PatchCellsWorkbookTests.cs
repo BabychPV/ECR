@@ -277,40 +277,26 @@ public sealed partial class PatchCellsWorkbookTests(SqlServerFixture sql) : IDis
     }
 
     /// <summary>
-    /// L6-08 (аудит 2026-10-03): викликач, що вже тримає спільні блокування аркушів
-    /// (<c>heldSheetStatuses</c> — так робить <c>ExcelImporter</c>), не отримує поверх них
-    /// виняткового: створення рядка в таблиці зі стелею під таким викликом — помилка
-    /// викликача, а не тихе перетворення блокування.
+    /// L6-08: new rows need the sheet exclusively. The workbook asks for it at once; an exclusive lock over a shared one of its own would
+    /// be a conversion, and two workbooks with it would wait for each other. The caller holds the structure only, as an import does.
     /// </summary>
-    /// <remarks>
-    /// ⛔ Що було: книжковий шлях брав <c>EnterSubmitAsync</c> поверх спільного блокування
-    /// тієї ж транзакції. Два імпорти в один аркуш тримали б по спільному й чекали один на
-    /// одного за винятковим — дедлок, який SQL Server розриває, вбиваючи одну транзакцію.
-    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "L6-08")]
-    public async Task Стеля_рядків_під_утриманим_спільним_замком_не_перетворює_його_на_винятковий()
+    public async Task New_rows_take_the_sheet_exclusively_and_not_over_a_shared_lock()
     {
         var world = await ArrangeAsync([2, 2], maxDynamicRows: 4);
         var requests = Requests(world, await VersionsAsync(world));
-        var before = await StateAsync(world);
-        var exclusive = 0;
+        RecordingGate? gate = null;
 
-        var error = await Assert.ThrowsAsync<InvalidOperationException>(() => RunWorkbookAsync(
-            world, Writer(world), requests,
-            gate: inner => new InterceptingGate(inner, () =>
-            {
-                exclusive++;
-                return Task.CompletedTask;
-            }),
-            passHeldStatuses: true));
+        _ = await RunWorkbookAsync(
+            world, Writer(world), requests, gate: inner => gate = new RecordingGate(inner), structureHeld: true);
 
-        Assert.Equal(0, exclusive);
-        Assert.Contains("прихований дедлок", error.Message, StringComparison.Ordinal);
-        Assert.Equal(before, await StateAsync(world));
-        Assert.Empty(await AuditAsync(world));
+        // The sheet with the new row has the lowest number, so it is asked for first.
+        Assert.Equal("sheet:X", gate!.Calls[0]);
+        Assert.Single(gate.Calls, c => c == "sheet:X");
+        Assert.Contains(await StateAsync(world), line => line.Contains(NewRowKey, StringComparison.Ordinal));
     }
 
     /// <summary>
@@ -491,9 +477,8 @@ public sealed partial class PatchCellsWorkbookTests(SqlServerFixture sql) : IDis
             jobs.ReceivedCalls().Count(c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedAsync)));
     }
     /// <summary>
-    /// Книга так, як її застосує <c>ExcelImporter</c>: одна транзакція, першою
-    /// дією — спільні блокування всіх аркушів, далі — книжковий шлях (повторне
-    /// спільне блокування того самого власника видається одразу).
+    /// The workbook as <c>ExcelImporter</c> applies it: one transaction. With <paramref name="structureHeld"/> its first step is the
+    /// structure of the document, taken by the caller; the sheets are locked by the workbook path itself.
     /// </summary>
     private async Task<Run> RunWorkbookAsync(
         World world,
@@ -502,7 +487,7 @@ public sealed partial class PatchCellsWorkbookTests(SqlServerFixture sql) : IDis
         Func<ICellStore, ICellStore>? cells = null,
         Func<ISheetEditGate, ISheetEditGate>? gate = null,
         IRowWindowTrigger? rowWindows = null,
-        bool passHeldStatuses = false,
+        bool structureHeld = false,
         Action? onCommitted = null)
     {
         await using var db = world.Builder.CreateContext();
@@ -514,17 +499,15 @@ public sealed partial class PatchCellsWorkbookTests(SqlServerFixture sql) : IDis
         await new UnitOfWork(db).ExecuteInTransactionAsync(
             async ct =>
             {
-                // C-3: ключ — (аркуш, копія); тут лише оригінали.
-                var held = new Dictionary<(int SheetDefId, long? SheetCopyId), DocumentStatus>();
-                foreach (var sheet in world.Tables.Select(t => t.SheetDefId).Distinct().Order())
+                if (structureHeld)
                 {
-                    held[(sheet, null)] = await new SheetEditGate(db).EnterEditAsync(world.Doc.DocumentId, sheet, Period, ct);
+                    await new SheetEditGate(db).EnterStructureAsync(world.Doc.DocumentId, exclusive: false, ct);
                 }
 
                 seeds.Clear();
                 rowWindowChanges.Clear();
                 responses = await handler.HandleWorkbookAsync(
-                    requests, seeds, rowWindowChanges, ct, passHeldStatuses ? held : null);
+                    requests, seeds, rowWindowChanges, ct, structureHeld);
             },
             CancellationToken.None);
 

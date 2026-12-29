@@ -27,6 +27,15 @@ describe('calcError (C-1)', () => {
     expect(calcErrorCause('#XYZ')).toContain('grid.calcError.cause.other');
   });
 
+  it('F159: a search that found nothing names the registry and the value; without them the text of before', () => {
+    const error: CellCalcError = { kind: 'Error', errorCode: '#N/A', since: Since, source: null };
+    const found = { ...error, miss: { registry: 'Streams', value: 'Gas B' } };
+
+    expect(calcErrorHint(found)).toContain('grid.calcError.cause.notFoundInRegistry (registry=Streams, value=Gas B)');
+    expect(calcErrorHint({ ...error, miss: null })).toContain('grid.calcError.cause.notAvailable');
+    expect(calcErrorHint(error)).toContain('grid.calcError.cause.notAvailable');
+  });
+
   it('власна помилка, «не оновлено» з джерелом і з закритим джерелом — різні підказки', () => {
     expect(calcErrorHint({ kind: 'Error', errorCode: '#DIV/0', since: Since, source: null })).toContain(
       'grid.calcError.error',

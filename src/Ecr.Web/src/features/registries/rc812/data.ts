@@ -1,8 +1,10 @@
+import { useCallback } from 'react';
 import { useInfiniteQuery, useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { RegistryDefDto, RegistryDefinitionDto, UnitRef } from '@/api/types';
 import { getRegistryRows, type RegistryRow } from '@/features/registries/rows/api';
+import { unitNameById } from '@/features/units/unitChoice';
 import type { ListPart } from '@/shared/ui/listPart';
 
 /**
@@ -47,6 +49,19 @@ export function useUnits(enabled: boolean) {
     queryFn: () => apiFetch<UnitRef[]>('/api/v1/units'),
     enabled,
   });
+}
+
+/**
+ * What a cell of a registry shows. The server sends the code of a unit as its text; the page names a unit as everywhere (`unitNames`), and falls
+ * back to the code while the list is on its way or for a unit that is not in it.
+ */
+export function useCellText(fields: readonly { readonly dataType: string }[]): (field: { readonly dataType: string } | undefined, value: string | null, text: string) => string {
+  const units = useUnits(fields.some((field) => field.dataType === 'Unit')).data;
+
+  return useCallback(
+    (field, value, text) => (field?.dataType === 'Unit' && value !== null && units !== undefined ? unitNameById(units, Number(value)) : undefined) ?? text,
+    [units],
+  );
 }
 
 /**

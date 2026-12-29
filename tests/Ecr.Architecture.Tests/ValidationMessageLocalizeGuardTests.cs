@@ -26,6 +26,9 @@ public sealed class ValidationMessageLocalizeGuardTests
     /// <summary>The reason of a blocked submission, shown before the click: it hides first and translates after that, too.</summary>
     private const string SubmissionTarget = "src/Ecr.Application/Workflow/GetSubmissionTargetHandler.cs";
 
+    /// <summary>The answer of the check itself: it hides first and translates after that, too.</summary>
+    private const string Check = "src/Ecr.Application/Documents/ValidateDocumentHandler.cs";
+
     private const string Call = "ValidationMessageTemplates.Localize(";
 
     private const string Filter = "HiddenValidationIssues.ForViewer(";
@@ -51,11 +54,12 @@ public sealed class ValidationMessageLocalizeGuardTests
             .Order(StringComparer.Ordinal)
             .ToList();
 
-        Assert.Equal([Consumer, SubmissionTarget], callers);
+        Assert.Equal([Consumer, Check, SubmissionTarget], callers);
     }
 
     [Theory]
     [InlineData(Consumer)]
+    [InlineData(Check)]
     [InlineData(SubmissionTarget)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Architecture)]

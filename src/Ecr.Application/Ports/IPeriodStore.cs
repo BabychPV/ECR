@@ -63,6 +63,25 @@ public interface IPeriodStore
     /// <param name="ct">Токен скасування.</param>
     public Task LockProjectCalendarAsync(int projectId, CancellationToken ct) => Task.CompletedTask;
 
+    /// <summary>F328: the row of the project for its archiving: waits for every write that has asked "is it archived" and has not ended.</summary>
+    /// <remarks>
+    /// Those writes keep a shared lock (<c>IDocumentStore.IsProjectArchivedUnderLockAsync</c>), which the lock of
+    /// <see cref="LockProjectCalendarAsync"/> lets pass. What the archiving judges is read after this call. Without a default on purpose:
+    /// a store that doesn't lock would archive a year with a sheet nobody approved.
+    /// </remarks>
+    /// <param name="projectId">The project.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task LockProjectForArchivingAsync(int projectId, CancellationToken ct);
+
+    /// <summary>
+    /// The project with its periods and its policy as they are committed now: it waits for nobody, and nothing of it is saved.
+    /// </summary>
+    /// <remarks>To see whether the calendar needs any work before the row of the project is locked. The default is for stubs without a database.</remarks>
+    /// <param name="projectId">Project.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>null</c> - no such project or policy: the caller goes the locked way, which names what is missing.</returns>
+    public Task<ProjectCalendarCopy?> ReadCalendarCopyAsync(int projectId, CancellationToken ct) => Task.FromResult<ProjectCalendarCopy?>(null);
+
     /// <summary>Додає нові періоди календаря.</summary>
     public void AddRange(IEnumerable<Period> periods);
 
@@ -209,6 +228,28 @@ public interface IPeriodStore
     }
 
     /// <summary>
+    /// The months each document may not be typed into, by the rule of its template and with the months opened for one document alone; a month the project
+    /// does not have counts as closed. The real store asks for all of them in one command.
+    /// </summary>
+    /// <param name="documentIds">Documents.</param>
+    /// <param name="periodKeys">Months.</param>
+    /// <param name="ct">Cancellation.</param>
+    public async Task<IReadOnlyCollection<CalculationTarget>> FindClosedMonthsAsync(
+        IReadOnlyCollection<long> documentIds, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periodKeys);
+        var closed = new List<CalculationTarget>();
+        foreach (var period in periodKeys)
+        {
+            var states = await FindPeriodStatesOfDocumentsAsync(documentIds, period, ct).ConfigureAwait(false);
+            closed.AddRange(states.Where(s => s.Value is null or Ecr.Domain.Enums.PeriodState.Closed)
+                .Select(s => new CalculationTarget(s.Key, new Ecr.Domain.ValueObjects.PeriodKey(period))));
+        }
+
+        return closed;
+    }
+
+    /// <summary>
     /// ✎ D-603/D-118 (пакетний запис): <see cref="HasReopenedSheetAsync"/> для багатьох документів одного періоду —
     /// документи, у яких відповідь «так».
     /// </summary>
@@ -256,10 +297,28 @@ public interface IPeriodStore
     /// </remarks>
     public Task<bool> IsProjectArchivedOrArchivingAsync(int projectId, CancellationToken ct);
 
+    /// <summary>A move of the project to another version of a template has begun and has not ended (the mark in <c>doc.Project</c>).</summary>
+    /// <param name="projectId">The project.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<bool> IsVersionMoveUnfinishedAsync(int projectId, CancellationToken ct);
+
     /// <summary>B69: те саме, що <see cref="IsProjectArchivedOrArchivingAsync"/>, для проєкту документа.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="ct">Токен скасування.</param>
     public Task<bool> IsDocumentProjectArchivedOrArchivingAsync(long documentId, CancellationToken ct);
+
+    /// <summary>What the periods of the document's project are; <c>null</c> - there is no such document, or the store does not say (test doubles).</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<Ecr.Domain.Enums.PeriodKind?> FindPeriodKindAsync(long documentId, CancellationToken ct)
+        => Task.FromResult<Ecr.Domain.Enums.PeriodKind?>(null);
+
+    /// <summary>The same for many documents, in one command; a document that is gone is not in the answer.</summary>
+    /// <param name="documentIds">Documents.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyDictionary<long, Ecr.Domain.Enums.PeriodKind>> FindPeriodKindsAsync(
+        IReadOnlyCollection<long> documentIds, CancellationToken ct)
+        => Task.FromResult<IReadOnlyDictionary<long, Ecr.Domain.Enums.PeriodKind>>(new Dictionary<long, Ecr.Domain.Enums.PeriodKind>());
 
     /// <summary>
     /// ✎ integ-calc-trigger-batch (D-118, пакет): <see cref="IsDocumentProjectArchivedOrArchivingAsync"/> для багатьох
@@ -369,4 +428,16 @@ public sealed record PeriodStateRef(int PeriodKey, Ecr.Domain.Enums.PeriodState 
 /// місяць означало б поділити на 28 днів замість 91 — усі <c>г/с</c> у звіті
 /// стали б утричі більшими (ФВ-16.11a, D-112).
 /// </remarks>
-public sealed record PeriodBounds(DateOnly PeriodStart, DateOnly PeriodEnd);
+public sealed record PeriodBounds(DateOnly PeriodStart, DateOnly PeriodEnd)
+{
+    /// <summary>
+    /// The calendar month of a period of one month; <c>null</c> - it is longer. The number of a period is not its month: 2 is also the second quarter.
+    /// </summary>
+    public int? SingleMonth
+        => PeriodStart.Year == PeriodEnd.Year && PeriodStart.Month == PeriodEnd.Month ? PeriodStart.Month : null;
+}
+
+/// <summary>A project with its periods and its policy that belongs to no unit of work: changing it saves nothing.</summary>
+/// <param name="Project">Project, periods loaded.</param>
+/// <param name="Policy">Its policy.</param>
+public sealed record ProjectCalendarCopy(Project Project, PeriodPolicy Policy);

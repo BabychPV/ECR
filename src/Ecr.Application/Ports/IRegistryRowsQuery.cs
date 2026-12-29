@@ -51,6 +51,13 @@ public interface IRegistryRowsQuery
     /// </remarks>
     public Task<RegistryEntryHistorySlice> ReadEntryHistoryAsync(long registryEntryId, CancellationToken ct);
 
+    /// <summary>The record as it was at a moment, without its values: what a form was opened with (D01).</summary>
+    /// <param name="registryEntryId">Record.</param>
+    /// <param name="asOfUtc">System moment.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The record, not tracked; <c>null</c> - there was none, or its history does not reach that far.</returns>
+    public Task<RegistryEntry?> FindEntryAsOfAsync(long registryEntryId, DateTime asOfUtc, CancellationToken ct);
+
     /// <summary>
     /// Сторінка видимих записів ПЛОСКОГО довідника (без композиції) за <c>Id</c>: відбір, порядок і
     /// пагінація — у SQL (P1-4), а не над усім довідником у пам'яті.

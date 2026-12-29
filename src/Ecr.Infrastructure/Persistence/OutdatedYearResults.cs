@@ -12,7 +12,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// </summary>
 /// <remarks>
 /// The mark (<see cref="CellChangeOrigins.ReadByOtherMonth"/>) is written per sheet, so a column of the sheet that does not read the change
-/// is named too, and the number itself may turn out the same: the text says only that an input was changed. Where a run has compared the numbers
+/// is named too, and the number itself may turn out the same: the text says only that an input was changed. A value put back is no change, as in
+/// <see cref="ApprovedReadsMark"/>; the mark itself stays. Where a run has compared the numbers
 /// (<see cref="ICalculationIssueStore.YearResultHeld"/>), its entry stands alone.
 /// </remarks>
 internal static class OutdatedYearResults
@@ -72,7 +73,22 @@ internal static class OutdatedYearResults
                           JOIN aud.CellChange e WITH (FORCESEEK (IX_CellChange_DocPeriodChanged (DocumentId, PeriodKey, ChangedAt)))
                             ON e.DocumentId = a.DocumentId AND e.PeriodKey = p.PeriodKey AND e.ChangedAt > run.inputs
                           LEFT JOIN doc.TableRow er ON er.PeriodKey = e.PeriodKey AND er.Id = e.TableRowId
+                          -- A value put back is no change: the first old value since then against the value of today, numbers as numbers.
+                          CROSS APPLY (SELECT TOP (1) f.OldValue
+                                       FROM aud.CellChange f WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
+                                       WHERE f.DocumentId = e.DocumentId AND f.TableRowId = e.TableRowId AND f.ColumnDefId = e.ColumnDefId
+                                         AND f.PeriodKey = e.PeriodKey AND f.ChangedAt > run.inputs
+                                       ORDER BY f.ChangedAt, f.Id) was
+                          CROSS APPLY (SELECT TOP (1) l.NewValue
+                                       FROM aud.CellChange l WITH (FORCESEEK (IX_CellChange_Cell (DocumentId, TableRowId, ColumnDefId, ChangedAt)))
+                                       WHERE l.DocumentId = e.DocumentId AND l.TableRowId = e.TableRowId AND l.ColumnDefId = e.ColumnDefId
+                                         AND l.PeriodKey = e.PeriodKey AND l.ChangedAt > run.inputs
+                                       ORDER BY l.ChangedAt DESC, l.Id DESC) today
                           WHERE p.ProjectId = x.j AND p.PeriodKey > a.PeriodKey AND p.PeriodKey < (a.PeriodKey / 100 + 1) * 100
+                            AND ISNULL(was.OldValue, N'') <> ISNULL(today.NewValue, N'')
+                            AND NOT (TRY_CONVERT(decimal(38, 12), was.OldValue) IS NOT NULL AND TRY_CONVERT(decimal(38, 12), today.NewValue) IS NOT NULL
+                                     AND TRY_CONVERT(decimal(38, 12), was.OldValue) = TRY_CONVERT(decimal(38, 12), today.NewValue)
+                                     AND EXISTS (SELECT 1 FROM cfg.ColumnDef ec WHERE ec.Id = e.ColumnDefId AND ec.DataType <> 0))   -- 0: String
                             AND NOT EXISTS (SELECT 1 FROM doc.TableInstance ei
                                             JOIN doc.TableRow late ON late.PeriodKey = a.PeriodKey AND late.TableInstanceId = i.Id AND late.RowKey = er.RowKey
                                                  AND late.IsDeleted = 0 AND late.RowDefId IS NULL AND late.Id > a.ApprovedRowMark

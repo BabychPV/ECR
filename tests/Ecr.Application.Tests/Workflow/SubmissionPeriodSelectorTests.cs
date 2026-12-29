@@ -118,7 +118,7 @@ public sealed class SubmissionPeriodSelectorTests
             (Feb, PeriodState.Open, DocumentStatus.Approved),
             (Mar, PeriodState.Scheduled, DocumentStatus.Draft));
 
-        var months = SubmissionPeriodSelector.MonthColumns(calendar, sheet, year: 2026, _ => true);
+        var months = SubmissionPeriodSelector.MonthColumns(calendar, sheet, year: 2026, (_, _) => true);
 
         Assert.Equal(
             [("JAN", (byte)1, Jan, DocumentStatus.Submitted), ("FEB", (byte)2, Feb, DocumentStatus.Approved), ("MAR", (byte)3, Mar, DocumentStatus.Draft)],
@@ -134,9 +134,9 @@ public sealed class SubmissionPeriodSelectorTests
         var sheet = Sheet(TableLayoutKind.MonthsInColumns, tableId: 7);
         var calendar = Calendar((Jan, PeriodState.Grace, DocumentStatus.Submitted));
 
-        Assert.Empty(SubmissionPeriodSelector.MonthColumns(calendar, sheet, year: 2025, _ => true));
+        Assert.Empty(SubmissionPeriodSelector.MonthColumns(calendar, sheet, year: 2025, (_, _) => true));
 
-        var month = Assert.Single(SubmissionPeriodSelector.MonthColumns(calendar, sheet, year: 2026, _ => true));
+        var month = Assert.Single(SubmissionPeriodSelector.MonthColumns(calendar, sheet, year: 2026, (_, _) => true));
         Assert.Equal(Jan, month.PeriodKey);
     }
 
@@ -148,7 +148,7 @@ public sealed class SubmissionPeriodSelectorTests
         var sheet = Sheet(TableLayoutKind.MonthsInColumns, tableId: 7);
         var calendar = Calendar(PeriodKind.Quarterly, ProjectStatus.Active, (Jan, PeriodState.Open, DocumentStatus.Submitted));
 
-        Assert.Empty(SubmissionPeriodSelector.MonthColumns(calendar, sheet, year: 2026, _ => true));
+        Assert.Empty(SubmissionPeriodSelector.MonthColumns(calendar, sheet, year: 2026, (_, _) => true));
     }
 
     [Fact]
@@ -159,9 +159,44 @@ public sealed class SubmissionPeriodSelectorTests
         var calendar = Calendar((Jan, PeriodState.Grace, DocumentStatus.Submitted));
 
         Assert.Empty(SubmissionPeriodSelector.MonthColumns(
-            calendar, Sheet(TableLayoutKind.PerPeriodInstance, tableId: 7), year: 2026, _ => true));
+            calendar, Sheet(TableLayoutKind.PerPeriodInstance, tableId: 7), year: 2026, (_, _) => true));
         Assert.Empty(SubmissionPeriodSelector.MonthColumns(
-            calendar, Sheet(TableLayoutKind.MonthsInColumns, tableId: 7), year: 2026, id => id != 7));
+            calendar, Sheet(TableLayoutKind.MonthsInColumns, tableId: 7), year: 2026, (id, _) => id != 7));
+    }
+
+    /// <summary>F337: a sheet of source events has no month columns, but a month of it is submitted and approved like any other.</summary>
+    [Fact]
+    [Trait("Requirement", "F337")]
+    public void A_sheet_of_source_events_has_the_months_of_the_calendar()
+    {
+        var sheet = Sheet(TableLayoutKind.PerPeriodInstance, tableId: 7);
+        var calendar = Calendar((Jan, PeriodState.Grace, DocumentStatus.Submitted), (Feb, PeriodState.Open, DocumentStatus.Draft));
+
+        var months = SubmissionPeriodSelector.EventTableMonths(calendar, sheet, year: 2026, new HashSet<int> { 7 }, (_, _) => true);
+
+        Assert.Equal(
+            [(7, string.Empty, (byte)1, Jan, DocumentStatus.Submitted), (7, string.Empty, (byte)2, Feb, DocumentStatus.Draft)],
+            months.Select(m => (m.TableDefId, m.ColumnCode, m.MonthNumber, m.PeriodKey, m.SheetStatus)));
+        Assert.Empty(SubmissionPeriodSelector.EventTableMonths(calendar, sheet, year: 2026, new HashSet<int>(), (_, _) => true));
+        Assert.Empty(SubmissionPeriodSelector.EventTableMonths(calendar, sheet, year: 2026, new HashSet<int> { 7 }, (_, _) => false));
+    }
+
+    /// <summary>The state of a sheet in a month is told only when the reader sees the table in that month.</summary>
+    [Fact]
+    [Trait("Requirement", "F337")]
+    public void A_month_the_table_is_closed_in_has_no_state()
+    {
+        var calendar = Calendar((Jan, PeriodState.Grace, DocumentStatus.Submitted), (Feb, PeriodState.Open, DocumentStatus.Approved));
+
+        Assert.Equal(
+            [Feb],
+            SubmissionPeriodSelector.MonthColumns(calendar, Sheet(TableLayoutKind.MonthsInColumns, tableId: 7), year: 2026, (_, month) => month != Jan)
+                .Select(m => m.PeriodKey));
+        Assert.Equal(
+            [Feb],
+            SubmissionPeriodSelector.EventTableMonths(
+                    calendar, Sheet(TableLayoutKind.PerPeriodInstance, tableId: 7), year: 2026, new HashSet<int> { 7 }, (_, month) => month != Jan)
+                .Select(m => m.PeriodKey));
     }
 
     /// <summary>
@@ -177,7 +212,7 @@ public sealed class SubmissionPeriodSelectorTests
         var yearly = Calendar(PeriodKind.Yearly, ProjectStatus.Active, (Jan, PeriodState.Open, DocumentStatus.Approved));
         var sheet = Sheet(TableLayoutKind.MonthsInColumns, tableId: 7);
 
-        Assert.Empty(SubmissionPeriodSelector.MonthColumns(yearly, sheet, year: 2026, _ => true));
+        Assert.Empty(SubmissionPeriodSelector.MonthColumns(yearly, sheet, year: 2026, (_, _) => true));
         Assert.Equal(
             [(7, "JAN", (byte)1), (7, "FEB", (byte)2), (7, "MAR", (byte)3)],
             SubmissionPeriodSelector.MonthColumnCodes(sheet, _ => true).Select(c => (c.TableDefId, c.ColumnCode, c.MonthNumber)));

@@ -47,6 +47,9 @@ public sealed class SourceUnitConverterTests
             () => SourceUnitConverter.EnsureDeclaredUnit(KilogramId, "t", Catalog(), @"\Site\Stack|Flow"));
 
         Assert.Equal("ECR-INT-0422", error.ErrorCode);
+
+        // G01-E9: the person knows the unit by its code, not by its number in the catalogue.
+        Assert.Equal("kg", error.Details!["declaredUnitCode"]);
     }
 
     [Fact]

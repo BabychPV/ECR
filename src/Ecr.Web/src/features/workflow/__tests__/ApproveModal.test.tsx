@@ -93,6 +93,13 @@ afterEach(() => {
 });
 
 describe('ApproveModal: the decision belongs to the numbers the person saw', () => {
+  it('F183L1: says that some changes may be missing, also when it lists none', async () => {
+    show({ list: () => json({ ...NothingChangedSinceSubmission, mayMissEntries: true }) });
+    const dialog = await changesAreRead(await openDialog());
+
+    expect(dialog.querySelector('[data-approve-may-miss]')?.textContent).toContain('inspector.sheetHistoryMayMiss');
+  });
+
   it('a) shows the cells with the source, the changed results and the rows that wait; the approval carries the token of the list', async () => {
     show();
     const dialog = await changesAreRead(await openDialog());

@@ -4,6 +4,7 @@ using System.Text;
 using System.Text.Json;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 
 namespace Ecr.Application.Calculations;
 
@@ -43,6 +44,21 @@ public static class RecalcIntents
     /// </summary>
     public const string SourceState = "SourceState";
 
+    /// <summary>A binding or a row filter has changed: the calculations that ran meanwhile (<see cref="ChangedSettingsIntentHandler"/>).</summary>
+    public const string ChangedSettings = "ChangedSettings";
+
+    /// <summary>A template version has connected columns: the calculations that ran meanwhile (<see cref="Templates.TemplateConnectedIntentHandler"/>).</summary>
+    public const string TemplateConnected = "TemplateConnected";
+
+    /// <summary>A calculation has put a new run of a month into use: tell its readers and mark its submitted sheets, if the calculation could not.</summary>
+    public const string MonthSwitched = "MonthSwitched";
+
+    /// <summary>
+    /// More sheets are not listed in one intent of <see cref="MonthSwitched"/>: then all sheets submitted at that moment are marked, and the sheets of a
+    /// month closed for input go into further intents.
+    /// </summary>
+    internal const int MostSwitchedSheets = 200;
+
     private static readonly JsonSerializerOptions Json = new(JsonSerializerDefaults.Web);
 
     /// <summary>A1 intent.</summary>
@@ -70,8 +86,12 @@ public static class RecalcIntents
     /// <summary>A3 intent.</summary>
     /// <param name="methodologyId">Methodology.</param>
     /// <param name="versionId">The published version.</param>
-    public static RecalcIntent ForMethodologyPublish(int methodologyId, int versionId)
-        => Create(MethodologyPublished, Invariant($"version{versionId}"), new MethodologyPublishedPayload(methodologyId, versionId));
+    /// <param name="at">Moment of the publication, before its months were listed; <c>null</c> - nobody marks months.</param>
+    /// <param name="marked">The publication has marked months itself.</param>
+    /// <param name="stored">Now, right before the commit of the publication; <c>null</c> - not known.</param>
+    public static RecalcIntent ForMethodologyPublish(
+        int methodologyId, int versionId, DateTime? at = null, bool marked = false, DateTime? stored = null)
+        => Create(MethodologyPublished, Invariant($"version{versionId}"), new MethodologyPublishedPayload(methodologyId, versionId, at, marked, stored));
 
     /// <summary>One document and year of a published range.</summary>
     /// <remarks>The key names the periods, not the version: two publishes over the same periods are the same work.</remarks>
@@ -141,6 +161,46 @@ public static class RecalcIntents
     public static RecalcIntent ForSourceState(string target, RegistryImpactRecalculationRequest request, int userId)
         => Create(SourceState, target, new SourceStatePayload(target, request, userId));
 
+    /// <summary>Intent of <see cref="ChangedSettings"/>.</summary>
+    /// <remarks>The moment is in the key: a later change must not take away the look for the calculations of an earlier one.</remarks>
+    /// <param name="change">What was changed, with its identifier.</param>
+    /// <param name="payload">The change.</param>
+    internal static RecalcIntent ForChangedSettings(string change, ChangedSettingsPayload payload)
+        => Create(ChangedSettings, Invariant($"{change}:{payload.At.Ticks}"), payload);
+
+    /// <summary>Intent of <see cref="TemplateConnected"/>.</summary>
+    /// <param name="payload">What was connected.</param>
+    internal static RecalcIntent ForTemplateConnected(TemplateConnectedPayload payload)
+        => Create(TemplateConnected, Invariant($"version{payload.TemplateVersionId}:{payload.Since.Ticks}"), payload);
+
+    /// <summary>Intents of <see cref="MonthSwitched"/>: one, or more when a month closed for input has very many sheets.</summary>
+    /// <remarks>
+    /// The run is in the key: only this switch knows which run it has replaced, so a later one must not take its place. Longer lists are not cut: the
+    /// readers of the whole year are told, or every submitted sheet of it is marked.
+    /// </remarks>
+    /// <param name="payload">What the switch has changed.</param>
+    public static IReadOnlyList<RecalcIntent> ForSwitchedMonth(MonthSwitchedPayload payload)
+    {
+        ArgumentNullException.ThrowIfNull(payload);
+        var closed = (payload.ClosedSheets ?? []).Chunk(MostSwitchedSheets).ToList();
+        var bounded = payload with
+        {
+            SourceMonths = payload.SourceMonths.Count > 12 ? [] : payload.SourceMonths,
+            SourceMonthsUnknown = payload.SourceMonthsUnknown || payload.SourceMonths.Count > 12,
+            Sheets = payload.Sheets.Count > MostSwitchedSheets ? [] : payload.Sheets,
+            AllSubmitted = payload.AllSubmitted || payload.Sheets.Count > MostSwitchedSheets,
+            ClosedSheets = closed.Count > 0 ? closed[0] : null,
+        };
+        var key = Invariant($"doc{payload.DocumentId}:run{payload.RunId}");
+        return
+        [
+            Create(MonthSwitched, key, bounded),
+            .. closed.Skip(1).Select((sheets, i) => Create(
+                MonthSwitched, Invariant($"{key}:closed{i + 1}"),
+                bounded with { TellReaders = false, Sheets = [], AllSubmitted = false, ClosedSheets = sheets })),
+        ];
+    }
+
     /// <summary>Reads a payload.</summary>
     /// <typeparam name="T">Payload type of the kind.</typeparam>
     /// <param name="json">Stored payload.</param>
@@ -172,8 +232,9 @@ public static class RecalcIntents
     /// <summary>A2 payload.</summary>
     public sealed record OpenedPeriodPayload(int ProjectId, IReadOnlyList<int> PeriodKeys);
 
-    /// <summary>A3 payload.</summary>
-    public sealed record MethodologyPublishedPayload(int MethodologyId, int VersionId);
+    /// <summary>A3 payload. One stored without a moment: its publication has looked for the calculations that ran during it by itself.</summary>
+    public sealed record MethodologyPublishedPayload(
+        int MethodologyId, int VersionId, DateTime? At = null, bool Marked = false, DateTime? Stored = null);
 
     /// <summary>A4 payload.</summary>
     public sealed record SourceApprovalPayload(
@@ -182,6 +243,60 @@ public static class RecalcIntents
 
     /// <summary>Payload of <see cref="SourceState"/>.</summary>
     public sealed record SourceStatePayload(string Target, RegistryImpactRecalculationRequest Request, int UserId);
+
+    /// <summary>Payload of <see cref="ChangedSettings"/>.</summary>
+    /// <param name="MethodologyId">Methodology of the binding or the filter.</param>
+    /// <param name="Tables">Tables whose numbers the change can alter.</param>
+    /// <param name="At">Moment of the change, before its months were listed.</param>
+    /// <param name="Marked">The change has marked months itself.</param>
+    /// <param name="FormulasOnly">Only months of a version with the <c>Formulas</c> engine: a row filter reaches no other.</param>
+    public sealed record ChangedSettingsPayload(int MethodologyId, IReadOnlyList<int> Tables, DateTime At, bool Marked, bool FormulasOnly = false);
+
+    /// <summary>Payload of <see cref="TemplateConnected"/>.</summary>
+    /// <param name="TemplateVersionId">The published version.</param>
+    /// <param name="Tables">Tables with the connected columns.</param>
+    /// <param name="Methodologies">Methodologies whose results the columns take.</param>
+    /// <param name="Since">Before the calculated months were listed.</param>
+    /// <param name="Stored">When the intent was stored, right before the commit.</param>
+    public sealed record TemplateConnectedPayload(
+        int TemplateVersionId, IReadOnlyList<int> Tables, IReadOnlyList<int> Methodologies, DateTime Since, DateTime Stored);
+
+    /// <summary>Payload of <see cref="MonthSwitched"/>: identifiers only.</summary>
+    /// <param name="DocumentId">Document.</param>
+    /// <param name="PeriodKey">Month whose run was switched.</param>
+    /// <param name="RunId">The run in use.</param>
+    /// <param name="ReplacedRunId">The run it has replaced; <c>null</c> - the first one.</param>
+    /// <param name="At">Moment of the switch.</param>
+    /// <param name="TellReaders">The document may be read by others.</param>
+    /// <param name="SourceHop">Link of the chain of sources.</param>
+    /// <param name="PersonEdit">A person's change caused it.</param>
+    /// <param name="SourceMonths">Months of the change, as far as they are known.</param>
+    /// <param name="SourceMonthsUnknown">Nobody says the months: those of the whole year.</param>
+    /// <param name="Sheets">Submitted sheets with a changed number.</param>
+    /// <param name="AllSubmitted">Too many to list: all that were submitted.</param>
+    /// <param name="UserId">Who asked for the calculation.</param>
+    /// <param name="ClosedSheets">Sheets with a changed number in a month closed for input; <c>null</c> - none.</param>
+    /// <param name="ReplacedHadNoResults">
+    /// At the switch the replaced run had no result of the document, so finding none later does not mean that they were cleaned up. An intent stored
+    /// before this was known has <c>false</c>.
+    /// </param>
+    public sealed record MonthSwitchedPayload(
+        long DocumentId, int PeriodKey, long RunId, long? ReplacedRunId, DateTime At, bool TellReaders, int SourceHop, bool PersonEdit,
+        IReadOnlyList<int> SourceMonths, bool SourceMonthsUnknown, IReadOnlyList<SwitchedSheet> Sheets, bool AllSubmitted, int? UserId,
+        IReadOnlyList<ClosedSheet>? ClosedSheets = null, bool ReplacedHadNoResults = false);
+
+    /// <summary>A sheet of <see cref="MonthSwitchedPayload"/>.</summary>
+    /// <param name="SheetDefId">Sheet.</param>
+    /// <param name="SheetCopyId">Copy of the sheet; <c>null</c> - the original.</param>
+    /// <param name="PeriodKey">Its month.</param>
+    public sealed record SwitchedSheet(int SheetDefId, long? SheetCopyId, int PeriodKey);
+
+    /// <summary>A sheet of <see cref="MonthSwitchedPayload"/> in a month closed for input.</summary>
+    /// <param name="SheetDefId">Sheet.</param>
+    /// <param name="SheetCopyId">Copy of the sheet; <c>null</c> - the original.</param>
+    /// <param name="PeriodKey">Its month.</param>
+    /// <param name="OnlyYearTotal">Only a number of the year that is kept in this month has changed.</param>
+    public sealed record ClosedSheet(int SheetDefId, long? SheetCopyId, int PeriodKey, bool OnlyYearTotal);
 
     /// <summary>Payload of <see cref="DocumentPeriods"/>.</summary>
     public sealed record DocumentPeriodsPayload(
@@ -201,11 +316,19 @@ public static class RecalcIntents
 /// ⛔ It runs inside the publish request and in one transaction, so its cost must not depend on the number of documents: enqueueing
 /// them here held the job queue for thousands of statements, and a second publish or an edit of the same documents waited for all of
 /// them. The dispatcher takes each part in its own short transaction, and a part that fails is retried without the others.
+/// <para>
+/// G06: a calculation that ran during the publication may have read the version from before. Its months are marked again here, with the parts: a failure or
+/// a stopped process leaves the intent waiting, and with it the look. A month that had no numbers yet is queued with the others. Three commands when
+/// nothing ran, one of them for the tables of the methodology.
+/// </para>
 /// </remarks>
 public sealed class MethodologyPublishedIntentHandler(
     IMethodologyStore methodologies,
     ICalculationBindingStore bindings,
-    IRecalcOutbox outbox) : IRecalcIntentHandler
+    IRecalcOutbox outbox,
+    IBindingMonthStore? bindingMonths = null,
+    ICalculationTrigger? recalculation = null,
+    IClock? clock = null) : IRecalcIntentHandler
 {
     /// <inheritdoc />
     public string Kind => RecalcIntents.MethodologyPublished;
@@ -222,6 +345,28 @@ public sealed class MethodologyPublishedIntentHandler(
         }
 
         var plan = await MethodologyPublishRecalculation.PlanAsync(bindings, methodology, version, ct).ConfigureAwait(false);
+        if (p.At is { } at && bindingMonths is { } months && clock is { } utc)
+        {
+            // Repeated much later: a calculation that began after the commit has read the new version. An older intent does not say when it was stored.
+            DateTime Until()
+                => p.Stored is { } stored && stored + Templates.TemplateOutputConnector.CommitTakes is var committed && committed < utc.UtcNow
+                    ? committed
+                    : utc.UtcNow;
+
+            var tables = await bindings.ListReachedTablesAsync(methodology.Id, ct).ConfigureAwait(false);
+            await OverlappingRunMark
+                .WriteAsync(
+                    months, tables, at, p.Marked,
+                    token => OverlappingRunMark.ListInForceAsync(months, recalculation, tables, at, Until(), methodology, version, token),
+                    published: true)
+                .ConfigureAwait(false);
+
+            // Marked by the publication or just now, but without numbers: the plan has only the calculated months.
+            var going = await months.ListCalculatedDuringAsync(tables, at, Until(), ct).ConfigureAwait(false);
+            plan = MethodologyPublishRecalculation.WithGoing(
+                plan, going.Where(m => ReferenceEquals(methodology.VersionOn(m.PeriodEnd), version)), methodology.Id);
+        }
+
         await outbox.AddDueAsync(RecalcIntents.MethodologyDocument, [.. plan.Select(RecalcIntents.ForMethodologyDocument)], ct).ConfigureAwait(false);
         return new RecalcIntentOutcome(
             true, new PublishRecalculationOutcome(plan.Sum(p => p.PeriodKeys.Count), plan.Count, FailedPeriods: 0, Failed: false));

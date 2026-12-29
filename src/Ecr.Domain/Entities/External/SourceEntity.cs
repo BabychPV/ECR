@@ -208,6 +208,15 @@ public sealed class SourceEntity : Entity<int>
         EntityPath = entityPath;
     }
 
+    /// <summary>
+    /// F338.5: the name to ask the source for. A view is kept in the path when the entity has a code of its own; everything else is asked by its code.
+    /// </summary>
+    /// <remarks>A path in the AF hierarchy (<c>\\Server\Db\…</c>) is not the name of a view.</remarks>
+    public string NameInSource()
+        => Kind == SourceEntityKind.TemplateView && !string.IsNullOrWhiteSpace(EntityPath) && !EntityPath.StartsWith('\\')
+            ? EntityPath.Trim()
+            : Code;
+
     /// <summary>Прив'язує сутність до довідника.</summary>
     /// <param name="registryDefId">Довідник; <c>null</c> — відв'язати.</param>
     public void BindRegistry(int? registryDefId) => RegistryDefId = registryDefId;

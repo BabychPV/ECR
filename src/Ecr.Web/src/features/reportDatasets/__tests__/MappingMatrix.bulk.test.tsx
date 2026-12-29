@@ -1,6 +1,6 @@
 import { useCallback, useMemo, useRef, useState, type JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
+import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TestProviders } from '@/test/render';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
@@ -264,6 +264,8 @@ describe('швидкодія на 532 колонках', () => {
   it('видалення, переміщення й вибір однієї колонки не малюють решту рядків', async () => {
     await show(<Harness count={532} />);
     expect(codesNow()).toHaveLength(532);
+    // The rows come in parts; what is measured is a click on a complete matrix.
+    await waitFor(() => expect(document.querySelector('[data-matrix-rest]')).toBeNull(), { timeout: 30_000 });
 
     const click = (element: HTMLElement): number => {
       calls.kindOf = 0;

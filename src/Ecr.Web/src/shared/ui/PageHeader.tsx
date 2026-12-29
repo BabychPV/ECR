@@ -1,4 +1,4 @@
-import { lazy, Suspense, useContext, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { Suspense, useContext, useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { Anchor, Group, Stack, Text, Title } from '@mantine/core';
 import { Link } from 'react-router-dom';
 import { PageDescriptionContext } from './pageDescription';
@@ -7,6 +7,12 @@ import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { RouteHeadingClass } from '@/shared/theme/routeHeading';
 import { interactedSinceRouteStart } from '@/shared/a11y/routeInteraction';
+import { InlineNotLoaded, lazyPart, type NotLoadedProps } from './lazyPart';
+
+/** The buttons the page gave itself stay, as while the part is loading. */
+function ActionsNotLoaded({ onRetry, again = false, part }: NotLoadedProps<{ readonly actions?: ReactNode }>): JSX.Element {
+  return <>{part.actions}<InlineNotLoaded onRetry={onRetry} again={again} /></>;
+}
 
 /**
  * ⛔ The action cluster is BEHIND `import()`, and that is a budget requirement (`D-132`), not taste.
@@ -23,7 +29,7 @@ import { interactedSinceRouteStart } from '@/shared/a11y/routeInteraction';
  * appear a frame later — and only the pages that
  * ordered them pay for it.
  */
-const PageHeaderActions = lazy(() => import('./PageHeaderActions'));
+const PageHeaderActions = lazyPart(() => import('./PageHeaderActions'), ActionsNotLoaded);
 
 /**
  * Whether the person's last interaction was from the keyboard (`X-37`).

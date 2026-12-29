@@ -38,9 +38,7 @@ public sealed partial class ReaderMonthMarksTests
             await AddFormulaAsync(s, s.MonthColumn, s.Common, kind: 0, offset: null);
         }
 
-        await using var host = await HostAsync(s, Ending.Failed, new TaskCompletionSource());
-        await Assert.ThrowsAsync<JobExecutionException>(
-            () => new QuartzJobAdapter(host, NullLogger<QuartzJobAdapter>.Instance).Execute(LastAttempt(s, CancellationToken.None)));
+        await FailForGoodAsync(s);
 
         var months = await MarkedAsync(s);
         Assert.True(
@@ -48,6 +46,38 @@ public sealed partial class ReaderMonthMarksTests
             $"January is edited, its calculation never succeeds, the script of every month reads {reads}; out of date: "
             + (months.Count == 0 ? "none" : string.Join(", ", months)));
         Assert.Equal(marked, await StaleAsync(s, Mar));
+    }
+
+    /// <summary>
+    /// The scripts take the unwritten formula from a table they read by its name (<c>EDITED</c>): the edit has marked nothing, so the failed job does.
+    /// A script that takes another column of that table (<c>OTHER</c>) has nothing old. With the template as the product reads it: the substitute of the other
+    /// tests has no tables, and so no name to read one by.
+    /// </summary>
+    [Theory]
+    [Trait("Finding", "F338")]
+    [InlineData("Sum(T.EDITED)", true)]
+    [InlineData("Count(T)", true)]
+    [InlineData("Sum(T.OTHER)", false)]
+    public async Task A_job_that_never_succeeds_marks_the_months_that_read_its_formula_by_the_name_of_the_table(string expression, bool marked)
+    {
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await ReadTableByNameAsync(s, expression);
+        await AddFormulaAsync(s, s.MonthColumn, s.Common, kind: 0, offset: null);
+
+        using var memory = new MemoryCache(new MemoryCacheOptions());
+        await using var db = s.Builder.CreateContext();
+        await FailForGoodAsync(s, new MetadataCache(memory, db));
+
+        Assert.Equal(marked ? LaterMonths : None, await MarkedAsync(s));
+        Assert.Equal(marked, await StaleAsync(s, Mar));
+    }
+
+    /// <summary>The month column of January is edited, and the last attempt of the job of its formulas fails.</summary>
+    private async Task FailForGoodAsync(Scenario s, IMetadataCache? metadata = null)
+    {
+        await using var host = await HostAsync(s, Ending.Failed, new TaskCompletionSource(), metadata: metadata);
+        await Assert.ThrowsAsync<JobExecutionException>(
+            () => new QuartzJobAdapter(host, NullLogger<QuartzJobAdapter>.Instance).Execute(LastAttempt(s, CancellationToken.None)));
     }
 
     /// <summary>A page per month: a formula that reads the month before spoils the months after the edited one, a fixed month spoils any.</summary>

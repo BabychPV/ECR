@@ -93,10 +93,11 @@ public sealed partial class RecalculationJob
     /// <param name="projectId">Project of the document.</param>
     /// <param name="period">The month.</param>
     /// <param name="runId">Its run.</param>
+    /// <param name="leftRunId">The run that is there after the commit: H20, a run that changed nothing is not kept.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>The parts as they are after the commit; the caller keeps them only when the transaction committed.</returns>
     private async Task<List<WaitingPart>> SettleWaitingPartsAsync(
-        RecalculationRequest request, int projectId, int period, long runId, CancellationToken ct)
+        RecalculationRequest request, int projectId, int period, long runId, long leftRunId, CancellationToken ct)
     {
         // The switch of a superseded run changes nothing: the newer run settles what it has seen.
         if (!_waitingParts.Exists(p => p.Part.PeriodKeys.Contains(period))
@@ -129,7 +130,7 @@ public sealed partial class RecalculationJob
                         new SqlParameter("@reason", System.Data.SqlDbType.NVarChar, RecalcOutboxItem.ErrorMaxLength)
                         {
                             Value = complete
-                                ? string.Create(CultureInfo.InvariantCulture, $"Settled by run {runId}: the document was recalculated after the publish.")
+                                ? string.Create(CultureInfo.InvariantCulture, $"Settled by run {leftRunId}: the document was recalculated after the publish.")
                                 : DBNull.Value,
                         },
                     ],

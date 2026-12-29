@@ -76,6 +76,47 @@ public sealed class TemplateStructureCacheTests(SqlServerFixture sql)
         Assert.Contains(sheets, s => s.GetProperty("code").GetString() == "SHEET1");
     }
 
+    /// <summary>The symbols of the units in the structure are in the language of the reader, so another language is not "not modified".</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_structure_of_a_published_version_is_kept_for_one_language()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var client = app.CreateClient();
+        var (userName, templateVersionId) = await ArrangeAsync().ConfigureAwait(true);
+        await using (var db = sql.CreateContext())
+        {
+            var version = await db.TemplateVersions.SingleAsync(v => v.Id == templateVersionId).ConfigureAwait(true);
+            version.Publish(1, DateTime.UtcNow);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        var login = await client.PostAsJsonAsync(
+            new Uri("/api/v1/login/local", UriKind.Relative), new { userName, password = LoginPassword }).ConfigureAwait(true);
+        Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
+
+        using var first = await ReadAsync("en", null).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, first.StatusCode);
+        using var again = await ReadAsync("en", first.Headers.ETag).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.NotModified, again.StatusCode);
+        using var other = await ReadAsync("ru", first.Headers.ETag).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, other.StatusCode);
+
+        async Task<HttpResponseMessage> ReadAsync(string language, System.Net.Http.Headers.EntityTagHeaderValue? known)
+        {
+            using var request = new HttpRequestMessage(
+                HttpMethod.Get, new Uri($"/api/v1/template-versions/{templateVersionId}/structure", UriKind.Relative));
+            request.Headers.AcceptLanguage.ParseAdd(language);
+            if (known is not null)
+            {
+                request.Headers.IfNoneMatch.Add(known);
+            }
+
+            return await client.SendAsync(request).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>Користувач із правом <c>Template.Edit</c>/<c>Template.View</c> і чернеткова версія без аркушів.</summary>
     private async Task<(string UserName, int TemplateVersionId)> ArrangeAsync()
     {

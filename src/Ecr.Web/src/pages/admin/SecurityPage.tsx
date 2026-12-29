@@ -1,4 +1,4 @@
-import { Suspense, lazy, useEffect, useMemo, useState, type JSX } from 'react';
+import { Suspense, useEffect, useMemo, useState, type JSX } from 'react';
 import {
   Alert,
   Badge,
@@ -25,12 +25,14 @@ import { UserAdminActions } from '@/features/security/UserAdminActions';
 import { useOpenerFocusReturn } from '@/features/projects/useOpenerFocusReturn';
 import { can, useSession } from '@/shared/session/useSession';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
+import { joinedError } from '@/shared/ui/failedRead';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { showApiError } from '@/shared/ui/notify';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { useUrlState } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /** How many users per request (X-07): a page, not a list ceiling. */
 const UsersPageSize = 200;
@@ -60,7 +62,7 @@ function alertsReasonId(userId: number): string {
  * be worse: `GrantsPanel` draws its own `AsyncBoundary` with a skeleton, and
  * two skeletons in a row would flicker against each other.
  */
-const GrantsPanel = lazy(async () => ({
+const GrantsPanel = lazyPart(async () => ({
   default: (await import('@/pages/admin/GrantsPanel')).GrantsPanel,
 }));
 
@@ -73,7 +75,7 @@ const GrantsPanel = lazy(async () => ({
  * pressed, there is nothing in the tree (a closed `Modal` renders no frames anyway);
  * after the first press — exactly what it was before this edit.
  */
-const UserAccessEditor = lazy(async () => ({
+const UserAccessEditor = lazyPart(async () => ({
   default: (await import('@/features/security/UserAccessEditor')).UserAccessEditor,
 }));
 
@@ -84,22 +86,22 @@ const UserAccessEditor = lazy(async () => ({
  * "Users" or "Grants". While the chunk loads, `AsyncBoundary` has already shown the data, so
  * the pause is a fraction of a second without a skeleton (the same choice as for grants).
  */
-const RoleBrowser = lazy(async () => ({
+const RoleBrowser = lazyPart(async () => ({
   default: (await import('@/features/security/RoleBrowser')).RoleBrowser,
 }));
 
 /** "Session" tab (D-471, logout after inactivity) — behind `import()`: route budget, like the other tabs. */
-const SessionSettingsPanel = lazy(async () => ({
+const SessionSettingsPanel = lazyPart(async () => ({
   default: (await import('@/features/security/SessionSettingsPanel')).SessionSettingsPanel,
 }));
 
 /** ✎ B155: default approval route — behind `import()`, like the other panels: route budget. */
-const ApprovalRouteSection = lazy(async () => ({
+const ApprovalRouteSection = lazyPart(async () => ({
   default: (await import('@/features/approvalRoutes/ApprovalRouteSection')).ApprovalRouteSection,
 }));
 
 /** Roles of catalog groups — behind `import()` for the same reason as grants: route budget. */
-const GroupAssignmentsPanel = lazy(async () => ({
+const GroupAssignmentsPanel = lazyPart(async () => ({
   default: (await import('@/features/security/GroupAssignmentsPanel')).GroupAssignmentsPanel,
 }));
 
@@ -314,7 +316,7 @@ export function SecurityPage(): JSX.Element {
             // ⛔ Role rights are roles × the rights catalog: without the catalog there is only
             // a list of roles with empty groups. So a failure of ANY of the
             // two requests is a failure of the tab, not "draw what arrived".
-            error={roles.error ?? permissionCatalog.error}
+            error={joinedError(roles, permissionCatalog)}
             data={roles.data}
             isEmpty={(all) => all.length === 0}
             emptyTitle={t('security.noRoles')}

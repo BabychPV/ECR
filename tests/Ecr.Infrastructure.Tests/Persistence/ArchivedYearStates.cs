@@ -50,7 +50,7 @@ internal sealed class ArchivedYearStates(string connectionString, TestDocument d
         await ExecuteAsync($"""
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01'
              WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {Period});
-            EXEC arc.usp_ArchiveYear @ProjectId = {document.ProjectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};
+            EXEC arc.usp_ArchiveYear @ProjectId = {document.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};
             """);
         try
         {
@@ -70,7 +70,7 @@ internal sealed class ArchivedYearStates(string connectionString, TestDocument d
         finally
         {
             await ExecuteAsync(
-                $"{beforeReturn} EXEC arc.usp_RestoreYear @ProjectId = {document.ProjectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
+                $"{beforeReturn} EXEC arc.usp_RestoreYear @ProjectId = {document.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
         }
 
         await AskAsync("given back");
@@ -103,8 +103,9 @@ internal sealed class ArchivedYearStates(string connectionString, TestDocument d
         INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt, SheetCopyId)
         SELECT i.PeriodKey, i.Id, i.DocumentId, i.TableDefId, i.CreatedAt, i.ModifiedAt, i.SheetCopyId FROM {Tables("doc")};
         INSERT INTO arc.CellPermitPart (PeriodKey, Id, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom,
-                                        DayTo, ValueNumeric)
-        SELECT PeriodKey, Id, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric
+                                        DayTo, ValueNumeric, MethodologyId, OutputCode, SubstanceEntryId)
+        SELECT PeriodKey, Id, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric,
+               MethodologyId, OutputCode, SubstanceEntryId
           FROM doc.CellPermitPart WHERE PeriodKey = {Period} AND DocumentId = {document.DocumentId};
         """;
 
@@ -140,8 +141,9 @@ internal sealed class ArchivedYearStates(string connectionString, TestDocument d
 
     private string ReturnParts => $"""
         INSERT INTO doc.CellPermitPart (PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom,
-                                        DayTo, ValueNumeric)
-        SELECT PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric
+                                        DayTo, ValueNumeric, MethodologyId, OutputCode, SubstanceEntryId)
+        SELECT PeriodKey, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric,
+               MethodologyId, OutputCode, SubstanceEntryId
           FROM arc.CellPermitPart WHERE PeriodKey = {Period} AND DocumentId = {document.DocumentId};
         """;
 

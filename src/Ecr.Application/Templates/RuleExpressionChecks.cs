@@ -33,7 +33,7 @@ public static class RuleExpressionChecks
         ArgumentNullException.ThrowIfNull(formulaEngine);
 
         var diagnostics = new List<ExpressionDiagnostic>();
-        var scope = new ExpressionScope(formulaEngine, PublishChecks.Snapshot(version), null, null);
+        var scope = new ExpressionScope(formulaEngine, PublishChecks.Snapshot(version), null, null) { IsRule = true };
 
         foreach (var table in PublishChecks.LiveTables(version.Sheets))
         {

@@ -166,6 +166,9 @@ public sealed class RowWindowValueConfiguration : IEntityTypeConfiguration<RowWi
                .HasFilter("[IsCurrent] = 1")
                .HasDatabaseName("UX_RowWindowValue_Current");
 
+        // H09: the values of one mapping, counted before it is deleted and asked for by its key when it is.
+        builder.HasIndex(x => x.RowWindowMapId).HasDatabaseName("IX_RowWindowValue_Map");
+
         builder.HasOne<RowWindowMap>().WithMany().HasForeignKey(x => x.RowWindowMapId)
                .HasConstraintName("FK_RWV_Map");
         builder.HasOne<SourceEntity>().WithMany().HasForeignKey(x => x.SourceEntityId)

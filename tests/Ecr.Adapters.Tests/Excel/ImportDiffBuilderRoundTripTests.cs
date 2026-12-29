@@ -143,7 +143,7 @@ public sealed class ImportDiffBuilderRoundTripTests
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Finding", "Y5-08")]
-    public void Y5_08_ціле_понад_int32_незміненої_книги_не_дає_фантомної_зміни_а_справжня_правка_лишається()
+    public void Y5_08_ціле_понад_int32_незміненої_книги_не_дає_фантомної_зміни_а_правка_відхиляється_в_перегляді()
     {
         // ⛔ `Int` у сховищі - `ValueNumeric decimal(34,16)`, межа int32 там не діє (5 000 000 000: літри, тенге). Доти
         // таке число читалося РЯДКОМ, а `Same` порівнює для Int лише число з числом: фантом
@@ -162,9 +162,10 @@ public sealed class ImportDiffBuilderRoundTripTests
 
         worksheet.Cell(2, 1).Value = 5_000_000_001d;
 
-        var change = Assert.Single(
-            Build(worksheet, table, column, new CellValueData { ValueNumeric = 5_000_000_000m }).Changes);
-        Assert.Equal(5_000_000_001m, change.NewValue);
+        // The write refuses a number outside int32 since 2026-11-04 (`ColumnDef.ValidateValue`, item 6), so the preview does too.
+        var edited = Build(worksheet, table, column, new CellValueData { ValueNumeric = 5_000_000_000m });
+        Assert.Empty(edited.Changes);
+        Assert.Equal(ImportMessageKeys.ExpectsInteger, Assert.Single(edited.Rejected).MessageKey);
     }
 
     [Theory]

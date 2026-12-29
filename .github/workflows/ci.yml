@@ -176,7 +176,7 @@ jobs:
     if: ${{ !(github.event_name == 'workflow_dispatch' && inputs.fast && startsWith(github.ref, 'refs/heads/lane/') && !startsWith(github.ref, 'refs/heads/lane/integ-')) && !(github.event_name == 'pull_request' && startsWith(github.head_ref, 'rc/')) && needs.gate.outputs.skip != 'true' }}
     runs-on: ubuntu-24.04
     # ✎ 2026-10-23 (правило 7 CLAUDE.md 12.10: завислі > 45 хв скасовувати): ліміт від зависань;
-    # api-N ≈ 20–23 хв (✎ 2026-11-21, вісім частин; ціль ≤ 25 хв), core-persistence-1/2 ≈ 20 хв кожна. Без ключа діє типові 360 хв.
+    # api-N ≈ 20–23 хв (✎ 2026-11-21, вісім частин; ціль ≤ 25 хв), core-persistence-1/2/3 ≈ 20–25 хв кожна. Без ключа діє типові 360 хв.
     timeout-minutes: 40
     strategy:
       fail-fast: false
@@ -194,18 +194,21 @@ jobs:
           # «хвіст» ~15 хв, job 19–20 хв). Дві частини — взаємні заперечення фільтра в
           # `verify-all.ps1`; складання повторюється в кожній (раннери ізольовані).
           # ✎ 2026-12-06 (b48): core-persistence ішов 38 хв при таймауті 40 — розділено на дві частини за першою
-          # літерою класу (A–D / решта), по ≈ 760 с суми кожна. Склад — tools/verify-all.ps1, сторож CiCoreShardsTests.
+          # літерою класу; 2026-12-28: A to N / the rest; 2026-12-29: the classes in D are part 3. Склад — tools/verify-all.ps1, сторож CiCoreShardsTests.
           - part: core-persistence-1
             only: "-Only 'Складання','Тести Infrastructure (Persistence 1)'"
             build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
           - part: core-persistence-2
             only: "-Only 'Складання','Тести Infrastructure (Persistence 2)'"
             build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
+          - part: core-persistence-3
+            only: "-Only 'Складання','Тести Infrastructure (Persistence 3)'"
+            build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
           # ✎ 2026-11-30 (ci-core-timeout): `Ecr.Infrastructure.Tests.Jobs.*` і `…Reporting.*` винесено з
           # `core` (core йшов 31–39 хв і двічі скасовувався таймаутом раннера; Infrastructure.Tests — єдиний
           # «хвіст», ≈ 1560 с суми одним процесом). Склад — у `tools/verify-all.ps1`, сторож `CiCoreShardsTests`.
-          # fx-tests-live-collation: this part (the job queue, its locks and most of the raw SQL) runs on the collation of
-          # databases created without COLLATE; the others run on the reference one. Guard: VarcharParameterGuardTests.
+          # Both parts with the job tests run on the collation of databases created without COLLATE; the others run on the reference
+          # one. It is set by the steps of tools/verify-all.ps1, whatever stands here. Guard: LiveCollationCoverageTests.
           - part: core-jobs-1
             only: "-Only 'Складання','Тести Infrastructure (Jobs 1)'"
             build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
@@ -213,8 +216,11 @@ jobs:
           - part: core-jobs-2
             only: "-Only 'Складання','Тести Infrastructure (Jobs 2)'"
             build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
-          - part: core-reporting
-            only: "-Only 'Складання','Тести Infrastructure (Reporting)'"
+          - part: core-reporting-1
+            only: "-Only 'Складання','Тести Infrastructure (Reporting 1)'"
+            build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
+          - part: core-reporting-2
+            only: "-Only 'Складання','Тести Infrastructure (Reporting 2)'"
             build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
           - part: scenarios
             only: "-Only 'Складання','Сценарії директиви №09 (довідково)'"

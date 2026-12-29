@@ -3,6 +3,7 @@ import { Alert, Anchor, Button, Collapse, Group, Stack, Text } from '@mantine/co
 import type { DocumentTableDto } from '@/api/types';
 import type { FormulaErrorIssue } from '@/features/calculationIssues/api';
 import { copyFieldsOf } from '@/features/documents/sheetCopies/sheetCopyTypes';
+import { usePeriodName, type PeriodName } from '@/features/documents/documentPeriod';
 import { calcErrorCause, calcErrorSourceText, changedCellText, isApprovedNumber, isMark, isNotCalculated, isYearNumber } from '@/features/grid/calcError';
 import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
@@ -101,7 +102,7 @@ export function mergeSameErrors(errors: readonly FormulaErrorIssue[]): FormulaEr
   for (const error of errors) {
     const key =
       error.kind === 'Error'
-        ? ['E', error.columnCode, error.errorCode, error.formula ?? '', inputsText(error)].join('\u0001')
+        ? ['E', error.columnCode, error.errorCode, error.formula ?? '', inputsText(error), error.miss?.registry ?? '', error.miss?.value ?? ''].join('\u0001')
         : [isNotCalculated(error) ? 'N' : isYearNumber(error) ? 'Y' : isApprovedNumber(error) ? 'A' : 'B', error.rowKey, error.columnCode, error.source?.tableCode, error.source?.rowKey, error.source?.columnCode]
             .map((part) => part ?? '')
             .join('\u0001');
@@ -121,7 +122,7 @@ export function mergeSameErrors(errors: readonly FormulaErrorIssue[]): FormulaEr
 }
 
 /** Description of one cell's error in words: cause (or source for "not updated"), formula, inputs, since when. */
-function describe(error: FormulaErrorIssue): string {
+function describe(error: FormulaErrorIssue, periodName: PeriodName): string {
   const parts: string[] = [];
   if (isNotCalculated(error)) {
     parts.push(t('document.formulaErrors.notCalculated'));
@@ -131,7 +132,7 @@ function describe(error: FormulaErrorIssue): string {
     parts.push(
       error.source === null || error.source === undefined
         ? t('document.formulaErrors.approvedHidden')
-        : t('document.formulaErrors.approvedBy', { source: changedCellText(error.source) }),
+        : t('document.formulaErrors.approvedBy', { source: changedCellText(error.source, periodName) }),
     );
   } else if (error.kind === 'Blocked') {
     parts.push(
@@ -140,7 +141,7 @@ function describe(error: FormulaErrorIssue): string {
         : t('document.formulaErrors.blockedBy', { source: calcErrorSourceText(error.source) }),
     );
   } else {
-    parts.push(calcErrorCause(error.errorCode));
+    parts.push(calcErrorCause(error.errorCode, error.miss));
   }
 
   if (error.formula !== null && error.formula !== undefined) {
@@ -219,6 +220,7 @@ export function FormulaErrorsBanner({
   embedded = false,
 }: FormulaErrorsBannerProps): JSX.Element | null {
   const groups = useMemo(() => groupFormulaErrors(errors, tables), [errors, tables]);
+  const periodName = usePeriodName();
   const storageKey = storageKeyOf(userId);
   const [collapsed, setCollapsed] = useState(() => readCollapsed(storageKey));
 
@@ -263,7 +265,7 @@ export function FormulaErrorsBanner({
                   {cell}
                 </Text>
                 {': '}
-                {describe(error)}
+                {describe(error, periodName)}
                 {tableInstanceId !== null && (
                   <>
                     {' '}

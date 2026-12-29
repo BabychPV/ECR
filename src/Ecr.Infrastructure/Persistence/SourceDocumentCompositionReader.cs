@@ -165,26 +165,29 @@ public sealed class SourceDocumentCompositionReader(
             var months = System.Text.Json.JsonSerializer.Serialize(all.SelectMany(y => Enumerable.Range(1, 12).Select(m => (y * 100) + m)));
             var gaps = System.Text.Json.JsonSerializer.Serialize(
                 all.SelectMany(y => new[] { new[] { y * 100, y * 100 }, new[] { (y * 100) + 13, (y * 100) + 99 } }));
-            var read = await db.Database.SqlQuery<LiveInstance>($"""
-                    WITH src AS (SELECT d.Id, CAST(CASE WHEN p.PeriodKind = {(byte)PeriodKind.Monthly} THEN 1 ELSE 0 END AS bit) AS Monthly
+
+            // A condition of its own for the project: the index of the templates is sought by both.
+            var ofProject = projectId is null ? string.Empty : "AND d.ProjectId = {4}";
+            var read = await db.Database.SqlQuery<LiveInstance>(System.Runtime.CompilerServices.FormattableStringFactory.Create($$"""
+                    WITH src AS (SELECT d.Id, CAST(CASE WHEN p.PeriodKind = {0} THEN 1 ELSE 0 END AS bit) AS Monthly
                                    FROM doc.Document AS d WITH (INDEX (IX_Document_Template), FORCESEEK)
                                   INNER LOOP JOIN doc.Project AS p ON p.Id = d.ProjectId
-                                  WHERE (d.TemplateId = {templateId} OR d.TemplateId IS NULL)
-                                    AND ({projectId} IS NULL OR d.ProjectId = {projectId}) AND p.ExcludeFromSources = 0)
+                                  WHERE (d.TemplateId = {1} OR d.TemplateId IS NULL)
+                                    {{ofProject}} AND p.ExcludeFromSources = 0)
                     SELECT i.Id, i.DocumentId, i.TableDefId, i.PeriodKey AS PeriodKeyValue, src.Monthly
                       FROM src
-                     CROSS JOIN OPENJSON({months}) WITH (PeriodKey int '$') AS k
+                     CROSS JOIN OPENJSON({2}) WITH (PeriodKey int '$') AS k
                      INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                            ON i.PeriodKey = k.PeriodKey AND i.DocumentId = src.Id
                      WHERE i.SheetCopyId IS NULL
                     UNION ALL
                     SELECT i.Id, i.DocumentId, i.TableDefId, i.PeriodKey, src.Monthly
                       FROM src
-                     CROSS JOIN OPENJSON({gaps}) WITH (Lo int '$[0]', Hi int '$[1]') AS g
+                     CROSS JOIN OPENJSON({3}) WITH (Lo int '$[0]', Hi int '$[1]') AS g
                      INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey)))
                            ON i.PeriodKey >= g.Lo AND i.PeriodKey <= g.Hi AND i.DocumentId = src.Id
                      WHERE i.SheetCopyId IS NULL
-                    """).ToListAsync(ct).ConfigureAwait(false);
+                    """, (byte)PeriodKind.Monthly, templateId, months, gaps, projectId)).ToListAsync(ct).ConfigureAwait(false);
             return [.. read.Where(i => streamByTable.ContainsKey(i.TableDefId))
                 .Select(i => new SourceInstance(i.Id, i.DocumentId, i.TableDefId, i.PeriodKeyValue, i.Monthly, null))];
         }
@@ -313,17 +316,21 @@ public sealed class SourceDocumentCompositionReader(
             // ще не закомітила, T2 узяла 101 і закомітила — кількість і максимум після коміту T1 ті самі. Сума ж
             // (порядок-незалежна) міняється на кожному закоміченому оновленні рядка (нова версія ≠ стара). Один прохід по
             // рядках без їх читання в пам'ять; списки — JSON-параметрами (`OPENJSON`, як в інших місцях проєкту).
-            var periodsJson = System.Text.Json.JsonSerializer.Serialize(periodKeys);
-            var instancesJson = System.Text.Json.JsonSerializer.Serialize(instanceIds);
+            // ✎ F213: pairs of month and table and a seek for each. With two separate lists the server took the stamp from every row of the database, also with
+            // fresh statistics: 521 pages beside 50,000 rows of others and 2,085 beside 200,000, now 16. The price is 2 to 3 pages for each own row (the
+            // version is not in the index): 1,200 own rows 2,580 pages beside 20,000 rows and not 238, in a shorter time (7 and 49 ms).
+            var instancesJson = System.Text.Json.JsonSerializer.Serialize(
+                chosen.Where(i => i.Archived is null).Select(i => new[] { i.PeriodKeyValue, i.Id }));
             async Task<(RowStamp Stamp, List<(long DocumentId, int PeriodKey, long RunId)> Runs)> StampAsync()
             {
                 var rowStampRead = instanceIds.Count == 0 ? new RowStamp(0, null, null) : await db.Database.SqlQuery<RowStamp>($"""
                         SELECT COUNT_BIG(*) AS Cnt, MAX(r.RowVersion) AS MaxVersion,
                                SUM(CAST(CAST(r.RowVersion AS bigint) AS decimal(38, 0))) AS SumVersion
-                        FROM doc.TableRow AS r
+                        FROM (SELECT DISTINCT j.PeriodKey, j.TableInstanceId
+                                FROM OPENJSON({instancesJson}) WITH (PeriodKey int '$[0]', TableInstanceId bigint '$[1]') AS j) AS k
+                        INNER LOOP JOIN doc.TableRow AS r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                                ON r.PeriodKey = k.PeriodKey AND r.TableInstanceId = k.TableInstanceId
                         WHERE r.IsDeleted = 0
-                          AND r.PeriodKey IN (SELECT CAST([value] AS int) FROM OPENJSON({periodsJson}))
-                          AND r.TableInstanceId IN (SELECT CAST([value] AS bigint) FROM OPENJSON({instancesJson}))
                         """).FirstAsync(ct).ConfigureAwait(false);
 
                 var runsRead = new List<(long DocumentId, int PeriodKey, long RunId)>();
@@ -346,7 +353,7 @@ public sealed class SourceDocumentCompositionReader(
             // the consumer records the source state at start (SourceStateJson), so the next press will recalculate it.
             var (stamp, currentRuns) = job is not null && foreign
                 ? await job.GetOrAddAsync(
-                        $"{scope}|source-composition:stamp:g{job.ForeignGeneration}:{approvedOnly}|{periodsJson}|{instancesJson}", StampAsync, ct)
+                        $"{scope}|source-composition:stamp:g{job.ForeignGeneration}:{approvedOnly}|{instancesJson}", StampAsync, ct)
                     .ConfigureAwait(false)
                 : await StampAsync().ConfigureAwait(false);
             var rowCount = stamp.Cnt;
@@ -537,8 +544,8 @@ public sealed class SourceDocumentCompositionReader(
             // екземпляр — лише коли власник не має значення; різні значення одного рівня — значення немає (як
             // MonthRowResultOverlay), а не «перше». Власник береться з уже обраних екземплярів — жодного зайвого запиту.
             var entered = found;
-            found = OwnerFirst(found, chosen.Where(i => i.Monthly && yearLayoutTables.Contains(i.TableDefId))
-                .ToDictionary(i => (i.TableDefId, i.PeriodKeyValue), i => i.Id));
+            found = OwnerFirst(found, chosen.Where(i => i.Monthly)
+                .ToDictionary(i => (i.TableDefId, i.PeriodKeyValue), i => i.Id), yearLayoutTables);
 
             // ✎ land-gas-silent-zero: місяці потоків, де все введене — нулі (після вибору власника місяця); рядків складу не змінює.
             // Місяць, де копії показника суперечать (OwnerFirst лишив його без значення), не «порожній»: хоч одна копія не нуль.
@@ -570,7 +577,10 @@ public sealed class SourceDocumentCompositionReader(
                 }
 
                 var values = new Dictionary<string, decimal>(StringComparer.OrdinalIgnoreCase);
-                foreach (var f in group.OrderBy(f => f.Ordinal))
+                // The database gives the rows in any order: of two pages of a year the earliest one counts, as in OwnerFirst.
+                foreach (var f in group.OrderBy(f => f.Ordinal)
+                             .ThenBy(f => instanceById.TryGetValue(f.InstanceId, out var page) ? page.PeriodKeyValue : int.MaxValue)
+                             .ThenBy(f => f.InstanceId))
                 {
                     values.TryAdd(f.Cell.RowKey, f.Cell.Value);
                 }
@@ -599,12 +609,17 @@ public sealed class SourceDocumentCompositionReader(
     /// </summary>
     /// <param name="found">Знайдені значення з екземпляром-джерелом (0 — синтетичний нуль паритету).</param>
     /// <param name="owners">
-    /// (таблиця, період) → екземпляр для таблиць, де правило діє (місячний проєкт, версія <c>YearWithMonthColumns</c>);
+    /// (таблиця, період) → екземпляр для таблиць, де правило діє (місячний проєкт);
     /// таблиці поза ним — як до P1 (перше значення).
+    /// </param>
+    /// <param name="yearLayoutTables">
+    /// F217: tables of a yearly layout; there two other pages that disagree give no value. With a page for each month the first one is taken, as
+    /// before, so that no number disappears: that of the earliest month, then of the lowest page, whatever the order of <paramref name="found"/>.
     /// </param>
     internal List<(int Year, int TableDefId, int Ordinal, SourceDocumentCell Cell, long InstanceId)> OwnerFirst(
         List<(int Year, int TableDefId, int Ordinal, SourceDocumentCell Cell, long InstanceId)> found,
-        IReadOnlyDictionary<(int TableDefId, int PeriodKeyValue), long> owners)
+        IReadOnlyDictionary<(int TableDefId, int PeriodKeyValue), long> owners,
+        IReadOnlySet<int> yearLayoutTables)
     {
         if (owners.Count == 0)
         {
@@ -612,6 +627,7 @@ public sealed class SourceDocumentCompositionReader(
         }
 
         var routedTables = owners.Keys.Select(k => k.TableDefId).ToHashSet();
+        var periodOf = owners.ToDictionary(o => o.Value, o => o.Key.PeriodKeyValue);
         var keep = new HashSet<int>();
         var groups = found
             .Select((f, index) => (f, index))
@@ -628,7 +644,7 @@ public sealed class SourceDocumentCompositionReader(
                 tier = [.. group];
             }
 
-            if (tier.Exists(x => x.f.Cell.Value != tier[0].f.Cell.Value))
+            if (yearLayoutTables.Contains(group.Key.TableDefId) && tier.Exists(x => x.f.Cell.Value != tier[0].f.Cell.Value))
             {
                 if (logger is not null)
                 {
@@ -638,7 +654,10 @@ public sealed class SourceDocumentCompositionReader(
                 continue;
             }
 
-            keep.Add(tier[0].index);
+            keep.Add(tier
+                .OrderBy(x => periodOf.GetValueOrDefault(x.f.InstanceId, int.MaxValue))
+                .ThenBy(x => x.f.InstanceId)
+                .First().index);
         }
 
         return [.. found.Where((f, index) => !routedTables.Contains(f.TableDefId) || keep.Contains(index))];

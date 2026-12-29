@@ -1,6 +1,6 @@
 import type { components } from '@/api/schema';
 import { originLabel } from '@/features/audit/CellChangesTable';
-import { formatPeriodKey } from '@/shared/format';
+import { periodNameOf, type PeriodName } from '@/features/documents/documentPeriod';
 import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
@@ -50,32 +50,39 @@ function causeText(cause: string): string {
   }
 }
 
-function line(sheet: string, month: number | null, cause: string, at: string | null, by: string | null): string {
-  const name = month === null ? sheet : t('workflow.outOfDate.sheet', { sheet, month: formatPeriodKey(month) });
+function line(nameOf: PeriodName, sheet: string, month: number | null, cause: string, at: string | null, by: string | null): string {
+  const name = month === null ? sheet : t('workflow.outOfDate.sheet', { sheet, month: nameOf(month) });
   return `${name}: ${[causeText(cause), at === null ? '' : formatDateTime(at), by ?? ''].filter((part) => part !== '').join(', ')}`;
 }
 
 /** A change of a sheet the person sees only a part of comes without its time and its person: said so, not left out. */
-function changeLine(sheet: string, month: number | null, cause: string, at: string | null, by: string | null): string {
-  const text = line(month === null ? t('workflow.outOfDate.sheetOtherMonth', { sheet }) : sheet, month, cause, at, by);
+function changeLine(
+  nameOf: PeriodName,
+  sheet: string,
+  month: number | null,
+  cause: string,
+  at: string | null,
+  by: string | null,
+): string {
+  const text = line(nameOf, month === null ? t('workflow.outOfDate.sheetOtherMonth', { sheet }) : sheet, month, cause, at, by);
   return at === null ? `${text} (${t('workflow.outOfDate.partly')})` : text;
 }
 
 /** One line per sheet: what changed, when and by whom; the changed reference data; then the sheets that were not calculated again. */
-export function outOfDateLines(facts: OutOfDateFacts): readonly string[] {
+export function outOfDateLines(facts: OutOfDateFacts, nameOf: PeriodName = periodNameOf): readonly string[] {
   return [
     ...facts.changes.map((c) =>
-      changeLine(localized(c.sheetName) || c.sheetCode, c.periodKey ?? null, c.cause, c.changedAt ?? null, c.changedBy ?? null),
+      changeLine(nameOf, localized(c.sheetName) || c.sheetCode, c.periodKey ?? null, c.cause, c.changedAt ?? null, c.changedBy ?? null),
     ),
-    ...facts.registries.map((r) => line(localized(r.name) || r.code, null, 'registry', r.changedAt, null)),
+    ...facts.registries.map((r) => line(nameOf, localized(r.name) || r.code, null, 'registry', r.changedAt, null)),
     ...facts.behind.map((b) =>
-      line(localized(b.sheetName) || b.sheetCode, null, b.neverCalculated ? 'neverCalculated' : 'notCalculatedAgain', null, null),
+      line(nameOf, localized(b.sheetName) || b.sheetCode, null, b.neverCalculated ? 'neverCalculated' : 'notCalculatedAgain', null, null),
     ),
   ];
 }
 
 /** The reason of an approval in the history: the text of a person as it is, the facts of an out-of-date sheet in words. */
-export function approvalReasonText(reason: string | null | undefined): string {
+export function approvalReasonText(reason: string | null | undefined, nameOf: PeriodName = periodNameOf): string {
   if (reason == null || !reason.startsWith(Word)) return reason ?? '';
   let record: OutOfDateRecord;
   try {
@@ -99,7 +106,7 @@ export function approvalReasonText(reason: string | null | undefined): string {
     ...record.s.map((e) => {
       const sheet = localized(e.t == null ? null : { values: { ...e.t } }) || e.s;
       const change = !['registry', 'notCalculatedAgain', 'neverCalculated'].includes(e.w);
-      return (change ? changeLine : line)(sheet, e.m ?? null, e.w, e.at ?? null, e.by ?? null);
+      return (change ? changeLine : line)(nameOf, sheet, e.m ?? null, e.w, e.at ?? null, e.by ?? null);
     }),
     ...(more > 0 ? [t('workflow.outOfDate.more', { count: String(more) })] : []),
     ...(record.h > 0 ? [t('workflow.outOfDate.hidden', { count: String(record.h) })] : []),

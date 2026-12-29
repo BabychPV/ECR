@@ -77,6 +77,7 @@ namespace Ecr.Application.Ports;
 /// (рядок видалено, період в архіві), а не технічний ключ (GUID чи згенерований <c>p1-T3_00-0020</c>). Рядок шаблону
 /// лишає свій код; колонки вже немає — <c>false</c> (невідомо).
 /// </param>
+/// <param name="PeriodKind">Name of the <c>PeriodKind</c> of the project (J17), filled by the list; <c>null</c> - not known.</param>
 public sealed record CellChangeView(
     DateTime ChangedAt,
     int PeriodKey,
@@ -109,7 +110,8 @@ public sealed record CellChangeView(
     Ecr.Domain.ValueObjects.LocalizedText? OldValueLabelL10n = null,
     Ecr.Domain.ValueObjects.LocalizedText? NewValueLabelL10n = null,
     [property: System.Text.Json.Serialization.JsonIgnore] long? TableInstanceId = null,
-    bool RowAddedByUser = false);
+    bool RowAddedByUser = false,
+    string? PeriodKind = null);
 
 /// <summary>
 /// ✎ AC-8: колонка, яку змінювали в документі у вікні, — варіант фільтра «Column» (незалежно від завантажених сторінок
@@ -422,6 +424,17 @@ public interface IAuditReader
     /// <param name="ct">Токен скасування.</param>
     public Task<IReadOnlyList<StructureChangeView>> ReadStructureChangesAsync(
         IReadOnlyList<string> entityTypes, int entityId, int limit, CancellationToken ct);
+
+    /// <summary>
+    /// B18: whether the archive of the journal holds a change of this entity since a moment. <see cref="ReadStructureChangesAsync"/> reads only what is not
+    /// archived yet, so its caller has to say that the list is not whole.
+    /// </summary>
+    /// <param name="entityType">Type of the entity.</param>
+    /// <param name="entityId">Entity.</param>
+    /// <param name="since">The moment, UTC.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>false</c> also when the account of the service may not read the archive; that is in the log of the service.</returns>
+    public Task<bool> HasArchivedStructureChangeAsync(string entityType, int entityId, DateTime since, CancellationToken ct);
 
     /// <summary>
     /// Source set switches (<c>SwitchSourceSet</c>, <c>FR-13.10</c>) that name a registry.

@@ -4,6 +4,8 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import type { ReactNode } from 'react';
 import { buildRequest, useCellPatch } from '../useCellPatch';
 import type { PatchCellsResponse } from '@/api/types';
+import { historyOf, seaWaterRow } from '@/features/permits/history/__tests__/historyFixture';
+import { permitHistoryKey } from '@/features/permits/history/permitHistoryRead';
 
 /**
  * Visible save state (`B-35`, `#38`).
@@ -94,5 +96,28 @@ describe('useCellPatch — видимий індикатор', () => {
     });
 
     expect(result.current.status).toBe('error');
+  });
+});
+
+describe('F07: a number saved by hand in place of a calculated one that two permits share', () => {
+  const month = seaWaterRow().splitMonths[0]!;
+  const divided = { columnCode: 'Feb', total: '12.4', parts: ['5.4', '7'], isSplit: true, isCalculated: true };
+
+  it.each([
+    ['the divided number', 'Feb', true],
+    ['another cell of the row', 'Mar', false],
+  ])('the parts are asked for at once: %s', async (_, columnCode, stale) => {
+    respond({ appliedCells: 1, rowVersions: { R1: '0x02' }, validation: [] });
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    client.setQueryData(permitHistoryKey(7, 202602), historyOf(seaWaterRow({ splitMonths: [{ ...month, columnCodes: [], cells: [divided] }] })));
+    const { result } = renderHook(() => useCellPatch(7), {
+      wrapper: ({ children }: { children: ReactNode }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
+    });
+
+    await act(async () => {
+      await result.current.patch(buildRequest(700, 202602, [{ rowKey: 'R1', columnCode, value: '15', isEmpty: false, baseVersion: '0x01' }]));
+    });
+
+    expect(client.getQueryState(permitHistoryKey(7, 202602))?.isInvalidated).toBe(stale);
   });
 });

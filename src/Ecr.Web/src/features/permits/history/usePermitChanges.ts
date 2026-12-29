@@ -1,6 +1,8 @@
 import { useMutation, useQueryClient, type QueryClient } from '@tanstack/react-query';
 import { EcrApiError } from '@/api/client';
 import { ensureRows } from '@/features/grid/paging/pagedRows';
+import type { PendingEdit } from '@/features/grid/cellPatchRequest';
+import { cellKey, discardPendingEdit, pendingRejections, wasSent } from '@/features/grid/pendingStore';
 import { refreshAfterDataChange } from '@/features/grid/refreshAfterDataChange';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import {
@@ -92,16 +94,23 @@ export function useUndoHeaderPermit(documentId: number, periodKey: number) {
   });
 }
 
+/** What a split window saves. */
+export interface CellSplitsSave {
+  readonly body: SaveCellSplitsRequest;
+  /** The refused number the window has NAMED to the person: the parts take its place. Without it nothing typed is dropped. */
+  readonly named?: { readonly tableInstanceId: number; readonly edit: PendingEdit } | null;
+}
+
 /** j2: save the parts of month cells. The refusal is shown in the dialog (`handled`). */
 export function useSaveCellSplits(documentId: number) {
   const queryClient = useQueryClient();
 
   return useMutation({
     meta: { handled: true },
-    mutationFn: (body: SaveCellSplitsRequest) => saveCellSplits(documentId, body),
+    mutationFn: ({ body }: CellSplitsSave) => saveCellSplits(documentId, body),
     // Refused because somebody saved the month in between: the dialog shows both sets, so it needs the stored one. Awaited:
     // the refusal reaches the dialog together with the fresh values.
-    onError: async (error, body) => {
+    onError: async (error, { body }) => {
       if (!(error instanceof EcrApiError) || error.conflicts.length === 0) return;
       const rowsOf = new Map<number, string[]>();
       for (const item of body.items) rowsOf.set(item.tableInstanceId, [...(rowsOf.get(item.tableInstanceId) ?? []), item.rowKey]);
@@ -113,8 +122,15 @@ export function useSaveCellSplits(documentId: number) {
         queryClient.refetchQueries({ queryKey: permitHistoryKey(documentId, body.periodKey) }),
       ]);
     },
-    onSuccess: (history, body) => {
+    onSuccess: (history, { body, named }) => {
       queryClient.setQueryData(permitHistoryKey(documentId, body.periodKey), history);
+
+      // ⛔ The one number the server refused for this month is replaced by the parts. Left behind, it covered the new total in the cell, with
+      // «not saved» over it. ⚠ Only the number the person was shown: a window may be closed while it saves, and another one typed and refused since.
+      if (named != null) {
+        const refused = pendingRejections(named.tableInstanceId, body.periodKey).get(cellKey(named.edit));
+        if (refused !== undefined && wasSent(named.edit, refused.edit)) discardPendingEdit(named.tableInstanceId, body.periodKey, named.edit);
+      }
 
       void refreshAfterPermitChange(queryClient, documentId, body.periodKey);
     },

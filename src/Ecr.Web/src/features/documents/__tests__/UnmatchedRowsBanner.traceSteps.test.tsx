@@ -138,6 +138,41 @@ describe('UnmatchedRowsBanner — StepError і трасування (D-565)', ()
     expect(screen.queryByTestId('step-trace-source-cause')).toBeNull();
   });
 
+  it('F159: a step whose search found nothing names the registry and the value', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(
+          JSON.stringify({
+            runId: 900, recordedMethodologyIds: [41], notRecordedMethodologyIds: [], truncated: false,
+            steps: [
+              {
+                id: 2, stepOrder: 2, stepCode: 'Y', expression: 'REGFIND("STREAMS", row.S)', value: null, error: '#N/A',
+                failed: true, masked: null, substanceEntryId: null, inputs: [], miss: { registry: 'Streams', value: 'Gas B' },
+              },
+            ],
+          }),
+          { status: 200, headers: { 'Content-Type': 'application/json' } },
+        ),
+      ),
+    );
+    show(
+      rows([
+        issue(1, 6, {
+          rowKey: 'R6', kind: 'StepError', stepCode: 'Y', errorCode: '#N/A', affectedCount: 1,
+          methodologyCode: 'M', methodologyId: 41, traceSteps: 'Recorded',
+        }),
+      ]),
+    );
+    await userEvent.click(screen.getByTestId('document-unmatched-rows-toggle'));
+    await userEvent.click(screen.getByTestId('document-step-error-show-step'));
+
+    await waitFor(() => expect(screen.getByTestId('step-trace-step')).toBeDefined());
+    expect(screen.getByTestId('step-trace-step').textContent).toContain(
+      'grid.calcError.cause.notFoundInRegistry (registry=Streams, value=Gas B)',
+    );
+  });
+
   // ✎ docvalue-missing-message (4): #N/A кроку з DOCVALUE — людська причина «немає складу HSE400» (як у картці проблем).
   // Мутація: прибрати блок `step-trace-source-cause` — червоніє.
   it('крок з DOCVALUE і #N/A показує причину HSE400, а не лише код', async () => {

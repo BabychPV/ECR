@@ -1,6 +1,6 @@
 import type { JSX } from 'react';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { cleanup, render, screen } from '@testing-library/react';
+import { cleanup, render, screen, waitFor } from '@testing-library/react';
 import { TestProviders } from '@/test/render';
 import { specFromTable, type DatasetSourceSchema } from '../draftModel';
 import { diagnosticText } from '../diagnosticText';
@@ -58,9 +58,10 @@ function Wide(): JSX.Element {
 
 describe('набір над широким джерелом', () => {
   // ✎ fx-admin-polish-2 AC-6: without load ~3.5 s; under a full CPU (other people's runs) 4-5 times longer - the threshold and timeout have headroom, 20/20.
-  it('матриця на 532 колонки відмальовується з усіма колонками й не повільніше за поріг', { timeout: 60_000 }, () => {
+  it('матриця на 532 колонки відмальовується з усіма колонками й не повільніше за поріг', { timeout: 60_000 }, async () => {
     const started = performance.now();
     render(<Wide />);
+    await waitFor(() => expect(document.querySelector('[data-matrix-rest]')).toBeNull(), { timeout: 45_000 });
     const took = performance.now() - started;
 
     expect(screen.getAllByText(/^C\d{3}$/).length).toBeGreaterThanOrEqual(WIDE);

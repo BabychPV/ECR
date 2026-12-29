@@ -1,5 +1,5 @@
 import { noSourcesYet, SourcesSetupLink } from '@/features/integration/SourcesSetupLink';
-import { Suspense, lazy, useEffect, type JSX } from 'react';
+import { Suspense, useEffect, type JSX } from 'react';
 import { Select, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -10,6 +10,8 @@ import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { PageHeader } from '@/shared/ui/PageHeader';
 import { useUrlNumber } from '@/shared/ui/useUrlState';
 import { t } from '@/shared/i18n';
+import { lazyPart, PanelNotLoaded } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * The entity pipeline is a separate chunk (`D-132`): without a selected entity the screen shows only the selection, and the pipeline would pull into
@@ -19,7 +21,7 @@ import { t } from '@/shared/i18n';
  * `GroupsPage.tsx`.
  */
 const loadEntityPipeline = () => import('@/features/pipeline/EntityPipeline');
-const EntityPipeline = lazy(async () => ({ default: (await loadEntityPipeline()).EntityPipeline }));
+const EntityPipeline = lazyPart(async () => ({ default: (await loadEntityPipeline()).EntityPipeline }), PanelNotLoaded);
 
 /**
  * Data pipeline editor (`FR-14.3`, area 9; `B21` §7).
@@ -52,7 +54,7 @@ export function PipelinePage(): JSX.Element {
   // Pipeline chunk - in advance: the entity is already selected in the URL or the list to choose from has arrived.
   const likely = entityId !== null || sources.data !== undefined;
   useEffect(() => {
-    if (likely) void loadEntityPipeline();
+    if (likely) preloadPart(loadEntityPipeline);
   }, [likely]);
 
   return (

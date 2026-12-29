@@ -3,13 +3,17 @@ import { useReturnFocusOnUnmount } from '@/shared/a11y/focusHooks';
 import { Alert, Anchor, Button, Group, Modal, Progress, Radio, SegmentedControl, Select, Stack, Table, Text, TextInput } from '@mantine/core';
 import { useMutation, useQuery } from '@tanstack/react-query';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { statusKey } from '@/shared/ui/StatusBadge';
 import { PeriodPicker } from '@/shared/ui/PeriodPicker';
-import { formatPeriodKey } from '@/shared/format';
+import { useProjectPeriodName } from '@/features/projects/projectPeriodName';
+import { periodRanges } from './periodRanges';
 import { t } from '@/shared/i18n';
 import { rowKeyText } from '@/features/grid/rowKeyText';
 import { useSettledAction } from '@/features/grid/settleEdits';
+import { JobErrorDetails } from '@/features/jobs/JobErrorDetails';
 import { isActiveJob } from '@/features/jobs/myTasks';
 import { useJobStatus } from '@/features/jobs/useJobStatus';
+import { migrationChangeText } from './migrationChangeText';
 import {
   BackupConfirmationThreshold,
   getVersionMigrationTargets,
@@ -25,6 +29,9 @@ const ShownItems = 50;
 
 /** Kind of a report line: the calculation bindings of the column differ between the versions. */
 const BindingsDiffer = 'BindingsDiffer';
+
+/** Kind of a report line: a column with typed numbers that the next load of a source may replace. */
+const TypedNotRecognised = 'TypedNotRecognised';
 
 /**
  * Label of the refusal reason. Keys are LITERALS, not string assembly: the catalog
@@ -96,12 +103,30 @@ export function itemKindText(kind: string): string {
     // ✎ D-461: a manual value instead of a formula will not move over as manual — the cell is again calculated by the formula of the target version.
     case 'OverrideLost':
       return t('documents.migrateKindOverrideLost');
+    // Point 61: the new version has no formula for a calculated column; the new value names the months.
+    case 'NumberWithoutFormula':
+      return t('documents.migrateKindNumberWithoutFormula');
+    // The same in submitted, approved and closed months: the number goes when such a month is open again and calculated.
+    case 'NumberKeptWithoutFormula':
+      return t('documents.migrateKindNumberKeptWithoutFormula');
+    // Point 61: the year sheet shows such a column from the first month only; the new value names the months.
+    case 'TypedNotOnYearSheet':
+      return t('documents.migrateKindTypedNotOnYearSheet');
     // fx-binding-change-marks-months: the numbers of a submitted or approved sheet would come from other bindings.
     case BindingsDiffer:
       return t('documents.migrateKindBindingsDiffer');
     // F183: the number of values is the number of cells with a number of a person.
     case 'TypedNotRecognised':
       return t('documents.migrateKindTypedNotRecognised');
+    // F342: the path names the cell and its PI source; for a removed column the number of values is the number of its cells.
+    case 'PiSourceRemoved':
+      return t('documents.migrateKindPiSourceRemoved');
+    case 'PiSourceTaken':
+      return t('documents.migrateKindPiSourceTaken');
+    case 'PiSourceNotFitting':
+      return t('documents.migrateKindPiSourceNotFitting');
+    case 'PiSourceSharedVersion':
+      return t('documents.migrateKindPiSourceSharedVersion');
     // An empty cell shows the default value of its column or row, in an approved month too.
     case 'DefaultValue':
       return t('documents.migrateKindDefaultValue');
@@ -417,6 +442,7 @@ export function VersionMigrationDialog({
         {jobFailed && (
           <Alert color="statusError" data-migrate-job-failed="">
             {t('documents.migrateJobFailed', { reason: job.data?.error ?? '' })}
+            {job.data !== undefined && <JobErrorDetails status={job.data} />}
           </Alert>
         )}
 
@@ -482,6 +508,8 @@ function namesTypedNumbers(report: VersionMigrationReport): boolean {
   return (report.warnings ?? []).some((w) => w.code === 'typedNumbersNotRecognised');
 }
 
+type LockedItem = NonNullable<VersionMigrationReport['lockedSheetItems']>[number];
+
 interface OverwriteOfferProps {
   readonly report: VersionMigrationReport;
   readonly busy: boolean;
@@ -540,13 +568,84 @@ function OverwriteOffer({ report, busy, onYes, onNo }: OverwriteOfferProps): JSX
   );
 }
 
+/** One submitted or approved sheet of a month, with the words of the page for the month and the state. */
+function lockedItemText(item: LockedItem, name: (periodKey: number) => string): string {
+  return t('documents.migrateLockedItem', {
+    sheet: item.sheetCode,
+    period: name(item.periodKey),
+    status: t(statusKey('sheet', item.status)),
+  });
+}
+
+/** A list of sheets that is a part says how many more there are and how to see them. */
+function MoreSheets({ total, shown, unseen, of }: {
+  readonly total: number;
+  readonly shown: number;
+  readonly unseen: boolean;
+  readonly of: 'locked' | 'overrides';
+}): JSX.Element | null {
+  if (total <= shown) return null;
+
+  return (
+    <Text size="xs" c="dimmed" role="note" data-migrate-more={of}>
+      {unseen
+        ? t('documents.migrateMoreLockedSheets', { count: total - shown })
+        : t('documents.migrateMoreSheets', { count: total - shown })}
+    </Text>
+  );
+}
+
+/** F268: the approved months that will say "out of date" after the move. Their numbers stay, so this is told and hinders nothing. */
+function ApprovedMarks({ report, name }: {
+  readonly report: VersionMigrationReport;
+  readonly name: (periodKey: number) => string;
+}): JSX.Element | null {
+  const total = report.approvedMarkMonths ?? 0;
+  if (total === 0) return null;
+
+  const shown = (report.approvedMarks ?? []).slice(0, ShownItems);
+  const rest = total - shown.reduce((sum, item) => sum + item.periodKeys.length, 0);
+
+  return (
+    <Alert color="statusWarning" data-migrate-approved-marks="">
+      <Stack gap="xs">
+        <Text size="sm">{t('documents.migrateApprovedMarks')}</Text>
+        {shown.map((item) => (
+          // A new tab: the report of the check stays open.
+          <Anchor
+            size="xs"
+            key={`${String(item.documentId)}|${item.sheetCode}`}
+            href={`/documents/${String(item.documentId)}?periodKey=${String(item.periodKeys[0])}`}
+            target="_blank"
+            rel="noreferrer"
+          >
+            {t('documents.migrateApprovedMarkItem', { document: item.documentId, sheet: item.sheetCode, periods: periodRanges(item.periodKeys, name) })}
+          </Anchor>
+        ))}
+        {rest > 0 && (
+          <Text size="xs" c="dimmed" role="note" data-migrate-more="marks">
+            {t('documents.migrateMoreApprovedMarks', { count: rest })}
+          </Text>
+        )}
+      </Stack>
+    </Alert>
+  );
+}
+
 /** Dry run report: how many documents, what will move, what will hinder. */
 function MigrationReport({ report }: { readonly report: VersionMigrationReport }): JSX.Element {
-  const shown = report.items.slice(0, ShownItems);
+  const periodName = useProjectPeriodName();
+  const name = (periodKey: number): string => periodName(periodKey, report);
+  // The warning about typed numbers sends the person to this list, so their columns are in it also when others come first.
+  const typed = report.items.slice(ShownItems).filter((item) => item.kind === TypedNotRecognised).slice(0, ShownItems);
+  // F342: so does the one about lost PI sources.
+  const piLost = report.items.slice(ShownItems).filter((item) => item.kind.startsWith('PiSource')).slice(0, ShownItems);
+  const shown = [...report.items.slice(0, ShownItems), ...piLost, ...typed];
   const hidden = report.items.length - shown.length;
-  const lockedShown = (report.lockedSheetItems ?? []).filter((item) => item.affected).slice(0, ShownItems);
-  const lockedHidden = (report.lockedSheetsAffected ?? 0) - lockedShown.length;
-  const overridesHidden = (report.lockedOverrideItems ?? []).length - ShownItems;
+  const affected = (report.lockedSheetItems ?? []).filter((item) => item.affected).slice(0, ShownItems);
+  const overridden = (report.lockedOverrideItems ?? []).slice(0, ShownItems);
+  // Sheets this person does not see: returning the listed ones does not bring them into the list.
+  const unseen = (report.warnings ?? []).some((warning) => warning.code === 'moreLockedSheets');
 
   return (
     <Stack gap="xs" data-migrate-report="">
@@ -563,7 +662,7 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
 
       {report.range === 'FromMonth' && report.effectiveFromPeriodKey != null && (
         <Text size="sm" data-migrate-effective={String(report.effectiveFromPeriodKey)}>
-          {t('documents.migrateEffectiveFrom', { period: formatPeriodKey(report.effectiveFromPeriodKey) })}
+          {t('documents.migrateEffectiveFrom', { period: name(report.effectiveFromPeriodKey) })}
         </Text>
       )}
 
@@ -571,8 +670,8 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
         // Q-17 "year family": the requested X does not match the real start - the person must see it BEFORE applying.
         <Alert color="statusWarning" data-migrate-warn-january="">
           {t('documents.migrateWarnEffectiveFromJanuary', {
-            requested: report.fromPeriodKey != null ? formatPeriodKey(report.fromPeriodKey) : '',
-            effective: report.effectiveFromPeriodKey != null ? formatPeriodKey(report.effectiveFromPeriodKey) : '',
+            requested: report.fromPeriodKey != null ? name(report.fromPeriodKey) : '',
+            effective: report.effectiveFromPeriodKey != null ? name(report.effectiveFromPeriodKey) : '',
           })}
         </Alert>
       )}
@@ -588,6 +687,12 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
         // F183: after the move a load of a source may replace numbers a person typed - the list names the columns by their kind.
         <Alert color="statusWarning" data-migrate-warn-typed="">
           {t('documents.migrateWarnTypedNotRecognised')}
+        </Alert>
+      )}
+
+      {(report.warnings ?? []).some((w) => w.code === 'piSourcesLost') && (
+        <Alert color="statusWarning" data-migrate-warn-pi-sources="">
+          {t('documents.migrateWarnPiSourcesLost')}
         </Alert>
       )}
 
@@ -628,6 +733,15 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
         </Alert>
       )}
 
+      <ApprovedMarks report={report} name={name} />
+
+      {(report.warnings ?? []).some((w) => w.code === 'calculationOwed') && (
+        // The list above knows only what the move changes: a calculation that is still owed may mark other approved months.
+        <Alert color="statusWarning" data-migrate-warn-calculation-owed="">
+          {t('documents.migrateWarnCalculationOwed')}
+        </Alert>
+      )}
+
       {report.canApply ? (
         <Alert color="statusSuccess" data-migrate-can-apply="">
           {t('documents.migrateCanApply')}
@@ -648,46 +762,30 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
                     {t('documents.migrateBindingsDifferHint')}
                   </Text>
                 )}
-                {lockedShown.map((item) => (
-                    // A new tab: the report of the check stays open.
-                    <Anchor
-                      size="xs"
-                      key={`${String(item.documentId)}|${item.sheetCode}|${String(item.periodKey)}`}
-                      href={`/documents/${String(item.documentId)}?periodKey=${String(item.periodKey)}`}
-                      target="_blank"
-                      rel="noreferrer"
-                    >
-                      {t('documents.migrateLockedItem', {
-                        sheet: item.sheetCode,
-                        period: item.periodKey,
-                        status: item.status,
-                      })}
-                    </Anchor>
-                  ))}
-                {lockedHidden > 0 && (
-                  <Text size="xs" data-migrate-more-locked="">
-                    {t('documents.migrateMoreLockedSheets', { count: lockedHidden })}
-                  </Text>
-                )}
+                {affected.map((item) => (
+                  // A new tab: the report of the check stays open.
+                  <Anchor
+                    size="xs"
+                    key={`${String(item.documentId)}|${item.sheetCode}|${String(item.periodKey)}`}
+                    href={`/documents/${String(item.documentId)}?periodKey=${String(item.periodKey)}`}
+                    target="_blank"
+                    rel="noreferrer"
+                  >
+                    {lockedItemText(item, name)}
+                  </Anchor>
+                ))}
+                <MoreSheets total={report.lockedSheetsAffected ?? 0} shown={affected.length} unseen={unseen} of="locked" />
               </Stack>
             )}
             {(report.lockedOverridesLost ?? 0) > 0 && (
               <Stack gap="xs" data-migrate-locked-overrides="">
                 <Text size="sm">{t('documents.migrateLockedOverrides', { count: report.lockedOverridesLost ?? 0 })}</Text>
-                {(report.lockedOverrideItems ?? []).slice(0, ShownItems).map((item) => (
+                {overridden.map((item) => (
                   <Text size="xs" key={`o|${String(item.documentId)}|${item.sheetCode}|${String(item.periodKey)}`}>
-                    {t('documents.migrateLockedItem', {
-                      sheet: item.sheetCode,
-                      period: item.periodKey,
-                      status: item.status,
-                    })}
+                    {lockedItemText(item, name)}
                   </Text>
                 ))}
-                {overridesHidden > 0 && (
-                  <Text size="xs" data-migrate-more-overrides="">
-                    {t('documents.migrateMoreLockedSheets', { count: overridesHidden })}
-                  </Text>
-                )}
+                <MoreSheets total={report.lockedOverrideSheets ?? overridden.length} shown={overridden.length} unseen={unseen} of="overrides" />
               </Stack>
             )}
             {report.blockedGrantCount !== null && report.blockedGrantCount !== undefined && report.blockedGrantCount > 0 && (
@@ -715,7 +813,7 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
                   {item.path}
                   {item.field !== null && item.field !== undefined && (
                     <Text span size="xs" c="dimmed">
-                      {` ${item.field}: ${item.oldValue ?? '—'} → ${item.newValue ?? '—'}`}
+                      {` ${migrationChangeText(item.field, item.oldValue, item.newValue)}`}
                     </Text>
                   )}
                   {(item.field === null || item.field === undefined) && item.newValue !== null && item.newValue !== undefined && (
@@ -734,7 +832,7 @@ function MigrationReport({ report }: { readonly report: VersionMigrationReport }
 
       {(hidden > 0 || report.itemsTruncated) && (
         <Text size="xs" c="dimmed">
-          {t('documents.migrateMoreItems', { count: hidden })}
+          {report.itemsTruncated ? t('documents.migrateMoreItemsUnknown') : t('documents.migrateMoreItems', { count: hidden })}
         </Text>
       )}
     </Stack>

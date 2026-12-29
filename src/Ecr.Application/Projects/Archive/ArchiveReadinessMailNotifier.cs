@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Security.Cryptography;
 using System.Text;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Application.Projects.Rollover;
 using Ecr.Domain.Abstractions;
@@ -73,6 +74,22 @@ public sealed class ArchiveReadinessMailNotifier(
     /// <param name="kind">Вид.</param>
     public static string TransferBodyKey(ArchiveTransferMail kind) => $"notifications.archiveTransfer.{Camel(kind)}.body";
 
+    /// <summary>Key of the text for the arguments of the mail: a failure that a person can help has a text of its own (why, what to do).</summary>
+    /// <param name="kind">Kind.</param>
+    /// <param name="args">Arguments of the mail.</param>
+    /// <remarks>
+    /// The numbers are those the procedures of the archive throw: 50022 - the tables were in use, 50023 - a foreign key is missing, 50025 - another
+    /// session holds the archive.
+    /// </remarks>
+    private static string TransferBodyKey(ArchiveTransferMail kind, IReadOnlyDictionary<string, string> args)
+        => (kind, args.GetValueOrDefault("reason")) switch
+        {
+            (ArchiveTransferMail.Failed, "SQL 50022") => "notifications.archiveTransfer.failedInUse.body",
+            (ArchiveTransferMail.Failed, "SQL 50023") => "notifications.archiveTransfer.failedLostKey.body",
+            (ArchiveTransferMail.RestoreDeferred, "SQL 50025") => "notifications.archiveTransfer.restoreDeferredHeld.body",
+            _ => TransferBodyKey(kind),
+        };
+
     /// <summary>Ключі шаблону «не готовий».</summary>
     public const string NotReadySubjectKey = "notifications.projectArchiveNotReady.subject";
 
@@ -90,6 +107,9 @@ public sealed class ArchiveReadinessMailNotifier(
 
     /// <summary>Хвіст переліку понад <see cref="ProjectArchiving.MaxListedSheets"/>: <c>{count}</c>.</summary>
     public const string MoreSheetsKey = "notifications.projectArchiveNotReady.more";
+
+    /// <summary>End of the list for a person who does not see all the sheets: <c>{count}</c> of those not shown.</summary>
+    public const string NotShownKey = "notifications.projectArchiveNotReady.notShown";
 
     /// <summary>Префікс ключа причини: <c>…reason.{ArchiveBlocker}</c> (ім'я переліку з малої).</summary>
     public const string ReasonKeyPrefix = "notifications.projectArchiveNotReady.reason.";
@@ -156,50 +176,96 @@ public sealed class ArchiveReadinessMailNotifier(
 
         // ⚠ Подані-непогоджені — першими: їх закриває погоджувач однією дією.
         var sheets = readiness.SubmittedNotApproved.Concat(readiness.Returned).ToList();
-        var listed = sheets.Take(ProjectArchiving.MaxListedSheets).ToList();
         var blockers = readiness.Blockers(ArchiveMode.Automatic);
+        var recipients = await resolver.ResolveOwnerOrManagersAsync(projectId, ct).ConfigureAwait(false);
+        var users = recipients.Users.Where(u => u.Email).Select(u => u.UserId).ToList();
+        var reachable = users.Count == 0 ? [] : await mailboxes.MailboxesAsync(users, ct).ConfigureAwait(false);
+        if (reachable.Count == 0)
+        {
+            // Nobody has an address: no rights to sheets are read, and nothing is recorded, so that the mail goes as soon as an address is entered.
+            return;
+        }
 
-        var queued = await EnqueueAsync(
-            NotReadyEventCode, NotReadySubjectKey, NotReadyBodyKey, projectId,
-            strings =>
-            {
-                string Text(string key) => strings.GetValueOrDefault(key, key);
-                var lines = listed.Select(s => Text(SheetLineKey)
-                    .Replace("{document}", s.DocumentName, StringComparison.Ordinal)
-                    .Replace("{sheet}", SheetLabel(s), StringComparison.Ordinal)
-                    .Replace("{period}", s.PeriodKey.ToString(CultureInfo.InvariantCulture), StringComparison.Ordinal)
-                    .Replace(
-                        "{status}",
-                        Text(s.IsSubmittedNotApproved ? StatusSubmittedKey : StatusReturnedKey),
-                        StringComparison.Ordinal)
-                    .Replace("{link}", mailboxes.SheetLink(s.DocumentId, new PeriodKey(s.PeriodKey), s.SheetCode), StringComparison.Ordinal));
-                var more = sheets.Count - listed.Count;
-
-                // ⚠ Шаблон — один рядок; переноси навколо переліку (лист — простий текст) додає код.
-                var list = "\n" + string.Join('\n', lines);
-                if (more > 0)
-                {
-                    list += '\n' + Text(MoreSheetsKey).Replace("{count}", Count(more), StringComparison.Ordinal);
-                }
-
-                list += "\n";
-
-                return new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["code"] = projectCode,
-                    ["reasons"] = string.Join("; ", blockers.Select(b => Text(ReasonKey(b)))),
-                    ["count"] = Count(sheets.Count),
-                    ["sheets"] = list,
-                    ["link"] = projects.ProjectLink(projectId),
-                };
-            },
-            ct).ConfigureAwait(false);
+        var queued = 0;
+        foreach (var (group, seen) in await BySheetsSeenAsync([.. reachable.Select(m => m.UserId)], sheets, ct).ConfigureAwait(false))
+        {
+            queued += await ProjectMailQueue
+                .EnqueueAsync(
+                    mailboxes, catalog, outbox, NotReadyEventCode, NotReadySubjectKey, NotReadyBodyKey, group,
+                    texts => NotReadyArgs(texts, projectId, projectCode, readiness, blockers, seen, sheets.Count), ct)
+                .ConfigureAwait(false);
+        }
 
         // ⚠ Адресата з поштою немає — відбиток не пишеться: щойно пошту вкажуть, лист піде наступним прогоном.
         if (queued > 0)
         {
             await notices.SaveAsync(projectId, ArchiveNoticeKind.NotReady, new ArchiveNotice(hash, now), ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>
+    /// People with the same list of sheets get one mail. The mail follows the visibility rule of the page, for the owner of the project too: a person is
+    /// told of the sheets that person sees and of how many more hold the year. Who sees none of them is told the reasons and the number.
+    /// </summary>
+    private async Task<List<(List<int> Users, IReadOnlyList<SheetPeriodStatus> Sheets)>> BySheetsSeenAsync(
+        List<int> users, List<SheetPeriodStatus> sheets, CancellationToken ct)
+    {
+        var groups = new List<(List<int> Users, IReadOnlyList<SheetPeriodStatus> Sheets)>();
+        foreach (var user in users)
+        {
+            var seen = await resolver.SheetsSeenAsync(user, sheets, ct).ConfigureAwait(false);
+            var same = groups.FindIndex(g => g.Sheets.SequenceEqual(seen));
+            if (same < 0)
+            {
+                groups.Add(([user], seen));
+            }
+            else
+            {
+                groups[same].Users.Add(user);
+            }
+        }
+
+        return groups;
+    }
+
+    private Dictionary<string, string> NotReadyArgs(
+        UiStringCatalog texts, int projectId, string projectCode, ArchiveReadiness readiness, IReadOnlyList<ArchiveBlocker> blockers,
+        IReadOnlyList<SheetPeriodStatus> sheets, int total)
+    {
+        string Text(string key) => texts.Strings.GetValueOrDefault(key, key);
+        var listed = sheets.Take(ProjectArchiving.MaxListedSheets).ToList();
+        var lines = listed.Select(s => Text(SheetLineKey)
+            .Replace("{document}", s.DocumentName, StringComparison.Ordinal)
+            .Replace("{sheet}", SheetLabel(s), StringComparison.Ordinal)
+            .Replace("{period}", PeriodName(texts, readiness, s.PeriodKey), StringComparison.Ordinal)
+            .Replace(
+                "{status}",
+                Text(s.IsSubmittedNotApproved ? StatusSubmittedKey : StatusReturnedKey),
+                StringComparison.Ordinal)
+            .Replace("{link}", mailboxes.SheetLink(s.DocumentId, new PeriodKey(s.PeriodKey), s.SheetCode), StringComparison.Ordinal));
+        var more = sheets.Count - listed.Count;
+
+        // ⚠ Шаблон — один рядок; переноси навколо переліку (лист — простий текст) додає код.
+        if (more > 0)
+        {
+            lines = lines.Append(Text(MoreSheetsKey).Replace("{count}", Count(more), StringComparison.Ordinal));
+        }
+
+        if (total > sheets.Count)
+        {
+            lines = lines.Append(Text(NotShownKey).Replace("{count}", Count(total - sheets.Count), StringComparison.Ordinal));
+        }
+
+        var list = "\n" + string.Join('\n', lines) + "\n";
+
+        return new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["code"] = projectCode,
+            ["reasons"] = string.Join("; ", blockers.Select(b => Text(ReasonKey(b)))),
+            ["count"] = Count(total),
+            ["sheets"] = list,
+            ["link"] = projects.ProjectLink(projectId),
+        };
     }
 
     /// <inheritdoc />
@@ -264,7 +330,7 @@ public sealed class ArchiveReadinessMailNotifier(
         {
             _ = await ProjectMailQueue
                 .EnqueueAsync(
-                    mailboxes, catalog, outbox, TransferEventCode(kind), TransferSubjectKey(kind), TransferBodyKey(kind), group,
+                    mailboxes, catalog, outbox, TransferEventCode(kind), TransferSubjectKey(kind), TransferBodyKey(kind, args), group,
                     _ => new Dictionary<string, string>(args, StringComparer.Ordinal) { ["projects"] = list }, ct)
                 .ConfigureAwait(false);
         }
@@ -283,7 +349,7 @@ public sealed class ArchiveReadinessMailNotifier(
         var users = new SortedSet<int>(recipients.Users.Where(u => u.Email).Select(u => u.UserId)) { requestedBy };
         _ = await ProjectMailQueue
             .EnqueueAsync(
-                mailboxes, catalog, outbox, TransferEventCode(kind), TransferSubjectKey(kind), TransferBodyKey(kind), users,
+                mailboxes, catalog, outbox, TransferEventCode(kind), TransferSubjectKey(kind), TransferBodyKey(kind, args), users,
                 _ => new Dictionary<string, string>(args, StringComparer.Ordinal), ct)
             .ConfigureAwait(false);
     }
@@ -296,6 +362,12 @@ public sealed class ArchiveReadinessMailNotifier(
 
     private static string Count(int value) => value.ToString(CultureInfo.InvariantCulture);
 
+    private static string PeriodName(UiStringCatalog texts, ArchiveReadiness readiness, int periodKey)
+    {
+        var key = periodKey.ToString(CultureInfo.InvariantCulture);
+        return UiStringResolver.PeriodName(texts, readiness.PeriodKind.ToString(), key) ?? key;
+    }
+
     private static string SheetLabel(SheetPeriodStatus sheet)
         => sheet.CopyOrdinal > 1
             ? string.Create(CultureInfo.InvariantCulture, $"{sheet.SheetCode} #{sheet.CopyOrdinal}")
@@ -303,7 +375,7 @@ public sealed class ArchiveReadinessMailNotifier(
 
     private async Task<int> EnqueueAsync(
         string eventCode, string subjectKey, string bodyKey, int projectId,
-        Func<IReadOnlyDictionary<string, string>, Dictionary<string, string>> args, CancellationToken ct)
+        Func<UiStringCatalog, Dictionary<string, string>> args, CancellationToken ct)
     {
         var recipients = await resolver.ResolveOwnerOrManagersAsync(projectId, ct).ConfigureAwait(false);
         var mailUsers = recipients.Users.Where(u => u.Email).Select(u => u.UserId).ToList();

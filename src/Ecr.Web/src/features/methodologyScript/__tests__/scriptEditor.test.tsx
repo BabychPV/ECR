@@ -69,7 +69,7 @@ vi.mock('monaco-editor/editor/editor.api', () => {
 const editors = (): FakeEditor[] => state.editors as FakeEditor[];
 
 function props(value: string, onChange: (text: string) => void) {
-  return { value, onChange, diagnostics: [], completion: () => ({ outline: null, tables: [], functions: [], headerFields: [] }), ariaLabel: 'script' } as const;
+  return { value, onChange, diagnostics: [], completion: () => ({ outline: null, tables: [], functions: [] }), ariaLabel: 'script' } as const;
 }
 
 describe('F13: ScriptEditor — синхронізація значення і прибирання', () => {

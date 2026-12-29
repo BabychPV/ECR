@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Jobs/ReportViewsJob.cs
+using System.Diagnostics;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
@@ -52,10 +53,31 @@ public sealed partial class ReportViewsJob(
         if (task.AllTemplates)
         {
             await progress.ReportKeyAsync(0, "jobs.reportViews.all", ct).ConfigureAwait(false);
+            Exception? datasetsFailed = null;
+            var datasetsTried = false;
+            var watch = Stopwatch.StartNew();
             // One template held or failed: the views of the others are new all the same, and the data sets read them.
-            var failedAll = await TryAsync(() => generator.GenerateAllAsync(onlyIfChanged: true, ct)).ConfigureAwait(false);
-            await progress.ReportKeyAsync(90, "jobs.reportViews.datasets", ct).ConfigureAwait(false);
-            var datasetsFailed = await DatasetsAsync(ct).ConfigureAwait(false);
+            var failedAll = await TryAsync(() => generator.GenerateAllAsync(onlyIfChanged: true, StableDoneAsync, ct)).ConfigureAwait(false);
+            if (!datasetsTried)
+            {
+                await StableDoneAsync(false).ConfigureAwait(false);
+            }
+
+            Took(ReportViewsTarget.All, "versions", watch);
+
+            async Task StableDoneAsync(bool everyTemplateTried)
+            {
+                datasetsTried = true;
+                Took(ReportViewsTarget.All, "stable views", watch);
+                await progress.ReportKeyAsync(50, "jobs.reportViews.datasets", ct).ConfigureAwait(false);
+                datasetsFailed = await DatasetsAsync(ct).ConfigureAwait(false);
+                Took(ReportViewsTarget.All, "data sets", watch);
+                if (everyTemplateTried && datasetsFailed is null)
+                {
+                    await progress.ReportKeyAsync(60, OlderVersionsKey, ct).ConfigureAwait(false);
+                }
+            }
+
             NoteSecondFailure(failedAll, datasetsFailed);
             if ((failedAll ?? datasetsFailed) is { } failure)
             {
@@ -80,6 +102,8 @@ public sealed partial class ReportViewsJob(
             // але перший кидається наприкінці — задача стає Failed, а не тихо Succeeded.
             Exception? first = null;
             var steps = versionIds.Count + 1;
+            var target = ReportViewsTarget.Of(task.TemplateId);
+            var watch = Stopwatch.StartNew();
             for (var i = 0; i < versionIds.Count; i++)
             {
                 var versionId = versionIds[i];
@@ -88,6 +112,7 @@ public sealed partial class ReportViewsJob(
                     .ConfigureAwait(false);
                 var failed = await TryAsync(() => generator.GenerateVersionViewsAsync(versionId, ct)).ConfigureAwait(false);
                 first ??= failed;
+                Took(target, $"version {versionId}", watch);
             }
 
             if (versionIds.Count > 0)
@@ -99,6 +124,7 @@ public sealed partial class ReportViewsJob(
                 var failed = await TryAsync(() => generator.GenerateStableViewsAsync(task.TemplateId, versionIds[^1], ct))
                     .ConfigureAwait(false);
                 first ??= failed;
+                Took(target, "stable views", watch);
 
                 // Набори — і тоді, коли стабільні вʼюхи впали: решта шаблонів ціла, а процедура наборів сама лишає
                 // попередню вʼюху там, де джерело не читається.
@@ -106,6 +132,24 @@ public sealed partial class ReportViewsJob(
                 var datasetsFailed = await DatasetsAsync(ct).ConfigureAwait(false);
                 NoteSecondFailure(first, datasetsFailed);
                 first ??= datasetsFailed;
+                Took(target, "data sets", watch);
+
+                // What reports read is new now; the views of other single versions come last (F336). This message says so to rpt.fn_ReportViewRebuilds.
+                if (failed is null && datasetsFailed is null)
+                {
+                    await progress.ReportKeyAsync(95, OlderVersionsKey, ct).ConfigureAwait(false);
+                }
+
+                IReadOnlyList<int> others = [];
+                var unknown = await TryAsync(async () => others = await generator.OtherVersionsAsync(versionIds, ct).ConfigureAwait(false))
+                    .ConfigureAwait(false);
+                first ??= unknown;
+                foreach (var other in others)
+                {
+                    var behind = await TryAsync(() => generator.GenerateVersionViewsAsync(other, ct)).ConfigureAwait(false);
+                    first ??= behind;
+                    Took(target, $"version {other}", watch);
+                }
             }
 
             if (first is not null)
@@ -126,6 +170,23 @@ public sealed partial class ReportViewsJob(
             status?.Settled(task.TemplateId, generation);
         }
     }
+
+    /// <summary>The views that reports and data sets read are done, those of single versions are left; <c>rpt.fn_ReportViewRebuilds</c> looks for it.</summary>
+    public const string OlderVersionsKey = "jobs.reportViews.older";
+
+    /// <summary>One line for each step with its time; the watch starts again.</summary>
+    private void Took(string target, string step, Stopwatch watch)
+    {
+        if (logger is not null)
+        {
+            LogStep(logger, target, step, watch.Elapsed.TotalSeconds);
+        }
+
+        watch.Restart();
+    }
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "ReportViewsJob: {Target}: {Step} took {Seconds:F1} s.")]
+    private static partial void LogStep(ILogger logger, string target, string step, double seconds);
 
     private static Dictionary<string, string> Step(int step, int steps) => new(StringComparer.Ordinal)
     {

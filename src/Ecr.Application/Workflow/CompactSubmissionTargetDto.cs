@@ -13,13 +13,15 @@ namespace Ecr.Application.Workflow;
 /// <param name="CanRecall">Як <see cref="MonthColumnStatusDto.CanRecall"/>.</param>
 /// <param name="CanReturn">Як <see cref="MonthColumnStatusDto.CanReturn"/>.</param>
 /// <param name="UnapprovedSourcePeriodKey">Як <see cref="MonthColumnStatusDto.UnapprovedSourcePeriodKey"/>.</param>
+/// <param name="UnapprovedSourcePeriodKind">As in MonthColumnStatusDto.</param>
 public sealed record MonthStateDto(
     int PeriodKey,
     DocumentStatus SheetStatus,
     bool CanDecide,
     bool CanRecall,
     bool CanReturn,
-    int? UnapprovedSourcePeriodKey);
+    int? UnapprovedSourcePeriodKey,
+    string? UnapprovedSourcePeriodKind = null);
 
 /// <summary>
 /// ✎ perf-doc93: <see cref="SubmissionTargetDto"/> без повторів (<c>GET …/submission-targets/compact</c>): замість
@@ -37,6 +39,7 @@ public sealed record MonthStateDto(
 /// <param name="MonthTables">Таблиці, колонки яких мають стан місяця (у порядку <see cref="MonthColumnCodes"/>).</param>
 /// <param name="AnchorUnapprovedSourcePeriodKey">Як у <see cref="SubmissionTargetDto"/>.</param>
 /// <param name="MonthColumnCodes">Як у <see cref="SubmissionTargetDto"/>.</param>
+/// <param name="AnchorUnapprovedSourcePeriodKind">As in SubmissionTargetDto.</param>
 public sealed record CompactSubmissionTargetDto(
     int? TargetPeriodKey,
     int? NextPeriodKey,
@@ -44,7 +47,8 @@ public sealed record CompactSubmissionTargetDto(
     IReadOnlyList<MonthStateDto> MonthStates,
     IReadOnlyList<int> MonthTables,
     int? AnchorUnapprovedSourcePeriodKey,
-    IReadOnlyList<MonthColumnRefDto>? MonthColumnCodes)
+    IReadOnlyList<MonthColumnRefDto>? MonthColumnCodes,
+    string? AnchorUnapprovedSourcePeriodKind = null)
 {
     /// <summary>
     /// Компактна форма, якщо вона відновлює повну без втрат (стан однаковий у всіх колонок місяця, кожна колонка стану є в
@@ -60,7 +64,7 @@ public sealed record CompactSubmissionTargetDto(
         {
             var state = new MonthStateDto(
                 column.PeriodKey, column.SheetStatus, column.CanDecide, column.CanRecall, column.CanReturn,
-                column.UnapprovedSourcePeriodKey);
+                column.UnapprovedSourcePeriodKey, column.UnapprovedSourcePeriodKind);
             if (states.TryGetValue(column.PeriodKey, out var seen))
             {
                 if (seen != state)
@@ -88,7 +92,7 @@ public sealed record CompactSubmissionTargetDto(
 
         var compact = new CompactSubmissionTargetDto(
             target.TargetPeriodKey, target.NextPeriodKey, target.Periods, [.. states.Values], tables,
-            target.AnchorUnapprovedSourcePeriodKey, target.MonthColumnCodes);
+            target.AnchorUnapprovedSourcePeriodKey, target.MonthColumnCodes, target.AnchorUnapprovedSourcePeriodKind);
 
         // Без втрат — або повна форма: розбіжність (колонка поза кодами, інший порядок) не має мовчки змінити відповідь.
         return compact.Expand().MonthColumns.SequenceEqual(target.MonthColumns) ? compact : null;
@@ -111,12 +115,13 @@ public sealed record CompactSubmissionTargetDto(
             {
                 columns.Add(new MonthColumnStatusDto(
                     code.TableDefId, code.ColumnCode, code.MonthNumber, s.PeriodKey, s.SheetStatus, s.CanDecide,
-                    s.CanRecall, s.CanReturn, s.UnapprovedSourcePeriodKey));
+                    s.CanRecall, s.CanReturn, s.UnapprovedSourcePeriodKey, s.UnapprovedSourcePeriodKind));
             }
         }
 
         return new SubmissionTargetDto(
-            TargetPeriodKey, NextPeriodKey, Periods, columns, AnchorUnapprovedSourcePeriodKey, MonthColumnCodes);
+            TargetPeriodKey, NextPeriodKey, Periods, columns, AnchorUnapprovedSourcePeriodKey, MonthColumnCodes,
+            AnchorUnapprovedSourcePeriodKind);
     }
 }
 

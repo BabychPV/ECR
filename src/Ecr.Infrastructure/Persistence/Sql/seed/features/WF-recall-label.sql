@@ -3,15 +3,15 @@
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'workflow.recallMenuHint', N'en', N'Returns your submitted month to draft while no approver has signed yet.', 1)
+    (N'workflow.recallMenuHint', N'en', N'Returns your submitted period to draft while no approver has signed yet.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'workflow.recallMenuHint', N'ru', N'Возвращает отправленный вами месяц в черновик, пока ни один согласующий не подписал.'),
-    (N'workflow.recallMenuHint', N'kz', N'Жіберген айыңызды ешбір келісуші қол қоймай тұрып нобайға қайтарады.')
+    (N'workflow.recallMenuHint', N'ru', N'Возвращает отправленный вами период в черновик, пока ни один согласующий не подписал.'),
+    (N'workflow.recallMenuHint', N'kz', N'Жіберген кезеңіңізді ешбір келісуші қол қоймай тұрып нобайға қайтарады.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

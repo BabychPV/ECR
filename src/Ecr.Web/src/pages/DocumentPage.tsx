@@ -8,7 +8,7 @@ import { monthsOfSaved, ownerMonthOf } from '@/features/documents/issues/validat
 import { Alert, Button, Code, Group, Skeleton, Stack, Tabs, Text } from '@mantine/core';
 import { useAnchorPending } from '@/features/documents/useAnchorPending';
 import { useAfterFirstSlice } from '@/features/documents/useAfterFirstSlice';
-import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
+import { useMutation, useQueries, useQuery, useQueryClient, type QueryKey } from '@tanstack/react-query';
 import { refreshTableStatus, tableStatusKey } from '@/features/documents/tableStatusKey';
 import { setCalcStatusIfNotNewer } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import '@/features/documents/docHeadRow.css';
@@ -17,6 +17,7 @@ import { problemText } from '@/shared/ui/problemText';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { apiFetch, EcrApiError } from '@/api/client';
 import type {
+  DocumentOpeningDto,
   DocumentPeriodRequest,
   DocumentSummary,
   DocumentTableDto,
@@ -59,6 +60,7 @@ import {
   yearAnchors,
 } from '@/features/documents/yearLayout';
 import { SheetStrip } from '@/features/documents/SheetStrip';
+import { instanceInMonth, isByMonth, monthOfInstance, useTablesByMonth, type PageTable } from '@/features/documents/tablesByMonth';
 import { copyFieldsOf, sheetTabKey } from '@/features/documents/sheetCopies/sheetCopyTypes';
 import {
   chatMessageCountOf,
@@ -79,10 +81,13 @@ import { useUrlNumber, useUrlParamsSetter, useUrlState } from '@/shared/ui/useUr
 import { t } from '@/shared/i18n';
 import { registerHeldEditRevealer, useSettledAction } from '@/features/grid/settleEdits';
 import { NoticeLine } from '@/features/documents/notices/NoticeLine';
+import { DocumentPeriodContext, periodNameOf } from '@/features/documents/documentPeriod';
 import { holdScrollPosition } from '@/features/documents/holdScrollPosition';
 import { currentPeriodKey } from '@/shared/format/currentPeriodKey';
 import { monthQuery } from '@/shared/documentMonth';
-import { forgetMonthColumn, showMonthColumn } from '@/features/workflow/decisionTarget';
+import { forgetMonthColumn, publishChosenMonth, showMonthColumn } from '@/features/workflow/decisionTarget';
+import { InlineNotLoaded, PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
  * Панелі нижче — за `import()`, а не статичним імпортом (`D-132`).
@@ -109,24 +114,24 @@ import { forgetMonthColumn, showMonthColumn } from '@/features/workflow/decision
 /** ✎ perf-live-doc96 (бюджет D-132): запит цілі подання з пакетуванням — лінивий чанк, поза вагою маршруту. */
 const loadWorkflowApi = () => import('@/features/workflow/api');
 
-const SheetCopyBar = lazy(async () => ({
+const SheetCopyBar = lazyPart(async () => ({
   default: (await import('@/features/documents/sheetCopies/SheetCopyBar')).SheetCopyBar,
-}));
+}), PanelNotLoaded);
 
 /** ✎ b27 route-budget: посилання на результати розрахунків («Year» / «All months») — лінивий чанк, відображаються після завантаження сторінки. */
 const loadDocumentResultsLinks = () => import('@/features/calcResults/DocumentResultsLinks');
-const AllMonthsLink = lazy(async () => ({ default: (await loadDocumentResultsLinks()).AllMonthsLink }));
-const YearLayoutChips = lazy(async () => ({ default: (await loadDocumentResultsLinks()).YearLayoutChips }));
+const AllMonthsLink = lazyPart(async () => ({ default: (await loadDocumentResultsLinks()).AllMonthsLink }), InlineNotLoaded);
+const YearLayoutChips = lazyPart(async () => ({ default: (await loadDocumentResultsLinks()).YearLayoutChips }), InlineNotLoaded);
 
 /** ✎ b27 route-budget: позначка «застарілість не визначена» — рідкісний стан (`PartiallyHidden`), код — лінивий чанк. */
-const StaleResultsUndeterminedMark = lazy(async () => ({
+const StaleResultsUndeterminedMark = lazyPart(async () => ({
   default: (await import('@/features/documents/StaleResultsMark')).StaleResultsUndeterminedMark,
-}));
+}), InlineNotLoaded);
 
 const loadCalculationResultsPanel =() => import('@/features/methodologies/CalculationResultsPanel');
-const CalculationResultsPanel = lazy(async () => ({
+const CalculationResultsPanel = lazyPart(async () => ({
   default: (await loadCalculationResultsPanel()).CalculationResultsPanel,
-}));
+}), PanelNotLoaded);
 
 
 /**
@@ -138,9 +143,9 @@ const CalculationResultsPanel = lazy(async () => ({
  * усередині компонента неминучий; лінивим лишається лише сам код панелі.
  */
 const loadDocumentHeaderPanel = () => import('@/features/documents/DocumentHeaderPanel');
-const DocumentHeaderPanel = lazy(async () => ({
+const DocumentHeaderPanel = lazyPart(async () => ({
   default: (await loadDocumentHeaderPanel()).DocumentHeaderPanel,
-}));
+}), PanelNotLoaded);
 
 /**
  * Інспектор документа справа: Issues / History / Info (`UI-25`) — лінивий чанк
@@ -149,14 +154,14 @@ const DocumentHeaderPanel = lazy(async () => ({
  * замовчуванням `.aside`, а над сітками — лише кнопку «K issues».
  */
 const loadDocumentInspector = () => import('@/features/documents/inspector/DocumentInspector');
-const DocumentInspector = lazy(async () => ({
+const DocumentInspector = lazyPart(async () => ({
   default: (await loadDocumentInspector()).DocumentInspector,
-}));
+}), PanelNotLoaded);
 
 /** ✎ TC: чат таблиці — кнопка «Discussion» і права панель; обидва в лінивому чанку (`D-132`), панель — у другому всередині. */
 const loadTableChat = () => import('@/features/tableChat/TableChatEntry');
-const TableChatButton = lazy(async () => ({ default: (await loadTableChat()).TableChatButton }));
-const TableChatHost = lazy(async () => ({ default: (await loadTableChat()).TableChatHost }));
+const TableChatButton = lazyPart(async () => ({ default: (await loadTableChat()).TableChatButton }), InlineNotLoaded);
+const TableChatHost = lazyPart(async () => ({ default: (await loadTableChat()).TableChatHost }), PanelNotLoaded);
 
 /**
  * Поле періоду в шапці — за `import()` (`D-132`): воно тягне `NumberInput`
@@ -168,17 +173,17 @@ const TableChatHost = lazy(async () => ({ default: (await loadTableChat()).Table
  * чанк не прийшов, місце тримає `Skeleton` того ж розміру — шапка не стрибає.
  */
 const loadPeriodPicker = () => import('@/shared/ui/PeriodPicker');
-void loadPeriodPicker();
-const PeriodPicker = lazy(async () => ({ default: (await loadPeriodPicker()).PeriodPicker }));
+preloadPart(loadPeriodPicker);
+const PeriodPicker = lazyPart(async () => ({ default: (await loadPeriodPicker()).PeriodPicker }), InlineNotLoaded);
 // ✎ LAND-YEAR L7a: вибір місяця для «Reopen … for this document» документа «рік» — лише коли є що відкривати (D-132).
-const YearMonthReopen = lazy(async () => ({
+const YearMonthReopen = lazyPart(async () => ({
   default: (await import('@/features/documents/periodReopen/YearMonthReopen')).YearMonthReopen,
-}));
+}), InlineNotLoaded);
 // ✎ b14 doc-notices-compact (замість банера-списку L7c): відкриті для документа місяці року — один чип у шапці,
 // окремим чанком і лише коли такі є (D-132).
-const ReopenedMonthsChip = lazy(async () => ({
+const ReopenedMonthsChip = lazyPart(async () => ({
   default: (await import('@/features/documents/periodReopen/ReopenedMonthsChip')).ReopenedMonthsChip,
-}));
+}), InlineNotLoaded);
 /*
  * B113: заглушка — та сама коробка, що й сам вибір періоду (`.ecr-period`: висота `--ecr-ctl-height`, 28/36 px за
  * щільністю). Була 52 px: поки чанк `PeriodPicker` ще вантажився, шапка була вищою за остаточну, і коли чанк доїжджав,
@@ -193,37 +198,37 @@ const periodPickerFallback = <Skeleton h="var(--ecr-ctl-height, 28px)" w={190} /
  * документа, до відповіді якого панелі однаково немає; поки він не прийшов, місце тримає `Skeleton` висоти панелі.
  */
 const loadDocumentActionBar = () => import('@/features/documents/DocumentActionBar');
-const DocumentMenuActionsHost = lazy(async () => ({
+const DocumentMenuActionsHost = lazyPart(async () => ({
   default: (await import('@/features/documents/DocumentMenuActionsHost')).DocumentMenuActionsHost,
-}));
-void loadDocumentActionBar();
-const DocumentActionBar = lazy(async () => ({ default: (await loadDocumentActionBar()).DocumentActionBar }));
+}), InlineNotLoaded);
+preloadPart(loadDocumentActionBar);
+const DocumentActionBar = lazyPart(async () => ({ default: (await loadDocumentActionBar()).DocumentActionBar }), PanelNotLoaded);
 
 // ✎ D-442 / AN-129: банер невідповідних рядків (D-14) — окремий чанк: він малюється лише за наявності таких
 // рядків, а маршрут після П.1 і П.3 стояв рівно на межі 250 КБ (`D-132`).
 // ✎ AN-129: смуга виконавців (EA-5b) — окремий чанк: без призначень вона нічого не малює (`return null`).
-const ExecutorStrip = lazy(async () => ({
+const ExecutorStrip = lazyPart(async () => ({
   default: (await import('@/features/editAssignments/ExecutorStrip')).ExecutorStrip,
-}));
+}), PanelNotLoaded);
 // PM-11: «З дозволу» + «Оновити з дозволу» — окремий чанк (бюджет маршруту D-132).
-const PermitRefreshStrip = lazy(async () => ({
+const PermitRefreshStrip = lazyPart(async () => ({
   default: (await import('@/features/permits/bindings/PermitRefreshStrip')).PermitRefreshStrip,
-}));
+}), InlineNotLoaded);
 
 // D-132 (batch-1118-1, bundle budget 250.2 KB > 250): the lock banner shows on this page only WITHOUT an active sheet
 // (with a sheet the action bar draws it) — a rare path, so its own chunk instead of the route's static graph.
-const DocumentLockBanner = lazy(async () => ({
+const DocumentLockBanner = lazyPart(async () => ({
   default: (await import('@/features/documents/DocumentLockBanner')).DocumentLockBanner,
-}));
+}), PanelNotLoaded);
 // The same D-132 fix: the service page is only for a missing document (404) - its own chunk.
 const ServiceStatePage = lazy(async () => ({
   default: (await import('@/app/ServiceStatePage')).ServiceStatePage,
 }));
 
 // Feature (j) Ship 2 (jh2/jh3): rows to split after a mid-month header permit change — its own chunk.
-const HeaderSplitBanner = lazy(async () => ({
+const HeaderSplitBanner = lazyPart(async () => ({
   default: (await import('@/features/permits/history/HeaderSplitBanner')).HeaderSplitBanner,
-}));
+}), PanelNotLoaded);
 
 /**
  * Пропозиція повернути загублені правки — сьома лінива панель (`D-132`).
@@ -232,9 +237,9 @@ const HeaderSplitBanner = lazy(async () => ({
  * завжди його код (разом із `restoreEdits`) сторінці не потрібен.
  */
 const loadRestoreEditsBanner = () => import('@/features/grid/RestoreEditsBanner');
-const RestoreEditsBanner = lazy(async () => ({
+const RestoreEditsBanner = lazyPart(async () => ({
   default: (await loadRestoreEditsBanner()).RestoreEditsBanner,
-}));
+}), PanelNotLoaded);
 
 /**
  * Сітка вантажиться окремим чанком.
@@ -324,53 +329,57 @@ function useSheetTablesModule(): GridModuleState & { readonly reload: () => void
  * стан. Grid отримував `undefined` замість екземпляра таблиці.
  */
 /**
- * ⚡ b32 docopen-followup (AC-1): документ без `?periodKey` раніше одразу вантажив ПЕРІОД-ЗАМІНУ (календарний місяць, у проді
- * 202612) — картку, таблиці, перевірку, `submission-target` ×20 і решту, ~40 запитів, — і лише після календаря проєкту
- * переходив на кінцевий період (поточний, а для документа «рік» — якір його року). Ті запити відкидались, але займали з'єднання
- * браузера й сервер. Тому без періоду в адресі спершу з'ясовуємо його: картка БЕЗ періоду (проєкт, розкладка) і календар проєкту,
- * ті самі запити й ключі кешу, що в самій сторінці; період дописується в адресу (той самий перехід, що робив
- * `useProjectCurrentPeriodDefault`), і лише тоді монтується сторінка. Немає картки, календаря чи позначки поточного
- * періоду — сторінка монтується як було (тимчасове значення, T2-12).
+ * C06: a link without `?periodKey` (search, my tasks, a list) opens the document on the current month of its project, a year document on the
+ * first month of that year. The month used to be found by two requests, and only then two more went for it; now one read says the month and
+ * brings the calendar, the card and the tables. They are put where the page looks for them, the month goes into the address, and the page is
+ * mounted with nothing of this left to ask for.
+ *
+ * No answer or no current month: the page is mounted at once and finds the month by itself (`useProjectCurrentPeriodDefault`).
  */
 export function DocumentPage(): JSX.Element {
   const { id } = useParams();
   const documentId = Number(id);
+  const queryClient = useQueryClient();
   const [urlPeriod, setUrlPeriod] = useUrlNumber('periodKey');
   const unresolved = urlPeriod === null;
-  const base = useQuery({
-    queryKey: ['document', documentId, 'base'],
-    queryFn: () => apiFetch<DocumentSummary>(`/api/v1/documents/${documentId}`),
+  const opening = useQuery({
+    queryKey: ['document', documentId, 'opening'],
+    queryFn: async () => {
+      const askedAt = Date.now();
+      const read = await apiFetch<DocumentOpeningDto>(`/api/v1/documents/${documentId}/opening`);
+      // A late answer finds a page that has mounted without it: what the page read meanwhile is newer and stays.
+      const put = (queryKey: QueryKey, part: unknown): void => {
+        if ((queryClient.getQueryState(queryKey)?.dataUpdatedAt ?? 0) <= askedAt) queryClient.setQueryData(queryKey, part);
+      };
+      if (read.calendar?.projectId !== undefined) put(['periods', read.calendar.projectId], read.calendar);
+      if (read.periodKey === null || read.periodKey === undefined) return null;
+      if (read.document !== null) {
+        put(['document', documentId, read.periodKey], read.document);
+        put(['document-tables', documentId, read.periodKey], read.tables);
+      }
+
+      return read.periodKey;
+    },
     enabled: unresolved,
+    // Its parts live under their own keys; the month is asked anew by every such link, for it may have changed meanwhile.
+    gcTime: 0,
+    staleTime: 0,
+    retry: false,
   });
-  const gateProjectId = base.data?.projectId ?? null;
-  const gateCalendar = useQuery({
-    queryKey: ['periods', gateProjectId],
-    queryFn: () => apiFetch<PeriodCalendarDto>(`/api/v1/projects/${String(gateProjectId ?? 0)}/periods`),
-    enabled: unresolved && gateProjectId !== null,
-  });
-  const gateYear = isYearLayout(base.data?.templateLayout);
-  const resolved = currentProjectPeriodKey(
-    gateYear ? yearAnchorCalendar(gateCalendar.data?.periods) : gateCalendar.data?.periods,
-  );
+  const resolved = opening.data ?? null;
 
   useEffect(() => {
     if (unresolved && resolved !== null) setUrlPeriod(resolved);
   }, [unresolved, resolved, setUrlPeriod]);
 
-  // Ні картка, ні календар не дали періоду (немає проєкту в картці, помилка, порожній календар, повільна відповідь) —
-  // сторінка монтується як було, а не чекає вічно.
+  // A slow answer does not hold the page for ever; when it comes, it still leads to the month.
   const [gateGaveUp, setGateGaveUp] = useState(false);
   useEffect(() => {
     if (!unresolved) return undefined;
     const timer = window.setTimeout(() => setGateGaveUp(true), 4000);
     return () => window.clearTimeout(timer);
   }, [unresolved]);
-  const settled =
-    gateGaveUp ||
-    base.isError ||
-    gateCalendar.isError ||
-    (base.data !== undefined && gateProjectId === null) ||
-    (gateCalendar.data !== undefined && resolved === null);
+  const settled = gateGaveUp || opening.isError || opening.data === null;
   if (unresolved && !settled) return <Skeleton h="60vh" radius="sm" data-document-period-pending="" />;
 
   return <DocumentPageBody />;
@@ -440,7 +449,7 @@ function DocumentPageBody(): JSX.Element {
    * префіксом `['validation', id, period]`, тож скидання після дій (дозвіл, перевірка) зачіпає обидва. Копія на місяць —
    * запит і ключ як були.
    */
-  const yearDocument = isYearLayout(summary.data?.templateLayout);
+  const yearDocument = isYearLayout(summary.data?.templateLayout, summary.data?.periodKind);
   // perf-doc-open-requests: the panels read once the layout is known (else the check result was read twice: month, then year) and once the
   // period is the final one (a year document opened by a link to a month goes to its anchor).
   const anchorPending = useAnchorPending(summary.data, periodKey);
@@ -564,7 +573,11 @@ function DocumentPageBody(): JSX.Element {
       const own = result.validations.find((validation) => validation.periodKey === periodKey);
       if (own !== undefined) setFresh({ scope, result: own, at: new Date() });
       // Інші періоди документа — застарілі без перезапиту; період екрана — свіжий з відповіді.
-      void queryClient.invalidateQueries({ queryKey: ['document-tables-status', documentId], refetchType: 'none' });
+      // F337: the month of a table of source events is on the screen too, and the answer has the status of the page period only.
+      void queryClient.invalidateQueries({
+        queryKey: ['document-tables-status', documentId],
+        predicate: (query) => query.queryKey[2] !== periodKey,
+      });
       queryClient.setQueryData(tableStatusKey(documentId, periodKey), result.tableStatus);
       // ✎ огляд #1078 (3): новіший знімок (опитування чипа після старту цього запиту) не перезаписується.
       setCalcStatusIfNotNewer(queryClient, documentId, periodKey, result.calcStatus, askedAt);
@@ -671,25 +684,31 @@ function DocumentPageBody(): JSX.Element {
   // таблиці цього періоду прочитано (`heldToReveal`): `tables.data` до того - чужого періоду.
   const heldToReveal = useRef<HeldEdit | null>(null);
 
+  // The month chooser of the page stands below: it needs the sheet on the screen.
+  const chooseMonthLatest = useRef<(month: number) => void>(() => undefined);
+
   // ✎ UAT 08.11 b2: той самий шлях відкриває рядок із банера «рядки без правила» (`columnCode = null` - перша колонка).
   const revealRow = useCallback(
     (tableInstanceId: number, rowKey: string, columnCode: string | null, keepPage = false): void => {
-      const target = tables.data?.find((table) => table.tableInstanceId === tableInstanceId);
+      // F337: a row of a table of source events is in its own month: the page goes to that month, and the request waits for its table.
+      const inMonth = monthOfInstance(tables.data ?? [], tableInstanceId, periodKey);
+      const target = inMonth?.table ?? tables.data?.find((table) => table.tableInstanceId === tableInstanceId);
       if (target === undefined) return;
+      if (inMonth !== null) chooseMonthLatest.current(inMonth.periodKey);
 
       const targetKey = sheetTabKey(target.sheetCode, copyFieldsOf(target).sheetCopyId);
       if (targetKey !== activeCode) setSheet(targetKey);
       void import('@/features/grid/cellNavigation').then((module) =>
         module.requestCellNavigation({
           tableDefId: target.tableDefId,
-          tableInstanceId: target.tableInstanceId,
+          tableInstanceId,
           rowKey,
           columnCode,
           ...(keepPage ? { keepPage: true } : {}),
         }),
       );
     },
-    [tables.data, activeCode, setSheet],
+    [tables.data, periodKey, activeCode, setSheet],
   );
   const revealHeld = useCallback(
     (held: HeldEdit): void => revealRow(held.tableInstanceId, held.edit.rowKey, held.edit.columnCode),
@@ -711,7 +730,7 @@ function DocumentPageBody(): JSX.Element {
   useEffect(
     () =>
       registerHeldEditRevealer((held) => {
-        if (held.periodKey !== periodKey) {
+        if (held.periodKey !== periodKey && monthOfInstance(tables.data ?? [], held.tableInstanceId, periodKey) === null) {
           heldToReveal.current = held;
           setPeriodKey(held.periodKey);
 
@@ -720,7 +739,7 @@ function DocumentPageBody(): JSX.Element {
 
         revealHeld(held);
       }),
-    [periodKey, setPeriodKey, revealHeld],
+    [periodKey, setPeriodKey, revealHeld, tables.data],
   );
 
   useEffect(() => {
@@ -801,7 +820,8 @@ function DocumentPageBody(): JSX.Element {
   // ✎ D-474, п. 5: документ із розкладкою «рік, місяці в колонках» — одна копія на рік; без `?periodKey` він
   // відкривається на якорі року поточного періоду, а не на поточному місяці. ✎ LAND-YEAR L7a: явний `?periodKey`
   // місяця теж веде на якір (`yearAnchorOf` нижче); подання за місяцем — власний вибір цілі (`submission-target`).
-  const yearLayout = isYearLayout((summary.data ?? baseSummary.data)?.templateLayout);
+  const card = summary.data ?? baseSummary.data;
+  const yearLayout = isYearLayout(card?.templateLayout, card?.periodKind);
   useProjectCurrentPeriodDefault(
     urlPeriod,
     yearLayout ? yearAnchorCalendar(calendar.data?.periods) : calendar.data?.periods,
@@ -837,8 +857,11 @@ function DocumentPageBody(): JSX.Element {
   // відхилення (`periodRejected`) не обов'язкове: досить, що календар завантажено і періоду в ньому немає.
   // Лише за межами діапазону календаря (до першого / після останнього): пропуск усередині не редірект.
   // Без циклу: `nearestPeriod` повертає період із календаря, тож після переходу умова хибна. Порожній календар - `null`.
+  // A link without a month goes to the current month of the project (`useProjectCurrentPeriodDefault`): today, which stands in for it until the
+  // calendar comes, may lie outside the calendar, and the month nearest to it is not the current one.
   const nearestValid =
     projectPeriods !== undefined &&
+    (urlPeriod !== null || currentProjectPeriodKey(calendar.data?.periods) === null) &&
     projectPeriods.length > 0 &&
     (periodKey < projectPeriods[0]! ||
       periodKey > projectPeriods[projectPeriods.length - 1]! ||
@@ -911,7 +934,15 @@ function DocumentPageBody(): JSX.Element {
 
   // ⛔ D1-02: дата чинності довідників у сітці — календарний кінець періоду ІЗ СЕРВЕРА.
   // `periodKey` для квартальних/річних проєктів — не `YYYYMM`, тож виводити дату з нього не можна.
-  const periodEnd = calendar.data?.periods?.find((period) => period.periodKey === periodKey)?.periodEnd ?? null;
+  const calendarPeriod = calendar.data?.periods?.find((period) => period.periodKey === periodKey);
+  const periodEnd = calendarPeriod?.periodEnd ?? null;
+  // A period that is not a month: its days for the texts and dates of the grid and the inspector (the key of quarter 2 looks like February).
+  const periodStart = calendarPeriod?.periodStart ?? null;
+  const longPeriodKind = card?.periodKind === 'Monthly' ? null : (card?.periodKind ?? null);
+  const documentPeriod = useMemo(
+    () => (longPeriodKind === null ? null : { periodKey, kind: longPeriodKind, start: periodStart, end: periodEnd }),
+    [longPeriodKind, periodKey, periodStart, periodEnd],
+  );
 
   // Приймальна 08.11 (i): закритий місяць, відкритий лише для цього документа, — Grace для нього (як на сервері).
   // ✎ D-474: розкладка «рік» — замок документа за річним агрегатом місяців (`AnnualPeriodRule`), а не за станом якоря;
@@ -919,6 +950,7 @@ function DocumentPageBody(): JSX.Element {
   const periodReopen = useDocumentPeriodReopen({
     documentId,
     periodKey,
+    periodKind: longPeriodKind,
     periodState: anchorPending
       ? undefined
       : yearLayout
@@ -1130,6 +1162,26 @@ function DocumentPageBody(): JSX.Element {
   const knownMonths = focusTarget.data?.monthColumns;
   const monthMissing =
     chosenMonth !== null && Array.isArray(knownMonths) && knownMonths.length > 0 && !knownMonths.some((month) => month.periodKey === chosenMonth);
+  // F338: a table opened later starts on this month.
+  useLayoutEffect(() => {
+    publishChosenMonth(documentId, monthMissing ? null : chosenMonth);
+    return () => publishChosenMonth(documentId, null);
+  }, [documentId, chosenMonth, monthMissing]);
+  // F337: the month a table of source events is shown for is the month of the page: the one in the address, otherwise the one the header names.
+  const [headMonth, setHeadMonth] = useState<number | null>(null);
+  const headMonthOfYear = headMonth !== null && Math.trunc(headMonth / 100) === Math.trunc(periodKey / 100) ? headMonth : periodKey;
+  const monthOfYear = chosenMonth !== null && !monthMissing ? chosenMonth : headMonthOfYear;
+  const tableMonth = yearLayout ? monthOfYear : periodKey;
+  const monthEnd = useCallback((key: number) => yearMonths.find((period) => period.periodKey === key)?.periodEnd ?? null, [yearMonths]);
+  const shown = useTablesByMonth(documentId, periodKey, tables.data, tableMonth, monthEnd);
+  const activeTables = useMemo((): readonly PageTable[] => {
+    if (active === undefined || shown.tables === undefined || shown.tables === tables.data) return active?.tables ?? [];
+
+    return shown.tables.filter((table) => table.sheetDefId === active.sheetDefId && copyFieldsOf(table).sheetCopyId === active.sheetCopyId);
+  }, [active, shown.tables, tables.data]);
+  useEffect(() => {
+    chooseMonthLatest.current = chooseMonth;
+  }, [chooseMonth]);
   /** The person goes to a cell of a month (issue, history): this is the month the page stands on from now on. */
   const chooseMonthOf = (tableDefId: number | undefined, columnCode: string | null | undefined, periodOfFinding?: number | null): void => {
     if (!yearLayout) return;
@@ -1213,7 +1265,7 @@ function DocumentPageBody(): JSX.Element {
         <ErrorAlert error={summary.error ?? tables.error} onRetry={refetchBoth} />
         <Group align="flex-end">
           <Button onClick={() => setPeriodKey(recoveryTarget)} data-testid="period-recovery-go">
-            {t('document.periodGoTo', { period: formatPeriodKey(recoveryTarget) })}
+            {t('document.periodGoTo', { period: formatPeriodKey(recoveryTarget, longPeriodKind ?? undefined) })}
           </Button>
           <Suspense fallback={periodPickerFallback}>
             <PeriodPicker size="xs" miw={110} value={periodKey} periods={pickablePeriods} onChange={(value) => setPeriodKey(value ?? periodKey)} />
@@ -1240,7 +1292,7 @@ function DocumentPageBody(): JSX.Element {
   const PendingHost = gridModule.pendingHost;
 
   return (
-    <>
+    <DocumentPeriodContext.Provider value={documentPeriod}>
     {PendingHost !== null && <PendingHost documentId={documentId} ownerUserId={session.data?.userId} />}
     {recovery ?? (
     /*
@@ -1306,12 +1358,12 @@ function DocumentPageBody(): JSX.Element {
               </Suspense>
               {monthMissing && chosenMonth !== null && (
                 <Text size="xs" c="statusWarning" data-month-missing="">
-                  {t('document.yearLink.unavailable', { month: formatPeriodKey(chosenMonth) })}
+                  {t('document.yearLink.unavailable', { month: periodNameOf(chosenMonth, longPeriodKind) })}
                 </Text>
               )}
               {!monthMissing && yearLinkMonth !== null && (
                 <Text size="xs" c="dimmed" data-year-link-notice="">
-                  {t('document.yearLink.notice', { month: formatPeriodKey(yearLinkMonth), year: Math.floor(yearLinkMonth / 100) })}
+                  {t('document.yearLink.notice', { month: periodNameOf(yearLinkMonth, longPeriodKind), year: Math.floor(yearLinkMonth / 100) })}
                 </Text>
               )}
               {/* ✎ b14 doc-notices-compact: відкриті для документа місяці року — чип із діапазонами (замість банера-списку). */}
@@ -1391,6 +1443,7 @@ function DocumentPageBody(): JSX.Element {
             yearLayout={yearLayout}
             decideMonth={decideParam}
             monthInAddress={monthInAddress}
+            onShownMonth={setHeadMonth}
             // ✎ D-6 (п. 9): `?decide` діє один раз — застосовано (чи аркуш змінився) — прибрати з адреси.
             onDecideConsumed={() => setDecideParam(null)}
             workflowOff={document.workflowMode === 'None'}
@@ -1589,7 +1642,7 @@ function DocumentPageBody(): JSX.Element {
           documentId={documentId}
           periodKey={periodKey}
           yearLayout={yearLayout}
-          tables={tables.data ?? []}
+          tables={shown.tables ?? []}
           messages={shownValidation?.messages ?? null}
           checkedAt={validationCheckedAt(!yearDocument && fresh?.scope === scope ? fresh : null, lastValidation.data)}
           validatedSeq={validatedSeq}
@@ -1598,7 +1651,13 @@ function DocumentPageBody(): JSX.Element {
           sheetStates={summary.data?.sheetStates}
           activeSheetKey={active?.key ?? null}
           activeCopyId={active?.sheetCopyId ?? null}
-          onRevealCell={(tableInstanceId, rowKey, columnCode) => {
+          onRevealCell={(tableInstanceId, rowKey, columnCode, month) => {
+            const events = monthOfInstance(tables.data ?? [], tableInstanceId, periodKey);
+            if (events !== null) {
+              // The table of the list is the one on the screen, the cell may be of another month.
+              revealFromIssues(instanceInMonth(events.table, month ?? events.periodKey, periodKey) ?? tableInstanceId, rowKey, columnCode);
+              return;
+            }
             chooseMonthOf(tables.data?.find((table) => table.tableInstanceId === tableInstanceId)?.tableDefId, columnCode);
             revealFromIssues(tableInstanceId, rowKey, columnCode);
           }}
@@ -1620,6 +1679,10 @@ function DocumentPageBody(): JSX.Element {
               (candidate) => candidate.sheetCode === target.sheetCode && candidate.tableCode === target.tableCode,
             );
             if (table === undefined) return;
+            if (isByMonth(table)) {
+              revealRow(instanceInMonth(table, target.periodKey ?? periodKey, periodKey) ?? table.tableInstanceId, target.rowKey, target.columnCode);
+              return;
+            }
 
             chooseMonthOf(table.tableDefId, target.columnCode);
             void import('@/features/grid/cellNavigation').then((module) =>
@@ -1642,6 +1705,11 @@ function DocumentPageBody(): JSX.Element {
             // (`D-132`), і сітки однаково без нього не з'являться.
             const target = tables.data?.find((table) => table.tableDefId === finding.tableDefId);
             if (target === undefined) return;
+            if (isByMonth(target) && finding.rowKey !== null) {
+              revealRow(
+                instanceInMonth(target, finding.periodKey ?? periodKey, periodKey) ?? target.tableInstanceId, finding.rowKey, finding.columnCode);
+              return;
+            }
 
             // ⚠ Лише коли аркуш інший: зміна адреси — це навігація, і на
             // активному аркуші вона нічого не дає, крім зайвого рендеру сторінки.
@@ -1662,7 +1730,7 @@ function DocumentPageBody(): JSX.Element {
           periodKey={periodKey}
           yearLayout={yearLayout}
           tables={tables.data ?? []}
-          activeTables={active?.tables ?? []}
+          activeTables={activeTables}
         />
       </Suspense>
 
@@ -1740,10 +1808,10 @@ function DocumentPageBody(): JSX.Element {
                 <Stack gap="xs">
                   {/* ⚠ `UI-22`: у режимі «одна таблиця» заглушка — теж одна. */}
                   {(viewParam === 'all'
-                    ? active.tables
+                    ? activeTables
                     : // ⚠ Спрощений `resolveTable` (`tableTreeModel.ts`) інлайном: модуль дерева живе в
                       // чанку сітки, статичний імпорт додав би сторінці окремий чанк (`D-132`).
-                      [active.tables.find((table) => table.tableCode === tableParam) ?? active.tables[0]].filter(
+                      [activeTables.find((table) => table.tableCode === tableParam) ?? activeTables[0]].filter(
                         (table) => table !== undefined,
                       )
                   ).map((table) => (
@@ -1759,6 +1827,8 @@ function DocumentPageBody(): JSX.Element {
                 </Stack>
               )}
 
+              {shown.error !== null && <ErrorAlert error={shown.error} onRetry={shown.retry} />}
+
               {gridModule.component !== null && (
                 <gridModule.component
                   documentId={documentId}
@@ -1766,7 +1836,7 @@ function DocumentPageBody(): JSX.Element {
                   periodEnd={periodEnd}
                   readOnly={readOnly}
                   sheetState={state}
-                  tables={active.tables}
+                  tables={activeTables}
                   tableBarEnd={
                     can(session.data, 'Calculation.View') ? (
                       (
@@ -1828,7 +1898,7 @@ function DocumentPageBody(): JSX.Element {
     </AsyncBoundary>
     </div>
     )}
-    </>
+    </DocumentPeriodContext.Provider>
   );
 }
 

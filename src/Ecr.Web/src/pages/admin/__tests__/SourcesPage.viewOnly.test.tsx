@@ -38,6 +38,8 @@ const Entity = {
   isActive: true,
   lastRun: null,
   oldestGap: null,
+  dataSourceCode: 'PI-MAIN',
+  dataSourceId: 7,
   transport: 'Rest',
 };
 
@@ -105,13 +107,9 @@ function show(): void {
   );
 }
 
-/** The table of collection entities is the only table of the page outside the connections section. */
+/** «What is read» on the right side of the page. */
 function entitiesTable(): HTMLElement | null {
-  return (
-    [...document.querySelectorAll<HTMLElement>('[data-table-state]')].find(
-      (node) => node.closest('[data-data-sources]') === null,
-    ) ?? null
-  );
+  return document.querySelector<HTMLElement>('[data-source-entities] [data-table-state]');
 }
 
 afterEach(() => {
@@ -130,7 +128,7 @@ describe('SourcesPage лише з Integration.View', () => {
     await waitFor(() => expect(entitiesTable()?.querySelector('[role="alert"]')).toBeTruthy());
 
     expect(document.querySelector('[data-new-connection]')).toBeNull();
-    expect(screen.queryByRole('button', { name: /sources\.collect|collect/i })).toBeNull();
+    expect(screen.queryByRole('button', { name: /entityPage\.readNow/i })).toBeNull();
   });
 
   it('сутності збору показують відмову з кодом, а не «сутностей немає»', async () => {
@@ -157,7 +155,7 @@ describe('SourcesPage лише з Integration.Manage', () => {
     serve(['Integration.Manage']);
     show();
 
-    // ✎ integ-pi-wizard-6: the connection name is visible twice — the card with its entities and the list of connections.
+    // The name of the connection is on the left and in the row of its item.
     await screen.findAllByText('Main PI server');
     await screen.findByText('Field weather feed');
 

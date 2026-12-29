@@ -73,10 +73,18 @@ public sealed partial class DenyLeakGuardTests
         ["src/Ecr.Application/Documents/RequiredInputs/GetDocumentRequiredInputsHandler.cs"] =
             "✎ perf-missing-inputs-panel: перелік документа лише тримає в пам'яті нефільтровані переліки сканера (спільний кеш з таблицею); назовні — через GetRequiredInputsHandler.ToDto (CanReadAt), таблиці — за CanReadTable; доказ — DocumentRequiredInputsEquivalenceTests (схована таблиця і колонка)",
         ["src/Ecr.Application/Validation/RequiredHeaderCheck.cs"] = "producer: empty required header fields (D-PS); codes and labels only, no values",
+        ["src/Ecr.Application/Validation/UnitLimitScope.cs"] =
+            "a condition (F334): says whether the checked month answers for the cell of a finding and passes nothing on; SubmitSheetHandler and "
+            + "ValidateDocumentHandler, which ask it, filter what is left with HiddenValidationIssues",
         ["src/Ecr.Application/Validation/UnitLimitIssues.cs"] =
             "producer (F82): a number outside the limits of its unit; its address is the cell, so ValidateDocumentHandler, SubmitSheetHandler and "
             + "GetValidationResultHandler filter it with HiddenValidationIssues.ForViewer as every other finding",
         ["src/Ecr.Application/Validation/RelationCheckRunner.cs"] = "виробник: зв'язки Check (джерело — правило 1)",
+        ["src/Ecr.Application/Validation/OtherSheetNote.cs"] =
+            "producer (F335): adds the table and the sheet of the other number to a comparison of a submission; SubmitSheetHandler filters these findings by "
+            + "SourceTableDefId with HiddenValidationIssues.ForViewer after it",
+        ["src/Ecr.Application/Validation/ResultsInRules.cs"] =
+            "F335: only takes findings about out-of-date results off the list of ValidateDocumentHandler, which filters the rest with HiddenValidationIssues.ForViewer",
         ["src/Ecr.Application/Validation/PermitCoverageIssues.cs"] =
             "виробник (rule h4): дозвіл рядка/шапки не покриває місяців з даними; адреса — таблиця/рядок/колонка дозволу, назовні лише через ValidateDocumentHandler (HiddenValidationIssues.ForViewer)",
         ["src/Ecr.Application/Validation/FormulaErrorIssues.cs"] =
@@ -118,6 +126,8 @@ public sealed partial class DenyLeakGuardTests
             (6, "the same address, as the key of a planned cell. The sixth: the same set of cells without a row of their own month"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | s.SheetCode"] =
             (1, "fx-integration-approved-month: the sheet whose approved month holds a value of a source back, for the coverage journal of the integration (its readers see the collected values as well); not a refusal to a person"),
+        ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | EntriesUnderCodesOfToday.StayValuesSql"] =
+            (1, "a constant piece of the text of a query: the defaults of the bounds of a stay; no name and no value of a cell, and not a text for a person"),
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs | текст | target.PeriodKey.Value"] =
             (1, "the period of the request of the job, in the error about a table instance that does not exist"),
         ["src/Ecr.Infrastructure/Persistence/DocumentStore.cs | текст | templateCode"] =
@@ -126,10 +136,18 @@ public sealed partial class DenyLeakGuardTests
             (1, "B79, квіз людини 16.11 («і користувач має побачити чому»): код аркуша-ЧИТАЧА, чиї затверджені місяці залежать від стовпця; DependentMonthsLocked — ОСТАННЄ правило, ПІСЛЯ гранта на стовпець і рядок (NoGrant перемагає), тож читач із забороною на цю колонку цієї деталі не отримує; код аркуша — структура шаблону, не колонка і не значення; аркуш, якого користувач не бачить, — питання до AU в листі готовності"),
         ["src/Ecr.Application/Integration/RawData/PiEventDataHandler.cs | деталь eventMapId | mapId.Value.ToString(CultureInfo.InvariantCulture)"] =
             (1, "D-465: ехо параметра запиту mapId (ідентифікатор мапінгу) адміністратору інтеграції ПІСЛЯ права Integration.View/Manage; не колонка і не значення комірки"),
+        ["src/Ecr.Application/Documents/CalculationYear/CalculationYearExport.cs | текст | MonthNames[m.Month - 1]"] =
+            (1, "Name of a month of the calendar, a heading of the workbook of results; not a refusal and not a value of a cell."),
+        ["src/Ecr.Application/Documents/EditAssignments/EditAssignmentHandlers.cs | текст | HeaderSheetLayout.PeriodLabel(p, periodKind.ToString())"] =
+            (1, "Name of the period of the handover in its own mail; the mail goes only to those who see it."),
         ["src/Ecr.Application/Documents/EditAssignments/EditAssignmentHandlers.cs | деталь sheetCodes | own.VisibleSheetCodes"] =
             (1, "коди аркушів, які передавач САМ бачить (DocumentReadScope.CanReadSheetCode) і не може писати; схований аркуш не називається, а лише дає перевищення без імені"),
         ["src/Ecr.Application/Consistency/GetConsistencyIssuesHandler.cs | деталь severity | severity.Value.ToString(System.Globalization.CultureInfo.InvariantCulture)"] =
             (1, "ехо числового параметра запиту (вага 1..3), не колонка і не значення; відмова ДО читання журналу"),
+        ["src/Ecr.Adapters.Excel/ExcelExporter.cs | текст | title.GetString()"] =
+            (1, "F337: the title of an event table that is already in the file; a table the reader may not see is left out before anything is written"),
+        ["src/Ecr.Adapters.Excel/ExcelExporter.cs | текст | Ecr.Application.Documents.HeaderSheetLayout.PeriodLabel(periodKey, null)"] =
+            (1, "F337: the month of that table; a month the reader may not see it in is left out by EventMonthsExport (NamedMonths.MayName)"),
         ["src/Ecr.Adapters.Excel/ExcelExporter.cs | текст | quotedSheetName"] =
             (1, "посилання між аркушами книги, куди йдуть лише видимі таблиці (HiddenTableDefIds); block.SheetName з подвоєним апострофом (аудит 2026-11 X-7)"),
         ["src/Ecr.Adapters.Excel/ImportDiffBuilder.cs | текст | table.Code"] =
@@ -176,8 +194,12 @@ public sealed partial class DenyLeakGuardTests
             (1, "те саме, що деталь month"),
         ["src/Ecr.Application/Documents/PatchCellsHandler.PermitValidity.cs | деталь row | rowName"] =
             (1, "feature (j) j3 (4225): назва рядка, у комірку якого автор САМ пише (після рішення про доступ до цієї комірки); не hex-ключ"),
+        ["src/Ecr.Application/Documents/GetValidationResultHandler.cs | текст | sheet.Code"] =
+            (1, "a key by which the findings of one shared number are compared between the versions of two months, inside SharedOnceAsync; it is in no text and in no answer"),
+        ["src/Ecr.Application/Documents/GetValidationResultHandler.cs | текст | table.Code"] =
+            (1, "a key by which the findings of one shared number are compared between the versions of two months, inside SharedOnceAsync; it is in no text and in no answer"),
         ["src/Ecr.Application/Permits/History/SaveCellSplitsHandler.cs | деталь month | plan.Unit.Label"] =
-            (1, "F200: the name of the month whose number the person divides, in a cell they write themselves; no column, table or value of others"),
+            (2, "F200: the sum of the parts, and a number that is not one result: the name of the month whose number the person divides, in a cell they write themselves; no column, table or value of others"),
         ["src/Ecr.Application/Permits/History/SaveCellSplitsHandler.cs | деталь month | unit.Label"] =
             (1, "F200: the name of the month whose number the person divides, in a cell they write themselves; no column, table or value of others"),
         ["src/Ecr.Application/Permits/History/PermitHistoryHandlers.cs | деталь headerFieldCode | header.Field.Code"] =
@@ -192,7 +214,7 @@ public sealed partial class DenyLeakGuardTests
             (1, "a closed month with data of the document: named only when the person sees it (NamedMonths.Month), otherwise the text has no month"),
         ["src/Ecr.Application/Documents/DeleteDocumentHandler.cs | деталь periodKey | period.PeriodKeyValue.ToString(CultureInfo.InvariantCulture)"] =
             (1, "the same month"),
-        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | NamedMonths.WithHidden(DependentMonthsRule.Describe((dto.LockedSheetItems ?? []).Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey))), anyHidden)"] =
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | NamedMonths.WithHidden(DependentMonthsRule.Describe((dto.LockedSheetItems ?? []).Where(i => i.Affected).Select(i => (i.SheetCode, i.PeriodKey)), kind), anyHidden)"] =
             (1, "sheets and months the reader sees only (SeenByAsync); the rest is told as hidden"),
         ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | i.SheetCode"] =
             (2, "sheets and months the reader sees only (SeenByAsync); the rest is told as hidden"),
@@ -206,6 +228,10 @@ public sealed partial class DenyLeakGuardTests
             (1, "a code from the definition of the template, which the person edits (Template.Edit is asked first); no value"),
         ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | src.Code"] =
             (1, "code of a header field of the template, the same right"),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | names[id].Name"] =
+            (1, "Registry entry in a difference: only of columns the reader sees (DifferencesSeenAsync runs first) and of registries not denied to the reader (IsDeniedIn filters `names`)."),
+        ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | names[id].Code"] =
+            (1, "Registry entry in a difference: only of columns the reader sees (DifferencesSeenAsync runs first) and of registries not denied to the reader (IsDeniedIn filters `names`)."),
         ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | c.Name"] =
             (1, "name of a link between month columns of the template, the same right"),
         ["src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs | текст | i.NewValue"] =
@@ -251,7 +277,7 @@ public sealed partial class DenyLeakGuardTests
         ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь sheetCode | source.Code"] =
             (1, "the sheet that has to be calculated first: named only after CanReadSheet of the month, otherwise the text has no name"),
         ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь sheetName | source.NameL10n"] = (1, "the name of the same sheet"),
-        ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь month | SourceCascadePendingCheck.MonthsText([periodKey])"] =
+        ["src/Ecr.Application/Workflow/SubmitBlockChecks.cs | деталь month | monthText"] =
             (2, "the month the person submits: a key of a period, no column and no value"),
         ["src/Ecr.Application/Workflow/OutOfDateApproval.cs | текст | r.Code"] =
             (1, "code of a registry, not of a table or column; it goes into the hash of the facts only"),

@@ -124,10 +124,12 @@ public sealed class SmtpChannelSender(
             return (message.Subject, message.Body);
         }
 
-        var strings = (await catalog.GetAsync(language, ct).ConfigureAwait(false)).Strings;
+        var texts = await catalog.GetAsync(language, ct).ConfigureAwait(false);
+        var strings = texts.Strings;
+        var args = Ecr.Application.Localization.UiStringResolver.WithLocalizedPeriods(texts, text.Args);
 
         string Fill(string key)
-            => text.Args.Aggregate(
+            => args.Aggregate(
                 strings.GetValueOrDefault(key, key),
                 (acc, arg) => acc.Replace("{" + arg.Key + "}", arg.Value, StringComparison.Ordinal));
 

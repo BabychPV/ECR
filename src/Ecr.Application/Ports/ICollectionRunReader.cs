@@ -51,7 +51,14 @@ public sealed record CoverageEventView(
     int? PeriodKey,
     string Status,
     string? Details,
-    DateTime At);
+    DateTime At)
+{
+    /// <summary>
+    /// <c>PeriodKind</c> of the projects the entity gives values to, for the name of <see cref="PeriodKey"/>: 202602 is February in one of them
+    /// and the second quarter in another. Empty - no project has the period.
+    /// </summary>
+    public IReadOnlyList<string> PeriodKinds { get; init; } = [];
+}
 
 /// <summary>Фільтри журналу; <c>null</c> — без обмеження.</summary>
 /// <param name="DataSourceId">З'єднання (<c>ext.DataSource</c>).</param>

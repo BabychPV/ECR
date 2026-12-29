@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Button, Select, Skeleton, Text, TextInput } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { EcrApiError } from '@/api/client';
@@ -15,9 +15,10 @@ import { usePermitChoice } from './usePermitChoice';
 import { reasonKind, warningKind } from './bindingModel';
 import { reasonText, warningText } from './bindingText';
 import { bindingPreviewKey } from './bindingsKeys';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 // ⚠ The date field — only via DateInputWithStyles and import() (route budget D-132; native `type=date` is forbidden, D15-09).
-const DateOnlyInput = lazy(async () => ({
+const DateOnlyInput = lazyPart(async () => ({
   default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput,
 }));
 

@@ -55,7 +55,14 @@ public sealed class ApproveSheetHandler(
     // A decision to leave an approved value ends when another value is approved; `null` - test factories.
     IWaitingValueStore? waitingValues = null,
     // A sheet that got out of date is approved only with a confirmation of what changed; `null` - test factories.
-    OutOfDateApproval? outOfDate = null)
+    OutOfDateApproval? outOfDate = null,
+    // The kind of the periods, for the names in a refusal; `null` - test factories.
+    IPeriodStore? periods = null,
+    // What a calculation of the document commits after the approval; `null` - test factories.
+    IApprovalOrder? approvalOrder = null,
+
+    // Point 61: a returned sheet may hold a number that nothing gives any more; `null` - test factories.
+    IUnlockedMonthRecalculation? unlocked = null)
 {
     /// <summary>✎ Аудит BL-1: ключ відмови «аркуш змінився, відколи погоджувач його відкрив».</summary>
     public const string StateChangedMessageKey = "err.ECR-DOC-0409.approvalStateChanged";
@@ -241,6 +248,7 @@ public sealed class ApproveSheetHandler(
             : null;
         var finalApproved = false;
         RecalcIntentRef? sourceIntent = null;
+        RecalcIntentRef? unlockedIntent = null;
         // ✎ B80 N5: перекриття «й затверджені залежні» (право + причина перевірено в транзакції); після коміту — у тригер.
         var approvedOverride = new System.Runtime.CompilerServices.StrongBox<ApprovedRecalculationOverride?>(null);
         await OtherMonthBusy.ByRightAsync(documentId, Documents.NamedMonths.For(access, profile, documents), () => uow.ExecuteInTransactionAsync(
@@ -292,6 +300,17 @@ public sealed class ApproveSheetHandler(
                 // ✎ B80 (T-A): лише ОСТАТОЧНИЙ крок (стан став Approved) і лише оригінал аркуша; проміжний крок — ні.
                 finalApproved = approved && sheetCopyId is null && state.Status == DocumentStatus.Approved;
 
+                // Point 61: a rejection returns the sheet to work, and a number that nothing gives any more was kept because it was submitted.
+                unlockedIntent = approved || unlocked is null
+                    ? null
+                    : await unlocked
+                        .MarkAsync(
+                            new UnlockedMonths(
+                                await access.DocumentProjectIdAsync(documentId, innerCt).ConfigureAwait(false) ?? 0, documentId, [periodKey],
+                                InsideOpenWindow: true),
+                            innerCt)
+                        .ConfigureAwait(false);
+
                 // ⛔ D-462: відхилення — аркуш знову редагований; черга в базі — постановка тут, останнім оператором.
                 // RS (Q5): збір пише лише в оригінал — повернута копія наздоганяти сирий шар не має чого.
                 if (!approved && sheetCopyId is null)
@@ -312,6 +331,11 @@ public sealed class ApproveSheetHandler(
                     .ConfigureAwait(false);
             },
             ct), ct).ConfigureAwait(false);
+
+        if (unlocked is not null)
+        {
+            await unlocked.EnqueueAsync(unlockedIntent, CancellationToken.None).ConfigureAwait(false);
+        }
 
         if (!approved && sheetCopyId is null)
         {
@@ -359,6 +383,9 @@ public sealed class ApproveSheetHandler(
     /// <summary>Refusal: a required column the template got after the submission is empty.</summary>
     public const string RequiredAddedMessageKey = "err.ECR-SUB-4221.requiredAddedAfterSubmission";
 
+    /// <summary>Refusal: everything that stops the approval is outside what the approver may see.</summary>
+    public const string HiddenIssuesMessageKey = "err.ECR-SUB-4221.hiddenIssuesApprove";
+
     /// <summary>
     /// ✎ C-1: відмова затвердження — 422 <c>ECR-SUB-4221</c>; комірки під забороною погоджувача не називаються
     /// (S6, <c>HiddenValidationIssues</c>, як у поданні).
@@ -380,7 +407,7 @@ public sealed class ApproveSheetHandler(
                 : $"The sheet cannot be approved: {problem}: {shown.Count}.",
             new Dictionary<string, object?>
             {
-                ["messageKey"] = onlyHidden ? Validation.HiddenValidationIssues.MessageKey : messageKey,
+                ["messageKey"] = onlyHidden ? HiddenIssuesMessageKey : messageKey,
                 ["columns"] = onlyHidden || messageKey != RequiredAddedMessageKey
                     ? null
                     : string.Join(", ", shown.Select(m => m.Params?.GetValueOrDefault("column")).OfType<string>().Distinct(StringComparer.Ordinal)),
@@ -454,6 +481,9 @@ public sealed class ApproveSheetHandler(
         var key = new PeriodKey(periodKey);
         var now = clock.UtcNow;
 
+        // ⛔ After the moment and before anything is judged (see the port): a calculation is committed by now and judged below, or it is open.
+        var calculationOpen = approved && approvalOrder is not null && await approvalOrder.EnterAsync(documentId, now, ct).ConfigureAwait(false);
+
         // `BE-11`: стан ДО дії — для журналу переходів.
         var fromStatus = state.Status;
 
@@ -473,7 +503,8 @@ public sealed class ApproveSheetHandler(
                 .EnsureNotPendingAsync(
                     cascadeGate, documentId, periodKey, "Затвердження", ct,
                     token => Documents.RecalculateDocumentHandler.MayRecalculateWholeAsync(access, profile, documentId, new(periodKey), token),
-                    Documents.SourceDocumentNames.For(access, profile), Documents.NamedMonths.For(access, profile, documents))
+                    Documents.SourceDocumentNames.For(access, profile), Documents.NamedMonths.For(access, profile, documents),
+                    new PeriodNames(periods, documentId))
                 .ConfigureAwait(false);
 
             // On any step: every signature is given with this knowledge or not at all.
@@ -555,10 +586,14 @@ public sealed class ApproveSheetHandler(
 
             // A change that is being saved now has taken its moment already: later than the calculation, not later than this approval.
             // ⛔ Not of a copy: methodologies calculate the original only, and its moment, maybe from before a change the copy holds, is not the copy's.
-            if (sheetCopyId is null && state.Status == DocumentStatus.Approved && judged?.Since is { } since && since < now)
+            // An open calculation has taken its moment already too: then calculations count since the same moment, and a sheet without one gets that of its
+            // submission. One mark too many is possible, none is lost. An approval with old numbers counts everything since their calculation as it is.
+            if (state.Status == DocumentStatus.Approved && judged is { KnownOutOfDate: null }
+                && ((sheetCopyId is null ? judged.Since : null) ?? (calculationOpen ? state.SubmittedAt : null)) is { } since && since < now)
             {
                 await audit
-                    .WriteStructureChangeAsync(ApprovedNumbersRecord.Of(state, outOfDateAhead!.TemplateVersionId, since, now, userId), ct)
+                    .WriteStructureChangeAsync(
+                        ApprovedNumbersRecord.Of(state, outOfDateAhead!.TemplateVersionId, since, calculationOpen, now, userId), ct)
                     .ConfigureAwait(false);
             }
 
@@ -607,7 +642,7 @@ public sealed class ApproveSheetHandler(
         // ⛔ Статус ДОКУМЕНТА не чіпається: його немає (D-93). Зведений стан
         // рахується запитом по wf.ApprovalState, і скалярне поле рано чи пізно
         // показало б Approved там, де половина аркушів у Draft.
-        // ✎ P-1124-3 (D-NEW): перерахунок статусу зрізу звітності прибрано разом із зрізами.
+        // ✎ P-1124-3 (D-609): перерахунок статусу зрізу звітності прибрано разом із зрізами.
         // Конфлікт `RowVersion` двох погоджувачів — 409 з `UnitOfWork`.
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
     }

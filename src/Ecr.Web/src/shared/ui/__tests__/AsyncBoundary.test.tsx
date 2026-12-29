@@ -97,10 +97,9 @@ describe('Чотири стани подання', () => {
     expect(screen.queryByText('У цьому проєкті ще немає документів')).toBeNull();
   });
 
-  it('помилка перекриває застарілі дані, а не ховається за ними', () => {
-    // ⚠ `react-query` keeps the previous data when the repeated request failed. For
-    // an input system this is the worst possible state: the operator would edit
-    // numbers without knowing they see yesterday's slice.
+  it('a refusal replaces the data read before', () => {
+    // ✎ F322: this used to hold for every error. A failure that may pass (5xx, no connection) now keeps the content and says since when it
+    // is: `AsyncBoundary.notReadAgain.test.tsx`. A refusal is an answer about this person or this thing, so the former data must go.
     show(boundary({ isPending: false, error: refusal(), data: { items: ['Аркуш 1'] } }));
 
     expect(screen.getByRole('alert')).toBeDefined();

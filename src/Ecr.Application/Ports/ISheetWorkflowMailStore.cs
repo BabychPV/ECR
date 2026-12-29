@@ -13,6 +13,7 @@ namespace Ecr.Application.Ports;
 /// <param name="PeriodLabel">Період: ключ і межі, як у листах подій періоду (<c>PeriodStateJob</c>).</param>
 /// <param name="OwnerUserId">Власник документа (<c>CreatedByUserId</c>, D-443).</param>
 /// <param name="ActorName">Ім'я того, хто подав або повернув.</param>
+/// <param name="PeriodKind">Kind of the periods of the project; <c>null</c> - not known, the period is a month.</param>
 public sealed record SheetMailFacts(
     int ProjectId,
     string DocumentKey,
@@ -21,7 +22,8 @@ public sealed record SheetMailFacts(
     LocalizedText? SheetName,
     string PeriodLabel,
     int OwnerUserId,
-    string ActorName);
+    string ActorName,
+    string? PeriodKind = null);
 
 /// <summary>✎ D-451: скринька адресата листа.</summary>
 /// <param name="UserId">Користувач.</param>

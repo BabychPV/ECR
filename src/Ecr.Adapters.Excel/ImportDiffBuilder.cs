@@ -216,7 +216,7 @@ public sealed class ImportDiffBuilder
                     // is what is typed into the workbook; before that `GetString()` evaluated it to find out whether the result is empty).
                     if (!cell.IsEmpty()
                         && (ImportCellReader.IsFormulaWithoutResult(cell)
-                            || ImportCellReader.Value(cell).ToString(CultureInfo.CurrentCulture).Trim().Length > 0))
+                            || ImportCellReader.Value(cell).ToString(CultureInfo.InvariantCulture).Trim().Length > 0))
                     {
                         rejected.Add(new ImportRejection(
                             row.RowKey, column.Code, "ECR-ACCS-0403",
@@ -337,7 +337,7 @@ public sealed class ImportDiffBuilder
                     && decisions.TryGetValue(new CellAddress(period, overrideRowId, column.ColumnDefId), out var overrideDecision)
                     && overrideDecision.IsAllowed
                     && overrideDecision.ViaFormulaOverride
-                    && (incoming is null || overrideDecision.ViaSourceOverride || overridePolicy.Allows(row.RowKey, definition));
+                    && (incoming is null || overrideDecision.ViaSourceOverride || overridePolicy.TakesTyped(row.RowKey, definition));
 
                 // ✎ P1 12.11 (coordinator decision): the entry in the list stays (the person sees that the workbook value will not
                 // land), but it is a WARNING - `ExcelImporter.EnsureAllOrNothing` and the client (`ImportPanel.isCalculatedSkip`)
@@ -457,6 +457,19 @@ public sealed class ImportDiffBuilder
                     {
                         (periodDenied ??= []).Add(new PeriodDeniedRef(row.RowKey, column.Code, decision.Reason.ToString()));
                     }
+
+                    continue;
+                }
+
+                // The page does not empty a required cell that has a value (`EnsureRequiredValuesKeptAsync`), so the file does not either; every
+                // such cell is named at once.
+                if (IsNothing(incoming) && definition.IsRequired && !definition.IsComputed
+                    && existing is { IsEmpty: false } && !(existing.ValueString is { } kept && string.IsNullOrWhiteSpace(kept)))
+                {
+                    rejected.Add(new ImportRejection(
+                        row.RowKey, column.Code, "ECR-CELL-0422",
+                        "The column needs a value: the file leaves the cell empty, the stored value stays.",
+                        table.Code, table.NameL10n, ImportMessageKeys.RequiredEmptied, excelCell));
 
                     continue;
                 }
@@ -581,6 +594,18 @@ public sealed class ImportDiffBuilder
                     continue;
                 }
 
+                // F-06, the same rule for a number the reader accepts and the write does not (`ColumnDef.ValidateValue`, item 6): a
+                // fraction or a number outside int32 in an integer column was an ordinary change, and Apply refused the whole workbook.
+                if (definition.DataType == CellDataType.Int && IsNumberOutsideInteger(incoming, culture))
+                {
+                    rejected.Add(new ImportRejection(
+                        row.RowKey, column.Code, CellValueReader.TypeMismatch,
+                        "The column takes whole numbers within the 32-bit range only.",
+                        table.Code, table.NameL10n, ImportMessageKeys.ExpectsInteger, excelCell));
+
+                    continue;
+                }
+
                 if (TypeMismatch(incoming, definition, culture) is { } mismatch)
                 {
                     rejected.Add(new ImportRejection(
@@ -667,6 +692,9 @@ public sealed class ImportDiffBuilder
         return new TableDiff(block.TableInstanceId, periodKey, changes, rejected, versions, overwritable, hiddenDenied, periodDenied);
     }
 
+    /// <summary>An empty cell or a blank text.</summary>
+    private static bool IsNothing(object? incoming) => incoming is null || (incoming is string text && string.IsNullOrWhiteSpace(text));
+
     /// <summary>
     /// Refusal of the record reader for a workbook value; <c>null</c> - the value
     /// will go into the cell.
@@ -714,10 +742,11 @@ public sealed class ImportDiffBuilder
         }
 
         // ⛔ CNT-1: below - only the value from the file (`ImportCellReader`), no `GetString()`, `TryGetValue` or `DataType`
-        // of the cell itself: each of them evaluates a formula without a stored result. Text - the same as `GetString()`
-        // gave (current process culture), for a cell without a formula - byte for byte (`ClosedXmlFormulaEvaluationTests`).
+        // of the cell itself: each of them evaluates a formula without a stored result.
+        // The text never depends on the culture of the server: a time with a fraction of a second in a text column was stored as
+        // `0:00:01,5` or `0:00:01.5` by the API machine (`ExcelServerCultureTests`).
         var value = ImportCellReader.Value(cell);
-        var raw = value.ToString(CultureInfo.CurrentCulture);
+        var raw = value.ToString(CultureInfo.InvariantCulture);
         var text = raw.Trim();
 
         switch (definition.DataType)
@@ -905,6 +934,11 @@ public sealed class ImportDiffBuilder
 
         return double.IsFinite(raw) ? raw.ToString("R", CultureInfo.InvariantCulture) : text;
     }
+
+    /// <summary>A number that <see cref="Read"/> could not return as an <c>int</c>: a fraction (kept as text) or outside int32.</summary>
+    private static bool IsNumberOutsideInteger(object? incoming, CultureInfo culture)
+        => incoming is decimal
+           || (incoming is string text && CultureNumberReader.Read(text, culture).Kind == NumberTextKind.Number);
 
     /// <summary>The column holds a number (<c>ValueNumeric</c>).</summary>
     private static bool IsNumeric(ColumnDef definition)
@@ -1276,6 +1310,12 @@ public static class ImportMessageKeys
     /// - the file must be opened and saved in Excel.
     /// </summary>
     public const string FormulaWithoutResult = "err.ECR-CELL-0422.importFormulaWithoutResult";
+
+    /// <summary>The file leaves a cell of a required column empty that has a value.</summary>
+    public const string RequiredEmptied = "err.ECR-CELL-0422.importRequiredEmptied";
+
+    /// <summary>A fraction or a number outside int32 in an integer column.</summary>
+    public const string ExpectsInteger = "err.ECR-CELL-0422.importExpectsInteger";
 
     /// <summary>The workbook value cannot be read as true/false.</summary>
     public const string ExpectsBoolean = "err.ECR-CELL-0422.importExpectsBoolean";

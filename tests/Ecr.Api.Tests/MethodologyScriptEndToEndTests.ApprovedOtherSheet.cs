@@ -37,6 +37,15 @@ public sealed partial class MethodologyScriptEndToEndTests
         var admin = await SignInAsync(app, ["Document.View", "Calculation.View", AccessProfile.AdministerAllPermission], s, grant: null)
             .ConfigureAwait(true);
         Assert.Empty(await StaleMonthsAsync(admin, s).ConfigureAwait(true));
+
+        // F338.1: a column of the same table that the script does not take changes nothing in the approved month. Mutation: the table alone decides - red.
+        await PatchCellAsync(app, admin, s, rowIndex: 0, 0m, kind: "oil").ConfigureAwait(true);
+        await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
+        await RecalculateAsync(app, u.Worker, s).ConfigureAwait(true);
+        await Task.Delay(TimeSpan.FromSeconds(6)).ConfigureAwait(true);
+        var untouched = await StaleMonthsAsync(admin, s).ConfigureAwait(true);
+        Assert.True(untouched.Count == 0, $"months: {string.Join(", ", untouched)}; {app.ErrorsText}");
+
         await PatchCellAsync(app, admin, s, rowIndex: 0, 30m).ConfigureAwait(true);
 
         // Until the calculation of the edit has ended the month is out of date for another reason: the mark is what stays after it.

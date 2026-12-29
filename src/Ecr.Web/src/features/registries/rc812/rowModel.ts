@@ -96,7 +96,7 @@ export function cellValue(row: RegistryRow | undefined, draft: RowDraft | undefi
   return row?.values[field]?.value ?? null;
 }
 
-/** What to show in a cell: for `Lookup`/`Unit` — the target name, not the id (`FR-8.8`). */
+/** What to show in a cell: for `Lookup` — the target name, not the id (`FR-8.8`); for `Unit` — the server gives its code, `useCellText` its name. */
 export function cellDisplay(row: RegistryRow | undefined, draft: RowDraft | undefined, field: string): string {
   if (draft !== undefined && field in draft.values) {
     return draft.displays[field] ?? draft.values[field] ?? '';

@@ -1,5 +1,6 @@
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Ports;
@@ -59,6 +60,15 @@ public interface IRegistryFieldReaderStore
         IReadOnlyDictionary<int, string> methodologyVersions, IReadOnlyDictionary<int, string> templateVersions,
         CancellationToken ct);
 
+    /// <summary>
+    /// Formulas of methodology versions and active registry rules that name the registry as a whole: by <c>REGFIND</c>, or over all records.
+    /// </summary>
+    /// <param name="registryDefId">Registry.</param>
+    /// <param name="methodologyVersions">Current versions to look in, each with what is added to its name.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<UsageItemDto>> ListRecordedWholeUsesAsync(
+        int registryDefId, IReadOnlyDictionary<int, string> methodologyVersions, CancellationToken ct);
+
     /// <summary>Active rules of active registries whose text calls <c>REGFIELD</c>, with the code of their registry.</summary>
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<(string OwnerCode, Domain.Entities.Configuration.RegistryRuleDef Rule)>> ListFieldRulesAsync(
@@ -87,6 +97,22 @@ public interface IRegistryFieldReaderStore
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<DateOnly>> ListLibraryDatesAsync(CancellationToken ct);
 
+    /// <summary>
+    /// Published and deprecated versions whose script or formulas import the methodology, directly or through other libraries, in one command.
+    /// </summary>
+    /// <param name="libraryMethodologyId">Library.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlySet<int>> ListImporterVersionsAsync(int libraryMethodologyId, CancellationToken ct);
+
+    /// <summary>What every published or deprecated version imports: methodologies by version, in one command.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<ILookup<int, int>> ListImportsAsync(CancellationToken ct);
+
+    /// <summary>The formulas of methodology versions; one command for each thousand versions.</summary>
+    /// <param name="methodologyVersionIds">Versions.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<FormulaText>> ListFormulaTextsAsync(IReadOnlyCollection<int> methodologyVersionIds, CancellationToken ct);
+
     /// <summary>Methodologies with a binding to a table of these template versions.</summary>
     /// <param name="templateVersionIds">Versions.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -106,11 +132,11 @@ public interface IRegistryFieldReaderStore
 
     /// <summary>
     /// Template versions that these months are calculated with, whatever their status, and the newest published version of each
-    /// template: version id to the period keys (none for a version that only is the newest).
+    /// template: version id to the periods (none for a version that only is the newest).
     /// </summary>
     /// <param name="months">Months.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<IReadOnlyDictionary<int, IReadOnlyList<int>>> ListCurrentTemplateVersionsAsync(
+    public Task<IReadOnlyDictionary<int, IReadOnlyList<KindedPeriod>>> ListCurrentTemplateVersionsAsync(
         IReadOnlyCollection<UnapprovedMonth> months, CancellationToken ct);
 
     /// <summary>Active calculation streams whose permit rules name the field of their permit header.</summary>
@@ -162,7 +188,15 @@ public interface IRegistryFieldReaderStore
 /// <param name="TemplateId">Template of the document; <c>null</c> - the main template of the project.</param>
 /// <param name="PeriodKey">Period key.</param>
 /// <param name="Start">First day of the period.</param>
-public sealed record UnapprovedMonth(int ProjectId, int? TemplateId, int PeriodKey, DateOnly Start);
+/// <param name="End">Last day of the period: a document is calculated with the versions of this day. A period can be a quarter, a year or of any length.</param>
+/// <param name="Kind">What the periods of the project are: 202602 is February or the second quarter.</param>
+public sealed record UnapprovedMonth(
+    int ProjectId, int? TemplateId, int PeriodKey, DateOnly Start, DateOnly End, PeriodKind Kind = PeriodKind.Monthly);
+
+/// <summary>A period of a project with the kind of its periods: the periods of several projects may stand in one list.</summary>
+/// <param name="PeriodKey">Key of the period.</param>
+/// <param name="Kind">Kind of the periods of its project.</param>
+public readonly record struct KindedPeriod(int PeriodKey, PeriodKind Kind);
 
 /// <summary>A month of a document.</summary>
 /// <param name="Month">The month.</param>
@@ -215,5 +249,14 @@ public sealed record ScriptSource(
 /// <param name="IsScript">Calculated by a script.</param>
 /// <param name="MayReadField">A script that names a recorded registry and whose text can read a field.</param>
 /// <param name="IsPublished">Published, not deprecated.</param>
+/// <param name="IsLibrary">A version of a library: it has no months of its own.</param>
 public sealed record MethodologyReaderVersion(
-    int Id, int MethodologyId, string Code, string Version, DateOnly? EffectiveFrom, bool IsScript, bool MayReadField, bool IsPublished = true);
+    int Id, int MethodologyId, string Code, string Version, DateOnly? EffectiveFrom, bool IsScript, bool MayReadField, bool IsPublished = true,
+    bool IsLibrary = false);
+
+/// <summary>A formula of a methodology version.</summary>
+/// <param name="Id">Formula.</param>
+/// <param name="VersionId">Its version.</param>
+/// <param name="Code">Name that others read it by.</param>
+/// <param name="Expression">Text.</param>
+public sealed record FormulaText(int Id, int VersionId, string Code, string Expression);

@@ -124,11 +124,20 @@ public sealed class CollectionRunReader(EcrDbContext db) : ICollectionRunReader
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        var kinds = await CoveragePeriodKinds
+            .ReadAsync(db, rows.Take(page.Limit).Select(r => (r.SourceEntityId, r.PeriodKey)), ct)
+            .ConfigureAwait(false);
+
         var items = rows
             .Take(page.Limit)
             .Select(r => new CoverageEventView(
                 r.Id, r.SourceEntityId, r.SourceEntityCode, r.SourceEntityName, r.DataSourceCode,
-                r.PeriodKey, r.Status!, r.Details, Utc(r.At)))
+                r.PeriodKey, r.Status!, r.Details, Utc(r.At))
+            {
+                PeriodKinds = r.PeriodKey is { } key && kinds.TryGetValue((r.SourceEntityId, key), out var found)
+                    ? [.. found.Select(k => k.ToString())]
+                    : [],
+            })
             .ToList();
 
         return new PagedResult<CoverageEventView>(

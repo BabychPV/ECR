@@ -15,6 +15,7 @@ using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.EntityFrameworkCore.Diagnostics;
+using Microsoft.EntityFrameworkCore.Storage;
 using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Xunit;
@@ -343,10 +344,22 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         Assert.Equal(first.Commands - plain.Commands, thousand.Commands - plainMany.Commands);
         Assert.InRange(first.Commands - plain.Commands, 4, 10);
 
-        // Every sheet has its mark: the one statement that finds this out is the last one.
-        Assert.Equal(first.Commands - 1, again.Commands);
+        // Every sheet has its mark: the one statement that finds this out is the last one. Without a mark two more follow, however many months: whether
+        // the months have the written rows, and the marks.
+        Assert.Equal(first.Commands - 2, again.Commands);
 
-        Assert.True(again.Pages <= againOfTwo.Pages * 1.5, numbers);
+        var stepsOfYear = await StepsOfNextEditAsync(year, again.Commands);
+        var stepsOfTwo = await StepsOfNextEditAsync(two, againOfTwo.Commands);
+        // By the month, not by the total: what is read once, whatever the months, would hide the rest or be taken for it.
+        const int MoreMonths = 10;
+        var lookups = (stepsOfYear.Sum(p => p.Lookups) - stepsOfTwo.Sum(p => p.Lookups)) / (double)MoreMonths;
+        var pages = (stepsOfYear.Sum(p => p.Pages) - stepsOfTwo.Sum(p => p.Pages)) / (double)MoreMonths;
+        var told = $"The same again, by the plans: a further month costs {lookups} lookups, {pages} pages.";
+        output.WriteLine(told);
+        Assert.Contains(stepsOfYear, p => p.Table == "RowChange");
+
+        // One lookup for each of a few tables. The former statement looked up every table of the month and its versions.
+        Assert.True(lookups <= 20 && pages <= 50, told + "\n12 months:\n" + string.Join('\n', stepsOfYear) + "\n2 months:\n" + string.Join('\n', stepsOfTwo));
 
         // The waiting jobs are looked for once, not per month and sheet: by their table alone, the total has room for a small one read twelve times.
         await QueueAsync(many, "Succeeded"); // An empty table has no pages, however often it is read.
@@ -369,6 +382,22 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
             sheetId, EcrCode.Create($"FILLER{i}"), new LocalizedText(new Dictionary<string, string> { ["en"] = "t" }), 100 + i, TableLayoutKind.Static, TableRowMode.Fixed)));
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlRawAsync("ALTER DATABASE SCOPED CONFIGURATION CLEAR PROCEDURE_CACHE");
+    }
+
+    /// <summary>
+    /// What one more edit of the common column reads, by the plans of its commands; it is rolled back. Not the pages of the session: they hold what the
+    /// server reads to compile, and it compiles again when it had to drop a plan.
+    /// </summary>
+    private async Task<List<PlanStep>> StepsOfNextEditAsync(Scenario s, int commands)
+    {
+        var recorder = new PlanRecorder();
+        await using var db = sql.CreateContext(recorder);
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        recorder.IsOn = true;
+        await WriteAsync(db, s, s.Common, CellChangeOrigins.UserEdit, EditAt, marks: true);
+        recorder.IsOn = false;
+        Assert.Equal(commands, recorder.Commands.Count); // Each of them reads: none is missing here.
+        return await PlanStep.ReplayAsync((SqlConnection)db.Database.GetDbConnection(), (SqlTransaction)transaction.GetDbTransaction(), recorder);
     }
 
     /// <summary>

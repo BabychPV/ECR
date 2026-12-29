@@ -3,6 +3,7 @@ import { Badge, Button, Card, Group, List, Stack, Table, Text, Title } from '@ma
 import { useMutation } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { periodNameOfKinds } from '@/features/documents/documentPeriod';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { formatDateTime } from '@/shared/format/datetime';
 import {
@@ -13,6 +14,7 @@ import {
   type DatasetOutOfRangeRows,
 } from './api';
 import { diagnosticPlace, diagnosticText } from './diagnosticText';
+import { PartLoading } from './PartLoading';
 import type { DatasetSpec } from './draftModel';
 import { sourceTitle } from './MappingMatrix';
 
@@ -37,7 +39,7 @@ function OutOfRangeTable({
           {rows.map((row) => (
             <Table.Tr key={`${String(row.sourceOrdinal)}:${String(row.periodKey)}`}>
               <Table.Th scope="row">{sourceTitle(spec, row.sourceOrdinal)}</Table.Th>
-              <Table.Td>{row.periodKey}</Table.Td>
+              <Table.Td>{periodNameOfKinds(row.periodKey, row.periodKinds)}</Table.Td>
               <Table.Td>{row.rows}</Table.Td>
             </Table.Tr>
           ))}
@@ -64,7 +66,7 @@ function levelLabel(level: DatasetCoverageItem['level']): string {
 
 /**
  * Coverage (PLAN.md 6.2): whether the ACTIVE dataset revision keeps up with the templates — a new template version without a source, new or
- * vanished table columns. The second part, on demand, because it reads data: months where rows exist but the source bounds do not
+ * vanished table columns. The second part, on demand, because it reads data: periods where rows exist but the source bounds do not
  * take them into the dataset («data outside the bound»).
  *
  * ⚠ Both parts are about the published revision, not the draft on screen: the draft is checked by «Check».
@@ -95,6 +97,7 @@ export function CoverageCard({
           {t('reportDatasets.coverage.lead')}
         </Text>
         <ErrorAlert error={coverage.error} onRetry={() => void coverage.refetch()} />
+        {coverage.isPending && <PartLoading />}
         {coverage.data !== undefined && items.length === 0 && <Text size="sm">{t('reportDatasets.coverage.clean')}</Text>}
         {items.length > 0 && (
           <List spacing="xs" size="sm" listStyleType="none">

@@ -31,7 +31,8 @@ export async function revealCalcPanels(page: Page): Promise<void> {
   const aside = page.locator('aside[data-inspector="issues"]');
   if (!(await aside.isVisible())) await trigger.click();
   await expect(aside).toBeVisible({ timeout: 15_000 });
-  const item = aside.locator('[data-issue-kind="calc"], [data-issue-kind="source"]').first();
+  // Lines that say everything at once (approved months whose data has changed) have no details and may stand first.
+  const item = aside.locator('[data-issue-kind="calc"], [data-issue-kind="source"]').filter({ has: page.locator('[data-issue-details]') }).first();
   if (!(await item.isVisible())) {
     const whole = aside.getByTestId('issues-scope').getByText(/^(Whole document|Весь документ|Бүкіл құжат)/);
     if (await whole.isVisible()) await whole.click();

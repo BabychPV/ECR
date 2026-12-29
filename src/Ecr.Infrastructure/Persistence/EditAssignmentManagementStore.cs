@@ -21,7 +21,7 @@ public sealed class EditAssignmentManagementStore(EcrDbContext db) : IEditAssign
         => await db.Documents.AsNoTracking()
             .Where(d => d.Id == documentId)
             .Join(db.Projects.AsNoTracking(), d => d.ProjectId, p => p.Id, (d, p) => new EditAssignmentDocumentRef(
-                d.Id, d.ProjectId, d.BusinessKey, d.CreatedByUserId, p.Status, p.IsArchiving))
+                d.Id, d.ProjectId, d.BusinessKey, d.CreatedByUserId, p.Status, p.IsArchiving, p.PeriodKind))
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />

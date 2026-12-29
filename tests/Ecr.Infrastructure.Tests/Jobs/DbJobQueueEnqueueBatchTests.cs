@@ -75,7 +75,17 @@ public sealed class DbJobQueueEnqueueBatchTests(SqlServerFixture sql) : DbJobQue
 
             await using var tx = ofCaller ? await host.Db.Database.BeginTransactionAsync() : null;
             var tally = new CommandTally();
-            using var counter = new SqlClientCommandCounter(tally, _ => Measuring.Value is { Value: true });
+            var texts = new System.Collections.Concurrent.ConcurrentQueue<string>();
+            using var counter = new SqlClientCommandCounter(tally, command =>
+            {
+                if (Measuring.Value is not { Value: true })
+                {
+                    return false;
+                }
+
+                texts.Enqueue(command.CommandText);
+                return true;
+            });
             Measuring.Value = new StrongBox<bool>(true);
             IReadOnlyList<JobEnqueueResult> results;
             try
@@ -93,6 +103,9 @@ public sealed class DbJobQueueEnqueueBatchTests(SqlServerFixture sql) : DbJobQue
 
             // Опції сесії + один пакет на 500 рядків; поштучно — по двоє на постановку.
             Assert.Equal(2 * ((n + 499) / 500), tally.Snapshot().Total);
+
+            // One job goes without the tables of the batch: every table variable of a command costs a save about 3 ms of processor time.
+            Assert.Equal(n > 1, texts.Any(t => t.Contains("@rows TABLE", StringComparison.Ordinal)));
         }
     }
 

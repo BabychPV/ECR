@@ -16,8 +16,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-INT-0409.legacyMapTargetDeleted', N'kz', N'«{column}» бағаны үлгіден жойылған: сәйкестендіруді ауыстыратын орын жоқ.'),
     (N'err.ECR-INT-0422.legacyAggregationUnsupported', N'ru', N'Преобразование «{transform}» сопоставления не является свёрткой привязки: соответствия нет.'),
     (N'err.ECR-INT-0422.legacyAggregationUnsupported', N'kz', N'Сәйкестендірудің «{transform}» түрлендіруі байланыс жинақтауы емес: сәйкесі жоқ.'),
-    (N'err.ECR-INT-0409.legacyMapCellShared', N'ru', N'Ячейку «{column}» строки «{rowKey}» заполняют {maps} сопоставления: оставьте одно.'),
-    (N'err.ECR-INT-0409.legacyMapCellShared', N'kz', N'«{rowKey}» жолының «{column}» ұяшығын {maps} сәйкестендіру толтырады: біреуін қалдырыңыз.'),
+    (N'err.ECR-INT-0409.legacyMapCellShared', N'ru', N'На ячейку «{column}» строки «{rowKey}» направлено сопоставлений: {maps}. Приостановленные тоже считаются: их можно запустить снова. Оставьте одно, остальные удалите в списке сопоставлений и повторите проверку.'),
+    (N'err.ECR-INT-0409.legacyMapCellShared', N'kz', N'«{rowKey}» жолының «{column}» ұяшығына бағытталған сәйкестендірулер: {maps}. Кідіртілгендері де саналады: оларды қайта іске қосуға болады. Біреуін қалдырып, қалғандарын сәйкестендірулер тізімінен жойыңыз да, тексеруді қайталаңыз.'),
     (N'err.ECR-INT-0409.legacyMapVersionSplit', N'ru', N'Часть периодов таблицы «{table}» живёт на другой версии шаблона (перенос «с месяца»): привязка туда не писала бы.'),
     (N'err.ECR-INT-0409.legacyMapVersionSplit', N'kz', N'«{table}» кестесі кезеңдерінің бір бөлігі үлгінің басқа нұсқасында («айдан бастап» көшіру): байланыс оларға жазбас еді.'),
     (N'integrationAudit.fieldMapConvertedToBinding', N'ru', N'Сопоставление поля «{field}» переведено на привязку ячейки «{column}» строки «{row}».'),
@@ -66,7 +66,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-INT-0409.legacyMapChanged', N'en', N'The mapping was changed after the trial run. Check again.', 1),
     (N'err.ECR-INT-0409.legacyMapTargetDeleted', N'en', N'Column "{column}" was deleted from the template: there is nowhere to convert the mapping to.', 1),
     (N'err.ECR-INT-0422.legacyAggregationUnsupported', N'en', N'The mapping transform "{transform}" is not a binding aggregation: there is no equivalent.', 1),
-    (N'err.ECR-INT-0409.legacyMapCellShared', N'en', N'Cell "{column}" of row "{rowKey}" is filled by {maps} mappings: keep one.', 1),
+    (N'err.ECR-INT-0409.legacyMapCellShared', N'en', N'Mappings that point at cell "{column}" of row "{rowKey}": {maps}. Paused ones count too, for they can be started again. Keep one, delete the others in the list of mappings and check again.', 1),
     (N'err.ECR-INT-0409.legacyMapVersionSplit', N'en', N'Some periods of table "{table}" live on another template version (transfer "from month"): a binding would not write there.', 1),
     (N'integrationAudit.fieldMapConvertedToBinding', N'en', N'Mapping of field "{field}" converted to a binding of cell "{column}" in row "{row}".', 1),
     (N'integrationAudit.cellBindingConverted', N'en', N'Cell "{column}" in row "{row}" bound to PI field "{field}" by mapping conversion.', 1),
@@ -85,6 +85,16 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'piBinding.legacy.apply', N'en', N'Convert ({count})', 1),
     (N'piBinding.legacy.done', N'en', N'Converted: {converted}; manual values kept: {kept}.', 1)
        ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- The refusal says that paused mappings count as well; existing databases get the new text here.
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'err.ECR-INT-0409.legacyMapCellShared', N'en', N'Cell "{column}" of row "{rowKey}" is filled by {maps} mappings: keep one.', N'Mappings that point at cell "{column}" of row "{rowKey}": {maps}. Paused ones count too, for they can be started again. Keep one, delete the others in the list of mappings and check again.'),
+    (N'err.ECR-INT-0409.legacyMapCellShared', N'ru', N'Ячейку «{column}» строки «{rowKey}» заполняют {maps} сопоставления: оставьте одно.', N'На ячейку «{column}» строки «{rowKey}» направлено сопоставлений: {maps}. Приостановленные тоже считаются: их можно запустить снова. Оставьте одно, остальные удалите в списке сопоставлений и повторите проверку.'),
+    (N'err.ECR-INT-0409.legacyMapCellShared', N'kz', N'«{rowKey}» жолының «{column}» ұяшығын {maps} сәйкестендіру толтырады: біреуін қалдырыңыз.', N'«{rowKey}» жолының «{column}» ұяшығына бағытталған сәйкестендірулер: {maps}. Кідіртілгендері де саналады: оларды қайта іске қосуға болады. Біреуін қалдырып, қалғандарын сәйкестендірулер тізімінен жойыңыз да, тексеруді қайталаңыз.')
+       ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO
 -- PIB:legacy-to-binding ── кінець секції ──

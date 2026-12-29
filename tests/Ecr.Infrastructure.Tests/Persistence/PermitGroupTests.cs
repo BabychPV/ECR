@@ -213,6 +213,33 @@ public sealed class PermitGroupTests(SqlServerFixture sql)
         Assert.Equal(("ECR-PRM-4097", "err.ECR-PRM-4097.registryCode"), (taken.ErrorCode, taken.Details!["messageKey"]));
     }
 
+    /// <summary>
+    /// The same group is created by somebody else after the group was looked for: before its registry is looked for, or before it is
+    /// inserted. The refusal names the group and not its hidden registry.
+    /// </summary>
+    /// <remarks>Mutation: answer "taken" without asking for the group again - <c>registryCode</c> in the row of that place.</remarks>
+    [Theory]
+    [InlineData("FROM [cfg].[RegistryDef]")]
+    [InlineData("INSERT INTO [cfg].[RegistryDef]")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_group_created_meanwhile_is_named_and_not_its_registry(string before)
+    {
+        await using var h = await PermitHarness.CreateAsync(sql, PermitHarness.EverythingWithData);
+        var cache = new PermitGroupSnapshotCache();
+        var hook = new BeforeCommand(
+            before, "PRMG_" + GroupCode, _ => new Handlers(h, cache).Create.HandleAsync(NewGroup(GroupCode), default));
+        await using var late = await PermitHarness.CreateAsync(sql, h.Permissions, h.UserId, hook);
+
+        var failure = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => new Handlers(late, cache).Create.HandleAsync(NewGroup(GroupCode), default));
+
+        Assert.True(hook.Ran);
+        Assert.Equal(
+            ("ECR-PRM-4097", "err.ECR-PRM-4097.code", (object?)GroupCode),
+            (failure.ErrorCode, failure.Details!["messageKey"], failure.Details["code"]));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

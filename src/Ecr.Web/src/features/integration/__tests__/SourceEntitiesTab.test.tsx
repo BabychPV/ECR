@@ -177,7 +177,14 @@ function show(client: QueryClient = new QueryClient({ defaultOptions: { queries:
 
 async function openEntitiesTab(): Promise<HTMLElement> {
   const drawer = await findConnectionPage();
-  fireEvent.click(await within(drawer).findByRole('tab', { name: /sources\.tabEntities/ }));
+  // F294: налаштування сутностей — другий набір стовпців тієї ж вкладки «What is read».
+  fireEvent.click(
+    await waitFor(() => {
+      const setup = drawer.querySelector<HTMLElement>('[data-columns="setup"]');
+      expect(setup).not.toBeNull();
+      return setup as HTMLElement;
+    }),
+  );
 
   return drawer;
 }
@@ -200,7 +207,7 @@ describe("Шухляда з'єднання: вкладка Entities", () => {
     const drawer = await findConnectionPage();
     await within(drawer).findByRole('tab', { name: /sources\.tabSchedule/ });
 
-    expect(within(drawer).queryByRole('tab', { name: /sources\.tabEntities/ })).toBeNull();
+    expect(within(drawer).queryByRole('tab', { name: /sources\.page\.whatIsRead/ })).toBeNull();
   });
 
   it('ФВ-13.11: показує лише сутності цього з\'єднання', async () => {
@@ -316,7 +323,7 @@ describe("Шухляда з'єднання: вкладка Entities", () => {
 
     const drawer = await openEntitiesTab();
 
-    const select = (await within(drawer).findByRole('textbox', { name: /sources\.registry/ })) as HTMLInputElement;
+    const select = (await within(drawer).findByRole('textbox', { name: /piflow\.colRegistry/ })) as HTMLInputElement;
     await waitFor(() => expect(select.value).toBe('Permits'));
     await waitFor(() => expect(select.disabled).toBe(false));
 

@@ -138,7 +138,6 @@ public sealed class CalculationOrchestrator(
         // задача ДО фази формул (`EnsureSchedulableAsync`) — тоді він береться готовим, без другого читання.
         var prepared = TakePrepared(documentId, periodKey, bindings)
             ?? await PrepareAsync(documentId, periodKey, bindings, ct).ConfigureAwait(false);
-        var onDate = prepared.OnDate;
         var resolved = prepared.Resolved;
 
         profile.RecordSkippedUnpublished(prepared.SkippedUnpublished);
@@ -317,7 +316,7 @@ public sealed class CalculationOrchestrator(
                     {
                         var stat = await ExecuteAsync(
                             scopedResolver, scopedSelector, scopedModules, scopedInputBuilder, scopedOutputWriter,
-                            calculationRunId, documentId, periodKey, binding, registries,
+                            calculationRunId, documentId, periodKey, prepared.Dates, binding, registries,
                             _limits.MaxInputCellsPerBinding, rowMatches, rejected, missingInputs, stepErrors,
                             held, heldDiffering, compositions, compositionReads, token).ConfigureAwait(false);
 
@@ -610,6 +609,7 @@ public sealed class CalculationOrchestrator(
         long calculationRunId,
         long documentId,
         PeriodKey periodKey,
+        PeriodBounds dates,
         ResolvedBinding binding,
         RegistrySnapshotCache registries,
         int maxInputCells,
@@ -692,7 +692,7 @@ public sealed class CalculationOrchestrator(
         // 4. Входи ПАКЕТНО: один запит на методологію × період, не N на рядок.
         //    AN-13 D4: зріз і ключі рядків — ті, що вже прочитало зіставлення правил, а не друге читання.
         var inputs = await scopedInputBuilder
-            .BuildAsync(binding.TableInstanceId, rowKeys, periodKey, binding.Descriptor, ct, outcome.Read)
+            .BuildAsync(binding.TableInstanceId, rowKeys, periodKey, binding.Descriptor, ct, outcome.Read, dates)
             .ConfigureAwait(false);
 
         // 4a. ⛔ Бюджет обсягу прив'язки (ФВ-9.8, D-205): ДО підготовки модуля і
@@ -909,7 +909,8 @@ public sealed class CalculationOrchestrator(
     private async Task<PreparedSchedule> PrepareAsync(
         long documentId, PeriodKey periodKey, IReadOnlyList<CalculationBindingRef> bindings, CancellationToken ct)
     {
-        var onDate = await PeriodDateAsync(documentId, periodKey, ct).ConfigureAwait(false);
+        var dates = await PeriodDatesAsync(documentId, periodKey, ct).ConfigureAwait(false);
+        var onDate = dates.PeriodEnd;
 
         // 1. Версія методології — за ДАТОЮ ПЕРІОДУ, не за «поточною» (ФВ-9.3).
         // ✎ CALC-ENGINE-PERF 18.12 (крок 5): версії всіх методологій прогону — одним пакетним читанням, не запитом на прив'язку.
@@ -937,7 +938,7 @@ public sealed class CalculationOrchestrator(
         }
 
         var scriptDependencies = await ScriptDependenciesAsync(resolved, onDate, ct).ConfigureAwait(false);
-        return new PreparedSchedule([.. bindings], onDate, resolved, skippedUnpublished, scriptDependencies);
+        return new PreparedSchedule([.. bindings], dates, resolved, skippedUnpublished, scriptDependencies);
     }
 
     /// <summary>
@@ -1088,7 +1089,7 @@ public sealed class CalculationOrchestrator(
         return null;
     }
 
-    private async Task<DateOnly> PeriodDateAsync(long documentId, PeriodKey periodKey, CancellationToken ct)
+    private async Task<PeriodBounds> PeriodDatesAsync(long documentId, PeriodKey periodKey, CancellationToken ct)
     {
         // ⛔ Спершу — чи це взагалі період, і лише потім похід у сховище.
         // Раніше цієї перевірки не було, і `RecalculationJob` для прогону «на
@@ -1118,7 +1119,7 @@ public sealed class CalculationOrchestrator(
                 + "окремо.");
         }
 
-        var bounds = await periods
+        return await periods
             .FindPeriodBoundsAsync(documentId, periodKey.Value, ct)
             .ConfigureAwait(false)
             ?? throw new Domain.Abstractions.DomainException(
@@ -1131,8 +1132,6 @@ public sealed class CalculationOrchestrator(
                     ["periodKey"] = periodKey.Value.ToString(CultureInfo.InvariantCulture),
                     ["documentId"] = documentId.ToString(CultureInfo.InvariantCulture),
                 });
-
-        return bounds.PeriodEnd;
     }
 
     /// <summary>Прив'язка з уже підібраною версією.</summary>
@@ -1141,7 +1140,7 @@ public sealed class CalculationOrchestrator(
     /// <summary>Складений розклад періоду (b29 recalc-whole-doc): прив'язки, дата, версії, пропущені, ребра скриптів.</summary>
     private sealed record PreparedSchedule(
         IReadOnlyList<CalculationBindingRef> Bindings,
-        DateOnly OnDate,
+        PeriodBounds Dates,
         List<ResolvedBinding> Resolved,
         SortedSet<int> SkippedUnpublished,
         IReadOnlyDictionary<(int Version, long Instance), IReadOnlyList<(int Version, long Instance)>> ScriptDependencies);

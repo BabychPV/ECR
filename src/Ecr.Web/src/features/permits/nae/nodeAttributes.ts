@@ -142,6 +142,8 @@ export function buildNodeBody(input: {
   readonly current: NodeFormState;
   /** The code is issued by the system: for a new node it goes empty (the server will refuse if it is named). */
   readonly codeAutomatic?: boolean;
+  /** Edit: the version `initial` was read with; the server refuses the save when the record has another one (D01). */
+  readonly version?: string | null;
 }): NodeUpsertBody {
   const { target, initial, current } = input;
   const display: Record<string, string> = { ...current.display };
@@ -165,6 +167,7 @@ export function buildNodeBody(input: {
     parentEntryId: input.parentEntryId,
     levelCode: target.mode === 'create' ? target.level.code : null,
     values,
+    ...(target.mode === 'edit' ? { baseVersion: input.version ?? null } : {}),
   };
 }
 

@@ -18,7 +18,7 @@
                                  ТУТ, на машині збірки, де dotnet-ef і
                                  SDK вже є за визначенням.
       3. Готує payload        — Ecr.msi, deploy-ecr.ps1, migration.sql,
-                                 sql\*.sql в artifacts\wizard-payload\
+                                 migration-back.sql, sql\*.sql в artifacts\wizard-payload\
                                  (Ecr.Setup.csproj підхоплює це як
                                  Content — див. коментар там).
       4. Публікує EcrSetup    — self-contained, single-file, win-x64,
@@ -85,6 +85,7 @@ $root       = Split-Path -Parent $PSScriptRoot
 $buildMsi   = Join-Path $root 'tools\build-msi.ps1'
 $sqlSrc     = Join-Path $root 'src\Ecr.Infrastructure\Persistence\Sql'
 $infraProj  = Join-Path $root 'src\Ecr.Infrastructure'
+$migSrc     = Join-Path $root 'src\Ecr.Infrastructure\Persistence\Migrations'
 $setupProj  = Join-Path $root 'tools\Ecr.Setup\Ecr.Setup.csproj'
 $deployScript = Join-Path $root 'tools\deploy-ecr.ps1'
 
@@ -133,8 +134,13 @@ if (-not (Test-Path (Join-Path $payload 'migration.sql'))) {
     throw "dotnet ef не залишив migration.sql у payload"
 }
 
+# Повернення на попередню версію (operations-runbook.md, п. 9.1): без SDK його потім не зробити.
+. (Join-Path $PSScriptRoot 'MigrationBack.Lib.ps1')
+$back = Join-Path $payload 'migration-back.sql'
+New-MigrationBackSql -InfraProject $infraProj -MigrationsDir $migSrc -Output $back
+
 $sqlCount = (Get-ChildItem (Join-Path $payload 'sql') -Filter '*.sql').Count
-Write-Host "Payload: Ecr.msi, deploy-ecr.ps1, migration.sql, $sqlCount sql-файлів" -ForegroundColor Green
+Write-Host "Payload: Ecr.msi, deploy-ecr.ps1, migration.sql, migration-back.sql, $sqlCount sql-файлів" -ForegroundColor Green
 
 # ── 3. Публікація EcrSetup.exe: self-contained, single-file, payload вбудовано ──
 Write-Host ""
@@ -162,6 +168,9 @@ if (-not (Test-Path $exe)) { throw "Публікація не залишила E
 New-Item -ItemType Directory -Force -Path $outDir | Out-Null
 $final = Join-Path $outDir "Ecr-Setup-$Version.exe"
 Copy-Item $exe $final -Force
+# Також поруч з .exe: усередині нього файл не знайти, коли він потрібен.
+$finalBack = Join-Path $outDir "Ecr-Setup-$Version.migration-back.sql"
+Copy-Item $back $finalBack -Force
 
 $hash = (Get-FileHash $final -Algorithm SHA256).Hash.ToLower()
 $sizeMb = '{0:N1}' -f ((Get-Item $final).Length / 1MB)
@@ -171,6 +180,7 @@ Write-Host "Готово." -ForegroundColor Green
 Write-Host "Інсталятор: $final"
 Write-Host "Розмір:     $sizeMb MB"
 Write-Host "SHA-256:    $hash"
+Write-Host "Повернення: $finalBack (покладіть поруч із копією бази, runbook п. 9.1)"
 Write-Host ""
 Write-Host "На сервер копіюється РІВНО цей один файл. Жодного .NET SDK, Node," -ForegroundColor Cyan
 Write-Host "dotnet-ef чи клону репозиторію на сервері не потрібно." -ForegroundColor Cyan

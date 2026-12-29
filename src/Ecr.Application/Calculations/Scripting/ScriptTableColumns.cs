@@ -1,0 +1,127 @@
+// src/Ecr.Application/Calculations/Scripting/ScriptTableColumns.cs
+using System.Runtime.CompilerServices;
+using Ecr.Domain.Enums;
+using Ecr.Expressions.Ast;
+using Ecr.Scripting;
+
+namespace Ecr.Application.Calculations.Scripting;
+
+/// <summary>
+/// F338.1: the columns a script takes from the tables it reads by name (<c>table T = CODE;</c>). <c>calc.MethodologyReadTable</c> only says "reads
+/// the table", and an edit of a column nobody asks for must not make the months that read another one look out of date.
+/// </summary>
+/// <remarks>
+/// "Not known" stands for the whole table. A mistake is possible on the side of "reads it" only: a missed read leaves an old number that looks right.
+/// </remarks>
+public static class ScriptTableColumns
+{
+    /// <summary>The columns by the code of the table: codes of columns, and names of month columns.</summary>
+    /// <param name="text">Text of the script.</param>
+    /// <param name="mode">Numeric mode of the version.</param>
+    /// <param name="isLibrary">The methodology is a library.</param>
+    /// <returns>
+    /// A table with <c>null</c> - any of its columns may matter. A table that is not here is not declared in the text. <c>null</c> - the text cannot be read.
+    /// </returns>
+    public static IReadOnlyDictionary<string, IReadOnlySet<string>?>? Of(string? text, NumericMode mode, bool isLibrary)
+    {
+        if (string.IsNullOrWhiteSpace(text))
+        {
+            return null;
+        }
+
+        // Libraries are not looked for, and a version of the level "Module" has no rows: neither hides a column. After any other mistake a part of the
+        // text may be left out.
+        var compiled = ScriptCompiler.Compile(text, new ScriptCompileOptions(mode, isLibrary));
+        try
+        {
+            return compiled.Script is { } script
+                   && compiled.Diagnostics.All(d => d.Code is ScriptDiagnosticCodes.UnknownImport or ScriptDiagnosticCodes.MissingRows)
+                ? script.Tables
+                    .GroupBy(t => t.Value.TableCode, t => t.Key, StringComparer.OrdinalIgnoreCase)
+                    .ToDictionary(g => g.Key, g => (IReadOnlySet<string>?)ColumnsOf(script, [.. g]), StringComparer.OrdinalIgnoreCase)
+                : null;
+        }
+        catch (InsufficientExecutionStackException)
+        {
+            // Too deep to be read: the same as a text that cannot be read, and the edit goes on.
+            return null;
+        }
+    }
+
+    private static HashSet<string>? ColumnsOf(CompiledScript script, string[] aliases)
+    {
+        var names = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+        foreach (var alias in aliases)
+        {
+            if (script.Aggregates.Any(a => a.TableAlias == alias && !SkipsEmptyRow(a, alias)))
+            {
+                return null;
+            }
+
+            names.UnionWith((script.TableColumns.GetValueOrDefault(alias) ?? []).Select(c => c.Name));
+        }
+
+        // Made of other columns of the row.
+        return names.Overlaps(DerivedArgumentNames.All) ? null : names;
+    }
+
+    /// <summary>
+    /// Whether a row with nothing in the columns the aggregate names changes nothing in it. If it does (<c>Count</c>, a value made of an empty cell), a new
+    /// row counts whatever is typed into it, and the columns do not tell the whole story.
+    /// </summary>
+    private static bool SkipsEmptyRow(AggregateInfo aggregate, string alias)
+        => aggregate.Value is { } value && IsPlain(value, alias) && IsEmptyWithout(value, alias)
+           && (aggregate.Where is not { } where || IsPlain(where, alias));
+
+    /// <summary>An empty cell cannot make an error of it.</summary>
+    private static bool IsPlain(AstNode node, string alias)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        return !Names(node, alias) || node switch
+        {
+            UnaryNode unary => IsPlain(unary.Operand, alias),
+            BinaryNode { Operator: BinaryOperator.Divide or BinaryOperator.Modulo } divided
+                => IsPlain(divided.Left, alias) && !Names(divided.Right, alias),
+            BinaryNode binary => IsPlain(binary.Left, alias) && IsPlain(binary.Right, alias),
+            FunctionNode { Name: "$cell" } => true,
+            FunctionNode { Name: "$cellMonth" } cell => !cell.Arguments.Skip(2).Any(a => Names(a, alias)),
+            FunctionNode { Name: "in" } listed => listed.Arguments.All(a => IsPlain(a, alias)),
+            _ => false,
+        };
+    }
+
+    /// <summary>It has no value while the cells it names are empty: then the aggregate passes the row by.</summary>
+    private static bool IsEmptyWithout(AstNode node, string alias)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        return node switch
+        {
+            UnaryNode unary => IsEmptyWithout(unary.Operand, alias),
+            BinaryNode
+            {
+                Operator: BinaryOperator.Add or BinaryOperator.Subtract or BinaryOperator.Multiply or BinaryOperator.Divide
+                or BinaryOperator.Modulo or BinaryOperator.Power,
+            } binary => IsEmptyWithout(binary.Left, alias) || IsEmptyWithout(binary.Right, alias),
+            FunctionNode { Name: "$cell" or "$cellMonth" } => Names(node, alias),
+            _ => false,
+        };
+    }
+
+    /// <summary>The expression takes a cell of the row; one with an aggregate inside may.</summary>
+    private static bool Names(AstNode node, string alias)
+    {
+        RuntimeHelpers.EnsureSufficientExecutionStack();
+        return node switch
+        {
+            LiteralNode or SymbolReferenceNode or PeriodPropertyNode => false,
+            UnaryNode unary => Names(unary.Operand, alias),
+            BinaryNode binary => Names(binary.Left, alias) || Names(binary.Right, alias),
+            ConditionalNode conditional
+                => Names(conditional.Condition, alias) || Names(conditional.WhenTrue, alias) || Names(conditional.WhenFalse, alias),
+            FunctionNode { Name: "$agg" } => true,
+            FunctionNode { Name: "$cell" or "$cellMonth", Arguments: [LiteralNode { Value: string table }, ..] } when table == alias => true,
+            FunctionNode function => function.Arguments.Any(a => Names(a, alias)),
+            _ => true,
+        };
+    }
+}

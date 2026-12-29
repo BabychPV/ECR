@@ -32,4 +32,14 @@ describe('F203: the PI tab with nothing to bind says what this person can do', (
     expect(other).toContain(ask);
     expect(other).not.toContain(draft);
   });
+
+  it.each([
+    { lang: 'en', order: 'bind them here', orderOne: 'bind it here', ask: 'administrator' },
+    { lang: 'ru', order: 'привяжите их здесь', orderOne: 'привяжите её здесь', ask: 'администратора' },
+    { lang: 'kz', order: 'байланыстырыңыз', orderOne: 'байланыстырыңыз', ask: 'әкімшіден' },
+  ])('D05: the text does not order a person to bind who may have no right to; another line says whom to ask ($lang)', ({ lang, order, orderOne, ask }) => {
+    expect(textOf('piBinding.noTemplateRowsFree', lang)).not.toContain(order);
+    expect(textOf('piBinding.noTemplateRowsYet', lang)).not.toContain(orderOne);
+    expect(textOf('piBinding.askWhoBinds', lang)).toContain(ask);
+  });
 });

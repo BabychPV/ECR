@@ -36,12 +36,14 @@ public sealed class GetPeriodCalendarHandler(
     /// <param name="withRecalculationFailure">
     /// Add <see cref="PeriodCalendarDto.RecalculationFailure"/>: one more statement, so only the project page asks for it.
     /// </param>
+    /// <param name="known">C06: the reader's profile the caller has already read in this request; <c>null</c> - it is read here.</param>
     public async Task<PeriodCalendarDto> HandleAsync(
-        int projectId, CancellationToken ct, bool withSheetCounts = false, bool withRecalculationFailure = false)
+        int projectId, CancellationToken ct, bool withSheetCounts = false, bool withRecalculationFailure = false,
+        Security.AccessProfile? known = null)
     {
         // ⛔ Право перевіряється ТУТ (`A7-53`). До цього ендпоінт мав лише
         // `[Authorize]`, тобто оголошене контрактом право не перевіряв ніхто.
-        var profile = await Security.PermissionCheck
+        var profile = known ?? await Security.PermissionCheck
             .RequireInAnyProjectAsync(access, currentUser, "Document.View", ct)
             .ConfigureAwait(false);
 
@@ -127,7 +129,8 @@ public sealed class GetPeriodCalendarHandler(
                 // з `PeriodKey`: для квартальних і річних проєктів `YYYYMM` хибний
                 // (D1-02, `PeriodKey.cs`).
                 p.PeriodEnd,
-                notSubmitted is null ? null : notSubmitted.GetValueOrDefault(p.PeriodKeyValue)))
+                notSubmitted is null ? null : notSubmitted.GetValueOrDefault(p.PeriodKeyValue),
+                p.PeriodStart))
             .ToList();
 
         // The number is of the whole project, like the sheets that are not submitted: only for a reader of the whole project.

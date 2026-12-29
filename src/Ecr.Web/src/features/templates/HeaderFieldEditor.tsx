@@ -7,7 +7,6 @@ import { lookupTargetsQuery } from '@/features/registries/lookupTargets';
 import { lookupTargetSelectData, useUnlistedTarget } from '@/features/registries/lookupTargetOptions';
 import { t } from '@/shared/i18n';
 import { DialogFooter } from '@/shared/ui/FormModal';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
 import { EditableDataTypes } from './column';
 import {
@@ -15,6 +14,7 @@ import {
   type HeaderFieldDraft,
   whyCannotSaveHeaderField,
 } from './headerField';
+import { keptRead } from '@/shared/ui/keptRead';
 
 /**
  * The form of a document header field of a template version — modelled on `ColumnEditor.tsx`
@@ -59,6 +59,8 @@ export function HeaderFieldEditor({
     () => lookupTargetSelectData(registries.data ?? [], draft.lookupRegistryDefId, unlistedTarget),
     [registries.data, draft.lookupRegistryDefId, unlistedTarget],
   );
+
+  const registriesRead = keptRead(registries);
 
   return (
     <Stack gap="sm">
@@ -127,11 +129,9 @@ export function HeaderFieldEditor({
         were created" — an empty `Select` is not drawn here at all when there is
         no data.
       */}
-      {isLookup && registries.error !== null && (
-        <ErrorAlert error={registries.error} onRetry={() => void registries.refetch()} />
-      )}
+      {isLookup && (registriesRead.lost ?? registriesRead.notice)}
 
-      {isLookup && registries.error === null && registries.isPending && (
+      {isLookup && registriesRead.lost === null && registries.data === undefined && (
         <Skeleton height={60} radius="sm" data-registry-select="pending" />
       )}
 
@@ -141,7 +141,7 @@ export function HeaderFieldEditor({
         this condition is removed, the field would appear for other types, for which the server
         `SetLookup` would reject anyway.
       */}
-      {isLookup && registries.error === null && !registries.isPending && (
+      {isLookup && registriesRead.lost === null && registries.data !== undefined && (
         <LookupTargetSelect
           label={t('headerFields.lookupRegistryDefId')}
           description={t('headerFields.lookupRegistryDefIdHint')}

@@ -106,4 +106,12 @@ public interface IArchiveRestoreQueue
     /// <param name="errorCode">Номер помилки чи тип винятку; без тексту.</param>
     /// <param name="ct">Скасування.</param>
     public Task<bool> RetryAsync(long id, string errorCode, CancellationToken ct);
+
+    /// <summary>
+    /// Whether the last return of the year has not come to its end: it is to be repeated, was given up, or was cancelled after an attempt. Its data may be
+    /// hot all the same, while a step after them has not run. <c>false</c> - the year was never asked for, or its last return was done.
+    /// </summary>
+    /// <param name="year">Year.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<bool> IsReturnUnfinishedAsync(int year, CancellationToken ct);
 }

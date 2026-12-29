@@ -129,6 +129,7 @@ internal sealed class ScriptRowRun(
 
     private Flow ExecuteBlock(ScriptBlock block)
     {
+        var outer = context.ConditionCount;
         context.PushScope();
         try
         {
@@ -145,6 +146,7 @@ internal sealed class ScriptRowRun(
         finally
         {
             context.PopScope();
+            context.LeaveConditions(outer);
         }
     }
 
@@ -158,6 +160,7 @@ internal sealed class ScriptRowRun(
             return Flow.Skip;
         }
 
+        context.StartStatement((statement as OutputStatement)?.Applies);
         switch (statement)
         {
             case VarStatement variable:
@@ -173,12 +176,14 @@ internal sealed class ScriptRowRun(
                 return Flow.Next;
 
             case SkipStatement skip:
-                return Evaluate(skip.Cond) is { Type: ExpressionValueType.Boolean, Value: true }
-                    ? SkipSubstance()
-                    : Flow.Next;
+                var skipped = Evaluate(skip.Cond) is { Type: ExpressionValueType.Boolean, Value: true };
+                context.KeepCondition();
+                return skipped ? SkipSubstance() : Flow.Next;
 
             case IfStatement branch:
+                var outer = context.ConditionCount;
                 If(branch);
+                context.LeaveConditions(outer);
                 return Flow.Next;
 
             case ForeachSubstanceStatement loop:
@@ -258,7 +263,7 @@ internal sealed class ScriptRowRun(
         if (statement.UnitCode is { } unitCode && runtime.UnitIds.TryGetValue(unitCode, out var unitId))
         {
             CalculationSteps.EmitValue(
-                values, _version, binding, numeric, trace, statement.Name, value, unitId, _substance,
+                values, _version, binding, input.TableDefId, numeric, trace, statement.Name, value, unitId, _substance,
                 CalculationResultKind.Intermediate);
         }
         else
@@ -354,7 +359,7 @@ internal sealed class ScriptRowRun(
         }
 
         CalculationSteps.EmitValue(
-            values, _version, binding, numeric, trace, statement.Code, value, unitId,
+            values, _version, binding, input.TableDefId, numeric, trace, statement.Code, value, unitId,
             statement.SubstanceVar is null ? null : _substance, CalculationResultKind.Output);
     }
 
@@ -367,13 +372,14 @@ internal sealed class ScriptRowRun(
         if (binding.Outputs.FirstOrDefault(o => string.Equals(o.Code, code, StringComparison.OrdinalIgnoreCase)) is { } target)
         {
             CalculationSteps.EmitValue(
-                values, _version, binding, numeric, trace, code, value, target.UnitId, null, CalculationResultKind.Output);
+                values, _version, binding, input.TableDefId, numeric, trace, code, value, target.UnitId, null, CalculationResultKind.Output);
         }
     }
 
     private void Reject(RejectStatement statement)
     {
         var condition = Evaluate(statement.Cond);
+        context.KeepCondition();
         if (condition is { Type: ExpressionValueType.Boolean, Value: false })
         {
             return;
@@ -419,6 +425,7 @@ internal sealed class ScriptRowRun(
     private void RegistryAsOf(AstNode expression, string text)
     {
         var value = Evaluate(expression);
+        context.KeepCondition();
         if (value.ErrorCode == Expressions.ExpressionErrors.BudgetExceeded)
         {
             trace.Failed("RegistryAsOf", text, Expressions.ExpressionErrors.BudgetExceeded);
@@ -494,6 +501,7 @@ internal sealed class ScriptRowRun(
     private void If(IfStatement statement)
     {
         var condition = Evaluate(statement.Cond);
+        context.KeepCondition();
         if (condition is { Type: ExpressionValueType.Boolean })
         {
             if (condition.Value is true)

@@ -56,8 +56,23 @@ describe('useProjectCurrentPeriodDefault', () => {
     expect(setPeriod).toHaveBeenCalledTimes(1);
 
     rerender({ url: 202608, list: periods });
-    rerender({ url: null, list: periods });
+    rerender({ url: 202608, list: [...periods] });
 
     expect(setPeriod).toHaveBeenCalledTimes(1);
+  });
+
+  // The page stays mounted when the next link is followed: it stayed on the month of today, which may lie outside the calendar.
+  it('the next link without a month leads to the current month again', () => {
+    const setPeriod = vi.fn();
+    const { rerender } = renderHook(
+      ({ url, list }: { url: number | null; list: typeof periods }) => useProjectCurrentPeriodDefault(url, list, setPeriod),
+      { initialProps: { url: null as number | null, list: periods } },
+    );
+
+    rerender({ url: 202609, list: periods });
+    rerender({ url: null, list: periods });
+
+    expect(setPeriod).toHaveBeenCalledTimes(2);
+    expect(setPeriod).toHaveBeenLastCalledWith(202609);
   });
 });

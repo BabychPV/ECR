@@ -120,13 +120,28 @@ internal static class FormulaErrorInputs
 {
     private static readonly JsonSerializerOptions Web = new(JsonSerializerDefaults.Web);
 
+    /// <summary>
+    /// <see cref="FormulaErrorInputRecord.TableDefId"/> of the entry that is not a cell but the registry search that found nothing:
+    /// <c>TableCode</c> is the code of the registry and <c>Value</c> the value that was looked for. No table has this id.
+    /// </summary>
+    private const int SearchTableDefId = 0;
+
     /// <summary>Прочитані комірки → JSON; порожньо — <c>null</c>.</summary>
+    /// <param name="reads">Cells the formula read.</param>
+    /// <param name="tables">Tables by id.</param>
+    /// <param name="miss">
+    /// Registry search the error comes from. Kept once, and only with ALL cells the formula read next to it: a reader sees the value when he
+    /// may read every one of them, so a list that was cut can't answer that.
+    /// </param>
     public static string? Format(
-        IReadOnlyList<(CellKey Key, ExpressionValue Value)> reads, IReadOnlyDictionary<int, TableDef> tables)
+        IReadOnlyList<(CellKey Key, ExpressionValue Value)> reads, IReadOnlyDictionary<int, TableDef> tables, RegistryMiss? miss = null)
     {
+        var search = miss is null || reads.Count >= FormulaErrorTracker.MaxInputs
+            ? null
+            : new FormulaErrorInputRecord(SearchTableDefId, miss.RegistryCode, string.Empty, 0, null, 0, miss.KeyText());
         if (reads.Count == 0)
         {
-            return null;
+            return search is null ? null : Fitting([search]);
         }
 
         var items = reads
@@ -147,6 +162,11 @@ internal static class FormulaErrorInputs
             })
             .ToList();
 
+        if (search is not null && Fitting([.. items, search]) is { } whole)
+        {
+            return whole;
+        }
+
         var json = JsonSerializer.Serialize(items, Web);
         while (json.Length > FormulaError.MaxInputsLength && items.Count > 1)
         {
@@ -156,6 +176,16 @@ internal static class FormulaErrorInputs
 
         return json.Length <= FormulaError.MaxInputsLength ? json : null;
     }
+
+    private static string? Fitting(IReadOnlyList<FormulaErrorInputRecord> items)
+        => JsonSerializer.Serialize(items, Web) is { Length: <= FormulaError.MaxInputsLength } json ? json : null;
+
+    /// <summary>The registry search the error comes from; <c>null</c> - none is recorded (also in every record made before it was kept).</summary>
+    /// <param name="json">Recorded inputs.</param>
+    public static (string Registry, string Value)? Search(string? json)
+        => Read(json).FirstOrDefault(i => i.TableDefId == SearchTableDefId) is { TableCode: { } registry, Value: { } value }
+            ? (registry, value)
+            : null;
 
     /// <summary>
     /// Значення входу текстом (інваріантна культура). ⚠ Число зі сховища має масштаб 16 (<c>decimal(34,16)</c>) —
@@ -167,8 +197,22 @@ internal static class FormulaErrorInputs
             ? number.ToString("G29", CultureInfo.InvariantCulture)
             : Convert.ToString(value, CultureInfo.InvariantCulture);
 
+    /// <summary>
+    /// The input whose value is an id of a registry entry and which was looked for as it is; <c>null</c> - none. Its name says more than the id.
+    /// </summary>
+    /// <param name="inputs">Recorded inputs.</param>
+    /// <param name="value">Value that was looked for.</param>
+    public static (int ColumnDefId, long EntryId)? EntryOf(IReadOnlyList<FormulaErrorInputRecord> inputs, string value)
+        => long.TryParse(value, NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+           && inputs.FirstOrDefault(i => i.Value == value) is { } input
+            ? (input.ColumnDefId, id)
+            : null;
+
     /// <summary>JSON → записи; <c>null</c> чи битий JSON — порожньо.</summary>
     public static IReadOnlyList<FormulaErrorInputRecord> Parse(string? json)
+        => [.. Read(json).Where(i => i.TableDefId != SearchTableDefId)];
+
+    private static List<FormulaErrorInputRecord> Read(string? json)
     {
         if (string.IsNullOrWhiteSpace(json))
         {

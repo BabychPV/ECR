@@ -49,10 +49,10 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
     private const string ExclusiveMode = "Exclusive";
 
     /// <summary><c>sp_getapplock</c>: очікування вичерпано.</summary>
-    private const int LockTimedOut = -1;
+    internal const int LockTimedOut = -1;
 
     /// <summary><c>sp_getapplock</c>: запит обрано жертвою дедлоку.</summary>
-    private const int LockDeadlockVictim = -3;
+    internal const int LockDeadlockVictim = -3;
 
     private readonly TimeSpan _lockTimeout = (policy ?? SheetEditGatePolicy.Default).LockTimeout;
     private readonly TimeSpan _otherMonthsTimeout = (policy ?? SheetEditGatePolicy.Default).OtherMonthsTimeout;
@@ -149,6 +149,7 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
         // ✎ B75: тим самим оператором — чи є в документа за період незняті блокування рядків (EXISTS, 0 нових звернень):
         // записувач перечитує їх під цим замком лише тоді, коли вони є (`RowLocksSeen`).
         var period = periodKey.Value;
+        var none = db.VersionsWithoutApproval();
         var found = await db.Documents
             .AsNoTracking()
             .Where(d => d.Id == documentId)
@@ -171,11 +172,9 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
                 // ✎ B75 (F13 D1): версія документа за період — без погодження. Перенос версії переносить
                 // wf.ApprovalState, тож старий Submitted/Approved не мусить замикати аркуш (Q4): стан для записувачів,
                 // перерахунку й оновлення з дозволу — Draft. Той самий оператор, 0 нових звернень.
-                WorkflowNone = db.TemplateVersions.Any(v =>
-                    v.WorkflowMode == WorkflowMode.None
-                    && v.Id == (d.TemplateId == null
-                        ? EcrDbContext.VersionOf(d.ProjectId, period)
-                        : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, period))),
+                WorkflowNone = none.Any(v => v.Id == (d.TemplateId == null
+                    ? EcrDbContext.VersionOf(d.ProjectId, period)
+                    : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, period))),
             })
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
@@ -364,6 +363,7 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
         }
 
         // Стани аркушів (і ознаки блокувань рядків, версії без погодження) — ПІСЛЯ всіх блокувань, на період.
+        var none = db.VersionsWithoutApproval();
         foreach (var byPeriod in entered.GroupBy(i => targets[i].PeriodKey))
         {
             var period = byPeriod.Key;
@@ -377,11 +377,9 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
                     RowLocks = db.RowLocks.Any(x => x.DocumentId == d.Id
                                                     && x.PeriodKeyValue == period
                                                     && x.ReleasedAt == null),
-                    WorkflowNone = db.TemplateVersions.Any(v =>
-                        v.WorkflowMode == WorkflowMode.None
-                        && v.Id == (d.TemplateId == null
-                            ? EcrDbContext.VersionOf(d.ProjectId, period)
-                            : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, period))),
+                    WorkflowNone = none.Any(v => v.Id == (d.TemplateId == null
+                        ? EcrDbContext.VersionOf(d.ProjectId, period)
+                        : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, period))),
                 })
                 .ToDictionaryAsync(d => d.Id, ct)
                 .ConfigureAwait(false);
@@ -529,19 +527,21 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
                 : Busy(documentId, sheet.SheetDefId, new PeriodKey(sheet.PeriodKey), mode, code));
 
         // Read by a statement that begins after the last lock (see EnterSharedAsync); the months with row locks come with it. A state of a
-        // version without approval means nothing (WorkflowNoneQueries).
+        // version without approval means nothing (WorkflowNoneQueries). ⛔ The hints: with a plan made for small tables the server worked out the version
+        // of the month for the approvals of ALL documents, 267,875 pages for 13 states beside 1,300 others; with them it reads 258, whatever the
+        // statistics say.
         var periods = sheets.Select(s => s.PeriodKey).Distinct().ToList();
         var asked = System.Text.Json.JsonSerializer.Serialize(periods);
         var found = await db.Database
             .SqlQuery<SheetStateOrRowLock>(
                 $"""
                 SELECT a.SheetDefId, a.SheetCopyId, a.PeriodKey, a.Status
-                  FROM wf.ApprovalState AS a
+                  FROM wf.ApprovalState AS a WITH (FORCESEEK (IX_ApprovalState_Document (DocumentId, PeriodKey)))
                  WHERE a.DocumentId = {documentId}
                    AND a.PeriodKey IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({asked}) AS j)
                    AND NOT EXISTS (SELECT 1
                                      FROM doc.Document AS d
-                                     JOIN cfg.TemplateVersion AS v
+                                     JOIN cfg.TemplateVersion AS v WITH (FORCESEEK (PK_TemplateVersion (Id)))
                                        ON v.Id = CASE WHEN d.TemplateId IS NULL THEN doc.fn_VersionOf(d.ProjectId, a.PeriodKey)
                                                       ELSE doc.fn_TemplateVersionOf(d.ProjectId, d.TemplateId, a.PeriodKey) END
                                     WHERE d.Id = a.DocumentId AND v.WorkflowMode = {(byte)WorkflowMode.None})
@@ -683,7 +683,8 @@ public sealed class SheetEditGate(EcrDbContext db, SheetEditGatePolicy? policy =
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-DOC-4091.otherMonthBusy",
-                ["month"] = string.Create(CultureInfo.InvariantCulture, $"{sheet.PeriodKey % 100:00}.{sheet.PeriodKey / 100}"),
+                ["month"] = sheet.PeriodKey.ToString(CultureInfo.InvariantCulture),
+                ["documentId"] = documentId.ToString(CultureInfo.InvariantCulture),
                 ["sheetDefId"] = sheet.SheetDefId.ToString(CultureInfo.InvariantCulture),
                 ["periodKey"] = sheet.PeriodKey.ToString(CultureInfo.InvariantCulture),
             });

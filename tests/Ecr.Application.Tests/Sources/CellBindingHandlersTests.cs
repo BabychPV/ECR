@@ -246,6 +246,39 @@ public sealed class CellBindingHandlersTests
         await ExpectRefusalAsync<BusinessRuleException>(Command(AllMonths()), "ECR-INT-0409", "err.ECR-INT-0409.bindingTargetIsFormula");
     }
 
+    /// <summary>
+    /// A binding or a mapping of the cell was saved after the checks: before the last question (<paramref name="underLock"/> is false) or before the
+    /// transaction. It is refused in the same words as one saved long ago.
+    /// </summary>
+    /// <remarks>Mutation: leave out <c>SameAsBefore</c> before the transaction - the first two are red; under the lock - the next two.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "one-writer-of-a-cell")]
+    [InlineData(CellFillerKind.Binding, false, "err.ECR-INT-0409.bindingCellTaken")]
+    [InlineData(CellFillerKind.Mapping, false, "err.ECR-INT-0409.bindingTargetHasLegacyMap")]
+    [InlineData(CellFillerKind.Binding, true, "err.ECR-INT-0409.bindingCellTaken")]
+    [InlineData(CellFillerKind.Mapping, true, "err.ECR-INT-0409.bindingTargetHasLegacyMap")]
+    [InlineData(CellFillerKind.RowWindow, true, "err.ECR-INT-0409.cellFilledByRowWindow")]
+    public async Task A_filler_saved_after_the_checks_is_refused_as_one_saved_before_them(CellFillerKind kind, bool underLock, string messageKey)
+    {
+        var held = false;
+        var fillers = Substitute.For<ICellFillers>();
+        fillers.HoldAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns(_ =>
+        {
+            held = true;
+            return Task.CompletedTask;
+        });
+        fillers.FindAsync(Arg.Any<IReadOnlyCollection<int>>(), Row, Arg.Any<CancellationToken>()).Returns(_ =>
+            Task.FromResult<IReadOnlyList<CellFiller>>(underLock && !held ? [] : [new CellFiller(103, "M3", Row, kind)]));
+
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Create(fillers).HandleAsync(Command(AllMonths()), CancellationToken.None));
+
+        Assert.Equal(underLock, held);
+        Assert.Equal((messageKey, "M3", Row), (refusal.Details!["messageKey"], refusal.Details["column"], refusal.Details["rowKey"]));
+        Assert.Empty(_added);
+    }
+
     /// <summary>The trial names a formula of the row and the time windows by column; a column refused before keeps its first reason.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]

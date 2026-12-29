@@ -10,6 +10,7 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
+using Microsoft.AspNetCore.Http;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -50,12 +51,15 @@ public sealed class ProjectArchiveSettingsApiTests(SqlServerFixture sql)
         var manager = await ArrangeUserAsync("Project.Manage", "Document.View");
         var plain = await ArrangeUserAsync("Security.ManageUsers", "Document.View");
         var jobs = Substitute.For<IBackgroundJobScheduler>();
+        var ofTheHost = Substitute.For<IBackgroundJobScheduler>();
         using var baseApp = new EcrApiFactory(sql);
-        using var app = baseApp.WithWebHostBuilder(b => b.ConfigureTestServices(services => services.AddSingleton(jobs)));
+        using var app = baseApp.WithWebHostBuilder(b => b.ConfigureTestServices(services =>
+            // The services of the host take up what the tests before have left in the database: the recorder hears only the requests.
+            services.AddScoped(sp => sp.GetRequiredService<IHttpContextAccessor>().HttpContext is null ? ofTheHost : jobs)));
         var client = await SignInAsync(app, baseApp, manager.UserName);
         var other = await SignInAsync(app, baseApp, plain.UserName);
 
-        // Старт хоста реєструє повторювані задачі — це не дія тесту.
+        // Вхід — теж запит, але не дія тесту.
         jobs.ClearReceivedCalls();
 
         var autoMarkBefore = await RawSettingAsync(ProjectArchiveSettings.AutoMarkKey);

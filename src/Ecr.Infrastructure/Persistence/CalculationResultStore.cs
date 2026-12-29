@@ -5,6 +5,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
@@ -108,7 +109,8 @@ public sealed partial class CalculationResultStore(
     /// <param name="Id">Run.</param>
     /// <param name="PeriodKey">Month; <c>null</c> - a run without one.</param>
     /// <param name="CalcSubjectId">Calculation subject; <c>null</c> - a run of documents.</param>
-    private sealed record WrittenRun(long Id, int? PeriodKey, int? CalcSubjectId);
+    /// <param name="DocumentId">Document; <c>null</c> - a run of the project or of a subject.</param>
+    private sealed record WrittenRun(long Id, int? PeriodKey, int? CalcSubjectId, long? DocumentId);
 
     private WrittenRun? _writtenRun;
 
@@ -127,7 +129,7 @@ public sealed partial class CalculationResultStore(
                     () => db.CalculationRuns
                         .AsNoTracking()
                         .Where(r => r.Id == calculationRunId)
-                        .Select(r => new WrittenRun(r.Id, r.PeriodKey, r.CalcSubjectId))
+                        .Select(r => new WrittenRun(r.Id, r.PeriodKey, r.CalcSubjectId, r.DocumentId))
                         .FirstOrDefaultAsync(ct),
                     ct)
                 .ConfigureAwait(false);
@@ -430,7 +432,10 @@ public sealed partial class CalculationResultStore(
     private const string RunningStatus = "Running";
 
     /// <summary>What the switch reads of the run under the lock.</summary>
-    private sealed record StoredRun(string Status, int? PeriodKey);
+    /// <param name="Status">State of the run.</param>
+    /// <param name="PeriodKey">Its month.</param>
+    /// <param name="GoneTables">I24: tables its numbers belong to and which are no more: a copy of a sheet was deleted meanwhile.</param>
+    private sealed record StoredRun(string Status, int? PeriodKey, int GoneTables);
 
     /// <summary>How many displaced run keys in one switch UPDATE (the SQL Server parameter ceiling is 2100).</summary>
     private const int SupersedeChunkSize = 1_000;
@@ -448,9 +453,29 @@ public sealed partial class CalculationResultStore(
         // `Running`, while `AbandonedWorkSweeper` has already closed the run as `Failed` (a live long run), and the cleanup could
         // remove its rows. Such a run does not become current: a refusal, the previous one stays current. The row lock
         // also holds off the sweeper's counter `UPDATE … SET Status = 'Failed'` until our commit - the check is atomic.
+        //
+        // I24: the same command asks for the tables of a run of one document that are gone (project runs are not made any more). The row of a
+        // copy is read with a shared lock until the commit: a deletion of the copy that is still open is waited for, one that comes later waits
+        // (DocumentSheetCopyStore). The copies are gone through in the order of their ids (TOP keeps the order, the forced seek asks one after the
+        // other), as the deletion does, or each side could hold a copy the other waits for. CopyOfId is asked for and not only the row:
+        // the foreign key would let the server leave the join out.
+        var (ofDocument, inMonth) = (run.DocumentId ?? 0L, run.PeriodKey ?? 0);
         var stored = await db.Database
             .SqlQuery<StoredRun>(
-                $"SELECT Status, PeriodKey FROM calc.CalculationRun WITH (UPDLOCK, ROWLOCK) WHERE Id = {calculationRunId}")
+                $"""
+                SELECT ru.Status, ru.PeriodKey,
+                       (SELECT COUNT(*)
+                          FROM (SELECT TOP (2147483647) ti.Id AS Found, ti.SheetCopyId
+                                  FROM (SELECT DISTINCT cr.TableInstanceId AS Id FROM calc.CalculationResult AS cr
+                                         WHERE cr.PeriodKey = {inMonth} AND cr.DocumentId = {ofDocument} AND cr.CalculationRunId = {calculationRunId}
+                                           AND cr.TableInstanceId IS NOT NULL) AS t
+                                  LEFT JOIN doc.TableInstance AS ti WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id)))
+                                         ON ti.PeriodKey = {inMonth} AND ti.Id = t.Id
+                                 ORDER BY ti.SheetCopyId) AS own
+                          LEFT JOIN doc.DocumentSheet AS ds WITH (REPEATABLEREAD, ROWLOCK, FORCESEEK (PK_DocumentSheet (Id))) ON ds.Id = own.SheetCopyId
+                         WHERE own.Found IS NULL OR (own.SheetCopyId IS NOT NULL AND ds.CopyOfId IS NULL)) AS GoneTables
+                  FROM calc.CalculationRun AS ru WITH (UPDLOCK, ROWLOCK) WHERE ru.Id = {calculationRunId}
+                """)
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
         var storedStatus = stored?.Status;
@@ -559,6 +584,43 @@ public sealed partial class CalculationResultStore(
 
             // Q-17: the refused run itself became non-current - its rows are subject to cleanup too.
             return [new SupersededRun(run.Id, run.PeriodKey ?? 0, run.DocumentId)];
+        }
+
+        if (await ComparisonOfAsync(calculationRunId, ct).ConfigureAwait(false) is { PresentRunId: { } presentRunId } comparison)
+        {
+            if (comparison.PresentStays)
+            {
+                await ConfirmPresentAsync(run, presentRunId, modulesProfileJson, ct).ConfigureAwait(false);
+                return [];
+            }
+
+            // Without this the numbers that were not written would go with the present run.
+            if (comparison is { Settled: false, Rows: { KeepsAny: true } })
+            {
+                throw new InvalidOperationException(
+                    $"Run {calculationRunId} left out rows that run {presentRunId} holds, and they were not copied. It will not become current; "
+                    + "the previous result stays current.");
+            }
+        }
+
+        // I24: the copy of a sheet was deleted after this run had read it. While the previous run is still current: what was taken over from it
+        // for an approved sheet is there as well and stays, whereas the deletion took the numbers of the copy from every run.
+        if (stored.GoneTables > 0)
+        {
+            await db.Database.ExecuteSqlAsync(
+                    $"""
+                     DELETE cr FROM calc.CalculationResult AS cr
+                      WHERE cr.PeriodKey = {inMonth} AND cr.DocumentId = {ofDocument} AND cr.CalculationRunId = {calculationRunId}
+                        AND cr.TableInstanceId IS NOT NULL
+                        AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS ti WHERE ti.PeriodKey = {inMonth} AND ti.Id = cr.TableInstanceId)
+                        AND NOT EXISTS (SELECT 1 FROM arc.TableInstance AS ta WHERE ta.PeriodKey = {inMonth} AND ta.Id = cr.TableInstanceId)
+                        AND NOT EXISTS (SELECT 1 FROM calc.CalculationResult AS kept
+                                          JOIN calc.CalculationRun AS present ON present.Id = kept.CalculationRunId AND present.Status = N'Current'
+                                         WHERE kept.PeriodKey = {inMonth} AND kept.DocumentId = {ofDocument}
+                                           AND kept.CalculationRunId <> {calculationRunId} AND kept.TableInstanceId = cr.TableInstanceId);
+                     """,
+                    ct)
+                .ConfigureAwait(false);
         }
 
         // Q-17: which runs this call un-currents - for cleaning up their rows AFTER the commit.
@@ -730,18 +792,35 @@ public sealed partial class CalculationResultStore(
                         && currentRunIds.Contains(r.CalculationRunId)
                         && versionIds.Contains(r.MethodologyVersionId));
 
-        // ✎ D-557: shared methodology - only results of approved instances are carried over.
-        if (tableInstanceIds is not null)
+        // ✎ D-557: shared methodology - only results of approved instances are carried over; those without an instance by the key of the row.
+        var instanceIds = tableInstanceIds?.Distinct().ToList() ?? [];
+        SqlParameter[] WithoutInstance() => WithoutInstanceSource(periodKey, documentId, currentRunIds, versionIds, instanceIds);
+        var ofRows = 0;
+        int ofInstances;
+        if (tableInstanceIds is null)
         {
-            var instanceIds = tableInstanceIds.ToList();
-            sourceQuery = sourceQuery.Where(r => r.TableInstanceId != null && instanceIds.Contains(r.TableInstanceId.Value));
+            ofInstances = await sourceQuery.CountAsync(ct).ConfigureAwait(false);
+        }
+        else
+        {
+            var found = await sourceQuery
+                .Where(r => r.TableInstanceId == null || instanceIds.Contains(r.TableInstanceId.Value))
+                .GroupBy(r => r.TableInstanceId == null)
+                .Select(g => new { WithoutInstance = g.Key, Rows = g.Count() })
+                .ToDictionaryAsync(g => g.WithoutInstance, g => g.Rows, ct)
+                .ConfigureAwait(false);
+            ofInstances = found.GetValueOrDefault(false);
+            ofRows = found.ContainsKey(true) ? await CountWithoutInstanceAsync(WithoutInstance, ct).ConfigureAwait(false) : 0;
+            sourceQuery = ofRows > 0
+                ? sourceQuery.Where(r => r.TableInstanceId == null || instanceIds.Contains(r.TableInstanceId.Value))
+                : sourceQuery.Where(r => r.TableInstanceId != null && instanceIds.Contains(r.TableInstanceId.Value));
         }
 
         // ⛔ N2-04: above the ceiling - a refusal, not a silent truncation. Earlier `Take(MaxResults)` lost the tail:
         // the run became current, and part of the numbers of carried-over sheets vanished from reading without any sign.
         // The refusal fails the run (`Failed`, the text of its own exception goes into `ErrorMessage`), while the previous
         // run stays current: the switch (`SwitchCurrentRunAsync`) comes after the carry-over.
-        var total = await sourceQuery.CountAsync(ct).ConfigureAwait(false);
+        var total = ofInstances + ofRows;
         if (total > CarryOverMaxResults)
         {
             throw new BusinessRuleException(
@@ -787,7 +866,7 @@ public sealed partial class CalculationResultStore(
         var runs = JsonSerializer.Serialize(currentRunIds);
         var versions = JsonSerializer.Serialize(versionIds);
         var allInstances = tableInstanceIds is null ? 1 : 0;
-        var instances = JsonSerializer.Serialize(tableInstanceIds?.Distinct() ?? []);
+        var instances = JsonSerializer.Serialize(instanceIds);
         var copied = await db.Database.ExecuteSqlAsync(
                 $"""
                 INSERT INTO calc.CalculationResult
@@ -806,7 +885,10 @@ public sealed partial class CalculationResultStore(
                 ct)
             .ConfigureAwait(false);
 
-        return copied;
+        // A failure here fails the switch with everything it has written.
+        return ofRows == 0
+            ? copied
+            : copied + await CopyWithoutInstanceAsync(WithoutInstance, calculationRunId, nextId + ofInstances, ct).ConfigureAwait(false);
     }
 
     /// <summary>How many times to repeat the selection and locking of the source runs if currency changed between them.</summary>
@@ -967,7 +1049,7 @@ public sealed partial class CalculationResultStore(
         long documentId, int periodKey, CurrentResultFilter? filter, CancellationToken ct)
     {
         // ⛔ R5-Q1-02: first the identifiers of the current runs (a handful), then a seek
-        // `IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)` for each.
+        // `IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)` for each.
         // Before that `EXISTS` over the run did a key lookup for EVERY result of the document-period across ALL
         // past (Superseded) runs: `IX_CalculationResult_Lookup` does not contain `CalculationRunId`,
         // and there is no results retention (ZBR-1) - the cost of a slice GET grew with every recalculation.
@@ -1022,6 +1104,7 @@ public sealed partial class CalculationResultStore(
     private const int ReadAttempts = 3;
 
     private sealed record ResultProjection(
+        long Id,
         int MethodologyVersionId,
         string? SourceRowKey,
         string OutputCode,
@@ -1031,7 +1114,7 @@ public sealed partial class CalculationResultStore(
         long? TableInstanceId);
 
     private async Task<List<ResultProjection>> ReadRowsAsync(
-        long documentId, int periodKey, List<long> runIds, CurrentResultFilter? filter, CancellationToken ct)
+        long documentId, int periodKey, List<long> runIds, CurrentResultFilter? filter, CancellationToken ct, int? take = null)
     {
         var query = db.CalculationResults
             .AsNoTracking()
@@ -1054,8 +1137,9 @@ public sealed partial class CalculationResultStore(
             .ThenBy(r => r.OutputCode)
             .ThenBy(r => r.TableInstanceId)
             .ThenBy(r => r.SubstanceEntryId)
-            .Take(LimitOf(Ceiling, filter) + 1)
+            .Take(take ?? LimitOf(Ceiling, filter) + 1)
             .Select(r => new ResultProjection(
+                r.Id,
                 r.MethodologyVersionId,
                 r.SourceRowKey,
                 r.OutputCode,
@@ -1082,7 +1166,18 @@ public sealed partial class CalculationResultStore(
         }
 
         var rows = await ReadRowsAsync(documentId, periodKey, [calculationRunId], filter, ct).ConfigureAwait(false);
-        if (rows.Count > Ceiling)
+
+        // H20: what came out the same is not written; until the switch it lies in the present run only, among rows that are gone from this run.
+        // A read cut at the ceiling would lose numbers without a word, so it goes up to the most a compared run can hold.
+        var cut = false;
+        if (await ComparisonOfAsync(calculationRunId, ct).ConfigureAwait(false) is { PresentRunId: { } presentRunId, Rows: { KeepsResults: true } kept })
+        {
+            var present = await ReadRowsAsync(documentId, periodKey, [presentRunId], filter, ct, MaxComparedRows + 1).ConfigureAwait(false);
+            cut = present.Count > MaxComparedRows;
+            rows.AddRange(present.Where(r => kept.KeepsResult(r.Id)));
+        }
+
+        if (cut || rows.Count > Ceiling)
         {
             throw new BusinessRuleException(
                 "ECR-CALC-0422",

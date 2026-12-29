@@ -70,16 +70,18 @@ public sealed class VersionCounterpartTwoMovesTests(SqlServerFixture sql)
         var one = (Version: doc.TemplateVersionId, Table: doc.TableDefId, Column: doc.ColumnDefIds[0]);
         var code = await db.ColumnDefs.Where(c => c.Id == one.Column).Select(c => c.Code).SingleAsync();
         var two = await MovedAsync(db, doc, one, "RENAMED1");
-        db.ColumnDefs.Add(new ColumnDef(
-            two.Table, EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = "New" }), 50, CellDataType.Decimal));
+        var added = new ColumnDef(
+            two.Table, EcrCode.Create(code), new LocalizedText(new Dictionary<string, string> { ["en"] = "New" }), 50, CellDataType.Decimal);
+        db.ColumnDefs.Add(added);
         await db.SaveChangesAsync();
 
         var (forward, backward) = await new ColumnRenameMap(db).GetAsync(doc.DocumentId, CancellationToken.None);
 
         Assert.Equal(two.Column, forward[one.Column]);
         Assert.Equal(one.Column, backward[two.Column]);
-        Assert.Single(forward);
-        Assert.Single(backward);
+        // Not the number of all pairs: the obsolete global ones, which other tests leave, belong to every project.
+        Assert.DoesNotContain(added.Id, forward.Keys.Concat(forward.Values));
+        Assert.DoesNotContain(added.Id, backward.Keys.Concat(backward.Values));
     }
 
     /// <summary>

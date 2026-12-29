@@ -691,9 +691,9 @@ export interface paths {
                         [name: string]: unknown;
                     };
                     content: {
-                        "application/json": components["schemas"]["PagedResultOfCellChangeView"];
-                        "text/json": components["schemas"]["PagedResultOfCellChangeView"];
-                        "text/plain": components["schemas"]["PagedResultOfCellChangeView"];
+                        "application/json": components["schemas"]["CellChangePage"];
+                        "text/json": components["schemas"]["CellChangePage"];
+                        "text/plain": components["schemas"]["CellChangePage"];
                     };
                 };
                 /** @description Bad Request */
@@ -11972,6 +11972,60 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/documents/{id}/opening": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Opens a document whose link names no month: the month it opens on, the calendar of its project, the card and the tables of that month.
+         *     The right is `Document.View`.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentOpeningDto"];
+                        "text/json": components["schemas"]["DocumentOpeningDto"];
+                        "text/plain": components["schemas"]["DocumentOpeningDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/documents/{id}/purge": {
         parameters: {
             query?: never;
@@ -13905,6 +13959,66 @@ export interface paths {
                         "application/json": components["schemas"]["ValidationResultResponse"];
                         "text/json": components["schemas"]["ValidationResultResponse"];
                         "text/plain": components["schemas"]["ValidationResultResponse"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/documents/{id}/version-moves": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * F191: moves of the project of the document to other versions of the template, newest first: who, when, from what to what, and the columns
+         *     whose typed numbers the next load of a source may replace. Right `Document.View`; only columns the reader may see are named.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Period: only moves that touched it. */
+                    periodKey?: number;
+                    /** @description A document of the year layout: moves that touched any month of the year of the period. */
+                    year?: boolean;
+                };
+                header?: never;
+                path: {
+                    /** @description Document. */
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["DocumentVersionMovesDto"];
+                        "text/json": components["schemas"]["DocumentVersionMovesDto"];
+                        "text/plain": components["schemas"]["DocumentVersionMovesDto"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
                     };
                 };
             };
@@ -16870,6 +16984,64 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/me/permit-tasks": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Permits that documents use and nothing follows, ended or ending within 30 days, the most urgent first. Rights: `Registry.View`
+         *     and `Registry.EditData` (or a grant to write the type); only documents that the caller sees count. Computed on the fly: the row is
+         *     gone as soon as the replacement is active.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Rows at most, 1..200 (50 by default). */
+                    limit?: number;
+                    /** @description For the number on a button: the places may be up to five minutes old, the rights of the caller never. Without it the answer is exact. */
+                    counter?: boolean;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["PermitTasksDto"];
+                        "text/json": components["schemas"]["PermitTasksDto"];
+                        "text/plain": components["schemas"]["PermitTasksDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -26684,6 +26856,8 @@ export interface paths {
          * Повертає проєкт у роботу: рік не переносився — одразу (`state = Active`); перенесено — нічне повернення року
          *     (`state = PendingRestore`, `restoreRequestId`). Нове вікно — щонайменше до сьогодні + 7 днів (П9).
          * @description ⚠ Обидва результати — `200`: `202` у цьому API означає задачу з `jobId`, а запит черги — не задача.
+         *     `202` (`state = Returning`, `jobId`): the typed numbers of the returned year have still to be marked, a job does it and opens
+         *     the project; a second press gets the same job. Its progress is in `GET` (`return`).
          *     `409 ECR-PRD-0409`: `unarchivePending` (уже поставлено), `unarchiveNotArchived`,
          *     `unarchiveInProgress`, `templateWindowWider`; `422`: `unarchiveReasonRequired`,
          *     `unarchiveWindowTooShort`, зміщення поза межами; `403` — без права, гранта чи видимості всіх документів.
@@ -26709,6 +26883,17 @@ export interface paths {
             responses: {
                 /** @description OK */
                 200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["UnarchiveProjectResult"];
+                        "text/json": components["schemas"]["UnarchiveProjectResult"];
+                        "text/plain": components["schemas"]["UnarchiveProjectResult"];
+                    };
+                };
+                /** @description Accepted */
+                202: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -30091,6 +30276,61 @@ export interface paths {
                         "application/json": components["schemas"]["UsageResponse"];
                         "text/json": components["schemas"]["UsageResponse"];
                         "text/plain": components["schemas"]["UsageResponse"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/registries/{code}/value-readers": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Which formulas and scripts read the values about to be changed. Right `Registry.EditData` or the grant `Write`. */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Codes of the fields with a changed value. */
+                    field?: string[];
+                };
+                header?: never;
+                path: {
+                    /** @description Registry code. */
+                    code: string;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["RegistryValueReadersDto"];
+                        "text/json": components["schemas"]["RegistryValueReadersDto"];
+                        "text/plain": components["schemas"]["RegistryValueReadersDto"];
                     };
                 };
                 /** @description Not Found */
@@ -43262,6 +43502,51 @@ export interface components {
              */
             sheetDefId: number;
         };
+        /** @description Approved months of a sheet that a move may mark as out of date (F268). */
+        ApprovedMarkItem: {
+            /**
+             * Format: int64
+             * @description Document: one that moves, or one of the project that reads it.
+             */
+            documentId: number;
+            /** @description Months in ascending order. */
+            periodKeys: number[];
+            /** @description Sheet; a copy has its number: `GAS (2)`. */
+            sheetCode: string;
+        };
+        /** @description What has changed since the approval of a month. */
+        ApprovedMonthCauseDto: {
+            /** @description Data that the calculations of the month may use has changed. */
+            dataChanged: boolean;
+            /**
+             * Format: int32
+             * @description How many changes of version there are in all: a methodology counts twice when two sheets were approved with different versions.
+             */
+            versionCount: number;
+            /** @description Methodologies and libraries another version of which is valid for the month now, by code; the first five. */
+            versions: components["schemas"]["ApprovedMonthVersionDto"][];
+        };
+        /** @description A methodology or library that would calculate an approved month with another version today. */
+        ApprovedMonthVersionDto: {
+            /** @description The version valid for the month at the approval; `null` - none was. */
+            approvedVersion: null | string;
+            /** @description Its code. */
+            code: string;
+            /**
+             * Format: int32
+             * @description Methodology or library.
+             */
+            methodologyId: number;
+            /** @description Its name. */
+            nameL10n: components["schemas"]["LocalizedText"];
+            /**
+             * Format: date-time
+             * @description When that version was published, UTC.
+             */
+            publishedAt: string;
+            /** @description The version valid for the month now. */
+            version: string;
+        };
         /** @description Чи може поточний користувач вирішувати щодо поданого аркуша (Approve/Reject). */
         ApproverEditAvailabilityDto: {
             /**
@@ -43412,6 +43697,11 @@ export interface components {
             returnedDocuments: components["schemas"]["ArchivePendingDocument"][];
             /**
              * Format: int32
+             * @description How many of the returned ones the reader does not see: counted here and in the total, named nowhere.
+             */
+            returnedNotNamed: number;
+            /**
+             * Format: int32
              * @description Повернутих на доопрацювання аркушів×періодів усього (подавали, нині чернетка чи відхилено).
              */
             returnedTotal: number;
@@ -43427,6 +43717,11 @@ export interface components {
              * @description Поданих, але не погоджених усього.
              */
             submittedNotApprovedTotal: number;
+            /**
+             * Format: int32
+             * @description The same among the submitted, not approved ones.
+             */
+            submittedNotNamed: number;
             /**
              * Format: int32
              * @description Знято з очікування аркушів×періодів.
@@ -43657,7 +43952,7 @@ export interface components {
          * @description How a binding, or a result without one, compares with what the program connects by itself.
          * @enum {unknown}
          */
-        BindingState: "Automatic" | "ColumnDeleted" | "OutputMissing" | "OutputWithoutColumn" | "NotConnected" | "MonthNotLinked" | "SwitchedOff" | "Condition" | "OtherTable" | "FormulaColumn" | "OtherName" | "NotCompared";
+        BindingState: "Automatic" | "ColumnDeleted" | "OutputMissing" | "OutputWithoutColumn" | "NotConnected" | "MonthNotLinked" | "OtherUnit" | "SeveralUnits" | "SwitchedOff" | "Condition" | "OtherTable" | "FormulaColumn" | "OtherName" | "NotCompared";
         /** @description Bindings of a methodology in short: what is automatic, and only what is not in detail. */
         BindingSummaryDto: {
             /** @description Script version the bindings are compared with; null when the methodology has none. */
@@ -43769,6 +44064,7 @@ export interface components {
         };
         /** @description Застарілий місяць документа. */
         CalcStaleMonthDto: {
+            cause?: null | components["schemas"]["ApprovedMonthCauseDto"];
             /**
              * @description Чому не перерахує (CalcLockedReasons): `closed`, `notOpen`, `approved`, `archived`;
              *     `null` — bool CalcStaleMonthDto.Recalculable.
@@ -43867,6 +44163,11 @@ export interface components {
              *     погоджений лишається як є (екран: «склад змінено після погодження»).
              */
             compositionChanged?: boolean;
+            /**
+             * @description Gas compositions the shown numbers were calculated with although their components do not add up to 100 %: 20 at most are named and one
+             *     more entry counts the others; `null` — none.
+             */
+            compositions?: null | components["schemas"]["CompositionIssueDto"][];
             lastAttempt?: null | components["schemas"]["CalcSubjectAttemptDto"];
             /**
              * Format: int64
@@ -44562,6 +44863,19 @@ export interface components {
             inputs: components["schemas"]["CalculationStepInputDto"][];
             /** @description Причина маскування в нуль; `null` — не маскувалось. */
             masked: null | string;
+            miss?: null | components["schemas"]["RegistryMissDto"];
+            /** @description What the step read from other tables; `null` - nothing, or nothing this reader may see. */
+            reads?: null | components["schemas"]["CalculationStepReadDto"][];
+            /**
+             * @description A part of the step is not shown to this reader.
+             * @default false
+             */
+            readsHidden: boolean;
+            /**
+             * @description The step read more than its record keeps.
+             * @default false
+             */
+            readsLeftOut: boolean;
             /** @description Код кроку (формула чи вихід). */
             stepCode: string;
             /**
@@ -44586,6 +44900,44 @@ export interface components {
             /** @description Код одиниці. */
             unit: null | string;
             /** @description Значення текстом; `null` — порожньо або приховано від читача. */
+            value: null | string;
+        };
+        /** @description A column a step read. */
+        CalculationStepReadColumnDto: {
+            /**
+             * Format: int32
+             * @description The month it holds; `null` - it is not a column of a month.
+             */
+            month: null | number;
+            /** @description Its name in the template. */
+            name: string;
+        };
+        /** @description What a step of a calculation read from another table, one entry per read (never one per row). */
+        CalculationStepReadDto: {
+            /** @description Columns the value is made of; empty - rows were counted. */
+            columns: components["schemas"]["CalculationStepReadColumnDto"][];
+            /** @description Name of the row, when there was one and it has a name. */
+            row: null | string;
+            /**
+             * Format: int32
+             * @description Its number on the sheet, when it has no name; `null` - several rows, or the row is gone.
+             */
+            rowNumber: null | number;
+            /**
+             * Format: int32
+             * @description Rows that counted, also those with an empty cell.
+             */
+            rows: number;
+            /** @description Name of the table, or of all the read went over; `null` - the document has it no more. */
+            table: null | string;
+            /**
+             * Format: int32
+             * @description More than one - the read was repeated with different results.
+             */
+            times: number;
+            /** @description Unit of a single cell. */
+            unit: null | string;
+            /** @description What the formula got; `null` - nothing, or different values each time. */
             value: null | string;
         };
         /** @description ✎ D-565: кроки рядка в актуальному прогоні. */
@@ -44667,7 +45019,7 @@ export interface components {
             nameL10n: components["schemas"]["LocalizedText"];
             version: string;
         };
-        /** @description Місяць року. */
+        /** @description Період року (місяць, квартал або рік - за проєктом). */
         CalculationYearMonthDto: {
             /**
              * Format: date-time
@@ -44676,7 +45028,7 @@ export interface components {
             calculatedAt: null | string;
             /**
              * Format: int32
-             * @description 1…12.
+             * @description Number of the period in the year, from 1.
              */
             month: number;
             /**
@@ -44715,13 +45067,13 @@ export interface components {
             methodology: null | number;
             /**
              * Format: int32
-             * @description Скільки місяців увійшло в суму (з 12).
+             * @description Скільки періодів року увійшло в суму.
              */
             monthsIncluded: number;
             /** @description Код виходу методології або код колонки формули. */
             outputCode: string;
             /**
-             * @description 12 літер: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід
+             * @description Літера на період року: `v` — значення є; `a` — у місяці є прогін, а цього числа немає (рядка не було, вхід
              *     порожній або методологія не дала виходу); `n` — у місяці немає прогону або місяць не відкрито;
              *     `l` - the month was approved before the column was added, so it has no number and the total does without it.
              */
@@ -44736,7 +45088,7 @@ export interface components {
              * @description Індекс одиниці; `null` — одиниця невідома (сума не рахується).
              */
             unit: null | number;
-            /** @description 12 значень; `null` — числа немає. */
+            /** @description Значення за періодами року; `null` — числа немає. */
             values: unknown[];
             /**
              * Format: decimal
@@ -44802,8 +45154,10 @@ export interface components {
             matchedRows: number;
             /** @description Методології для фільтра (код, назва). */
             methodologies: components["schemas"]["CalculationYearOptionDto"][];
-            /** @description Рівно 12 місяців, січень першим. */
+            /** @description Periods the project has in the year, the first one first: 12 months, 4 quarters or the year itself. */
             months: components["schemas"]["CalculationYearMonthDto"][];
+            /** @description `PeriodKind` of the project: what a period of the year is called. */
+            periodKind?: null | string;
             /**
              * Format: int32
              * @description Із них — «проблемних» (bool CalculationYearFilter.IsProblem(IReadOnlyList&lt;CalculationYearMonthDto&gt; months, CalculationYearRowDto row)).
@@ -45381,6 +45735,7 @@ export interface components {
             errorCode: string;
             /** @description `Error` — власна помилка; `Blocked` — не оновлено через помилку в Source. */
             kind: string;
+            miss?: null | components["schemas"]["RegistryMissDto"];
             /**
              * Format: date-time
              * @description Відколи (UTC).
@@ -45421,6 +45776,20 @@ export interface components {
             oldValue: null | string;
             rowKey: string;
             tableCode: string;
+        };
+        /** @description A page of the log of cell changes. */
+        CellChangePage: {
+            /** @description The changes. */
+            items: components["schemas"]["CellChangeView"][];
+            /** @description Some entries may be missing: the moves of the project leave it open to which column they belong. */
+            mayMissEntries: boolean;
+            /** @description Cursor of the next page; `null` - the end. */
+            nextCursor: null | string;
+            /**
+             * Format: int32
+             * @description The number of all changes; `null` - not counted.
+             */
+            totalCount: null | number;
         };
         /** @description Підсумок журналу змін комірок за вікном (UI-38, C2) — лише те, що читач бачить. */
         CellChangeSummaryView: {
@@ -45526,6 +45895,8 @@ export interface components {
              * @description Звітний період.
              */
             periodKey: number;
+            /** @description Name of the `PeriodKind` of the project (J17), filled by the list; `null` - not known. */
+            periodKind?: null | string;
             /**
              * @description ✎ D-461: причина ручного значення замість формули (`aud.CellChange.Reason`, `Origin = FormulaOverride`);
              *     `null` — інші походження.
@@ -45741,6 +46112,8 @@ export interface components {
             sourceEntityId: number;
             /** @description Підпис сутності. */
             sourceEntityName: null | string;
+            /** @description `false` - the source is switched off, itself or its connection: nobody asks it for a number. */
+            sourceIsActive?: boolean;
             /** @description Тег. */
             sourcePath: string;
             /** @description Одиниця джерела. */
@@ -45900,7 +46273,7 @@ export interface components {
             /** @description The month column. */
             columnCode: string;
             /**
-             * @description F200: the number is calculated. It may be divided and never blocks Submit; its parts without `IsSplit` are out of date.
+             * @description F200: the number is calculated. It may be divided. The number of a formula never blocks Submit; one a person put over the formula does until `IsSplit`. Parts of a formula without `IsSplit` are out of date.
              * @default false
              */
             isCalculated: boolean;
@@ -45913,6 +46286,8 @@ export interface components {
              * @description The stored value (the sum once split; the single «unsplit» value before).
              */
             total: null | string;
+            /** @description F200: why the number of a methodology cannot be divided: `severalResults`, `placeUnknown`; `null` - it can. */
+            wholeBecause?: null | string;
         };
         /**
          * @description Фізична модель зберігання комірок таблиці (D-21).
@@ -46205,6 +46580,11 @@ export interface components {
         ChangesSinceSubmissionPage: {
             /** @description Cells, the submitted value against the present one; newest first. */
             items: components["schemas"]["SheetActivityItem"][];
+            /**
+             * @description Some entries may be missing: the moves of the project leave it open to which column they belong.
+             * @default false
+             */
+            mayMissEntries: boolean;
             /** @description Cursor of the next page; `null` — the end. */
             nextCursor: null | string;
             outOfDate?: null | components["schemas"]["OutOfDateFacts"];
@@ -46301,6 +46681,11 @@ export interface components {
         };
         /** @description Підсумок прогону збору. */
         CollectionRunStatus: {
+            /**
+             * @description F294: why the run did not succeed, as the run log keeps it (an envelope of a key and parameters); `null` - it did. The same right and
+             *     the same text as in the details of the run.
+             */
+            errorMessage?: null | string;
             /**
              * Format: date-time
              * @description Коли завершився; `null` — ще виконується.
@@ -46651,6 +47036,8 @@ export interface components {
             isRequired: boolean;
             /** @default false */
             isRequiredByMethodology: boolean;
+            /** @description The page of a year whose first month is approved: the total leaves out the rows added after that (`RowDto.AddedAfterApproval`). */
+            leavesLateRowsOut?: boolean;
             lookupFilter?: null | string;
             /** Format: int32 */
             lookupRegistryDefId: null | number;
@@ -46664,6 +47051,8 @@ export interface components {
             /** @description False: the template switched the total of the column off, the page leaves the place under it empty. */
             showTotal?: boolean;
             style?: null | components["schemas"]["CellStyleDto"];
+            /** @description E06: the unit column after the whole group of number columns this one stands in: the unit of each row for these numbers; null - none, or not visible to the reader. */
+            unitColumnCode?: null | string;
             /** Format: int32 */
             unitId: null | number;
             unitSymbol: null | string;
@@ -46741,6 +47130,11 @@ export interface components {
              * @description Sum of the addends.
              */
             sum: string;
+            /**
+             * @description E06: the same by the units of the rows, in the order the units first appear; nothing is converted. Absent - no row of the column has a
+             *     unit of its own. With several units `Sum` goes over all of them and is not shown as a total.
+             */
+            units?: null | components["schemas"]["UnitTotalDto"][];
         };
         /** @description Група комірок однієї колонки з однаковим значенням. */
         CompactCellGroupDto: {
@@ -46776,6 +47170,8 @@ export interface components {
         };
         /** @description ✎ perf-doc93: рядок компактного зрізу. Поле, якого немає, — типове значення RowDto. */
         CompactRowDto: {
+            /** @description bool RowDto.AddedAfterApproval; absent - `false`. */
+            a?: null | boolean;
             /**
              * @description Пари «індекс у IReadOnlyList&lt;string&gt; CompactTableSliceDto.CellColumns, значення» поспіль: `[0, "1.5", 3, null]`.
              *     Присутня пара зі значенням `null` — явна порожнеча, відсутня — «не заповнювали» (R-B4), як і в IReadOnlyDictionary&lt;string, object?&gt; RowDto.Cells.
@@ -46799,6 +47195,11 @@ export interface components {
             s: null | components["schemas"]["CellStyleDto"];
             /** @description string RowDto.RowKind. */
             t: string;
+            /**
+             * Format: int32
+             * @description int? RowDto.UnitId; absent - `null`.
+             */
+            u?: null | number;
             /** @description Версія рядка (string RowDto.RowVersion). */
             v: string;
             /** @description bool RowDto.IsOrphaned; немає — `false`. */
@@ -46837,6 +47238,8 @@ export interface components {
              * @description Як у SubmissionTargetDto.
              */
             anchorUnapprovedSourcePeriodKey: null | number;
+            /** @description As in SubmissionTargetDto. */
+            anchorUnapprovedSourcePeriodKind?: null | string;
             /** @description Як у SubmissionTargetDto. */
             monthColumnCodes: null | components["schemas"]["MonthColumnRefDto"][];
             /** @description Стан кожного місяця, що має місячні колонки, за зростанням періоду. */
@@ -47264,6 +47667,11 @@ export interface components {
              * @description Період; `null` — не записано або подія синку довідника (довідник не живе за періодами).
              */
             periodKey: null | number;
+            /**
+             * @description `PeriodKind` of the projects the entity gives values to, for the name of int? CoverageEventView.PeriodKey: 202602 is February in one of them
+             *             and the second quarter in another. Empty - no project has the period.
+             */
+            periodKinds?: string[];
             /** @description Код сутності. */
             sourceEntityCode: string;
             /**
@@ -48153,6 +48561,11 @@ export interface components {
              */
             periodKey: number;
             /**
+             * @description `PeriodKind` of the projects that have the template of the source, for the name of int DatasetOutOfRangeRows.PeriodKey. Empty - the source is
+             *             one of months (its months are columns, or it is an external calculation).
+             */
+            periodKinds?: string[];
+            /**
              * Format: int64
              * @description Кількість рядків із даними.
              */
@@ -48183,6 +48596,16 @@ export interface components {
             columns: string[];
             /** @description Значення за порядком колонок. */
             rows: unknown[][];
+            /**
+             * Format: date-time
+             * @description When (UTC) the last rebuild of these views ended without finishing. `null` - it finished, or runs now.
+             */
+            viewsRebuildFailedAt?: null | string;
+            /**
+             * Format: date-time
+             * @description Since when (UTC) the report views the rows come from are being built again: new documents may be missing here. `null` - they are not.
+             */
+            viewsRebuildingSince?: null | string;
         };
         /** @description Підсумок останньої нічної перевірки «рядки поза межею» для одного набору. */
         DatasetRangeCheck: {
@@ -48566,6 +48989,11 @@ export interface components {
              */
             periodKey: number;
             /**
+             * Format: date-time
+             * @description When the server began to read this state (UTC). Answers do not come in the order they were read; the page keeps the later one (F80).
+             */
+            readAt?: null | string;
+            /**
              * @description Застаріло хоч в одному місяці, який МОЖНА перерахувати (Q3, рішення людини 26.11): застарілість закритих, ще не
              *     відкритих, затверджених місяців і архівованого проєкту — не попередження, а довідка (IReadOnlyList&lt;CalcStaleMonthDto&gt; DocumentCalcStatusDto.StaleMonths з
              *     `recalculable = false`). `null` — не визначено (ResultsStaleUndeterminedReason? DocumentCalcStatusDto.ResultsStaleUndetermined).
@@ -48743,6 +49171,20 @@ export interface components {
              *     `errorCount + warningCount` above zero. A document that was never checked is not here, and it is not «without issues» either.
              */
             withIssues: number;
+        };
+        /** @description What a page needs to open a document whose link names no month. */
+        DocumentOpeningDto: {
+            /** @description The same as `GET /projects/{id}/periods`. */
+            calendar: components["schemas"]["PeriodCalendarDto"];
+            document: null | components["schemas"]["DocumentSummary"];
+            /**
+             * Format: int32
+             * @description The month it opens on: the current one of the project, for a year document the first month of that year. `null` - the project has
+             *     none; then only the calendar is told.
+             */
+            periodKey: null | number;
+            /** @description The same as `GET /documents/{id}/tables?periodKey=` for that month. */
+            tables: components["schemas"]["DocumentTableDto"][];
         };
         /** @description Власник документа після передачі. */
         DocumentOwnerDto: {
@@ -49323,6 +49765,11 @@ export interface components {
              * @description Стеля кількості рядків; `null` — без стелі.
              */
             maxDynamicRows: null | number;
+            /**
+             * @description Source events are written into this table of a year document, each into the month it happened in, so every month has its own rows: the
+             *     months that already have an instance and that the reader may see. `null` - an ordinary table, the same for the whole year.
+             */
+            monthInstances?: null | components["schemas"]["TableMonthInstanceDto"][];
             permitBinding?: null | components["schemas"]["DocumentTablePermitBindingDto"];
             rowExclusion?: null | components["schemas"]["TableRowExclusionDto"];
             /** @description Код аркуша; він же ключ у `DocumentSummary.SheetStates`. */
@@ -49456,6 +49903,16 @@ export interface components {
             applied: boolean;
             /**
              * Format: int32
+             * @description How many approved months of sheets there are in all, also those the list does not have. `null` - none.
+             */
+            approvedMarkMonths?: null | number;
+            /**
+             * @description F268, only in a check: approved sheets with the months that may be marked as out of date after the move; the numbers in them stay. Not more than
+             *     `MaxLockedItems`, and only what the reader sees. `null` - none.
+             */
+            approvedMarks?: null | components["schemas"]["ApprovedMarkItem"][];
+            /**
+             * Format: int32
              * @description Скільки грантів на ресурсах (аркуш/таблиця/колонка) вихідної версії не мають відповідника за кодом у новій і
              *     через це блокують перенос; `null`, коли таких немає. ⛔ Лише кількість — які саме ресурси й ролі, не
              *     розкривається, доки перелік не фільтрується через AccessProfile.
@@ -49534,6 +49991,12 @@ export interface components {
              *     `MaxLockedItems`; `null` — таких немає. ⛔ Лише коди аркушів, періоди й статуси.
              */
             lockedOverrideItems?: null | components["schemas"]["LockedSheetItem"][];
+            /**
+             * Format: int32
+             * @description How many submitted or approved sheets (each month of it) hold the manual values that would go; `lockedOverrideItems` names not more than
+             *     `MaxLockedItems` of them. `null` - none.
+             */
+            lockedOverrideSheets?: null | number;
             /**
              * Format: int32
              * @description ✎ V-7 (рішення PO 11.11): скільки ручних значень замість формул (D-461), яких формула цільової версії не дозволяє,
@@ -49729,6 +50192,42 @@ export interface components {
             projectId: number;
             /** @description Опубліковані версії того самого шаблону, крім поточної, від новішої. */
             targets: components["schemas"]["TemplateVersionSummary"][];
+        };
+        /** @description One move of the project of the document to another version of the template (F191). */
+        DocumentVersionMoveDto: {
+            /**
+             * Format: date-time
+             * @description When, UTC.
+             */
+            at: string;
+            /** @description Who moved it; `#id` when the user is no longer there. */
+            byDisplayName: string;
+            /**
+             * Format: int32
+             * @description The first month that moved, when it is one of the months the reader sees; `null` - it is not, or the whole project moved
+             *     (`WholeProject`).
+             */
+            fromPeriodKey: null | number;
+            /** @description Number of the version before. */
+            fromVersion: string;
+            /** @description Number of the version after. */
+            toVersion: string;
+            /**
+             * @description Columns with numbers people typed that the next load of a source may replace, as the move knew them: `SHEET.TABLE.COLUMN`, "old → new" where
+             *     the move changed the code. They are those of all documents of the project. Only columns the reader may see.
+             */
+            typedColumns: string[];
+            /** @description There were others: the record has a limit, or it cannot be told whether the reader may see them. */
+            typedColumnsOmitted: boolean;
+            /** @description The whole project moved, not from some month on. */
+            wholeProject: boolean;
+        };
+        /** @description Moves of the project of the document to other versions of the template, newest first (F191). */
+        DocumentVersionMovesDto: {
+            /** @description The moves since the document was created; empty - none since the system began to keep them. */
+            moves: components["schemas"]["DocumentVersionMoveDto"][];
+            /** @description The project has older moves that are not here. */
+            olderOmitted: boolean;
         };
         /** @description Роки видимих читачеві проєктів — варіанти фільтра «Year» переліку документів. */
         DocumentYearsResponse: {
@@ -50489,6 +50988,7 @@ export interface components {
              *             Source, корінь якої в переліку не показаний (адреса — перша з таких комірок).
              */
             kind: string;
+            miss?: null | components["schemas"]["RegistryMissDto"];
             /**
              * Format: int32
              * @description ✎ LAND-YEAR L6: місяць (1..12) періоду, у якому лежить помилка, — лише документ річної розкладки
@@ -50558,7 +51058,7 @@ export interface components {
             setAt: string;
             /** @description Ім'я автора; `null` — користувача вже немає. */
             setBy: null | string;
-            /** @description ✎ D-603: що замінено — `"Formula"` чи `"Pi"`. */
+            /** @description ✎ D-603: що замінено — `"Formula"`, `"Pi"` чи `"None"`. */
             source?: string;
         };
         /** @description ✎ D-461: відповідь на зміну «Дозволити ручне значення». */
@@ -50758,7 +51258,7 @@ export interface components {
             latestFrom: null | string;
             /**
              * Format: int32
-             * @description Those of them with 0 &lt; Σ &lt; 90 %: most likely an incomplete composition.
+             * @description Those of them with 0 &lt; Σ below the limit of the sum rule (lowSumBelow): most likely an incomplete composition.
              */
             lowSumVersions: number;
             /** @description Назва. */
@@ -50805,6 +51305,11 @@ export interface components {
         };
         /** @description The comparison of the sum of the components with 100 %, as the rule of the registry of cases sets it. */
         GasSumCheckDto: {
+            /**
+             * Format: decimal
+             * @description Below this sum, mol %, a composition is most likely incomplete: as the rule sets it, otherwise 90.
+             */
+            lowSumBelow: string;
             /** @description Code of the registry of cases that holds the rule. */
             registryCode: string;
             /** @description Code of the rule; `null` - no active rule adds up the components. */
@@ -51706,6 +52211,18 @@ export interface components {
              */
             skippedRows: number;
         };
+        /** @description The sum of parts of which a check reads the limit of an incomplete sum. A rule over another sum has no use for the limit. */
+        IncompleteSumDto: {
+            /** @description Code of the registry of the parts. */
+            child: string;
+            /** @description Field that is added up. */
+            field: string;
+            /**
+             * Format: decimal
+             * @description The sum the rule asks for.
+             */
+            target: string;
+        };
         /** @description "Recalculated after input closed": the month, and what happened in it. */
         InputClosedMark: {
             /**
@@ -52011,6 +52528,16 @@ export interface components {
             /** @description Код каталогу помилок провалу (BE-08). */
             errorCode?: null | string;
             /**
+             * @description The whole reason when `error` had to leave entries of a list out; `null` - that one is whole, or
+             *     `errorDetailsWithheld`.
+             */
+            errorDetails?: null | string;
+            /**
+             * @description There is a whole reason, but the reader does not see everything in the document of the job, and the reason may name
+             *     such a sheet; `null` - nothing is withheld.
+             */
+            errorDetailsWithheld?: null | boolean;
+            /**
              * Format: date-time
              * @description ✎ PERF-10: ОРІЄНТОВНИЙ старт (UTC) — медіана кроку за добу × кроки попереду ÷ місця; `null` — оцінити нема з чого.
              */
@@ -52066,6 +52593,8 @@ export interface components {
              * @description Номер спроби від 1; `null` — ще не стартувала (BE-08).
              */
             attempt?: null | number;
+            /** @description Whether the reader of the list may repeat this job: only a failed one, of a kind and with the rights that the repeat asks for. `null` - nobody asked. */
+            canRepeat?: null | boolean;
             /** @description Кореляція з логом і запитом-постановником (BE-08). */
             correlationId?: null | string;
             /**
@@ -53498,6 +54027,24 @@ export interface components {
              */
             row: number;
         };
+        /** @description Formulas of one table that combine amounts of rows with different units. */
+        MixedUnitsDto: {
+            /** @description A person chooses the unit in each row, so it may be any. */
+            chosenInRows: boolean;
+            /**
+             * Format: int32
+             * @description Number of formulas.
+             */
+            formulas: number;
+            /** @description Columns of the first formulas; for a formula of a whole row, the row. */
+            namesL10n: components["schemas"]["LocalizedText"][];
+            /** @description Sheet name. */
+            sheetNameL10n: components["schemas"]["LocalizedText"];
+            /** @description Table name. */
+            tableNameL10n: components["schemas"]["LocalizedText"];
+            /** @description The units the template gives; empty when each row gets its unit in the document. */
+            unitsL10n: components["schemas"]["LocalizedText"][];
+        };
         /** @description ✎ W15z M4: місячна колонка таблиці аркуша — код і місяць (без стану). */
         MonthColumnRefDto: {
             /** @description Код колонки. */
@@ -53554,6 +54101,8 @@ export interface components {
              * @description ✎ D-6: поданий місяць — місяць документа-джерела HSE400, ще не затверджений, через який сервер відхилить затвердження цього місяця (sourceMonthNotApproved); null — перешкоди немає.
              */
             unapprovedSourcePeriodKey?: null | number;
+            /** @description Name of the `PeriodKind` of the project of the source (J17); `null` - no obstacle, or not known. */
+            unapprovedSourcePeriodKind?: null | string;
         };
         /** @description Псевдонім місячного входу у відповіді. */
         MonthInputAliasDto: {
@@ -53630,6 +54179,8 @@ export interface components {
              * @description Як int? MonthColumnStatusDto.UnapprovedSourcePeriodKey.
              */
             unapprovedSourcePeriodKey: null | number;
+            /** @description As in MonthColumnStatusDto. */
+            unapprovedSourcePeriodKind?: null | string;
         };
         /** @description Move an entry (re-parent and/or re-level and/or re-order). */
         MoveRegistryEntryRequest: {
@@ -54274,21 +54825,6 @@ export interface components {
          * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
          *     перевіряється архітектурним тестом.
          */
-        PagedResultOfCellChangeView: {
-            /** @description Елементи сторінки. */
-            items: components["schemas"]["CellChangeView"][];
-            /** @description Курсор наступної сторінки; `null` — кінець. */
-            nextCursor: null | string;
-            /**
-             * Format: int32
-             * @description Загальна кількість; `null`, якщо підрахунок дорогий.
-             */
-            totalCount: null | number;
-        };
-        /**
-         * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
-         *     перевіряється архітектурним тестом.
-         */
         PagedResultOfCollectionRunView: {
             /** @description Елементи сторінки. */
             items: components["schemas"]["CollectionRunView"][];
@@ -54697,6 +55233,7 @@ export interface components {
              *     перерахунок (`RecalculationJobId`); `null` - перегляду немає.
              */
             computedCells?: null | components["schemas"]["ComputedCellDto"][];
+            leftOut?: null | components["schemas"]["RowsLeftOutDto"];
             /**
              * @description Адреси `rowKey:columnCode` комірок, записаних за політикою `Warn`
              *     поза вікном доступу (`ФВ-2.16`, `D-239`): у журналі вони
@@ -54933,6 +55470,11 @@ export interface components {
              * @description `Year*100 + Sequence`; він же ключ партиції.
              */
             periodKey: number;
+            /**
+             * Format: date
+             * @description First calendar day of the period: it does not follow from the key in a project of quarters.
+             */
+            periodStart?: null | string;
             /**
              * Format: date-time
              * @description Якщо період відкрито повторно — до якого моменту.
@@ -55715,6 +56257,39 @@ export interface components {
             /** @description Головний числовий стовпець (перший обов'язковий `Decimal` за порядком); `null` - такого немає. */
             totalColumnCode: null | string;
         };
+        /** @description A permit that documents use and nothing follows. */
+        PermitTaskItemDto: {
+            /**
+             * Format: int32
+             * @description Days until then; zero or less - it has ended.
+             */
+            endsInDays: number;
+            /**
+             * Format: date
+             * @description The first day it is not in force.
+             */
+            endsOn: string;
+            /**
+             * Format: int64
+             * @description The permit.
+             */
+            id: number;
+            /** @description Its number. */
+            number: string;
+            /** @description Code of its type. */
+            typeCode: string;
+            /** @description Name of its type. */
+            typeNameL10n: {
+                [key: string]: string;
+            };
+        };
+        /** @description F295: the permits the caller has to replace, the most urgent first. */
+        PermitTasksDto: {
+            /** @description There are more than Items. */
+            hasMore: boolean;
+            /** @description The permits: the ended ones first, then by the day of the end. */
+            items: components["schemas"]["PermitTaskItemDto"][];
+        };
         /** @description Стовпець таблиці типу дозволу (і поле шапки) — у запиті й у відповіді (Permits, PM-03). */
         PermitTypeColumnDto: {
             /** @description Значення списку `TypeOnly`, по одному підпису. */
@@ -56147,6 +56722,8 @@ export interface components {
             fromUtc: string;
             /** Format: int32 */
             periodKey: number;
+            /** @description Kinds of the projects that have the period: 202602 is February in one of them and the second quarter in another. */
+            periodKinds?: string[];
             state: string;
             /** Format: date-time */
             toUtc: string;
@@ -56181,6 +56758,8 @@ export interface components {
             documentKey: string;
             /** Format: int32 */
             periodKey: number;
+            /** @description Kind of the periods of the document's project. */
+            periodKind?: null | string;
             rowKey: string;
             /** Format: int64 */
             tableInstanceId: number;
@@ -58072,6 +58651,7 @@ export interface components {
              * @description Ідентифікатор довідника.
              */
             id: number;
+            incompleteSum?: null | components["schemas"]["IncompleteSumDto"];
             /** @description Чи мають записи вікно чинності. */
             isTemporal: boolean;
             /**
@@ -58251,6 +58831,8 @@ export interface components {
             values: {
                 [key: string]: string;
             };
+            /** @description Version for `RegistryEntryUpsertDto.BaseVersion` of the next save; `null` - the names of a document, without values. */
+            version?: null | string;
         };
         /**
          * @description Запис довідника для UI і резолвінгу. У комірці зберігається
@@ -58383,6 +58965,8 @@ export interface components {
             added: number;
             /** @description Чи записано зміни. */
             applied: boolean;
+            /** @description Codes of every field the file changes in existing records, also of the changes not shown in `Changes`. */
+            changedFields?: string[];
             /**
              * @description Зміни значень полів НАЯВНИХ записів, які файл приносить (у перевірці `dryRun`) або приніс:
              *     старе й нове значення текстом; не більше за 1000 (Y5-07).
@@ -58479,6 +59063,12 @@ export interface components {
         };
         /** @description Створення або оновлення запису довідника. */
         RegistryEntryUpsertDto: {
+            /**
+             * @description Version the form was opened with (`RegistryEntryDetailDto.Version`). A field of this save that was changed since is
+             *     `409 entryFieldsChanged`, changes of other fields stay;
+             *     `null` - not compared.
+             */
+            baseVersion?: null | string;
             /** @description Стабільний код; не змінюється при перейменуванні (`ФВ-8.8`). */
             code: string;
             /** @description Локалізована назва для показу. */
@@ -58730,6 +59320,11 @@ export interface components {
             periodKey: number;
             /** @description `Open` або `Grace`. */
             periodState: string;
+            /**
+             * Format: int32
+             * @description Project of the document: its kind tells what the period is.
+             */
+            projectId?: number;
             /** @description What reads the registry, sorted: `methodology:&lt;code&gt;`, or `formula:&lt;sheet&gt;.&lt;table&gt;` for a formula of the template. */
             via: string[];
         };
@@ -58932,6 +59527,13 @@ export interface components {
             targetUnitCode: null | string;
             /** @description Згортання точок періоду; `null` — не згортається. */
             transformCode: null | string;
+        };
+        /** @description A registry search of a formula that found no record. */
+        RegistryMissDto: {
+            /** @description Name of the registry in the language of the reader. */
+            registry: string;
+            /** @description Value that was looked for, cut to 100 characters; the parts of a compound key with commas. */
+            value: string;
         };
         /**
          * @description Що робить синк довідника з записом, чий елемент зник із джерела
@@ -59175,6 +59777,23 @@ export interface components {
              * @description First NOT valid day (exclusive).
              */
             validTo: null | string;
+        };
+        /** @description Which formulas and scripts read the values a person is about to change. */
+        RegistryValueReadersDto: {
+            /** @description The first ones, the certain before the others; empty without the names. */
+            items: components["schemas"]["UsageItemDto"][];
+            /**
+             * Format: int32
+             * @description How many of them may read these values: it cannot be told from their text.
+             */
+            mayRead: number;
+            /** @description The names are given; only to a person who may see where the registry is used. */
+            namesShown: boolean;
+            /**
+             * Format: int32
+             * @description All of them.
+             */
+            total: number;
         };
         /** @description Запит «прибрати запис проєкту-джерела року». */
         RemoveCalcSubjectSourceYearRequest: {
@@ -59523,6 +60142,18 @@ export interface components {
             publishedRevision: null | number;
             /** @description Коди шаблонів, які читає діюча редакція (без неї — чернетка). */
             templates: string[];
+            /**
+             * Format: date-time
+             * @description When (UTC) the last rebuild of these views ended without finishing: new documents may be missing until it is repeated. `null` - it
+             *     finished, or runs now.
+             */
+            viewsRebuildFailedAt?: null | string;
+            /**
+             * Format: date-time
+             * @description Since when (UTC) the report views of one of its templates are being built again: until this ends, new documents may be missing.
+             *     `null` - they are not.
+             */
+            viewsRebuildingSince?: null | string;
         };
         /**
          * @description Вид відповідності «джерело × колонка набору». Закритий перелік, не мова виразів.
@@ -60054,6 +60685,11 @@ export interface components {
         /** @description Рядок зі значеннями. Ключ у Cells — код колонки. */
         RowDto: {
             /**
+             * @description The page of a year shows a row added after its first month was approved: not counted in the columns that say so
+             *     (`ColumnDto.LeavesLateRowsOut`) until that month is returned to work.
+             */
+            addedAfterApproval?: boolean;
+            /**
              * @description Значення; ключ — код колонки. Присутній ключ зі значенням
              *                 `null` означає <b>явну порожнечу</b>, відсутній ключ — «не заповнювали» (R-B4).
              */
@@ -60096,9 +60732,15 @@ export interface components {
             /** @description Версія для оптимістичного блокування. */
             rowVersion: string;
             style?: null | components["schemas"]["CellStyleDto"];
+            /**
+             * Format: int32
+             * @description Unit of the numbers in this row, for the columns that have none of their own; `null` - not set.
+             */
+            unitId?: null | number;
         };
         /** @description Створений рядок динамічної таблиці. */
         RowKeyResponse: {
+            leftOut?: null | components["schemas"]["RowsLeftOutDto"];
             /**
              * @description Задача формул нового рядка (колонки `SHEETNAME()`); `null` — задачі немає. Клієнт стежить за нею, як за
              *     `recalculationJobId` PATCH.
@@ -60304,6 +60946,20 @@ export interface components {
             rowKeys: string[];
             /** @description Token the client holds; `null` - none. */
             rowset?: null | string;
+        };
+        /** @description F13: new rows that approved months do not take. They count there only after the month is returned to work. */
+        RowsLeftOutDto: {
+            /** @description There are others, which he may not see. */
+            hiddenMonths: boolean;
+            /** @description The approved months the reader may see, named by the kind of the periods of the project; `null` - he sees none of them. */
+            months: null | string;
+            /** @description The first of the rows, as the table shows them: the number of the row, never a technical key. */
+            rowNames: string[];
+            /**
+             * Format: int32
+             * @description How many rows there are.
+             */
+            rows: number;
         };
         /** @description Запит на прогін перевірки узгодженості. */
         RunConsistencyCheckRequest: {
@@ -61700,6 +62356,11 @@ export interface components {
         /** @description Запит на зміну вікна дії запису довідника. */
         SetValidityRequest: {
             /**
+             * @description Version the dates were read with (`RegistryEntryDetailDto.Version`). A date of this save that was changed since is
+             *     `409 entryFieldsChanged`; `null` - not compared.
+             */
+            baseVersion?: null | string;
+            /**
              * Format: date
              * @description Початок дії; `null` — без обмеження.
              */
@@ -61785,6 +62446,11 @@ export interface components {
         SheetActivityPage: {
             /** @description Рядки, найновіші перші. */
             items: components["schemas"]["SheetActivityItem"][];
+            /**
+             * @description Some entries may be missing: the moves of the project leave it open to which column they belong.
+             * @default false
+             */
+            mayMissEntries: boolean;
             /** @description Непрозорий курсор наступної сторінки; `null` — далі нічого немає. */
             nextCursor: null | string;
         };
@@ -62611,6 +63277,12 @@ export interface components {
             entityPath: null | string;
             /**
              * Format: int32
+             * @description F294: the gap is older than the days looked back, so OldestGap is only the edge of the look-back and not the day the
+             *     reading stopped; `null` - the date is the real one.
+             */
+            gapOverDays?: null | number;
+            /**
+             * Format: int32
              * @description Ідентифікатор сутності.
              */
             id: number;
@@ -62623,7 +63295,8 @@ export interface components {
             lastRun: null | components["schemas"]["CollectionRunStatus"];
             /**
              * Format: date-time
-             * @description Початок найстарішої непокритої прогалини; `null` — покриття суцільне.
+             * @description Початок найстарішої непокритої прогалини; `null` — покриття суцільне. ⚠ F294: the time since the last read is no gap while the next
+             *     read of the schedule is not due yet, or when the entity never had a schedule (it is read by hand) and the last read succeeded; an entity never read, and one not read as points (registry, view, event template) has no gap.
              */
             oldestGap: null | string;
             /** @description Політика синку: зникнення елемента в джерелі (`D-212`). */
@@ -62638,6 +63311,18 @@ export interface components {
              * @description Довідник, до якого прив'язана сутність; `null` — не прив'язана.
              */
             registryDefId?: null | number;
+            /**
+             * @description F294: there is no gap in the reading; OldestGap is the moment when a mass deletion of events was stopped by the limit
+             *     and waits for a person.
+             * @default false
+             */
+            removalBlocked: boolean;
+            /**
+             * @description F294: the entity has a schedule, and it is switched off: nothing is read by itself any more, so the time since the last read is a gap.
+             * @default false
+             */
+            scheduleOff: boolean;
+            target?: null | components["schemas"]["SourceEntityTarget"];
             /** @description Транспорт джерела (ФВ-11.2). */
             transport: string;
             /** @description Атрибут початку чинності; `null` — не синхронізується. */
@@ -62647,6 +63332,31 @@ export interface components {
             /** @description Кінець у джерелі — останній чинний день. */
             validToInclusive: boolean;
         };
+        /** @description Where a collection entity writes (F294). */
+        SourceEntityTarget: {
+            /** @description Its code; `null` - no right. */
+            code: null | string;
+            /**
+             * Format: int32
+             * @description Identifier of the calculation or of the registry; `null` - the reader has no right to see it.
+             */
+            id: null | number;
+            /** @description External calculation or registry. */
+            kind: components["schemas"]["SourceEntityTargetKind"];
+            /** @description Code of this methodology. */
+            methodologyCode?: null | string;
+            /**
+             * Format: int32
+             * @description Methodology of the calculation.
+             */
+            methodologyId?: null | number;
+            nameL10n?: null | components["schemas"]["LocalizedText"];
+        };
+        /**
+         * @description What a collection entity writes to.
+         * @enum {unknown}
+         */
+        SourceEntityTargetKind: "Calculation" | "Registry";
         /** @description Подія джерела — нейтральне поняття ядра (V-16); у PI AF це Event Frame. */
         SourceEvent: {
             /** @description Атрибути в порядку, у якому їх повернуло джерело. */
@@ -62962,6 +63672,8 @@ export interface components {
              * @description Період рядка; `null` — рядка немає.
              */
             periodKey: null | number;
+            /** @description `PeriodKind` of the project of the document: what int? SourceEventRowDto.PeriodKey is called. */
+            periodKind?: null | string;
             /** @description Первинний елемент події (Location/Equipment) у ключовому вигляді — верхній регістр; `null` — не зберігся. */
             primaryElement: null | string;
             /** @description Ключ рядка (`EF-…`). */
@@ -63203,9 +63915,11 @@ export interface components {
             sourceDocumentKey: null | string;
             /**
              * Format: int32
-             * @description Місяць документа-джерела `yyyyMM`.
+             * @description Period of the source document that has the month (J17): 202602 is February or the second quarter.
              */
             sourcePeriodKey: number;
+            /** @description Name of the `PeriodKind` of the project of the source; `null` - not known, the key is a month. */
+            sourcePeriodKind?: null | string;
             /** @description Код проєкту документа-джерела; `null` — читач не може відкрити документ-джерело. */
             sourceProjectCode: null | string;
             /** @description ✎ Лише `SourceMonthEmpty` і `SourceStreamAmbiguous`: потоки без складу; `null` — читач не може відкрити джерело. */
@@ -63528,6 +64242,8 @@ export interface components {
              * @description ✎ D-6: місяць документа-джерела HSE400, ще не затверджений, через який сервер відхилить подання (аркуш неподаний) чи затвердження (аркуш поданий) цього періоду (sourceMonthNotApproved); null — перешкоди немає.
              */
             unapprovedSourcePeriodKey?: null | number;
+            /** @description Name of the `PeriodKind` of the project of the source (J17); `null` - no obstacle, or not known. */
+            unapprovedSourcePeriodKind?: null | string;
         };
         /** @description Цільовий період подання аркуша і статуси місячних колонок (D-441). */
         SubmissionTargetDto: {
@@ -63536,6 +64252,8 @@ export interface components {
              * @description ✎ D-6: аркуш за період запиту поданий (у будь-якому стані періоду, зокрема закритому) — місяць документа-джерела HSE400, ще не затверджений, через який сервер відхилить його затвердження; null — перешкоди немає.
              */
             anchorUnapprovedSourcePeriodKey?: null | number;
+            /** @description Name of the `PeriodKind` of the project of that source (J17); `null` - no obstacle, or not known. */
+            anchorUnapprovedSourcePeriodKind?: null | string;
             /** @description ✎ W15z M4: місяць кожної місячної колонки аркуша (`IsMonthColumn`/`MonthNumber`) — факт шаблону, незалежно від календаря й розкладки таблиці (річний проєкт HSE400 статусів `MonthColumns` не має): куди вести посилання на місяць річного документа. Схованих таблиць немає; `null` — аркуша немає у версії. */
             monthColumnCodes?: null | components["schemas"]["MonthColumnRefDto"][];
             /** @description Місячні колонки таблиць `MonthsInColumns` аркуша зі станом свого періоду. */
@@ -63640,6 +64358,8 @@ export interface components {
              * @description Month.
              */
             periodKey: number;
+            /** @description Name of the `PeriodKind` of the project; `null` - a publication stored before it was written. */
+            periodKind?: null | string;
         };
         /** @description Версія, перемкнена групою. */
         SwitchedVersionDto: {
@@ -63828,6 +64548,8 @@ export interface components {
              * @description Період повідомлення.
              */
             periodKey: number;
+            /** @description Name of the `PeriodKind` of the project: 202602 is February or the second quarter; `null` - not known. */
+            periodKind?: null | string;
             /** @description ✎ Порція 6: аркуш таблиці — посилання веде саме на неї. */
             sheetCode?: null | string;
             /**
@@ -64025,6 +64747,19 @@ export interface components {
          * @enum {unknown}
          */
         TableLayoutKind: "MonthsInColumns" | "MonthsInRows" | "Static" | "PerPeriodInstance";
+        /** @description A month of a table that has its own rows in every month. */
+        TableMonthInstanceDto: {
+            /**
+             * Format: int32
+             * @description Month.
+             */
+            periodKey: number;
+            /**
+             * Format: int64
+             * @description The table in that month.
+             */
+            tableInstanceId: number;
+        };
         /** @description doc-server-paging (PR 1): Options `Documents:Paging` and the page size derived for one table. */
         TablePagingDto: {
             /**
@@ -64520,6 +65255,8 @@ export interface components {
              * @description Result columns that stay empty.
              */
             leftColumns: number;
+            /** @description Formulas that combine amounts of rows with different units. */
+            mixedUnits: components["schemas"]["MixedUnitsDto"][];
         };
         /** @description Скільки всього посилається на шаблон — ціна архівування. */
         TemplateDependents: {
@@ -65732,6 +66469,8 @@ export interface components {
         };
         /** @description Чим закінчився запит повернення. */
         UnarchiveProjectResult: {
+            /** @description The job that opens the project; only with string UnarchiveProjectHandler.ReturningState. */
+            jobId?: null | string;
             /**
              * Format: int32
              * @description Проєкт.
@@ -65742,7 +66481,7 @@ export interface components {
              * @description Запит нічного повернення року; `null` — рік не переносився, проєкт уже в роботі.
              */
             restoreRequestId: null | number;
-            /** @description string UnarchiveProjectHandler.ActiveState або string UnarchiveProjectHandler.PendingRestoreState. */
+            /** @description string UnarchiveProjectHandler.ActiveState, string UnarchiveProjectHandler.PendingRestoreState or string UnarchiveProjectHandler.ReturningState. */
             state: string;
             /** @description Нове вікно (після нічного повернення — те саме). */
             window: components["schemas"]["ProjectWindowView"];
@@ -65752,6 +66491,29 @@ export interface components {
              */
             year: number;
         };
+        /** @description H14: the return of a project that runs as a job, for everybody who manages the project. */
+        UnarchiveReturnView: {
+            /** @description Why it failed, in the language of the reader; only for `Failed`. */
+            error: null | string;
+            /** @description Job. */
+            jobId: string;
+            /** @description Whether the reader may stop it: it runs, and he started it or may stop the jobs of others. */
+            mayStop: boolean;
+            /** @description What it does now, in the language of the reader. */
+            message: null | string;
+            /**
+             * Format: int32
+             * @description Progress, 0-100.
+             */
+            percent: number;
+            /** @description `Queued`, `Running`, `Failed` or `Cancelled`. */
+            state: string;
+            /**
+             * Format: date-time
+             * @description When it said so last (UTC).
+             */
+            updatedAtUtc: string;
+        };
         /** @description ✎ P8b: стан повернення проєкту з архіву для вкладки Lifecycle. */
         UnarchiveStateView: {
             pending: null | components["schemas"]["UnarchivePendingView"];
@@ -65760,12 +66522,13 @@ export interface components {
              * @description Проєкт.
              */
             projectId: number;
+            return?: null | components["schemas"]["UnarchiveReturnView"];
         };
         /**
          * @description Why a result column is not connected by the publication of a template version.
          * @enum {unknown}
          */
-        UnconnectedReason: "NoResult" | "SeveralResults" | "SwitchedOff" | "ChangedByPerson" | "SeveralTemplates" | "YearColumn" | "Cycle";
+        UnconnectedReason: "NoResult" | "SeveralResults" | "SwitchedOff" | "ChangedByPerson" | "SeveralTemplates" | "YearColumn" | "Cycle" | "OtherUnit" | "SeveralUnits";
         /** @description Колонка документа, за якою не стоїть нічого. */
         UncoveredColumn: {
             /** @description Код колонки. */
@@ -65920,6 +66683,24 @@ export interface components {
              *     «не знаю» не те саме, що «ніде»). Знімок каталогу його не несе.
              */
             usedIn?: null | number;
+        };
+        /** @description Total of the rows of one unit. */
+        UnitTotalDto: {
+            /**
+             * Format: int32
+             * @description How many cells took part.
+             */
+            count: number;
+            /**
+             * Format: decimal
+             * @description Sum of the addends.
+             */
+            sum: string;
+            /**
+             * Format: int32
+             * @description Unit; `null` - the rows whose unit is not known.
+             */
+            unitId: null | number;
         };
         /** @description A non-empty column no field uses. */
         UnmappedColumn: {
@@ -66384,6 +67165,11 @@ export interface components {
             dialect: components["schemas"]["ExpressionDialect"];
             /** @description Текст виразу. */
             expression: string;
+            /**
+             * @description A rule of validation: it may read a methodology's results, a formula may not.
+             * @default false
+             */
+            isRule: boolean;
             /** @description Рядок формули; `null` для формул рівня колонки. */
             rowKey: null | string;
             /**
@@ -66423,6 +67209,11 @@ export interface components {
             messageKey?: null | string;
             /** @description ✎ D-584: коди методологій, яким потрібна колонка (`ECR-CALC-0437`); `null` — для решти зауважень. */
             methodologies?: null | string[];
+            /**
+             * Format: int32
+             * @description How many issues the finding stands for: the line about the numbers that are not listed; `null` - one.
+             */
+            numbers?: null | number;
             /**
              * Format: int32
              * @description ✎ LAND-YEAR L6: лише `GET …/validation?year=true` — період прогону перевірки, що дав зауваження (місяць року);
@@ -66605,7 +67396,9 @@ export interface components {
              * @description `Added` — нове в цільовій версії; `Removed` — зникає без даних;
              *             `Lost` — зникає разом із введеними значеннями; `Modified` —
              *             змінюється тлумачення (тип, одиниця, довідник, обов'язковість);
-             *             `Presentation` — лише вигляд.
+             *             `Presentation` — лише вигляд; `NumberWithoutFormula` — calculated numbers that go with their formula
+             *             (Values of them, NewValue names the months);
+             *             `TypedNotOnYearSheet` - numbers typed over a formula in months the year sheet does not show (counted and named the same way).
              */
             kind: string;
             /** @description Стане. */
@@ -66882,6 +67675,8 @@ export interface components {
              * @description Звітний період.
              */
             periodKey: number;
+            /** @description Name of the `PeriodKind` of the project (J17), filled by the list; `null` - not known. */
+            periodKind?: null | string;
             /** @description Код аркуша; `null` — визначення вже немає. */
             sheetCode: null | string;
             /**

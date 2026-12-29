@@ -17,6 +17,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
 using Xunit;
 
@@ -89,6 +90,9 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
 
     /// <summary>✎ PERF-06b: справжній граф залежностей (обсяг ребра зв'язки для помісячної гілки джерел).</summary>
     private bool _withGraph;
+
+    /// <summary>The steps of a press run in one process and share its graph.</summary>
+    private readonly IMemoryCache _graphMemory = SourceDependencyWorld.NewMemory();
 
     [Fact]
     public async Task Правка_місяця_3_перераховує_лише_місяць_3_і_місяць_на_екрані()
@@ -1046,7 +1050,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             jobs: scheduler,
             lease: lease,
             queue: queue,
-            dependencyGraph: _withGraph ? SourceDependencyWorld.Graph(db) : null,
+            dependencyGraph: _withGraph ? SourceDependencyWorld.Graph(db, _graphMemory) : null,
             completionHook: _completionHook,
             logger: _logger,
             metadataCache: _metadata?.Invoke(db),
@@ -1071,13 +1075,14 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
 
     private static int MonthColumn(TestDocument document, int month) => document.ColumnDefIds[2 + month];
 
-    private async Task CellChangeAsync(TestDocument document, int period, int columnDefId, string origin, DateTime at)
+    private async Task CellChangeAsync(
+        TestDocument document, int period, int columnDefId, string origin, DateTime at, string? correlation = null)
     {
         await using var db = Sql.CreateContext();
         await db.Database.ExecuteSqlAsync($"""
             INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue,
-                                        ChangedByUserId, Origin)
-            VALUES ({at}, {period}, {document.DocumentId}, {document.RowIds[0]}, N'R1', {columnDefId}, N'1', N'2', 1, {origin})
+                                        ChangedByUserId, Origin, CorrelationId)
+            VALUES ({at}, {period}, {document.DocumentId}, {document.RowIds[0]}, N'R1', {columnDefId}, N'1', N'2', 1, {origin}, {correlation})
             """);
     }
 
@@ -1184,7 +1189,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             Substitute.For<ICurrentUser>(),
             clock);
 
-    private static RecalculationService FormulaService()
+    private RecalculationService FormulaService()
     {
         var rows = Substitute.For<IRowStore>();
         rows.GetTableInstancesAsync(Arg.Any<long>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
@@ -1198,7 +1203,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
             .Returns(new Dictionary<string, ExpressionValue>());
 
         return new(
-            Substitute.For<ICellStore>(),
+            _cells ?? Substitute.For<ICellStore>(),
             rows,
             Substitute.For<IPeriodStore>(),
             Substitute.For<IMetadataCache>(),

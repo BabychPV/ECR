@@ -1,6 +1,7 @@
 // src/Ecr.Application/Workflow/SheetWorkflowNotifier.cs
 using System.Globalization;
 using Ecr.Application.Errors;
+using Ecr.Application.Localization;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Notifications;
@@ -85,10 +86,14 @@ public sealed partial class SheetWorkflowNotifier(
     public const string ReturnedBodyKey = "notifications.sheetReturned.body";
 
     /// <summary>
-    /// Стеля кандидатів, для яких будується профіль і рішення про доступ (захист від ролі на сотні людей).
+    /// The most candidates whose rights are asked for one mail. J06: the only person who may approve can stand behind hundreds of others, so
+    /// all are asked, <see cref="CandidatesPerBatch"/> at a time.
     /// </summary>
     /// <remarks>⚠ Обрізання — не мовчазне: попередження в журнал сервера з числом відкинутих.</remarks>
-    public const int MaxCandidates = 200;
+    public const int MaxCandidates = 5_000;
+
+    /// <summary>People whose rights are asked together: the profiles are one batch, and the right to approve is another.</summary>
+    private const int CandidatesPerBatch = 200;
 
     /// <summary>Довжина теми в черзі (<c>itg.NotificationOutbox.Subject</c>).</summary>
     private const int SubjectMaxLength = 400;
@@ -255,16 +260,9 @@ public sealed partial class SheetWorkflowNotifier(
         var total = candidates.Count;
         var withoutEmail = await KeepMailboxesAsync(candidates, ct).ConfigureAwait(false);
 
-        var recipients = new List<int>();
-        foreach (var userId in Capped(SubmittedEventCode, candidates, documentId))
-        {
-            var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
-            if ((await access.CanApproveAsync(profile, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false)).IsAllowed
-                && await SeesSheetAsync(profile, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false))
-            {
-                recipients.Add(userId);
-            }
-        }
+        // The route of the sheet is read already: the batches do not read it again.
+        var recipients = await WhoMayApproveAsync(
+            candidates, new KnownStepRole(step?.RoleId, step?.AlternativeRoleId), documentId, sheetDefId, periodKey, ct).ConfigureAwait(false);
 
         // ✎ b50 (вимога 05.12: «при поданні — власнику або тому, хто заміняє»): власник документа і ЧИННІ заступники
         // (режим власника, ValidFrom/ValidTo) отримують лист про подання й без права погодити — їм це інформація, а не
@@ -280,14 +278,8 @@ public sealed partial class SheetWorkflowNotifier(
         informed.ExceptWith(recipients);
         var informedTotal = informed.Count;
         withoutEmail += await KeepMailboxesAsync(informed, ct).ConfigureAwait(false);
-        foreach (var userId in Capped(SubmittedEventCode, informed, documentId))
-        {
-            var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
-            if (await SeesSheetAsync(profile, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false))
-            {
-                recipients.Add(userId);
-            }
-        }
+        recipients.AddRange(
+            await WhoSeesAsync(SubmittedEventCode, informed, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false));
 
         await EnqueueAsync(
             SubmittedEventCode, SubmittedSubjectKey, SubmittedBodyKey, documentId, sheetDefId, periodKey, facts, at,
@@ -330,15 +322,7 @@ public sealed partial class SheetWorkflowNotifier(
         var total = candidates.Count;
         var withoutEmail = await KeepMailboxesAsync(candidates, ct).ConfigureAwait(false);
 
-        var recipients = new List<int>();
-        foreach (var userId in Capped(ReturnedEventCode, candidates, documentId))
-        {
-            var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
-            if (await SeesSheetAsync(profile, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false))
-            {
-                recipients.Add(userId);
-            }
-        }
+        var recipients = await WhoSeesAsync(ReturnedEventCode, candidates, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false);
 
         await EnqueueAsync(
             ReturnedEventCode, ReturnedSubjectKey, ReturnedBodyKey, documentId, sheetDefId, periodKey, facts, at, reason,
@@ -368,15 +352,7 @@ public sealed partial class SheetWorkflowNotifier(
         var total = candidates.Count;
         var withoutEmail = await KeepMailboxesAsync(candidates, ct).ConfigureAwait(false);
 
-        var recipients = new List<int>();
-        foreach (var userId in Capped(ApprovedEventCode, candidates, documentId))
-        {
-            var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
-            if (await SeesSheetAsync(profile, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false))
-            {
-                recipients.Add(userId);
-            }
-        }
+        var recipients = await WhoSeesAsync(ApprovedEventCode, candidates, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false);
 
         await EnqueueAsync(
             ApprovedEventCode, ApprovedSubjectKey, ApprovedBodyKey, documentId, sheetDefId, periodKey, facts, at,
@@ -409,25 +385,84 @@ public sealed partial class SheetWorkflowNotifier(
         return plan.TargetsOf(kind, NotificationSeverity.Info).Any(c => c.Kind == NotificationChannelKind.Smtp);
     }
 
-    /// <summary>
-    /// Видимість документа й аркуша — ті самі перевірки, що й на маршрутах аркуша
-    /// (<see cref="Documents.DocumentVisibility"/>): «не знайдено» для дії = «без листа» тут.
-    /// </summary>
-    private async Task<bool> SeesSheetAsync(
-        AccessProfile profile, long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct)
+    /// <summary>Who of the candidates may approve the sheet and sees it.</summary>
+    private async Task<List<int>> WhoMayApproveAsync(
+        HashSet<int> candidates, KnownStepRole step, long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct)
     {
+        var found = new List<int>();
+        foreach (var portion in Capped(SubmittedEventCode, candidates, documentId).Chunk(CandidatesPerBatch))
+        {
+            var profiles = await ProfilesAsync(portion, ct).ConfigureAwait(false);
+            var decisions = await access
+                .CanApproveManyAsync(profiles, documentId, sheetDefId, periodKey, sheetCopyId: null, step, ct).ConfigureAwait(false);
+
+            // The decision refuses who does not see the document; what is left is a sheet closed to a role.
+            found.AddRange(await WhoSeesSheetAsync(profiles, decisions, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false));
+        }
+
+        return found;
+    }
+
+    /// <summary>Who of the candidates sees the document and the sheet.</summary>
+    private async Task<List<int>> WhoSeesAsync(
+        string eventCode, HashSet<int> candidates, long documentId, int sheetDefId, PeriodKey periodKey, CancellationToken ct)
+    {
+        var found = new List<int>();
+        foreach (var portion in Capped(eventCode, candidates, documentId).Chunk(CandidatesPerBatch))
+        {
+            var profiles = await ProfilesAsync(portion, ct).ConfigureAwait(false);
+            var decisions = await ReadDecisionsAsync(profiles, documentId, ct).ConfigureAwait(false);
+            found.AddRange(await WhoSeesSheetAsync(profiles, decisions, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false));
+        }
+
+        return found;
+    }
+
+    /// <summary>Whether each of the people sees the document; empty - there is nobody to ask about, or no such document.</summary>
+    private async Task<IReadOnlyList<EditDecision>> ReadDecisionsAsync(List<AccessProfile> profiles, long documentId, CancellationToken ct)
+    {
+        if (profiles.Count == 0)
+        {
+            return [];
+        }
+
         try
         {
-            await Documents.DocumentVisibility.RequireVisibleAsync(access, profile, documentId, ct).ConfigureAwait(false);
-            await Documents.DocumentVisibility
-                .RequireSheetVisibleAsync(documents, access, profile, documentId, sheetDefId, periodKey, ct)
-                .ConfigureAwait(false);
-
-            return true;
+            return await access.CanReadDocumentOfManyAsync(profiles, documentId, ct).ConfigureAwait(false);
         }
         catch (NotFoundException)
         {
-            return false;
+            return [];
+        }
+    }
+
+    /// <summary>The profiles of a portion in its order; a person whose account is switched off has none and gets no mail.</summary>
+    private async Task<List<AccessProfile>> ProfilesAsync(int[] userIds, CancellationToken ct)
+    {
+        var profiles = await access.BuildProfilesAsync(userIds, ct).ConfigureAwait(false);
+
+        return [.. userIds.Where(profiles.ContainsKey).Select(id => profiles[id])];
+    }
+
+    /// <summary>
+    /// Who of the people with a positive decision sees the sheet: the check of the sheet routes (<see cref="Documents.DocumentVisibility"/>).
+    /// A document that has just been deleted gives no mail.
+    /// </summary>
+    private async Task<IEnumerable<int>> WhoSeesSheetAsync(
+        List<AccessProfile> profiles, IReadOnlyList<EditDecision> decisions, long documentId, int sheetDefId, PeriodKey periodKey,
+        CancellationToken ct)
+    {
+        var allowed = profiles.Take(decisions.Count).Where((_, i) => decisions[i].IsAllowed).ToList();
+        try
+        {
+            var seen = await Documents.DocumentVisibility
+                .WhoSeesSheetAsync(documents, access, allowed, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false);
+
+            return seen.Select(p => p.UserId);
+        }
+        catch (NotFoundException)
+        {
+            return [];
         }
     }
 
@@ -489,8 +524,9 @@ public sealed partial class SheetWorkflowNotifier(
 
         foreach (var group in mailboxes.GroupBy(m => m.Language, StringComparer.OrdinalIgnoreCase))
         {
-            var strings = (await catalog.GetAsync(group.Key, ct).ConfigureAwait(false)).Strings;
-            var args = Args(facts, group.Key, at, reason, link);
+            var texts = await catalog.GetAsync(group.Key, ct).ConfigureAwait(false);
+            var strings = texts.Strings;
+            var args = UiStringResolver.WithLocalizedPeriods(texts, Args(facts, group.Key, at, reason, link));
 
             string Fill(string key)
                 => args.Aggregate(
@@ -539,6 +575,7 @@ public sealed partial class SheetWorkflowNotifier(
             ["document"] = document,
             ["sheet"] = sheet,
             ["period"] = facts.PeriodLabel,
+            [UiStringResolver.PeriodKindDetail] = facts.PeriodKind ?? nameof(PeriodKind.Monthly),
             ["by"] = facts.ActorName,
             ["at"] = at.ToString("yyyy-MM-dd HH:mm", CultureInfo.InvariantCulture) + " UTC",
             ["reason"] = reason?.Trim() ?? string.Empty,

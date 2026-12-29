@@ -122,6 +122,11 @@ public sealed class SimulationAwareAccessDecisionService(
         => inner.CanReadDocumentsAsync(profile, documentIds, ct);
 
     /// <inheritdoc />
+    public Task<IReadOnlyList<EditDecision>> CanReadDocumentOfManyAsync(
+        IReadOnlyList<AccessProfile> profiles, long documentId, CancellationToken ct)
+        => inner.CanReadDocumentOfManyAsync(profiles, documentId, ct);
+
+    /// <inheritdoc />
     public IDisposable ReuseSliceContexts(bool rowsStayAsTheyAre = false) => inner.ReuseSliceContexts(rowsStayAsTheyAre);
 
     /// <inheritdoc />
@@ -131,6 +136,11 @@ public sealed class SimulationAwareAccessDecisionService(
     /// <inheritdoc />
     public Task<DocumentReadScope> ReadScopeAsync(AccessProfile profile, long documentId, CancellationToken ct)
         => inner.ReadScopeAsync(profile, documentId, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyList<DocumentReadScope>> ReadScopeOfManyAsync(
+        IReadOnlyList<AccessProfile> profiles, long documentId, CancellationToken ct)
+        => inner.ReadScopeOfManyAsync(profiles, documentId, ct);
 
     /// <inheritdoc />
     public Task<IReadOnlyDictionary<long, DocumentReadScope>> ReadScopesAsync(

@@ -1,16 +1,17 @@
-import { Suspense, lazy, useEffect, useState, type JSX } from 'react';
+import { Suspense, useEffect, useState, type JSX } from 'react';
 import { Menu } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import type { DocumentLogKind } from './DocumentLogDialog';
 import { onCompareVersionsRequest } from './header/headSignals';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * The dialog is a separate chunk (`D-132`): together with the log and comparison it is not
  * needed at the moment of the page's first paint and must not increase its budget.
  */
-const DocumentLogDialog = lazy(async () => ({
+const DocumentLogDialog = lazyPart(async () => ({
   default: (await import('./DocumentLogDialog')).DocumentLogDialog,
-}));
+}), DialogNotLoaded);
 
 interface DocumentLogActions {
   /** "More" menu items: "History" and "Compare versions". */

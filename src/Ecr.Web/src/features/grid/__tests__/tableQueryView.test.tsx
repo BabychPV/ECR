@@ -1,8 +1,9 @@
-import { describe, expect, it, vi } from 'vitest';
+import { beforeAll, describe, expect, it, vi } from 'vitest';
 import { act, fireEvent, render, renderHook, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import type { RowDto, TableSliceDto } from '@/api/types';
 import { TableQueryBar } from '../TableQueryBar';
+import { filterEditorPiece } from '../gridPieces';
 import { columnTotals } from '../gridTotals';
 import { useTableQueryView } from '../useTableQueryView';
 import * as engine from '../tableQuery';
@@ -20,6 +21,11 @@ const mk = (vals: Record<string, string>): TableSliceDto =>
   }) as unknown as TableSliceDto;
 
 const q: TableQuery = { filters: [{ col: 'A', op: 'ge', v: '5' }], sort: [{ col: 'A', dir: 'asc' }] };
+
+// The grid preloads the editor of «+ Filter» when it mounts; here there is only the bar.
+beforeAll(async () => {
+  await filterEditorPiece.get();
+});
 
 describe('useTableQueryView: рядок, що перестав відповідати після правки, лишається (AC-D)', () => {
   it('правка не прибирає й не пересуває рядок до Refresh; нові рядки — внизу; Refresh застосовує наново', () => {

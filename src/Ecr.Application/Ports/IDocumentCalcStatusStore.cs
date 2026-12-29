@@ -1,4 +1,6 @@
 // src/Ecr.Application/Ports/IDocumentCalcStatusStore.cs
+using Ecr.Domain.ValueObjects;
+
 namespace Ecr.Application.Ports;
 
 /// <summary>
@@ -34,7 +36,8 @@ public interface IDocumentCalcStatusStore
     /// <param name="documentId">Документ.</param>
     /// <param name="year">Year on the screen: a job of formulas is listed only when it touches this year, as the gate holds it.</param>
     /// <param name="ct">Токен скасування.</param>
-    public Task<IReadOnlyList<ActiveRecalculationFact>> ActiveAsync(long documentId, int year, CancellationToken ct);
+    /// <returns>The jobs, and the moment before anything of them was read.</returns>
+    public Task<ActiveRecalculations> ActiveAsync(long documentId, int year, CancellationToken ct);
 
     /// <summary>Кінець останнього актуального прогону документа (власного чи проєктного) за періоди.</summary>
     /// <param name="documentId">Документ.</param>
@@ -69,7 +72,37 @@ public interface IDocumentCalcStatusStore
 /// <summary>Застарілий місяць.</summary>
 /// <param name="PeriodKey">Місяць.</param>
 /// <param name="Since">Відколи, UTC.</param>
-public sealed record StaleMonthFact(int PeriodKey, DateTime? Since);
+/// <param name="Cause">What has changed since the approval (<see cref="IDocumentCalcStatusStore.ApprovedReadsChangedAsync"/>); <c>null</c> - not told.</param>
+public sealed record StaleMonthFact(int PeriodKey, DateTime? Since, ApprovedReadsCause? Cause = null)
+{
+    /// <summary>The job of its formulas was lost: a run takes this mark away, also from a first month that is approved and keeps rows of open months.</summary>
+    public bool FormulasLost { get; init; }
+}
+
+/// <summary>F12: what has changed since the approval of a month.</summary>
+/// <param name="DataChanged">A value or a row that the sheet reads.</param>
+/// <param name="Versions">Methodologies and libraries another version of which is valid for the month now, by code, at most <see cref="MaxVersions"/>.</param>
+/// <param name="VersionCount">How many changes of version there are in all: a methodology counts twice when two sheets were approved with different versions.</param>
+public sealed record ApprovedReadsCause(bool DataChanged, IReadOnlyList<ApprovedVersionChange> Versions, int VersionCount)
+{
+    /// <summary>So many are named: more do not fit in a hint, and the answer is kept in memory for each document.</summary>
+    public const int MaxVersions = 5;
+}
+
+/// <summary>A methodology that would calculate an approved month with another version today.</summary>
+/// <param name="MethodologyId">Methodology or library.</param>
+/// <param name="Code">Its code.</param>
+/// <param name="NameL10n">Its name.</param>
+/// <param name="ApprovedVersion">The version valid for the month at the approval; <c>null</c> - none was.</param>
+/// <param name="Version">The version valid for the month now.</param>
+/// <param name="PublishedAt">When it was published, UTC.</param>
+public sealed record ApprovedVersionChange(
+    int MethodologyId, string Code, LocalizedText NameL10n, string? ApprovedVersion, string Version, DateTime PublishedAt);
+
+/// <summary>What <see cref="IDocumentCalcStatusStore.ActiveAsync"/> has read.</summary>
+/// <param name="ReadAt">When the reading began (UTC), by the clock of the database: the one clock that all web servers share.</param>
+/// <param name="Jobs">The jobs.</param>
+public sealed record ActiveRecalculations(DateTime ReadAt, IReadOnlyList<ActiveRecalculationFact> Jobs);
 
 /// <summary>Задача перерахунку документа в черзі чи в роботі.</summary>
 /// <param name="JobId">Задача.</param>

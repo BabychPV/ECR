@@ -6,6 +6,7 @@ import type { RegistryEntryDto } from '@/api/types';
 import { todayDateOnly } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import {
   hasNamedReferences,
   loadEntryUsage,
@@ -85,15 +86,19 @@ function EntryUsageBody({
   });
 
   // ⛔ Branch order: `error` → `isPending` → data. A refusal is NOT "used nowhere" (`L10`).
-  if (report.error !== null) {
-    return <ErrorAlert error={report.error} onRetry={() => void report.refetch()} />;
-  }
+  const { lost, notice } = keptRead(report);
+  if (lost !== null) return lost;
 
-  if (report.isPending) {
+  if (report.data === undefined) {
     return <Skeleton height={160} radius="sm" data-entry-usage="pending" />;
   }
 
-  return <EntryUsageReportView registryCode={registryCode} report={report.data} asOf={asOf} />;
+  return (
+    <>
+      {notice}
+      <EntryUsageReportView registryCode={registryCode} report={report.data} asOf={asOf} />
+    </>
+  );
 }
 
 /** The report — separate from the request, so tests check the presentation without the network. */

@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Skeleton } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { t } from '@/shared/i18n';
@@ -8,16 +8,17 @@ import type { ProjectSummary } from './projectYear';
 import { fetchProjectRollover, projectRolloverKey, type ProjectRolloverView } from './rolloverApi';
 import { SettingRow } from './SettingRow';
 import { fetchRolloverRecipients, rolloverRecipientsKey } from './rollover/rolloverRecipientsApi';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /* Dialogs are behind `import()` (route budget `D-132`): needed only after a click. */
-const ProjectRolloverDialog = lazy(async () => ({
+const ProjectRolloverDialog = lazyPart(async () => ({
   default: (await import('./ProjectRolloverDialogs')).ProjectRolloverDialog,
 }));
-const ProjectRolloverDefaultsDialog = lazy(async () => ({
+const ProjectRolloverDefaultsDialog = lazyPart(async () => ({
   default: (await import('./ProjectRolloverDialogs')).ProjectRolloverDefaultsDialog,
 }));
 /* ✎ 15.12: the recipients editor is also a separate chunk (table, search), the section stays light without it. */
-const RolloverRecipientsEditor = lazy(async () => ({
+const RolloverRecipientsEditor = lazyPart(async () => ({
   default: (await import('./rollover/RolloverRecipientsEditor')).RolloverRecipientsEditor,
 }));
 

@@ -112,6 +112,24 @@ public sealed class RegistryReadResolverTests
         Assert.False(unproven);
     }
 
+    /// <summary>
+    /// F158: <c>REGFIND</c> compares the fields of the key, so a changed value of one of them is read too: the formula finds nothing or another
+    /// record. Without a key it compares the code of the record, and that never changes.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "changed-value-readers")]
+    public void A_record_found_by_its_key_reads_the_fields_of_the_key()
+    {
+        var shapes = Shapes().Add(
+            "KEYED", [Field("PART", CellDataType.String), Field("OTHER", CellDataType.String), Number], [new("PK", IsPrimary: true, ["PART", "OTHER"])]);
+        var script = Compile("rows from T1; output O : kg = REGFIELD(REGFIND(\"KEYED\", \"a\", \"b\"), \"D\");", false);
+
+        var reads = RegistryReadResolver.FieldReads(RegistryReadScopeBuilder.Of(script), Columns, shapes);
+
+        Assert.Equal(["KEYED.D", "KEYED.OTHER", "KEYED.PART"], reads
+            .Select(r => r.RegistryCode + "." + string.Join('.', r.Path ?? [])).Distinct().Order(StringComparer.Ordinal));
+    }
+
     private static readonly LookupColumn[] Columns = [new("FUEL", "FUEL", 1, HasDefault: false)];
 
     private static (List<string> Reads, bool Unproven) Resolve(string text)

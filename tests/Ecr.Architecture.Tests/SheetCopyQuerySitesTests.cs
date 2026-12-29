@@ -27,6 +27,9 @@ namespace Ecr.Architecture.Tests;
 [Trait("Category", "LaneGuard")]
 public sealed partial class SheetCopyQuerySitesTests
 {
+    /// <summary>A query of a page that is a stored procedure: read as the files of the program are.</summary>
+    private const string IssueCountsScript = "src/Ecr.Infrastructure/Persistence/Sql/18-document-issue-counts.sql";
+
     /// <summary>Переглянуті місця: що файл робить із копією.</summary>
     private static readonly Dictionary<string, string> Reviewed = new(StringComparer.Ordinal)
     {
@@ -35,6 +38,8 @@ public sealed partial class SheetCopyQuerySitesTests
             "перегляд видалення джерела: стан погодження ВСІХ екземплярів аркуша (оригінал і копії) — погоджена копія теж блокує",
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.TypedNumbers.cs"] =
             "F190: a cell a source fills is one of an original, and the state of the original holds it (SheetCopyId IS NULL on both); a number in doubt is counted by its own row, that of a copy too: it is moved with the original",
+        ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.WithoutFormula.cs"] =
+            "P61: every sheet by its own state: the number of a copy is held by the approval of that copy, the number of an original by that of the original",
         ["src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.OfProject.cs"] = "F190: originals only (SheetCopyId IS NULL), as FieldMapConversionStore.cs",
         ["src/Ecr.Infrastructure/Persistence/FieldMapConversionStore.cs"] =
             "D-603 крок 10: лише оригінали (SheetCopyId IS NULL) — комірки людини для позначок при переводі на прив'язку",
@@ -60,6 +65,10 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/SheetEditGate.cs"] = "applock :c{copy}, стан своєї копії",
         ["src/Ecr.Infrastructure/Persistence/EditAssignmentManagementStore.cs"] =
             "аудит BL-3: подані стани документа рахуються і оригіналу, і копій — передача власника блокується будь-яким поданим",
+        ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.cs"] =
+            "I24: is the table of a number still there, whatever copy it is of; the copy itself is read with a lock against its deletion.",
+        ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Unchanged.cs"] =
+            "H20: a decision about any sheet of the month, original or copy, keeps the present run as it is.",
         ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Year.cs"] =
             "огляд року: екземпляри документа (усі копії) за Id з будівника; зведення групує за (TableDefId, SheetCopyId) — копія окремою таблицею",
         ["src/Ecr.Infrastructure/Security/AccessDecisionService.cs"] = "стан і крок маршруту — своєї копії (SheetKey)",
@@ -99,6 +108,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = "запис у екземпляр копії відхиляється",
         ["src/Ecr.Infrastructure/Jobs/RecalcIntentHandlers.cs"] =
             "integ-recalc-self-heal: the approval state of the source sheet itself (SheetCopyId == null); a copy is no source",
+        ["src/Ecr.Infrastructure/Jobs/MonthSwitchedIntentHandler.cs"] =
+            "G10: the submitted sheets a run has changed, the original and each copy with its own state and its own entry (SheetCopyId in the key)",
         ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.PermitRows.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.SharedValues.cs"] = "OriginalOnly",
@@ -131,9 +142,13 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/RowWindowFetchJob.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/EmptiedWindowCells.cs"] = "originals only (SheetCopyId IS NULL): row windows are not read into a copy",
         ["src/Ecr.Infrastructure/Persistence/RowWindowMapStore.cs"] = "OriginalOnly",
+        ["src/Ecr.Infrastructure/Persistence/MonthlyEventTablesReader.cs"] =
+            "F337: the months of the originals only (SheetCopyId == null): events are not written into a copy",
         ["src/Ecr.Infrastructure/Persistence/SourceEventViewStore.cs"] = "OriginalOnly (стан блокування)",
         ["src/Ecr.Infrastructure/Persistence/ApprovableMonths.cs"] =
             "months with anything submitted, the original or a copy: they are only locked, so a submitted copy adds a month and never hides one",
+        ["src/Ecr.Infrastructure/Persistence/PermitBindingService.Year.cs"] =
+            "rows of a permit belong to the original only: its table and its state in the first month (OriginalOnly, SheetCopyId == null)",
         ["src/Ecr.Infrastructure/Persistence/PermitBindingService.cs"] = "OriginalOnly: рядки з дозволу — лише оригіналу",
         ["src/Ecr.Infrastructure/Persistence/PermitDataMonthsReader.cs"] =
             "rule (h): місяці з даними документа для дозволу шапки — лише оригінали (OriginalOnly), як «Перевірити»",
@@ -157,9 +172,11 @@ public sealed partial class SheetCopyQuerySitesTests
             "which tables of a source have formulas: a table counts if the document has it at all, original or copy - a copy never exists "
             + "without its original, and the statement that uses the answer reads originals only (DocumentSourceIssues.States.cs)",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.Sheets.cs"] =
-            "approvals of the originals (SheetCopyId == null), as in DocumentSourceIssues: the approved sheets a changed source is named for",
+            "approvals of the originals and of the copies: an approved copy keeps its numbers as well, so a changed source is named for it too; whether the month is approved is asked of the originals only",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.MonthCopies.cs"] =
             "H04: the numbers of other months in the first instance of a source - originals only (SheetCopyId IS NULL), as in DocumentSourceIssues.States.cs",
+        ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.Planned.cs"] =
+            "F268: the approvals of originals and copies, each named with its copy; the pages of the source are originals only, for a reader takes nothing from a copy",
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] =
             "#1353: the source state fingerprint (rows and F_ results) and the choice of the source document - only original instances "
             + "(SheetCopyId IS NULL), because the consumer reads only the original from the source (SourceDocumentCompositionReader, DocumentSourceStore): "
@@ -168,22 +185,28 @@ public sealed partial class SheetCopyQuerySitesTests
             "B80 N4: кандидати STALE_APPROVED_DEPENDENT — затверджені стани оригіналу аркуша (SheetCopyId == null), як у DocumentSourceIssues",
         ["src/Ecr.Infrastructure/Persistence/SourceImpactAssessor.cs"] =
             "B80 N5: наслідки зміни джерела (sourceImpact) — затверджені стани споживачів лише оригіналу аркуша (ApprovalState.SheetCopyId == null), як у DocumentSourceIssues",
+        ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.ApprovedMonths.cs"] =
+            "A22: approved months of a source document, the originals only (SheetCopyId == null): the consumer reads the original",
         ["src/Ecr.Infrastructure/Persistence/FullyApprovedMonths.cs"] =
             "a month counts as approved only with the original AND every copy approved, each by its own state (SheetCopyId = Id of its row)",
         ["src/Ecr.Infrastructure/Persistence/RegistryImpactStore.cs"] =
             "B179 L2: «документ-споживач × період є» — екземпляри оригіналу (SheetCopyId == null); перерахунок методологій — лише оригінал; "
             + "readers by a template formula: the original or a copy, the document is recalculated with its copies",
         ["src/Ecr.Infrastructure/Persistence/GasCompositionStore.cs"] =
-            "D-NEW: замкнений період складу газу — затверджений аркуш ОРИГІНАЛУ (ApprovalState.SheetCopyId == null), як і результати методологій",
+            "D-610: замкнений період складу газу — затверджений аркуш ОРИГІНАЛУ (ApprovalState.SheetCopyId == null), як і результати методологій",
         ["src/Ecr.Infrastructure/Jobs/MethodologyReaders.cs"] =
             "fx-common-column-freshness: DISTINCT tables of a document in a year, the originals and the copies alike",
         ["src/Ecr.Infrastructure/Jobs/FailedFormulaJobMarks.cs"] =
             "the document of ONE instance by its id, the original or a copy; the marks it asks for are per sheet and month, the original and "
             + "its copies together, because one run calculates all of them (ReaderMonthMarksTests.SheetCopies)",
+        ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.cs"] =
+            "Only on which template versions a month stands is read: a copy has the tables of the version of its original, so originals and copies are read together",
         ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.OfRun.cs"] =
             "approvals of the originals (SheetCopyId == null): an approved original gets no pass of its own; the marks themselves are per sheet and month",
         ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.Header.cs"] =
             "F46: which sheets the document has in its months, the originals and the copies alike: the marks are per sheet and month (OutOfDateMarks)",
+        ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.LateRows.cs"] =
+            "A21: the approval and the mirror of the row's own instance, the original or the same copy",
         ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.LostFormulas.cs"] =
             "the document of ONE instance by its id, the original or a copy; which months the document has, of the originals and the copies alike: the marks are per sheet and month (OutOfDateMarks)",
         ["src/Ecr.Infrastructure/Jobs/EditAutoRecalculation.cs"] =
@@ -200,6 +223,9 @@ public sealed partial class SheetCopyQuerySitesTests
             "The archived twin of PermitHistoryUsage: a part and the history of a row meet the instance of the same copy; a cell of any copy is a use",
         ["src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs"] =
             "B56: живий рядок історії дозволів — екземпляр тієї ж копії (SheetCopyId сегмента/частини, null = оригінал)",
+
+        ["src/Ecr.Infrastructure/Persistence/PermitTaskStore.cs"] =
+            "F295: a row of a copy uses its permit by itself: a later month and the history are compared within one copy; only an original keeps the permit of the year in the first month",
 
         // ── байдужі до копії: адресація за Id екземпляра/рядка або агрегат без ключа таблиці ──
         ["src/Ecr.Infrastructure/Persistence/PermitStore.cs"] = "«де вжито» за Id екземпляра рядка",
@@ -237,13 +263,14 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Forecast.cs"] =
             "D-581: пізніші читачі для політики впливу джерела — періоди й версії за екземплярами ОРИГІНАЛУ (SheetCopyId == null), як план каскаду",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] =
-            "✎ PERF-06b (D-572): покривні періоди документа-джерела — за екземплярами ОРИГІНАЛУ (SheetCopyId IS NULL), як завантажувач складу",
+            "✎ PERF-06b (D-572): покривні періоди документа-джерела — за екземплярами ОРИГІНАЛУ (SheetCopyId IS NULL), як завантажувач складу; "
+            + "F231: the quarters a run records per sheet - the original and every copy, each by its own approval",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ChangedReads.cs"] =
             "the tables of a month as a fingerprint, copies included on purpose: a copy added or removed makes what changed unknown",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.WatchLaterMonths.cs"] =
             "only which months the document has; a copy is in the same months as its original",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ReaderMarks.cs"] =
-            "the tables of changed results by the id of the instance, the original or a copy alike: the marks are per sheet and month (OutOfDateMarks)",
+            "the tables of changed results by the id of the instance: the marks are per sheet and month (OutOfDateMarks); a switched binding only in the originals, no methodology calculates a copy",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.YearResults.cs"] =
             "an approval holds the results of the ORIGINAL sheet (SheetCopyId == null in every query), an approved copy holds none",
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.VanishedResults.cs"] =
@@ -288,7 +315,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "кампанія по документах (campaign-attention): стан СВОГО рядка складу (a.SheetCopyId = s.Id або обидва NULL), копія — окремий аркуш у лічильниках; хто діє — стани без копій не відрізняються (подавач/відхилений будь-якого рядка)",
         ["src/Ecr.Infrastructure/Persistence/ArchiveReadinessStore.cs"] =
             "готовність року (project-window §10.1): стан СВОГО рядка складу (a.SheetCopyId = s.Id або обидва NULL), копія — окремий рядок з номером",
-        ["src/Ecr.Infrastructure/Persistence/DocumentIssueCounts.cs"] =
+        [IssueCountsScript] =
             "Issues of the document list: findings of a check are about originals, so their sheet state is the original's "
             + "(SheetCopyId IS NULL); a calculation problem takes the state of its own copy.",
         ["src/Ecr.Infrastructure/Persistence/DocumentListSummaryStore.cs"] =
@@ -298,14 +325,21 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/DocumentStore.cs"] =
             "SheetStates/Sheets: ключ КОД#sheetCopyId, стан СВОГО рядка складу; WhereState — те саме; Distinct id/кодів аркушів",
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs"] =
-            "fx-approved-month-mark: the state, the instances and the journal entry of the same copy (NULL is the original)",
+            "fx-approved-month-mark: the state, the instances and the journal entry of the same copy (NULL is the original); what a methodology "
+            + "reads marks only originals, and never by a change on the page of a copy",
+        ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Rows.cs"] =
+            "fx-approved-month-mark: rows added or deleted, by the copy they are on (0 is the original): one of a copy is nothing to a methodology",
+        ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Planned.cs"] =
+            "F268: the approvals of all sheets of a project before a move, originals and copies; each is named with its copy, and a copy only for what its formulas read",
         ["src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Formulas.cs"] =
             "F210: the versions of all approved sheets, originals and copies; a changed value counts only in the copy the formula reads (0 is the original)",
         ["src/Ecr.Infrastructure/Persistence/BindingCondition.cs"] =
             "the row that a condition of a binding is asked about: its values are looked for in the copy the caller names (0 - the original)",
+        ["src/Ecr.Infrastructure/Persistence/ApprovalOrder.cs"] =
+            "the last approval of a document, of whatever sheet, original or copy: what a calculation writes gets a moment after it",
         ["src/Ecr.Infrastructure/Persistence/MonthNumbers.cs"] =
-            "fx-approved-month-later-input: whether the year has ANY approved sheet, the original or a copy: then changed numbers are written down; "
-            + "the instance of a result only says its table, the original or a copy alike",
+            "fx-approved-month-later-input: whether the year has ANY sheet that is approved or waits for it, the original or a copy: then changed numbers are written down; "
+            + "the numbers are of the original, no methodology calculates a copy",
         ["src/Ecr.Infrastructure/Persistence/RecalculatedAfterSubmissionMark.cs"] =
             "B79: позначка «перераховано після подання» — рядок стану СВОЄЇ копії (кореляція …:{аркуш}#{копія}:{період}; NULL — оригінал)",
         ["src/Ecr.Infrastructure/Persistence/SheetChangeStore.cs"] =
@@ -317,7 +351,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "cells and results that aren't the submitted ones: instances of the copy asked for (@copy, NULL is the original)",
         ["src/Ecr.Infrastructure/Persistence/SupersededResultsPurger.cs"] =
             "the run of a submission is kept while the original or any copy waits for its decision: a run covers all of them, each "
-            + "submission keeps the run of its own moment",
+            + "submission keeps the run of its own moment; I24: numbers of deleted copies go unless any sheet of the month, original or copy, is approved",
         ["src/Ecr.Infrastructure/Persistence/AuditWriter.cs"] =
             "moment of a cell change: never before the latest submission of its document and month, original and copies alike "
             + "(the journal of cells knows no copy)",
@@ -379,6 +413,10 @@ public sealed partial class SheetCopyQuerySitesTests
                         && QueriesCopyTables(f.Text))
             .Select(f => f.Path)
             .ToHashSet(StringComparer.Ordinal);
+        if (QueriesCopyTables(File.ReadAllText(Path.Combine(SourceTree.Root, IssueCountsScript))))
+        {
+            querying.Add(IssueCountsScript);
+        }
 
         var known = Reviewed.Keys.Concat(PendingReviewCommits5To7.Keys).Concat(PendingReviewCommit8.Keys).ToList();
 

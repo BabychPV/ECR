@@ -23,6 +23,8 @@ const json = (body: unknown, status = 200): Response =>
 
 let never = true;
 let targetReads = 0;
+/** The answer about the submission waits for it, when set. */
+let targetAnswer: Promise<void> | null = null;
 let recalculations: string[] = [];
 
 function calcStatus(calculatedAt: string | null, jobs: readonly string[] = []): unknown {
@@ -42,6 +44,7 @@ interface Options {
 function show(options: Options = {}): QueryClient {
   never = true;
   targetReads = 0;
+  targetAnswer = null;
   recalculations = [];
   const target = options.target ?? Jan;
   vi.stubGlobal(
@@ -56,6 +59,7 @@ function show(options: Options = {}): QueryClient {
       }
       if (url.includes('/submission-target')) {
         targetReads += 1;
+        if (targetAnswer !== null) await targetAnswer;
         return json({
           targetPeriodKey: target, nextPeriodKey: null, monthColumns: [],
           periods: [{ periodKey: target, state: 'Open', sheetStatus: 'Draft', submittable: true, unapprovedSourcePeriodKey: null, neverCalculated: never }],
@@ -117,6 +121,25 @@ describe('Submit of a sheet never calculated for the month', () => {
 
     fireEvent.click(screen.getByTestId('document-head-recalculate-first'));
     await waitFor(() => expect(recalculations).toHaveLength(1));
+  });
+
+  it('J08: a double click says nothing from the old answer when the sheet is calculated by now', async () => {
+    show();
+    const submit = await screen.findByTestId('document-submit');
+    await waitFor(() => expect(submit.getAttribute('data-blocked-by')).toBe('server'));
+    never = false;
+    let answer = (): void => undefined;
+    targetAnswer = new Promise<void>((resolve) => {
+      answer = resolve;
+    });
+
+    fireEvent.click(submit);
+    fireEvent.click(submit);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    answer();
+
+    await waitFor(() => expect(screen.getByTestId('document-submit').getAttribute('aria-disabled')).toBeNull());
+    expect(vi.mocked(showWarning)).not.toHaveBeenCalled();
   });
 
   it('is available again as soon as the calculation has ended, without a reload', async () => {

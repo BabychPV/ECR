@@ -1,19 +1,20 @@
-import { lazy, Suspense, useEffect, useState, type JSX } from 'react';
+import { Suspense, useEffect, useState, type JSX } from 'react';
 import { Button, Group, Text } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
-import { formatPeriodKey } from '@/shared/format';
+import { periodNameOf } from '@/features/documents/documentPeriod';
 import { t } from '@/shared/i18n';
 import { getDocumentPeriodReopen, periodReopenKey } from './api';
+import { DialogNotLoaded, InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 type PeriodState = components['schemas']['PeriodState'];
 
 /** Dialog — as a separate chunk (`D-132`): the date-and-time field is needed only by whoever opens a month. */
-const ReopenedDocumentChip = lazy(async () => ({ default: (await import('./ReopenedDocumentChip')).ReopenedDocumentChip }));
+const ReopenedDocumentChip = lazyPart(async () => ({ default: (await import('./ReopenedDocumentChip')).ReopenedDocumentChip }), InlineNotLoaded);
 
 const loadDialog = () => import('./DocumentPeriodReopenDialog');
-const DocumentPeriodReopenDialog = lazy(async () => ({ default: (await loadDialog()).DocumentPeriodReopenDialog }));
+const DocumentPeriodReopenDialog = lazyPart(async () => ({ default: (await loadDialog()).DocumentPeriodReopenDialog }), DialogNotLoaded);
 
 /** Longest `setTimeout` pause (2^31 − 1 ms): a longer deadline is checked again after it. */
 const MaxTimerMs = 2_147_483_647;
@@ -35,6 +36,8 @@ export function reopenExpiryDelayMs(left: number, random: () => number = Math.ra
 interface DocumentPeriodReopenArgs {
   readonly documentId: number;
   readonly periodKey: number;
+  /** `PeriodKind` of a document whose periods are not months. */
+  readonly periodKind?: string | null | undefined;
   /** Month state from the project calendar (the same for all documents). */
   readonly periodState: PeriodState | undefined;
   /**
@@ -66,7 +69,7 @@ interface DocumentPeriodReopen {
  * ⛔ The deadline acts by itself: as soon as `openUntil` passes, the page re-reads the state, the document and the slices — the grid is locked again without
  * a reload.
  */
-export function useDocumentPeriodReopen({ documentId, periodKey, periodState, timeZoneId }: DocumentPeriodReopenArgs): DocumentPeriodReopen {
+export function useDocumentPeriodReopen({ documentId, periodKey, periodKind, periodState, timeZoneId }: DocumentPeriodReopenArgs): DocumentPeriodReopen {
   const closed = periodState === 'Closed';
   const queryClient = useQueryClient();
   const [opened, setOpened] = useState(false);
@@ -93,7 +96,7 @@ export function useDocumentPeriodReopen({ documentId, periodKey, periodState, ti
     return () => clearTimeout(timer);
   }, [openUntil, documentId, queryClient]);
 
-  const period = formatPeriodKey(periodKey);
+  const period = periodNameOf(periodKey, periodKind);
 
   let lockAction: JSX.Element | null = null;
   if (closed && query.isPending) {

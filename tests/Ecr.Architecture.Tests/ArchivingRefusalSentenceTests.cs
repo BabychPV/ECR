@@ -50,6 +50,7 @@ public sealed class ArchivingRefusalSentenceTests
                 .Build());
         _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
             .Returns(EditDecision.Allow());
+        ReadableSheets.Arrange(_access, 10);
         _store.ReadAsync(Arg.Any<int>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
             .Returns(new ArchiveReadinessData([], [], 0, 0));
     }

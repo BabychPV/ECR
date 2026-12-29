@@ -360,20 +360,16 @@ public sealed class SourceMonthChangeSqlTests(SqlServerFixture sql)
     private static async Task<long> PagesAsync(
         EcrDbContext db, IReadOnlyCollection<(int P, DateTime Since, long Document, int? Covering, int? Anchor)> rows, CancellationToken ct)
     {
-        async Task<long> SessionAsync()
-            => (await db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").ToListAsync(ct)).Single();
-
         // The session is also charged for a plan, and the server may make a new one at any read when the statistics changed: a read of 151
         // pages was counted as 656. The lowest of five is what the statement itself reads.
-        var lowest = long.MaxValue;
-        for (var i = 0; i < 5; i++)
-        {
-            var start = await SessionAsync();
-            Assert.Empty(await db.Database.SqlQuery<int>(SourceMonthChangeSql.For(rows)).OrderBy(p => p).Take(12).ToListAsync(ct));
-            lowest = Math.Min(lowest, await SessionAsync() - start);
-        }
-
-        return lowest;
+        return (await PagesOf.SmallestAsync(
+            db,
+            async () =>
+            {
+                Assert.Empty(await db.Database.SqlQuery<int>(SourceMonthChangeSql.For(rows)).OrderBy(p => p).Take(12).ToListAsync(ct));
+                return true;
+            },
+            calls: 5)).Pages;
     }
 
     private static async Task CellChangesAsync(

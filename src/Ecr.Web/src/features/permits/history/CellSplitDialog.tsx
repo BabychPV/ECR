@@ -1,6 +1,7 @@
 import { useState, type JSX } from 'react';
 import { Alert, Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
+import type { PendingEdit } from '@/features/grid/cellPatchRequest';
 import { decimalTextOf } from '@/features/grid/rounding';
 import { formatDecimal } from '@/shared/format/number';
 import { t } from '@/shared/i18n';
@@ -36,6 +37,8 @@ export interface CellSplitDialogProps {
   readonly baseVersion: string | null;
   /** The raw month value the grid holds: the sum of the parts replaces it (as `expected` of `PATCH …/cells`). */
   readonly seen: unknown;
+  /** The one number typed into the ordinary field of this month and refused by the server: it is not lost, part A starts with it. */
+  readonly refused?: PendingEdit | null;
   /** Ship 2: the row relies on the document header permit (no permit column of its own). */
   readonly fromHeader?: boolean;
   /** The row could not be read. */
@@ -64,14 +67,17 @@ function shown(value: string): string {
  * left, puts the rest into the last empty part when asked, and is saved only when nothing is left - or when all the parts
  * were emptied, which removes the division.
  */
-export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, baseVersion, seen, fromHeader = false, readError = null, onClose }: CellSplitDialogProps): JSX.Element {
+export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, baseVersion, seen, refused = null, fromHeader = false, readError = null, onClose }: CellSplitDialogProps): JSX.Element {
   const save = useSaveCellSplits(target.documentId);
   const saveLoading = usePendingLoading(save.isPending);
   // What was typed, with the values the dialog showed when the typing began.
   const [typed, setTyped] = useState<{ readonly texts: readonly string[]; readonly seen: SeenCell } | null>(null);
 
   const parts = mark?.month.parts ?? [];
-  const initial = mark === null ? [] : initialParts(mark);
+  const refusedNumber = mark === null || mark.isCalculated ? null : shortDecimal(wireDecimal(refused?.value));
+  const undividedYet = mark !== null && (mark.cell?.parts ?? []).every((part) => part === null);
+  const saved = mark === null ? [] : initialParts(mark);
+  const initial = refusedNumber !== null && undividedYet ? saved.map((value, index) => (index === 0 ? refusedNumber : value)) : saved;
   const values = typed?.texts ?? initial.map((value) => (value === null ? '' : value));
   const parsed = values.map((text) => (text.trim().length === 0 ? null : decimalTextOf(text)));
   const invalid = values.map((text, index) => text.trim().length > 0 && parsed[index] === null);
@@ -95,25 +101,28 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
 
   const monthLabel = mark === null ? '' : splitUnitLabel(mark.month);
   const changedOn = parts[1]?.dayFrom;
-  const wasSingle = mark !== null && !mark.isSplit && (mark.cell?.parts ?? []).every((part) => part === null) ? initial[0] : null;
+  const wasSingle = mark !== null && !mark.isSplit && undividedYet && refusedNumber === null ? initial[0] : null;
 
   const submit = (): void => {
     // ⛔ B149 (KIT §6.9): the spinner turns on only after 100 ms — the second submit sent a second PUT.
     if (save.isPending || mark === null || unread || conflict || undivided || invalid.some(Boolean)) return;
     save.mutate(
       {
-        periodKey: target.periodKey,
-        items: [
-          {
-            tableInstanceId: target.tableInstanceId,
-            rowKey: target.rowKey,
-            columnCode: target.columnCode,
-            baseVersion: baseVersion ?? '',
-            parts: parsed,
-            expected: { value: (shownThen.total ?? now.total)?.value ?? null },
-            expectedParts: [...storedParts(shownThen.cell, parts.length)],
-          },
-        ],
+        body: {
+          periodKey: target.periodKey,
+          items: [
+            {
+              tableInstanceId: target.tableInstanceId,
+              rowKey: target.rowKey,
+              columnCode: target.columnCode,
+              baseVersion: baseVersion ?? '',
+              parts: parsed,
+              expected: { value: (shownThen.total ?? now.total)?.value ?? null },
+              expectedParts: [...storedParts(shownThen.cell, parts.length)],
+            },
+          ],
+        },
+        named: refused === null || refusedNumber === null ? null : { tableInstanceId: target.tableInstanceId, edit: refused },
       },
       { onSuccess: onClose },
     );
@@ -190,6 +199,11 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
                 data-split-part={part.partNo}
               />
             ))}
+            {refusedNumber !== null && (
+              <Text size="xs" c="dimmed" data-split-typed="">
+                {t('permits.split.typed', { value: shown(refusedNumber) })}
+              </Text>
+            )}
             {wasSingle !== null && wasSingle !== undefined && (
               <Text size="xs" c="dimmed" data-split-was="">
                 {t('permits.split.was', { value: shown(wasSingle) })}

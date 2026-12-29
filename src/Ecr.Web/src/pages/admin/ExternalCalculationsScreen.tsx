@@ -1,17 +1,18 @@
-import { lazy, Suspense, useCallback, useState, type JSX } from 'react';
+import { Suspense, useCallback, useState, type JSX } from 'react';
 import { Skeleton, Tabs } from '@mantine/core';
 import { routes } from '@/app/routes';
 import type { CalcSubject, CalcSubjectStream } from '@/features/calcSubjects/api';
 import { StreamPipeline, type StreamTab } from '@/features/calcSubjects/StreamPipeline';
 import { t } from '@/shared/i18n';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * The flow screen in the drawer is a separate chunk together with the editor and periods: dynamic chunks do not count toward the ROUTE weight
  * (budget `D-132`, 250 KB gzip), and the flow list needs neither the chain nor the editor.
  */
-const StreamEditor = lazy(async () => ({ default: (await import('@/features/calcSubjects/StreamEditor')).StreamEditor }));
-const StreamInputs = lazy(async () => ({ default: (await import('@/features/integration/piWizard/StreamInputs')).StreamInputs }));
-const CalcSubjectPanel = lazy(async () => ({ default: (await import('@/features/calcSubjects/CalcSubjectPanel')).CalcSubjectPanel }));
+const StreamEditor = lazyPart(async () => ({ default: (await import('@/features/calcSubjects/StreamEditor')).StreamEditor }));
+const StreamInputs = lazyPart(async () => ({ default: (await import('@/features/integration/piWizard/StreamInputs')).StreamInputs }));
+const CalcSubjectPanel = lazyPart(async () => ({ default: (await import('@/features/calcSubjects/CalcSubjectPanel')).CalcSubjectPanel }));
 
 function Fallback(): JSX.Element {
   return <Skeleton h={240} />;

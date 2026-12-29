@@ -22,8 +22,9 @@ namespace Ecr.Api.Tests;
 /// D17: how many commands the requests of a page send when a document is opened for the first time (its template is known, the document is
 /// not). Every command is a round trip, and a page sends some thirty requests.
 /// </summary>
-[Collection("SqlServer")]
-public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
+/// <remarks>A database of its own: one document of another test whose results wait for a calculation costs the summary a command more.</remarks>
+[Collection(SqlServerOwnCollection.Name)]
+public sealed partial class PageOpenCommandsTests(SqlServerFixture sql) : IClassFixture<SqlServerFixture>
 {
     private const string Password = "Page-Open-Commands-17!";
     private const int Period = 202601;
@@ -105,7 +106,7 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
         => url.Contains("/tables/status", StringComparison.Ordinal) || url.Contains("/calc-status", StringComparison.Ordinal)
            || url.Contains("/compact?rows", StringComparison.Ordinal) || url.Contains("/activity", StringComparison.Ordinal)
            || url.Contains("changes-since-submission", StringComparison.Ordinal) || url.Contains("cells-changed-since-submission", StringComparison.Ordinal)
-           || url.Contains("/lost-references", StringComparison.Ordinal) || url.Contains("/calculation-issues", StringComparison.Ordinal);
+           || url.Contains("/opening", StringComparison.Ordinal) || url.Contains("/lost-references", StringComparison.Ordinal) || url.Contains("/calculation-issues", StringComparison.Ordinal);
 
     /// <summary>The requests as the pages send them, each with the most commands it may cost at the first opening.</summary>
     private static IEnumerable<(string Url, int Ceiling)> Requests(TestDocument first, long document, long instance, int methodology)
@@ -120,7 +121,7 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
             ("/api/v1/jobs?mine=true&hideRoutine=true&hideChildren=true&limit=21", 2),
 
             // Start page: the tasks of the person.
-            ("/api/v1/me/approval-queue", 5),
+            ("/api/v1/me/approval-queue", 4), // nothing is waiting here: no route of approval is read, whoever has made one
             ("/api/v1/me/returned-sheets", 3),
             ("/api/v1/me/project-tasks", 2),
             ("/api/v1/me/table-discussion-mentions?limit=20", 2),
@@ -133,7 +134,8 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
             ("/api/v1/documents/years", 2),
             ("/api/v1/projects", 2),
 
-            // Page of a document.
+            // Page of a document. The first line is C06: what a link without a month opens on; the next four, 25 commands, together gave the same.
+            ($"{d}/opening", 18),
             (d, 5),
             ($"/api/v1/projects/{first.ProjectId}/periods", 6),
             ($"{d}?periodKey={Period}", 7),
@@ -192,6 +194,10 @@ public sealed partial class PageOpenCommandsTests(SqlServerFixture sql)
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"UPDATE cfg.TemplateVersion SET Status = {(byte)TemplateVersionStatus.Published}, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1 WHERE Id = {first.TemplateVersionId}")
             .ConfigureAwait(false);
+        await db.Database.ExecuteSqlInterpolatedAsync($"""
+            UPDATE doc.Project SET CurrentPeriodId = (SELECT Id FROM doc.Period WHERE ProjectId = {first.ProjectId} AND PeriodKey = {Period})
+             WHERE Id = {first.ProjectId}
+            """).ConfigureAwait(false);
         for (var i = 0; i < count; i++)
         {
             var document = new Document(first.ProjectId, $"D17-{Guid.NewGuid():N}"[..20], 1, now);

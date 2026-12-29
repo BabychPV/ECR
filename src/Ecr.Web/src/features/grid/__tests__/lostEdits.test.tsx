@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import type { JSX, ReactNode } from 'react';
 import { apiFetch, setLoginRedirect } from '@/api/client';
-import { useDocumentPending } from '@/features/grid/autosave';
+import { useDocumentPending } from '@/features/grid/documentPending';
 import { putPendingEdit, resetPending } from '@/features/grid/pendingStore';
 import { peekLostEdits } from '@/features/grid/lostEdits';
 import { seedSlice } from '@/features/grid/paging/__tests__/paging.fixtures';

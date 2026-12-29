@@ -1,8 +1,9 @@
-import { afterEach, describe, expect, it } from 'vitest';
+import { afterEach, beforeAll, describe, expect, it } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { TableQueryBar } from '../TableQueryBar';
+import { filterEditorPiece } from '../gridPieces';
 import { FrozenColumnsSelect } from '../FrozenColumnsSelect';
 import type { TableQuery } from '../tableQuery';
 import { columnTitles, titleText } from '../columnTitle';
@@ -44,6 +45,11 @@ async function offered(): Promise<(string | null)[]> {
   return shown();
 }
 const shown = (): (string | null)[] => Array.from(document.querySelectorAll('[data-tq-column]')).map((one) => one.textContent);
+
+// The grid preloads the editor of «+ Filter» when it mounts; here there is only the bar.
+beforeAll(async () => {
+  await filterEditorPiece.get();
+});
 
 describe('columns of one name', () => {
   it('a year table: the month stands beside the name in «+ Filter», and is found by it', async () => {

@@ -101,8 +101,21 @@ CREATE TABLE arc.CellPermitPart
     DayFrom         date           NOT NULL,
     DayTo           date           NOT NULL,
     ValueNumeric    decimal(34,16) NULL,
+    MethodologyId    int           NULL,   -- F200 (PP01): the result a part divides; NULL - a typed number or that of a formula
+    OutputCode       nvarchar(64)  NULL,
+    SubstanceEntryId int           NULL,
     INDEX CCI_arc_CellPermitPart CLUSTERED COLUMNSTORE
 ) ON [DATA_ARCHIVE];
+GO
+IF COL_LENGTH(N'arc.CellPermitPart', N'MethodologyId') IS NULL
+    ALTER TABLE arc.CellPermitPart ADD MethodologyId int NULL, OutputCode nvarchar(64) NULL, SubstanceEntryId int NULL;
+GO
+-- F200: as doc.IX_CellPermitPart_Result: a report by permit searches the parts of each result, in a columnstore every search would be a scan. Only the parts
+-- of results stand in it, so it is empty until a year with such parts is archived.
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'arc.CellPermitPart') AND name = N'IX_arc_CellPermitPart_Result')
+    CREATE NONCLUSTERED INDEX IX_arc_CellPermitPart_Result ON arc.CellPermitPart (DocumentId, RowKey, PeriodKey)
+        INCLUDE (TableDefId, SheetCopyId, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric, MethodologyId, OutputCode, SubstanceEntryId)
+        WHERE MethodologyId IS NOT NULL ON [DATA_ARCHIVE];
 GO
 
 -- Debt «ar»: user cell styles (doc.CellStyle) and manual formula overrides (doc.CellFormulaOverride) are partitioned
@@ -520,6 +533,21 @@ BEGIN
 END
 GO
 
+-- I02: the mirror of IX_SecurityEvent_Document (11-audit-tables.sql), for the SWITCH.
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE name = N'IX_SecurityEvent_Document'
+               AND object_id = OBJECT_ID(N'arc.AuditSecurityEvent'))
+BEGIN
+    DECLARE @securityEventIndex nvarchar(max) =
+        N'CREATE INDEX IX_SecurityEvent_Document ON arc.AuditSecurityEvent (EventType, ChangedAt) '
+        + N'WHERE EventType IN (N''DocumentDeleted'', N''DocumentKeyChanged'', N''DocumentVersionMigrated'')'
+        + CASE WHEN CAST(SERVERPROPERTY('EngineEdition') AS int) IN (3, 5, 8)
+               THEN N' WITH (ONLINE = ON)' ELSE N'' END
+        + N' ON ps_AuditByMonth(ChangedAt);';
+    PRINT @securityEventIndex;
+    EXEC sys.sp_executesql @securityEventIndex;
+END
+GO
+
 IF OBJECT_ID(N'arc.AuditPublicationEvent', N'U') IS NULL
 BEGIN
     CREATE TABLE arc.AuditPublicationEvent
@@ -717,7 +745,18 @@ SELECT CAST(11 AS tinyint),
        CAST(SUBSTRING(HASHBYTES('SHA2_256', CONCAT(
            o.TableRowId, N'|', o.ColumnDefId, N'|', o.SourceKind, N'|',
            ISNULL(CONVERT(nvarchar(12), o.BindingId), N'~'))), 1, 8) AS bigint)
-  FROM arc.CellFormulaOverride AS o;
+  FROM arc.CellFormulaOverride AS o
+-- F200: the result a part divides, a kind of its own over the same rows of arc.CellPermitPart. Not in kind 4: its references lie in live databases, and the
+-- older version, after a way back, would find a change nobody made. A reference without kind 12 is compared without it.
+UNION ALL
+SELECT CAST(12 AS tinyint),
+       pn.PeriodKey,
+       CAST(SUBSTRING(HASHBYTES('SHA2_256', CONCAT(
+           pn.Id, N'|', pn.MethodologyId, N'|',
+           DATALENGTH(pn.OutputCode), N':', pn.OutputCode, N'|',
+           ISNULL(CONVERT(nvarchar(12), pn.SubstanceEntryId), N'~'))), 1, 8) AS bigint)
+  FROM arc.CellPermitPart AS pn
+ WHERE pn.MethodologyId IS NOT NULL;
 GO
 
 -- R-1 (audit 2026-11, D-498): the SSRS views (05-rpt-views.sql) read archived years from arc.* with the same per-row
@@ -732,8 +771,19 @@ IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'arc.CellV
     CREATE NONCLUSTERED INDEX IX_arc_CellValue_Row ON arc.CellValue (PeriodKey, TableRowId, ColumnDefId) ON [DATA_ARCHIVE];
 GO
 
+-- E09: the key of the row and Id with it. The permit of a number may stand in the same row of another month (rpt.v_DocumentNumbersByPermit): it is looked for
+-- in the instances of the document in that year (the second index), and in each of them by the key of the row. Without them the view worked out the permits
+-- of the whole archive for every report. An index of an older version has the instance alone and is built again once.
 IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'arc.TableRow') AND name = N'IX_arc_TableRow_Instance')
-    CREATE NONCLUSTERED INDEX IX_arc_TableRow_Instance ON arc.TableRow (PeriodKey, TableInstanceId) ON [DATA_ARCHIVE];
+    CREATE NONCLUSTERED INDEX IX_arc_TableRow_Instance ON arc.TableRow (PeriodKey, TableInstanceId, RowKey) INCLUDE (Id, IsDeleted) ON [DATA_ARCHIVE];
+ELSE IF INDEXKEY_PROPERTY(OBJECT_ID(N'arc.TableRow'), INDEXPROPERTY(OBJECT_ID(N'arc.TableRow'), N'IX_arc_TableRow_Instance', 'IndexID'), 3, 'ColumnId')
+        IS NULL
+    CREATE NONCLUSTERED INDEX IX_arc_TableRow_Instance ON arc.TableRow (PeriodKey, TableInstanceId, RowKey) INCLUDE (Id, IsDeleted)
+        WITH (DROP_EXISTING = ON) ON [DATA_ARCHIVE];
+GO
+
+IF NOT EXISTS (SELECT 1 FROM sys.indexes WHERE object_id = OBJECT_ID(N'arc.TableInstance') AND name = N'IX_arc_TableInstance_Document')
+    CREATE NONCLUSTERED INDEX IX_arc_TableInstance_Document ON arc.TableInstance (DocumentId, TableDefId, PeriodKey) INCLUDE (Id, SheetCopyId) ON [DATA_ARCHIVE];
 GO
 
 -- P4 (project-window §10.4): «ЧИННІ ДЖЕРЕЛА» обчислених значень для архівних гілок подань (P5) і зрізу API (P6). Період із

@@ -47,7 +47,8 @@ public sealed class SetRowActivityFilterMarksTests
             .Returns(call => call.Arg<Func<CancellationToken, Task>>()(CancellationToken.None));
         _audit.WriteStructureChangeAsync(Arg.Do<StructureChangeRecord>(_records.Add), Arg.Any<CancellationToken>());
         _months.MarkAsync(
-            Arg.Any<IReadOnlyCollection<int>>(), Arg.Do<IReadOnlyList<CalculatedTableMonth>>(m => _marks += m.Count > 0 ? 1 : 0), Arg.Any<CancellationToken>());
+            Arg.Any<IReadOnlyCollection<int>>(), Arg.Do<IReadOnlyList<CalculatedTableMonth>>(m => _marks += m.Count > 0 ? 1 : 0), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyList<CalculatedTableMonth>>().Count);
         _trigger.RequestSourceCascadeAsync(
                 Arg.Any<long>(), Arg.Any<int>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<int>(), Arg.Any<CascadeOrigins>(),
                 Arg.Any<CancellationToken>())
@@ -215,6 +216,38 @@ public sealed class SetRowActivityFilterMarksTests
         Assert.Single(_records);
         Assert.Equal(2, _marks);
         Assert.Equal([Closed, 202609, 202610], Assert.Single(_jobs).Periods);
+    }
+
+    /// <summary>
+    /// F233: the first calculation of a month goes on while the filter changes: the month is marked in the transaction of the change and queued after it. A script
+    /// chooses its rows itself, so its month gets nothing.
+    /// </summary>
+    /// <remarks>Mutation: list only the calculated months - red.</remarks>
+    [Theory]
+    [InlineData(MethodologyEngine.Formulas, 1)]
+    [InlineData(MethodologyEngine.Script, 0)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Finding", "F233")]
+    public async Task First_calculation_that_goes_on_is_marked_with_the_change_and_queued(MethodologyEngine engine, int expected)
+    {
+        _months.ListCalculatedAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>()).Returns((IReadOnlyList<CalculatedTableMonth>)[]);
+        _months.ListCalculatedDuringAsync(
+                Arg.Is<IReadOnlyCollection<int>>(t => t.Contains(OtherTableDefId)), Arg.Any<DateTime>(), Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+            .Returns([Month(300, 202609)]);
+        var inside = -1;
+        _uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                await call.Arg<Func<CancellationToken, Task>>()(CancellationToken.None);
+                inside = _marks;
+            });
+
+        await SaveAsync(null, "STATUS:Running", engine);
+
+        Assert.Equal(expected, inside);
+        Assert.Equal(expected, _marks);
+        Assert.Equal(expected, _jobs.Count);
+        Assert.All(_jobs, job => Assert.Equal([202609], job.Periods));
     }
 
     private async Task SaveAsync(string? before, string? after, MethodologyEngine engine, CancellationToken ct = default)

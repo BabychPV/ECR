@@ -1,4 +1,5 @@
-import { lazy, Suspense, useState, type ComponentType, type JSX } from 'react';
+import { Suspense, useState, type ComponentType, type JSX } from 'react';
+import { DialogNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * Confirmation dialogs for the document screen, loaded on the FIRST
@@ -40,7 +41,7 @@ interface DialogProps {
 
 /** One wrapper for every dialog here: the first open loads its chunk, a closed one does not confirm. */
 function lazyDialog<P extends DialogProps>(load: () => Promise<ComponentType<P>>): (props: P) => JSX.Element | null {
-  const Chunk = lazy(async () => ({ default: (await load()) as ComponentType<DialogProps> }));
+  const Chunk = lazyPart(async () => ({ default: (await load()) as ComponentType<DialogProps> }), DialogNotLoaded);
 
   return function LazyDialog(props) {
     if (!useEverOpened(props.opened)) return null;

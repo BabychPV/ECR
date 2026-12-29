@@ -29,6 +29,8 @@ export function expandCompactSlice(compact: CompactTableSliceDto): TableSliceDto
       style: row.s ?? null,
       defaults: row.d ?? null,
       ...(row.p == null ? {} : { parentRowKey: row.p }),
+      ...(row.u == null ? {} : { unitId: row.u }),
+      ...(row.a === true ? { addedAfterApproval: true } : {}),
     };
   });
 
@@ -107,6 +109,8 @@ export function compactSlice(slice: TableSliceDto): CompactTableSliceDto {
       ...(row.style == null ? {} : { s: row.style }),
       ...(row.defaults == null ? {} : { d: row.defaults }),
       ...(row.parentRowKey == null ? {} : { p: row.parentRowKey }),
+      ...(row.unitId == null ? {} : { u: row.unitId }),
+      ...(row.addedAfterApproval === true ? { a: true } : {}),
     };
   });
 

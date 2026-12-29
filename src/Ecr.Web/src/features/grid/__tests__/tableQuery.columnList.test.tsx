@@ -1,9 +1,10 @@
 import { useState, type JSX } from 'react';
-import { describe, expect, it } from 'vitest';
+import { beforeAll, describe, expect, it } from 'vitest';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import type { ColumnDto, TableSliceDto } from '@/api/types';
 import { TableQueryBar } from '../TableQueryBar';
+import { filterEditorPiece } from '../gridPieces';
 import type { QueryFilter, TableQuery } from '../tableQuery';
 
 /**
@@ -46,6 +47,11 @@ async function openList(slice: TableSliceDto, filters: readonly QueryFilter[], s
 const offered = (): string[] => Array.from(document.querySelectorAll('[data-tq-column]')).map((one) => one.textContent ?? '');
 const searchFor = (text: string): void => { fireEvent.change(screen.getByLabelText('⟦grid.query.searchColumn⟧'), { target: { value: text } }); };
 const said = (): string | null => document.querySelector('[data-tq-taken]')?.textContent ?? null;
+
+// The grid preloads the editor of «+ Filter» when it mounts; here there is only the bar.
+beforeAll(async () => {
+  await filterEditorPiece.get();
+});
 
 describe('«+ Filter» offers only the columns without a condition', () => {
   it('Region is filtered: it is not offered; the condition removed on its mark - it is offered again', async () => {

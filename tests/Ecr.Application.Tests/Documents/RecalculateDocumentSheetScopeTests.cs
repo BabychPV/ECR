@@ -1,3 +1,4 @@
+using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
@@ -745,12 +746,36 @@ public sealed class RecalculateDocumentSheetScopeTests
     }
 
     /// <summary>
+    /// A project of quarters keeps a copy of the document for each of them, whatever the layout: the button on a quarter calculates that quarter, as the
+    /// card and the state of the calculation speak of it alone.
+    /// </summary>
+    /// <param name="kind">Periods of the project.</param>
+    /// <param name="ofYear">Whether the whole year is calculated.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "C06")]
+    [InlineData(PeriodKind.Monthly, true)]
+    [InlineData(PeriodKind.Quarterly, false)]
+    public async Task Only_a_project_of_months_is_calculated_by_the_year(PeriodKind kind, bool ofYear)
+    {
+        var fixture = ArrangeYear(yearLayout: true, PeriodState.Open, PeriodState.Open, PeriodState.Open, kind: kind);
+
+        await fixture.Handler.HandleAsync(Document, new PeriodKey(Period), sheetDefId: null, CancellationToken.None);
+
+        var asked = fixture.Jobs.ReceivedCalls()
+            .Single(c => c.GetMethodInfo().Name.StartsWith("Enqueue", StringComparison.Ordinal)).GetArguments();
+        var payload = System.Text.Json.JsonSerializer.SerializeToElement(asked[1]);
+        Assert.Equal(ofYear ? (int?)null : Period, payload.GetProperty("PeriodKey").Deserialize<int?>());
+        Assert.Equal(ofYear, payload.TryGetProperty("Year", out _));
+    }
+
+    /// <summary>
     /// Календар року проєкту: <see cref="Period"/> (202610) і два наступні місяці зі станами; <paramref name="earlier"/> —
     /// ще й відкритий 202609 (тоді якір — він).
     /// </summary>
     private static Fixture ArrangeYear(
         bool yearLayout, PeriodState anchor, PeriodState november, PeriodState december, bool earlier = false,
-        bool mayRecalculate = false, int? closedMonth = null, bool windowEnded = false, AccessProfile? reader = null)
+        bool mayRecalculate = false, int? closedMonth = null, bool windowEnded = false, AccessProfile? reader = null, PeriodKind? kind = null)
     {
         var layouts = Substitute.For<ITemplateLayoutRegistry>();
         layouts.HasAny.Returns(true);
@@ -764,6 +789,7 @@ public sealed class RecalculateDocumentSheetScopeTests
             mayRecalculate: mayRecalculate, windowEnded: windowEnded, reader: reader,
             configurePeriods: periods =>
             {
+                periods.FindPeriodKindAsync(Document, Arg.Any<CancellationToken>()).Returns(kind);
                 var calendar = new List<PeriodStateRef>();
                 if (earlier)
                 {

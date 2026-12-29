@@ -61,6 +61,8 @@ interface MonthSpec {
   readonly ret?: boolean;
   /** Місяць джерела HSE400, ще не затверджений (затвердження цього місяця сервер відхилить). */
   readonly source?: number;
+  /** `PeriodKind` of the project of the source. */
+  readonly sourceKind?: string;
 }
 
 type Months = Record<number, string | MonthSpec>;
@@ -92,6 +94,7 @@ interface MockOptions {
     readonly targetPeriodKey: number | null;
     readonly periods: readonly unknown[];
     readonly anchorUnapprovedSourcePeriodKey?: number | null;
+    readonly anchorUnapprovedSourcePeriodKind?: string;
   };
   /** Статус відповіді на POST (`409` — стан змінився). */
   readonly postStatus?: number;
@@ -134,6 +137,7 @@ function mockFetch(months: Months, options: MockOptions = {}): void {
           nextPeriodKey: null,
           periods: options.submit?.periods ?? [],
           anchorUnapprovedSourcePeriodKey: options.submit?.anchorUnapprovedSourcePeriodKey ?? null,
+          anchorUnapprovedSourcePeriodKind: options.submit?.anchorUnapprovedSourcePeriodKind ?? null,
           monthColumns: Object.entries(Codes).map(([month, code]) => {
             const spec = specOf(months[Number(month)]);
 
@@ -147,6 +151,7 @@ function mockFetch(months: Months, options: MockOptions = {}): void {
               canRecall: spec.recall === true,
               canReturn: spec.ret === true,
               unapprovedSourcePeriodKey: spec.source ?? null,
+              unapprovedSourcePeriodKind: spec.sourceKind ?? null,
             };
           }),
         });
@@ -960,6 +965,45 @@ describe('«Approve» і місяць джерела HSE400 (борг коорд
     expect(reject.getAttribute('aria-disabled')).toBeNull();
     fireEvent.click(reject);
     expect(await screen.findByRole('dialog')).toBeTruthy();
+  });
+
+  it('J17: a source of quarters is named by its quarter: for a month of the year sheet, for the page and for Submit', async () => {
+    show({ 4: { status: 'Submitted', decide: true, source: Feb, sourceKind: 'Quarterly' } });
+    const month = await approveButton('April 2026');
+    await waitFor(() => expect(describedText(month)).toContain('workflow.approveSourceNotApproved (period=April 2026, source=⟦periods.quarterOf (quarter=2, year=2026)⟧)'));
+    cleanup();
+
+    const target = { periodKey: Jan, state: 'Open', sheetStatus: 'Submitted', submittable: false, unapprovedSourcePeriodKey: null };
+    show(
+      {},
+      {
+        state: 'Submitted',
+        yearLayout: false,
+        submit: { targetPeriodKey: null, anchorUnapprovedSourcePeriodKey: Jan, anchorUnapprovedSourcePeriodKind: 'Quarterly', periods: [target] },
+      },
+    );
+    const page = await screen.findByRole('button', { name: '⟦workflow.approvePeriod (period=January 2026)⟧' });
+    await waitFor(() => expect(describedText(page)).toContain('workflow.approveSourceNotApproved (period=January 2026, source=⟦periods.quarterOf (quarter=1, year=2026)⟧)'));
+    cleanup();
+
+    show(
+      {},
+      {
+        user: { ...CurrentUser, grants: { 'Project:7': 'Submit' }, permissions: ['Document.View'] },
+        yearLayout: false,
+        submit: {
+          targetPeriodKey: Feb,
+          periods: [
+            {
+              periodKey: Feb, state: 'Open', sheetStatus: 'Draft', submittable: true, unapprovedSourcePeriodKey: Jan,
+              unapprovedSourcePeriodKind: 'Quarterly',
+            },
+          ],
+        },
+      },
+    );
+    const submit = await screen.findByTestId('document-submit');
+    await waitFor(() => expect(describedText(submit)).toContain('workflow.submitSourceNotApproved (period=February 2026, source=⟦periods.quarterOf (quarter=1, year=2026)⟧)'));
   });
 
   it('річний документ: інший місяць-ціль (джерело затверджене) — «Approve» знову доступна', async () => {

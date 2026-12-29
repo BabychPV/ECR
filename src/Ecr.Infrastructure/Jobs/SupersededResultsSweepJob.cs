@@ -140,7 +140,7 @@ public sealed partial class SupersededResultsSweepJob(
             // «Succeeded» з 0 видалень, і цього не бачила жодна картка /health (тепер — картка calcpurge).
             run.Complete(outcome.Aborted || outcome.LogBlocked ? "Degraded" : "Succeeded", outcome.ToJson(), clock.UtcNow);
             await db.SaveChangesAsync(ct).ConfigureAwait(false);
-            await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
+            await progress.ReportAsync(100, KeptMessage(outcome), ct).ConfigureAwait(false);
         }
         catch (Exception ex) when (ex is not OperationCanceledException)
         {
@@ -292,7 +292,60 @@ public sealed partial class SupersededResultsSweepJob(
             outcome = outcome with { RunIndexes = false };
         }
 
+        var (removable, kept) = await purger.CountOfDeletedTablesAsync(ct).ConfigureAwait(false);
+        outcome = options.DeleteEnabled
+            ? await DeleteOfDeletedTablesAsync(purger, options, outcome, removable, deleteUntilUtc, ct).ConfigureAwait(false)
+            : outcome with { ResultsOfDeletedTables = removable };
+        if (kept > 0)
+        {
+            outcome = outcome with
+            {
+                ResultsOfDeletedTablesKept = kept,
+                KeptIn = await purger.KeptOfDeletedTablesAsync(SupersededSweepOutcome.KeptInLimit, ct).ConfigureAwait(false),
+            };
+        }
+
         return outcome with { StatusHistogram = histogram, RecoveryModel = recovery };
+    }
+
+    /// <summary>
+    /// The result a person reads: numbers of deleted copies that stay because a sheet of their month is approved, and what to do. <c>null</c> - none.
+    /// </summary>
+    private static string? KeptMessage(SupersededSweepOutcome outcome)
+        => outcome.ResultsOfDeletedTablesKept == 0
+            ? null
+            : JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
+                "jobs.supersededResultsSweep.kept",
+                new Dictionary<string, string>(StringComparer.Ordinal)
+                {
+                    ["count"] = outcome.ResultsOfDeletedTablesKept.ToString(CultureInfo.InvariantCulture),
+                }));
+
+    /// <summary>I24: after the runs, with what is left of the night's budget, the numbers of tables that are no more.</summary>
+    private async Task<SupersededSweepOutcome> DeleteOfDeletedTablesAsync(
+        SupersededResultsPurger purger, SupersededPurgeOptions options, SupersededSweepOutcome outcome, int removable,
+        DateTime? deleteUntilUtc, CancellationToken ct)
+    {
+        if (removable == 0 || outcome.StopReason is not (null or SupersededSweepOutcome.SubmissionGoingOn))
+        {
+            return outcome;
+        }
+
+        var budget = new SupersededResultsPurger.Budget(options.MaxBatchesPerRun - outcome.Batches);
+        var guard = await GuardAsync(purger, options, budget, deleteUntilUtc, ct).ConfigureAwait(false);
+        var removed = await purger.PurgeOfDeletedTablesAsync(budget, guard.BetweenBatches, ct).ConfigureAwait(false);
+        if (removed > 0)
+        {
+            LogOfDeletedTables(logger, removed);
+        }
+
+        return outcome with
+        {
+            ResultsOfDeletedTables = removed,
+            Batches = outcome.Batches + budget.Done,
+            Complete = outcome.Complete && budget.CanContinue,
+            StopReason = budget.StopReason ?? (budget.CanContinue ? outcome.StopReason : "maxBatches"),
+        };
     }
 
     /// <summary>Dry-run основної форми: скільки рядків і прогонів було б видалено.</summary>
@@ -845,10 +898,22 @@ public sealed partial class SupersededResultsSweepJob(
     private static partial void LogLogBackupRequired(ILogger logger, double used, int threshold);
 
     [LoggerMessage(
+        Level = LogLevel.Warning,
+        Message = "Clean-up of results: {Rows} numbers removed whose table is no more - the copy of their sheet was deleted and the reports still "
+            + "added them up. Approved and archived months were not touched.")]
+    private static partial void LogOfDeletedTables(ILogger logger, int rows);
+
+    [LoggerMessage(
         Level = LogLevel.Information,
         Message = "Прибирання рядків неактуальних прогонів: перебудовано індекси {Periods} партицій і оновлено статистику.")]
     private static partial void LogRebuilt(ILogger logger, int periods);
 }
+
+/// <summary>A month of a document with an approved sheet that keeps numbers of a deleted copy.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="PeriodKey">Month.</param>
+/// <param name="Results">How many numbers.</param>
+public sealed record SupersededSweepKept(long DocumentId, int PeriodKey, int Results);
 
 /// <summary>Підсумок проходу <see cref="SupersededResultsSweepJob"/> (для журналу й <c>MaintenanceRun.DetailsJson</c>).</summary>
 /// <param name="Mode"><c>disabled</c>, <c>aborted</c> (невідомий статус), <c>dryRun</c> або <c>delete</c>.</param>
@@ -880,6 +945,24 @@ public sealed record SupersededSweepOutcome(string Mode)
 
     /// <summary>Видалено рядків за таблицями.</summary>
     public IReadOnlyDictionary<string, long> Deleted { get; init; } = new Dictionary<string, long>();
+
+    /// <summary>
+    /// I24: numbers of present runs removed (a dry run: found) because their table is no more: the copy of the sheet was deleted. Never those of an
+    /// approved or an archived month.
+    /// </summary>
+    public int ResultsOfDeletedTables { get; init; }
+
+    /// <summary>
+    /// Numbers of the same kind that stay, because a sheet of their month is approved: the reports go on adding them up. Once the approved sheets of
+    /// the month are returned to work, the next pass removes them.
+    /// </summary>
+    public int ResultsOfDeletedTablesKept { get; init; }
+
+    /// <summary>Where <see cref="ResultsOfDeletedTablesKept"/> are: the first <see cref="KeptInLimit"/> months of documents.</summary>
+    public IReadOnlyList<SupersededSweepKept> KeptIn { get; init; } = [];
+
+    /// <summary>How many months of documents <see cref="KeptIn"/> names at most.</summary>
+    public const int KeptInLimit = 20;
 
     /// <summary>Скільки партицій мають неактуальні прогони.</summary>
     public int Periods { get; init; }
@@ -973,6 +1056,9 @@ public sealed record SupersededSweepOutcome(string Mode)
                 candidates = Candidates,
                 runCandidates = RunCandidates,
                 deleted = Deleted,
+                resultsOfDeletedTables = ResultsOfDeletedTables,
+                resultsOfDeletedTablesKept = ResultsOfDeletedTablesKept,
+                keptIn = KeptIn.Select(k => new { documentId = k.DocumentId, periodKey = k.PeriodKey, results = k.Results }),
                 periods = Periods,
                 batches = Batches,
                 complete = Complete,

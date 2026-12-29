@@ -5,6 +5,7 @@ import { hasText, t } from '@/shared/i18n';
 import { showApiError, showErrorText } from '@/shared/ui/notify';
 import { denyText } from './permissions';
 import { afterSaved } from './afterSaved';
+import { tellRowsLeftOut } from './gridPieces';
 import { refreshAfterDataChange } from './refreshAfterDataChange';
 import { followRecalculation } from './useCellPatch';
 
@@ -103,6 +104,7 @@ export function useAddRow(
           }
         },
         () => onAdded(response.rowKey),
+        () => void tellRowsLeftOut(response.leftOut, tableInstanceId),
       ]);
     },
     retry: shouldRetryAddRow,

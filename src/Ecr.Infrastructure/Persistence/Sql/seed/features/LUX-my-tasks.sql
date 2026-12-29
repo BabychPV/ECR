@@ -6,8 +6,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'status.job.SucceededWithIssues', N'kz', N'Сәтті, ақаулармен'),
     (N'jobs.openIssues', N'ru', N'Открыть замечания'),
     (N'jobs.openIssues', N'kz', N'Ескертулерді ашу'),
-    (N'myTasks.permits.title', N'ru', N'Разрешения скоро заканчиваются'),
-    (N'myTasks.permits.title', N'kz', N'Мерзімі жақында бітетін рұқсаттар')
+    (N'myTasks.permits.title', N'ru', N'Разрешения к продлению'),
+    (N'myTasks.permits.title', N'kz', N'Ұзартуды қажет ететін рұқсаттар')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -18,7 +18,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'status.job.SucceededWithIssues', N'en', N'Succeeded with issues', 1),
     (N'jobs.openIssues', N'en', N'Open issues', 1),
-    (N'myTasks.permits.title', N'en', N'Permits ending soon', 1)
+    (N'myTasks.permits.title', N'en', N'Permits to renew', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

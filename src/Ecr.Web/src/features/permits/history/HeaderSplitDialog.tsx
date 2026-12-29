@@ -170,7 +170,7 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, current, slice
       onClose();
       return;
     }
-    save.mutate({ periodKey, items }, { onSuccess: onClose });
+    save.mutate({ body: { periodKey, items } }, { onSuccess: onClose });
   };
 
   return (

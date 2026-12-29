@@ -44,6 +44,7 @@ export function SessionSettingsPanel({ canManage }: { canManage: boolean }): JSX
           key={`${String(view.idleTimeoutMinutes)}:${String(view.technicalLogRetentionDays)}:${String(view.auditRetentionMonths)}`}
           view={view}
           canManage={canManage}
+          readFailed={settings.isError}
           onSaved={async (saved) => {
             queryClient.setQueryData(SessionSettingsQueryKey, saved);
             await queryClient.invalidateQueries({ queryKey: MeQueryKey });
@@ -57,10 +58,13 @@ export function SessionSettingsPanel({ canManage }: { canManage: boolean }): JSX
 function SessionSettingsForm({
   view,
   canManage,
+  readFailed,
   onSaved,
 }: {
   view: SessionSettingsView;
   canManage: boolean;
+  /** F322: the server keeps no version of these settings, so what was not read again could be written over unseen. */
+  readFailed: boolean;
   onSaved: (saved: SessionSettingsView) => Promise<void>;
 }): JSX.Element {
   const [value, setValue] = useState<number | string>(view.idleTimeoutMinutes);
@@ -205,7 +209,7 @@ function SessionSettingsForm({
         </Text>
         {canManage && (
           <Group>
-            <Button type="submit" loading={saving} disabled={!valid || !changed}>
+            <Button type="submit" loading={saving} disabled={!valid || !changed || readFailed}>
               {t('security.session.save')}
             </Button>
           </Group>

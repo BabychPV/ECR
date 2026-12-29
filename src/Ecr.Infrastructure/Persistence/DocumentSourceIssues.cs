@@ -22,8 +22,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// <para>
 /// ⚠ Затвердження місяця СПОЖИВАЧА — на рівні документ × період: період затверджено, якщо стани оригіналів УСІХ його
 /// аркушів (<c>SheetCopyId = null</c>) є і всі <c>Approved</c>; момент — НАЙРАНІШИЙ <c>ApprovedAt</c> серед них
-/// (консервативно: аркуш, затверджений раніше за повторне затвердження джерела, уже застарів). Копії аркушів не
-/// враховуються. Місяці періоду — за періодичністю проєкту споживача (<see cref="DocumentSourceGate.OwnedMonths"/>).
+/// (консервативно: аркуш, затверджений раніше за повторне затвердження джерела, уже застарів). Копії аркушів тут не
+/// враховуються (a source in the state <c>Any</c> is judged per approved sheet, copies too). Місяці періоду — за періодичністю проєкту споживача (<see cref="DocumentSourceGate.OwnedMonths"/>).
 /// </para>
 /// <para>
 /// ⛔ За <c>Any</c> — один дрібний запит (чи є хоч одна зв'язка <c>ApprovedOnly</c>) і нічого більше.
@@ -107,8 +107,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
 
         bool Approved(int periodKey)
         {
-            var own = states.Where(s => s.PeriodKey == periodKey).ToList();
-            return own.Count > 0 && own.TrueForAll(s => s.Status == DocumentStatus.Approved);
+            return OriginalsApproved(states.FindAll(s => s.PeriodKey == periodKey));
         }
 
         if (drafts)
@@ -118,9 +117,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
             var approvedKeys = keys.Where(Approved).ToList();
             if (approvedKeys.Count > 0)
             {
-                var withCopies = preparedCopies is { } copies
-                    ? [.. approvedKeys.Where(k => copies.Contains((documentId, k)))]
-                    : await db.TableInstances.AsNoTracking()
+                var withCopies = await db.TableInstances.AsNoTracking()
                     .Where(i => i.DocumentId == documentId && approvedKeys.Contains(i.PeriodKeyValue) && i.SheetCopyId != null)
                     .Select(i => i.PeriodKeyValue)
                     .Distinct()
@@ -163,9 +160,10 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
 
             var own = states.Where(s => s.PeriodKey == periodKey).ToList();
             var approved = Approved(periodKey);
-            var monthApprovedAt = approved && !drafts ? own.Min(s => s.ApprovedAt) : null;
+            var originals = own.FindAll(s => s.CopyId is null);
+            var monthApprovedAt = approved && !drafts ? originals.Min(s => s.ApprovedAt) : null;
             var sheetsApprovedAt = drafts ? null : EarliestApproval(own);
-            var stateId = own.Count == 0 ? (long?)null : own.Min(s => s.Id);
+            var stateId = originals.Count == 0 ? (long?)null : originals.Min(s => s.Id);
             var year = periodKey / 100;
 
             foreach (var binding in bindings)
@@ -196,7 +194,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                                     ISourceIssueReader.SourceChangedAfterApproval, periodKey, month, (year * 100) + month, vanished,
                                     gone.ProjectCode, gone.DocumentKey, null, older.ApprovedAt, null) { DataChanged = true },
                                 ReasonChanged,
-                                stateId) { SheetDefIds = older.SheetDefIds }));
+                                stateId) { Sheets = older.Sheets }));
                     }
 
                     continue;
@@ -254,9 +252,13 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                     findings.Add(new SourceIssueFinding(
                         new SourceIssueRow(
                             kind, periodKey, month, (year * 100) + month, source.DocumentId, facts.ProjectCode,
-                            facts.DocumentKey, sourceApprovedAt, stale?.ApprovedAt ?? approvedAt, changedAt) { DataChanged = reason == ReasonChanged },
+                            facts.DocumentKey, sourceApprovedAt, stale?.ApprovedAt ?? approvedAt, changedAt)
+                        {
+                            DataChanged = reason == ReasonChanged,
+                            SourcePeriodKind = source.PeriodKind,
+                        },
                         reason,
-                        stateId) { SheetDefIds = stale?.SheetDefIds });
+                        stateId) { Sheets = stale?.Sheets });
                 }
             }
         }
@@ -506,7 +508,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
         var key = StateKey(sourceKey, source.DocumentId, OwnerPeriod(source.PeriodKind, year, month));
         if (!judged.ContainsKey((consumerId, consumerPeriod)))
         {
-            await LoadJudgedSheetsAsync(preparedDrafts ?? [.. consumerPeriods.Select(p => (consumerId, p))], ct).ConfigureAwait(false);
+            await LoadJudgedSheetsAsync([.. consumerPeriods.Select(p => (consumerId, p))], ct).ConfigureAwait(false);
         }
 
         foreach (var each in judged[(consumerId, consumerPeriod)])
@@ -566,7 +568,7 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
                                  FROM OPENJSON({kinds}) WITH (Kind tinyint '$') AS k
                                 CROSS APPLY (SELECT TOP (1) x.Id
                                                FROM calc.CalculationResult AS x WITH (FORCESEEK (IX_CalculationResult_DocRun
-                                                    (PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId)))
+                                                    (DocumentId, PeriodKey, CalculationRunId, Kind, TableInstanceId)))
                                               WHERE x.PeriodKey = i.PeriodKey AND x.DocumentId = i.DocumentId AND x.CalculationRunId = run.Id
                                                 AND x.Kind = k.Kind AND x.TableInstanceId = i.Id) AS one)
                 """)
@@ -697,12 +699,81 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
     }
 
     /// <summary>Період-власник місяця за періодичністю проєкту (те саме правило, що <see cref="DocumentSourceGate.OwnedMonths"/>).</summary>
-    internal static int OwnerPeriod(PeriodKind kind, int year, int month) => (year * 100) + kind switch
+    internal static int OwnerPeriod(PeriodKind kind, int year, int month) => SourcePeriods.OwnerOf(kind, (year * 100) + month);
+
+    /// <summary>
+    /// F231: whether the run recorded the quarters of the source before the update, under the numbers 01, 04, 07 and 10, and so has nothing for
+    /// the quarter of <paramref name="month"/>. No quarter has the number 07, so it tells the two apart. The first and the fourth
+    /// quarter have their own state in such a record.
+    /// </summary>
+    /// <param name="known">Recorded states.</param>
+    /// <param name="sourceKey">Prefix of the source.</param>
+    /// <param name="source">Chosen source document.</param>
+    /// <param name="year">Year.</param>
+    /// <param name="month">Month of the source.</param>
+    private static bool RecordedWithoutQuarter(
+        Dictionary<string, string>? known, string sourceKey, SourceYear source, int year, int month)
+        => source.PeriodKind == PeriodKind.Quarterly && known is not null
+           && known.ContainsKey(StateKey(sourceKey, source.DocumentId, (year * 100) + 7))
+           && !known.ContainsKey(StateKey(sourceKey, source.DocumentId, OwnerPeriod(source.PeriodKind, year, month)));
+
+    /// <summary>
+    /// The state of a run that recorded the quarters under the old numbers (<see cref="RecordedWithoutQuarter"/>), with the second and the third
+    /// quarter as they are now: for a period nothing has changed for since that run. All else stays as recorded.
+    /// </summary>
+    /// <param name="recorded">State of the run.</param>
+    /// <param name="current">State now.</param>
+    /// <param name="sheets">
+    /// The sheets it is recorded for, originals and copies, as in <see cref="WithSheets"/>: the quarters of the month stay as they were, and so does what
+    /// a sheet has recorded already. <c>null</c> - for the whole month.
+    /// </param>
+    /// <returns><c>null</c> - there is nothing to record.</returns>
+    internal static string? WithQuarters(string? recorded, string current, IReadOnlyCollection<(int SheetDefId, long? CopyId)>? sheets = null)
     {
-        PeriodKind.Yearly => 1,
-        PeriodKind.Quarterly => (((month - 1) / 3) * 3) + 1,
-        _ => month,
-    };
+        if (Jobs.SeenSourceStates.Parse(recorded) is not { } before || Jobs.SeenSourceStates.Parse(current) is not { } now)
+        {
+            return null;
+        }
+
+        // The key ends with the period: here it is cut after the year. A source of months has the number 07 now as well.
+        var years = now.Keys
+            .Where(k => k.EndsWith("02", StringComparison.Ordinal))
+            .Select(k => k[..^2])
+            .Where(y => before.ContainsKey(y + "07") && !before.ContainsKey(y + "02") && !now.ContainsKey(y + "07"))
+            .ToList();
+        if (years.Count == 0)
+        {
+            return null;
+        }
+
+        var states = new SortedDictionary<string, string>(before.ToDictionary(), StringComparer.Ordinal);
+        if (sheets is not null)
+        {
+            var known = states.Count;
+            foreach (var quarter in years.SelectMany(y => new[] { y + "02", y + "03" }).Where(now.ContainsKey))
+            {
+                foreach (var sheet in sheets)
+                {
+                    states.TryAdd(SheetPrefix(sheet) + quarter, now[quarter]);
+                }
+            }
+
+            return states.Count == known ? null : System.Text.Json.JsonSerializer.Serialize(states);
+        }
+
+        foreach (var year in years)
+        {
+            states.Remove(year + "07");
+            states.Remove(year + "10");
+            states[year + "02"] = now[year + "02"];
+            if (now.TryGetValue(year + "03", out var third))
+            {
+                states[year + "03"] = third;
+            }
+        }
+
+        return System.Text.Json.JsonSerializer.Serialize(states);
+    }
 
     /// <summary>
     /// Які стани мають джерела (з читанням із документа для <c>Any</c>); кеш на екземпляр. ✎ hse400-direct-ref P2: джерела —
@@ -819,8 +890,8 @@ internal sealed partial class DocumentSourceIssues(EcrDbContext db, IDependencyG
 /// <param name="StateId">Найменший id стану оригіналу аркуша споживача за період (сутність знахідки); <c>null</c> — станів немає.</param>
 internal sealed record SourceIssueFinding(SourceIssueRow Row, string? Reason, long? StateId)
 {
-    /// <summary>The approved sheets that hold the older numbers; <c>null</c> - the row is about the month as a whole.</summary>
-    public IReadOnlyList<int>? SheetDefIds { get; init; }
+    /// <summary>The approved sheets that hold the older numbers, copies apart; <c>null</c> - the row is about the month as a whole.</summary>
+    public IReadOnlyList<(int SheetDefId, long? CopyId)>? Sheets { get; init; }
 
     /// <summary>The findings of several sources this one was joined from; <c>null</c> - there is one source.</summary>
     public IReadOnlyList<SourceIssueFinding>? PerSource { get; init; }

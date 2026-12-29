@@ -70,7 +70,7 @@ internal static class StaleResultsByIdsQuery
     public const int MaxIds = 500;
 
     /// <summary>
-    /// Пошук по префіксу (PeriodKey, DocumentId, CalculationRunId) <c>IX_CalculationResult_DocRun</c> (<c>07-partition-tables.sql</c>).
+    /// Пошук по префіксу (DocumentId, PeriodKey, CalculationRunId) <c>IX_CalculationResult_DocRun</c> (<c>07-partition-tables.sql</c>).
     /// </summary>
     /// <remarks>
     /// ⛔ Без підказки план залежить від оцінок: на тестовій базі зі свіжими 40 тис. рядків (оцінка 1,3 рядка на версію)
@@ -83,7 +83,14 @@ internal static class StaleResultsByIdsQuery
     private const string ResultSeek = "WITH (FORCESEEK, INDEX(IX_CalculationResult_DocRun))";
 
     /// <summary>Документи всього періоду: <c>dd</c> - кожен документ (пари з прогонами-кандидатами відсікають решту).</summary>
+    /// <remarks>
+    /// It only says that the whole month is meant and is not read as it stands: each part has a text of its own for the month that starts
+    /// from the runs or the projects of the month, not from every document.
+    /// </remarks>
     private const string PeriodSource = "doc.Document AS dd";
+
+    /// <summary>The documents of one project.</summary>
+    private const string ProjectSource = "(SELECT d0.Id, d0.ProjectId FROM doc.Document AS d0 WHERE d0.ProjectId = {1}) AS dd";
 
     /// <summary>Документи набору із застарілими результатами (будь-який автор правки + довідники).</summary>
     /// <param name="db">Контекст.</param>
@@ -106,6 +113,16 @@ internal static class StaleResultsByIdsQuery
     {
         ArgumentNullException.ThrowIfNull(db);
         return db.Database.SqlQuery<StaleDocumentRow>(FormattableStringFactory.Create(DocumentsSql(PeriodSource), periodKey));
+    }
+
+    /// <summary>The same for the documents of one project: what other projects hold in the month is not read.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="periodKey">Period.</param>
+    /// <param name="projectId">Project.</param>
+    public static IQueryable<StaleDocumentRow> ProjectDocuments(EcrDbContext db, int periodKey, int projectId)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        return db.Database.SqlQuery<StaleDocumentRow>(FormattableStringFactory.Create(DocumentsSql(ProjectSource), periodKey, projectId));
     }
 
     /// <summary>
@@ -166,7 +183,7 @@ internal static class StaleResultsByIdsQuery
                 UNION ALL
                 {{(documents == PeriodSource ? StaleFormulaRegistries.BranchOfMonth("{0}") : StaleFormulaRegistries.BranchOfDocuments(documents, "{0}"))}}
                 UNION ALL
-                {{StaleFormulaRegistries.Runless(documents, "{0}")}}
+                {{(documents == PeriodSource ? StaleFormulaRegistries.RunlessOfMonth("{0}") : StaleFormulaRegistries.Runless(documents, "{0}"))}}
                ) AS t
          GROUP BY t.DocumentId
         """;

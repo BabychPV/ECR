@@ -4,7 +4,8 @@ import { MantineProvider } from '@mantine/core';
 import type { ColumnDto, PatchCellsRequest, TableSliceDto } from '@/api/types';
 import { gridColumns } from '@/features/grid/DocumentGrid';
 import { NoLocalFlags, cellStateOf } from '@/features/grid/cellState';
-import { overrideIntentOf, restorableCellsIn } from '@/features/grid/formulaOverride';
+import { overrideIntentOf } from '@/features/grid/formulaOverride';
+import { restorableCellsIn } from '@/features/grid/restorableCells';
 import { buildRequest } from '@/features/grid/cellPatchRequest';
 import { markOverrideReason, resetOverrideReasons } from '@/features/grid/overrideReasons';
 import { applyPatchToSlice } from '@/features/grid/sliceApply';
@@ -207,6 +208,30 @@ describe('правка і повернення', () => {
     expect(restoreLabelOf('Pi', 1)).toContain('grid.pi.restore');
     expect(restoreLabelOf('Mixed', 2)).toContain('grid.pi.restoreMixed');
     expect(restoreLabelOf('Formula', 1)).toContain('grid.formulaOverride.restore');
+  });
+
+  it('point 61: a typed number whose formula is gone is cleared or corrected, and nothing is "restored"', () => {
+    resetOverrideReasons();
+    const base = slice(false);
+    const mark = { reason: 'measured', setBy: 'Admin', setAt: '2026-12-02T10:00:00Z', source: 'None' };
+    const s = { ...base, formulaOverride: { ...base.formulaOverride, overridableColumns: [], overridableCells: ['r2:M1'], manualCells: { 'r2:M1': mark } } } as TableSliceDto;
+    const cell = { rowKey: 'r2', columnCode: 'M1' };
+    expect(overrideIntentOf(s, 'r2', 'M1', '5')).toBe('reason');
+    expect(overrideIntentOf(s, 'r2', 'M1', null)).toBe('restore');
+    expect(overrideKindOf(s, [cell])).toBe('None');
+    expect(overrideKindOf(s, [cell, { rowKey: 'r1', columnCode: 'F1' }])).toBe('Formula');
+    expect(restoreLabelOf('None', 1)).toContain('grid.typed.clear');
+    expect(restoreLabelOf('None', 2)).toContain('grid.typed.clearMany');
+
+    markOverrideReason(11, 202611, [cell], 'read again');
+    const typed = applyPatchToSlice(
+      s, buildRequest(11, 202611, [{ ...cell, value: '7', isEmpty: false, baseVersion: 'v1' }]), { appliedCells: 1, rowVersions: {} } as never, 'Admin');
+    expect(overrideKindOf(typed, [cell])).toBe('None');
+
+    const cleared = applyPatchToSlice(
+      typed, buildRequest(11, 202611, [{ ...cell, value: null, isEmpty: false, baseVersion: 'v1' }]), { appliedCells: 1, rowVersions: {} } as never);
+    expect(cleared.formulaOverride?.manualCells).toEqual({});
+    expect(overrideIntentOf(cleared, 'r2', 'M1', '5')).toBe('none');
   });
 
   it('повернення = PATCH null без причини; після відповіді — позначку знято, у комірці значення PI', () => {

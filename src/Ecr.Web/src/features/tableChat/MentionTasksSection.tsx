@@ -78,7 +78,7 @@ export function MentionTasksSection({
                 {t('tableChat.taskLine', {
                   author: task.authorName,
                   table: task.tableCode,
-                  period: formatPeriodKey(task.periodKey),
+                  period: formatPeriodKey(task.periodKey, task.periodKind ?? undefined),
                 })}
               </Text>
               <Text size="xs" c="dimmed">

@@ -1,4 +1,5 @@
 // src/Ecr.Application/Recalculation/ApprovedMonthMarks.cs
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.ValueObjects;
@@ -20,6 +21,7 @@ namespace Ecr.Application.Recalculation;
 /// <param name="HasNumber">Whether a cell has a stored number: without one there is nothing approved that could stay.</param>
 /// <param name="HasError">Whether a cell has a stored error of its own, which says already that it can't be calculated; <c>null</c> - none has.</param>
 /// <param name="Rows">Kept rows of approved months, and kept numbers of the year; <c>null</c> - the pass has none.</param>
+/// <param name="Sums">What the relations of the pass gave; <c>null</c> - it has none.</param>
 internal sealed record ApprovedMonthMarks(
     IReadOnlyList<FormulaErrorRow> Stored,
     IReadOnlyDictionary<CellAddress, FormulaCellOutcome> Outcomes,
@@ -27,7 +29,8 @@ internal sealed record ApprovedMonthMarks(
     Func<int, bool> IsGone,
     Func<FormulaCellOutcome, bool> HasNumber,
     ApprovedRows? Rows = null,
-    Func<CellAddress, bool>? HasError = null)
+    Func<CellAddress, bool>? HasError = null,
+    RelationSums? Sums = null)
 {
     /// <summary>Some mark was worked out again or lost its cell: it may have to go, although nothing is written.</summary>
     public bool Touched => Stored.Any(m => IsWorkedOut(m) || IsLeftOver(m)) || Rows?.Different.Values.Any(cells => cells.Count > 0) == true
@@ -65,7 +68,7 @@ internal sealed record ApprovedMonthMarks(
                 }
 
                 var code = Rows?.OfYear.Contains(address) == true ? FormulaError.YearApprovedCode
-                    : HasNumber(outcome) ? FormulaError.ApprovedCode : FormulaError.NotCalculatedCode;
+                    : HasNumber(outcome) || Sums?.WithNumber.Contains(address) == true ? FormulaError.ApprovedCode : FormulaError.NotCalculatedCode;
                 if (known.TryGetValue(address, out var mark) && mark.ErrorCode == code)
                 {
                     continue;
@@ -90,12 +93,55 @@ internal sealed record ApprovedMonthMarks(
         => Rows is null ? [] : Rows.WorkedOut.Outcomes.Values.Where(o => o.Kind is not null && Rows.OfYear.Contains(o.Address)
                                                                           && (HasNumber(o) || HasError?.Invoke(o.Address) != true));
 
-    private bool IsLeftOver(FormulaErrorRow mark) => OutcomeOf(mark.Address) is null && IsGone(mark.FormulaDefId);
+    private bool IsLeftOver(FormulaErrorRow mark)
+        => OutcomeOf(mark.Address) is null && Sums?.NotKnown.Contains(mark.Address) != true && IsGone(mark.FormulaDefId);
 
     private bool IsWorkedOut(FormulaErrorRow mark) => OutcomeOf(mark.Address) is { Kind: null };
 
     private FormulaCellOutcome? OutcomeOf(CellAddress address)
-        => Outcomes.GetValueOrDefault(address) ?? Rows?.WorkedOut.Outcomes.GetValueOrDefault(address);
+        => Outcomes.GetValueOrDefault(address) ?? Rows?.WorkedOut.Outcomes.GetValueOrDefault(address) ?? Sums?.WorkedOut.GetValueOrDefault(address);
+}
+
+/// <summary>
+/// The cells that a relation between two tables writes. They have no formula, so no outcome of one: without this an approved sum would stay without a
+/// mark next to a formula that has it.
+/// </summary>
+internal sealed class RelationSums
+{
+    /// <summary>What a mark of such a cell has for a formula: no formula has this id.</summary>
+    public const int NoFormula = 0;
+
+    /// <summary>The cells whose number of today is known.</summary>
+    public Dictionary<CellAddress, FormulaCellOutcome> WorkedOut { get; } = [];
+
+    /// <summary>The cells that agree with an approved source which this pass did not work out: a stored mark stays, and none is written.</summary>
+    public HashSet<CellAddress> NotKnown { get; } = [];
+
+    /// <summary>The cells that have a stored number.</summary>
+    public HashSet<CellAddress> WithNumber { get; } = [];
+
+    /// <summary>Takes one cell in.</summary>
+    /// <param name="write">What the relation gave.</param>
+    /// <param name="rowKey">Row of the cell.</param>
+    /// <param name="sourceIsKnown">Whether every marked number of the source was worked out by this pass.</param>
+    public void Add(RelationCellWrite write, string rowKey, bool sourceIsKnown)
+    {
+        var address = write.Record.Address;
+        if (write.HadNumber)
+        {
+            WithNumber.Add(address);
+        }
+
+        if (write.Unchanged && !sourceIsKnown)
+        {
+            NotKnown.Add(address);
+            return;
+        }
+
+        var table = write.Record.TableDefId;
+        WorkedOut[address] = new FormulaCellOutcome(
+            new CellKey(0, table, rowKey, address.ColumnDefId), address, table, rowKey, NoFormula, Kind: null, ErrorCode: null, Source: null, InputsJson: null);
+    }
 }
 
 /// <summary>

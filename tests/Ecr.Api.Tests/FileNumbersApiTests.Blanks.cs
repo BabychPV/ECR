@@ -72,6 +72,11 @@ public sealed partial class FileNumbersApiTests
         }
 
         await AssertFilesAsync(app, client, s, grid).ConfigureAwait(true);
+
+        // The edits came after the run of March and nothing was calculated again. In the year document the column belongs to another month.
+        var old = OutOfDateColumns(await ExportAsync(app, client, s, "csv").ConfigureAwait(true));
+        Assert.Equal(year, old.Count == 0);
+        Assert.True(year || (old.Contains(s.Codes["CM"]) && old.Contains(s.Codes["CC11"])), string.Join(',', old));
         Assert.Empty(await ReportedAsync(s, column).ConfigureAwait(true));
         Assert.Empty(await RecalculationsAsync(s).ConfigureAwait(true));
     }

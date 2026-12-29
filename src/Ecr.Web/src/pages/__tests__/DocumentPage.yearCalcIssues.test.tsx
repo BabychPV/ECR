@@ -244,8 +244,8 @@ describe('DocumentPage: проблеми розрахунку документа
       // ✎ D-584: проблеми розрахунку — пункти Issues; місяць — у «де» й у `data-issue-periods`.
       const october = await waitFor(() => itemsFor(October), { timeout: SlowEnvTimeout });
 
-      expect(october.map((item) => item.getAttribute('data-issue-cause'))).toEqual(['sourceChanged', 'stepError']);
-      const cause = october[0]!;
+      expect(october.map((item) => item.getAttribute('data-issue-cause'))).toEqual(['stepError', 'sourceChanged']);
+      const cause = october[1]!;
       expect(cause.querySelector('[data-issue-where]')?.textContent).toContain('HSE · HSE400-2099');
       expect(cause.querySelector('[data-issue-where]')?.textContent).toContain(formatPeriodKey(October));
       expect(cause.querySelector('[data-issue-why]')?.textContent).toContain('inspector.issues.calc.sourceChanged.why');
@@ -463,7 +463,7 @@ describe('DocumentPage: проблеми розрахунку документа
       show(`/documents/1?periodKey=${String(October)}`, 'YearWithMonthColumns', { calendarFails: true });
 
       const october = await waitFor(() => itemsFor(October), { timeout: 60_000 });
-      expect(october.map((item) => item.getAttribute('data-issue-cause'))).toEqual(['sourceChanged', 'stepError']);
+      expect(october.map((item) => item.getAttribute('data-issue-cause'))).toEqual(['stepError', 'sourceChanged']);
     },
     SlowEnvTimeout,
   );
@@ -487,8 +487,8 @@ describe('DocumentPage: проблеми розрахунку документа
 
       // ✎ b14 doc-notices-compact: і копія на місяць — смуга (один місяць), панель — у її «Technical details».
       const items = await waitFor(() => itemsFor(null), { timeout: SlowEnvTimeout });
-      expect(items.map((item) => item.getAttribute('data-issue-cause'))).toEqual(['sourceChanged', 'stepError']);
-      expect(items[0]?.querySelector('[data-issue-where]')?.textContent).toContain(formatPeriodKey(October));
+      expect(items.map((item) => item.getAttribute('data-issue-cause'))).toEqual(['stepError', 'sourceChanged']);
+      expect(items[1]?.querySelector('[data-issue-where]')?.textContent).toContain(formatPeriodKey(October));
       expect(screen.queryByTestId('document-calc-strip')).toBeNull();
       expect(requested.some((url) => url.includes('/calculation-issues') && url.includes('year=true'))).toBe(false);
     },

@@ -32,7 +32,10 @@ public sealed class GetCalculationStepsHandler(
     ICalculationResultStore results,
     IRowStore rows,
     IAccessDecisionService access,
-    ICurrentUser currentUser)
+    ICurrentUser currentUser,
+    IRegistryStore? registries = null,
+    IMetadataCache? metadata = null,
+    IMonthColumnRouter? monthRouter = null)
 {
     /// <summary>Право на читання результатів розрахунку (`02-contracts.md` §9).</summary>
     public const string Permission = "Calculation.View";
@@ -80,11 +83,61 @@ public sealed class GetCalculationStepsHandler(
             .ReadRowStepsAsync(run.RunId, periodKey, documentId, tableInstanceId, rowKey, MaxSteps, ct)
             .ConfigureAwait(false);
 
+        // What was looked for comes from the inputs: a reader whose inputs are hidden gets neither.
+        var shown = steps.Take(MaxSteps).Select(s => (Step: s, Search: scope is null ? StepTraceJson.Search(s) : null)).ToList();
+        var misses = new Registries.RegistryMissTexts(registries);
+
+        // Who is denied no registry is asked nothing more.
+        var registryLimits = Registries.RegistryAccess.HasLimits(profile);
+        var ofRegistries = registryLimits ? shown.ConvertAll(s => StepTableReads.RegistriesOf(s.Step)) : [];
+        int? projectId = registryLimits || shown.Exists(s => s.Search is not null)
+            ? (await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false)).ProjectId
+            : null;
+        await misses
+            .LoadAsync(shown.Select(s => s.Search?.Registry).OfType<string>().Concat(ofRegistries.SelectMany(r => r.Codes ?? [])), ct).ConfigureAwait(false);
+
+        var recorded = shown.ConvertAll(s => StepTableReads.Of(s.Step));
+        var reads = new StepTableReads();
+        var key = new PeriodKey(periodKey);
+        await reads
+            .LoadAsync(recorded, scope is not null, rows, metadata, documentId, key, currentUser.Language, ct)
+            .ConfigureAwait(false);
+        var readable = scope is not null && key.IsValid && recorded.Exists(r => r.TellsMore)
+            ? await MonthOwnerReadScope
+                .InPeriodAsync(
+                    monthRouter, metadata, documentId, key, await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false), ct)
+                .ConfigureAwait(false)
+            : scope;
+
+        // The registries are common to all documents: they are asked for every reader, also for who sees the whole document. As on the page, only
+        // a denial hides.
+        bool WithoutRegistry(int step)
+            => registryLimits && projectId is { } project
+               && (ofRegistries[step].Recorded
+                   ? ofRegistries[step].Codes is not { } codes || codes.Any(c => !misses.ShowsNumbersOf(c, profile, project))
+                   : Registries.RegistryAccess.IsDeniedAny(profile, project));
+
         return new CalculationStepsDto(
             run.RunId,
             fact is null ? null : [.. fact.Recorded.Order()],
             fact is null ? null : [.. fact.NotRecorded.Order()],
-            [.. steps.Take(MaxSteps).Select(s => StepTraceJson.Describe(s, hideArgumentValues: scope is not null))],
+            [
+                .. shown.Select((s, i) =>
+                {
+                    // One rule for all a step tells beyond its plain inputs: all of it, or only that a part is not shown.
+                    var withoutRegistry = WithoutRegistry(i);
+                    var hidden = withoutRegistry || (recorded[i].TellsMore && !reads.MayRead(recorded[i], readable));
+                    return StepTraceJson.Describe(
+                        s.Step, hideArgumentValues: scope is not null, plainInputsOnly: hidden, hideWorkedOut: withoutRegistry,
+                        onPage: scope is null && s.Step.IsResult) with
+                    {
+                        Miss = misses.Of(s.Search, profile, projectId, currentUser.Language),
+                        Reads = hidden ? null : reads.Named(recorded[i], currentUser.Language),
+                        ReadsHidden = hidden,
+                        ReadsLeftOut = !hidden && recorded[i].LeftOut,
+                    };
+                }),
+            ],
             Truncated: steps.Count > MaxSteps);
     }
 
@@ -124,6 +177,10 @@ public sealed record CalculationStepsDto(
 /// <param name="Masked">Причина маскування в нуль; <c>null</c> — не маскувалось.</param>
 /// <param name="SubstanceEntryId">Речовина кроку.</param>
 /// <param name="Inputs">Входи кроку, як їх бачила формула.</param>
+/// <param name="Miss">The registry search that found nothing; <c>null</c> - another error, not recorded, or this reader may not see it.</param>
+/// <param name="Reads">What the step read from other tables; <c>null</c> - nothing, or nothing this reader may see.</param>
+/// <param name="ReadsHidden">A part of the step is not shown to this reader.</param>
+/// <param name="ReadsLeftOut">The step read more than its record keeps.</param>
 public sealed record CalculationStepDto(
     long Id,
     int StepOrder,
@@ -134,7 +191,11 @@ public sealed record CalculationStepDto(
     bool Failed,
     string? Masked,
     long? SubstanceEntryId,
-    IReadOnlyList<CalculationStepInputDto> Inputs);
+    IReadOnlyList<CalculationStepInputDto> Inputs,
+    Dto.RegistryMissDto? Miss = null,
+    IReadOnlyList<CalculationStepReadDto>? Reads = null,
+    bool ReadsHidden = false,
+    bool ReadsLeftOut = false);
 
 /// <summary>✎ D-565: вхід кроку.</summary>
 /// <param name="Kind">Вид: <c>arg</c>, <c>const</c>, <c>formula</c>, <c>period</c>.</param>
@@ -146,10 +207,39 @@ public sealed record CalculationStepInputDto(string Kind, string Code, string? V
 /// <summary>Розбір <c>TraceJson</c> кроку (v1 або голий код помилки старих кроків) у DTO.</summary>
 internal static class StepTraceJson
 {
+    /// <summary>The registry search the error of the step comes from; <c>null</c> - none is recorded.</summary>
+    /// <param name="step">Recorded step.</param>
+    public static (string Registry, string Value)? Search(CalculationStepRecord step)
+    {
+        // Most steps have no such part: they are not parsed twice.
+        if (step.TraceJson is not { } json || !json.Contains("\"miss\":", StringComparison.Ordinal))
+        {
+            return null;
+        }
+
+        try
+        {
+            using var doc = JsonDocument.Parse(json);
+            return doc.RootElement.ValueKind == JsonValueKind.Object
+                   && doc.RootElement.TryGetProperty("miss", out var miss)
+                   && Text(miss, "registry") is { } registry && Text(miss, "value") is { } value
+                ? (registry, value)
+                : null;
+        }
+        catch (JsonException)
+        {
+            return null;
+        }
+    }
+
     /// <summary>Крок для читача.</summary>
     /// <param name="step">Записаний крок.</param>
     /// <param name="hideArgumentValues">Не віддавати значення аргументів-комірок (читач з обмеженнями).</param>
-    public static CalculationStepDto Describe(CalculationStepRecord step, bool hideArgumentValues)
+    /// <param name="plainInputsOnly">Leave out the inputs read by month.</param>
+    /// <param name="hideWorkedOut">Leave out what was worked out: the value of the step and of its variables and constants.</param>
+    /// <param name="onPage">The page of the document shows this reader the result of the step: its value stays.</param>
+    public static CalculationStepDto Describe(
+        CalculationStepRecord step, bool hideArgumentValues, bool plainInputsOnly = false, bool hideWorkedOut = false, bool onPage = false)
     {
         string? error = null;
         var inputs = new List<CalculationStepInputDto>();
@@ -163,13 +253,21 @@ internal static class StepTraceJson
                     using var doc = JsonDocument.Parse(json);
                     var root = doc.RootElement;
                     error = Text(root, "error");
+
+                    // A formula of a library is not the result with the same code.
+                    onPage &= !root.TryGetProperty("source", out _);
                     if (root.TryGetProperty("inputs", out var list) && list.ValueKind == JsonValueKind.Array)
                     {
                         foreach (var input in list.EnumerateArray())
                         {
+                            if (plainInputsOnly && input.TryGetProperty("shownOnly", out _))
+                            {
+                                continue;
+                            }
+
                             var kind = Text(input, "kind") ?? "?";
                             var code = Text(input, "code") ?? Text(input, "prop") ?? "?";
-                            var value = hideArgumentValues && kind == "arg" ? null : Text(input, "value");
+                            var value = (hideArgumentValues && kind == "arg") || (hideWorkedOut && kind is not ("arg" or "period")) ? null : Text(input, "value");
                             inputs.Add(new CalculationStepInputDto(kind, code, value, Text(input, "unit")));
                         }
                     }
@@ -190,11 +288,13 @@ internal static class StepTraceJson
             step.Id,
             step.StepOrder,
             step.StepCode,
-            step.Expression,
-            step.Value?.ToString(CultureInfo.InvariantCulture),
+            hideWorkedOut && step.StepCode == CalculationStepRecord.CategoryRuleCode
+                ? step.Expression?.Split(CalculationStepRecord.KeyMark, 2)[0]
+                : step.Expression,
+            hideWorkedOut && !onPage ? null : step.Value?.ToString(CultureInfo.InvariantCulture),
             error,
             Failed: error is not null && !string.Equals(error, "#NULL", StringComparison.Ordinal),
-            step.Masked == Domain.Enums.MaskedZeroReason.None ? null : step.Masked.ToString(),
+            hideWorkedOut || step.Masked == Domain.Enums.MaskedZeroReason.None ? null : step.Masked.ToString(),
             step.SubstanceEntryId,
             inputs);
     }

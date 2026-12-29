@@ -61,6 +61,7 @@ public sealed class SheetWorkflowNotifierSilentExitTests
         _store.MailboxesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns<IReadOnlyList<SheetMailbox>>([]);
 
+        _access.AnswerBatchesOneByOne();
         _access.BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => new AccessBuilder { UserId = call.Arg<int>() }.Build());
         _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
@@ -135,7 +136,7 @@ public sealed class SheetWorkflowNotifierSilentExitTests
     [Trait("Requirement", "D-451")]
     public async Task Кандидати_без_пошти_не_витісняють_адресата_з_межі()
     {
-        const int WithEmail = 5000;
+        const int WithEmail = 900_000;
         var holders = Enumerable.Range(100, SheetWorkflowNotifier.MaxCandidates + 1).Append(WithEmail).ToList();
         _store.RoleHoldersAsync(StepRoleId, Arg.Any<CancellationToken>()).Returns<IReadOnlyList<int>>(holders);
         _store.MailboxesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())

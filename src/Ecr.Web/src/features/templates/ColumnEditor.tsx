@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useMemo, type JSX } from 'react';
+import { Suspense, useEffect, useMemo, type JSX } from 'react';
 import { Alert, Button, Group, NumberInput, Select, Skeleton, Stack, Switch, TextInput } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -11,6 +11,7 @@ import { hasTotal } from '@/features/grid/totalTypes';
 import { t } from '@/shared/i18n';
 import { DialogFooter } from '@/shared/ui/FormModal';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { LocalizedInput } from '@/shared/ui/LocalizedInput';
 import {
   type ColumnBlocker,
@@ -23,6 +24,8 @@ import { ColumnResultField } from './ColumnResultField';
 import { dataTypeLabel } from './enumLabels';
 import { emptyStyleDraft, styleDraftOf, type StyleDefDto } from './style';
 import { useUnitOptions } from './useUnitOptions';
+import { lazyPart } from '@/shared/ui/lazyPart';
+import { findUnit } from '@/features/units/unitChoice';
 
 /**
  * ⛔ The registry-lookup / cell-style directive, PR B1 — the `D-132` budget gate
@@ -37,7 +40,7 @@ import { useUnitOptions } from './useUnitOptions';
  * the static graph of `check-bundle-budget.mjs` — the browser loads it only
  * when the switch actually opens the panel.
  */
-const StyleEditor = lazy(async () => ({
+const StyleEditor = lazyPart(async () => ({
   default: (await import('./StyleEditor')).StyleEditor,
 }));
 
@@ -150,6 +153,9 @@ export function ColumnEditor({
     // this effect on EVERY form field change (including those filled by the style
     // preview itself), not only on the style list load.
   }, [existingStyle]);
+
+  const unitsRead = keptRead(units);
+  const registriesRead = keptRead(registries);
 
   return (
     <Stack gap="sm">
@@ -293,15 +299,13 @@ export function ColumnEditor({
         </Group>
       )}
 
-      {takesUnit && units.error !== null && (
-        <ErrorAlert error={units.error} onRetry={() => void units.refetch()} />
-      )}
+      {takesUnit && (unitsRead.lost ?? unitsRead.notice)}
 
-      {takesUnit && units.error === null && units.isPending && (
+      {takesUnit && unitsRead.lost === null && units.data === undefined && (
         <Skeleton height={60} radius="sm" data-unit-select="pending" />
       )}
 
-      {takesUnit && units.error === null && !units.isPending && (
+      {takesUnit && unitsRead.lost === null && units.data !== undefined && (
         <Select
           label={t('columns.unit')}
           description={t('columns.unitHint')}
@@ -315,6 +319,7 @@ export function ColumnEditor({
           allowDeselect={draft.isNew}
           nothingFoundMessage={t('columns.unitEmpty')}
           data={unitOptions}
+          filter={findUnit}
           value={draft.unitId === null ? null : String(draft.unitId)}
           onChange={(value) => onChange({ ...draft, unitId: value === null ? null : Number(value) })}
         />
@@ -328,9 +333,7 @@ export function ColumnEditor({
         `error` → `isPending` → data. An element with no data is not
         drawn at all (`D15-06`).
       */}
-      {isLookup && registries.error !== null && (
-        <ErrorAlert error={registries.error} onRetry={() => void registries.refetch()} />
-      )}
+      {isLookup && (registriesRead.lost ?? registriesRead.notice)}
 
       {/*
         ⚠ "Still loading" is not "empty" either: before this fix a list in flight
@@ -338,11 +341,11 @@ export function ColumnEditor({
         registry — and could tempt one to open the dropdown before
         the options arrived.
       */}
-      {isLookup && registries.error === null && registries.isPending && (
+      {isLookup && registriesRead.lost === null && registries.data === undefined && (
         <Skeleton height={60} radius="sm" data-registry-select="pending" />
       )}
 
-      {isLookup && registries.error === null && !registries.isPending && (
+      {isLookup && registriesRead.lost === null && registries.data !== undefined && (
         <LookupTargetSelect
           label={t('columns.lookupRegistryDefId')}
           description={t('columns.lookupRegistryDefIdHint')}

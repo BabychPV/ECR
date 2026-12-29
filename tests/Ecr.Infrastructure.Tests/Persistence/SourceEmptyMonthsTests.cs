@@ -395,6 +395,27 @@ public sealed partial class SourceEmptyMonthsTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// A project of its own periods keeps a copy of the table for every period, whatever the layout: the fuel another period has for the row says nothing
+    /// about this one.
+    /// </summary>
+    /// <param name="kind">Periods of the project.</param>
+    /// <param name="expected">Empty months found.</param>
+    [Theory]
+    [Trait("Finding", "C06")]
+    [InlineData(PeriodKind.Monthly, 1)]
+    [InlineData(PeriodKind.Custom, 0)]
+    public async Task The_fuel_of_another_period_counts_only_in_a_project_of_months(PeriodKind kind, int expected)
+    {
+        var w = await ArrangeAsync(new Options { Layout = TemplateLayout.YearWithMonthColumns, FuelInJanuary = true });
+        await using (var db = sql.CreateContext())
+        {
+            Assert.Equal(1, await db.Projects.Where(p => p.Id == w.World.Land.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.PeriodKind, kind)));
+        }
+
+        Assert.Equal(expected, (await ListAsync(w)).Count);
+    }
+
+    /// <summary>
     /// ✎ silent-zero-2 AC-2: текст палива/потоку береться лише з колонки, яку читає скрипт версії; примітка «Fuel gas» в іншій
     /// колонці рядок не зачіпає. Скрипт «читає будь-що» чи перелік не про текстові колонки — як було (будь-який текст рядка).
     /// </summary>

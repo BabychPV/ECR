@@ -152,6 +152,69 @@ public sealed class RegistryEntryImportExcelRoundTripTests
         Assert.Equal(0, report.Updated);
     }
 
+    // ── F246 ──
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Finding", "F246")]
+    [InlineData(true, new[] { "CONTRACT", "DUE" })]
+    [InlineData(false, new string[0])]
+    public async Task Changed_fields_of_existing_records_are_all_named_beyond_the_reported_changes(bool exist, string[] expected)
+    {
+        // The person is asked who reads the changed fields before the file is applied: a field first changed in the last row
+        // stands behind the limit of the reported changes. New records name none: no formula knows them yet.
+        const int rows = ImportRegistryEntriesHandler.MaxReportedChanges + 1;
+        var definition = new RegistryDef(EcrCode.Create("PERMITS"), Text("Permits"), isTemporal: false);
+        typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(definition, RegistryDefId);
+
+        var due = new RegistryFieldDef(definition.Id, EcrCode.Create("DUE"), Text("DUE"), CellDataType.Date, ordinal: 1);
+        typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(due, DueFieldId);
+        definition.AddField(due);
+        var contract = new RegistryFieldDef(definition.Id, EcrCode.Create("CONTRACT"), Text("CONTRACT"), CellDataType.String, ordinal: 2);
+        typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(contract, ContractFieldId);
+        definition.AddField(contract);
+
+        var entries = new List<RegistryEntry>();
+        var values = new List<RegistryValue>();
+        var content = new StringBuilder("code,DUE,CONTRACT\r\n");
+        for (var i = 0; i < rows; i++)
+        {
+            var entry = new RegistryEntry(definition.Id, EcrCode.Create($"E{i}"), Text($"E{i}"));
+            typeof(Entity<long>).GetProperty(nameof(Entity<long>.Id))!.SetValue(entry, 100L + i);
+            entries.Add(entry);
+
+            var dueValue = new RegistryValue(entry.Id, due.Id);
+            dueValue.Set(CellDataType.Date, new DateTime(2024, 4, 1, 0, 0, 0, DateTimeKind.Utc), null);
+            var contractValue = new RegistryValue(entry.Id, contract.Id);
+            contractValue.Set(CellDataType.String, "0012", null);
+            values.AddRange([dueValue, contractValue]);
+
+            content.Append(i == rows - 1 ? $"E{i},2024-04-02,0012\r\n" : $"E{i},2024-04-01,12\r\n");
+        }
+
+        _registries.FindDefinitionAsync("PERMITS", Arg.Any<CancellationToken>()).Returns(definition);
+        _registries
+            .FindEntriesByCodesAsync(definition.Id, Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<RegistryEntry>)(exist ? entries : []));
+        _registries
+            .ListValuesForEntriesAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyList<RegistryValue>)(exist ? values : []));
+
+        var handler = new ImportRegistryEntriesHandler(
+            _registries, _audit, _access, _user, _clock, new RegistryEntryWriter(_registries, _uow, _audit, _user, _clock));
+        var text = content.ToString();
+        var report = await handler
+            .HandleAsync(
+                "PERMITS", text, Encoding.UTF8.GetByteCount(text), ImportRegistryEntriesHandler.DefaultMaxBytes,
+                dryRun: true, CancellationToken.None)
+            .ConfigureAwait(true);
+
+        Assert.Empty(report.Errors);
+        Assert.Equal(exist ? rows : 0, report.Updated);
+        Assert.Equal(exist, report.ChangesTruncated);
+        Assert.Equal(expected, report.ChangedFields);
+    }
+
     // ── Z3-03 ────────────────────────────────────────────────────────────────
 
     [Fact]

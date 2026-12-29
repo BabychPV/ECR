@@ -445,7 +445,7 @@ describe('useBusinessKeyChangeAction: rekeyDuplicate/rekeyLocked — банер 
           status: 409,
           errorCode: 'ECR-DOC-0409',
           correlationId: 'cid-locked',
-          detail: 'The document key cannot be changed: sheet 3 for period 202601 is Submitted.',
+          detail: 'The document key cannot be changed: sheet "General" for January 2026 is in the state "Submitted". Return the sheet to work first, then change the key.',
           messageKey: 'err.ECR-DOC-0409.rekeyLocked',
           reason: 'Submitted',
         },
@@ -457,9 +457,9 @@ describe('useBusinessKeyChangeAction: rekeyDuplicate/rekeyLocked — банер 
 
     // ⛔ Мутаційний доказ (останній пункт задачі): підмінити текст на
     // узагальнене «не вдалося» — і рядок нижче почервоніє, бо саме РЕЧЕННЯ
-    // сервера («sheet 3 for period 202601 is Submitted») на екрані пропаде.
+    // сервера («sheet "General" for January 2026 is in the state "Submitted"») на екрані пропаде.
     const alert = await screen.findByRole('alert');
-    expect(alert.textContent).toContain('sheet 3 for period 202601 is Submitted');
+    expect(alert.textContent).toContain('sheet "General" for January 2026 is in the state "Submitted"');
     expect(alert.textContent).toContain('ECR-DOC-0409');
 
     // Діалог НЕ закрився: форма й далі на екрані для повторної спроби.

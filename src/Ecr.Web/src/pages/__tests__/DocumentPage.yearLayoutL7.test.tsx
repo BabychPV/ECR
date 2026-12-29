@@ -76,12 +76,15 @@ interface Options {
   readonly reopened?: readonly { readonly periodKey: number; readonly openUntil: string }[];
   /** ✎ L7c: GET `/period-reopen` якоря повертає діючий виняток. */
   readonly anchorActive?: boolean;
+  /** Periodicity of the project; without it — months, and the card does not name it (as before). */
+  readonly periodKind?: string;
+  readonly calendar?: readonly number[];
 }
 
 const requested: string[] = [];
 
 function mockFetch({
-  layout, state = 'Open', permissions = ['Document.View'], rejectAll = false, reopened, anchorActive = false,
+  layout, state = 'Open', permissions = ['Document.View'], rejectAll = false, reopened, anchorActive = false, periodKind, calendar = Calendar,
 }: Options): void {
   requested.length = 0;
   vi.stubGlobal(
@@ -99,8 +102,8 @@ function mockFetch({
       if (url.includes('/api/v1/projects?')) return jsonResponse({ items: [], nextCursor: null, totalCount: 0 });
       if (url.includes('/api/v1/projects/1/periods')) {
         return jsonResponse({
-          projectId: 1, periodKind: 'Monthly', currentPeriodMode: 'Auto', timeZoneId: 'UTC', policy: {},
-          periods: Calendar.map((key) => period(key, state)),
+          projectId: 1, periodKind: periodKind ?? 'Monthly', currentPeriodMode: 'Auto', timeZoneId: 'UTC', policy: {},
+          periods: calendar.map((key) => period(key, state)),
         });
       }
       if (url.includes('/period-reopen')) {
@@ -142,6 +145,7 @@ function mockFetch({
           businessKey: 'DOC-0001', createdAt: '2099-01-01T00:00:00Z', id: 1, nameL10n: { values: {} }, projectId: 1,
           sheetCount: 1, sheetStates: { GEN: 'Draft' }, hasLateEdits: false, templateLayout: layout,
           ...(reopened === undefined ? {} : { reopenedPeriods: reopened }),
+          ...(periodKind === undefined ? {} : { periodKind }),
         });
       }
 
@@ -217,6 +221,23 @@ describe('DocumentPage «рік» L7a: адреса місяця → якір, �
       expect(screen.queryByTestId('doc-cr-month')).toBeNull();
       expect(document.querySelector('.ecr-period-anchor')).toBeNull();
       expect(requested).toContain(`/api/v1/documents/1/tables?periodKey=${String(Anchor)}`);
+    },
+    SlowEnvTimeout,
+  );
+
+  // F245: the server joins the months of a year only in a project of months. In a project of quarters each quarter has a copy of its own, so the
+  // address of the second quarter must open it: led to the first period, nobody can ever open the other three.
+  it(
+    'a project of quarters: the address of the second quarter opens the second quarter',
+    async () => {
+      show('/documents/1?periodKey=209902', {
+        layout: 'YearWithMonthColumns', periodKind: 'Quarterly', calendar: [209901, 209902, 209903, 209904],
+      });
+
+      await actionsRow();
+      await waitFor(() => expect(requested).toContain('/api/v1/documents/1/tables?periodKey=209902'), { timeout: SlowEnvTimeout });
+      expect(search()).toBe('?periodKey=209902');
+      expect(requested).not.toContain(`/api/v1/documents/1/tables?periodKey=${String(Anchor)}`);
     },
     SlowEnvTimeout,
   );

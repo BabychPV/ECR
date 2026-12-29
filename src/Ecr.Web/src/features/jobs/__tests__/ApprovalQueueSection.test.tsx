@@ -38,7 +38,8 @@ function show(respond: (url: string) => { status: number; body: unknown }, onNav
     'fetch',
     vi.fn((input: RequestInfo | URL) => {
       const url = typeof input === 'string' ? input : input instanceof URL ? input.pathname + input.search : input.url;
-      calls.push(url);
+      // The projects are asked for as well, for the kind of their periods.
+      if (!url.includes('/api/v1/projects')) calls.push(url);
       const { status, body } = respond(url);
 
       return Promise.resolve(
@@ -252,9 +253,9 @@ describe('ApprovalQueueSection: місяці одного аркуша - одн�
 
   it('сід en: «{count} months» / «{count} month» для всіх форм множини', () => {
     const catalog = readSeedEnCatalog();
-    expect(catalog).toContain("(N'myTasks.approval.months.one', N'en', N'{count} month'");
+    expect(catalog).toContain("(N'myTasks.approval.months.one', N'en', N'{count} period'");
     for (const form of ['few', 'many', 'other']) {
-      expect(catalog).toContain(`(N'myTasks.approval.months.${form}', N'en', N'{count} months'`);
+      expect(catalog).toContain(`(N'myTasks.approval.months.${form}', N'en', N'{count} periods'`);
     }
   });
 

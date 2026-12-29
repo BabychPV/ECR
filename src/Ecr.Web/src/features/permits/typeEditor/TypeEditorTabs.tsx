@@ -1,4 +1,4 @@
-import { lazy, Suspense, useMemo, type JSX } from 'react';
+import { Suspense, useMemo, type JSX } from 'react';
 import { Badge, Button, Group, Skeleton, Stack, Tabs } from '@mantine/core';
 import { useSearchParams } from 'react-router-dom';
 import { t } from '@/shared/i18n';
@@ -9,11 +9,12 @@ import { EditorParams, useEditorActions } from './editorActions';
 import { useTypeEditorApi } from './editorContext';
 import { typeWithDraft } from './selection';
 import { StructureTab } from './StructureTab';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 // The "Checks" and "Versions" bodies are not needed on first show (by default — "Structure"):
 // separate chunks loaded only when the tab is active (route budget, D-132).
-const TypeChecksTab = lazy(() => import('./checks').then((module) => ({ default: module.TypeChecksTab })));
-const TypeVersionsTab = lazy(() => import('./versions').then((module) => ({ default: module.TypeVersionsTab })));
+const TypeChecksTab = lazyPart(() => import('./checks').then((module) => ({ default: module.TypeChecksTab })));
+const TypeVersionsTab = lazyPart(() => import('./versions').then((module) => ({ default: module.TypeVersionsTab })));
 
 export const EditorTabIds = ['structure', 'rules', 'versions'] as const;
 export type EditorTabId = (typeof EditorTabIds)[number];

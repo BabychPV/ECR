@@ -367,16 +367,46 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
     public async Task<IReadOnlyList<DatasetOutOfRangeRows>> OutOfRangeRowsAsync(int datasetId, CancellationToken ct)
     {
         var result = new List<DatasetOutOfRangeRows>();
-        await using var command = await CreateAsync("rpt.usp_DatasetOutOfRangeRows", ct).ConfigureAwait(false);
-        command.Parameters.Add(new SqlParameter("@DatasetId", SqlDbType.Int) { Value = datasetId });
-        command.CommandTimeout = OutOfRangeTimeoutSeconds;
-        await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
-        while (await reader.ReadAsync(ct).ConfigureAwait(false))
+        await using (var command = await CreateAsync("rpt.usp_DatasetOutOfRangeRows", ct).ConfigureAwait(false))
         {
-            result.Add(new DatasetOutOfRangeRows(reader.GetInt32(0), reader.GetString(1), reader.GetInt32(2), reader.GetInt64(3)));
+            command.Parameters.Add(new SqlParameter("@DatasetId", SqlDbType.Int) { Value = datasetId });
+            command.CommandTimeout = OutOfRangeTimeoutSeconds;
+            await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
+            while (await reader.ReadAsync(ct).ConfigureAwait(false))
+            {
+                result.Add(new DatasetOutOfRangeRows(reader.GetInt32(0), reader.GetString(1), reader.GetInt32(2), reader.GetInt64(3)));
+            }
         }
 
-        return result;
+        return await WithPeriodKindsAsync(datasetId, result, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// What the periods of the rows are called: the kinds of the projects that have the template of the source. One command for the whole
+    /// answer, and none when there are no rows. A source of months has months whatever the project.
+    /// </summary>
+    private async Task<IReadOnlyList<DatasetOutOfRangeRows>> WithPeriodKindsAsync(
+        int datasetId, List<DatasetOutOfRangeRows> rows, CancellationToken ct)
+    {
+        if (rows.Count == 0)
+        {
+            return rows;
+        }
+
+        var ordinals = rows.Select(r => r.SourceOrdinal).Distinct().ToList();
+        var kinds = (await (
+                    from source in db.ReportDatasetSources.AsNoTracking()
+                    join revision in db.ReportDatasetRevisions.AsNoTracking() on source.RevisionId equals revision.Id
+                    where revision.DatasetId == datasetId && revision.Status == ReportDatasetRevisionStatus.Published
+                          && ordinals.Contains(source.Ordinal) && source.Shape == ReportDatasetSourceShape.Wide
+                    join template in db.Templates.AsNoTracking() on source.TemplateCode equals template.Code
+                    join own in db.ProjectTemplates.AsNoTracking() on template.Id equals own.TemplateId
+                    join project in db.Projects.AsNoTracking() on own.ProjectId equals project.Id
+                    select new { source.Ordinal, project.PeriodKind })
+                .Distinct().ToListAsync(ct).ConfigureAwait(false))
+            .ToLookup(k => k.Ordinal, k => k.PeriodKind);
+
+        return [.. rows.Select(r => r with { PeriodKinds = [.. kinds[r.SourceOrdinal].Order().Select(k => k.ToString())] })];
     }
 
     /// <inheritdoc />

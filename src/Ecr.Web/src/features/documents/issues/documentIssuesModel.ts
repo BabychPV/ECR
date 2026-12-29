@@ -4,13 +4,14 @@ import { needsInputHint } from '@/features/grid/needsInput';
 import { unlistedLostRows, type TableAttention } from '@/features/grid/rowAttentionStore';
 import { atLineStart, rowKeyText } from '@/features/grid/rowKeyText';
 import { calcErrorCause } from '@/features/grid/calcError';
-import { formatPeriodKey } from '@/shared/format/periodKey';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
+import { periodNameOf, type PeriodName } from '../documentPeriod';
 import { ruleLabel } from '../ruleLabel';
 import { buildIssueCauses, formulaErrorsTruncated, namesOf, type IssueCause, type IssueCauseKind } from '../calculationIssuesPanelModel';
 import { namedJobs } from '../calcStatus/calcStatusModel';
 import { groupBySheet } from '../sheetCopies/sheetGroups';
+import { isByMonth, periodOfTable, type PageTable } from '../tablesByMonth';
 import { copyFieldsOf, sheetTabKey } from '../sheetCopies/sheetCopyTypes';
 import type { MonthUnmatchedRows, UnmatchedRows } from '../useUnmatchedRows';
 import { isHeaderFinding } from '../inspector/headerFinding';
@@ -53,7 +54,9 @@ export type IssueKind = 'header' | 'gate' | 'source' | 'waiting' | 'required' | 
 /** Where "Go to" leads. */
 export type IssueTarget =
   | { readonly type: 'finding'; readonly finding: ValidationFindingDto }
-  | { readonly type: 'cell'; readonly tableInstanceId: number; readonly rowKey: string; readonly columnCode: string | null }
+  | { readonly type: 'cell'; readonly tableInstanceId: number; readonly rowKey: string; readonly columnCode: string | null;
+      /** Month of the cell in a table that has its own rows in every month. */
+      readonly periodKey?: number }
   // ✎ no-hardcode PR11 (review L #1286): the source-template document; `templateCode` — what the server named (`null` — any source of the document).
   | { readonly type: 'sourceDocument'; readonly periodKey: number; readonly templateCode: string | null }
   | { readonly type: 'source'; readonly documentId: number; readonly periodKey: number };
@@ -135,7 +138,10 @@ export interface IssueItem {
 }
 
 export interface DocumentIssues {
+  /** What is counted: by the button, the tabs, the toast and, with the same number, the list of documents. */
   readonly items: readonly IssueItem[];
+  /** Shown below the counted ones and counted nowhere (D-616): a retired field that is read, what has changed since an approval. */
+  readonly noted?: readonly IssueItem[];
   /** Values of sources left as approved: not issues, only to be found again. */
   readonly left?: readonly WaitingIssue[];
   /** Names of rows and columns, for the lists that name cells themselves. */
@@ -188,7 +194,7 @@ export const editedCellKey = (tableDefId: number, rowKey: string, columnCode: st
   `${String(tableDefId)}|${rowKey}|${columnCode ?? '*'}`;
 
 export interface IssueSources {
-  readonly tables: readonly DocumentTableDto[];
+  readonly tables: readonly PageTable[];
   readonly periodKey: number;
   readonly yearLayout: boolean;
   /** Validation findings; `null` — not validated. */
@@ -199,6 +205,8 @@ export interface IssueSources {
   readonly attention: readonly TableAttention[];
   readonly edited: EditedCells;
   readonly names: IssueNames;
+  /** Names of the periods of the document; not set - they are months. */
+  readonly periodName?: PeriodName | undefined;
   /**
    * ✎ integ-issues-freshness AC-0: cells saved after the run the calculation lists come from (`calcSavedCellKey`).
    * "Missing input" of such a cell, if it is already NOT empty in the grid, is not shown until recalculation ends. Not set — nothing.
@@ -222,6 +230,8 @@ export interface IssueSources {
   readonly retired?: readonly IssueItem[];
   /** Gas compositions the months were calculated with that do not add up to 100 % (`compositionIssues`). */
   readonly compositions?: readonly IssueItem[];
+  /** Approved months whose inputs have changed since (`approvedMonthIssues`). */
+  readonly approvedMonths?: readonly IssueItem[];
   /**
    * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness of calculation problems (`calcFreshnessOf`). `pending` — recalculation
    * is running or waiting after an edit: "results are stale" with a manual "Recalculate" is then not shown (the recalculation itself
@@ -273,15 +283,6 @@ function tableName(table: DocumentTableDto): string {
   return localized(table.tableNameL10n) || table.tableCode;
 }
 
-function monthLabel(periodKey: number): string {
-  return formatPeriodKey(periodKey) || String(periodKey);
-}
-
-/** "June 2026", "June, July 2026" — months of the cause. */
-function monthsLabel(months: readonly number[]): string {
-  return namesOf([...new Set(months)].sort((a, b) => a - b).map(monthLabel), 4);
-}
-
 function joinWhere(parts: readonly (string | null | undefined)[]): string {
   return parts.filter((part): part is string => typeof part === 'string' && part.length > 0).join(' · ');
 }
@@ -292,6 +293,9 @@ function joinWhere(parts: readonly (string | null | undefined)[]): string {
  */
 export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   const { tables, names } = sources;
+  const monthLabel = sources.periodName ?? periodNameOf;
+  // "June 2026", "June, July 2026" — months of the cause.
+  const monthsLabel = (months: readonly number[]): string => namesOf([...new Set(months)].sort((a, b) => a - b).map((month) => monthLabel(month)), 4);
   const sheets = new Map<string, SheetInfo>();
   for (const group of groupBySheet([...tables])) sheets.set(group.key, { key: group.key, name: group.name, ordinal: group.ordinal * 1000 + group.copyOrdinal });
   const sheetOfTable = (table: DocumentTableDto): SheetInfo => {
@@ -326,9 +330,8 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   // ── 1. Empty required cells of mounted grids (live) ────────────────────────────────────────────────
   const liveRequired = new Set<number>();
   for (const live of sources.needsInput) {
-    if (live.periodKey !== sources.periodKey) continue;
     const table = byInstance.get(live.tableInstanceId);
-    if (table === undefined) continue;
+    if (table === undefined || live.periodKey !== periodOfTable(table, sources.periodKey)) continue;
     liveRequired.add(table.tableDefId);
     const sheet = sheetOfTable(table);
     const groups = new Map<string, { column: string; level: 'block' | 'warn'; why: string; cells: typeof live.cells[number][] }>();
@@ -488,7 +491,8 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
             : severity === 'error'
               ? t('inspector.issues.why.blocksSubmit')
               : t('inspector.issues.why.warning'),
-      count: counted.length,
+      // F12: the line about the numbers that are not listed stands for all of them, as in the document list.
+      count: counted.reduce((sum, entry) => sum + (entry.finding?.numbers ?? 1), 0),
       unit: table === null || first.rowKey === null ? 'issues' : required ? 'cells' : 'rows',
       atLeast: false,
       entries,
@@ -633,7 +637,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
           .filter(isPersonFacingIssue)
           .filter((issue) => issue.kind !== 'StepError' || !formulaRows.has(`${tableKey(issue.tableCode, issue.sheetCopyId ?? null)}|${issue.rowKey}`))
           .filter((issue) => {
-            if (issue.kind !== 'MissingInputs' || lockedMonths.size === 0) return true;
+            if (lockedMonths.size === 0) return true;
             const table = byCode.get(tableKey(issue.tableCode, issue.sheetCopyId ?? null));
             return !isLockedMissingInput(issue, table?.tableDefId, month.periodKey, lockedMonths);
           })
@@ -689,7 +693,13 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
           !ofYear && (sources.yearLayout || new Set(acc.months).size > 1) ? monthLabel(month) : null,
         ]),
         text: null,
-        target: { type: 'cell', tableInstanceId: cell.tableInstanceId, rowKey: cell.rowKey, columnCode: cell.columnCode },
+        target: {
+          type: 'cell',
+          tableInstanceId: cell.tableInstanceId,
+          rowKey: cell.rowKey,
+          columnCode: cell.columnCode,
+          ...(table !== undefined && isByMonth(table) ? { periodKey: month } : {}),
+        },
         pending: false,
       };
     });
@@ -904,14 +914,18 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
   }
 
   // ── Values of sources that wait for an approved month ────────────────────────────────────────────
-  const waiting = waitingShown(sources.waiting ?? [], tables);
+  const waiting = waitingShown(sources.waiting ?? [], tables, monthLabel);
   for (const item of waiting.items) {
     items.push({ ...item, order: order(item.sheetKey === null ? null : (sheets.get(item.sheetKey) ?? null), 'waiting', 'warning') });
   }
 
-  for (const item of [...(sources.retired ?? []), ...(sources.compositions ?? [])]) items.push({ ...item, order: order(null, 'source', 'warning') });
+  for (const item of [...(sources.retired ?? []), ...(sources.compositions ?? []), ...(sources.approvedMonths ?? [])]) items.push({ ...item, order: order(null, 'source', 'warning') });
 
   items.sort((a, b) => a.order - b.order || a.problem.localeCompare(b.problem));
+
+  // D-616: the list of documents does not count these, so the panel does not either.
+  const uncounted = new Set([...(sources.retired ?? []), ...(sources.approvedMonths ?? [])].map((item) => item.id));
+  const isNoted = (item: IssueItem): boolean => item.causeKind === 'sourceChanged' || uncounted.has(item.id);
 
   // One place — nothing to expand: the item itself names the row (and column).
   const located = items.map((item) => {
@@ -924,7 +938,7 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
 
   const calcState = recalcPending ? 'pending' : (sources.calcState ?? null);
 
-  return { items: located, checked: sources.messages !== null, calcState, left: waiting.left, names };
+  return { items: located.filter((item) => !isNoted(item)), noted: located.filter(isNoted), checked: sources.messages !== null, calcState, left: waiting.left, names };
 }
 
 /** "Why" of document gates — keys as literals (catalog guard). */
@@ -948,7 +962,10 @@ function gateWhy(gate: GateKind): string {
   }
 }
 
-/** Kinds of calculation problems that are NOT a consequence of an empty required cell (the row's own cause). */
+/**
+ * Kinds of calculation problems that are NOT a consequence of an empty required cell (the row's own cause). `InputsByMonth` is not here: the list of
+ * documents knows it only as a missing input, and both must show one number; it is named once the cell is filled.
+ */
 const ConsequenceExempt: ReadonlySet<string> = new Set(['StepError', 'RowInactive', 'YearResultHeld', 'YearResultMissing', 'YearResultOutdated']);
 
 /** Whether the required-value item absorbs the rows not included in calculation (keys `"{instance}|{row}"`). */
@@ -1107,6 +1124,14 @@ function calcText(
       return {
         problem: t('inspector.issues.calc.missingInputs.problem'),
         why: params.indicators.length > 0 ? t('inspector.issues.calc.missingInputs.whyColumns', { columns: params.indicators }) : t('inspector.issues.calc.missingInputs.why'),
+      };
+    case 'inputsByMonth':
+      return {
+        problem: t('inspector.issues.calc.inputsByMonth.problem'),
+        why:
+          params.indicators.length > 0
+            ? t('inspector.issues.calc.inputsByMonth.whyColumns', { columns: params.indicators })
+            : t('inspector.issues.calc.inputsByMonth.why'),
       };
     case 'rejected':
       return { problem: t('inspector.issues.calc.rejected.problem'), why: t('inspector.issues.calc.rejected.why') };

@@ -65,16 +65,17 @@ test.describe('piFlowCatalog: каталог PI — шаблон › елеме�
 
       await signIn(page);
       await page.goto(`/admin/sources?panel=${Connection}`);
-      await page.getByRole('tab', { name: 'Entities' }).click({ timeout: 30_000 });
+      // F294: налаштування сутностей — другий набір стовпців вкладки «What is read».
+      await page.locator('[data-columns="setup"]').click({ timeout: 30_000 });
 
       const tab = page.locator(`[data-entities-tab="${Connection}"]`);
       await expect(tab).toBeVisible({ timeout: 30_000 });
-      for (const header of ['What in PI', 'Registry it writes to', 'State', 'If the element disappears in PI']) {
+      for (const header of ['What is read', 'Registry it writes to', 'State', 'If the element disappears in PI']) {
         await expect(tab.getByRole('columnheader', { name: header })).toBeVisible();
       }
       await shot(page, `entities-${String(viewport.width)}`);
 
-      await tab.locator('[data-add-entity-open]').click();
+      await page.locator('[data-add-entity-open]').click();
       const dialog = page.getByRole('dialog').filter({ has: page.locator('[data-add-entity-save]') });
       await expect(dialog.locator('[data-catalog-item="PermitMetaDataArea"]')).toHaveAttribute('data-catalog-kind', 'ElementTemplate');
       await dialog.locator('[data-catalog-item="PermitMetaDataArea"]').getByRole('button', { name: 'Open' }).click();
@@ -129,8 +130,7 @@ test.describe('piFlowCatalog: каталог PI — шаблон › елеме�
 
     await signIn(page);
     await page.goto(`/admin/sources?panel=${Connection}`);
-    await page.getByRole('tab', { name: 'Entities' }).click({ timeout: 30_000 });
-    await page.locator(`[data-entities-tab="${Connection}"] [data-add-entity-open]`).click();
+    await page.locator('[data-add-entity-open]').click({ timeout: 30_000 });
     const dialog = page.getByRole('dialog').filter({ has: page.locator('[data-add-entity-save]') });
 
     const view = dialog.locator(`[data-catalog-item="${View.code}"]`);

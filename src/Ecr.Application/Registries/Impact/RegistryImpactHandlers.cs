@@ -13,7 +13,11 @@ namespace Ecr.Application.Registries.Impact;
 /// <param name="PeriodState"><c>Open</c> або <c>Grace</c>.</param>
 /// <param name="Via">What reads the registry, sorted: <c>methodology:&lt;code&gt;</c>, or <c>formula:&lt;sheet&gt;.&lt;table&gt;</c> for a formula of the template.</param>
 public sealed record RegistryImpactItemDto(
-    long DocumentId, string BusinessKey, int PeriodKey, string PeriodState, IReadOnlyList<string> Via);
+    long DocumentId, string BusinessKey, int PeriodKey, string PeriodState, IReadOnlyList<string> Via)
+{
+    /// <summary>Project of the document: its kind tells what the period is.</summary>
+    public int ProjectId { get; init; }
+}
 
 /// <summary>Відповідь <c>GET /registries/{code}/impact</c>.</summary>
 /// <param name="Items">Зачеплені документи, які бачить викликач.</param>
@@ -122,7 +126,10 @@ public sealed class GetRegistryImpactHandler(
                 row.BusinessKey,
                 row.PeriodKey,
                 row.PeriodState.ToString(),
-                via));
+                via)
+            {
+                ProjectId = row.ProjectId,
+            });
         }
 
         return new RegistryImpactResponse(

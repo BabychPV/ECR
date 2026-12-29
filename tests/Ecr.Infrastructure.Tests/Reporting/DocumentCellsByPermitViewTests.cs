@@ -614,9 +614,9 @@ public sealed partial class DocumentCellsByPermitViewTests(SqlServerFixture sql)
               FROM doc.CellValue AS c
              WHERE c.TableRowId IN (SELECT r.Id FROM doc.TableRow AS r WHERE r.TableInstanceId IN (SELECT i.Id FROM doc.TableInstance AS i WHERE i.DocumentId = {kit.DocumentId}));
             INSERT INTO arc.CellPermitPart (PeriodKey, Id, DocumentId, TableDefId, SheetCopyId, RowKey, ColumnDefId, PartNo,
-                                            RegistryEntryId, DayFrom, DayTo, ValueNumeric)
+                                            RegistryEntryId, DayFrom, DayTo, ValueNumeric, MethodologyId, OutputCode, SubstanceEntryId)
             SELECT q.PeriodKey, q.Id, q.DocumentId, q.TableDefId, q.SheetCopyId, q.RowKey, q.ColumnDefId, q.PartNo,
-                   q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric
+                   q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric, q.MethodologyId, q.OutputCode, q.SubstanceEntryId
               FROM doc.CellPermitPart AS q WHERE q.DocumentId = {kit.DocumentId};
             SELECT 1;
             """);
@@ -645,6 +645,36 @@ public sealed partial class DocumentCellsByPermitViewTests(SqlServerFixture sql)
 
     private sealed record Kit(
         long DocumentId, int T, int H, Dictionary<string, int> Col, int HeaderField, long A, long B, int UserId);
+
+    /// <summary>F248: a permit whose name is no JSON shows its code; its numbers and those of the other permits stay in both views.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F248")]
+    public async Task A_permit_whose_name_is_no_json_shows_its_code_and_keeps_the_numbers()
+    {
+        var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
+        var kit = await BuildAsync(tag);
+        var r1 = await RowAsync(kit, kit.T, "R1", 1);
+        await CellAsync(kit.T, r1, kit.Col["PERMIT"], permit: kit.A);
+        await CellAsync(kit.T, r1, kit.Col["M02"], 4m);
+        var r2 = await RowAsync(kit, kit.T, "R2", 2);
+        await CellAsync(kit.T, r2, kit.Col["PERMIT"], permit: kit.B);
+        await CellAsync(kit.T, r2, kit.Col["M02"], 7m);
+        try
+        {
+            await QueryAsync($"UPDATE dic.RegistryEntry SET DisplayL10n = N'no json' WHERE Id = {kit.A}");
+            foreach (var view in new[] { "v_DocumentNumbersByPermit", "v_DocumentCellsByPermit" })
+            {
+                var rows = await QueryAsync($"SELECT RowKey, PermitCode, ValueNumeric FROM rpt.{view} WHERE DocumentId = {kit.DocumentId} ORDER BY RowKey");
+                Assert.Equal([("R1", $"A{tag}", 4m), ("R2", "B", 7m)], rows.Select(r => ((string)r[0]!, (string)r[1]!, (decimal)r[2]!)).ToList());
+            }
+        }
+        finally
+        {
+            await QueryAsync($$"""UPDATE dic.RegistryEntry SET DisplayL10n = N'{"en":"A"}' WHERE Id = {{kit.A}}""");
+        }
+    }
 
     private async Task<Kit> BuildAsync(string tag)
     {
@@ -706,6 +736,10 @@ public sealed partial class DocumentCellsByPermitViewTests(SqlServerFixture sql)
         cols["CALC"] = new ColumnDef(t.Id, EcrCode.Create("CALC"), Name("CALC"), 40, CellDataType.Formula);
         cols["CF_M03"] = new ColumnDef(t.Id, EcrCode.Create("CF_M03"), Name("CF_M03"), 41, CellDataType.Formula);
         cols["CF_M03"].SetMonth(true, 3);
+        // F200: filled in by a methodology, one of no month and one of March.
+        cols["RES"] = new ColumnDef(t.Id, EcrCode.Create("RES"), Name("RES"), 42, CellDataType.Calculated);
+        cols["RS_M03"] = new ColumnDef(t.Id, EcrCode.Create("RS_M03"), Name("RS_M03"), 43, CellDataType.Calculated);
+        cols["RS_M03"].SetMonth(true, 3);
         cols["H.M02"] = Month(h.Id, 2, 1);
         cols["H.M03"] = Month(h.Id, 3, 2);
         db.ColumnDefs.AddRange(cols.Values);
@@ -757,7 +791,7 @@ public sealed partial class DocumentCellsByPermitViewTests(SqlServerFixture sql)
         return rowId;
     }
 
-    private async Task CellAsync(int tableId, long rowId, int columnId, decimal? value = null, long? permit = null, bool calculated = false)
+    private async Task CellAsync(int tableId, long rowId, int columnId, decimal? value = null, long? permit = null, bool calculated = false, int period = Period)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
@@ -765,7 +799,7 @@ public sealed partial class DocumentCellsByPermitViewTests(SqlServerFixture sql)
         command.CommandText =
             "INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, ValueRegistryEntryId, IsCalculated) "
             + "VALUES (@p, @r, @c, @t, @v, @e, @calc)";
-        command.Parameters.AddWithValue("@p", Period);
+        command.Parameters.AddWithValue("@p", period);
         command.Parameters.AddWithValue("@r", rowId);
         command.Parameters.AddWithValue("@c", columnId);
         command.Parameters.AddWithValue("@t", tableId);
@@ -801,6 +835,7 @@ public sealed partial class DocumentCellsByPermitViewTests(SqlServerFixture sql)
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
         await using var command = connection.CreateCommand();
+        command.CommandTimeout = 300;   // the plan of the long views is made on a busy machine for more than thirty seconds
         command.CommandText = text;
         await using var reader = await command.ExecuteReaderAsync();
         while (await reader.ReadAsync())

@@ -1,4 +1,4 @@
-import { Fragment, Suspense, lazy, memo, useId, useMemo, useState, type JSX } from 'react';
+import { Fragment, Suspense, memo, useId, useMemo, useState, type JSX } from 'react';
 import { Badge, Button, Group, SegmentedControl, Text } from '@mantine/core';
 import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import { formatDateTime } from '@/shared/format/datetime';
@@ -11,11 +11,12 @@ import type { IssueReopenAction } from './issueReopenAction';
 import { waitingSheetKeys, waitingSheetName } from './waitingIssues';
 import { LeftAsApproved, WaitingIssueRow, type WaitingContext } from './WaitingIssueRow';
 import './issues.css';
+import { PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /** Technical calculation-cause panels (formulas, codes, steps) — only in "Details" and only on request (`D-132`). */
-const CalculationIssuesPanel = lazy(async () => ({
+const CalculationIssuesPanel = lazyPart(async () => ({
   default: (await import('../CalculationIssuesPanel')).CalculationIssuesPanel,
-}));
+}), PanelNotLoaded);
 
 /** ✎ (j): rule "month split between two permits" — the item has the action "Split <month>". */
 export const PermitSplitRule = 'PERMIT-SPLIT';
@@ -136,7 +137,8 @@ export const IssuesPanel = memo(function IssuesPanel({
   const [chosen, setChosen] = useState<IssuesScope | null>(null);
   const scope: IssuesScope = chosen ?? (totals.sheet === 0 && totals.document > 0 ? 'document' : 'sheet');
   const shown = issues.items.filter((item) => scope === 'document' || issueOnSheet(item, activeSheet));
-  const single = totals.sheet === totals.document && issues.items.every((item) => issueOnSheet(item, activeSheet));
+  const noted = (issues.noted ?? []).filter((item) => scope === 'document' || issueOnSheet(item, activeSheet));
+  const single = totals.sheet === totals.document && [...issues.items, ...(issues.noted ?? [])].every((item) => issueOnSheet(item, activeSheet));
 
   const names = issues.names;
   const context = useMemo(() => (waiting === undefined || names === undefined ? null : { ...waiting, names, onGo }), [waiting, names, onGo]);
@@ -197,6 +199,26 @@ export const IssuesPanel = memo(function IssuesPanel({
         />
       ) : (
         <Sections items={shown} bySheet={scope === 'document'} activeSheet={activeSheet} onGo={onGo} onGoSheet={onGoSheet} onSplit={onSplit} recalc={recalc} technical={technical} reopen={reopen} waiting={context} />
+      )}
+
+      {noted.length > 0 && (
+        <section aria-label={t('inspector.issues.noted')} data-issues-noted="">
+          <h3 className="ecr-issues-sheet">
+            <span>{t('inspector.issues.noted')}</span>
+          </h3>
+          {noted.map((item) => (
+            <IssueRow
+              key={item.id}
+              item={item}
+              counted={false}
+              onGo={onGo}
+              onGoSheet={item.sheetKey !== null && item.sheetKey !== activeSheet ? onGoSheet : undefined}
+              onSplit={onSplit}
+              recalc={null}
+              technical={technical}
+            />
+          ))}
+        </section>
       )}
 
       {context !== null && <LeftAsApproved left={left} sheetNameOf={(issue) => waitingSheetName(issue, context.tables)} {...context} />}
@@ -389,6 +411,7 @@ function Sections({
 
 function IssueRow({
   item,
+  counted = true,
   onGo,
   onGoSheet,
   onSplit,
@@ -396,6 +419,8 @@ function IssueRow({
   technical,
 }: {
   item: IssueItem;
+  /** `false` — shown for information: no number on it. */
+  counted?: boolean;
   onGo: (target: IssueTarget) => void;
   /** Jump to the item's sheet; `undefined` — the item of this sheet (or document level) or there is no jump. */
   onGoSheet: ((sheetKey: string) => void) | undefined;
@@ -456,7 +481,7 @@ function IssueRow({
           </Text>
         )}
         <Group gap="xs" mt="xs" wrap="wrap" className="ecr-issue-actions">
-          {item.count > 0 && (
+          {counted && item.count > 0 && (
             <Badge size="sm" variant="light" color={item.severity === 'error' ? 'statusError' : 'statusWarning'} tt="none" data-issue-count={item.count}>
               {countText(item)}
             </Badge>

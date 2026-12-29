@@ -319,10 +319,16 @@ public sealed class ReopenDocumentHandler(
             }
 
             // Stores the month itself too, when the queue does not take part in the transaction: a failure to queue is repeated by the outbox.
-            unlockedIntent = unlocked is null || approvedAt is null
+            // Point 61: a sheet that was only submitted was calculated all the time, except for a number that nothing gives any more.
+            unlockedIntent = unlocked is null
                 ? null
                 : await unlocked
-                    .MarkAsync(new UnlockedMonths(projectId, documentId, [periodKey], new ReturnedSheet(sheetDefId, approvedAt.Value)), innerCt).ConfigureAwait(false);
+                    .MarkAsync(
+                        approvedAt is { } approvedTime
+                            ? new UnlockedMonths(projectId, documentId, [periodKey], new ReturnedSheet(sheetDefId, approvedTime))
+                            : new UnlockedMonths(projectId, documentId, [periodKey], InsideOpenWindow: true),
+                        innerCt)
+                    .ConfigureAwait(false);
 
             // RS (Q5): збір пише лише в оригінал — для копії наздоганяти нічого.
             if (sheetCopyId is null)

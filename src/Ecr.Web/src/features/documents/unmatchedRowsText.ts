@@ -53,6 +53,7 @@ export function groupTitle(group: UnmatchedTableGroup): string {
   if (group.inactive) return t('document.inactiveRows.group', { table, rows });
   if (group.stepError) return t('document.stepErrorRows.group', { table, rows });
   if (group.missingInputs) return t('document.missingInputRows.group', { table, rows });
+  if (group.inputsByMonth) return t('document.inputsByMonthRows.group', { table, rows });
   if (group.rejected) return t('document.rejectedRows.group', { table, rows });
 
   return t('document.unmatchedRows.group', { table, rows });
@@ -64,6 +65,7 @@ export function groupHint(group: UnmatchedTableGroup): string | null {
   if (group.inactive) return t('document.inactiveRows.hint');
   if (group.stepError) return t('document.stepErrorRows.hint');
   if (group.missingInputs) return t('document.missingInputRows.hint');
+  if (group.inputsByMonth) return t('document.inputsByMonthRows.hint');
   if (group.rejected) return t('document.rejectedRows.hint');
 
   return t('document.unmatchedRows.hint');

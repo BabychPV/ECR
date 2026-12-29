@@ -13,8 +13,8 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// </summary>
 /// <remarks>
 /// Мутація: прибрати <c>EnterStructureAsync</c> у <c>PersistWorkbookAsync</c> — першим
-/// стоїть аркуш, тест червоний. З утриманими блокуваннями (<c>heldSheetStatuses</c>,
-/// як в імпорті) структуру вже взяв викликач — другого звернення немає.
+/// стоїть аркуш, тест червоний. Зі <c>structureHeld</c>
+/// (як в імпорті) структуру вже взяв викликач — другого звернення немає.
 /// </remarks>
 public sealed partial class PatchCellsWorkbookTests
 {
@@ -33,7 +33,7 @@ public sealed partial class PatchCellsWorkbookTests
         _ = await RunWorkbookAsync(
             world, Writer(world), requests,
             gate: inner => gate = new RecordingGate(inner),
-            passHeldStatuses: held);
+            structureHeld: held);
 
         Assert.NotNull(gate);
         if (held)

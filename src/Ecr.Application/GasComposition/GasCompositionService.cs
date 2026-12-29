@@ -21,7 +21,7 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Ecr.Application.GasComposition;
 
 /// <summary>
-/// Сторінка «Склад газу» (D-NEW, людина 24.11): потоки, кейси і версії складу — власник ECR. Дані живуть у довідниках
+/// Сторінка «Склад газу» (D-610, людина 24.11): потоки, кейси і версії складу — власник ECR. Дані живуть у довідниках
 /// <c>STREAM</c> → <c>STREAM_CASE</c> → <c>GAS_COMPOSITION</c> (форма, яку читають методології, не змінюється); писати їх
 /// можна лише тут — загальні редактори довідників відмовляють (<see cref="ExternalRegistryGuard"/>).
 /// </summary>
@@ -53,7 +53,10 @@ public sealed partial class GasCompositionService(
     ILogger<GasCompositionService>? logger = null,
 
     // The recalculation of the dependent documents, in the transaction of the change; `null` (a direct constructor) - queued after it.
-    IRecalcOutbox? outbox = null)
+    IRecalcOutbox? outbox = null,
+
+    // H06: asks for the locked months once more right before the commit; `null` - only with a direct constructor.
+    LockedMonthsAtCommit? atCommit = null)
 {
     /// <summary>Подія журналу безпеки: одна на дію людини.</summary>
     public const string ChangedEventType = "GasCompositionChanged";
@@ -110,6 +113,7 @@ public sealed partial class GasCompositionService(
         var found = await store.FindRegistriesWithSumCheckAsync(ct).ConfigureAwait(false);
         var ids = found?.Ids;
         var tolerance = found?.SumCheck.Tolerance;
+        var lowSum = found?.SumCheck.LowSumBelow ?? GasCompositionRules.DefaultLowSum;
         var streams = ids is null ? [] : await store.ListStreamsAsync(ids, ct).ConfigureAwait(false);
         var versions = ids is null ? [] : await store.ListVersionsAsync(ids, null, ct).ConfigureAwait(false);
         var byStream = versions.ToLookup(v => v.StreamEntryId);
@@ -131,7 +135,7 @@ public sealed partial class GasCompositionService(
                     own.Count,
                     own.Count == 0 ? null : own.Max(v => v.ValidFrom),
                     own.Count(v => GasCompositionRules.Deviates(Sum(v), tolerance)),
-                    own.Count(v => Sum(v) is > 0m and < LowSum && GasCompositionRules.Deviates(Sum(v), tolerance)),
+                    own.Count(v => Sum(v) > 0m && Sum(v) < lowSum && GasCompositionRules.Deviates(Sum(v), tolerance)),
                     own.Count(v => Sum(v) == 0m));
             })
             .OrderBy(s => s.StreamId)
@@ -609,9 +613,6 @@ public sealed partial class GasCompositionService(
             ? group
             : FlertCompositionSchema.InitialGroups.GetValueOrDefault(code, FlertCompositionSchema.OtherGroup);
 
-    /// <summary>Межа «явно неповного складу» для позначки в переліку (FLERT: 7 кейсів із Σ &lt; 90 %).</summary>
-    private const decimal LowSum = 90m;
-
     private static decimal Sum(GasVersionRecord version) => version.ActiveRows.Sum(r => r.MolPct);
 
     private static bool SameCase(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
@@ -818,11 +819,16 @@ public sealed partial class GasCompositionService(
             return;
         }
 
+        // H06: an approval that is under way is seen by nobody until it is committed; the months are asked for after it.
+        await store.WaitForApprovalsAsync(ids, list.Min(r => r.From), list.Any(r => r.To is null) ? null : list.Max(r => r.To), ct)
+            .ConfigureAwait(false);
         var locked = await store.ListLockedPeriodsAsync(ids, ct).ConfigureAwait(false);
         foreach (var range in list)
         {
             GasCompositionRules.RequireUnlocked(range, locked);
         }
+
+        atCommit?.Add(ids.All, list);
     }
 
     private async Task<(GasVersionRecord Version, IReadOnlyList<GasVersionRecord> Timeline)> FindVersionAsync(
@@ -1077,6 +1083,10 @@ public sealed partial class GasCompositionService(
     private static IReadOnlyList<int> Normalized(IReadOnlyList<int> registryIds, IReadOnlyList<int> pair)
         => registryIds.Intersect(pair).Any() ? [.. registryIds.Union(pair)] : registryIds;
 
+    /// <summary>
+    /// The month of a calculation subject. Its keys are always months (<c>RunCalcSubjectHandler</c> refuses another one); a period of a project
+    /// can be a quarter or a year and is never found this way, only by its dates or its year.
+    /// </summary>
     private static int? PeriodKey(DateOnly? date) => date is { } d ? (d.Year * 100) + d.Month : null;
 
     /// <summary>✎ integ-flert-ui: ціль злиття проходу перерахунку суб'єктів за зміною складу.</summary>

@@ -8,12 +8,14 @@ using Ecr.Domain.Entities.Configuration;
 namespace Ecr.Application.Templates;
 
 /// <summary>
-/// fx-publish-connects-columns: what the publication of a version would connect; the dialog asks before the press. Permission of the
-/// publication.
+/// fx-publish-connects-columns: what the publication of a version would connect, and what else it warns about; the dialog asks before the
+/// press. Permission of the publication.
 /// </summary>
 public sealed class GetTemplateConnectionsHandler(
     TemplateOutputConnector connector,
-    IRepository<TemplateVersion, int> versions,
+    ITemplateVersionStore versions,
+    IFormulaEngine formulaEngine,
+    IUnitCatalog unitCatalog,
     IAccessDecisionService access,
     ICurrentUser currentUser)
 {
@@ -26,7 +28,9 @@ public sealed class GetTemplateConnectionsHandler(
         await ListTemplatesHandler
             .RequireAsync(access, currentUser, PublishTemplateVersionHandler.Permission, ct)
             .ConfigureAwait(false);
-        _ = await versions.GetAsync(templateVersionId, ct).ConfigureAwait(false);
-        return (await connector.PlanAsync(templateVersionId, ct).ConfigureAwait(false)).ToDto();
+        var version = await versions.GetWithStructureAsync(templateVersionId, ct).ConfigureAwait(false);
+        var units = await unitCatalog.GetAsync(ct).ConfigureAwait(false);
+        return (await connector.PlanAsync(templateVersionId, ct).ConfigureAwait(false))
+            .ToDto(MixedUnitFormulas.Find(version, formulaEngine, units));
     }
 }

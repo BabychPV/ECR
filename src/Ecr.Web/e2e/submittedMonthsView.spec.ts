@@ -175,7 +175,7 @@ test.describe('submittedMonthsView: місяці за станами й пода
       await submitMonth(4);
 
       await submitAndConfirm(page, submit);
-      await expect(page.getByText('This month is already submitted', { exact: false }).first(), 'зрозуміла відмова').toBeVisible({ timeout: 30_000 });
+      await expect(page.getByText('This period is already submitted', { exact: false }).first(), 'зрозуміла відмова').toBeVisible({ timeout: 30_000 });
       await expect(page.getByText(/Only a draft or rejected sheet/)).toHaveCount(0);
       // Без F5: смужка показує і квітень.
       await expect.poll(statesOf, { timeout: 30_000 }).toBe(expected(4));

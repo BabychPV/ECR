@@ -98,7 +98,28 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
         // Старт генерує вʼюхи rpt.* (StartupSequence 4b): EXECUTE на rpt.usp_Generate*.
         await StepAsync(problems, "ReportViewGenerator", () => new ReportViewGenerator(db).GenerateAsync(templateVersionId: null, CancellationToken.None));
 
+        // The number of issues in the list of documents: EXECUTE on doc.usp_DocumentIssueCounts.
+        await StepAsync(problems, "DocumentIssueCounts", () => DocumentIssueCounts.OfDocumentsAsync(
+            db, null, null, [long.MaxValue], IssueMonths.Month(202601), CancellationToken.None));
+
         Assert.True(problems.Count == 0, string.Join(Environment.NewLine, problems));
+    }
+
+    /// <summary>Without the right to run the procedure of the list the start is stopped and names the right, not only the update.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Start_without_the_right_to_the_procedure_of_the_list_names_the_right()
+    {
+        await using var db = Database.Context(database.NoIssueCountsConnectionString);
+        var capabilities = new SqlCapabilitiesProbe();
+        await capabilities.ProbeAsync(database.NoIssueCountsConnectionString, SqlEditionMode.Auto, CancellationToken.None);
+
+        var error = await Assert.ThrowsAsync<SchemaIncompatibleException>(
+            () => new SchemaValidator(db, capabilities, new FixedClock(DateTime.UtcNow)).ValidateAsync("Validate", CancellationToken.None));
+
+        Assert.Contains(DocumentIssueCounts.Procedure, error.Message, StringComparison.Ordinal);
+        Assert.Contains("GRANT EXECUTE", error.Message, StringComparison.Ordinal);
     }
 
     private static async Task StepAsync(List<string> problems, string step, Func<Task> action)
@@ -110,6 +131,31 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
         catch (Exception ex) when (ex is SqlException or InvalidOperationException or DbUpdateException)
         {
             problems.Add($"{step}: {ex.GetType().Name}: {ex.GetBaseException().Message}");
+        }
+    }
+
+    /// <summary>F336: the state of the data sets reads the queue as well; the rights the service has already are enough.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_state_of_the_report_views_is_read_by_the_service()
+    {
+        await database.ArrangeAsync();
+        await using var db = database.LowPrivContext();
+        var id = $"IReportViewsJob-{Guid.NewGuid():N}";
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO itg.JobProgress (JobId, JobCode, [Percent], [State], StartedAt, UpdatedAt, Lane, AvailableAt, TargetKey)
+            VALUES ({id}, 'IReportViewsJob', 0, 'Queued', SYSUTCDATETIME(), SYSUTCDATETIME(), 'default', '2099-01-01', 'IReportViewsJob~all')
+            """);
+        try
+        {
+            Assert.All(await new ReportDatasetStore(db).ViewRebuildsAsync(default), r => Assert.NotNull(r.RebuildingSince));
+            Assert.NotEmpty(await new ReportDatasetStore(db).ViewRebuildsAsync(default));
+            _ = await new ReportDatasetViewGenerator(db).ViewStatesAsync(default);
+        }
+        finally
+        {
+            await db.Database.ExecuteSqlAsync($"DELETE FROM itg.JobProgress WHERE JobId = {id}");
         }
     }
 
@@ -788,7 +834,13 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
         /// <summary>Той самий перелік без <c>EXECUTE</c> на <c>rpt.usp_GenerateStableViews</c>.</summary>
         private const string NoStableViewsUser = "ecr_lowpriv_nostableviews";
 
+        /// <summary>The same list without <c>EXECUTE</c> on the procedure of the list of documents.</summary>
+        private const string NoIssueCountsUser = "ecr_lowpriv_noissuecounts";
+
         private readonly SqlServerFixture _sql = SqlServerFixture.WithOwnDatabase("_lowpriv");
+
+        /// <summary>Each session is <see cref="NoIssueCountsUser"/>.</summary>
+        public string NoIssueCountsConnectionString { get; private set; } = string.Empty;
 
         /// <summary>Рядок, кожен сеанс якого — від імені <see cref="ServiceUser"/>.</summary>
         public string LowPrivConnectionString { get; private set; } = string.Empty;
@@ -821,7 +873,8 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
                 await member.ExecuteNonQueryAsync();
             }
 
-            foreach (var (user, except) in new[] { (NoCellChangeUser, "aud.CellChangeTvp"), (NoStableViewsUser, "rpt.usp_GenerateStableViews") })
+            foreach (var (user, except) in new[] { (NoCellChangeUser, "aud.CellChangeTvp"), (NoStableViewsUser, "rpt.usp_GenerateStableViews"),
+                                                (NoIssueCountsUser, DocumentIssueCounts.Procedure) })
             {
                 await using var command = connection.CreateCommand();
                 command.CommandText = $"CREATE USER [{user}] WITHOUT LOGIN;" + Environment.NewLine + ServiceAccountGrants.Script(user, except);
@@ -830,6 +883,7 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
 
             LowPrivConnectionString = SqlImpersonation.ConnectionStringFor(_sql.ConnectionString, ServiceUser);
             NoCellChangeConnectionString = SqlImpersonation.ConnectionStringFor(_sql.ConnectionString, NoCellChangeUser);
+            NoIssueCountsConnectionString = SqlImpersonation.ConnectionStringFor(_sql.ConnectionString, NoIssueCountsUser);
             NoStableViewsConnectionString = SqlImpersonation.ConnectionStringFor(_sql.ConnectionString, NoStableViewsUser);
         }
 

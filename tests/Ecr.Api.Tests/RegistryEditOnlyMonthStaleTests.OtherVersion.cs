@@ -1,6 +1,7 @@
 // tests/Ecr.Api.Tests/RegistryEditOnlyMonthStaleTests.OtherVersion.cs
 using System.Net;
 using System.Net.Http.Json;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -56,6 +57,58 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
             await LoseAnEditAsync(app, lost, from: Input, to: 2 * Input).ConfigureAwait(true);
             await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
 
+            await ExpectRefusedOrRightAsync(app, submitter, reader, readerB).ConfigureAwait(true);
+
+            await SubmitAfterRecalculationAsync(app, author, submitter, lost, reader, readerB).ConfigureAwait(true);
+        }
+        finally
+        {
+            Environment.SetEnvironmentVariable(variable, null);
+        }
+    }
+
+    /// <summary>
+    /// The month of the lost job stands on the older version, was never calculated as a whole, and one of its two sheets is approved. The mark names a
+    /// table that the version of the reader does not know; the button takes it away all the same, and the reader is submitted.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "G22")]
+    public async Task A_lost_job_of_a_partly_approved_month_without_a_run_ends_with_a_recalculation()
+    {
+        const string variable = "ECR_Documents__VersionMigration__FromMonthEnabled";
+        Environment.SetEnvironmentVariable(variable, "true");
+        try
+        {
+            var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"], month: 209905, level: GrantLevel.Manage).ConfigureAwait(true);
+            var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
+            var (other, otherB) = await AddReaderMonthAsync(s, b, 209906).ConfigureAwait(true);
+            using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+            using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+            using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
+            await PublishReaderAsync(app, author, s, b, MonthRead(s, other, byNumberOfMonth: false)).ConfigureAwait(true);
+            await PatchAsync(app, author, s, 0, s.InputCode, Input).ConfigureAwait(true);
+            await ExpectOutAsync(app, other, otherB, OutWithOneEntry).ConfigureAwait(true);
+            await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+            await MoveAsync(app, author, s, from: other.PeriodKey).ConfigureAwait(true);
+            await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+            var (lost, lostB) = await StandsNowAsync(s, b).ConfigureAwait(true);
+            var (reader, readerB) = await StandsNowAsync(other, otherB).ConfigureAwait(true);
+            Assert.NotEqual(lost.Document.TemplateVersionId, reader.Document.TemplateVersionId);
+            await ExpectOutAsync(app, reader, readerB, OutWithOneEntry).ConfigureAwait(true);
+            await using (var db = s.Builder.CreateContext())
+            {
+                var approved = new ApprovalState(s.Document.DocumentId, lostB.SheetDefId, lost.PeriodKey);
+                approved.Submit(1, DateTime.UtcNow);
+                approved.Approve(1, DateTime.UtcNow);
+                db.ApprovalStates.Add(approved);
+                _ = await db.SaveChangesAsync().ConfigureAwait(true);
+            }
+
+            await LoseAnEditAsync(app, lost, from: Input, to: 2 * Input).ConfigureAwait(true);
+            await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+            await ExpectNoRunAsync(lost).ConfigureAwait(true);
             await ExpectRefusedOrRightAsync(app, submitter, reader, readerB).ConfigureAwait(true);
 
             await SubmitAfterRecalculationAsync(app, author, submitter, lost, reader, readerB).ConfigureAwait(true);

@@ -51,6 +51,7 @@ public static class DraftDocumentDeletion
                     ["sheetDefId"] = blocking.SheetDefId.ToString(CultureInfo.InvariantCulture),
                     ["sheetName"] = sheetName,
                     ["periodKey"] = blocking.PeriodKey.ToString(CultureInfo.InvariantCulture),
+                    ["documentId"] = blocking.DocumentId.ToString(CultureInfo.InvariantCulture),
                 });
         }
 

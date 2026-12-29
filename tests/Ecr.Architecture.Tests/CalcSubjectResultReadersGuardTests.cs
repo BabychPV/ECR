@@ -56,6 +56,8 @@ public sealed partial class CalcSubjectResultReadersGuardTests
             "ReadResultsAsync: rows of one month for the calc-subject panel, which shows the reason of the month above them (…/periods, checked "
             + "below); the search for superseded versions: periods only; ReadExportAsync: reads OutdatedReason of the view."),
         ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Bulk.cs"] = (1, "Writes results."),
+        ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Unchanged.cs"] = (2,
+            "Copies the results of one document from its present run to the new one; no number is shown."),
         ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.Year.cs"] = (1, "Name of the source of a query bound to one document."),
         ["src/Ecr.Infrastructure/Persistence/CalculationResultStore.cs"] = (3, "Next Id, writing, carry-over of document results."),
         ["src/Ecr.Infrastructure/Persistence/Deletion/SourceDeleteImpactProviders.cs"] = (4, "Counts of what a deletion would remove."),
@@ -241,7 +243,7 @@ public sealed partial class CalcSubjectResultReadersGuardTests
         var places = 0;
         for (var i = 0; i < lines.Length; i++)
         {
-            if (!CodeRead().IsMatch(lines[i]))
+            if (!CodeRead.IsMatch(lines[i]))
             {
                 continue;
             }
@@ -256,7 +258,7 @@ public sealed partial class CalcSubjectResultReadersGuardTests
 
     private static string StripCode(string code)
         => string.Join('\n', code.Replace("\r\n", "\n", StringComparison.Ordinal).Split('\n')
-            .Select(l => IsComment(l.TrimStart()) ? string.Empty : CodeTail().Replace(l, string.Empty)));
+            .Select(l => IsComment(l.TrimStart()) ? string.Empty : CodeTail.Replace(l, string.Empty)));
 
     private static bool IsComment(string line)
         => line.StartsWith("//", StringComparison.Ordinal) || line.StartsWith('*');
@@ -281,9 +283,12 @@ public sealed partial class CalcSubjectResultReadersGuardTests
     [GeneratedRegex(@"^\s*CREATE\s+(?:OR\s+ALTER\s+)?(?:VIEW|FUNCTION|PROCEDURE)\s+([\w.\[\]]+)", RegexOptions.Multiline | RegexOptions.IgnoreCase, matchTimeoutMilliseconds: 5000)]
     private static partial Regex SqlObject();
 
-    [GeneratedRegex(@"\.CalculationResults\b(?!,)|\b(?:calc|arc)\.CalculationResult\b(?!\.)|rpt\.(?:v_FlaringResults|v_CalcSubjectIssue|cs_)|N'cs_", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex CodeRead();
+    // No match limit: it is wall-clock time, so a paused thread fails the guard. NonBacktracking is linear without one.
+    private static readonly Regex CodeRead = new(
+        @"\.CalculationResults(?:[^\w,]|$)|\b(?:calc|arc)\.CalculationResult(?:[^\w.]|$)|rpt\.(?:v_FlaringResults|v_CalcSubjectIssue|cs_)|N'cs_",
+        RegexOptions.NonBacktracking);
 
-    [GeneratedRegex(@"\s//.*$", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
-    private static partial Regex CodeTail();
+    private static readonly Regex CodeTail = new(
+        @"\s//.*$",
+        RegexOptions.NonBacktracking);
 }

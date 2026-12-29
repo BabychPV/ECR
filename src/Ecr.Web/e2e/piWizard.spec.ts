@@ -153,25 +153,26 @@ async function mockPi(page: Page): Promise<string[]> {
   return writes;
 }
 
-test.describe('piWizard: майстер «Add PI data», картки з’єднань, сторінка сутності', () => {
+test.describe('piWizard: майстер «Add PI data», з’єднання, сторінка сутності', () => {
   test.skip(EntityId === 0, 'ECR_E2E_OPTIONAL: стенда немає, перевіряти нічого. Стенд: tools/e2e-stand.ps1.');
 
   for (const viewport of [
     { width: 1366, height: 768 },
     { width: 1600, height: 900 },
   ]) {
-    test(`piWizard: картки → майстер, кроки 1–3 — ${String(viewport.width)} px`, async ({ page }) => {
+    test(`piWizard: з’єднання → майстер, кроки 1–3 — ${String(viewport.width)} px`, async ({ page }) => {
       test.slow();
       await page.setViewportSize(viewport);
       const writes = await mockPi(page);
       await signIn(page);
       await page.goto('/admin/sources');
 
-      // Екран 1: з'єднання — картка; під нею сутність і колонка «Writes to».
-      const card = page.locator(`[data-connection-card="${Connection}"]`);
-      await expect(card).toBeVisible({ timeout: 30_000 });
-      await expect(card.getByRole('columnheader', { name: 'Writes to' })).toBeVisible();
-      await expect(card.locator('[data-connection-entity="E2E_FLARE_EVENTS"]')).toBeVisible();
+      // Екран 1 (F294): з'єднання — ліворуч, праворуч те, що читається, зі стовпцем «Writes to».
+      await expect(page.locator('[data-connection-entity="E2E_FLARE_EVENTS"]')).toBeVisible({ timeout: 30_000 });
+      await expect(page.locator('[data-reads]').getByRole('columnheader', { name: 'Writes to' })).toBeVisible();
+      await page.locator(`[data-nav-connection="${Connection}"]`).click();
+      const card = page.locator(`[data-connection-page="${Connection}"]`);
+      await expect(card.locator('[data-connection-entity="E2E_FLARE_EVENTS"]')).toBeVisible({ timeout: 30_000 });
       await shot(page, `sources-${String(viewport.width)}`);
 
       // Екран 2: вʼюхи RTQP — типовий шлях; вибір показує 5 рядків попереднього перегляду.
@@ -217,7 +218,7 @@ test.describe('piWizard: майстер «Add PI data», картки з’єд�
       await page.setViewportSize(viewport);
       await mockPi(page);
       await signIn(page);
-      await page.goto('/admin/sources');
+      await page.goto(`/admin/sources?panel=${Connection}`);
       await page.locator(`[data-add-pi-data="${Connection}"]`).click({ timeout: 30_000 });
       const dialog = page.getByRole('dialog').filter({ has: page.locator('[data-wizard-steps]') });
       await expect(dialog).toBeVisible({ timeout: 30_000 });
@@ -267,7 +268,7 @@ test.describe('piWizard: майстер «Add PI data», картки з’єд�
     await expect(page).toHaveURL(new RegExp(`entity=${String(EntityId)}`));
     const entity = page.locator('[data-source-entity-page="E2E_FLARE_EVENTS"]');
     await expect(entity).toBeVisible({ timeout: 30_000 });
-    await expect(entity.locator('[data-chain-node]')).toHaveCount(3);
+    for (const node of ['source', 'key', 'target']) await expect(entity.locator(`[data-chain-node="${node}"]`)).toBeVisible();
     const events = entity.locator('[data-source-entity-events]');
     await expect(events).toContainText('E2E flaring one', { timeout: 30_000 });
     const width = await events.evaluate((node) => node.getBoundingClientRect().width);
@@ -278,7 +279,7 @@ test.describe('piWizard: майстер «Add PI data», картки з’єд�
     await shot(page, 'entity-1600');
 
     await entity.locator('[data-source-entity-back]').click();
-    await expect(page.locator(`[data-connection-card="${Connection}"]`)).toBeVisible();
+    await expect(page.locator('[data-all-connections]')).toBeVisible();
   });
 });
 

@@ -51,6 +51,21 @@ export function wholeNumberMinWidth(column: ColumnDto, rowCount: number): number
   return whole && rowCount > 0 ? Math.ceil(formatNumber(rowCount).length * DigitWidth + NumberCellPadding) : 0;
 }
 
+/** Class of a total in a smaller type (`cell-states.css`). */
+export const TightTotalClass = 'ecr-total-tight';
+/** Padding of a total: 4 px before the number, 15 px for the lock. */
+const TotalPadding = 19;
+
+/**
+ * Whether the whole part of a total is wider than its column. The fraction may end with an ellipsis (the full number is in the tooltip), the
+ * whole part may not: "20,66…" reads as twenty.
+ */
+export function totalIsTight(shown: string, width: number): boolean {
+  const whole = /^[^.,\s]*(?:[.,\s]\d{3})*(?!\d)/u.exec(shown)?.[0] ?? '';
+
+  return whole.length * DigitWidth + TotalPadding > width;
+}
+
 /** Width of a letter of the column name (px, bold header font) and cell padding on both sides. */
 const HeaderCharWidth = 9.5;
 const HeaderCellPadding = 28;

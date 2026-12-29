@@ -21,8 +21,8 @@ import { SourcesPage } from '@/pages/admin/SourcesPage';
 // green even without the fix: the first version of the test erred exactly that way (the name
 // `'Inactive source'` itself contained the searched word).
 const sources = [
-  { id: 1, code: 'FLD-1', displayName: 'Field weather feed', entityPath: null, isActive: true, lastRun: null, oldestGap: null, transport: 'Rest' },
-  { id: 2, code: 'FLD-2', displayName: 'Legacy soil sensor', entityPath: null, isActive: false, lastRun: null, oldestGap: null, transport: 'Rest' },
+  { id: 1, code: 'FLD-1', displayName: 'Field weather feed', entityPath: null, isActive: true, lastRun: null, oldestGap: null, transport: 'Rest', dataSourceCode: 'FIELD', dataSourceId: 5 },
+  { id: 2, code: 'FLD-2', displayName: 'Legacy soil sensor', entityPath: null, isActive: false, lastRun: null, oldestGap: null, transport: 'Rest', dataSourceCode: 'FIELD', dataSourceId: 5 },
 ];
 
 function respond(): void {
@@ -111,11 +111,9 @@ describe('SourcesPage: доступна позначка неактивного 
     expect(activeRow?.getAttribute('aria-label')).toBeNull();
     expect(activeRow?.textContent ?? '').not.toMatch(/inactive/i);
 
-    // ⛔ The connections table preloads the drawer chunk in advance (`void loadDataSourcePage()` as soon as there is a list). Without this
-    // await the file could finish before that `import()`, and vitest closed the module runner in the middle of it:
-    // «Vite module runner has been closed» (`DataSourceDrawer.tsx`) — an unhandled rejection that turns the `shuffle` job red
-    // (seed 23107). First — the list of connections on screen (the preload is already started), then — the same module.
-    await screen.findByText('⟦sources.connectionsEmpty⟧');
+    // ⛔ The page preloads the chunk of a connection as soon as there is a list. Without this await the file could finish before that
+    // `import()`, and vitest closed the module runner in the middle of it: «Vite module runner has been closed» — an unhandled
+    // rejection that turns the `shuffle` job red (seed 23107). The preload is started by now: the rows are on the screen.
     await import('@/features/integration/DataSourcePage');
   });
 });

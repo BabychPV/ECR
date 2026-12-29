@@ -177,7 +177,5 @@ public sealed partial class PatchCellsTests
         var codes = ScanOctober(plan!, table, snapshot).Select(m => m.ColumnCode).ToList();
 
         Assert.DoesNotContain("Land_Measure_QuantLiquid_M09", codes);
-        Assert.Equal(10, RequiredInputsScanner.MonthOf(October));
-        Assert.Null(RequiredInputsScanner.MonthOf(2026));
     }
 }

@@ -2,15 +2,15 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { configure, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { SourceEntitiesTab } from '@/features/integration/SourceEntitiesTab';
+import { SourcesPage } from '@/pages/admin/SourcesPage';
 import type { DataSource } from '@/features/integration/dataSourceApi';
 import { testTheme } from '@/test/render';
 import { MemoryRouter } from 'react-router-dom';
 
 /**
- * Вкладка «Entities» шухляди з'єднання: стани «помилка», «немає права»,
+ * Вкладка «What is read» сторінки з'єднання: стани «помилка», «немає права»,
  * «порожньо», «завантаження» (`ФВ-14.22`) переліку сутностей, плюс відмова
- * довідників (вибір прив'язки без них — не «довідників немає»).
+ * довідників у налаштуванні (вибір прив'язки без них — не «довідників немає»).
  */
 configure({ asyncUtilTimeout: 10_000 });
 
@@ -58,6 +58,7 @@ function serve(entities: () => Promise<Response>, registries: () => Promise<Resp
     vi.fn(async (input: RequestInfo | URL) => {
       const path = new URL(String(input), 'http://localhost').pathname;
 
+      if (path === '/api/v1/data-sources') return ok([Source]);
       if (path === '/api/v1/sources') return entities();
       if (path === '/api/v1/registries') return registries();
       if (path === '/api/v1/me') {
@@ -83,8 +84,8 @@ function show(): void {
   render(
     <MantineProvider theme={testTheme}>
       <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
-        <MemoryRouter>
-          <SourceEntitiesTab source={Source} />
+        <MemoryRouter initialEntries={['/admin/sources?panel=PI-MAIN&columns=setup']}>
+          <SourcesPage />
         </MemoryRouter>
       </QueryClientProvider>
     </MantineProvider>,
@@ -101,7 +102,7 @@ describe('SourceEntitiesTab — стани', () => {
     show();
 
     expect(await screen.findByText('ECR-SYS-0500', { exact: false })).toBeTruthy();
-    expect(document.querySelector('[data-entities-empty]')).toBeNull();
+    expect(document.querySelector('[data-table-state="empty"]')).toBeNull();
   });
 
   it('403: відмову видно кодом, а не «сутностей немає»', async () => {
@@ -109,7 +110,7 @@ describe('SourceEntitiesTab — стани', () => {
     show();
 
     expect(await screen.findByText('ECR-AUTH-0403', { exact: false })).toBeTruthy();
-    expect(document.querySelector('[data-entities-empty]')).toBeNull();
+    expect(document.querySelector('[data-table-state="empty"]')).toBeNull();
   });
 
   it('відмова довідників при наявних сутностях: помилку видно, вибір прив\'язки вимкнено', async () => {
@@ -143,16 +144,16 @@ describe('SourceEntitiesTab — стани', () => {
     serve(() => ok([]));
     show();
 
-    expect(await screen.findByText('⟦sources.scheduleNoEntities⟧')).toBeTruthy();
-    expect(document.querySelector('[data-entities]')).toBeNull();
+    expect(await screen.findByText('⟦sources.page.connectionEmpty⟧')).toBeTruthy();
+    expect(document.querySelector('[data-connection-page] table')).toBeNull();
   });
 
   it('у дорозі: видно завантаження, а не «сутностей немає»', async () => {
     serve(() => new Promise<Response>(() => undefined));
     show();
 
-    await vi.waitFor(() => expect(document.querySelector('.mantine-Loader-root')).toBeTruthy());
-    expect(document.querySelector('[data-entities-empty]')).toBeNull();
-    expect(document.querySelector('[data-entities-tab]')).toBeNull();
+    expect((await screen.findByRole('status', { name: '⟦common.loading⟧' })).getAttribute('data-table-state')).toBe('loading');
+    expect(document.querySelector('[data-table-state="empty"]')).toBeNull();
+    expect(document.querySelector('[data-reads-pane]')).toBeNull();
   });
 });

@@ -233,6 +233,7 @@ public sealed class DocumentSheetCopyHandler(
                     new Dictionary<string, object?>
                     {
                         ["messageKey"] = "err.ECR-DOC-0409.sheetCopyHasWorkflow",
+                        ["documentId"] = documentId,
                         ["periodKey"] = blocking.PeriodKey.ToString(CultureInfo.InvariantCulture),
                         // ⚠ `status` збігається з полем `status` (HTTP-код) problem+json і в тілі відповіді перекривається ним;
                         // тому стан копії ще й під безпечним ключем `workflowStatus` (його читає клієнт і шаблон тексту).
@@ -455,7 +456,8 @@ public sealed class DocumentSheetCopyHandler(
             throw DocumentNotFound(documentId);
         }
 
-        if (await documents.FindProjectStatusAsync(projectId, ct).ConfigureAwait(false) == ProjectStatus.Archived)
+        // F328: under the lock of the project, so an archiving can't be committed between this answer and the change.
+        if (await documents.IsProjectArchivedUnderLockAsync(documentId, ct).ConfigureAwait(false))
         {
             throw new DomainException(
                 ErrorCodes.DocumentSubmitted,

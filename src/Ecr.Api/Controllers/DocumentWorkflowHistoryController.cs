@@ -20,7 +20,8 @@ public sealed class DocumentWorkflowHistoryController(
     GetSubmissionTargetHandler submissionTarget,
     GetApproverEditAvailabilityHandler approverEdit,
     Ecr.Application.Audit.SheetChangesSinceSubmission sinceSubmission,
-    Ecr.Application.Audit.CellsChangedSinceSubmission changedCells) : ControllerBase
+    Ecr.Application.Audit.CellsChangedSinceSubmission changedCells,
+    Ecr.Application.Documents.VersionMigration.GetDocumentVersionMovesHandler versionMoves) : ControllerBase
 {
     /// <summary>Що подасть «Подати» на аркуші (D-441): найраніший неподаний період у стані <c>Open</c>/<c>Grace</c>, наступний неподаний, відкриті періоди для вибору і статуси місячних колонок. Право <c>Document.View</c>.</summary>
     /// <param name="id">Документ.</param>
@@ -83,6 +84,21 @@ public sealed class DocumentWorkflowHistoryController(
         long id, [FromQuery] int periodKey, CancellationToken ct, [FromQuery] long? sheetCopyId = null,
         [FromQuery] bool year = false)
         => Ok(await history.HandleAsync(id, periodKey, ct, sheetCopyId, year).ConfigureAwait(false));
+
+    /// <summary>
+    /// F191: moves of the project of the document to other versions of the template, newest first: who, when, from what to what, and the columns
+    /// whose typed numbers the next load of a source may replace. Right <c>Document.View</c>; only columns the reader may see are named.
+    /// </summary>
+    /// <param name="id">Document.</param>
+    /// <param name="periodKey">Period: only moves that touched it.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <param name="year">A document of the year layout: moves that touched any month of the year of the period.</param>
+    [HttpGet("{id:long}/version-moves")]
+    [ProducesResponseType<Ecr.Application.Documents.VersionMigration.DocumentVersionMovesDto>(StatusCodes.Status200OK)]
+    [ProducesResponseType(StatusCodes.Status404NotFound)]
+    public async Task<IActionResult> VersionMoves(
+        long id, [FromQuery] int periodKey, CancellationToken ct, [FromQuery] bool year = false)
+        => Ok(await versionMoves.HandleAsync(id, periodKey, year, ct).ConfigureAwait(false));
 
     /// <summary>
     /// Журнал дій на аркуші за період (панель History): правки значень людьми (сітка, імпорт, правка погоджувача)

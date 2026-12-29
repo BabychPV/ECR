@@ -71,24 +71,26 @@ public static class DependentMonthsRule
     /// month may be open on the sheet the person looks at, so a month is never named without its sheet.
     /// </summary>
     /// <param name="months">Sheet code and period key, in any order.</param>
-    public static string Describe(IEnumerable<(string Sheet, int Period)> months)
+    /// <param name="kind">Kind of the periods of the project (J17): the first quarter is <c>Q1 2026</c>, not January; <c>null</c> - months.</param>
+    public static string Describe(IEnumerable<(string Sheet, int Period)> months, PeriodKind? kind = null)
         => string.Join("; ", months
             .GroupBy(m => m.Sheet, StringComparer.Ordinal)
             .OrderBy(g => g.Key, StringComparer.Ordinal)
-            .Select(g => $"{g.Key}: {Permits.Validity.PermitMonthCoverage.DescribePeriods(g.Select(m => m.Period))}"));
+            .Select(g => $"{g.Key}: {Permits.Validity.PermitMonthCoverage.DescribePeriods(g.Select(m => m.Period), kind)}"));
 
     /// <summary>The same text with the names of the sheets, in every language they have; a sheet without a name is called by its code.</summary>
     /// <param name="months">Sheet code and period key, in any order.</param>
     /// <param name="names">Names of the sheets by code. ⛔ Only of sheets the person may see.</param>
+    /// <param name="kind">Kind of the periods of the project; <c>null</c> - months.</param>
     public static LocalizedText Describe(
-        IReadOnlyCollection<(string Sheet, int Period)> months, IReadOnlyDictionary<string, LocalizedText> names)
+        IReadOnlyCollection<(string Sheet, int Period)> months, IReadOnlyDictionary<string, LocalizedText> names, PeriodKind? kind = null)
     {
         ArgumentNullException.ThrowIfNull(months);
         ArgumentNullException.ThrowIfNull(names);
 
         return MessageNames.Compose(
             months.Select(m => names.GetValueOrDefault(m.Sheet)),
-            language => Describe(months.Select(m => (MessageNames.Text(names.GetValueOrDefault(m.Sheet), language, m.Sheet), m.Period))));
+            language => Describe(months.Select(m => (MessageNames.Text(names.GetValueOrDefault(m.Sheet), language, m.Sheet), m.Period)), kind));
     }
 
     /// <summary>

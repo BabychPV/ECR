@@ -13,7 +13,7 @@ import { isYearLayout, yearAnchorOf } from './yearLayout';
  */
 export function useAnchorPending(card: DocumentSummary | undefined, periodKey: number): boolean {
   const projectId = card?.projectId ?? null;
-  const maybeMonth = card !== undefined && isYearLayout(card.templateLayout) && periodKey % 100 > 1;
+  const maybeMonth = card !== undefined && isYearLayout(card.templateLayout, card.periodKind) && periodKey % 100 > 1;
   const calendar = useQuery({
     queryKey: ['periods', projectId],
     queryFn: () => apiFetch<PeriodCalendarDto>(`/api/v1/projects/${String(projectId ?? 0)}/periods`),

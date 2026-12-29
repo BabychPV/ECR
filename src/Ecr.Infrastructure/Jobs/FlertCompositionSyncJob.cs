@@ -19,7 +19,7 @@ namespace Ecr.Infrastructure.Jobs;
 
 /// <summary>
 /// Разовий імпорт складу газу FLERT → довідники ECR <c>STREAM</c> → <c>STREAM_CASE</c> → <c>GAS_COMPOSITION</c> (<c>D-476</c>
-/// F2; D-NEW, людина 24.11: власник — ECR, FLERT читається один раз). Ставить кнопка «Імпортувати з FLERT» сторінки
+/// F2; D-610, людина 24.11: власник — ECR, FLERT читається один раз). Ставить кнопка «Імпортувати з FLERT» сторінки
 /// «Склад газу»; розкладу немає.
 /// </summary>
 /// <remarks>
@@ -88,7 +88,7 @@ public sealed partial class FlertCompositionSyncJob(
 
         try
         {
-            // D-NEW: задача — РАЗОВИЙ імпорт (кнопка «Імпортувати з FLERT»), не щоденний синк: у ECR уже є потоки — відмова
+            // D-610: задача — РАЗОВИЙ імпорт (кнопка «Імпортувати з FLERT»), не щоденний синк: у ECR уже є потоки — відмова
             // без читання FLERT, правки ECR не перетираються. Явна дія адміністратора — ключ Enabled її не вимикає.
             var codes = ActiveCodes;
             var outcome = await AlreadyHasDataAsync(codes, ct).ConfigureAwait(false)
@@ -128,7 +128,7 @@ public sealed partial class FlertCompositionSyncJob(
         Message = "Імпорт складу газу не налаштовано: задайте {SettingKey} у налаштуваннях майданчика — джерело не читалось.")]
     private static partial void LogNotConfigured(ILogger logger, string settingKey);
 
-    /// <summary>Причина відмови: у ECR уже є потоки складу газу (D-NEW: імпорт лише в порожню базу).</summary>
+    /// <summary>Причина відмови: у ECR уже є потоки складу газу (D-610: імпорт лише в порожню базу).</summary>
     public const string AlreadyImportedReason = "alreadyImported";
 
     /// <summary>Чи в довіднику потоків уже є хоч один живий запис.</summary>
@@ -408,7 +408,7 @@ public sealed partial class FlertCompositionSyncJob(
                         await uow.SaveChangesAsync(tx).ConfigureAwait(false);
                     }
 
-                    // D-NEW: «registrySource» (колишнє дзеркало перейшло у власність ECR) — довідкове, не погіршення.
+                    // D-610: «registrySource» (колишнє дзеркало перейшло у власність ECR) — довідкове, не погіршення.
                     var status = excluded.Count > 0 || issues.Any(i => i.Severity == FlertIssueSeverity.Warning && i.Kind is "componentMissing")
                         ? Degraded
                         : Succeeded;

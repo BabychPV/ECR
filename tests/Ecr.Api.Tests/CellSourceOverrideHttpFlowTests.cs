@@ -11,6 +11,7 @@ using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -35,7 +36,7 @@ namespace Ecr.Api.Tests;
 /// (г) <c>CellSourceCatalog.ReadValuesAsync</c> на кожну комірку — червоніє «зріз 10 = зріз 1».
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class CellSourceOverrideHttpFlowTests(SqlServerFixture sql, ITestOutputHelper output)
+public sealed partial class CellSourceOverrideHttpFlowTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private const string Password = "Cell-Source-D603-Step5!";
     private const decimal StoredPi = 42.5m;
@@ -147,8 +148,9 @@ public sealed class CellSourceOverrideHttpFlowTests(SqlServerFixture sql, ITestO
         var user = await NewUserAsync(s, GrantLevel.Write, EditRules.OverrideFormulaPermission).ConfigureAwait(true);
         await GrantAsync(plain, user, GrantLevel.Write).ConfigureAwait(true);
 
-        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300, revisionWindow: TimeSpan.FromMinutes(5))
+        using var app = new EcrApiFactory(sql, stampCacheSeconds: 300)
         {
+            CachesStay = true,
             LayoutRegistry = EmptyLayoutRegistry.Instance,
         };
         app.Server.PreserveExecutionContext = true;
@@ -157,7 +159,8 @@ public sealed class CellSourceOverrideHttpFlowTests(SqlServerFixture sql, ITestO
         var texts = new ConcurrentQueue<string>();
         using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
         {
-            if (Measuring.Value is not { Value: true })
+            // The setting of the server is read again every ten minutes, whatever is measured.
+            if (Measuring.Value is not { Value: true } || command.CommandText == StaleMapQueryHintInterceptor.ServerDopSql)
             {
                 return false;
             }
@@ -221,7 +224,7 @@ public sealed class CellSourceOverrideHttpFlowTests(SqlServerFixture sql, ITestO
 
     /// <remarks>
     /// Обробники прив'язок (крок 3) скидають кеш прив'язок версії після коміту: зміна «Дозволити ручне значення» і зняття
-    /// прив'язки діють на зріз (і доступ) ОДРАЗУ — вікно ревізії тут 5 хв, тож без скидання зріз лишався б старим.
+    /// прив'язки діють на зріз (і доступ) ОДРАЗУ — кеш тут не старіє з часом, тож без скидання зріз лишався б старим.
     /// Мутаційний доказ: прибрати <c>InvalidateTableAsync</c> з <c>UpdateCellBindingHandler</c> — червоніє «після зміни».
     /// </remarks>
     [Fact]
@@ -234,7 +237,7 @@ public sealed class CellSourceOverrideHttpFlowTests(SqlServerFixture sql, ITestO
         var manager = await NewUserAsync(s, GrantLevel.Manage, EditRules.OverrideFormulaPermission, "Integration.Manage")
             .ConfigureAwait(true);
 
-        using var app = new EcrApiFactory(sql, revisionWindow: TimeSpan.FromMinutes(5));
+        using var app = new EcrApiFactory(sql) { CachesStay = true };
         using var client = await SignInAsync(app, manager).ConfigureAwait(true);
         var cell = $"{s.RowKeys[0]}:{s.ColumnCode}";
 

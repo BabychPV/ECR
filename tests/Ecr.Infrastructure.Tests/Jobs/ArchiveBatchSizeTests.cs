@@ -60,7 +60,7 @@ public sealed class ArchiveBatchSizeTests(SqlServerFixture sql)
         Assert.True(cells >= 10 && rows >= 5, $"фікстура замала: комірок {cells}, рядків {rows}");
 
         await ExecuteAsync(
-            $"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, "
+            $"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, "
             + $"@FromPeriodKey = {Period}, @ToPeriodKey = {Period}, @BatchSize = 3;");
 
         Assert.Equal(0, await CountAsync("doc.CellValue"));
@@ -75,7 +75,7 @@ public sealed class ArchiveBatchSizeTests(SqlServerFixture sql)
 
         // Період повертається: спільна база лишається такою, як до тесту.
         await ExecuteAsync(
-            $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
+            $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
         Assert.Equal(cells, await CountAsync("doc.CellValue"));
     }
 
@@ -128,7 +128,7 @@ public sealed class ArchiveBatchSizeTests(SqlServerFixture sql)
         Assert.True(cells >= 10 && rows >= 5, $"фікстура замала: комірок {cells}, рядків {rows}");
 
         await ExecuteAsync(
-            $"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, "
+            $"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, "
             + $"@FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
         Assert.Equal(cells, await CountAsync("arc.CellValue"));
 
@@ -149,7 +149,7 @@ public sealed class ArchiveBatchSizeTests(SqlServerFixture sql)
         try
         {
             await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
-                $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, "
+                $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, "
                 + $"@FromPeriodKey = {Period}, @ToPeriodKey = {Period}, @BatchSize = 3;"));
         }
         finally
@@ -178,7 +178,7 @@ public sealed class ArchiveBatchSizeTests(SqlServerFixture sql)
 
         // Повтор доводить повернення: без PK-конфлікту, без дублів, архів прибрано.
         await ExecuteAsync(
-            $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, "
+            $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, "
             + $"@FromPeriodKey = {Period}, @ToPeriodKey = {Period}, @BatchSize = 3;");
 
         Assert.Equal(cells, await CountAsync("doc.CellValue"));
@@ -240,7 +240,7 @@ public sealed class ArchiveBatchSizeTests(SqlServerFixture sql)
         Assert.True(expected >= 10, $"фікстура замала: комірок {expected}");
 
         await ExecuteAsync(
-            $"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, "
+            $"EXEC arc.usp_ArchiveYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, "
             + $"@FromPeriodKey = {period}, @ToPeriodKey = {period};");
 
         var lastRow = doc.RowIds.Max();
@@ -270,7 +270,7 @@ public sealed class ArchiveBatchSizeTests(SqlServerFixture sql)
         try
         {
             await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
-                $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, "
+                $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, "
                 + $"@FromPeriodKey = {period}, @ToPeriodKey = {period}, @BatchSize = 3;"));
         }
         finally
@@ -300,7 +300,7 @@ public sealed class ArchiveBatchSizeTests(SqlServerFixture sql)
 
         // Контроль: повтор доводить повернення — тепер джерело гаряча схема, і зріз той самий.
         await ExecuteAsync(
-            $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, "
+            $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, "
             + $"@FromPeriodKey = {period}, @ToPeriodKey = {period}, @BatchSize = 3;");
         Assert.Equal(0, await InstanceCellsAsync("arc", doc.TableInstanceId, period));
 
@@ -329,7 +329,7 @@ public sealed class ArchiveBatchSizeTests(SqlServerFixture sql)
         var runsBefore = await ScalarAsync<int>("SELECT COUNT(*) FROM itg.ArchiveRun");
 
         var error = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
-            $"EXEC arc.usp_RestoreYear @ProjectId = 1, @FromPeriodKey = {Period}, "
+            $"EXEC arc.usp_RestoreYear @ProjectId = 1, @PartOfYear = 1, @FromPeriodKey = {Period}, "
             + $"@ToPeriodKey = {Period}, @BatchSize = {batchSize};"));
 
         Assert.Equal(50015, error.Number);
@@ -347,7 +347,7 @@ public sealed class ArchiveBatchSizeTests(SqlServerFixture sql)
         var runsBefore = await ScalarAsync<int>("SELECT COUNT(*) FROM itg.ArchiveRun");
 
         var error = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
-            $"EXEC arc.usp_ArchiveYear @ProjectId = 1, @FromPeriodKey = {Period}, "
+            $"EXEC arc.usp_ArchiveYear @ProjectId = 1, @PartOfYear = 1, @FromPeriodKey = {Period}, "
             + $"@ToPeriodKey = {Period}, @BatchSize = {batchSize};"));
 
         Assert.Equal(50015, error.Number);

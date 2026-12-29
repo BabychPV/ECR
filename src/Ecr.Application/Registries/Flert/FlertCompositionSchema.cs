@@ -108,7 +108,7 @@ public static class FlertCompositionSchema
 
     /// <summary>
     /// STREAM_CASE: значення довгих колонок-дублів FLERT (<c>Carbon_Monoxide</c>, <c>Hydrogen</c>, <c>Oxygen</c>), що
-    /// розійшлися з коротким кодом, — текстом <c>Колонка=значення; …</c>. Імпорт без втрат (D-NEW): у розрахунок іде
+    /// розійшлися з коротким кодом, — текстом <c>Колонка=значення; …</c>. Імпорт без втрат (D-610): у розрахунок іде
     /// короткий код (людина 11.11), а розбіжне значення FLERT лишається видимим.
     /// </summary>
     public const string CaseFlertAliases = "FLERT_ALIASES";
@@ -127,6 +127,12 @@ public static class FlertCompositionSchema
 
     /// <summary>GAS_COMPOSITION: мол.%.</summary>
     public const string RowMolPct = "MOL_PCT";
+
+    /// <summary>COMPONENT: chemical formula. A field of the product: the provisioning creates it, like every other field named here.</summary>
+    public const string ComponentFormula = "FORMULA";
+
+    /// <summary>COMPONENT: molar mass, g/mol. A field of the product, as <see cref="ComponentFormula"/>.</summary>
+    public const string ComponentMolarMass = "MW";
 
     /// <summary>COMPONENT: ім'я колонки FLERT / HYSYS (псевдонім імпорту).</summary>
     public const string ComponentHysysName = "HYSYS_NAME";

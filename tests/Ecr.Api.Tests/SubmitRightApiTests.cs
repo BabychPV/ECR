@@ -228,6 +228,25 @@ public sealed class SubmitRightApiTests(SqlServerFixture sql)
         Assert.Null(await StatusAsync(b).ConfigureAwait(true));
     }
 
+    /// <summary>F328: no sheet waits for approval in a year archived while its submission waited.</summary>
+    /// <remarks>Mutation: without <c>IsProjectArchivedUnderLockAsync</c> in <c>SubmitSheetHandler</c> nobody waits and the answer is 204.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_sheet_is_not_submitted_in_a_project_archived_while_the_submission_waits()
+    {
+        var b = await ArrangeAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, b, GrantLevel.Submit, permissions: []).ConfigureAwait(true);
+
+        var body = await ExpectAsync(
+            app, HttpStatusCode.Forbidden,
+            ArchivingRace.ArchivedWhileWaitingAsync(sql.ConnectionString, b.ProjectId, () => SubmitAsync(client, b))).ConfigureAwait(true);
+
+        Assert.Equal("ProjectArchived", ReasonOf(body));
+        Assert.Null(await StatusAsync(b).ConfigureAwait(true));
+    }
+
     /// <summary>
     /// Право Document.Submit, видане роллю з областю «проєкт документа», подає в цьому
     /// проєкті. ⛔ Мутація: у <c>EditRules.MeetsSubmit</c> перевіряти право глобально

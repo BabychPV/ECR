@@ -3,6 +3,7 @@ using Ecr.Application.Ports;
 using Ecr.Application.Projects.Archive;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -222,6 +223,38 @@ public sealed class ArchiveFingerprintTests(SqlServerFixture sql)
         ArchiveFingerprint.AssertUnchanged(before, await ArchiveFingerprint.CaptureAsync(sql.ConnectionString, CancellationToken.None));
     }
 
+    /// <summary>F325: a project whose move to another version has not ended stays as it is, and the job names it on its page.</summary>
+    /// <remarks>Mutation: end the job with <c>ReportAsync(100, null)</c> again - there is no message.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_nightly_job_names_a_project_whose_move_has_not_ended()
+    {
+        var now = new DateTime(2099, 1, 10, 3, 0, 0, DateTimeKind.Utc);
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var chain = await builder.BuildAsync(ct: CancellationToken.None);
+        await using var db = builder.CreateContext();
+        await ExecuteAsync($$"""
+            UPDATE doc.Project SET Status = {{(int)ProjectStatus.Active}}, ExternalSettingsJson = N'{"migratingTo":1}' WHERE Id = {{chain.ProjectId}};
+            UPDATE doc.Period SET State = {{(int)PeriodState.Closed}} WHERE ProjectId = {{chain.ProjectId}};
+            """);
+        var settings = Substitute.For<IProjectWindowStore>();
+        settings.ReadSettingAsync(ProjectAutoArchiveRunner.EnabledKey, Arg.Any<CancellationToken>()).Returns("1");
+        var clock = new TestClock(now);
+        var runner = new ProjectAutoArchiveRunner(
+            new PeriodStore(db), new OnlyProject(new ArchiveReadinessStore(db), chain.ProjectId), settings, new UnitOfWork(db), clock, new DocumentPeriodReopenStore(db));
+        var progress = Substitute.For<IJobProgress>();
+
+        await new ProjectAutoArchiveJob(db, runner, clock).ExecuteAsync(null, progress, CancellationToken.None);
+
+        var code = await ScalarAsync<string>($"SELECT Code FROM doc.Project WHERE Id = {chain.ProjectId}");
+        await progress.Received(1).ReportAsync(
+            100,
+            Arg.Is<string?>(m => m != null && m.Contains(ProjectAutoArchiveJob.MovingKey, StringComparison.Ordinal) && m.Contains(code, StringComparison.Ordinal)),
+            Arg.Any<CancellationToken>());
+        Assert.Equal((int)ProjectStatus.Active, await ScalarAsync<int>($"SELECT Status FROM doc.Project WHERE Id = {chain.ProjectId}"));
+    }
+
     /// <summary>
     /// Справжній <c>arc.usp_ArchiveYear</c> цільового року змінює відбиток лише цього року: інший рік із даними архіву —
     /// побайтно той самий; повернення прибирає з <c>arc.*</c> рівно свій рік (лишається лише рядок журналу).
@@ -301,11 +334,11 @@ public sealed class ArchiveFingerprintTests(SqlServerFixture sql)
             UPDATE doc.Project SET Status = 4
              WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {period});
             """);
-        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+        await ExecuteAsync($"EXEC arc.usp_ArchiveYear @ProjectId = {projectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
     }
 
     private Task RestoreAsync(int projectId, int period)
-        => ExecuteAsync($"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
+        => ExecuteAsync($"EXEC arc.usp_RestoreYear @ProjectId = {projectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period};");
 
     private static async Task<int> TableCountAsync(SqlConnection connection, SqlTransaction transaction)
     {

@@ -46,7 +46,7 @@ function show(): void {
   render(
     <MantineProvider>
       <QueryClientProvider client={client}>
-        <DeletedSourcesPanel />
+        <DeletedSourcesPanel readOnly={false} />
       </QueryClientProvider>
     </MantineProvider>,
   );
@@ -105,7 +105,7 @@ describe('DeletedSourcesPanel', () => {
       return node as HTMLButtonElement;
     });
     expect(document.querySelector('[data-restore-source="CS_9"]')).toBeNull();
-    expect(document.querySelector('[data-deleted-source="CS_9"]')?.textContent).toContain('sources.trash.purging');
+    expect(document.querySelector('[data-deleted-source="CS_9"]')?.textContent).toContain('sources.page.purgedRows');
 
     fireEvent.click(restore);
     await waitFor(() => expect(calls).toContainEqual({ method: 'POST', path: '/api/v1/data-sources/7/restore' }));

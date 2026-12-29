@@ -11,6 +11,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
+using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Registries;
@@ -72,6 +73,9 @@ public sealed record RegistryEntryImportReport(
 
     /// <summary>Змін більше, ніж показано в <c>Changes</c> (Y5-07).</summary>
     public bool ChangesTruncated { get; init; }
+
+    /// <summary>Codes of every field the file changes in existing records, also of the changes not shown in <c>Changes</c>.</summary>
+    public IReadOnlyList<string> ChangedFields { get; init; } = [];
 }
 
 /// <summary>Зміна значення поля наявного запису довідника, яку приносить файл (Y5-07).</summary>
@@ -123,7 +127,8 @@ public sealed class ImportRegistryEntriesHandler(
     public const string UnitCodeUnknownKey = "err.ECR-REG-0422.unitCodeUnknown";
 
     /// <summary>Код одиниці → Id у межах одного файлу: кожен код читається один раз (B-10).</summary>
-    private readonly Dictionary<string, int?> _unitIds = new(StringComparer.OrdinalIgnoreCase);
+    /// <remarks>By the text as written: <c>Mg</c> and <c>mg</c> are two units.</remarks>
+    private readonly Dictionary<string, int?> _unitIds = new(StringComparer.Ordinal);
 
     // ⚠ `uow` і `rules` (RT-17a) необов'язкові лише для тестів, що будують обробник руками: контейнер
     // підставляє обидва, і файл проходить ті самі правила, що й ручний upsert і пакет.
@@ -309,7 +314,8 @@ public sealed class ImportRegistryEntriesHandler(
                                 : FlaringRegistryEdit.Insert(null);
                     })]),
                 flaring,
-                ct)
+                ct,
+                willWrite: !dryRun)
             .ConfigureAwait(false);
 
         // ⛔ RT-10b (§4.6): складений ключ довідника. Первинний ключ знаходить наявний запис
@@ -357,6 +363,7 @@ public sealed class ImportRegistryEntriesHandler(
         // ⛔ Y5-07: ті самі зміни — у звіт людині (і в перевірці dryRun), а не лише в аудит.
         var reported = new List<RegistryEntryImportChange>();
         var reportedTotal = 0;
+        var changedFields = new HashSet<string>(StringComparer.Ordinal);
 
         // RT-17a: записи, які файл створив чи змінив, — на них (і на їхніх батьках композиції)
         // після збереження виконуються правила довідника.
@@ -521,6 +528,7 @@ public sealed class ImportRegistryEntriesHandler(
                 foreach (var change in changes)
                 {
                     reportedTotal++;
+                    changedFields.Add(change.FieldCode);
                     if (reported.Count < MaxReportedChanges)
                     {
                         reported.Add(new RegistryEntryImportChange(
@@ -611,6 +619,7 @@ public sealed class ImportRegistryEntriesHandler(
         // Id: людина бачила «Поточне 57 -> З файлу 63» і не могла звірити це з файлом, де стоїть `SITE-A`.
         reportedChanges = await WithReferenceCodesAsync(definition, reportedChanges, ct).ConfigureAwait(false);
         var truncated = reportedTotal > reported.Count;
+        IReadOnlyList<string> changedCodes = [.. changedFields.Order(StringComparer.Ordinal)];
 
         if (dryRun || errors.Count > 0 || added + updated == 0)
         {
@@ -618,6 +627,7 @@ public sealed class ImportRegistryEntriesHandler(
             {
                 Changes = reportedChanges,
                 ChangesTruncated = truncated,
+                ChangedFields = changedCodes,
             };
         }
 
@@ -659,6 +669,7 @@ public sealed class ImportRegistryEntriesHandler(
             {
                 Changes = reportedChanges,
                 ChangesTruncated = truncated,
+                ChangedFields = changedCodes,
             };
         }
 
@@ -679,6 +690,7 @@ public sealed class ImportRegistryEntriesHandler(
             Warnings = check.Warnings,
             Changes = reportedChanges,
             ChangesTruncated = truncated,
+            ChangedFields = changedCodes,
         };
     }
 
@@ -898,7 +910,9 @@ public sealed class ImportRegistryEntriesHandler(
                     var unitCode = raw.Trim();
                     if (!_unitIds.TryGetValue(unitCode, out var unitId))
                     {
-                        unitId = (await units.FindUnitByCodeAsync(unitCode, ct).ConfigureAwait(false))?.Id;
+                        // The database finds `mg` for `Mg`: another unit is the same as none, as in a paste.
+                        var unit = await units.FindUnitByCodeAsync(unitCode, ct).ConfigureAwait(false);
+                        unitId = unit is null || UnitCodeCase.DiffersInPrefix(unitCode, unit.Code) ? null : unit.Id;
                         _unitIds[unitCode] = unitId;
                     }
 

@@ -191,6 +191,9 @@ public sealed class AttachProjectTemplateHandler(
                     });
             }
 
+            // F250: the kind of period is read under the lock of the project.
+            await MonthColumnGuard.EnsureFitsAsync(templates, facts.PeriodKind, [templateVersionId], innerCt).ConfigureAwait(false);
+
             // ✎ P-1129-ACCESS (3c, AC-7, B4): ліміт «на рік» рахується на ПРОЄКТ (R2), тож шаблон з лімітом — лише в проєкті
             // одного року.
             EnsureLimitFitsYears(facts.SpansMultipleYears, template, projectId);

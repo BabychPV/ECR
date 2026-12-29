@@ -225,7 +225,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     {
         IReadOnlyCollection<long> ids = [tableInstanceId];
 
-        var rows = await SliceRowsAsync(RowStore.TableInstancesByIdQuery(db, ids), byInstance: false, ct)
+        var rows = await SliceRowsAsync(RowStore.TableInstancesByIdQuery(db, ids, TablesByKey()), byInstance: false, ct)
             .ConfigureAwait(false);
 
         if (rows.Cells.Count == 0
@@ -253,7 +253,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
     {
         var rows = await SliceRowsAsync(
-                RowStore.TableInstancesInPeriodQuery(db, [tableInstanceId], periodKey), byInstance: false, ct)
+                RowStore.TableInstancesInPeriodQuery(db, [tableInstanceId], periodKey, TablesByKey()), byInstance: false, ct)
             .ConfigureAwait(false);
 
         return FormulaOverlay.Apply(tableInstanceId, await SliceOrArchiveAsync(tableInstanceId, rows, ct).ConfigureAwait(false), periodKey: periodKey.Value);
@@ -272,7 +272,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
 
         long[] ids = [.. rowIds];
         var rows = await SliceRowsAsync(
-                SliceQuery(RowStore.TableInstancesInPeriodQuery(db, [tableInstanceId], periodKey))
+                SliceQuery(RowStore.TableInstancesInPeriodQuery(db, [tableInstanceId], periodKey), db.TableRows)
                     .Where(r => ids.Contains(r.TableRowId)),
                 byInstance: false,
                 ct)
@@ -301,8 +301,14 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             return new Dictionary<long, IReadOnlyList<CellRecord>>();
         }
 
+        // The join hint also keeps the order as it is written: the asked tables, then their rows, then the cells (TablesByKey says why).
         var rows = await SliceRowsAsync(
-                db.TableInstances.AsNoTracking().Where(t => tableInstanceIds.Contains(t.Id)), byInstance: true, ct)
+                SliceQuery(
+                    db.TableInstances.FromSqlRaw(
+                        "SELECT y.* FROM (SELECT DISTINCT CAST(j.[value] AS bigint) AS Id FROM OPENJSON({0}) AS j) AS a INNER HASH JOIN doc.TableInstance AS y ON y.Id = a.Id",
+                        System.Text.Json.JsonSerializer.Serialize(tableInstanceIds)),
+                    RowsOfTheTables()),
+                byInstance: true, ct)
             .ConfigureAwait(false);
 
         return FormulaOverlay.Apply(tableInstanceIds, await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false));
@@ -319,7 +325,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         }
 
         var rows = await SliceRowsAsync(
-                RowStore.TableInstancesInPeriodQuery(db, tableInstanceIds, periodKey), byInstance: true, ct)
+                RowStore.TableInstancesInPeriodQuery(db, tableInstanceIds, periodKey, TablesByKey()), byInstance: true, ct)
             .ConfigureAwait(false);
 
         return FormulaOverlay.Apply(tableInstanceIds, await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false), periodKey.Value);
@@ -338,7 +344,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
 
         long[] ids = [.. rowIds];
         var rows = await SliceRowsAsync(
-                SliceQuery(RowStore.TableInstancesInPeriodQuery(db, tableInstanceIds, periodKey)).Where(r => ids.Contains(r.TableRowId)),
+                SliceQuery(RowStore.TableInstancesInPeriodQuery(db, tableInstanceIds, periodKey), db.TableRows).Where(r => ids.Contains(r.TableRowId)),
                 byInstance: true,
                 ct)
             .ConfigureAwait(false);
@@ -372,7 +378,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     /// </remarks>
     private Task<SliceRead> SliceRowsAsync(
         IQueryable<Domain.Entities.Documents.TableInstance> instances, bool byInstance, CancellationToken ct)
-        => SliceRowsAsync(SliceQuery(instances), byInstance, ct);
+        => SliceRowsAsync(SliceQuery(instances, RowsOfTheTables(), CellsOfTheRows()), byInstance, ct);
 
     private Task<SliceRead> SliceRowsAsync(IQueryable<SliceRow> query, bool byInstance, CancellationToken ct)
     {
@@ -573,13 +579,46 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         ("IsEmpty", nameof(SliceRow.IsEmpty)),
     ];
 
+    /// <summary>The table instances, found by the asked ids first and never by the month alone.</summary>
+    /// <remarks>
+    /// ⛔ F260: the seek on <see cref="RowsOfTheTables"/> alone does not say WHICH tables come first. With a plan for small tables the server took every
+    /// table of the month, looked up the rows of each and compared the ids last: 916 pages of <c>doc.TableRow</c> instead of 2 beside 400 tables. The seek
+    /// on both columns needs the ids before it. With true statistics the cells and the rows cost the same as without the hint.
+    /// </remarks>
+    private IQueryable<Domain.Entities.Documents.TableInstance> TablesByKey()
+        => db.TableInstances.FromSqlRaw("SELECT y.* FROM doc.TableInstance AS y WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id)))");
+
+    /// <summary>The rows, found by their table and never by the month alone.</summary>
+    /// <remarks>
+    /// ⛔ F260: while the statistics take the table for small, or do not know a new month yet, the server read the rows of ALL documents of the month for
+    /// each table, and kept that plan: 306 pages instead of 6 beside a few hundred documents, 655 beside 20,000 rows. With true statistics the plan is
+    /// the same as without the hint, also for a table of 20,000 rows (365 pages both).
+    /// </remarks>
+    private IQueryable<Domain.Entities.Documents.TableRow> RowsOfTheTables()
+        => db.TableRows.FromSqlRaw(
+            "SELECT x.* FROM doc.TableRow AS x WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId))) WHERE x.IsDeleted = 0");
+
+    /// <summary>The cells, found by their row and never by the month alone.</summary>
+    /// <remarks>
+    /// ⛔ F260: with a plan made for small tables the server began with the cells of ALL documents of the month and looked up the row of each: 60 pages
+    /// instead of 13 beside a few dozen cells, and it keeps that plan while the month fills. With true statistics the plan is the same as without the hint,
+    /// but for a very large table: 20,000 rows with 200,000 of the 600,000 cells of a month are 60,800 pages in 0.6 s instead of 2,100 in 0.9 s.
+    /// </remarks>
+    private IQueryable<Domain.Entities.Documents.CellValue> CellsOfTheRows()
+        => db.CellValues.FromSqlRaw("SELECT z.* FROM doc.CellValue AS z WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))");
+
     /// <summary>Запит зрізу — форма, з якої EF будує SQL (<see cref="SliceCommand"/>).</summary>
-    private IQueryable<SliceRow> SliceQuery(IQueryable<Domain.Entities.Documents.TableInstance> instances)
+    /// <param name="instances">The table instances.</param>
+    /// <param name="rows">Where their rows are read: <see cref="RowsOfTheTables"/>, or all rows when the caller filters them by their ids.</param>
+    /// <param name="cells">Where their cells are read: <see cref="CellsOfTheRows"/>; <c>null</c> - as the server chooses.</param>
+    private IQueryable<SliceRow> SliceQuery(
+        IQueryable<Domain.Entities.Documents.TableInstance> instances, IQueryable<Domain.Entities.Documents.TableRow> rows,
+        IQueryable<Domain.Entities.Documents.CellValue>? cells = null)
         => from instance in instances
-            join row in db.TableRows.AsNoTracking()
+            join row in rows.AsNoTracking()
                 on new { P = instance.PeriodKeyValue, I = instance.Id }
                 equals new { P = row.PeriodKeyValue, I = row.TableInstanceId }
-            join cell in db.CellValues.AsNoTracking()
+            join cell in (cells ?? db.CellValues).AsNoTracking()
                 on new { P = row.PeriodKeyValue, R = row.Id }
                 equals new { P = cell.PeriodKeyValue, R = cell.TableRowId }
             where !row.IsDeleted
@@ -1048,9 +1087,8 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     /// <c>UPDATE</c> по тих самих рядках коштував би зайвого проходу на шляху,
     /// чий бюджет — p95 150 мс на 100 комірок.
     ///
-    /// ⚠ <c>OUTPUT … INTO</c>, а не голий <c>OUTPUT</c>: голий недоступний, щойно
-    /// на таблиці з'явиться тригер або каскадний зовнішній ключ, і зламався б
-    /// не тут, а в проді на першій такій зміні схеми.
+    /// The new versions come from a bare <c>OUTPUT</c>: a table variable for them costs every save about 4 ms of processor time.
+    /// <c>doc.TableRow</c> has no trigger. With one the server refuses this statement (error 334), and every test that saves a cell fails.
     /// </remarks>
     /// <exception cref="ConcurrencyConflictException">
     /// Версія хоч одного рядка змінилася між читанням і записом —
@@ -1188,14 +1226,12 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             // клієнт отримає у відповіді; доти її перечитували окремим запитом
             // після коміту.
             command.CommandText = $"""
-                DECLARE @claimed TABLE (Id bigint PRIMARY KEY, RowVersion binary(8) NOT NULL);
                 UPDATE r SET ModifiedAt = SYSUTCDATETIME()
-                OUTPUT inserted.Id, inserted.RowVersion INTO @claimed (Id, RowVersion)
+                OUTPUT inserted.Id, inserted.RowVersion
                 FROM doc.TableRow AS r
                 INNER JOIN (VALUES {values}) AS source (Id, RowVersion)
                     ON r.Id = source.Id AND r.RowVersion = source.RowVersion
                 {periodFilter};
-                SELECT Id, RowVersion FROM @claimed;
                 """;
 
             hold?.Attach(command);
@@ -1312,6 +1348,49 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
         }
     }
 
+    /// <summary>The write of <see cref="UpsertAsync"/>; the reasons for its shape stand there.</summary>
+    internal const string UpsertSql = $"""
+        MERGE doc.CellValue WITH (HOLDLOCK) AS target
+        USING @cells AS source
+        ON  target.PeriodKey   = source.PeriodKey
+        AND target.TableRowId  = source.TableRowId
+        AND target.ColumnDefId = source.ColumnDefId
+        WHEN MATCHED AND EXISTS (
+                SELECT target.TableDefId,
+                       target.ValueString COLLATE {ExactCollation}, DATALENGTH(target.ValueString),
+                       target.ValueNumeric, target.ValueDate, target.ValueBool,
+                       target.ValueRegistryEntryId, target.ValueUnitId,
+                       target.IsCalculated, target.IsEmpty
+                EXCEPT
+                SELECT source.TableDefId,
+                       source.ValueString COLLATE {ExactCollation}, DATALENGTH(source.ValueString),
+                       source.ValueNumeric, source.ValueDate, source.ValueBool,
+                       source.ValueRegistryEntryId, source.ValueUnitId,
+                       source.IsCalculated, source.IsEmpty)
+            AND (source.IsCalculated = 0 OR NOT EXISTS (
+                SELECT 1 FROM doc.CellFormulaOverride AS o WITH (READUNCOMMITTED)
+                 WHERE o.PeriodKey = target.PeriodKey
+                   AND o.TableRowId = target.TableRowId
+                   AND o.ColumnDefId = target.ColumnDefId))
+        THEN UPDATE SET
+            TableDefId = source.TableDefId,
+            ValueString = source.ValueString,
+            ValueNumeric = source.ValueNumeric,
+            ValueDate = source.ValueDate,
+            ValueBool = source.ValueBool,
+            ValueRegistryEntryId = source.ValueRegistryEntryId,
+            ValueUnitId = source.ValueUnitId,
+            IsCalculated = source.IsCalculated,
+            IsEmpty = source.IsEmpty
+        WHEN NOT MATCHED THEN INSERT
+            (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric,
+             ValueDate, ValueBool, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
+            VALUES (source.PeriodKey, source.TableRowId, source.ColumnDefId, source.TableDefId,
+                    source.ValueString, source.ValueNumeric, source.ValueDate, source.ValueBool,
+                    source.ValueRegistryEntryId, source.ValueUnitId, source.IsCalculated, source.IsEmpty)
+        OPTION (LOOP JOIN, MAXDOP 1);
+        """;
+
     /// <summary>Вставляє нові комірки і оновлює наявні ОДНИМ <c>MERGE</c>.</summary>
     /// <returns>Скільки рядків <c>doc.CellValue</c> запис реально змінив.</returns>
     /// <remarks>
@@ -1400,47 +1479,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
             cells.TypeName = CellTvpTypeName;
             cells.Value = ToCellRecords(chunk);
 
-            command.CommandText = $"""
-                    MERGE doc.CellValue WITH (HOLDLOCK) AS target
-                    USING @cells AS source
-                    ON  target.PeriodKey   = source.PeriodKey
-                    AND target.TableRowId  = source.TableRowId
-                    AND target.ColumnDefId = source.ColumnDefId
-                    WHEN MATCHED AND EXISTS (
-                            SELECT target.TableDefId,
-                                   target.ValueString COLLATE {ExactCollation}, DATALENGTH(target.ValueString),
-                                   target.ValueNumeric, target.ValueDate, target.ValueBool,
-                                   target.ValueRegistryEntryId, target.ValueUnitId,
-                                   target.IsCalculated, target.IsEmpty
-                            EXCEPT
-                            SELECT source.TableDefId,
-                                   source.ValueString COLLATE {ExactCollation}, DATALENGTH(source.ValueString),
-                                   source.ValueNumeric, source.ValueDate, source.ValueBool,
-                                   source.ValueRegistryEntryId, source.ValueUnitId,
-                                   source.IsCalculated, source.IsEmpty)
-                        AND (source.IsCalculated = 0 OR NOT EXISTS (
-                            SELECT 1 FROM doc.CellFormulaOverride AS o WITH (READUNCOMMITTED)
-                             WHERE o.PeriodKey = target.PeriodKey
-                               AND o.TableRowId = target.TableRowId
-                               AND o.ColumnDefId = target.ColumnDefId))
-                    THEN UPDATE SET
-                        TableDefId = source.TableDefId,
-                        ValueString = source.ValueString,
-                        ValueNumeric = source.ValueNumeric,
-                        ValueDate = source.ValueDate,
-                        ValueBool = source.ValueBool,
-                        ValueRegistryEntryId = source.ValueRegistryEntryId,
-                        ValueUnitId = source.ValueUnitId,
-                        IsCalculated = source.IsCalculated,
-                        IsEmpty = source.IsEmpty
-                    WHEN NOT MATCHED THEN INSERT
-                        (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueString, ValueNumeric,
-                         ValueDate, ValueBool, ValueRegistryEntryId, ValueUnitId, IsCalculated, IsEmpty)
-                        VALUES (source.PeriodKey, source.TableRowId, source.ColumnDefId, source.TableDefId,
-                                source.ValueString, source.ValueNumeric, source.ValueDate, source.ValueBool,
-                                source.ValueRegistryEntryId, source.ValueUnitId, source.IsCalculated, source.IsEmpty)
-                    OPTION (LOOP JOIN, MAXDOP 1);
-                    """;
+            command.CommandText = UpsertSql;
 
             hold?.Attach(command);
             affected += await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -1511,7 +1550,7 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     /// кидати в середині: виняток застане команду напіввідправленою.
     /// Обчислень тут і немає — лише перекладання полів.
     /// </remarks>
-    private static IEnumerable<SqlDataRecord> ToCellRecords(IReadOnlyList<CellRecord> upserts)
+    internal static IEnumerable<SqlDataRecord> ToCellRecords(IReadOnlyList<CellRecord> upserts)
     {
         var row = new SqlDataRecord(CellTvpShape);
 

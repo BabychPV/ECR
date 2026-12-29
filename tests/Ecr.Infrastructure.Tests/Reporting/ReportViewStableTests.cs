@@ -780,6 +780,8 @@ public sealed partial class ReportViewStableTests(SqlServerFixture sql)
             result.Add((reader.GetString(0), reader.GetString(1), reader.IsDBNull(2) ? null : reader.GetString(2)));
         }
 
+        // The error stands behind the rows.
+        _ = await reader.NextResultAsync();
         return result;
     }
 

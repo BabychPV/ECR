@@ -86,7 +86,8 @@ public sealed class ExcelExportJob(
             content = await data
                 .ExportAsync(
                     task.DocumentId, options.PeriodKey, task.Format, options.IncludeFormulas,
-                    options.HiddenTableDefIds, options.HiddenColumnDefIds, ct, options.Language, options.NamedMonths)
+                    options.HiddenTableDefIds, options.HiddenColumnDefIds, ct, options.Language, options.NamedMonths,
+                    options.TellsOutOfDate)
                 .ConfigureAwait(false);
         }
 

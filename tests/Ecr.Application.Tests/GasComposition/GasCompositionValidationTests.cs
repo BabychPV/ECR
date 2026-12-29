@@ -6,7 +6,7 @@ using Xunit;
 namespace Ecr.Application.Tests.GasComposition;
 
 /// <summary>
-/// Checks of the values of a version (D-NEW): ranges, duplicates, unknown components; a zero means there is no row. The sum refuses nothing.
+/// Checks of the values of a version (D-610): ranges, duplicates, unknown components; a zero means there is no row. The sum refuses nothing.
 /// </summary>
 /// <remarks>
 /// Mutations: refuse when the sum is not 100 - <c>A_sum_off_100_is_not_refused</c> is red; without the check of duplicates -

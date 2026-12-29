@@ -46,6 +46,8 @@ public sealed class AdminBypassRuleTests
         ["Ecr.Application.Workflow.GetSubmissionTargetHandler::ForSheetAsync"] = "Показ: закриті періоди в переліку подання (слід — дія; ✎ perf-live-doc96: спільне тіло одиночного й пакетного запиту).",
         ["Ecr.Application.Documents.DocumentSheetVisibility::HasRoleRestrictions"] = "Показ: адміністратора всього гранти нижче проєкту не обмежують (b25a L5, «Роль адміністратора може буквально все»).",
         ["Ecr.Infrastructure.Security.AccessDecisionService::AdministratorAsync"] = "Профіль запиту.",
+        ["Ecr.Application.Integration.GetJobStatusHandler::SeesAllOfAsync"] = "Display: the whole reason of a job is for a reader who sees every sheet of the documents of its project; the administrator does.",
+        ["Ecr.Application.Localization.ReadableNames::OfAsync"] = "Display: keys of many documents of one project, for a reader who sees all of them; the administrator does.",
     };
 
     /// <summary>Обійдені заборони: кожна — окремий виклик <see cref="AccessProfile.Bypasses"/>.</summary>

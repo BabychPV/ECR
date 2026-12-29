@@ -34,7 +34,7 @@ public sealed partial class RegistryUseCompletionBackfill(
     EcrDbContext db, PublishedRegistryUseReader reader, IRegistryUseStore store, ILogger? logger = null)
 {
     /// <summary>⛔ Raise it when the rule finds more registries than before: every published version is read once more.</summary>
-    internal const int CurrentRevision = 1;
+    internal const int CurrentRevision = 2;
 
     /// <summary>How many version ids are read at once.</summary>
     private const int PageSize = 200;
@@ -356,12 +356,14 @@ public sealed partial class RegistryUseCompletionBackfill(
                                 ? u.FormulaCode
                                 : RegistryReadReasons.NamedEarlier,
                             u.RegistryDefId, fieldPath: null)));
-                    if (library)
+
+                    // Formulas of any methodology can be imported; a script only from a library (the run compiles an import as one).
+                    var version = await db.MethodologyVersions.Where(v => v.Id == id).Select(v => new { v.MethodologyId, v.Engine })
+                        .SingleAsync(token).ConfigureAwait(false);
+                    if (library || version.Engine == MethodologyEngine.Formulas)
                     {
-                        var methodologyId = await db.MethodologyVersions.Where(v => v.Id == id).Select(v => v.MethodologyId)
-                            .SingleAsync(token).ConfigureAwait(false);
                         await store.AddImporterUsesAsync(
-                                methodologyId, [.. read.Uses.Select(u => u.RegistryDefId).Distinct()], read.ReadsCallerEntries, token)
+                                version.MethodologyId, [.. read.Uses.Select(u => u.RegistryDefId).Distinct()], read.ReadsCallerEntries, token)
                             .ConfigureAwait(false);
                     }
                 },

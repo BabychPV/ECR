@@ -592,6 +592,97 @@ public sealed class DependentMonthsAccessDecisionTests(SqlServerFixture sql) : I
         Assert.Equal(1, marked);
     }
 
+    /// <summary>
+    /// An edit of a shared value also locks the copies of the sheets that read it. Also when the project has moved from a later
+    /// year on: the sheets of the document name the version of that year, and this year stands on the old one.
+    /// </summary>
+    /// <param name="moved">The sheets of the document name the version of a later year.</param>
+    /// <param name="integration">An integration writes the value; otherwise a person.</param>
+    /// <remarks>Mutation: find the copies by the id of the sheet.</remarks>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "B14")]
+    public async Task Copies_of_a_reading_sheet_are_named_for_the_locks(bool moved, bool integration)
+    {
+        var w = await ArrangeAsync(readerOnOtherSheet: true);
+        var (reader, copy) = await CopyReaderAsync(w);
+        if (moved)
+        {
+            await MoveSheetsAsync(w);
+        }
+
+        var decisions = await BatchAsync(w, integration ? IntegrationOf(Writer(w)) : Writer(w), w.Cell(w.Fuel));
+
+        var locked = Assert.Single(decisions[w.Cell(w.Fuel)].DependentReaderSheets!);
+        Assert.Equal(reader, locked.SheetDefId);
+        Assert.Equal(new[] { copy }, locked.CopyIds ?? []);
+    }
+
+    /// <summary>
+    /// The version the document names has no sheet with the code of the reading one: its copy belongs to another sheet and is not
+    /// found, and the edit is decided as without copies.
+    /// </summary>
+    /// <remarks>Mutation: take every sheet of the template for the sheet of the copy.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "B14")]
+    public async Task A_copy_whose_sheet_has_no_pair_by_code_is_not_found()
+    {
+        var w = await ArrangeAsync(readerOnOtherSheet: true);
+        var (reader, _) = await CopyReaderAsync(w);
+        var version = await MoveSheetsAsync(w);
+        await using (var db = w.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+                UPDATE there SET Code = N'OTHER'
+                  FROM cfg.SheetDef AS there
+                  JOIN cfg.SheetDef AS here ON here.Code = there.Code
+                 WHERE there.TemplateVersionId = {version} AND here.Id = {reader}
+                """));
+        }
+
+        var decision = (await BatchAsync(w, Writer(w), w.Cell(w.Fuel)))[w.Cell(w.Fuel)];
+
+        Assert.True(decision.IsAllowed);
+        var locked = Assert.Single(decision.DependentReaderSheets!);
+        Assert.Equal(reader, locked.SheetDefId);
+        Assert.Empty(locked.CopyIds ?? []);
+    }
+
+    /// <summary>Adds a copy of the sheet whose formula reads FUEL.</summary>
+    private static async Task<(int Reader, long Copy)> CopyReaderAsync(World w)
+    {
+        await using var db = w.Builder.CreateContext();
+        var reader = await db.FormulaDefs.Where(f => f.Id == w.FormulaId)
+            .Join(db.TableDefs, f => f.TableDefId, t => t.Id, (f, t) => t.SheetDefId).SingleAsync();
+        var (copy, _) = await new DocumentSheetCopyStore(db).AddCopyAsync(w.Doc.DocumentId, reader, CancellationToken.None);
+        return (reader, copy);
+    }
+
+    /// <summary>What a move from a later year leaves: the sheets of the document name the new version, the tables of this year the old one.</summary>
+    /// <returns>The new version.</returns>
+    private static async Task<int> MoveSheetsAsync(World w)
+    {
+        await using var db = w.Builder.CreateContext();
+        var version = await new TemplateVersionStore(db).CloneAsync(
+            w.Doc.TemplateVersionId, FormattableString.Invariant($"7.{Guid.NewGuid().GetHashCode() & 0xFFFFFF}.0.1"), w.UserId, Now,
+            CancellationToken.None);
+        Assert.Equal(3, await db.Database.ExecuteSqlAsync($"""
+            UPDATE d SET SheetDefId = there.Id
+              FROM doc.DocumentSheet AS d
+              JOIN cfg.SheetDef AS here ON here.Id = d.SheetDefId
+              JOIN cfg.SheetDef AS there ON there.TemplateVersionId = {version} AND there.Code = here.Code
+             WHERE d.DocumentId = {w.Doc.DocumentId}
+            """));
+        return version;
+    }
+
     private async Task<(long CopyId, long Instance, long Row)> AddCopyInstanceAsync(World w)
     {
         await using var db = w.Builder.CreateContext();

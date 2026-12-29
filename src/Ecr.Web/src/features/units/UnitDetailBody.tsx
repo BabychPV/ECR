@@ -9,7 +9,7 @@ import { decimalEquals, formatDecimal } from '@/shared/format';
 import { dimensionLabel } from './dimensionLabel';
 import { unitLimitsText } from './unitLimits';
 import { t } from '@/shared/i18n';
-import { localized } from '@/shared/i18n/localized';
+import { unitName, unitSymbol } from './unitFormat';
 import { KeyValue, type KeyValueItem } from '@/shared/ui/KeyValue';
 import { problemText } from '@/shared/ui/problemText';
 import { getUnit, unitUsage } from './api';
@@ -31,10 +31,12 @@ import { getUnit, unitUsage } from './api';
 export default function UnitDetailBody({
   unit,
   baseCode,
+  baseSymbol,
   canEdit,
 }: {
   readonly unit: UnitRef;
   readonly baseCode: string | null;
+  readonly baseSymbol: string | null;
   readonly canEdit: boolean;
 }): JSX.Element {
   const detail = useQuery({
@@ -55,18 +57,22 @@ export default function UnitDetailBody({
   const offset = formatDecimal(unit.offsetToBase) ?? unit.offsetToBase;
   const hasOffset = !decimalEquals(unit.offsetToBase, '0');
 
+  const symbol = unitSymbol(detail.data === undefined ? unit : { ...unit, symbolL10n: detail.data.symbolL10n });
   const items: KeyValueItem[] = [];
 
   if (detail.data !== undefined) {
     items.push(
-      { label: t('units.symbol'), value: localized({ values: detail.data.symbolL10n }) },
-      { label: t('units.name'), value: localized({ values: detail.data.nameL10n }) },
+      { label: t('units.symbol'), value: symbol },
+      { label: t('units.name'), value: unitName({ ...unit, ...detail.data }) },
     );
   }
 
+  // The code is what formulas and files are written with; the pages name the unit by its symbol.
+  if (symbol !== unit.code) items.push({ label: t('units.codeInFormulas'), value: unit.code, mono: true });
+
   items.push(
     { label: t('units.dimension'), value: dimensionLabel(unit.dimensionCode) },
-    { label: t('units.baseUnit'), value: isBase ? `${unit.code} (${t('units.base')})` : (baseCode ?? '') },
+    { label: t('units.baseUnit'), value: isBase ? `${symbol} (${t('units.base')})` : (baseSymbol ?? '') },
   );
 
   // ⚠ "1 t = 1 000 kg" — a formula from server strings, without arithmetic on the client:
@@ -74,7 +80,7 @@ export default function UnitDetailBody({
   if (!isBase && baseCode !== null) {
     items.push({
       label: t('units.conversion'),
-      value: `1 ${unit.code} = ${factor} ${baseCode}${hasOffset ? ` + ${offset}` : ''}`,
+      value: `1 ${symbol} = ${factor} ${baseSymbol ?? baseCode}${hasOffset ? ` + ${offset}` : ''}`,
       mono: true,
     });
   }

@@ -14,6 +14,7 @@ import { KindBadge } from './KindBadge';
 import { SourceReadError } from './SourceReadError';
 import { chainOf, focusKind, type PickedFocus, type PickedObject } from './wizardModel';
 import { elementPathsQuery, eventTemplatesQuery } from './wizardQueries';
+import { keptRead } from '@/shared/ui/keptRead';
 
 /*
  * ✎ all1217-pi-data-flow (PI-FLOW v2, human 17.12): the AF tree in the "Add PI data" wizard — template → template attributes and
@@ -209,8 +210,9 @@ function ElementTemplateNode({
     staleTime: 300_000,
   });
 
-  if (node.isError) return <SourceReadError error={node.error} onRetry={() => void node.refetch()} />;
-  if (node.isPending) return <Loading />;
+  const { lost, notice } = keptRead(node);
+  if (lost !== null) return <SourceReadError error={node.error} onRetry={() => void node.refetch()} />;
+  if (node.data === undefined) return <Loading />;
 
   const items = node.data.pages.flatMap((page) => page.items);
   const attributes = items.filter((item) => catalogKind(item) === 'TemplateAttribute');
@@ -222,6 +224,7 @@ function ElementTemplateNode({
 
   return (
     <Stack gap="xs" data-af-node={template.code}>
+      {notice}
       <Text size="xs" c="dimmed" pl="xl" mt="xs">
         {t('piflow2.templateAttributes', { count: String(attributes.length) })}
       </Text>
@@ -348,11 +351,13 @@ function ElementAttributes({
     staleTime: 300_000,
   });
 
-  if (node.isError) return <SourceReadError error={node.error} onRetry={() => void node.refetch()} />;
-  if (node.isPending) return <Loading />;
+  const { lost, notice } = keptRead(node);
+  if (lost !== null) return <SourceReadError error={node.error} onRetry={() => void node.refetch()} />;
+  if (node.data === undefined) return <Loading />;
 
   return (
     <Stack gap="xs" data-af-element={elementId}>
+      {notice}
       {node.data.items
         .filter((item) => !isTruncatedMarker(item))
         .map((attribute) => {
@@ -393,8 +398,9 @@ function EventTemplateNode({
 }): JSX.Element {
   const templates = useQuery(eventTemplatesQuery(dataSourceId));
 
-  if (templates.isError) return <SourceReadError error={templates.error} onRetry={() => void templates.refetch()} />;
-  if (templates.isPending) return <Loading />;
+  const { lost, notice } = keptRead(templates);
+  if (lost !== null) return <SourceReadError error={templates.error} onRetry={() => void templates.refetch()} />;
+  if (templates.data === undefined) return <Loading />;
 
   const found = templates.data.find((candidate) => candidate.templateName === template.code);
   const attributes = found?.attributes ?? [];
@@ -403,6 +409,7 @@ function EventTemplateNode({
 
   return (
     <Stack gap="xs" data-af-node={template.code}>
+      {notice}
       {attributes.length === 0 && (
         <Text size="xs" c="dimmed" pl="xl">
           {t('piWizard.groupEmpty')}

@@ -44,7 +44,9 @@ public sealed class RegistrySaves(EcrDbContext db, IClock clock) : IRegistrySave
     /// </summary>
     /// <param name="waitMs">How long, milliseconds.</param>
     /// <param name="ct">Cancellation token.</param>
-    internal Task<bool> EachWrittenAsync(int waitMs, CancellationToken ct) => ReadAsync("READCOMMITTEDLOCK", waitMs, ct);
+    /// <remarks>Inside the strategy as well: by itself EF would repeat a wait that ran out and make it as many times longer.</remarks>
+    internal Task<bool> EachWrittenAsync(int waitMs, CancellationToken ct)
+        => db.Database.CreateExecutionStrategy().ExecuteAsync(token => ReadAsync("READCOMMITTEDLOCK", waitMs, token), ct);
 
     private async Task<bool> ReadAsync(string locks, int waitMs, CancellationToken ct)
     {
@@ -52,15 +54,17 @@ public sealed class RegistrySaves(EcrDbContext db, IClock clock) : IRegistrySave
         {
             // LOCK_TIMEOUT takes no variable. Everything written into the text is a constant of the program or a number. Each registry is asked once,
             // however many formulas read it.
+            // The question is a text of its own: it is compiled after the limit is set, and compiling waits for locks too.
             var text = string.Create(
                 CultureInfo.InvariantCulture,
                 $"""
                 SET LOCK_TIMEOUT {waitMs};
+                EXEC sys.sp_executesql N'
                 SELECT ISNULL(MAX(rd.DataRevision), 0) AS Value
                 FROM (SELECT DISTINCT RegistryDefId
                       FROM cfg.RegistryUse
                       WHERE SourceKind IN ({RegistryUse.TemplateFormulaSource}, {RegistryUse.MethodologyVersionSource})) AS u
-                JOIN cfg.RegistryDef AS rd WITH ({locks}, FORCESEEK) ON rd.Id = u.RegistryDefId;
+                JOIN cfg.RegistryDef AS rd WITH ({locks}, FORCESEEK) ON rd.Id = u.RegistryDefId;';
                 SET LOCK_TIMEOUT -1;
                 """);
             _ = await db.Database
@@ -69,10 +73,37 @@ public sealed class RegistrySaves(EcrDbContext db, IClock clock) : IRegistrySave
                 .ConfigureAwait(false);
             return true;
         }
-        catch (SqlException ex) when (LockWaitGuard.IsLockWaitTimeout(ex))
+        catch (Exception ex)
+        {
+            await WithoutLimitAsync().ConfigureAwait(false);
+
+            // A lock on the rows ends the reading and arrives as it is. A lock on the definition of a table ends the opening of the reader, and there
+            // EF wraps the error.
+            if (LockWaitGuard.FindLockWaitTimeout(ex) is not null)
+            {
+                return false;
+            }
+
+            throw;
+        }
+    }
+
+    /// <summary>Takes the limit back after a failure; a connection that cannot be put in order serves nobody any more.</summary>
+    private async Task WithoutLimitAsync()
+    {
+        try
         {
             await db.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT -1;", CancellationToken.None).ConfigureAwait(false);
-            return false;
+        }
+#pragma warning disable CA1031 // The caller has to see why the question failed, not that putting things in order did.
+        catch (Exception)
+#pragma warning restore CA1031
+        {
+            if (db.Database.GetDbConnection() is SqlConnection connection)
+            {
+                SqlConnection.ClearPool(connection);
+                await connection.CloseAsync().ConfigureAwait(false);
+            }
         }
     }
 }

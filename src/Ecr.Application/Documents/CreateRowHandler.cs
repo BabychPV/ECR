@@ -40,7 +40,11 @@ public sealed class CreateRowHandler(
 
     // fx-memory-queue-pending: with the queue in memory the change stores what it makes old (`ChangeRecalculation`). `null` - only
     // handlers built by hand in tests.
-    IRecalcOutbox? outbox = null)
+    IRecalcOutbox? outbox = null,
+
+    // F13: how the approved months that do not take the row are named, and in which language. `null` - only handlers built by hand in tests.
+    IPeriodStore? periods = null,
+    Common.ICurrentUser? currentUser = null)
 {
     /// <summary>Походження запису журналу рядків для POST row — правка людини.</summary>
     public const string RowAuditOrigin = CellChangeOrigins.UserEdit;
@@ -186,6 +190,7 @@ public sealed class CreateRowHandler(
             : [.. sheetNameColumns.Union(NewRowDefaultColumns(table))];
         var recalculation = jobs is null ? null : new ChangeRecalculation(jobs, outbox);
         long rowId = 0;
+        IReadOnlySet<int>? closed = null;
         string? jobId = null;
 
         await uow.ExecuteInTransactionAsync(
@@ -199,7 +204,7 @@ public sealed class CreateRowHandler(
                 }
                 else
                 {
-                    rowId = await CreateMirroredUnderLockAsync(
+                    (rowId, closed) = await CreateMirroredUnderLockAsync(
                             instance, table, key, profile, createDecision.AssignmentsPresent, sheetCode, mirror, innerCt)
                         .ConfigureAwait(false);
                 }
@@ -224,7 +229,12 @@ public sealed class CreateRowHandler(
             await recalculation.AfterCommitAsync(ct).ConfigureAwait(false);
         }
 
-        return new CreateRowResult(key, jobId);
+        var leftOut = closed is null
+            ? null
+            : await RowsLeftOut
+                .ToldAsync(rowStore, access, periods, profile, instance, table, closed, [key.Value], currentUser?.Language, ct)
+                .ConfigureAwait(false);
+        return new CreateRowResult(key, jobId, leftOut);
     }
 
     /// <summary>
@@ -283,7 +293,7 @@ public sealed class CreateRowHandler(
     /// (<c>ConsistencyCheck</c>, окремий крок Q-17).
     /// </para>
     /// </remarks>
-    private async Task<long> CreateMirroredUnderLockAsync(
+    private async Task<(long RowId, IReadOnlySet<int> Closed)> CreateMirroredUnderLockAsync(
         Ports.TableInstanceRef instance, TableDef table, RowKey key, AccessProfile profile, bool assignmentsPresent,
         string? sheetCode, Mirror mirror, CancellationToken ct)
     {
@@ -339,16 +349,17 @@ public sealed class CreateRowHandler(
         if (statuses[instance.PeriodKey] == DocumentStatus.Approved
             && monthRouter?.RoutesComputedVersion(instance.TemplateVersionId) != true)
         {
-            var month = string.Create(
-                System.Globalization.CultureInfo.InvariantCulture, $"{instance.PeriodKey % 100:00}.{instance.PeriodKey / 100}");
+            // The key: with the document beside it the answer names the month, the quarter or the year (`ReadableNames`).
+            var month = instance.PeriodKey.ToString(System.Globalization.CultureInfo.InvariantCulture);
             throw new Errors.AccessDeniedException(
                 "ECR-ACCS-0403",
-                $"No row can be added while {month} is shown: the sheet is approved for that month.",
+                $"No row can be added while period {month} is shown: the sheet is approved for it.",
                 new Dictionary<string, object?>
                 {
                     ["messageKey"] = "err.ECR-ACCS-0403.addRowMonthApproved",
                     ["reason"] = nameof(EditDenyReason.DocumentApproved),
                     ["month"] = month,
+                    ["documentId"] = instance.DocumentId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 });
         }
 
@@ -374,7 +385,7 @@ public sealed class CreateRowHandler(
             .ConfigureAwait(false) + 1;
 
         // Екземпляр, що вже має ключ (розбіжність складу), пропускається (✎ B134: спільне з PATCH/книгою).
-        var (batches, present) = await MirroredRowCreation
+        var (batches, present, closed) = await MirroredRowCreation
             .BatchesAsync(
                 rowStore, instances, [key], ordinal, ct,
                 new MirroredRowCreation.ApprovedMonths(table.SheetDefId, [anchorInstance.TableInstanceId]))
@@ -404,7 +415,7 @@ public sealed class CreateRowHandler(
 
         // ✎ B124: рядок у екземплярі ЗАПИТУ — насіння перерахунку (новий або, якщо екземпляр мав ключ, наявний).
         var own = batches.FindIndex(b => b.TableInstanceId == instance.TableInstanceId);
-        return own >= 0 && created[own].Count > 0 ? created[own][0] : ownExisting;
+        return (own >= 0 && created[own].Count > 0 ? created[own][0] : ownExisting, closed);
     }
 
     /// <summary>Рішення служби доступу на створення рядка з цим ключем.</summary>
@@ -713,4 +724,5 @@ public sealed class CreateRowHandler(
 /// <summary>Результат створення рядка.</summary>
 /// <param name="RowKey">Ключ нового рядка.</param>
 /// <param name="RecalculationJobId">Задача формул нового рядка (SHEETNAME); <c>null</c> — задачі немає.</param>
-public sealed record CreateRowResult(RowKey RowKey, string? RecalculationJobId);
+/// <param name="LeftOut">F13: the approved months that do not take the row; <c>null</c> - every month takes it.</param>
+public sealed record CreateRowResult(RowKey RowKey, string? RecalculationJobId, Dto.RowsLeftOutDto? LeftOut = null);

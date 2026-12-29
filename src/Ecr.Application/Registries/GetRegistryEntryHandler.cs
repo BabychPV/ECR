@@ -33,7 +33,8 @@ public sealed class GetRegistryEntryHandler(
     Security.IAccessDecisionService access,
     ICurrentUser currentUser,
     Permits.Groups.IPermitGroupResolver? groups = null,
-    IRegistryHierarchyStore? hierarchy = null)
+    IRegistryHierarchyStore? hierarchy = null,
+    IRegistryRowsQuery? rows = null)
 {
     // ⚠ `groups` (PRMG) потрібен лише для запису, адресованого під кодом ГРУПИ типів дозволів (опція «unlisted» клієнта);
     // необов'язковий для тестів, що будують обробник руками, - контейнер підставляє його завжди.
@@ -60,6 +61,16 @@ public sealed class GetRegistryEntryHandler(
         string registryCode, long entryId, CancellationToken ct, long? accessDocumentId = null)
     {
         var (definition, viaDocument, viewProject) = await OpenAsync(registryCode, accessDocumentId, ct).ConfigureAwait(false);
+
+        // ⛔ D01: the version BEFORE the entry and its values. A save that commits between the reads leaves the old version beside new
+        // values, and the next save is refused; the other way round it would replace a change nobody has seen.
+        string? version = null;
+        if (viaDocument is null && rows is not null)
+        {
+            var slice = await rows.ReadRowsAsync([entryId], asOfUtc: null, ct).ConfigureAwait(false);
+            version = slice.Versions.TryGetValue(entryId, out var start) ? Rows.RegistryRowVersion.Encode(start) : null;
+        }
+
         var entry = await registries.FindEntryAsync(entryId, ct).ConfigureAwait(false);
 
         // PRMG: під кодом ГРУПИ типів дозволів запис віддається, коли його реєстр - у складі групи, а читач не має на цей
@@ -117,7 +128,8 @@ public sealed class GetRegistryEntryHandler(
             entry.ValidFrom,
             entry.ValidTo,
             values,
-            levelCode);
+            levelCode,
+            version);
     }
 
     /// <summary>

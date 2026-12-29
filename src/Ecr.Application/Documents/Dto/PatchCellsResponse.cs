@@ -23,6 +23,7 @@ namespace Ecr.Application.Documents.Dto;
 /// (Компонент/Фаза за кодом забруднювача) з'являлися одразу. Лише для вигляду: єдине джерело істини - фоновий
 /// перерахунок (<c>RecalculationJobId</c>); <c>null</c> - перегляду немає.
 /// </param>
+/// <param name="LeftOut">F13: new rows that approved months do not take; <c>null</c> - every month takes them.</param>
 /// <remarks>
 /// ⛔ <c>RecalculationJobId</c> існує тому, що без нього клієнт міг лише
 /// вгадувати таймером, коли обчислені колонки оновляться: відповідь казала
@@ -43,7 +44,8 @@ public sealed record PatchCellsResponse(
     IReadOnlyList<ValidationMessageDto> Validation,
     string? RecalculationJobId = null,
     IReadOnlyList<string>? OutOfWindow = null,
-    IReadOnlyList<ComputedCellDto>? ComputedCells = null);
+    IReadOnlyList<ComputedCellDto>? ComputedCells = null,
+    RowsLeftOutDto? LeftOut = null);
 
 /// <summary>Обчислена комірка перегляду рядково-локальних формул (HSE401).</summary>
 /// <param name="RowKey">Рядок.</param>

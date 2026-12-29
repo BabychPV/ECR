@@ -1,4 +1,4 @@
-import { Suspense, lazy, useState, type JSX } from 'react';
+import { Suspense, useState, type JSX } from 'react';
 import { Button, Group, Modal, Stack, Text, TextInput } from '@mantine/core';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { useNavigate } from 'react-router-dom';
@@ -33,12 +33,13 @@ import {
 import { permitHref } from './permitsListModel';
 import { useCreatePermit } from './usePermits';
 import './newPermit.css';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /*
  * ⚠ The date field is behind `import()`: `@mantine/dates` pulls in `dayjs`, which is needed only at the "Details" step (D-132).
  * Native `type="date"` is forbidden (D15-09): it takes its format from the OS.
  */
-const DateOnlyInput = lazy(async () => ({
+const DateOnlyInput = lazyPart(async () => ({
   default: (await import('@/shared/dates/DateInputWithStyles')).DateOnlyInput,
 }));
 

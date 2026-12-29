@@ -83,6 +83,7 @@ export default function FormulaOverrideReasonDialog({
 function titleOf(kind: OverrideKind): string {
   if (kind === 'Pi') return t('grid.pi.dialogTitle');
   if (kind === 'Mixed') return t('grid.pi.dialogTitleMixed');
+  if (kind === 'None') return t('grid.typed.dialogTitle');
 
   return t('grid.formulaOverride.dialogTitle');
 }
@@ -90,6 +91,7 @@ function titleOf(kind: OverrideKind): string {
 function bodyOf(kind: OverrideKind, count: number): string {
   if (kind === 'Pi') return count > 1 ? t('grid.pi.dialogBodyMany', { count }) : t('grid.pi.dialogBody');
   if (kind === 'Mixed') return t('grid.pi.dialogBodyMixed', { count });
+  if (kind === 'None') return t('grid.typed.dialogBody');
 
   return count > 1 ? t('grid.formulaOverride.dialogBodyMany', { count }) : t('grid.formulaOverride.dialogBody');
 }

@@ -49,6 +49,8 @@ public sealed partial class RecalculationJob
 
         public Dictionary<int, HashSet<int>>? ApprovedSheets { get; set; }
 
+        public List<(int PeriodKey, int SheetDefId, long CopyId)>? ApprovedCopies { get; set; }
+
         public HashSet<int>? ApprovedStatePeriods { get; set; }
 
         public BindingPlan? Bindings { get; set; }
@@ -135,7 +137,8 @@ public sealed partial class RecalculationJob
 
     /// <summary>
     /// <see cref="BindingsAsync"/> of an in-process chain: once for the step and the rest of the plan (main's year job read
-    /// them once for the year); a step outside it (a month the plan gained later) reads its own.
+    /// them once for the year); a step outside it (a month the plan gained later) reads its own. G09: a later step asks whether the bindings are still
+    /// those of the plan, one short command a month: a month without a run is not marked by the change, so it has to be calculated with the new ones.
     /// </summary>
     /// <returns>The plan and whether it was read now (logged once).</returns>
     private async Task<(BindingPlan Plan, bool Read)> BindingsOnceAsync(
@@ -147,7 +150,8 @@ public sealed partial class RecalculationJob
             return (await BindingsAsync(request, periods, skippedSheets, ct).ConfigureAwait(false), true);
         }
 
-        if (scope.Bindings is { } known && periods.All(scope.BindingPeriods.Contains))
+        if (scope.Bindings is { } known && periods.All(scope.BindingPeriods.Contains)
+            && await SameBindingsAsync(known, ct).ConfigureAwait(false))
         {
             return (known, false);
         }
@@ -159,4 +163,9 @@ public sealed partial class RecalculationJob
         scope.BindingPeriods.UnionWith(all);
         return (plan, true);
     }
+
+    /// <summary>Whether the tables of the plan are bound to the same methodologies now: the pairs themselves, no digest of them.</summary>
+    private async Task<bool> SameBindingsAsync(BindingPlan plan, CancellationToken ct)
+        => plan.Tables.Count == 0
+           || plan.Pairs.SequenceEqual(await BindingPairsAsync(db, plan.Tables, ct).ConfigureAwait(false));
 }

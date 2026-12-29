@@ -10,7 +10,7 @@ import { testTheme } from '@/test/render';
 import { RegistryDataPage } from '../RegistryDataPage';
 
 /**
- * D-NEW (людина 24.11): довідники складу газу (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) пише лише сторінка «Склад газу».
+ * D-610 (людина 24.11): довідники складу газу (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) пише лише сторінка «Склад газу».
  * Загальний редактор даних довідника показує їх лише для читання, зі смугою «керується сторінкою Склад газу» й посиланням
  * туди. До імпорту з FLERT чи першого потоку довідника немає — нейтральний стан замість червоного «не знайдено» і без
  * «New entry» (P3 F13 #841, D-476 AU F13 #827 — правило лишилось, змінився лише власник).
@@ -113,7 +113,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe('D-NEW: довідники складу газу керуються сторінкою «Склад газу»', () => {
+describe('D-610: довідники складу газу керуються сторінкою «Склад газу»', () => {
   it('сід має текст смуги й посилання англійською', () => {
     expect(Managed).toBe('These entries are the gas composition: they are maintained on the Gas composition page.');
     expect(Open).toBe('Open gas composition');

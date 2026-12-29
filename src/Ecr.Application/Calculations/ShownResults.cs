@@ -2,6 +2,7 @@
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
 
 namespace Ecr.Application.Calculations;
@@ -65,6 +66,71 @@ public sealed class ShownResults(
         return await new MonthRowResultOverlay(methodologies, results, router, snapshot)
             .ApplyAsync(documentId, periodKey, [.. tables.Select(t => t with { Cells = cells[t.Instance.TableInstanceId] })], ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// F200: the numbers of the named columns alone, each with the result it is: what may be divided between the permits of its month. A number of
+    /// the whole year is given only in the month it belongs to: in another one a part of it would stand under a month without a result. In a table kept
+    /// once a year the row says which month that is (<c>YearNumbers</c>), so the caller asks for such a number only in the month of its row.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Viewed month.</param>
+    /// <param name="tables">Tables with the rows asked for and their stored cells.</param>
+    /// <param name="columnsOf">The columns asked for.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<ResultNumbers> NumbersAsync(
+        long documentId, int periodKey, IReadOnlyList<ShownTable> tables, Func<TableDef, IReadOnlySet<int>> columnsOf, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tables);
+        ArgumentNullException.ThrowIfNull(columnsOf);
+
+        var wanted = new List<OverlayTable>(tables.Count);
+        foreach (var t in tables)
+        {
+            var asked = columnsOf(t.Table);
+            var columns = t.Table.Columns
+                .Where(c => !c.IsDeleted && c.DataType == CellDataType.Calculated && asked.Contains(c.Id)).ToList();
+            if (columns.Count == 0 || t.RowIdsByKey.Count == 0)
+            {
+                continue;
+            }
+
+            var owners = await CalculatedOwnerRouting
+                .OwnerPeriodsAsync(router, documentId, t.Instance, t.Table, columns.Select(c => c.Id).ToHashSet(), ct).ConfigureAwait(false);
+
+            // F05: a table a year sheet keeps once gives the number of a row to the month of that row: which rows are of this month, the caller has asked.
+            var keptOnce = t.Table.LayoutKind == TableLayoutKind.PerPeriodInstance;
+            var own = columns.Where(c => keptOnce || c.MonthNumber is not null || owners?.ContainsKey(c.Id) != true).Select(c => c.Id).ToHashSet();
+            if (own.Count > 0)
+            {
+                wanted.Add(new OverlayTable(
+                    t.Instance.TableInstanceId, t.Table.Id, t.RowIdsByKey, t.Cells, own, owners, t.Instance.SheetCopyId));
+            }
+        }
+
+        if (wanted.Count == 0)
+        {
+            return ResultNumbers.None;
+        }
+
+        var origins = new List<CellOrigin>();
+        var shown = await new CalculatedCellOverlay(methodologies, results, log, snapshot) { Origins = origins }
+            .ApplyAsync(documentId, periodKey, wanted, ct).ConfigureAwait(false);
+        var originOf = origins.ToDictionary(o => (o.TableInstanceId, o.TableRowId, o.ColumnDefId), o => o.Origin);
+        var numbers = new Dictionary<(long InstanceId, long RowId, int ColumnId), (CellValueData Value, ResultOrigin Origin)>();
+        foreach (var (instanceId, cells) in shown)
+        {
+            foreach (var cell in cells)
+            {
+                var place = (instanceId, cell.Address.TableRowId, cell.Address.ColumnDefId);
+                if (originOf.TryGetValue(place, out var origin))
+                {
+                    numbers[place] = (cell.Value, origin);   // the overlay adds its numbers behind the stored cells
+                }
+            }
+        }
+
+        return new ResultNumbers(numbers);
     }
 
     /// <summary>The same for the tables of a document, for a file.</summary>

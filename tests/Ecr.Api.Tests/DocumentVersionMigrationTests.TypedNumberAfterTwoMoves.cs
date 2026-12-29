@@ -59,7 +59,7 @@ public sealed partial class DocumentVersionMigrationTests
             Assert.Equal(third.Column, await MappingColumnAsync(mapId).ConfigureAwait(true));
             if (intoNew is not null)
             {
-                await JournalAsync(third.New, intoNew, hoursAgo: 2).ConfigureAwait(true);
+                await JournalAsync(third.New, intoNew, hoursAgo: 0).ConfigureAwait(true);
             }
 
             await MaterializeAsync(app, s, entityId).ConfigureAwait(true);

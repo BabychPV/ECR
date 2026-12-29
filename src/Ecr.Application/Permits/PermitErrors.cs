@@ -158,68 +158,78 @@ internal static class PermitErrors
 
     /// <summary><c>409 ECR-PRM-4096 changed</c>: токен дозволу чужий.</summary>
     /// <param name="permitId">Дозвіл.</param>
+    /// <param name="number">Number of the permit: the person knows it by this, not by the identifier.</param>
     /// <param name="rowVersion">Актуальний токен.</param>
-    internal static ConcurrencyConflictException Changed(long permitId, string rowVersion)
+    internal static ConcurrencyConflictException Changed(long permitId, string number, string rowVersion)
         => new(
             ErrorCodes.PermitStateConflict,
-            $"Дозвіл {permitId} змінили після того, як його прочитали.",
+            $"The permit {permitId} was changed after it was read.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-PRM-4096.changed",
                 ["id"] = permitId.ToString(CultureInfo.InvariantCulture),
+                ["number"] = number,
                 ["rowVersion"] = rowVersion,
             });
 
     /// <summary><c>409 ECR-PRM-4096 notEditable</c>: закінчений дозвіл не змінюється.</summary>
     /// <param name="permitId">Дозвіл.</param>
-    internal static ConcurrencyConflictException NotEditable(long permitId)
+    /// <param name="number">Number of the permit: the person knows it by this, not by the identifier.</param>
+    internal static ConcurrencyConflictException NotEditable(long permitId, string number)
         => new(
             ErrorCodes.PermitStateConflict,
-            $"Дозвіл {permitId} закінчився і не змінюється.",
+            $"The permit {permitId} has expired and is not changed.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-PRM-4096.notEditable",
                 ["id"] = permitId.ToString(CultureInfo.InvariantCulture),
+                ["number"] = number,
             });
 
     /// <summary><c>409 ECR-PRM-4096 notDraft</c>: дія лише для чернетки.</summary>
     /// <param name="permitId">Дозвіл.</param>
+    /// <param name="number">Number of the permit: the person knows it by this, not by the identifier.</param>
     /// <param name="status">Стан дозволу.</param>
-    internal static ConcurrencyConflictException NotDraft(long permitId, string status)
+    internal static ConcurrencyConflictException NotDraft(long permitId, string number, string status)
         => new(
             ErrorCodes.PermitStateConflict,
-            $"Дозвіл {permitId} у стані {status}: дія можлива лише для чернетки.",
+            $"The permit {permitId} is {status}: only possible for a draft.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-PRM-4096.notDraft",
                 ["id"] = permitId.ToString(CultureInfo.InvariantCulture),
+                ["number"] = number,
                 ["status"] = status,
             });
 
     /// <summary><c>409 ECR-PRM-4096 notActive</c>: дія лише для чинного дозволу.</summary>
     /// <param name="permitId">Дозвіл.</param>
+    /// <param name="number">Number of the permit: the person knows it by this, not by the identifier.</param>
     /// <param name="status">Стан дозволу.</param>
-    internal static ConcurrencyConflictException NotActive(long permitId, string status)
+    internal static ConcurrencyConflictException NotActive(long permitId, string number, string status)
         => new(
             ErrorCodes.PermitStateConflict,
-            $"Дозвіл {permitId} у стані {status}: дія можлива лише для чинного.",
+            $"The permit {permitId} is {status}: only possible for an active one.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-PRM-4096.notActive",
                 ["id"] = permitId.ToString(CultureInfo.InvariantCulture),
+                ["number"] = number,
                 ["status"] = status,
             });
 
     /// <summary><c>409 ECR-PRM-4096 notRenewable</c>: чернетку не поновлюють.</summary>
     /// <param name="permitId">Дозвіл.</param>
-    internal static ConcurrencyConflictException NotRenewable(long permitId)
+    /// <param name="number">Number of the permit: the person knows it by this, not by the identifier.</param>
+    internal static ConcurrencyConflictException NotRenewable(long permitId, string number)
         => new(
             ErrorCodes.PermitStateConflict,
-            $"Дозвіл {permitId} - чернетка: поновлюють лише чинний чи закінчений дозвіл.",
+            $"The permit {permitId} is a draft: only an active or expired permit is renewed.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-PRM-4096.notRenewable",
                 ["id"] = permitId.ToString(CultureInfo.InvariantCulture),
+                ["number"] = number,
             });
 
     /// <summary><c>409 ECR-PRM-4092 overlap</c>: чинний дозвіл того самого номера перетинає вікно.</summary>
@@ -286,15 +296,17 @@ internal static class PermitErrors
 
     /// <summary><c>409 ECR-PRM-4096 inUse</c>: на дозвіл чи його рядки посилаються ззовні.</summary>
     /// <param name="permitId">Дозвіл.</param>
+    /// <param name="number">Number of the permit: the person knows it by this, not by the identifier.</param>
     /// <param name="count">Скільки посилань.</param>
-    internal static ConcurrencyConflictException InUse(long permitId, int count)
+    internal static ConcurrencyConflictException InUse(long permitId, string number, int count)
         => new(
             ErrorCodes.PermitStateConflict,
-            $"На дозвіл {permitId} або його рядки посилаються ({count}): він не видаляється.",
+            $"The permit {permitId} or its rows are referenced ({count}): it is not deleted.",
             new Dictionary<string, object?>
             {
                 ["messageKey"] = "err.ECR-PRM-4096.inUse",
                 ["id"] = permitId.ToString(CultureInfo.InvariantCulture),
+                ["number"] = number,
                 ["count"] = count.ToString(CultureInfo.InvariantCulture),
             });
 

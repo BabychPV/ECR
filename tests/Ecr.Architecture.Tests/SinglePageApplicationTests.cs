@@ -67,7 +67,7 @@ public sealed partial class SinglePageApplicationTests
         {
             ("робота з даними", "/documents/:id"),
             ("конфігурування", "/admin/templates"),
-            // ✎ P-1124-3 (D-NEW): зрізи звітів (/admin/snapshots) прибрано — звітна область у застосунку тепер огляд
+            // ✎ P-1124-3 (D-609): зрізи звітів (/admin/snapshots) прибрано — звітна область у застосунку тепер огляд
             // звітної кампанії; самі звіти — SSRS над сирим шаром rpt.*.
             ("звіти", "/admin/campaign"),
             ("адміністрування", "/admin/security"),

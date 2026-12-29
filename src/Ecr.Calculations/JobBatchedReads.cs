@@ -47,4 +47,29 @@ internal static class JobBatchedReads
             ? await job.OutputScalesAsync(methodologyId, (ids, token) => store.ListOutputScalesForMethodologiesAsync(ids, token), ct)
                 .ConfigureAwait(false)
             : await store.ListOutputScalesAsync(methodologyId, ct).ConfigureAwait(false);
+
+    /// <summary>The conversions of the results of a methodology to the units of their columns; <c>null</c> - there are none.</summary>
+    /// <param name="store">Binding store of the asking branch.</param>
+    /// <param name="units">Unit catalogue of the asking branch.</param>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<Application.Calculations.OutputColumnUnits?> OutputUnitsAsync(
+        ICalculationBindingStore store, IUnitCatalog units, int methodologyId, CancellationToken ct)
+    {
+        IReadOnlyList<OutputColumnUnit>? columns;
+        if (CalculationJobCache.Current is { } job)
+        {
+            columns = await job
+                .OutputColumnUnitsAsync(methodologyId, (ids, token) => store.ListOutputColumnUnitsAsync(ids, token), ct).ConfigureAwait(false);
+        }
+        else
+        {
+            var found = await store.ListOutputColumnUnitsAsync([methodologyId], ct).ConfigureAwait(false);
+            columns = found is not null && found.TryGetValue(methodologyId, out var own) ? own : null;
+        }
+
+        return columns is { Count: > 0 }
+            ? Application.Calculations.OutputColumnUnits.Of(columns, await units.GetAsync(ct).ConfigureAwait(false))
+            : null;
+    }
 }

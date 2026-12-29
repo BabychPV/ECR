@@ -1,6 +1,8 @@
-import type { ColumnDto, RegistryEntryDto, UnitRef } from '@/api/types';
+import type { ColumnDto, RegistryEntryDto } from '@/api/types';
 import { entryLabelsOf } from '@/features/registries/lookupEntryLabels';
+import { unitTextsOf } from '@/features/units/unitTexts';
 import { t } from '@/shared/i18n';
+import { cached, filled, indexOf, type ListIndex } from '@/shared/lists/textIndex';
 import { copiedTextOf, type ListNames } from './listClipboard';
 import { entriesOfLevel } from './lookupLevel';
 
@@ -11,7 +13,9 @@ export type ReadCell = { readonly value: string } | { readonly refused: string }
  * The name, the shown text or the code of a list entry (or a unit) from the buffer → its identifier (`R-01`).
  *
  * ⛔ In an Excel sheet the unit column holds `kg`, and the registry column holds `KZ` or "Kazakhstan", not the internal numbers the person does not
- * know. The match is EXACT only. Nothing is guessed:
+ * know. The text is looked up as written, then without regard to case. Nothing is guessed:
+ * - a unit in another case is taken only when no other unit is written like that, and never when the case makes it another unit
+ *   (`Mg` is a megagram, `mg` a milligram), whether or not the catalog has that other one: the person chooses it;
  * - a text of several entries is refused, unless the block was copied from one of our tables: then `copiedId` tells which of THEM it was;
  * - a bare number is looked up as a code or a name like any text; before, it was taken for the internal number of some entry;
  * - a list that is not here cannot be searched: refused as well.
@@ -45,71 +49,9 @@ export function pastedIdentifier(column: ColumnDto | undefined, lists: ListNames
   };
 }
 
-/** A list by its texts. */
-interface ListIndex {
-  /** Entries with this text: as written; else without regard to case; else by the part of the name before « — » (Excel has only the number). */
-  readonly find: (text: string) => readonly number[];
-  /** For a person: texts that each mean one of these entries. */
-  readonly optionsOf: (ids: readonly number[]) => string;
-}
-
+/** Between the number of an entry and its description. */
 const LeadSeparator = ' — ';
-const MaxOptions = 5;
-
-/** `texts` - every text an entry is found by, the one it is shown with first. */
-function indexOf(items: readonly { readonly id: number; readonly texts: readonly string[]; readonly leads: readonly string[] }[]): ListIndex {
-  const exact = new Map<string, number[]>();
-  const anyCase = new Map<string, number[]>();
-  const byLead = new Map<string, number[]>();
-  const put = (map: Map<string, number[]>, text: string, id: number): void => {
-    const ids = map.get(text);
-    if (ids === undefined) map.set(text, [id]);
-    else if (!ids.includes(id)) ids.push(id);
-  };
-  for (const { id, texts, leads } of items) {
-    for (const text of texts) {
-      put(exact, text, id);
-      put(anyCase, text.toLowerCase(), id);
-    }
-    for (const lead of leads) put(byLead, lead.toLowerCase(), id);
-  }
-  const find = (text: string): readonly number[] => exact.get(text) ?? anyCase.get(text.toLowerCase()) ?? byLead.get(text.toLowerCase()) ?? [];
-  let textsById: ReadonlyMap<number, readonly string[]> | null = null;
-
-  return {
-    find,
-    optionsOf: (ids) => {
-      textsById ??= new Map(items.map((item) => [item.id, item.texts]));
-      const options = ids.slice(0, MaxOptions).map((id) => {
-        const texts = textsById?.get(id) ?? [];
-
-        return texts.find((text) => find(text).length === 1) ?? texts[0] ?? '';
-      });
-
-      return [...new Set(options)].join(', ') + (ids.length > MaxOptions ? ', …' : '');
-    },
-  };
-}
-
-// ⛔ C1-03: an index over the list, not a pass over it for every pasted cell: a registry of thousands of entries × a paste of thousands of cells
-// gave tens of millions of comparisons in a synchronous `onPaste`. Kept as long as the list itself.
-const unitCache = new WeakMap<readonly UnitRef[], ListIndex>();
 const entryCache = new WeakMap<readonly RegistryEntryDto[], ListIndex>();
-
-function cached<T extends object>(cache: WeakMap<T, ListIndex>, list: T, build: () => ListIndex): ListIndex {
-  const known = cache.get(list);
-  if (known !== undefined) return known;
-  const built = build();
-  cache.set(list, built);
-
-  return built;
-}
-
-const filled = (texts: readonly (string | undefined)[]): string[] => texts.map((text) => (text ?? '').trim()).filter((text) => text.length > 0);
-
-/** ⚠ `mW` and `MW` are two units: the case decides first. */
-export const unitTextsOf = (units: readonly UnitRef[]): ListIndex =>
-  cached(unitCache, units, () => indexOf(units.map(({ id, code }) => ({ id, texts: filled([code]), leads: [] }))));
 
 export const entryTextsOf = (entries: readonly RegistryEntryDto[]): ListIndex =>
   cached(entryCache, entries, () => {

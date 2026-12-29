@@ -44,7 +44,8 @@ public sealed partial class DocumentVersionMigrationTests
         var third = s with { TargetVersionId = version };
         var back = s with { TargetVersionId = s.Doc.TemplateVersionId };
 
-        using var app = new EcrApiFactory(sql);
+        // No record of the path: with one the return is known (F187).
+        using var app = new EcrApiFactory(sql) { ExtraServices = new PathlessAuditWriter.Server(isOld: true).Install };
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         await ReportAsync(client, third, dryRun: false, renames: null).ConfigureAwait(true);
         await TypedAsync(db, s, underTheOldCode).ConfigureAwait(true);
@@ -113,13 +114,19 @@ public sealed partial class DocumentVersionMigrationTests
         var watch = new TypedCountWatch();
         using var app = new EcrApiFactory(sql)
         {
-            ExtraServices = services => services.ConfigureDbContext<EcrDbContext>(options => options.AddInterceptors(watch)),
+            ExtraServices = services =>
+            {
+                services.ConfigureDbContext<EcrDbContext>(options => options.AddInterceptors(watch));
+                new PathlessAuditWriter.Server(isOld: true).Install(services);
+            },
         };
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
         await ReportAsync(client, third, dryRun: false, renames: null).ConfigureAwait(true);
         await TypedAsync(db, s, underTheOldCode).ConfigureAwait(true);
         await ReportAsync(client, back, dryRun: false, renames: null).ConfigureAwait(true);
         await ReportAsync(client, s, dryRun: false, ColumnOnlyRenames(s)).ConfigureAwait(true);
+        // B09: the warning about typed numbers does not take the place of what the move did with the mappings of the sources.
+        var mapping = await AddMappingAsync(s.TargetColumns["C1"]).ConfigureAwait(true);
 
         watch.InTransaction.Clear();
         var accepted = await client.PostAsJsonAsync(
@@ -142,6 +149,8 @@ public sealed partial class DocumentVersionMigrationTests
         var message = job.GetProperty("message").GetString();
         Assert.Contains(column, message, StringComparison.Ordinal);
         Assert.Contains("type its number again", message, StringComparison.Ordinal);
+        Assert.Contains("Source mappings moved to the new version: 1; paused mappings left on the old version: 0.", message, StringComparison.Ordinal);
+        Assert.NotEqual(s.TargetColumns["C1"], await MappingColumnAsync(mapping).ConfigureAwait(true));
 
         var details = await db.Database
             .SqlQuery<string>($"SELECT ISNULL(DetailsJson, N'') AS Value FROM aud.SecurityEvent WHERE EventType = N'DocumentVersionMigrated' AND ChangedByUserId = {s.UserId}")
@@ -301,7 +310,9 @@ public sealed partial class DocumentVersionMigrationTests
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains(DocumentVersionMigrationStore.TypedNumbersInDoubtSql, StringComparison.Ordinal))
+            // On Windows the lines of the command end with CRLF, those of the text in the store as its file was checked out.
+            if (command.CommandText.ReplaceLineEndings("\n").Contains(
+                    DocumentVersionMigrationStore.TypedNumbersInDoubtSql.ReplaceLineEndings("\n"), StringComparison.Ordinal))
             {
                 InTransaction.Enqueue(command.Transaction is not null);
             }

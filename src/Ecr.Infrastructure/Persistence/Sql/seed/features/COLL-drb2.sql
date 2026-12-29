@@ -13,7 +13,7 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'err.ECR-CALC-0422.bindingMethodologyNotPublished', N'en', N'Methodology {methodologyCode} has no published version, but it is actively bound to {bindingCount} column(s) of this template version: {bindings}. Recalculation of documents would be rejected as a whole. Publish the methodology or deactivate these bindings.', 1),
-    (N'err.ECR-TMPL-0422.bindingColumnConflict', N'en', N'Column {columnCode} has several active output bindings with the same row predicate ({outputCode}): each row would have two claimants. Narrow the predicate or deactivate one of the bindings.', 1)
+    (N'err.ECR-TMPL-0422.bindingColumnConflict', N'en', N'Column "{columnCode}" has several active output bindings with the same row predicate ({outputCode}): each row would have two claimants. Narrow the predicate or deactivate one of the bindings.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

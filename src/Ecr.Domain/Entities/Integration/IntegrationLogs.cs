@@ -743,6 +743,12 @@ public sealed class JobProgress
     public DateTime UpdatedAt { get; private set; }
     public string? Error { get; private set; }
 
+    /// <summary>
+    /// The whole reason of the failure when <see cref="Error"/> had to leave entries of a list out; <c>null</c> - there is nothing to add. May be long:
+    /// only the details of one job read it, never a list or a poll of a state.
+    /// </summary>
+    public string? ErrorDetails { get; private set; }
+
     /// <summary>Хто поставив задачу; <c>null</c> — системна (Q-156).</summary>
     public int? CreatedByUserId { get; private set; }
 
@@ -952,6 +958,7 @@ public sealed class JobProgress
         Percent = 0;
         Message = null;
         Error = null;
+        ErrorDetails = null;
         ErrorCode = null;
         UpdatedAt = utcNow;
 
@@ -978,6 +985,7 @@ public sealed class JobProgress
         Percent = 0;
         Message = null;
         Error = null;
+        ErrorDetails = null;
         ErrorCode = null;
         StartedAt = utcNow;
         UpdatedAt = utcNow;
@@ -999,12 +1007,23 @@ public sealed class JobProgress
         HeartbeatAt = utcNow;
     }
 
+    /// <summary>Limit of <see cref="ErrorDetails"/>.</summary>
+    public const int MaxErrorDetailsLength = 100_000;
+
+    /// <summary>
+    /// The whole reason as it may be stored. A longer one is left out: the end of it cut off would show a piece of an envelope, and
+    /// <see cref="Error"/> tells the reason anyway.
+    /// </summary>
+    /// <param name="details">The whole reason.</param>
+    public static string? WithinDetails(string? details) => details is { Length: > MaxErrorDetailsLength } ? null : details;
+
     /// <summary>Фіксує завершення задачі.</summary>
     /// <param name="state">"Succeeded" або "Failed".</param>
     /// <param name="error">Текст помилки при провалі.</param>
     /// <param name="utcNow">Момент завершення в UTC.</param>
     /// <param name="errorCode">Код каталогу помилок при провалі (BE-08).</param>
-    public void Finish(string state, string? error, DateTime utcNow, string? errorCode = null)
+    /// <param name="errorDetails">The whole reason (<see cref="ErrorDetails"/>); <c>null</c> - <paramref name="error"/> is whole.</param>
+    public void Finish(string state, string? error, DateTime utcNow, string? errorCode = null, string? errorDetails = null)
     {
         ArgumentException.ThrowIfNullOrWhiteSpace(state);
 
@@ -1015,6 +1034,7 @@ public sealed class JobProgress
 
         State = state;
         Error = error;
+        ErrorDetails = WithinDetails(errorDetails);
         ErrorCode = errorCode;
         UpdatedAt = utcNow;
         Percent = error is null ? 100 : Percent;

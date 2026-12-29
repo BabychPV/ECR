@@ -138,6 +138,22 @@ public sealed class QuartzJobAdapterRetryTests
         return (context, scheduler);
     }
 
+    /// <summary>H13: the queue in memory hands the whole reason over as the queue in the database does.</summary>
+    /// <remarks>Mutation: <c>JobRetryPolicy.FailureDetails(ex)</c> in <c>QuartzJobAdapter</c> replaced by <c>null</c>.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "H13")]
+    public async Task A_long_refusal_is_finished_with_the_whole_reason()
+    {
+        var (adapter, progress) = Adapter<WorkerLongRefusalJob>();
+        var (context, _) = ContextAt(0, typeof(WorkerLongRefusalJob));
+
+        await Assert.ThrowsAsync<JobExecutionException>(() => adapter.Execute(context));
+
+        var finish = Assert.Single(progress.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(IJobProgressStore.FinishAsync));
+        Assert.Contains("SHEET20: ", Assert.IsType<string>(finish.GetArguments()[^1]), StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Finding", "T10-40")]

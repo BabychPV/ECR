@@ -75,7 +75,7 @@ describe('CoverageCard — нічна перевірка «поза межею»
     });
     render(<Card />);
 
-    const cell = await screen.findByText('202607');
+    const cell = await screen.findByText('July 2026');
     const block = await nightlyBlock();
     expect(block.contains(cell)).toBe(true);
     expect(within(block).getByRole('rowheader').textContent).toContain('1.');
@@ -98,12 +98,12 @@ describe('CoverageCard — нічна перевірка «поза межею»
       [{ sourceOrdinal: 1, viewName: 'v_T', periodKey: 202611, rows: 5 }],
     );
     render(<Card />);
-    await screen.findByText('202607');
+    await screen.findByText('July 2026');
 
     await userEvent.click(screen.getByRole('button'));
 
-    expect(await screen.findByText('202611')).toBeTruthy();
-    expect(screen.queryByText('202607')).toBeNull();
+    expect(await screen.findByText('November 2026')).toBeTruthy();
+    expect(screen.queryByText('July 2026')).toBeNull();
     expect(document.querySelector('[data-dataset-range-check]')).toBeNull();
   });
 });

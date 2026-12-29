@@ -1,4 +1,6 @@
 // src/Ecr.Application/Ports/ISourceIssueReader.cs
+using Ecr.Domain.Enums;
+
 namespace Ecr.Application.Ports;
 
 /// <summary>
@@ -38,6 +40,12 @@ public sealed record SourceIssueRow(
     /// </summary>
     public bool DataChanged { get; init; }
 
+    /// <summary>What the periods of the project of the source are; <c>null</c> - not known (the source is gone).</summary>
+    public PeriodKind? SourcePeriodKind { get; init; }
+
+    /// <summary>The period of the source that has the month: 202602 for April in a project of quarters.</summary>
+    public int SourceOwnerPeriodKey => SourcePeriods.OwnerOf(SourcePeriodKind, SourcePeriodKey);
+
     /// <summary>
     /// The approved sheets of the consumer that hold the older numbers, when the month as a whole is not approved or its sheets were
     /// calculated apart; <c>null</c> - the row is about the whole month. The caller names only sheets the reader may see.
@@ -65,7 +73,7 @@ public sealed record SourceIssueRow(
                 ApprovedAt = rows.Min(r => r.ApprovedAt),
                 ApprovedSheets = rows.Any(r => r.ApprovedSheets is null)
                     ? null
-                    : [.. rows.SelectMany(r => r.ApprovedSheets!).DistinctBy(s => s.SheetDefId)],
+                    : [.. rows.SelectMany(r => r.ApprovedSheets!).DistinctBy(s => (s.SheetDefId, s.SheetCopyId))],
                 PerSource = rows,
             };
     }
@@ -73,8 +81,9 @@ public sealed record SourceIssueRow(
 
 /// <summary>An approved sheet whose source changed since.</summary>
 /// <param name="SheetDefId">Sheet (visibility).</param>
-/// <param name="NameL10n">Its name.</param>
-public sealed record SourceIssueSheet(int SheetDefId, Ecr.Domain.ValueObjects.LocalizedText NameL10n);
+/// <param name="NameL10n">Its name in the document; with its number when the sheet has copies.</param>
+/// <param name="SheetCopyId">The copy; <c>null</c> - the original.</param>
+public sealed record SourceIssueSheet(int SheetDefId, Ecr.Domain.ValueObjects.LocalizedText NameL10n, long? SheetCopyId = null);
 
 /// <summary>A period of a document whose source changed after an approval, for the document list.</summary>
 /// <param name="PeriodKey">Period of the document.</param>
@@ -98,7 +107,32 @@ public sealed record SourceEmptyMonthRow(
     string SourceProjectCode,
     string SourceDocumentKey,
     IReadOnlyList<SourceEmptyMonthConsumerRow> Rows,
-    string Kind = ISourceIssueReader.SourceMonthEmpty);
+    string Kind = ISourceIssueReader.SourceMonthEmpty)
+{
+    /// <inheritdoc cref="SourceIssueRow.SourcePeriodKind" />
+    public PeriodKind? SourcePeriodKind { get; init; }
+
+    /// <inheritdoc cref="SourceIssueRow.SourceOwnerPeriodKey" />
+    public int SourceOwnerPeriodKey => SourcePeriods.OwnerOf(SourcePeriodKind, SourcePeriodKey);
+}
+
+/// <summary>The period of a project that has a month.</summary>
+public static class SourcePeriods
+{
+    /// <summary>The same rule as the way back, from a period to its months.</summary>
+    /// <param name="kind">Kind of the periods; <c>null</c> - not known: the month itself.</param>
+    /// <param name="monthKey">Month, <c>yyyyMM</c>.</param>
+    public static int OwnerOf(PeriodKind? kind, int monthKey)
+    {
+        var (year, month) = (monthKey / 100, monthKey % 100);
+        return (year * 100) + kind switch
+        {
+            PeriodKind.Yearly => 1,
+            PeriodKind.Quarterly => ((month - 1) / 3) + 1,
+            _ => month,
+        };
+    }
+}
 
 /// <summary>✎ land-gas-silent-zero: рядок споживача, порахований на порожньому складі.</summary>
 /// <param name="TableDefId">Таблиця (видимість).</param>

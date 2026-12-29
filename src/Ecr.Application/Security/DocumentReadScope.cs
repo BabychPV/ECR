@@ -697,6 +697,13 @@ public sealed class DocumentReadScope
                ? InPeriod(new PeriodKey(month)).SeesWholeSheet(sheetDefId)
                : _period is { } own && Enumerable.Range(1, 12).All(m => InPeriod(PeriodKey.Create(own.Year, m)).SeesWholeSheet(sheetDefId)));
 
+    /// <summary>The sheets with the code of this one in the other versions of the template that the project uses.</summary>
+    /// <param name="sheetDefId">Sheet.</param>
+    public IEnumerable<int> InOtherVersions(int sheetDefId)
+        => _sheetCodes.TryGetValue(sheetDefId, out var code)
+            ? _sheetCodes.Where(s => s.Key != sheetDefId && s.Value == code).Select(s => s.Key)
+            : [];
+
     /// <summary>Те саме за кодом аркуша (журнал погоджень знає код, а не ідентифікатор).</summary>
     /// <param name="sheetCode">Код аркуша.</param>
     /// <remarks>Код, якого знімок не знає, — невидимий (закрито за замовчуванням).</remarks>
@@ -748,6 +755,19 @@ public sealed class DocumentReadScope
 
         return true;
     }
+
+    /// <summary>
+    /// F327: may the reader see a column whose id is known, in a period. The id says which version the month is on, so a column renamed by a move
+    /// is decided by its own version. A column the structure does not have is decided by the codes, as <see cref="CanReadColumnCodeIn"/> does.
+    /// </summary>
+    /// <param name="columnDefId">Column of the place; <c>null</c> - not known.</param>
+    /// <param name="tableCode">Code of its table.</param>
+    /// <param name="columnCode">Code of the column.</param>
+    /// <param name="period">Period of the data.</param>
+    public bool CanReadColumnIn(int? columnDefId, string tableCode, string columnCode, PeriodKey period)
+        => columnDefId is { } id && _tableOfColumn.ContainsKey(id)
+            ? InPeriod(period).CanReadColumn(id)
+            : CanReadColumnCodeIn(tableCode, columnCode, period);
 
     /// <summary>Усі таблиці структури (для пошуку прив'язок результатів методологій).</summary>
     public IReadOnlyList<int> TableIds() => [.. _sheetOfTable.Keys.Order()];

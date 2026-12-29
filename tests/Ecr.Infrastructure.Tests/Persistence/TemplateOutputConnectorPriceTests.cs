@@ -23,7 +23,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// version without an unconnected column costs one.
 /// </summary>
 [Collection("SqlServer")]
-public sealed class TemplateOutputConnectorPriceTests(SqlServerFixture sql)
+public sealed partial class TemplateOutputConnectorPriceTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 2, 1, 12, 0, 0, DateTimeKind.Utc);
 
@@ -63,6 +63,29 @@ public sealed class TemplateOutputConnectorPriceTests(SqlServerFixture sql)
         Assert.Equal((1, 10), (await MarksAsync(small), await MarksAsync(large)));
         Assert.True(ten.Commands <= one.Commands, $"1: {one.Commands}, 10: {ten.Commands}\n{ten.Text}");
         Assert.InRange(one.Commands - plain.Commands, 1, 5); // Few or many documents, the months, the sheets, the entries.
+    }
+
+    /// <summary>
+    /// The mark of a month whose first calculation is going on is written with the publication: it is there also when the process stops right after the commit.
+    /// </summary>
+    /// <remarks>Mutation: look for running calculations only after the commit - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F230")]
+    public async Task A_first_calculation_that_goes_on_is_marked_in_the_transaction_of_the_publication()
+    {
+        var stand = await ArrangeAsync(columns: 1, documents: 1, methodologies: 1);
+        await using (var db = sql.CreateContext())
+        {
+            db.CalculationRuns.Add(new CalculationRun(
+                stand.Document.ProjectId, stand.Document.PeriodKey.Value, triggeredByUserId: null, Now.AddMinutes(-5), stand.Document.DocumentId));
+            await db.SaveChangesAsync();
+        }
+
+        await ConnectAsync(stand);
+
+        Assert.Equal(1, await MarksAsync(stand));
     }
 
     /// <summary>Every document of the project has the table and a current run in the month.</summary>
@@ -211,7 +234,8 @@ public sealed class TemplateOutputConnectorPriceTests(SqlServerFixture sql)
             version.SetScript(text.ToString(), ScriptCompiler.Hash(text.ToString()));
             methodology.AddVersion(version);
             await db.SaveChangesAsync();
-            methodology.PublishVersion(version, 1, "test", new DateOnly(2026, 1, 1), testsPassed: true, Now);
+            // Before the calculations of the stand: a methodology published after them would mark the months by itself.
+            methodology.PublishVersion(version, 1, "test", new DateOnly(2026, 1, 1), testsPassed: true, Now.AddDays(-1));
             await db.SaveChangesAsync();
         }
 

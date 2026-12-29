@@ -1,3 +1,4 @@
+using Ecr.Application.Documents.VersionMigration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.ValueObjects;
 
@@ -24,6 +25,31 @@ public interface IFormulaOverrideStore
 
     /// <summary>Чи є позначки ручних значень у документах версії шаблону (EXISTS; кешує викликач на ревізію знімка).</summary>
     public Task<bool> AnyForVersionAsync(int templateVersionId, CancellationToken ct);
+
+    /// <summary>Those of the columns that neither a rollup nor a methodology fills (<see cref="ColumnFillers"/>).</summary>
+    /// <param name="columns">Columns without a formula.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<ColumnWithoutFormula>> WithoutFillerAsync(IReadOnlyList<ColumnWithoutFormula> columns, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<ColumnWithoutFormula>>([]);
+
+    /// <summary>
+    /// The calculated numbers of a month that stand in such columns, by the rule of the move of a project: not a typed one, and none of a submitted or an
+    /// approved sheet. Whether the month is closed the caller knows. One command.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="approvals"><c>false</c> - the version has no approval, so an old one holds nothing.</param>
+    /// <param name="columns">Columns.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<NumberWithoutFormula>> ReadNumbersWithoutFormulaAsync(
+        long documentId, PeriodKey periodKey, bool approvals, IReadOnlyList<ColumnWithoutFormula> columns, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<NumberWithoutFormula>>([]);
+
+    /// <summary>The parts by permit that divided the numbers of these cells of a month go, as in the move of a project. One command.</summary>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="cells">Cells that were emptied.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task ForgetPermitPartsAsync(PeriodKey periodKey, IReadOnlyCollection<CellAddress> cells, CancellationToken ct) => Task.CompletedTask;
 
     /// <summary>Позначки екземпляра таблиці (лише наявних рядків) з іменем автора — для підказки в сітці.</summary>
     public Task<IReadOnlyList<FormulaOverrideMark>> ReadInstanceAsync(

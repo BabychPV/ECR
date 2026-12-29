@@ -39,9 +39,13 @@ public sealed class DocumentRecalculateDenialTests(SqlServerFixture sql)
         // вікном проєкту; ключ, сира причина й текст кажуть про вікно (було periodClosed / PeriodClosed / «Period … is closed»).
         Assert.Equal("WindowClosed", problem.GetProperty("denial").GetString());
         Assert.StartsWith(
-            $"The project window has ended: period {problem.GetProperty("periodKey").GetInt32()} is no longer recalculated",
+            $"The project window has ended: period {MonthName(problem.GetProperty("periodKey").GetInt32())} is no longer recalculated",
             problem.GetProperty("detail").GetString(), StringComparison.Ordinal);
     }
+
+    /// <summary>The month as the refusal names it (F299); the raw number stays in <c>periodKey</c>.</summary>
+    private static string MonthName(int periodKey)
+        => new DateOnly(periodKey / 100, periodKey % 100, 1).ToString("MMMM yyyy", System.Globalization.CultureInfo.InvariantCulture);
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]

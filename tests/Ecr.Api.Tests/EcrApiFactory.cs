@@ -235,6 +235,11 @@ public sealed class EcrApiFactory(
                 .AddHttpClient(PiWebApiAuthentication.NegotiateClientName)
                 .ConfigurePrimaryHttpMessageHandler(() => new OfflineSourceHandler(SourceCalls, SourceRequests));
 
+            if (CachesStay)
+            {
+                PinnedCaches.Keep(services);
+            }
+
             // ⚠ Решта строків — з конфігурації, як у проді; підмінюється лише
             // вікно ревізії. Пізніша реєстрація виграє в `GetRequiredService`.
             if (revisionWindow is { } window)
@@ -324,6 +329,9 @@ public sealed class EcrApiFactory(
     /// (<see cref="RetryingStartupSeed"/>). Для тесту, що псує засіяні дані й перевіряє, що старт їх відновлює.
     /// </summary>
     public bool SeedOnEveryStart { get; init; }
+
+    /// <summary>What this host keeps in memory for some time does not run out (<see cref="PinnedCaches.Keep"/>).</summary>
+    public bool CachesStay { get; init; }
 
     /// <summary>Configuration values for this host only, applied after the defaults above.</summary>
     public IReadOnlyDictionary<string, string> Settings { get; init; } = new Dictionary<string, string>();

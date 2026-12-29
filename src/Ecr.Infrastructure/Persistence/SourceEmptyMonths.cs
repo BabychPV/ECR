@@ -1,4 +1,5 @@
 // src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs
+using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
@@ -11,6 +12,7 @@ using Ecr.Expressions.Binding;
 using Ecr.Expressions.Evaluation;
 using Ecr.Expressions.Parsing;
 using Ecr.Infrastructure.DocumentDependencies;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 
@@ -40,6 +42,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// <para>
 /// ⚠ Немає порожніх місяців (звичайний стан) — лише читання складу з кешу; запити рядків — сталою кількістю на весь виклик,
 /// незалежно від кількості періодів.
+/// The archive is the exception: two more commands for each document with an archived month (<see cref="ArchivedResultsAsync"/>). The live
+/// tables are read before it, so a month brought back exactly in between has no note in that one read; the next read shows it.
 /// </para>
 /// </remarks>
 /// <param name="db">Контекст.</param>
@@ -88,21 +92,6 @@ public sealed class SourceEmptyMonths(
             .ConsumerBindingsByPeriodAsync(db, graph, documentId, periodKeys, ct, includeAny: true).ConfigureAwait(false);
         return (await FindAsync(new() { [documentId] = bindings }, ct).ConfigureAwait(false)).GetValueOrDefault(documentId) ?? [];
     }
-
-    /// <summary>
-    /// The same for many documents, by the same rules. The number of commands does not depend on the number of documents, only on the
-    /// number of source documents they read; without an empty month in them nothing about the documents themselves is read.
-    /// </summary>
-    /// <param name="months">Document - its periods; the project has all of them.</param>
-    /// <param name="ct">Cancellation token.</param>
-    /// <returns>Document - its empty months; a document without one is not in the answer.</returns>
-    internal async Task<Dictionary<long, IReadOnlyList<SourceEmptyMonthRow>>> ListOfDocumentsAsync(
-        IReadOnlyDictionary<long, IReadOnlyList<int>> months, CancellationToken ct)
-        => months.Count == 0 || (await graph.GetAsync(ct).ConfigureAwait(false)).TemplateDependencies.Count == 0
-            ? []
-            : await FindAsync(
-                    await DocumentSourceMonthGate.ConsumerBindingsOfDocumentsAsync(db, graph, months, ct).ConfigureAwait(false), ct)
-                .ConfigureAwait(false);
 
     private async Task<Dictionary<long, IReadOnlyList<SourceEmptyMonthRow>>> FindAsync(
         Dictionary<long, Dictionary<int, List<ConsumerBinding>>> bindings, CancellationToken ct)
@@ -220,10 +209,55 @@ public sealed class SourceEmptyMonths(
     }
 
     /// <summary>
-    /// Рядки документа за періоди, чий актуальний результат дала версія, що читає склад: тексти рядка (у річній розкладці —
-    /// з усіх екземплярів року: статичні колонки живуть у місяці-якорі) і введені числа власного екземпляра.
+    /// F313: the same results of the archived months, which lie in the archive; the month and what is said about it stay the same.
     /// </summary>
-    private async Task<List<ConsumerRow>> ConsumerRowsAsync(List<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
+    /// <remarks>
+    /// The archive keeps the results in compressed columns without an index. The month, the document and the runs stand in the text or in a
+    /// parameter, not in a join: so the parts of other months are left out unread. Without an archived month this is one short command.
+    /// Do not join it into the statement of the live results: for one month that costs the same, but for 40 months the server copies the archive
+    /// into a worktable: 77,077 pages against 849 (SQL 2025).
+    /// </remarks>
+    private async Task<List<ResultRow>> ArchivedResultsAsync(List<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
+    {
+        var asked = JsonSerializer.Serialize(months.Select(m => m.PeriodKey).Distinct());
+        var archived = (await db.Database.SqlQuery<int>($"""
+                SELECT m.PeriodKey AS Value
+                  FROM OPENJSON({asked}) AS a
+                 INNER LOOP JOIN arc.CalcSnapshotPeriod AS m WITH (FORCESEEK (PK_arc_CalcSnapshotPeriod (PeriodKey))) ON m.PeriodKey = CAST(a.[value] AS int)
+                """)
+            .ToListAsync(ct).ConfigureAwait(false)).ToHashSet();
+        var found = new List<ResultRow>();
+        foreach (var document in months.Where(m => archived.Contains(m.PeriodKey)).GroupBy(m => m.DocumentId, m => m.PeriodKey))
+        {
+            var periods = document.Distinct().Order().ToList();
+            var runs = await ArchivedCalculationSnapshotStore.SnapshotRunsAsync(db, document.Key, periods, ct).ConfigureAwait(false);
+            var effective = periods
+                .SelectMany(p => CurrentRunSelection.Effective([.. runs.Where(r => r.PeriodKey == p)], document.Key, p))
+                .Select(r => r.Id).Distinct().ToList();
+            if (effective.Count == 0)
+            {
+                continue;
+            }
+
+            var sql = $"""
+                SELECT DISTINCT x.DocumentId, x.PeriodKey, x.TableInstanceId AS InstanceId, x.SourceRowKey AS RowKey, x.MethodologyVersionId
+                  FROM arc.CalculationResult AS x
+                 WHERE x.PeriodKey IN ({List(periods)}) AND x.DocumentId = @document AND x.CalculationRunId IN ({List(effective)})
+                   AND x.TableInstanceId IS NOT NULL AND x.SourceRowKey IS NOT NULL
+                """;
+            found.AddRange(await db.Database.SqlQueryRaw<ResultRow>(sql, new SqlParameter("@document", document.Key))
+                .ToListAsync(ct).ConfigureAwait(false));
+        }
+
+        return found;
+
+        static string List<T>(IEnumerable<T> values)
+            where T : IFormattable
+            => string.Join(',', values.Select(v => v.ToString(null, CultureInfo.InvariantCulture)));
+    }
+
+    /// <summary>The rows with a current result in the asked months, live and archived.</summary>
+    internal async Task<IReadOnlyList<ResultRow>> CurrentResultsAsync(List<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
     {
         var asked = JsonSerializer.Serialize(months.Select(m => new { d = m.DocumentId, p = m.PeriodKey }));
 
@@ -246,24 +280,44 @@ public sealed class SourceEmptyMonths(
                                                   WHERE own.Status = N'Current' AND own.ProjectId = d.ProjectId AND own.PeriodKey = a.P
                                                     AND own.DocumentId = a.D)) AS run
                  INNER LOOP JOIN calc.CalculationResult AS x
-                       WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                       WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
                        ON x.PeriodKey = a.P AND x.DocumentId = a.D AND x.CalculationRunId = run.Id
                  WHERE x.TableInstanceId IS NOT NULL AND x.SourceRowKey IS NOT NULL
                 """)
             .ToListAsync(ct).ConfigureAwait(false);
+        return [.. found.Union(await ArchivedResultsAsync(months, ct).ConfigureAwait(false))];
+    }
+
+    /// <summary>
+    /// Рядки документа за періоди, чий актуальний результат дала версія, що читає склад: тексти рядка (у річній розкладці —
+    /// з усіх екземплярів року: статичні колонки живуть у місяці-якорі) і введені числа власного екземпляра.
+    /// </summary>
+    private async Task<List<ConsumerRow>> ConsumerRowsAsync(List<(long DocumentId, int PeriodKey)> months, CancellationToken ct)
+    {
+        var found = await CurrentResultsAsync(months, ct).ConfigureAwait(false);
         if (found.Count == 0)
         {
             return [];
         }
 
-        var instances = JsonSerializer.Serialize(found.Select(r => (r.PeriodKey, r.InstanceId)).Distinct().Select(i => new { p = i.PeriodKey, i = i.InstanceId }));
+        var instances = JsonSerializer.Serialize(found.Select(r => (r.PeriodKey, r.InstanceId, r.DocumentId)).Distinct().Select(i => new { p = i.PeriodKey, i = i.InstanceId, d = i.DocumentId }));
         var tables = await db.Database.SqlQuery<InstanceTable>($"""
-                SELECT i.Id, i.TableDefId, i.SheetCopyId, t.Code, CAST(CASE WHEN v.Layout = {(int)TemplateLayout.YearWithMonthColumns} THEN 1 ELSE 0 END AS bit) AS YearLayout
-                  FROM OPENJSON({instances}) WITH (P int '$.p', I bigint '$.i') AS a
-                 INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id))) ON i.PeriodKey = a.P AND i.Id = a.I
+                SELECT i.Id, i.TableDefId, i.SheetCopyId, t.Code,
+                       CAST(CASE WHEN v.Layout = {(int)TemplateLayout.YearWithMonthColumns} AND p.PeriodKind = {(int)PeriodKind.Monthly} THEN 1 ELSE 0 END AS bit) AS YearLayout
+                  FROM OPENJSON({instances}) WITH (P int '$.p', I bigint '$.i', D bigint '$.d') AS a
+                 CROSS APPLY (SELECT live.Id, live.TableDefId, live.SheetCopyId, live.DocumentId
+                                FROM doc.TableInstance AS live WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id)))
+                               WHERE live.PeriodKey = a.P AND live.Id = a.I
+                              UNION ALL
+                              SELECT old.Id, old.TableDefId, old.SheetCopyId, old.DocumentId
+                                FROM arc.TableInstance AS old WITH (FORCESEEK (IX_arc_TableInstance_Document (DocumentId)))
+                               WHERE old.DocumentId = a.D AND old.PeriodKey = a.P AND old.Id = a.I
+                                 AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS live WHERE live.PeriodKey = a.P AND live.Id = a.I)) AS i
                  INNER JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
                  INNER JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
                  INNER JOIN cfg.TemplateVersion AS v ON v.Id = s.TemplateVersionId
+                 INNER JOIN doc.Document AS d ON d.Id = i.DocumentId
+                 INNER JOIN doc.Project AS p ON p.Id = d.ProjectId
                 """)
             .ToDictionaryAsync(i => i.Id, ct).ConfigureAwait(false);
         var reads = await ReadersAsync(
@@ -281,7 +335,7 @@ public sealed class SourceEmptyMonths(
             return [];
         }
 
-        // The cells of the wanted rows alone. In the year layout the static columns live in the first month, so all months of the year are read.
+        // The cells of the wanted rows alone. In the year layout of a project of months the static columns live in the first month, so all months of the year are read.
         var rows = JsonSerializer.Serialize(wanted
             .GroupBy(w => (w.DocumentId, tables[w.InstanceId].TableDefId, Year: w.PeriodKey / 100))
             .Select(g => new
@@ -308,6 +362,22 @@ public sealed class SourceEmptyMonths(
                        ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
                  INNER LOOP JOIN cfg.ColumnDef AS col ON col.Id = c.ColumnDefId
                  WHERE c.IsEmpty = 0
+                   AND (c.ValueString IS NOT NULL OR c.ValueRegistryEntryId IS NOT NULL OR (c.ValueNumeric IS NOT NULL AND c.IsCalculated = 0))
+                UNION ALL
+                SELECT a.D, i.PeriodKey, i.Id, i.TableDefId, i.SheetCopyId, r.RowKey, c.ValueString, CAST(c.ValueRegistryEntryId AS bigint), col.Code,
+                       CASE WHEN c.IsCalculated = 0 THEN c.ValueNumeric END, CASE WHEN col.IsMonthColumn = 1 THEN col.MonthNumber END
+                  FROM OPENJSON({rows}) WITH (D bigint '$.d', T int '$.t', Months nvarchar(max) '$.m' AS JSON, RowKeys nvarchar(max) '$.r' AS JSON) AS a
+                 CROSS APPLY OPENJSON(a.Months) AS m
+                 INNER LOOP JOIN arc.TableInstance AS i WITH (FORCESEEK (IX_arc_TableInstance_Document (DocumentId, TableDefId, PeriodKey)))
+                       ON i.PeriodKey = CAST(m.[value] AS int) AND i.DocumentId = a.D AND i.TableDefId = a.T
+                 CROSS APPLY OPENJSON(a.RowKeys) AS k
+                 INNER LOOP JOIN arc.TableRow AS r WITH (FORCESEEK (IX_arc_TableRow_Instance (PeriodKey, TableInstanceId, RowKey)))
+                       ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = CAST(k.[value] AS nvarchar(100)) AND r.IsDeleted = 0
+                 INNER LOOP JOIN arc.CellValue AS c WITH (FORCESEEK (IX_arc_CellValue_Row (PeriodKey, TableRowId)))
+                       ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+                 INNER LOOP JOIN cfg.ColumnDef AS col ON col.Id = c.ColumnDefId
+                 WHERE c.IsEmpty = 0
+                   AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS live WHERE live.PeriodKey = i.PeriodKey AND live.Id = i.Id)
                    AND (c.ValueString IS NOT NULL OR c.ValueRegistryEntryId IS NOT NULL OR (c.ValueNumeric IS NOT NULL AND c.IsCalculated = 0))
                 """)
             .ToListAsync(ct).ConfigureAwait(false);
@@ -608,7 +678,7 @@ public sealed class SourceEmptyMonths(
                 from d in db.Documents.AsNoTracking()
                 where ids.Contains(d.Id)
                 join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                select new { d.Id, p.Code, d.BusinessKey })
+                select new { d.Id, p.Code, d.BusinessKey, p.PeriodKind })
             .ToDictionaryAsync(d => d.Id, ct).ConfigureAwait(false);
 
         return
@@ -618,14 +688,17 @@ public sealed class SourceEmptyMonths(
                 .Where(f => f.Source is { } id && facts.ContainsKey(id))
                 .Select(f => (f.Month.DocumentId, new SourceEmptyMonthRow(
                     f.Month.PeriodKey, f.Month.Month, (f.Month.Year * 100) + f.Month.Month, f.Source!.Value,
-                    facts[f.Source.Value].Code, facts[f.Source.Value].BusinessKey, f.Rows, f.Kind))),
+                    facts[f.Source.Value].Code, facts[f.Source.Value].BusinessKey, f.Rows, f.Kind)
+                {
+                    SourcePeriodKind = facts[f.Source.Value].PeriodKind,
+                })),
         ];
     }
 
     private sealed record EmptyMonth(long DocumentId, int PeriodKey, int Year, int Month, ConsumerBinding Binding, IReadOnlyList<string> Streams);
 
     /// <summary>A row with a result of a methodology version.</summary>
-    private sealed record ResultRow(long DocumentId, int PeriodKey, long InstanceId, string RowKey, int MethodologyVersionId);
+    internal sealed record ResultRow(long DocumentId, int PeriodKey, long InstanceId, string RowKey, int MethodologyVersionId);
 
     /// <summary>The table of an instance.</summary>
     private sealed record InstanceTable(long Id, int TableDefId, long? SheetCopyId, string Code, bool YearLayout);

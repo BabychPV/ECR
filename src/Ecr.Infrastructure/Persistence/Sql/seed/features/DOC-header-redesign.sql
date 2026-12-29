@@ -2,8 +2,8 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'document.strip.label', N'ru', N'Месяцы {year}'),
-    (N'document.strip.label', N'kz', N'{year} жылдың айлары')
+    (N'document.strip.label', N'ru', N'Периоды {year}'),
+    (N'document.strip.label', N'kz', N'{year} жылдың кезеңдері')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -12,7 +12,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'document.strip.label', N'en', N'Months of {year}', 1)
+    (N'document.strip.label', N'en', N'Periods of {year}', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

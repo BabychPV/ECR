@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useRef, useState, type ComponentProps, type JSX } from 'react';
+import { Suspense, useEffect, useRef, useState, type ComponentProps, type JSX } from 'react';
 import { Anchor, Button, Divider, Modal, Stack, Text } from '@mantine/core';
 import { notifications } from '@mantine/notifications';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
@@ -16,9 +16,10 @@ import { locksDataActions, type DocumentLock } from '@/features/documents/docume
 import { recalcBlockOf, serverEligibility } from './recalcAvailability';
 import { calcStatusKey, calcStatusQuery, refreshRuns } from '@/features/documents/calcStatus/useDocumentCalcStatus';
 import { onlyOtherMonths, OwedKind } from '@/features/documents/calcStatus/calcStatusModel';
+import { afterFormulasText } from '@/features/documents/calcStatus/afterFormulasText';
 import { useJobFollowed } from '@/features/documents/calcStatus/followedJobs';
 import { calculationIssuesKey, calculationIssuesYearKey, getCalculationIssues } from '@/features/calculationIssues/api';
-import { issueWarningCount } from './issueWarning';
+import { issueWarningCount, sourceChangedPeriods } from './issueWarning';
 import { invalidateSlices } from '@/features/grid/sliceCache';
 import { refreshSheetWorkflow } from './refreshSheetWorkflow';
 import { useStatusStale } from './statusStale';
@@ -30,11 +31,15 @@ import {
   editedMonths,
   editedPeriods,
   fetchSourceImpact,
+  holdsMonths,
   impactRefusal,
   isEditNoticeSuppressed,
+  joinedImpact,
+  joinMonths,
   recalculateApprovedDependents,
   suppressEditNotice,
   type ConfirmedImpact,
+  type EditImpact,
   type SourceImpact,
   type SourceImpactAction,
 } from './sourceImpact';
@@ -55,7 +60,7 @@ import { editsDeferToServer, isEditable } from './sheetEditability';
 import { GrantOrder, meetsGrant, type GrantLevelName } from './grantLevels';
 import { roleGrantsApply } from '@/features/documents/projectGrant';
 import { t } from '@/shared/i18n';
-import { formatPeriodKey } from '@/shared/format';
+import { periodNameOf, usePeriodName, type PeriodName } from '@/features/documents/documentPeriod';
 import { DisabledReason } from '@/features/common/DisabledReason';
 import {
   guardSubmitNeedsInput,
@@ -66,13 +71,14 @@ import {
 } from './submitGuide';
 import { withdrawNotice } from '@/features/documents/notices/noticeStore';
 import { isRequiredInputsRefusal, refreshAllRequiredInputs } from '@/features/grid/requiredInputsServer';
+import { InlineNotLoaded, PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * The failure reason of an unsuccessful recalculation in the toast is a separate chunk (`D-132`): it appears only when the
  * background job fails, and `SheetActions` sits inside the `DocumentPage`/`PeriodsPage` budget.
  */
-const LazyJobFailureView = lazy(async () => ({ default: (await import('@/features/jobs/JobFacts')).JobFailure }));
-const RetiredReadsNotice = lazy(() => import('@/features/documents/retiredReads/RetiredReadsNotice'));
+const LazyJobFailureView = lazyPart(async () => ({ default: (await import('@/features/jobs/JobFacts')).JobFailure }), InlineNotLoaded);
+const RetiredReadsNotice = lazyPart(() => import('@/features/documents/retiredReads/RetiredReadsNotice'), PanelNotLoaded);
 
 /** The same props as `JobFailure`: the toast carries the code and correlation (`X-04`), while the component code appears only on failure. */
 function JobFailure(props: ComponentProps<typeof LazyJobFailureView>): JSX.Element {
@@ -318,6 +324,7 @@ const RequiredGrant: Readonly<Record<'submit' | 'approve' | 'reject', GrantLevel
  */
 export function SheetActions(props: SheetActionsProps): JSX.Element {
   const actions = useSheetActions(props);
+  const periodLabel = usePeriodName();
   const { recalculate, submit, approve, reject, reopen, recall } = actions;
   const hasAnyAction =
     recalculate !== null || submit !== null || approve !== null || reject !== null || reopen !== null || recall.length > 0;
@@ -380,7 +387,7 @@ export function SheetActions(props: SheetActionsProps): JSX.Element {
             aria-disabled={submit.checking || submit.blockedReason !== null || undefined}
             aria-busy={submit.checking || undefined}
           >
-            {submitLabel(submit.periodKey)}
+            {submitLabel(submit.periodKey, periodLabel)}
           </Button>
         </Hint>
       )}
@@ -405,7 +412,7 @@ export function SheetActions(props: SheetActionsProps): JSX.Element {
             {...staleProps}
             {...(approve.blockedReason !== null ? { 'data-disabled': true, 'aria-disabled': true } : {})}
           >
-            {decisionLabel('approve', approve.periodKey)}
+            {decisionLabel('approve', approve.periodKey, periodLabel)}
           </Button>
         </Hint>
       )}
@@ -415,7 +422,7 @@ export function SheetActions(props: SheetActionsProps): JSX.Element {
           next to outlined ones read as a button of a different size. */}
       {reject !== null && (
         <Button color="statusError" variant="outline" onClick={reject.ask} {...staleProps}>
-          {decisionLabel('reject', reject.periodKey)}
+          {decisionLabel('reject', reject.periodKey, periodLabel)}
         </Button>
       )}
 
@@ -427,7 +434,7 @@ export function SheetActions(props: SheetActionsProps): JSX.Element {
 
       {recall.map((item) => (
         <Button key={String(item.periodKey ?? 'sheet')} variant="default" onClick={item.ask} {...staleProps}>
-          {decisionLabel('recall', item.periodKey)}
+          {decisionLabel('recall', item.periodKey, periodLabel)}
         </Button>
       ))}
 
@@ -471,14 +478,9 @@ export function RecalculateKbd(): JSX.Element {
   );
 }
 
-/** The period name for the button and the warning; an unknown key - the key itself. */
-export function periodLabel(periodKey: number): string {
-  return formatPeriodKey(periodKey) || String(periodKey);
-}
-
 /** ✎ D-441: "Submit: <period>" - the button names the period it will submit. */
-export function submitLabel(periodKey: number): string {
-  return t('workflow.submitPeriod', { period: periodLabel(periodKey) });
+export function submitLabel(periodKey: number, nameOf: PeriodName): string {
+  return t('workflow.submitPeriod', { period: nameOf(periodKey) });
 }
 
 /** ✎ D-6: the month of the decision target, the list of months to choose from and the choice itself (yearly layout). */
@@ -505,7 +507,7 @@ interface MonthState {
   /** Return an approved month to work. */
   readonly canReturn: boolean;
   /** An HSE400 source month, not yet approved, because of which the server will reject the approval of this (submitted) month. */
-  readonly unapprovedSource: number | null;
+  readonly unapprovedSource: UnapprovedSource | null;
 }
 
 /**
@@ -518,6 +520,15 @@ const isOwnCalculation = (job: { readonly kind: string }): boolean => job.kind !
 function isOwnResultsOld(finding: { readonly messageKey?: string | null } | null | undefined): boolean {
   return finding?.messageKey === 'err.ECR-SUB-4221.staleMethodologyResults';
 }
+
+/** A period of the source that is not approved, and what the periods of its project are: 202602 is February or the second quarter (J17). */
+interface UnapprovedSource {
+  readonly key: number;
+  readonly kind: string | null;
+}
+
+const unapprovedSourceOf = (key: number | null | undefined, kind: string | null | undefined): UnapprovedSource | null =>
+  key == null ? null : { key, kind: kind ?? null };
 
 /** ✎ D-6: the states of the months of the yearly sheet in ascending order - from `monthColumns` (columns of different tables of one month are merged). */
 function monthStatesOf(data: SubmissionTarget | undefined): readonly MonthState[] {
@@ -533,7 +544,7 @@ function monthStatesOf(data: SubmissionTarget | undefined): readonly MonthState[
       canDecide: (seen?.canDecide ?? false) || column.canDecide === true,
       canRecall: (seen?.canRecall ?? false) || column.canRecall === true,
       canReturn: (seen?.canReturn ?? false) || column.canReturn === true,
-      unapprovedSource: seen?.unapprovedSource ?? column.unapprovedSourcePeriodKey ?? null,
+      unapprovedSource: seen?.unapprovedSource ?? unapprovedSourceOf(column.unapprovedSourcePeriodKey, column.unapprovedSourcePeriodKind),
     });
   }
 
@@ -590,7 +601,7 @@ function chooseMonth(options: readonly number[], picked: number | null, preferre
 }
 
 /** ✎ D-6: the decision label with the month - "Approve: April 2026"; without a month (not a yearly layout) - as before. */
-export function decisionLabel(action: 'approve' | 'reject' | 'reopen' | 'recall', periodKey: number | null): string {
+export function decisionLabel(action: 'approve' | 'reject' | 'reopen' | 'recall', periodKey: number | null, nameOf: PeriodName): string {
   if (periodKey === null) {
     return action === 'approve'
       ? t('workflow.approve')
@@ -601,7 +612,7 @@ export function decisionLabel(action: 'approve' | 'reject' | 'reopen' | 'recall'
           : t('workflow.recall');
   }
 
-  const period = periodLabel(periodKey);
+  const period = nameOf(periodKey);
 
   return action === 'approve'
     ? t('workflow.approvePeriod', { period })
@@ -798,6 +809,10 @@ export function useSheetActions({
 }: SheetActionsProps): SheetActionsModel {
   const queryClient = useQueryClient();
   const session = useSession();
+  const periodLabel = usePeriodName();
+  // The source can belong to another project. Without its kind (an older server) only the same period is known to be of the same kind.
+  const sourceLabel = ({ key, kind }: UnapprovedSource, own: number): string =>
+    kind === null && key === own ? periodLabel(key) : periodNameOf(key, kind);
 
   // A snapshot of this render's address: what the operator sees at the moment of the click (N3-01).
   const here: ActionTarget = { sheetDefId, periodKey, sheetName, sheetCopyId };
@@ -1319,49 +1334,108 @@ export function useSheetActions({
   const previousPending = useRef(0);
   // ✎ D-5: the impact is asked for the MONTH(S) of the real edits (month = the edit column, `editedPeriods`), not for the anchor period
   // of the page: the yearly template shows months as columns, and the page always stands on January (the edit slice is anchor too). A month is asked once per screen lifetime.
-  const checkedEditPeriods = useRef(new Set<number>());
+  // F09: where the server gives no owner periods (a page of the whole year), a month not asked about yet is a new question of the same period; `null` - all months.
+  const checkedEditPeriods = useRef(new Map<string, ReadonlySet<number> | null>());
   const editCheckRunning = useRef(false);
-  const [editNoticeState, setEditNotice] = useState<{ impact: SourceImpact; periodKey: number; months: number[] | undefined } | null>(null);
-  const editNotice = editNoticeState?.impact ?? null;
-  const approvedRecalcRequest = useRef<{ hash: string; reason: string; sheetDefId: number; periodKey: number; months: number[] | undefined } | null>(null);
+  const [editNotice, setEditNotice] = useState<readonly EditImpact[] | null>(null);
+  // F09: edits whose approved readers nobody has asked to recalculate yet, by document, sheet and period: the next window names them too, there is no later press.
+  // The page may go over to another document without being built anew, so the keys name the document as well.
+  // An entry leaves only when the server has taken the request, and comes back when the period is edited again.
+  const leftApproved = useRef(new Map<string, { readonly months: readonly number[] | undefined }>());
+  /** Periods of the edits that approved numbers read. */
+  const readByApproved = useRef(new Set<string>());
+  const approvedRecalcRequests = useRef<
+    { key: string; documentId: number; hash: string; reason: string; sheetDefId: number; periodKey: number; months: readonly number[] | undefined }[]
+  >([]);
+  const ownEdits = `${String(documentId)}:${String(sheetDefId)}:`;
 
-  const runApprovedRecalc = (request: { hash: string; reason: string; sheetDefId: number; periodKey: number; months: number[] | undefined }): void => {
-    approvedRecalcRequest.current = null;
-    recalculateApprovedDependents(documentId, request, request.hash, request.reason).then(
-      (result) => showDone(t('sourceImpact.approved.queued', { queued: result.queued })),
-      (error: unknown) => showApiError(error),
-    );
+  const runApprovedRecalc = async (): Promise<void> => {
+    const requests = approvedRecalcRequests.current.map((request) => ({ ...request, left: leftApproved.current.get(request.key) }));
+    approvedRecalcRequests.current = [];
+    let queued: number | null = null;
+    for (const { key, left, ...request } of requests) {
+      try {
+        const result = await recalculateApprovedDependents(request.documentId, request, request.hash, request.reason);
+        queued = (queued ?? 0) + result.queued;
+        // An edit made meanwhile has put another entry in its place: it isn't in this request.
+        if (left !== undefined && leftApproved.current.get(key) === left && holdsMonths(request.months, left.months)) leftApproved.current.delete(key);
+      } catch (error) {
+        showApiError(error);
+      }
+    }
+    if (queued !== null) showDone(t('sourceImpact.approved.queued', { queued }));
+  };
+
+  /** The impact of the edits of a period together with those saved before whose approved readers stay on the old number. */
+  const readEditImpact = async (editedPeriod: number, months: readonly number[] | undefined): Promise<readonly EditImpact[]> => {
+    const own = ownEdits;
+    const asked = [...leftApproved.current].filter(([key]) => key.startsWith(own)).map(([key, { months: before }]) => ({ period: Number(key.slice(own.length)), before }));
+    const same = asked.find((one) => one.period === editedPeriod);
+    const read = async (period: number, wanted: readonly number[] | undefined): Promise<EditImpact | null> => {
+      const impact = await fetchSourceImpact(documentId, { sheetDefId, periodKey: period, sheetCopyId, months: wanted }, 'edit');
+
+      return impact === null || impact.dependentCount === 0 ? null : { periodKey: period, months: wanted, impact };
+    };
+    const now = await read(editedPeriod, same === undefined ? months : joinMonths(same.before, months));
+    if (now === null) return [];
+    const earlier = await Promise.all(asked.filter((one) => one !== same).map((one) => read(one.period, one.before)));
+    if (now.impact.approvedCount > 0) {
+      leftApproved.current.set(`${own}${String(editedPeriod)}`, { months: now.months });
+      readByApproved.current.add(`${own}${String(editedPeriod)}`);
+    }
+
+    return [now, ...earlier.filter((one): one is EditImpact => one !== null && one.impact.approvedCount > 0)];
   };
 
   useEffect(() => {
     const was = previousPending.current;
     previousPending.current = pendingCount;
 
+    const targetOfEdits = (): SubmissionTarget | undefined =>
+      queryClient.getQueryData<SubmissionTarget>(submissionTargetKey(documentId, sheetDefId, periodKey, sheetCopyId));
+    const periodsOfEdits = (): number[] => {
+      const monthColumns = targetOfEdits()?.monthColumns;
+      const edited = editedPeriods(pendingSlices(), Array.isArray(monthColumns) ? monthColumns : undefined);
+      // Without slices (must not happen with pendingCount > 0) - the page period, as before D-5.
+      return edited.length > 0 ? edited : [periodKey];
+    };
+    // ✎ The edit months (yearly HSE400: month = column): the server will show those consumer months that the cascade will calculate (D-572).
+    const monthsOfEdits = (): number[] | undefined => editedMonths(pendingSlices(), targetOfEdits()?.monthColumnCodes);
+
+    // F09: a period edited again after the request for its approved readers waits for the next one.
+    if (pendingCount > 0 && sheetCopyId === null) {
+      for (const p of periodsOfEdits()) {
+        const key = `${ownEdits}${String(p)}`;
+        if (!readByApproved.current.has(key)) continue;
+        const left = leftApproved.current.get(key);
+        leftApproved.current.set(key, { months: left === undefined ? monthsOfEdits() : joinMonths(left.months, monthsOfEdits()) });
+      }
+    }
+
     // There is an edit (a new value in the slice): ask the impact for every not-yet-asked month of edits, once per sheet during the screen
     // lifetime; show the first month with dependents. Sequentially, so as not to flood the server or open several dialogs.
-    if (pendingCount > 0 && sheetCopyId === null && editNoticeState === null && !editCheckRunning.current && !isEditNoticeSuppressed(documentId, sheetDefId)) {
+    if (pendingCount > 0 && sheetCopyId === null && editNotice === null && !editCheckRunning.current && !isEditNoticeSuppressed(documentId, sheetDefId)) {
       const nextPeriod = (): number | undefined => {
-        const target = queryClient.getQueryData<SubmissionTarget>(submissionTargetKey(documentId, sheetDefId, periodKey, sheetCopyId));
-        const edited = editedPeriods(pendingSlices(), Array.isArray(target?.monthColumns) ? target.monthColumns : undefined);
-        // Without slices (must not happen with pendingCount > 0) - the page period, as before D-5.
-        return (edited.length > 0 ? edited : [periodKey]).find((p) => !checkedEditPeriods.current.has(p));
-      };
-      // ✎ The edit months (yearly HSE400: month = column): the server will show those consumer months that the cascade will calculate (D-572).
-      const monthsOfEdits = (): number[] | undefined => {
-        const target = queryClient.getQueryData<SubmissionTarget>(submissionTargetKey(documentId, sheetDefId, periodKey, sheetCopyId));
-        return editedMonths(pendingSlices(), target?.monthColumnCodes);
+        const byMonths = (targetOfEdits()?.monthColumns ?? []).length === 0;
+        const months = monthsOfEdits();
+        return periodsOfEdits().find((p) => {
+          const checked = checkedEditPeriods.current.get(`${ownEdits}${String(p)}`);
+
+          return checked === undefined || (byMonths && checked !== null && (months === undefined || months.some((month) => !checked.has(month))));
+        });
       };
       if (nextPeriod() !== undefined) {
         editCheckRunning.current = true;
         void (async () => {
           try {
             for (let p = nextPeriod(); p !== undefined; p = nextPeriod()) {
-              checkedEditPeriods.current.add(p);
-              if (isEditNoticeSuppressed(documentId, sheetDefId)) break;
               const months = monthsOfEdits();
-              const impact = await fetchSourceImpact(documentId, { sheetDefId, periodKey: p, sheetCopyId, months }, 'edit');
-              if (impact !== null && impact.dependentCount > 0) {
-                setEditNotice({ impact, periodKey: p, months });
+              const key = `${ownEdits}${String(p)}`;
+              checkedEditPeriods.current.set(key, months === undefined ? null : new Set([...(checkedEditPeriods.current.get(key) ?? []), ...months]));
+              if (isEditNoticeSuppressed(documentId, sheetDefId)) break;
+              const parts = await readEditImpact(p, months);
+              if (parts.length > 0) {
+                setEditNotice(parts);
                 break;
               }
             }
@@ -1373,8 +1447,8 @@ export function useSheetActions({
     }
 
     // The edits are saved (there were some → none): perform the deferred recalculation of approved ones.
-    if (was > 0 && pendingCount === 0 && approvedRecalcRequest.current !== null) {
-      runApprovedRecalc(approvedRecalcRequest.current);
+    if (was > 0 && pendingCount === 0 && approvedRecalcRequests.current.length > 0) {
+      void runApprovedRecalc();
     }
   }, [pendingCount]);
   // ✎ UI-14: the actions became a model for the document panel - the spinner by the threshold
@@ -1636,10 +1710,8 @@ export function useSheetActions({
   const maySubmit = lock !== 'projectArchived' && mayWorkflow('submit');
   const canSubmit = submitPeriod !== null && maySubmit;
   // ✎ D-6 (item 11): the HSE400 source month for the submission TARGET (not for the open period) is not approved - the server will refuse.
-  const unapprovedSource =
-    submitPeriod === null
-      ? null
-      : (target?.periods.find((period) => period.periodKey === submitPeriod)?.unapprovedSourcePeriodKey ?? null);
+  const submitTarget = submitPeriod === null ? undefined : target?.periods.find((period) => period.periodKey === submitPeriod);
+  const unapprovedSource = unapprovedSourceOf(submitTarget?.unapprovedSourcePeriodKey, submitTarget?.unapprovedSourcePeriodKind);
   const earlierPeriodKey: number | null =
     submitPeriod === null ? null : (submittable.find((key) => key < submitPeriod) ?? null);
   // A subscription without its own request: the calculation state is read by the chip (`CalcStatusChip`), here - the same cache.
@@ -1675,7 +1747,7 @@ export function useSheetActions({
   const formulasRun = useJobFollowed(documentId);
   const waitsForNumbers = ownRecalcPending || formulasRun;
   const waitsForOthers = (month: number | null): boolean =>
-    !recalcRunning && !formulasRun && month !== null && onlyOtherMonths(ownJobs, month);
+    !recalcRunning && !formulasRun && calcStatus.data?.year == null && month !== null && onlyOtherMonths(ownJobs, month);
   const recalcWaitText = (month: number | null): string | null => {
     if (!waitsForNumbers) return null;
     if (waitsForOthers(month)) return t('document.head.waitOtherMonths');
@@ -1684,8 +1756,12 @@ export function useSheetActions({
       ? t('document.head.waitRecalculating', { done: ownJob.stepDone, total: ownJob.stepTotal })
       : t('document.head.waitRecalculatingNoStep');
   };
-  const recalcWaitReason = (month: number | null): string | null =>
-    !waitsForNumbers ? null : waitsForOthers(month) ? t('document.notices.submitWaitsOtherMonths') : t('document.notices.submitWaitsRecalc');
+  // The sentence of the line above the table (`RecalculatedLine`), so that the two places never say different things.
+  const recalcWaitReason = (month: number | null): string | null => {
+    if (!waitsForNumbers) return null;
+    const what = formulasRun && !recalcRunning ? t('grid.recalculating') : afterFormulasText(waitsForOthers(month) ? 'otherMonths' : 'calculating');
+    return t('document.notices.submitWaitsFor', { what });
+  };
 
   /*
    * ✎ D-441 "skeleton flicker": `keepPreviousData` (`useSubmissionTarget`) holds the answer of the previous
@@ -1731,14 +1807,14 @@ export function useSheetActions({
     ? (months.find((m) => m.periodKey === decideMonthKey)?.unapprovedSource ?? null)
     : // ⛔ L2: the page period - also when it is closed (`periods[]` has only open ones): a separate answer field.
       anchorMode && !submissionTarget.isPlaceholderData && state === 'Submitted'
-      ? (submissionTarget.data?.anchorUnapprovedSourcePeriodKey ?? null)
+      ? unapprovedSourceOf(submissionTarget.data?.anchorUnapprovedSourcePeriodKey, submissionTarget.data?.anchorUnapprovedSourcePeriodKind)
       : null;
   const approveTargetPeriod = monthly ? decideMonthKey : periodKey;
   const approveBlockedReason =
     approveTargetPeriod === null
       ? null
       : approveSource !== null
-        ? t('workflow.approveSourceNotApproved', { period: periodLabel(approveTargetPeriod), source: periodLabel(approveSource) })
+        ? t('workflow.approveSourceNotApproved', { period: periodLabel(approveTargetPeriod), source: sourceLabel(approveSource, approveTargetPeriod) })
         : (refreshReason ?? recalcWaitReason(approveTargetPeriod));
 
   // ⛔ Stage 3 audit, lane "Documents core" (`lane3-workflow-buttons-not-grouped`,
@@ -1784,7 +1860,7 @@ export function useSheetActions({
     recalcBlock === 'sheetApproved'
       ? t('workflow.recalculateSheetApproved', { sheet: sheetName ?? String(sheetDefId) })
       : recalcBlock === 'allApproved'
-        ? t('workflow.recalculateAllApproved', { period: formatPeriodKey(periodKey) || String(periodKey) })
+        ? t('workflow.recalculateAllApproved', { period: periodLabel(periodKey) })
         : recalcBlock === 'locked'
           ? t('workflow.recalculateLocked')
           : null;
@@ -1828,7 +1904,7 @@ export function useSheetActions({
     submitPeriod === null
       ? null
       : unapprovedSource !== null
-        ? t('workflow.submitSourceNotApproved', { period: periodLabel(submitPeriod), source: periodLabel(unapprovedSource) })
+        ? t('workflow.submitSourceNotApproved', { period: periodLabel(submitPeriod), source: sourceLabel(unapprovedSource, submitPeriod) })
         : (refreshReason ?? recalcWaitReason(submitPeriod) ?? numbersReasonOf(target?.periods.find((period) => period.periodKey === submitPeriod)));
   const waitsOnlyForCalculation = unapprovedSource === null && refreshReason === null && !waitsForNumbers;
   const waitsForFirstCalculation = neverCalculated && waitsOnlyForCalculation;
@@ -1974,7 +2050,12 @@ export function useSheetActions({
 
   // ✎ fx-doc-workflow-ux AC-1 (A-05): "Calculated with issues" - the Submit/Approve dialogs say how many; not a block.
   const issueCount = issueWarningCount(issuesCache.data, yearLayout ? askedPeriod % 100 : null);
-  const issueConsequences = issueCount > 0 ? [{ text: t('workflow.confirmIssues', { count: String(issueCount) }) }] : undefined;
+  const changedPeriods = sourceChangedPeriods(issuesCache.data, askedPeriod, yearLayout);
+  const issueLines = [
+    ...(issueCount > 0 ? [{ text: t('workflow.confirmIssues', { count: String(issueCount) }) }] : []),
+    ...(changedPeriods.length > 0 ? [{ text: t('workflow.confirmSourceChanged', { periods: changedPeriods.map((key) => periodLabel(key)).join(', ') }) }] : []),
+  ];
+  const issueConsequences = issueLines.length > 0 ? issueLines : undefined;
 
   const dialogs = (
     <>
@@ -2094,20 +2175,26 @@ export function useSheetActions({
       <LazySourceImpactModal
         opened={editNotice !== null}
         action="edit"
-        impact={editNotice}
+        impact={editNotice === null ? null : joinedImpact(editNotice)}
         onConfirm={(confirmed, extras) => {
           if (extras.suppress) suppressEditNotice(documentId, sheetDefId);
           if (confirmed.recalculateApproved === true && confirmed.hash !== null) {
-            const request = {
-              hash: confirmed.hash,
+            // Each period is asked for with its own fingerprint; what waits for the same period since an earlier window is replaced.
+            const asked = (editNotice ?? []).map((part) => ({
+              key: `${ownEdits}${String(part.periodKey)}`,
+              documentId,
+              hash: part.impact.impactHash,
               reason: confirmed.reason ?? '',
               sheetDefId,
-              periodKey: editNoticeState?.periodKey ?? periodKey,
-              months: editNoticeState?.months,
-            };
+              periodKey: part.periodKey,
+              months: part.months,
+            }));
+            approvedRecalcRequests.current = [
+              ...approvedRecalcRequests.current.filter((old) => !asked.some((one) => one.key === old.key)),
+              ...asked,
+            ];
             // The edits are already saved - perform at once; if not - after saving (see the effect above).
-            if (pendingCount === 0) runApprovedRecalc(request);
-            else approvedRecalcRequest.current = request;
+            if (pendingCount === 0) void runApprovedRecalc();
           }
           setEditNotice(null);
         }}
@@ -2182,7 +2269,9 @@ export function useSheetActions({
           run: () => {
             // The numbers may have been calculated where this page doesn't see it (another document): a click asks the server again.
             if (waitsForOldNumber || waitsForFirstCalculation) {
-              void submissionTarget.refetch().then(({ data }) => {
+              void submissionTarget.refetch().then(({ data, isFetching }) => {
+                // J08: a second click put another read in place of this one, and `data` is the old answer: the read that ends speaks.
+                if (isFetching) return;
                 const still = numbersReasonOf(data?.periods.find((period) => period.periodKey === submitPeriod));
                 if (still !== null) showWarning(still);
               });

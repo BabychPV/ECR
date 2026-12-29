@@ -13,6 +13,8 @@ const webRoot = process.cwd();
 const files = [
   path.resolve(webRoot, 'src', 'features', 'integration', 'AddSourceEntityModal.tsx'),
   path.resolve(webRoot, 'src', 'features', 'integration', 'SourceEntitiesTab.tsx'),
+  path.resolve(webRoot, 'src', 'features', 'integration', 'sourcesPage', 'SetupCells.tsx'),
+  path.resolve(webRoot, 'src', 'features', 'integration', 'DataSourcePage.tsx'),
   path.resolve(webRoot, 'src', 'features', 'integration', 'ReclassifyEntitiesModal.tsx'),
   path.resolve(webRoot, 'src', 'features', 'mapping', 'piafCatalogApi.ts'),
   path.resolve(webRoot, 'src', 'features', 'mapping', 'PiAfCatalogPicker.tsx'),

@@ -38,6 +38,14 @@ internal static class PartialRunInheritance
             .ExecuteSqlAsync(
                 FormattableStringFactory.Create(
                     $$"""
+                    -- The run before by its key: asked for inside the join, it was looked for in all runs.
+                    DECLARE @before bigint = {2};
+                    IF @before IS NULL
+                        SELECT @before = MAX(w.Id)
+                          FROM calc.CalculationRun AS r
+                          JOIN calc.CalculationRun AS w WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                            ON w.ProjectId = r.ProjectId AND w.PeriodKey = r.PeriodKey AND w.DocumentId IS NULL AND w.Status = N'Current'
+                         WHERE r.Id = {3};
                     UPDATE r
                        SET InputsCellChangeWatermark = COALESCE({0}, r.InputsCellChangeWatermark),
                            SourceStateJson = COALESCE({4}, r.SourceStateJson),
@@ -46,10 +54,7 @@ internal static class PartialRunInheritance
                                               ELSE {{FullCalculation.SinceOrAssumed("p")}} END
                       FROM calc.CalculationRun AS r
                       LEFT JOIN calc.CalculationRun AS p
-                        ON p.Id = COALESCE({2}, (SELECT MAX(w.Id)
-                                                   FROM calc.CalculationRun AS w
-                                                  WHERE w.ProjectId = r.ProjectId AND w.PeriodKey = r.PeriodKey AND w.DocumentId IS NULL
-                                                    AND w.Status = N'Current'))
+                        ON p.Id = @before
                      WHERE r.Id = {3}
                     """,
                     inputsWatermark, partial, previousRunId, runId, sourceState),

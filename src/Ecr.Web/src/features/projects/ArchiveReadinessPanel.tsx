@@ -2,7 +2,7 @@ import { useState, type JSX } from 'react';
 import { Alert, Button, Group, Modal, NativeSelect, Radio, Stack, Text, Textarea, Title } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { formatPeriodKey } from '@/shared/format/periodKey';
+import { periodNameOf } from '@/features/documents/documentPeriod';
 import { t } from '@/shared/i18n';
 import { DataTable, type DataTableColumn } from '@/shared/ui/DataTable';
 import { showApiError, showDone } from '@/shared/ui/notify';
@@ -60,8 +60,8 @@ function sheetStatus(status: string): string {
   return t(statusKey('sheet', 'Draft'));
 }
 
-function period(periodKey: number | null | undefined): string {
-  return periodKey == null ? t('projects.archiveReadiness.wholeYear') : formatPeriodKey(periodKey) || String(periodKey);
+function periodOf(periodKey: number | null | undefined, kind: string | undefined): string {
+  return periodKey == null ? t('projects.archiveReadiness.wholeYear') : periodNameOf(periodKey, kind);
 }
 
 /** Key of a "sheet×period" row. */
@@ -76,7 +76,12 @@ function pendingKey(row: ArchivePendingSheet): string {
  * ⛔ The right and visibility are decided by the server: without managing the project or without visibility of all documents the request returns 403, and
  * the panel is not shown. A waived sheet does not block the archive and is counted separately in the campaign, not as overdue.
  */
-export function ArchiveReadinessPanel({ projectId }: { readonly projectId: number }): JSX.Element | null {
+export function ArchiveReadinessPanel({ projectId, periodKind }: {
+  readonly projectId: number;
+  /** `PeriodKind` of the project; without it the periods are named as months. */
+  readonly periodKind?: string | undefined;
+}): JSX.Element | null {
+  const period = (periodKey: number | null | undefined): string => periodOf(periodKey, periodKind);
   const queryClient = useQueryClient();
   const readiness = useQuery({
     queryKey: archiveReadinessKey(projectId),
@@ -130,6 +135,9 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
 
   const view = readiness.data;
   const canWaive = view.canWaive;
+  // Sheets that hold the year and that this person doesn't see: counted, never named.
+  const notNamed = view.returnedNotNamed + view.submittedNotNamed;
+  const moreSubmitted = view.submittedNotApprovedTotal - view.submittedNotNamed - view.submittedNotApproved.length;
 
   // Submitted but not approved — a flat list (no actions here: only a returned one can be waived).
   const pendingColumns: readonly DataTableColumn<ArchivePendingSheet>[] = [
@@ -227,6 +235,11 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
           ))}
         </Stack>
       )}
+      {notNamed > 0 && (
+        <Text size="sm" data-archive-not-named={String(notNamed)}>
+          {t('projects.archiveReadiness.notNamed', { count: notNamed })}
+        </Text>
+      )}
       <Text size="xs" c="dimmed" data-archive-automark={view.autoMarkEnabled ? 'on' : 'off'}>
         {view.autoMarkEnabled ? t('projects.archiveReadiness.autoMarkOn') : t('projects.archiveReadiness.autoMarkOff')}
       </Text>
@@ -239,11 +252,9 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
             rows={view.submittedNotApproved}
             rowKey={pendingKey}
           />
-          {view.submittedNotApprovedTotal > view.submittedNotApproved.length && (
+          {moreSubmitted > 0 && (
             <Text size="xs" c="dimmed">
-              {t('projects.archiveReadiness.more', {
-                count: view.submittedNotApprovedTotal - view.submittedNotApproved.length,
-              })}
+              {t('projects.archiveReadiness.more', { count: moreSubmitted })}
             </Text>
           )}
         </Stack>
@@ -254,6 +265,7 @@ export function ArchiveReadinessPanel({ projectId }: { readonly projectId: numbe
           documents={view.returnedDocuments}
           canWaive={canWaive}
           projectId={projectId}
+          periodKind={periodKind}
           onWaive={(target) => {
             setScope('sheetMonth');
             setReason('');

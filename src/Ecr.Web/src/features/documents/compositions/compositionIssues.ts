@@ -1,7 +1,8 @@
 import type { CalculationIssues } from '@/features/calculationIssues/api';
 import type { components } from '@/api/schema';
-import { formatDate, formatDecimal, formatPeriodKey } from '@/shared/format';
+import { formatDate, formatDecimal } from '@/shared/format';
 import { t } from '@/shared/i18n';
+import { periodNameOf, type PeriodName } from '../documentPeriod';
 import type { IssueItem } from '../issues/documentIssuesModel';
 
 /** A gas composition a month was calculated with, whose components do not add up to 100 %. */
@@ -28,7 +29,8 @@ function nameOf(issue: CompositionIssue): string {
     .join(' · ');
 }
 
-function problemOf(issue: CompositionIssue): string {
+/** Which composition it is and what it adds up to. */
+export function compositionProblem(issue: CompositionIssue): string {
   if (issue.caseEntryId === null) return t('inspector.issues.composition.more', { count: issue.count });
 
   const name = nameOf(issue);
@@ -41,7 +43,11 @@ function problemOf(issue: CompositionIssue): string {
 }
 
 /** One entry of Issues for each composition, with the months that were calculated with the same sum of it. */
-export function compositionIssues(found: readonly CompositionIssue[], yearLayout: boolean): readonly IssueItem[] {
+export function compositionIssues(
+  found: readonly CompositionIssue[],
+  yearLayout: boolean,
+  periodName: PeriodName = periodNameOf,
+): readonly IssueItem[] {
   const groups = new Map<string, CompositionIssue[]>();
   for (const issue of found) {
     const key = [issue.caseEntryId, issue.sum, issue.caseEntryId === null ? issue.count : ''].join('|');
@@ -59,8 +65,8 @@ export function compositionIssues(found: readonly CompositionIssue[], yearLayout
       sheetKeys: [],
       kind: 'source',
       severity: 'warning',
-      problem: problemOf(months[0]!),
-      where: yearLayout ? periods.map((period) => formatPeriodKey(period)).join(', ') : '',
+      problem: compositionProblem(months[0]!),
+      where: yearLayout ? periods.map((period) => periodName(period)).join(', ') : '',
       why: t(mayOpen ? 'inspector.issues.composition.correct' : 'inspector.issues.composition.ask'),
       count: periods.length,
       unit: yearLayout ? 'months' : 'issues',

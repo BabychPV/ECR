@@ -503,7 +503,7 @@ public sealed class RecalculationJobClosedPeriodTests(SqlServerFixture sql)
         var document = await builder.BuildAsync(periodKey: periodKey, rowCount: 1);
         await ExecuteSqlAsync(builder, $"""
             UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {document.ProjectId};
-            EXEC arc.usp_ArchiveYear @ProjectId = {document.ProjectId}, @FromPeriodKey = {periodKey}, @ToPeriodKey = {periodKey};
+            EXEC arc.usp_ArchiveYear @ProjectId = {document.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {periodKey}, @ToPeriodKey = {periodKey};
             """);
         try
         {
@@ -541,7 +541,7 @@ public sealed class RecalculationJobClosedPeriodTests(SqlServerFixture sql)
         {
             await ExecuteSqlAsync(builder, $"""
                 UPDATE doc.Project SET Status = 4, ClosedAt = '2020-01-01' WHERE Id = {document.ProjectId};
-                EXEC arc.usp_RestoreYear @ProjectId = {document.ProjectId}, @FromPeriodKey = {periodKey}, @ToPeriodKey = {periodKey};
+                EXEC arc.usp_RestoreYear @ProjectId = {document.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {periodKey}, @ToPeriodKey = {periodKey};
                 """);
         }
     }

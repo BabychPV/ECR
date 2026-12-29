@@ -1,4 +1,4 @@
-import { lazy, memo, Suspense, useDeferredValue, useMemo, type JSX } from 'react';
+import { memo, Suspense, useDeferredValue, useMemo, type JSX } from 'react';
 import { Group, Text } from '@mantine/core';
 import type { TableSliceDto } from '@/api/types';
 import { t } from '@/shared/i18n';
@@ -7,9 +7,10 @@ import { isPlaceholderRow } from './paging/pagedSource';
 import { useSelectedRange } from './selectionStore';
 import type { ShownSumSource } from './statusSums';
 import { isDataRow } from './tableQueryBasics';
+import { InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
-const ShownSum = lazy(async () => ({ default: (await import('./statusSums')).ShownSum }));
-const SelectionSums = lazy(async () => ({ default: (await import('./statusSums')).SelectionSums }));
+const ShownSum = lazyPart(async () => ({ default: (await import('./statusSums')).ShownSum }), InlineNotLoaded);
+const SelectionSums = lazyPart(async () => ({ default: (await import('./statusSums')).SelectionSums }), InlineNotLoaded);
 
 interface GridStatusBarProps {
   readonly tableInstanceId: number;
@@ -26,6 +27,8 @@ interface GridStatusBarProps {
   /** A long table: the numbers of its bottom row (a selection of whole columns shows them); absent - every row is here. */
   readonly totals?: ReadonlyMap<string, ColumnTotal> | null;
   readonly totalsNote?: string | null;
+  /** The name of a unit, for a selection with numbers of several. */
+  readonly unitName: (unitId: number) => string;
 }
 
 /**
@@ -82,7 +85,7 @@ function GridStatusBarView(props: GridStatusBarProps): JSX.Element {
         size
       ) : (
         <Suspense fallback={size}>
-          <SelectionSums source={source} totals={props.totals ?? null} totalsNote={props.totalsNote ?? null}>{size}</SelectionSums>
+          <SelectionSums source={source} totals={props.totals ?? null} totalsNote={props.totalsNote ?? null} unitName={props.unitName}>{size}</SelectionSums>
         </Suspense>
       )}
     </Group>

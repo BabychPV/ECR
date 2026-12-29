@@ -1,4 +1,4 @@
-import { lazy, Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { Suspense, useEffect, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { createPortal } from 'react-dom';
 import { publishHeaderRow, useHeadSlot } from './header/headSlots';
 import { publishRequiredHeader } from './header/headSignals';
@@ -11,7 +11,6 @@ import {
   Group,
   List,
   Select,
-  SimpleGrid,
   Stack,
   Text,
   TextInput,
@@ -32,11 +31,13 @@ import { can, useSession } from '@/shared/session/useSession';
 import { lookupCellDisplay } from '@/features/grid/LookupCellEditor';
 import { unlistedIdsOf, useUnlistedLookupLabels } from '@/features/grid/unlistedLookupEntries';
 import { unitCellDisplay } from '@/features/grid/UnitCellEditor';
+import { findUnit, unitChoices } from '@/features/units/unitChoice';
 import { formatDateOnly, parseDateOnly, todayDateOnly } from '@/shared/format';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
 import { ComparedValue, sentenceWithValues } from '@/shared/ui/ComparedValue';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { partFilter } from '@/shared/ui/listPart';
 import { showDone } from '@/shared/ui/notify';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
@@ -54,6 +55,7 @@ import {
   splitContractFields,
   type ContractKey,
 } from './contractSection';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 /**
  * Document header: template-version fields together with the current values
@@ -117,7 +119,7 @@ const EmptyLookupEntries: readonly RegistryEntryDto[] = [];
  * inside it would mean the date is loaded together with the rest of the panel for
  * EVERY document — even one that has no date among its header fields
  * at all. */
-const DateInput = lazy(async () => {
+const DateInput = lazyPart(async () => {
   const module = await import('@/shared/dates/DateInputWithStyles');
 
   return { default: module.DateInput };
@@ -802,7 +804,8 @@ export function DocumentHeaderPanel({
   useEffect(() => () => publishRequiredHeader(null), []);
 
   // Whether the "Document header" row is there: "Discussion · History" stand on it, or next to Issues when there is none.
-  const headerRow = header.isPending ? 'pending' : header.error === null && seedFields.length > 0 ? 'present' : 'absent';
+  const { lost, notice } = keptRead(header);
+  const headerRow = header.isPending ? 'pending' : lost === null && seedFields.length > 0 ? 'present' : 'absent';
   useLayoutEffect(() => {
     if (collapsible) publishHeaderRow(headerRow);
   }, [collapsible, headerRow]);
@@ -814,9 +817,7 @@ export function DocumentHeaderPanel({
   // `SheetFillSummary`).
   if (header.isPending) return null;
 
-  if (header.error !== undefined && header.error !== null) {
-    return <ErrorAlert error={header.error} onRetry={() => void header.refetch()} />;
-  }
+  if (lost !== null) return lost;
 
   // ⚠ Fields — from the draft reference point (`seed`), not from the latest response:
   // that is what "changed" is compared against, and what the person saw.
@@ -1007,7 +1008,7 @@ export function DocumentHeaderPanel({
       {contract.length > 0 && (
         <Stack gap="xs" data-testid="document-header-contract">
           <Title order={3} size="h5">{t('document.header.contract.title')}</Title>
-          <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="xs">
+          <div className="ecr-header-fields">
             {contract.map(([key, field]) =>
               field === null ? (
                 <TextInput
@@ -1027,7 +1028,7 @@ export function DocumentHeaderPanel({
                 renderField(field, key)
               ),
             )}
-          </SimpleGrid>
+          </div>
         </Stack>
       )}
 
@@ -1126,6 +1127,7 @@ export function DocumentHeaderPanel({
     return (
       <Stack gap="xs" data-testid="document-header-panel">
         <Title order={2} size="h4">{t('document.header.title')}</Title>
+        {notice}
         {body}
       </Stack>
     );
@@ -1162,6 +1164,7 @@ export function DocumentHeaderPanel({
           level and the "collapsed/expanded" state. During `mustStayOpen`
           the button does not collapse — `aria-disabled` and an explanation in the summary. */}
       {toggleSlot === null ? toggle : createPortal(toggle, toggleSlot)}
+      {notice}
 
       <Collapse in={expanded} id={bodyId}>
         <Stack gap="xs">{body}</Stack>
@@ -1291,7 +1294,7 @@ function HeaderFieldInput({
     const selectedIdValid = selectedId !== null && Number.isFinite(selectedId);
     const known = selectedIdValid && (units ?? []).some((unit) => unit.id === selectedId);
     const options = [
-      ...(units ?? []).map((unit) => ({ value: String(unit.id), label: `${unit.code} · ${unit.dimensionCode}` })),
+      ...unitChoices(units ?? []),
       // ⚠ A unit that is not in the list stays visible — the data exists.
       ...(selectedIdValid && !known
         ? [{ value: String(selectedId), label: unitCellDisplay(selectedId, units) }]
@@ -1305,6 +1308,7 @@ function HeaderFieldInput({
         searchable
         clearable
         nothingFoundMessage={units === null ? t('grid.listLoading') : t('grid.listNothingFound')}
+        filter={findUnit}
         data={options}
         value={selectedIdValid ? String(selectedId) : null}
         onChange={(next) => onChange(next ?? '')}

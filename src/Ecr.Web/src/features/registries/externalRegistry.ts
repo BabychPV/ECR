@@ -15,7 +15,7 @@ export function isExternalRegistry(registry: Pick<RegistryDefDto, 'sourceKind'> 
 const GasCompositionRoles = [SystemRegistryRole.GasStream, SystemRegistryRole.GasCase, SystemRegistryRole.GasComposition] as const;
 
 /**
- * Gas composition registries (D-NEW; the server — `ExternalRegistryGuard.IsGasCompositionRegistry`): they are written only by the "Gas composition" page
+ * Gas composition registries (D-610; the server — `ExternalRegistryGuard.IsGasCompositionRegistry`): they are written only by the "Gas composition" page
  * (version timeline, closed periods, Σ). The general editor shows them read-only, with a link there; before the import from FLERT or
  * the first stream they do not exist at all — a neutral state, not a red "not found" and "New entry".
  *

@@ -209,7 +209,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// A host with the real queue. In the database mode its worker is off: the job stays as the test sets it. In the other mode it does not store
     /// the jobs of an ended process: that opens closed intents of all tests (<see cref="RecordedQueue"/>).
     /// </summary>
-    private EcrApiFactory QueueHost(bool database)
+    internal EcrApiFactory QueueHost(bool database)
         => database
             ? new EcrApiFactory(sql)
             {

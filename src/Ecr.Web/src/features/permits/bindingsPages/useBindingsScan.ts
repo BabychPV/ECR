@@ -2,6 +2,7 @@ import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
+import { joinedError } from '@/shared/ui/failedRead';
 import { templatesListQuery } from '@/features/templates/templateQueries';
 import type { TemplateVersionsForTemplate, TemplateVersionSummary } from '@/api/types';
 import { listPermitBindings } from '../api/bindingsApi';
@@ -142,7 +143,7 @@ export function useBindingsScan(enabled: boolean, limit: number): BindingsScan {
     void versions.refetch();
   }, [templates, versions]);
 
-  const planError = templates.error ?? versions.error;
+  const planError = joinedError(templates, versions);
 
   return {
     planning: enabled && plan === undefined && planError === null,

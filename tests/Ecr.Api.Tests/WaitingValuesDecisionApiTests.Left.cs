@@ -184,7 +184,7 @@ public sealed partial class WaitingValuesDecisionApiTests
 
             var blocker = new WaitingBlocker(doc.SheetDefId, null, [Later], true);
             await ObserveRowsAsync(builder, doc, [(rowKey, "7.5")], doc.ColumnDefIds[0], blocker);
-            await ObserveRowsAsync(builder, doc, [(rowKey, "8881"), ("NEW-1", "8882")], doc.ColumnDefIds[1], blocker);
+            await ObserveRowsAsync(builder, doc, [(rowKey, "7318884021"), ("NEW-1", "7318884022")], doc.ColumnDefIds[1], blocker);
             using var app = CreateApp(routing: false);
             using var deciding = await SignInAsync(app, decider);
             using var reading = await SignInAsync(app, reader);
@@ -208,7 +208,8 @@ public sealed partial class WaitingValuesDecisionApiTests
             var url = $"/api/v1/documents/{doc.DocumentId}/waiting-values?periodKey={First}&stamp={issue.GetProperty("stamp").GetString()}&left=true&skip=0";
             var page = await GetJsonAsync(app, reading, url);
             Assert.Equal(rowKey, Assert.Single(page.GetProperty("items").EnumerateArray()).GetProperty("rowKey").GetString());
-            Assert.DoesNotContain("888", page.GetRawText() + issue.GetRawText(), StringComparison.Ordinal);
+            // Ten digits: a shorter number turns up in the stamp and in ids too.
+            Assert.DoesNotContain("731888402", page.GetRawText() + issue.GetRawText(), StringComparison.Ordinal);
 
             // The document of another project.
             var elsewhere = await builder.BuildAsync(First, columnCount: 1, rowCount: 1);

@@ -98,7 +98,10 @@ test.describe('issuesGoToNoPageScroll: «Go to» не рухає сторінк�
       expect(clipped, 'чип періоду обрізаний чипом адреси').toBeLessThanOrEqual(1);
       const a = await period.boundingBox();
       const b = await address.boundingBox();
-      expect((a?.x ?? 0) + (a?.width ?? 0), 'чип періоду налазить на чип адреси').toBeLessThanOrEqual((b?.x ?? 0) + 1);
+      if (a === null || b === null) throw new Error('no box of a chip');
+      // The address may stand beside the period or in a line of its own under it (F291).
+      const apart = a.x + a.width <= b.x + 1 || a.y + a.height <= b.y + 1;
+      expect(apart, `the period lies on the address: ${JSON.stringify([a, b])}`).toBe(true);
       await test.info().attach(`issuesGoTo-${String(width)}`, { body: await page.screenshot(), contentType: 'image/png' });
     });
   }

@@ -27,8 +27,10 @@ function shortMonth(periodKey: number): string {
 }
 
 /** Range label: one month — the full name; within a year — «Jan–Sep 2026»; across a year — «Dec 2025–Feb 2026». */
-export function rangeLabel(from: number, to: number): string {
-  if (from === to) return formatPeriodKey(from);
+export function rangeLabel(from: number, to: number, kind?: string): string {
+  if (from === to) return formatPeriodKey(from, kind);
+  // The number of a quarter is not a month: both ends by their own names.
+  if (kind !== undefined) return `${formatPeriodKey(from, kind)}–${formatPeriodKey(to, kind)}`;
   const fromYear = Math.trunc(from / 100);
   const toYear = Math.trunc(to / 100);
 
@@ -44,10 +46,12 @@ export function rangeLabel(from: number, to: number): string {
  *
  * @param untilText deadline in words (site time zone); months with the same deadline TEXT — one range: the person sees
  *   the text, and two moments within one minute are one deadline for them.
+ * @param kind `PeriodKind` of a document whose periods are not months.
  */
 export function reopenedRanges(
   periods: readonly ReopenedMonth[],
   untilText: (openUntil: string) => string,
+  kind?: string,
 ): ReopenedRange[] {
   const sorted = [...periods].sort((a, b) => a.periodKey - b.periodKey);
   const ranges: { from: number; to: number; until: string }[] = [];
@@ -62,5 +66,5 @@ export function reopenedRanges(
     }
   }
 
-  return ranges.map((range) => ({ ...range, months: rangeLabel(range.from, range.to) }));
+  return ranges.map((range) => ({ ...range, months: rangeLabel(range.from, range.to, kind) }));
 }

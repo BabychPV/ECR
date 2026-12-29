@@ -1,5 +1,6 @@
 // tests/Ecr.Application.Tests/Sources/RowWindowMapEnqueueTransactionTests.cs
 using Ecr.Application.Common;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Application.Sources;
@@ -119,6 +120,42 @@ public sealed class RowWindowMapEnqueueTransactionTests
             CancellationToken.None);
 
         Assert.Equal([expected], _enqueues);
+    }
+
+    /// <summary>
+    /// Two equal requests at once: the first one is saved after the check of the second and before its transaction. The second hears the same as
+    /// one that comes later, also beside something else in the column; without a window there it hears what fills the column.
+    /// </summary>
+    /// <remarks>Mutation: leave out the last argument of <c>HoldFreeAsync</c> - the first two are red.</remarks>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Finding", "B158")]
+    [InlineData(CellFillerKind.RowWindow, null, "err.ECR-INT-0409.rowWindowTargetTaken")]
+    [InlineData(CellFillerKind.Mapping, CellFillerKind.RowWindow, "err.ECR-INT-0409.rowWindowTargetTaken")]
+    [InlineData(CellFillerKind.Events, null, "err.ECR-INT-0409.columnFilledByEvents")]
+    public async Task A_window_saved_after_the_check_is_refused_as_one_saved_before_it(
+        CellFillerKind first, CellFillerKind? beside, string messageKey)
+    {
+        _store.TargetTakenAsync(Table, 3, Arg.Any<CancellationToken>()).Returns(false);
+        List<CellFiller> found = [new(3, "VOLUME", null, first)];
+        if (beside is { } other)
+        {
+            found.Add(new(3, "VOLUME", null, other));
+        }
+
+        var fillers = Substitute.For<ICellFillers>();
+        fillers.FindAsync(Arg.Any<IReadOnlyCollection<int>>(), null, Arg.Any<CancellationToken>()).Returns(found);
+        var handler = new CreateRowWindowMapHandler(
+            _store, _sources, _access, _user, _uow, Substitute.For<IAuditWriter>(), Substitute.For<IClock>(),
+            Substitute.For<IRowWindowColumnIndex>(), _jobs, fillers);
+
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(() => handler.HandleAsync(
+            new CreateRowWindowMapCommand(Table, 3, 1, 2, null, RowWindowSummaryKind.Total, false, 501, null, null, null, []),
+            CancellationToken.None));
+
+        Assert.Equal(("ECR-INT-0409", messageKey), (refusal.ErrorCode, refusal.Details!["messageKey"]));
+        Assert.Equal("VOLUME", refusal.Details.GetValueOrDefault("targetColumn") ?? refusal.Details.GetValueOrDefault("column"));
+        await _store.DidNotReceiveWithAnyArgs().AddMapAsync(default!, default);
     }
 
     [Fact]

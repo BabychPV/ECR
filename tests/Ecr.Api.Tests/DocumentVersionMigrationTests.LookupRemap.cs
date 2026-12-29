@@ -254,6 +254,76 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Empty(await RemapEventsAsync(l).ConfigureAwait(true));
     }
 
+    /// <summary>The entries in use of a registry the reader is denied are only counted.</summary>
+    /// <remarks>Mutation: give the report of the plan as it is in <c>MigrateDocumentVersionHandler</c> - red with the id.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_map_of_a_header_field_only_counts_the_entries_of_a_registry_the_reader_is_denied()
+    {
+        var l = await ArrangeLookupAsync().ConfigureAwait(true);
+        int registry;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            registry = (await db.HeaderFieldDefs.Where(f => f.Id == l.OldField).Select(f => f.LookupRegistryDefId).SingleAsync().ConfigureAwait(true))!.Value;
+        }
+
+        await VersionMigrationNamedValuesTests.DenyAsync(sql, registry, l.S.UserId).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, l.S.UserName).ConfigureAwait(true);
+
+        var dry = await ReadJsonAsync(await PostRemapAsync(client, l, dryRun: true, pairs: [(l.OtherOldEntry, l.GoodNew)]).ConfigureAwait(true))
+            .ConfigureAwait(true);
+
+        var item = Assert.Single(dry.GetProperty("lookupRemapReport").EnumerateArray());
+        Assert.Empty(item.GetProperty("unmappedEntryIds").EnumerateArray());
+        Assert.True(item.GetProperty("unmappedTruncated").GetBoolean());
+        Assert.Equal((1, 1L), (item.GetProperty("unmappedEntries").GetInt32(), item.GetProperty("unmappedValues").GetInt64()));
+    }
+
+    /// <summary>The field points to a group of two registries: one denied member is enough to only count the entries.</summary>
+    /// <remarks>Mutation: hand over no groups in <c>MigrateDocumentVersionHandler</c> - the denied case is red with the id.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "PRMG")]
+    public async Task The_map_of_a_field_with_a_group_only_counts_the_entries_when_one_member_is_denied(bool denied)
+    {
+        var l = await ArrangeLookupAsync().ConfigureAwait(true);
+        int group, member, second;
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            group = await db.RegistryEntries.Where(e => e.Id == l.OldEntry).Select(e => e.RegistryDefId).SingleAsync().ConfigureAwait(true);
+            member = await db.RegistryEntries.Where(e => e.Id == l.ForeignNew).Select(e => e.RegistryDefId).SingleAsync().ConfigureAwait(true);
+            var other = new RegistryDef(EcrCode.Create($"SECR_{Guid.NewGuid():N}"[..20]), Name("SECR"), isTemporal: false);
+            db.RegistryDefs.Add(other);
+            await db.SaveChangesAsync().ConfigureAwait(true);
+            second = other.Id;
+        }
+
+        if (denied)
+        {
+            await VersionMigrationNamedValuesTests.DenyAsync(sql, second, l.S.UserId).ConfigureAwait(true);
+        }
+
+        var groups = new FakePermitGroupResolver().WithGroup(group, [member, second]);
+        using var app = new EcrApiFactory(sql)
+        {
+            ExtraServices = services => services.AddSingleton<Ecr.Application.Permits.Groups.ILookupTargetResolver>(groups),
+        };
+        using var client = await SignedInAsync(app, l.S.UserName).ConfigureAwait(true);
+
+        var dry = await ReadJsonAsync(await PostRemapAsync(client, l, dryRun: true, pairs: [(l.ForeignNew, l.GoodNew)]).ConfigureAwait(true))
+            .ConfigureAwait(true);
+
+        var item = Assert.Single(dry.GetProperty("lookupRemapReport").EnumerateArray());
+        Assert.Equal(denied ? Array.Empty<long>() : new[] { l.OldEntry }, item.GetProperty("unmappedEntryIds").EnumerateArray().Select(e => e.GetInt64()).ToArray());
+        Assert.Equal(denied, item.GetProperty("unmappedTruncated").GetBoolean());
+        Assert.Equal((1, 1L), (item.GetProperty("unmappedEntries").GetInt32(), item.GetProperty("unmappedValues").GetInt64()));
+    }
+
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

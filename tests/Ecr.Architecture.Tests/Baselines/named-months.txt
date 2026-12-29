@@ -6,6 +6,8 @@
 # WholeProject: the answer belongs to a right over the whole project or the system.
 # NotADocumentMonth: a sheet of a template, a month of a calculation stream, a setting, a number.
 # OwnerDecision: decided by the owner.
+text|audit.reason.versionPath|NotADocumentMonth
+text|audit.reason.versionPathCut|NotADocumentMonth
 text|coverageEvents.approvedMonth|NotADocumentMonth
 text|err.ECR-ACCS-0403.addRowMonthApproved|Echo
 text|err.ECR-ACCS-0403.addRowsMonthApproved|Echo
@@ -89,6 +91,8 @@ text|err.ECR-PRM-0422.headerRoleApprovedMonths|NotADocumentMonth
 text|err.ECR-PRM-4102.sheet|NotADocumentMonth
 text|err.ECR-REG-0409.gasCompositionLocked|NotADocumentMonth
 text|err.ECR-REQ-0422.permitPartsIncomplete|Echo
+text|err.ECR-REQ-0422.permitPartsPlaceUnknown|Echo
+text|err.ECR-REQ-0422.permitPartsSeveralResults|Echo
 text|err.ECR-REQ-0422.permitPartsSum|Echo
 text|err.ECR-ROW-0409.sharedValueOfApprovedMonths|OwnCheck
 text|err.ECR-ROW-0409.sharedValueOfApprovedMonthsAndHidden|OwnCheck
@@ -153,6 +157,7 @@ text|periods.monthOf|NotADocumentMonth
 text|validation.access.monthOutsideValidity|OwnCheck
 text|validation.access.periodOutsideWindow|OwnCheck
 text|validation.access.periodTooFar|OwnCheck
+text|validation.check.otherSheet|NotADocumentMonth
 text|validation.permit.calculatedNotCovering|OwnCheck
 text|validation.permit.calculatedNotCoveringOne|OwnCheck
 text|validation.permit.headerCalculatedNotCovering|OwnCheck
@@ -161,8 +166,10 @@ text|validation.permit.headerMonthsNotCovered|OwnCheck
 text|validation.permit.monthsNotCovered|OwnCheck
 text|validation.permit.partialMonth|OwnCheck
 text|validation.permit.partsOutOfDate|OwnCheck
+text|validation.permit.splitDiffers|OwnCheck
 text|validation.permit.splitNeeded|OwnCheck
 answer|ApprovalQueueItemDto|OwnCheck
+answer|ApprovedMarkItem|OwnCheck
 answer|ArchivePendingDocumentSheet|WholeProject
 answer|ArchivePendingSheet|WholeProject
 answer|ArchiveReadinessView|WholeProject
@@ -172,6 +179,7 @@ answer|CalcStaleMonthDto|OwnCheck
 answer|CalcSubjectPeriodDto|NotADocumentMonth
 answer|CalcSubjectSourceYearDto|NotADocumentMonth
 answer|CalcSubjectSyncStateDto|NotADocumentMonth
+answer|CalculationStepReadColumnDto|OwnCheck
 answer|CalculationYearMonthDto|OwnCheck
 answer|CalculationYearSummaryDto|OwnCheck
 answer|CampaignDocumentsResponse|Echo
@@ -189,6 +197,7 @@ answer|DependentMonthsBlockDto|OwnerDecision
 answer|DerivedRequiredInputDto|OwnCheck
 answer|DocumentCalcStatusDto|OwnCheck
 answer|DocumentCompareDto|OwnCheck
+answer|DocumentOpeningDto|WholeProject
 answer|DocumentPeriodReopenState|Echo
 answer|DocumentPeriodReopenView|Echo
 answer|DocumentPeriodState|OwnCheck
@@ -198,6 +207,7 @@ answer|DocumentRequiredInputsDto|OwnCheck
 answer|DocumentSummary|OwnCheck
 answer|DocumentVersionDto|OwnCheck
 answer|DocumentVersionMigrationDto|Echo
+answer|DocumentVersionMoveDto|OwnCheck
 answer|EditAssignmentSliceDto|OwnCheck
 answer|FormulaErrorSourceDto|OwnCheck
 answer|HeaderRecalculationJobDto|Echo
@@ -233,6 +243,7 @@ answer|RetiredFieldReadDto|OwnCheck
 answer|ReturnedSheetItemDto|OwnCheck
 answer|RoleScopeDto|NotADocumentMonth
 answer|RowPermitHistoryDto|OwnCheck
+answer|RowsLeftOutDto|Shared
 answer|SessionSettingsView|NotADocumentMonth
 answer|SheetActivityItem|OwnCheck
 answer|SheetPeriodWaiverView|WholeProject
@@ -251,6 +262,7 @@ answer|SwitchedOffBindingMonth|WholeProject
 answer|SystemFactsSourceDocumentDto|WholeProject
 answer|TableDiscussionMentionTaskDto|OwnCheck
 answer|TableDiscussionMessageDto|OwnCheck
+answer|TableMonthInstanceDto|OwnCheck
 answer|TableSliceDto|Echo
 answer|ValidationFindingDto|OwnCheck
 answer|ValidationResultResponse|OwnCheck

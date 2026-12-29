@@ -14,7 +14,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// задачі) і <c>CountSucceededWithMessageKeyAsync</c> (анонімний <c>/health/ready</c>).
 /// </summary>
 /// <remarks>
-/// ⛔ Доказ — <c>sys.dm_exec_sessions.logical_reads</c> до й після 40 000 чужих рядків.
+/// ⛔ Доказ — сторінки запиту (без компіляції) до й після 40 000 чужих рядків.
 /// Мутаційний доказ: прибрати <c>IX_JobProgress_FanOutParent</c> (або повернути
 /// <c>JSON_VALUE(Payload…)</c> у предикат) чи <c>IX_JobProgress_State_UpdatedAt</c> — відповідний
 /// тест червоніє (читання ростуть на сотні сторінок).
@@ -24,6 +24,9 @@ public sealed class JobProgressHotQueriesScanTests(SqlServerFixture sql)
 {
     private const int ForeignRows = 8_000;
     private const int Slack = 8;
+
+    /// <summary>Foreign rows there before the first reading: the indexes have their depth already, and a search by a key costs the same later.</summary>
+    private const int RowsBefore = 8_000;
 
     private readonly string _tag = Guid.NewGuid().ToString("N")[..8];
 
@@ -53,19 +56,24 @@ public sealed class JobProgressHotQueriesScanTests(SqlServerFixture sql)
             return (reads, status!.Total, status.Succeeded, status.Failed);
         }
 
-        var before = await MeasureAsync();
-        Assert.Equal((3, 2, 1), (before.Total, before.Succeeded, before.Failed));
-
-        // Чужі рядки: інші батьки + рядки без Payload (історія звичайних задач).
-        await ExecAsync($$"""
+        // Чужі рядки: інші батьки. Перша порція - ДО заміру «до»: на майже порожній таблиці кожен пошук за ключем коштує одну
+        // сторінку, а після росту - по сторінці на рівень дерева (13 -> 25 без жодного читання чужих рядків).
+        Task ForeignAsync(string prefix, int count) => ExecAsync($$"""
             INSERT itg.JobProgress (JobId, JobCode, [Percent], State, StartedAt, UpdatedAt, Lane, AvailableAt, TargetKey, Payload)
-            SELECT TOP ({{ForeignRows}}) N'foreign-{{_tag}}-' + CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS nvarchar(10)),
+            SELECT TOP ({{count}}) N'{{prefix}}-{{_tag}}-' + CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS nvarchar(10)),
                    N'recalc', 100, N'Succeeded', DATEADD(DAY, -2, SYSUTCDATETIME()), DATEADD(DAY, -2, SYSUTCDATETIME()),
                    'recalc', SYSUTCDATETIME(),
-                   N'IRecalculationJob~doc9~f{{_tag}}' + CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS nvarchar(10)),
+                   N'IRecalculationJob~doc9~{{prefix}}{{_tag}}' + CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS nvarchar(10)),
                    N'{"fanOutParentJobId":"other-' + CAST(ROW_NUMBER() OVER (ORDER BY (SELECT 1)) % 500 AS nvarchar(5)) + N'"}'
             FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b
             """);
+
+        await ForeignAsync("base", RowsBefore);
+        await MeasureAsync();
+        var before = await MeasureAsync();
+        Assert.Equal((3, 2, 1), (before.Total, before.Succeeded, before.Failed));
+
+        await ForeignAsync("foreign", ForeignRows);
 
         await MeasureAsync(); // розігрів: оновлення статистики після масової вставки
         var after = await MeasureAsync();
@@ -158,16 +166,11 @@ public sealed class JobProgressHotQueriesScanTests(SqlServerFixture sql)
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
 
-        async Task<long> SessionReadsAsync()
-        {
-            await using var q = connection.CreateCommand();
-            q.CommandText = "SELECT logical_reads FROM sys.dm_exec_sessions WHERE session_id = @@SPID";
-            return Convert.ToInt64(await q.ExecuteScalarAsync(), CultureInfo.InvariantCulture);
-        }
-
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(connection).Options);
-        var before = await SessionReadsAsync();
-        await action(db);
-        return await SessionReadsAsync() - before;
+        return (await PagesOf.SmallestAsync(db, async () =>
+        {
+            await action(db);
+            return true;
+        })).Pages;
     }
 }

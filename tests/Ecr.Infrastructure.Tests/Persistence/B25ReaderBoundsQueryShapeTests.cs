@@ -30,7 +30,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <remarks>
 /// Мутації: рахувати межі над рядками журналу (прибрати <c>DISTINCT</c> у <c>LateEditColumns</c>) чи вертати пари в SQL
 /// (<c>VisibleSheetsAsync</c> → підзапит <c>HiddenParticipantSheetRows</c>) → перший/другий тест червоні; повернути
-/// <c>JOIN OPENJSON({participantHiddenJson})</c> у зведення → третій; тексти формул знову на кожен період чи мовний
+/// <c>JOIN OPENJSON({lists})</c> у зведення → третій; тексти формул знову на кожен період чи мовний
 /// <c>LIKE</c> → четвертий; кешувати чернетку чи версію незакоміченӧї публікації → п'ятий; розбирати формули на кожну
 /// збірку графа → шостий.
 /// </remarks>
@@ -106,10 +106,34 @@ public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// G01-C5: for a reader with limits the server looks only at the document asked about: the late edits of others never come into the price
+    /// of a card. A page of several documents: <see cref="DocumentCardJournalIndexTests"/>.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "G01-C5")]
+    public async Task The_mark_for_a_reader_with_limits_does_not_cost_more_with_late_edits_of_other_documents()
+    {
+        var asked = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Period);
+        var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Period);
+        await LateEditsAsync(asked.DocumentId, asked.ColumnDefIds[0], 1);
+        var limited = Participant(asked, hiddenColumns: [asked.ColumnDefIds[0]]);
+
+        var before = await LateEditPagesAsync(asked.DocumentId, expected: false, limited);
+        foreach (var _ in Enumerable.Range(0, 20))
+        {
+            await LateEditsAsync(other.DocumentId, other.ColumnDefIds[0], 1_000);
+        }
+
+        var after = await LateEditPagesAsync(asked.DocumentId, expected: false, limited);
+
+        Assert.True(after <= before + 8, $"{before} pages, and {after} beside 20 000 late edits of another document.");
+    }
+
+    /// <summary>
     /// Pages of <c>aud.CellChange</c> that the mark of the document reads, for one month and for all. The command of the store is recorded
     /// and run again with <c>ExecuteNonQuery</c>: the messages of <c>STATISTICS IO</c> do not reach an asynchronous reader.
     /// </summary>
-    private async Task<int> LateEditPagesAsync(long documentId, bool expected)
+    private async Task<int> LateEditPagesAsync(long documentId, bool expected, DocumentListFilter limits = default)
     {
         var commands = new CommandCopies("aud.CellChange");
         await using (var db = sql.CreateContext(commands))
@@ -118,7 +142,7 @@ public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
             foreach (var period in new int?[] { Period, null })
             {
                 Assert.Equal(expected, await store.HasVisibleLateEditsAsync(
-                    documentId, new PeriodKeyFilter(period), default, CancellationToken.None));
+                    documentId, new PeriodKeyFilter(period), limits, CancellationToken.None));
             }
         }
 
@@ -175,7 +199,9 @@ public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
         await using var db = sql.CreateContext(recorder);
         var restrictions = new SummaryRestrictions(
             [], [], new ParticipantSummaryScope(
-                [seen.DocumentId], [], [.. Enumerable.Range(0, 500).Select(i => (seen.DocumentId, $"HID{i}"))]));
+                [seen.DocumentId], [],
+                // The last one is the first one again for the server: the key of the table variable must not stumble over it.
+                [.. Enumerable.Range(0, 500).Select(i => (seen.DocumentId, $"HID{i}")), (seen.DocumentId, "hid0")]));
 
         _ = await new DocumentListSummaryStore(db).SummarizeAsync(null, Period, [], restrictions, 1, CancellationToken.None);
         _ = await new DocumentListSummaryStore(db).SummarizeYearAsync(null, Year, [], restrictions, 1, CancellationToken.None);
@@ -184,18 +210,19 @@ public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
         Assert.Equal(2, summaries.Count);
         Assert.All(summaries, t =>
         {
-            // JSON із кодами аркушів розбирається рівно двічі — у вставках табличних змінних, а не в корельованих підзапитах.
-            Assert.Equal(2, t.Split("c nvarchar(200) '$.c'", StringSplitOptions.None).Length - 1);
-            Assert.Contains("JOIN @participantHidden", t, StringComparison.Ordinal);
+            // JSON із кодами аркушів розбирається рівно раз — у вставці табличної змінної, а не в корельованих підзапитах.
+            Assert.Equal(1, t.Split("c nvarchar(200) '$.C'", StringSplitOptions.None).Length - 1);
+            Assert.Contains("JOIN @hidden hp", t, StringComparison.Ordinal);
         });
     }
 
     /// <summary>
     /// b29 role-scope-lows (AC-1, LOW огляду role-sheet-scope): переліки межі читача (проєкти, власні, надання, заборонені,
-    /// звужена роль) у смузі за період і за рік — у табличних змінних; у головному запиті OPENJSON лишається лише приєднання
-    /// ключів «без погодження» смуги періоду. Доти — по OPENJSON на кожну перевірку рядка документа (13 у смузі року).
+    /// звужена роль) у смузі за період і за рік — в ОДНІЙ табличній змінній з ключем; у головному запиті OPENJSON лишається лише
+    /// приєднання ключів «без погодження» смуги періоду.
+    /// F330: each table variable costs the strip some milliseconds, so their number is held too. Доти — по OPENJSON на кожну перевірку рядка документа (13 у смузі року).
     /// </summary>
-    /// <remarks>Мутація: повернути будь-який <c>IN (SELECT … FROM OPENJSON({projectsJson}) …)</c> у предикат — червоний.</remarks>
+    /// <remarks>Мутація: повернути будь-який <c>IN (SELECT … FROM OPENJSON({lists}) …)</c> у предикат — червоний.</remarks>
     [Fact]
     public async Task Смуга_тримає_переліки_межі_читача_в_табличних_змінних_а_не_в_предикаті_рядка()
     {
@@ -211,13 +238,15 @@ public sealed class B25ReaderBoundsQueryShapeTests(SqlServerFixture sql)
 
         var summaries = recorder.Texts.Where(t => t.Contains("SheetsTotal", StringComparison.Ordinal)).ToList();
         Assert.Equal(2, summaries.Count);
+        int[] tables = [4, 6];   // The list, the hidden sheets, the projects and the versions; for a year also two for the sheets by version.
+        Assert.Equal(tables, summaries.Select(t => t.Split(" TABLE (", StringSplitOptions.None).Length - 1));
         Assert.All(summaries, t =>
         {
             var main = t[t.IndexOf("AS Draft", StringComparison.Ordinal)..];
             Assert.True(
                 main.Split("OPENJSON", StringSplitOptions.None).Length - 1 <= 1,
                 "OPENJSON у головному запиті смуги: " + (main.Split("OPENJSON", StringSplitOptions.None).Length - 1));
-            Assert.Contains("FROM @projects", t, StringComparison.Ordinal);
+            Assert.Contains("FROM @list", main, StringComparison.Ordinal);
         });
 
         // Документ свого проєкту лишається в смузі (поведінка та сама).

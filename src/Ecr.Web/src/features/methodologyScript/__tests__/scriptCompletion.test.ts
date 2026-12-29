@@ -44,7 +44,6 @@ function at(text: string, extra: Partial<ScriptCompletionContext> = {}): ReturnT
       { name: 'Max', signature: 'Max(a, b, …)' },
       { name: '$agg', signature: null },
     ],
-    headerFields: ['OrgCode', 'Year'],
     ...extra,
   });
 }
@@ -176,8 +175,10 @@ describe('підказки: після крапки', () => {
     ]);
   });
 
-  it('header. — передані поля', () => {
-    expect(labels(at('header.|'))).toEqual(['OrgCode', 'Year']);
+  it('the document header is not offered: a methodology does not get it', () => {
+    expect(at('header.|')).toEqual([]);
+    expect(labels(at('|'))).toContain('period');
+    expect(labels(at('|'))).not.toContain('header');
   });
 
   it('S. у foreach substance — лише code', () => {

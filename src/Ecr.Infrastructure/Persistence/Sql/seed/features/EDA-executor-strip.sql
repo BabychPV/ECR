@@ -2,8 +2,8 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'editAssign.bar.assigned', N'ru', N'Месяц передан вам: {slice}'),
-    (N'editAssign.bar.assigned', N'kz', N'Ай сізге берілді: {slice}'),
+    (N'editAssign.bar.assigned', N'ru', N'Период передан вам: {slice}'),
+    (N'editAssign.bar.assigned', N'kz', N'Кезең сізге берілді: {slice}'),
     (N'editAssign.bar.returned', N'ru', N'{slice} возвращён владельцем: {reason}'),
     (N'editAssign.bar.returned', N'kz', N'{slice} иесі қайтарды: {reason}'),
     (N'editAssign.bar.returnedNoReason', N'ru', N'{slice} возвращён владельцем'),
@@ -25,7 +25,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'editAssign.bar.assigned', N'en', N'Month assigned to you: {slice}', 1),
+    (N'editAssign.bar.assigned', N'en', N'Period assigned to you: {slice}', 1),
     (N'editAssign.bar.returned', N'en', N'{slice} returned by the owner: {reason}', 1),
     (N'editAssign.bar.returnedNoReason', N'en', N'{slice} returned by the owner', 1),
     (N'editAssign.bar.filled', N'en', N'{slice}: sent to the owner, awaiting approval', 1),

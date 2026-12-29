@@ -16,7 +16,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'projects.purge.noDocuments',               N'en', N'The project has no documents.', 1),
     (N'projects.purge.documentCells',             N'en', N'{key} · {template} · {cells} cells', 1),
     (N'projects.purge.counts',                    N'en', N'Cells: {cells} · calculation results: {results} · calculation runs: {runs} · issues: {issues} · approval events: {events} · sheet states: {states} · submission snapshots: {snapshots} · periods: {periods}', 1),
-    (N'projects.purge.months',                    N'en', N'Months with data: {months}', 1),
+    (N'projects.purge.months',                    N'en', N'Periods with data: {months}', 1),
     (N'projects.purge.dependants',                N'en', N'Other projects read this one — deletion is blocked:', 1),
     (N'projects.purge.dependant',                 N'en', N'{project} / {key} ({reason})', 1),
     (N'projects.purge.archived',                  N'en', N'The project data is archived (periods: {periods}) — the archive is immutable, deletion is blocked.', 1),
@@ -29,7 +29,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-PRD-0409.purgeConcurrentChange',   N'en', N'The project changed while it was being deleted (for example, a new document was created). Nothing was deleted — open the dialog again and repeat.', 1),
     (N'projects.purge.eventMaps',                 N'en', N'Documents of this project have source event maps — deletion is blocked. Remove the maps in Sources first:', 1),
     (N'projects.purge.eventMapsLink',             N'en', N'Open Sources', 1),
-    (N'projects.purge.approvedMonths',            N'en', N'Approved months that will be deleted without reopening: {months}', 1),
+    (N'projects.purge.approvedMonths',            N'en', N'Approved periods that will be deleted without reopening: {months}', 1),
     (N'projects.purge.warning.hse400Tools',       N'en', N'This project is used by the HSE400 template tools (tools/hse400: golden tests, version migration). After deletion they must be pointed at another project or the project re-created.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
@@ -68,8 +68,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'projects.purge.documentCells',         N'kz', N'{key} · {template} · ұяшықтар: {cells}'),
     (N'projects.purge.counts',                N'ru', N'Ячейки: {cells} · результаты расчётов: {results} · прогоны расчётов: {runs} · проблемы: {issues} · события согласования: {events} · состояния листов: {states} · срезы подачи: {snapshots} · периоды: {periods}'),
     (N'projects.purge.counts',                N'kz', N'Ұяшықтар: {cells} · есептеу нәтижелері: {results} · есептеу жүрістері: {runs} · мәселелер: {issues} · келісу оқиғалары: {events} · парақ күйлері: {states} · ұсыну кесінділері: {snapshots} · кезеңдер: {periods}'),
-    (N'projects.purge.months',                N'ru', N'Месяцы с данными: {months}'),
-    (N'projects.purge.months',                N'kz', N'Деректері бар айлар: {months}'),
+    (N'projects.purge.months',                N'ru', N'Периоды с данными: {months}'),
+    (N'projects.purge.months',                N'kz', N'Деректері бар кезеңдер: {months}'),
     (N'projects.purge.dependants',            N'ru', N'Этот проект читают другие проекты — удаление заблокировано:'),
     (N'projects.purge.dependants',            N'kz', N'Бұл жобаны басқа жобалар оқиды — жою бұғатталған:'),
     (N'projects.purge.dependant',             N'ru', N'{project} / {key} ({reason})'),
@@ -92,8 +92,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'projects.purge.eventMaps',             N'kz', N'Бұл жоба құжаттарында дереккөз оқиғаларының карталары бар — жою бұғатталған. Алдымен карталарды Sources бөлімінде алып тастаңыз:'),
     (N'projects.purge.eventMapsLink',         N'ru', N'Открыть Sources'),
     (N'projects.purge.eventMapsLink',         N'kz', N'Sources ашу'),
-    (N'projects.purge.approvedMonths',        N'ru', N'Утверждённые месяцы, которые будут удалены без возврата: {months}'),
-    (N'projects.purge.approvedMonths',        N'kz', N'Қайтарусыз жойылатын бекітілген айлар: {months}'),
+    (N'projects.purge.approvedMonths',        N'ru', N'Утверждённые периоды, которые будут удалены без возврата: {months}'),
+    (N'projects.purge.approvedMonths',        N'kz', N'Қайтарусыз жойылатын бекітілген кезеңдер: {months}'),
     (N'projects.purge.warning.hse400Tools',   N'ru', N'Этот проект используют инструменты шаблона HSE400 (tools/hse400: золотые тесты, перенос версии). После удаления их нужно перенастроить на другой проект или создать проект заново.'),
     (N'projects.purge.warning.hse400Tools',   N'kz', N'Бұл жобаны HSE400 үлгісінің құралдары пайдаланады (tools/hse400: алтын тесттер, нұсқаны көшіру). Жойғаннан кейін оларды басқа жобаға бағыттау немесе жобаны қайта жасау керек.')
        ) AS v ([Key], Lang, Val)

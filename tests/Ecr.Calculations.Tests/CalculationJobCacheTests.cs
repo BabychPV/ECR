@@ -129,6 +129,34 @@ public sealed class CalculationJobCacheTests
         source.Received(1).Build(new DateOnly(2026, 11, 30));
     }
 
+    /// <summary>
+    /// I19: the calculator keeps an entry for each run of a job until the job ends. It holds the snapshots of the job and none of its own, so letting it go
+    /// after the month would free nothing but the entry.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "I19")]
+    public async Task Twelve_runs_of_a_job_hold_the_snapshots_the_job_holds_anyway()
+    {
+        var asOf = new DateTime(2026, 11, 29, 10, 0, 0, DateTimeKind.Utc);
+        var loader = Loader(out _);
+        using var scope = CalculationJobCache.Begin();
+        var ofJob = new List<IRegistrySnapshot>();
+        for (var month = 1; month <= 12; month++)
+        {
+            ofJob.Add(await scope.Cache.GetOrLoadSnapshotAsync([1, 3], new DateOnly(2026, month, 28), asOf, loader, default));
+        }
+
+        var runs = new RegistrySnapshotCache[12];
+        for (var month = 1; month <= 12; month++)
+        {
+            runs[month - 1] = new RegistrySnapshotCache(asOf);
+            Assert.Same(ofJob[month - 1], await runs[month - 1].GetOrLoadAsync([1, 3], new DateOnly(2026, month, 28), loader, default));
+        }
+
+        Assert.All(runs, r => Assert.Equal(1, r.Count));
+        await loader.Received(1).LoadSourceAsync(Arg.Any<IReadOnlyCollection<int>>(), asOf, Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task Поза_задачею_знімок_як_до_кроку_на_кожен_прогін()
     {

@@ -104,6 +104,19 @@ describe('AppLayout: no request in a language that is not the one of the person'
     expect(sent.filter((request) => request.url.includes('/ui-strings/'))).toHaveLength(1);
   });
 
+  // Which of the two comes first is chance: the count of requests of an opening differed by one from time to time.
+  it('settings that come after the texts of the same language do not ask for them again', async () => {
+    let arrive: (response: Response) => void = () => undefined;
+    // A language of its own: the texts once loaded stay in the memory of the module.
+    const sent = open(new Promise((resolve) => (arrive = resolve)), { profile: 'it' });
+    await waitFor(() => expect(isCatalogResolved('it', 'private')).toBe(true));
+    await act(async () => arrive(json([{ key: 'language', value: 'it' }])));
+    await screen.findByText('the page answered');
+
+    expect(language()).toBe('it');
+    expect(sent.filter((request) => request.url.includes('/ui-strings/'))).toHaveLength(1);
+  });
+
   it('a language chosen later does not take the open page away', async () => {
     open(Promise.resolve(json([])));
     await screen.findByText('the page answered');

@@ -296,6 +296,15 @@ describe('UnitsPage: позначення замість коду (звірка 
     });
   });
 
+  it('the card of a unit names it as the list does, and says the code apart', async () => {
+    const table = await show([], '/admin/units', withSymbols);
+    fireEvent.click(within(table).getByRole('button', { name: 'KG*' }));
+
+    const drawer = await screen.findByRole('dialog', { name: /KG\*\s*Mass/ });
+    expect(await within(drawer).findByText('KG* (base)')).toBeDefined();
+    expect(within(drawer).getByText('kg')).toBeDefined();
+  });
+
   it('сервер без symbolL10n — код, а не порожній рядок', async () => {
     const table = await show([], '/admin/units', units.map((unit) => ({ ...unit, symbolL10n: null })));
 

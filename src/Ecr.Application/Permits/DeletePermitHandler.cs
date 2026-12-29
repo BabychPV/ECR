@@ -60,12 +60,12 @@ public sealed class DeletePermitHandler(
 
         await RequireTablesAsync(permitId, view, ct).ConfigureAwait(false);
 
+        var number = entry.DisplayL10n.Get(Localization.UiStringResolver.DefaultLanguage) ?? entry.Code;
         if (entry.IsActive)
         {
-            throw PermitErrors.NotDraft(permitId, PermitStatuses.Active);
+            throw PermitErrors.NotDraft(permitId, number, PermitStatuses.Active);
         }
 
-        var number = entry.DisplayL10n.Get(Localization.UiStringResolver.DefaultLanguage) ?? entry.Code;
         var tableDefs = view.Tables.ToDictionary(t => t.Def.Id, t => t.Def);
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
@@ -80,7 +80,7 @@ public sealed class DeletePermitHandler(
 
             if (fresh[0].Entry.IsActive)
             {
-                throw PermitErrors.NotDraft(permitId, PermitStatuses.Active);
+                throw PermitErrors.NotDraft(permitId, number, PermitStatuses.Active);
             }
 
             var parts = (await registries.ListCompositionChildrenAsync([permitId], innerCt).ConfigureAwait(false))
@@ -91,7 +91,7 @@ public sealed class DeletePermitHandler(
             var outside = await registries.CountReferencesFromOutsideAsync([permitId, .. parts.Select(p => p.Id)], innerCt).ConfigureAwait(false);
             if (outside.Total > 0)
             {
-                throw PermitErrors.InUse(permitId, outside.Total);
+                throw PermitErrors.InUse(permitId, number, outside.Total);
             }
 
             foreach (var part in parts)

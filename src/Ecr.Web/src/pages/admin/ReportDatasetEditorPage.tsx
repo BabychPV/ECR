@@ -1,4 +1,4 @@
-import { lazy, Suspense, useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { Suspense, useCallback, useDeferredValue, useLayoutEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { Alert, Badge, Box, Button, Card, Group, Stack, Text, TextInput, Title } from '@mantine/core';
 import { useQueries, useQueryClient } from '@tanstack/react-query';
 import { useParams } from 'react-router-dom';
@@ -40,29 +40,31 @@ import { MappingMatrix, sourceTitle } from '@/features/reportDatasets/MappingMat
 import { liveCells, type MapChange } from '@/features/reportDatasets/matrixSelection';
 import { useMatrixSpec } from '@/features/reportDatasets/useMatrixSpec';
 import { useDatasetEditor } from '@/features/reportDatasets/useDatasetEditor';
+import { lazyPart } from '@/shared/ui/lazyPart';
+import { PartLoading } from '@/features/reportDatasets/PartLoading';
 
 // ⚠ Route budget (D-132, 250 KB gzip): everything not needed for the editor's first screen - the cards under the matrix and
 // dialogs - as separate chunks. A static import of these five gave 260.7 KB.
 // The cell editor appears only after clicking a cell - also as a separate chunk.
-const MappingCellEditor = lazy(async () => ({
+const MappingCellEditor = lazyPart(async () => ({
   default: (await import('@/features/reportDatasets/MappingCellEditor')).MappingCellEditor,
 }));
-const CheckResult = lazy(async () => ({ default: (await import('@/features/reportDatasets/CheckResult')).CheckResult }));
-const CoverageCard = lazy(async () => ({ default: (await import('@/features/reportDatasets/CoverageCard')).CoverageCard }));
-const DatasetContractDialog = lazy(async () => ({
+const CheckResult = lazyPart(async () => ({ default: (await import('@/features/reportDatasets/CheckResult')).CheckResult }));
+const CoverageCard = lazyPart(async () => ({ default: (await import('@/features/reportDatasets/CoverageCard')).CoverageCard }));
+const DatasetContractDialog = lazyPart(async () => ({
   default: (await import('@/features/reportDatasets/DatasetContractDialog')).DatasetContractDialog,
 }));
-const DatasetPreviewPanel = lazy(async () => ({
+const DatasetPreviewPanel = lazyPart(async () => ({
   default: (await import('@/features/reportDatasets/DatasetPreviewPanel')).DatasetPreviewPanel,
 }));
-const PublishDatasetDialog = lazy(async () => ({
+const PublishDatasetDialog = lazyPart(async () => ({
   default: (await import('@/features/reportDatasets/PublishDatasetDialog')).PublishDatasetDialog,
 }));
-const RevisionsCard = lazy(async () => ({ default: (await import('@/features/reportDatasets/RevisionsCard')).RevisionsCard }));
+const RevisionsCard = lazyPart(async () => ({ default: (await import('@/features/reportDatasets/RevisionsCard')).RevisionsCard }));
 // The sources panel (timeline, connection dialogs) - as a separate chunk: route budget D-132.
-const SourcesPanel = lazy(async () => ({ default: (await import('@/features/reportDatasets/SourcesPanel')).SourcesPanel }));
+const SourcesPanel = lazyPart(async () => ({ default: (await import('@/features/reportDatasets/SourcesPanel')).SourcesPanel }));
 // PI-FLOW-B (D-600): "Show chain" - a dialog on click, as a separate chunk.
-const ColumnChainModal = lazy(async () => ({
+const ColumnChainModal = lazyPart(async () => ({
   default: (await import('@/features/reportDatasets/ColumnChainModal')).ColumnChainModal,
 }));
 
@@ -316,7 +318,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
           <Title order={2} size="h4">
             {t('reportDatasets.editor.sources')}
           </Title>
-          <Suspense fallback={null}>
+          <Suspense fallback={<PartLoading />}>
           <SourcesPanel
             datasetId={initial.datasetId}
             spec={spec}
@@ -381,7 +383,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                     <Title order={3} size="h5">
                       {t('reportDatasets.editor.cellTitle', { column: selectedColumn.code, source: sourceTitle(spec, editorCell.source) })}
                     </Title>
-                    <Suspense fallback={null}>
+                    <Suspense fallback={<PartLoading />}>
                       <MappingCellEditor
                         column={selectedColumn}
                         source={selectedSource}
@@ -391,6 +393,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                         onChange={changeSelectedMap}
                       />
                     </Suspense>
+                    {schemas[editorCell.source - 1]?.isPending === true && <PartLoading />}
                     {selectedSchema?.exists === false && (
                       <Alert color="statusWarning">{t('reportDatasets.create.viewMissing', { view: `rpt.${selectedSchema.viewName}` })}</Alert>
                     )}
@@ -415,7 +418,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
         </Stack>
       </Card>
 
-      <Suspense fallback={null}>
+      <Suspense fallback={mayPreview ? <CardLoading /> : null}>
         {mayPreview && <DatasetPreviewPanel datasetId={initial.datasetId} spec={spec} dirty={editor.dirty} />}
       </Suspense>
       <Suspense fallback={null}>
@@ -429,13 +432,13 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
         )}
       </Suspense>
 
-      <Suspense fallback={null}>
+      <Suspense fallback={<CardLoading />}>
         {initial.publishedSpec !== null && initial.publishedSpec !== undefined && (
           <CoverageCard datasetId={initial.datasetId} spec={initial.publishedSpec} />
         )}
       </Suspense>
 
-      <Suspense fallback={null}>
+      <Suspense fallback={<CardLoading />}>
         <RevisionsCard datasetId={initial.datasetId} />
       </Suspense>
 
@@ -476,6 +479,15 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
         </Suspense>
       )}
     </Stack>
+  );
+}
+
+/** A card of its own that is on its way. */
+function CardLoading(): JSX.Element {
+  return (
+    <Card withBorder>
+      <PartLoading />
+    </Card>
   );
 }
 

@@ -260,7 +260,7 @@ public sealed class CreatePermitGroupHandler(
         var registryCode = PermitGroupErrors.RegistryCode(code.Value);
         if (await registries.FindDefinitionAsync(registryCode, ct).ConfigureAwait(false) is not null)
         {
-            throw PermitGroupErrors.RegistryCodeTaken(registryCode);
+            throw await TakenAsync(code.Value, registryCode, ct).ConfigureAwait(false);
         }
 
         PermitGroup? group = null;
@@ -274,7 +274,14 @@ public sealed class CreatePermitGroupHandler(
             var registry = new RegistryDef(EcrCode.Create(registryCode), name, isTemporal: true);
             registry.BumpDataRevision();
             registries.AddDefinition(registry);
-            await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+            try
+            {
+                await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
+            }
+            catch (BusinessRuleException ex) when (ex.ErrorCode == Ecr.Domain.Errors.ErrorCodes.PermitGroupDuplicate)
+            {
+                throw await TakenAsync(code.Value, registryCode, innerCt).ConfigureAwait(false);
+            }
 
             group = new PermitGroup(code, name, description, registry.Id, userId, now);
             group.ReplaceMembers([.. members.Select(m => m.Id)], userId, now);
@@ -303,6 +310,12 @@ public sealed class CreatePermitGroupHandler(
         var types = (await permits.ListSummariesAsync(ct).ConfigureAwait(false)).ToDictionary(t => t.Id);
         return PermitGroupAssembler.ToDto(group!, types, new Dictionary<int, RegistryTemplateUsage>());
     }
+
+    /// <summary>The registry of the group exists: somebody created the same group since it was looked for, or the registry is another one.</summary>
+    private async Task<BusinessRuleException> TakenAsync(string code, string registryCode, CancellationToken ct)
+        => await groups.FindByCodeAsync(code, ct).ConfigureAwait(false) is null
+            ? PermitGroupErrors.RegistryCodeTaken(registryCode)
+            : PermitGroupErrors.Duplicate(code);
 }
 
 /// <summary>

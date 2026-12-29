@@ -212,7 +212,7 @@ IF OBJECT_ID(N'calc.CalculationResult', N'U') IS NOT NULL
                    WHERE object_id = OBJECT_ID(N'calc.CalculationResult')
                      AND name = N'IX_CalculationResult_DocRun')
     CREATE NONCLUSTERED INDEX IX_CalculationResult_DocRun
-        ON calc.CalculationResult (PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId)
+        ON calc.CalculationResult (DocumentId, PeriodKey, CalculationRunId, Kind, TableInstanceId)
         INCLUDE (MethodologyVersionId, OutputCode, SourceRowKey, Value, UnitId, SubstanceEntryId)
         ON ps_ByPeriodKey (PeriodKey);
 GO
@@ -222,10 +222,15 @@ GO
 -- Огляд «Calculation results» за рік (`CalculationResultStore.Year`) читає лише виходи (`Kind = 0`) і сторінкою —
 -- лише екземпляри однієї таблиці. `Kind` не було в індексі взагалі, `TableInstanceId` — лише в INCLUDE, тож кожна
 -- сторінка читала ВСІ числа документа за рік (синтетика 240 тис. чисел: 3 671 читання на сторінку → 768).
--- Префікс ключа (PeriodKey, DocumentId, CalculationRunId) і покриття проєкції `ReadCurrentAsync` (D-401,
+-- Перші три стовпці ключа (DocumentId, PeriodKey, CalculationRunId) і покриття проєкції `ReadCurrentAsync` (D-401,
 -- R5-Q1-02) — без змін: нові стовпці лише в кінці ключа, `TableInstanceId` переїхав з INCLUDE у ключ.
--- Умова — індекс є, але `Kind` не 4-й ключовий стовпець або `TableInstanceId` не 5-й: перебудовує і базу до
+-- Умова — індекс є, але `DocumentId` не 1-й ключовий стовпець, `PeriodKey` не 2-й, `Kind` не 4-й або `TableInstanceId` не 5-й: перебудовує і базу до
 -- D-401 (без `TableInstanceId`), і базу з INCLUDE (D-401); повторний прохід нічого не робить.
+-- 2026-12-28: the document comes first, the month second. A report of a document without a month read the whole table: the month stood first and was
+-- not asked for. Now it is one seek in each partition; with the month it is one partition, as before. A reader of a month without a document has
+-- `IX_CalculationResult_Run` or reads the partition of the month as before. The hints that name the columns stand in the same order
+-- (`DocRunIndexHintTests`). An older version of this script does not notice the new order (it looks at Kind and TableInstanceId only), so the way back
+-- takes the index away first: runbook 9.1.
 -- ⚠ `ON ps_ByPeriodKey (PeriodKey)` обов'язково: без нього індекс упав би на PRIMARY (50031 нижче).
 -- Standard без ONLINE: офлайн-побудова (`DROP_EXISTING` читає й пише весь індекс), у `-Upgrade` це вікно
 -- обслуговування (runbook §8.2).
@@ -242,10 +247,12 @@ IF OBJECT_ID(N'calc.CalculationResult', N'U') IS NOT NULL
          WHERE i.object_id = OBJECT_ID(N'calc.CalculationResult')
            AND i.name = N'IX_CalculationResult_DocRun'
            AND ic.is_included_column = 0
-           AND ((c.name = N'Kind' AND ic.key_ordinal = 4)
-                OR (c.name = N'TableInstanceId' AND ic.key_ordinal = 5))) < 2
+           AND ((c.name = N'DocumentId' AND ic.key_ordinal = 1)
+                OR (c.name = N'PeriodKey' AND ic.key_ordinal = 2)
+                OR (c.name = N'Kind' AND ic.key_ordinal = 4)
+                OR (c.name = N'TableInstanceId' AND ic.key_ordinal = 5))) < 4
     CREATE NONCLUSTERED INDEX IX_CalculationResult_DocRun
-        ON calc.CalculationResult (PeriodKey, DocumentId, CalculationRunId, Kind, TableInstanceId)
+        ON calc.CalculationResult (DocumentId, PeriodKey, CalculationRunId, Kind, TableInstanceId)
         INCLUDE (MethodologyVersionId, OutputCode, SourceRowKey, Value, UnitId, SubstanceEntryId)
         WITH (DROP_EXISTING = ON, SORT_IN_TEMPDB = ON, DATA_COMPRESSION = PAGE)
         ON ps_ByPeriodKey (PeriodKey);

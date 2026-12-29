@@ -109,6 +109,12 @@ public sealed class ChangedPeriodsDictionary : Dictionary<long, int[]>
     /// a number, and no cell is left to tell its month, so the readers of the whole year are told.
     /// </summary>
     public bool SourceMonthsUnknown { get; set; }
+
+    /// <summary>
+    /// F247: the runs this calculation has put out of use; their results are still stored. A page that has lost a number of another month does not
+    /// hold that month any more, so only they can say it.
+    /// </summary>
+    public IReadOnlyList<SupersededRun> ReplacedRuns { get; set; } = [];
 }
 
 /// <summary>
@@ -134,6 +140,8 @@ public sealed class ChangedPeriodsDictionary : Dictionary<long, int[]>
 /// <para>
 /// ⚠ За <see cref="DocumentSourceState.ApprovedOnly"/> мовчить: споживачі читають лише затверджені місяці, а
 /// затверджений аркуш перерахунком не змінюється — тригер там Approve/Reopen/видалення (<see cref="SourceApprovalChangeTrigger"/>).
+/// One exception: a page of a month may hold a number of another month that is approved, and the readers take it while its own page has none. Such a
+/// change is told as in the other state, for these months only (<see cref="OtherApprovedMonthsAsync"/>).
 /// Читання з документа вимкнене (біт зв'язки <c>ReadFromDocument</c>; ключ конфігурації виведено, P-0118-31/33) —
 /// споживачі джерела не бачать, ставити нічого.
 /// </para>
@@ -263,7 +271,7 @@ public sealed partial class SourceDocumentChangeHook(
         var gate = gateCache is null
             ? await SourceBindingGate.LoadAsync(db, ct).ConfigureAwait(false)
             : await gateCache.GetAsync(db, ct).ConfigureAwait(false);
-        if (gateCache is not null && gate.Links.Count > 0 && versions is not null
+        if (gateCache is not null && gate.Links.Count + gate.ApprovedLinks.Count > 0 && versions is not null
             && versions.Any(v => v > gate.MaxVersionId))
         {
             // Нова версія шаблону після знімка (могла бути версією джерела) — перечитати один раз.
@@ -271,7 +279,7 @@ public sealed partial class SourceDocumentChangeHook(
         }
 
         // ✎ hse400-direct-ref P2: джерело — шаблон (пряме посилання DOCVALUE).
-        var links = gate.Links;
+        List<SourceLink> links = [.. gate.Links, .. gate.ApprovedLinks];
         if (links.Count == 0)
         {
             return;
@@ -316,11 +324,29 @@ public sealed partial class SourceDocumentChangeHook(
 
         var matched = found.Where(f => periodsByDocument[f.DocumentId].Contains(f.PeriodKeyValue)).ToList();
 
+        // A source of approved months only: just the pages that may hold a number of another month that is approved.
+        var approvedOnly = gate.ApprovedLinks.Select(l => l.SourceTemplateId).ToHashSet();
+        var otherApproved = await OtherApprovedMonthsAsync(
+                [
+                    .. matched.Where(f => approvedOnly.Contains(f.TemplateId) && HoldsOtherMonths(f.PeriodKind, f.Layout, f.MonthColumns))
+                        .Select(f => (f.DocumentId, f.PeriodKeyValue)).Distinct(),
+                ],
+                ct)
+            .ConfigureAwait(false);
+        matched.RemoveAll(f => approvedOnly.Contains(f.TemplateId) && !otherApproved.ContainsKey((f.DocumentId, f.PeriodKeyValue)));
+
         var changedColumns = (periodsByDocument as ChangedPeriodsDictionary)?.ChangedColumns;
         var pages = matched.Where(f => HoldsOtherMonths(f.PeriodKind, f.Layout, f.MonthColumns)).Select(f => (f.DocumentId, f.PeriodKeyValue)).Distinct().ToList();
         var pageEdits = cellsEdited || changedColumns is not null
             ? await PageEditsAsync(pages, changedColumns, versions, lastAttempt, ct).ConfigureAwait(false)
             : CompletedMonths(pages, periodsByDocument as ChangedPeriodsDictionary);
+
+        if (cellsEdited)
+        {
+            // An edit that has not touched an approved month concerns no reader of approved months.
+            matched.RemoveAll(f => otherApproved.TryGetValue((f.DocumentId, f.PeriodKeyValue), out var seen)
+                && !pageEdits[(f.DocumentId, f.PeriodKeyValue)].Any(m => m == OtherMonths || seen.Contains(m)));
+        }
 
         // B179 L2b: правка джерела — спершу ВЛАСНИЙ перерахунок документа за період (злита ціль), споживачі — після
         // його успіху. Лишаються лише періоди, де тригер відмовив (затверджено все, закритий, архів): там одразу як у L2.
@@ -369,7 +395,9 @@ public sealed partial class SourceDocumentChangeHook(
         var provenMonths = cellsEdited ? null : (periodsByDocument as ChangedPeriodsDictionary)?.SourceMonths;
 
         var left = matched.Select(f => (f.DocumentId, f.PeriodKeyValue)).ToHashSet();
-        var pageMonths = await PageMonthsAsync([.. pages.Where(left.Contains)], pageEdits, lastAttempt, ct).ConfigureAwait(false);
+        var pageMonths = await PageMonthsAsync(
+                [.. pages.Where(left.Contains)], pageEdits, (periodsByDocument as ChangedPeriodsDictionary)?.ReplacedRuns ?? [], lastAttempt, ct)
+            .ConfigureAwait(false);
 
         // ✎ hse400-direct-ref P2: ціль — джерело (зв'язка чи пряме посилання), рік, місяць; пряме — і ПРОЄКТ документа-джерела
         // (споживачі лише цього проєкту, P-1130-HSE400-PROJ).
@@ -382,6 +410,11 @@ public sealed partial class SourceDocumentChangeHook(
             int[] months = f.PeriodKind == PeriodKind.Monthly
                 ? pageMonths.GetValueOrDefault((f.DocumentId, f.PeriodKeyValue)) ?? [f.PeriodKeyValue % 100]
                 : OwnedProvenMonths(f.PeriodKind, f.PeriodKeyValue, provenMonths) ?? [0];
+            if (otherApproved.TryGetValue((f.DocumentId, f.PeriodKeyValue), out var approved))
+            {
+                months = months is [0] ? [.. approved] : [.. months.Where(approved.Contains)];
+            }
+
             foreach (var link in links.Where(l => l.SourceTemplateId == f.TemplateId))
             {
                 foreach (var month in months)
@@ -412,6 +445,35 @@ public sealed partial class SourceDocumentChangeHook(
     }
 
     /// <summary>
+    /// The months of the same year, other than its own, in which a sheet of the document of a page is approved. A page without any is left out. The own month is
+    /// never one of them: what is written on an approved sheet comes with its approval. By document, not by sheet: with sheets approved apart a reader may
+    /// be calculated once too often. One command, and none without pages.
+    /// </summary>
+    private async Task<Dictionary<(long DocumentId, int PeriodKey), HashSet<int>>> OtherApprovedMonthsAsync(
+        List<(long DocumentId, int PeriodKey)> pages, CancellationToken ct)
+    {
+        if (pages.Count == 0)
+        {
+            return [];
+        }
+
+        var documents = pages.Select(p => p.DocumentId).Distinct().ToList();
+        var years = pages.Select(p => p.PeriodKey / 100).Distinct().ToList();
+        var approved = (await db.ApprovalStates.AsNoTracking()
+                .Where(s => documents.Contains(s.DocumentId) && years.Contains(s.PeriodKey / 100)
+                    && s.SheetCopyId == null && s.Status == DocumentStatus.Approved)
+                .Select(s => new { s.DocumentId, s.PeriodKey })
+                .Distinct()
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToLookup(s => (s.DocumentId, s.PeriodKey / 100), s => s.PeriodKey % 100);
+        return pages
+            .Select(p => (Page: p, Months: approved[(p.DocumentId, p.PeriodKey / 100)].Where(m => m != p.PeriodKey % 100).ToHashSet()))
+            .Where(p => p.Months.Count > 0)
+            .ToDictionary(p => p.Page, p => p.Months);
+    }
+
+    /// <summary>
     /// ✎ PERF-06b (<c>D-572</c>): місяці, у межах періоду річного/квартального джерела, які довів його власний перерахунок;
     /// <c>null</c> — увесь рік (не доведено, порожньо чи місяць поза періодом).
     /// </summary>
@@ -437,6 +499,26 @@ public sealed partial class SourceDocumentChangeHook(
     /// <param name="monthColumns">Whether a table of the page has month columns; without them it has no place for another month.</param>
     internal static bool HoldsOtherMonths(PeriodKind kind, TemplateLayout layout, bool monthColumns)
         => kind == PeriodKind.Monthly && layout == TemplateLayout.PerMonthCopies && monthColumns;
+
+    /// <summary>The same for a page of a document whose project is monthly. One command.</summary>
+    /// <param name="db">Database.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Period of the page.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<bool> HoldsOtherMonthsAsync(EcrDbContext db, long documentId, int periodKey, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        var layouts = await (
+                from i in db.TableInstances.AsNoTracking()
+                where i.DocumentId == documentId && i.PeriodKeyValue == periodKey && i.SheetCopyId == null
+                join t in db.TableDefs.AsNoTracking() on i.TableDefId equals t.Id
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                select new { v.Layout, MonthColumns = db.ColumnDefs.Any(c => c.TableDefId == t.Id && c.IsMonthColumn && !c.IsDeleted) })
+            .Distinct()
+            .ToListAsync(ct).ConfigureAwait(false);
+        return layouts.Exists(l => HoldsOtherMonths(PeriodKind.Monthly, l.Layout, l.MonthColumns));
+    }
 
     /// <summary>
     /// F104: the months an edit of a page has changed, always with the month of the page; with <see cref="OtherMonths"/> among them when a changed
@@ -516,31 +598,43 @@ public sealed partial class SourceDocumentChangeHook(
 
     /// <summary>
     /// F104: the months whose readers are told about a page: the known ones, that of the page, and those it holds when there may be more
-    /// (<see cref="HeldMonthsAsync"/>). All twelve are one job for the year (0). When the months cannot be read at the last attempt, the year.
+    /// (<see cref="HeldMonthsAsync"/>). A month the calculation took a number of is told in any case, also when all months of the edit are known
+    /// (<see cref="DroppedMonthsAsync"/>): the calculation may be the first one after a change of its settings. All twelve are one job for the
+    /// year (0). When the months cannot be read at the last attempt, the year.
     /// </summary>
     private async Task<Dictionary<(long DocumentId, int PeriodKey), int[]>> PageMonthsAsync(
-        List<(long DocumentId, int PeriodKey)> pages, Dictionary<(long DocumentId, int PeriodKey), int[]> known, bool lastAttempt, CancellationToken ct)
+        List<(long DocumentId, int PeriodKey)> pages, Dictionary<(long DocumentId, int PeriodKey), int[]> known,
+        IReadOnlyList<SupersededRun> replacedRuns, bool lastAttempt, CancellationToken ct)
     {
         var result = new Dictionary<(long DocumentId, int PeriodKey), int[]>();
         var open = pages.Where(p => known[p].Contains(OtherMonths)).ToList();
+        var replaced = ReplacedOf(pages, replacedRuns);
         ILookup<(long DocumentId, int PeriodKey), int>? held = null;
-        if (open.Count > 0)
+        ILookup<(long DocumentId, int PeriodKey), int>? dropped = null;
+        try
         {
-            try
+            if (open.Count > 0)
             {
                 held = await HeldMonthsAsync(db, open, ct).ConfigureAwait(false);
             }
-            catch (Exception ex) when (lastAttempt && ex is not OperationCanceledException && !ct.IsCancellationRequested)
+
+            if (replaced.Count > 0)
             {
-                LogMonthsNotRead(_logger, string.Join(", ", open), ex);
+                dropped = await DroppedMonthsAsync(
+                        db, replaced, p => [p.PeriodKey % 100, .. known[p], .. held?[p] ?? []], ct)
+                    .ConfigureAwait(false);
             }
         }
+        catch (Exception ex) when (lastAttempt && ex is not OperationCanceledException && !ct.IsCancellationRequested)
+        {
+            LogMonthsNotRead(_logger, string.Join(", ", pages), ex);
+        }
 
+        var ofReplaced = replaced.Select(r => (r.DocumentId, r.PeriodKey)).ToHashSet();
         foreach (var page in pages)
         {
-            int[] months = known[page].Contains(OtherMonths)
-                ? held is null ? WholeYear : [.. held[page], .. known[page]]
-                : known[page];
+            var notRead = (held is null && known[page].Contains(OtherMonths)) || (dropped is null && ofReplaced.Contains(page));
+            int[] months = notRead ? WholeYear : [.. held?[page] ?? [], .. dropped?[page] ?? [], .. known[page]];
             var told = months.Where(m => m != OtherMonths).Append(page.PeriodKey % 100).Distinct().Order().ToArray();
             result[page] = told.Length >= WholeYear.Length ? [0] : told;
         }
@@ -614,7 +708,7 @@ public sealed partial class SourceDocumentChangeHook(
                  INNER LOOP JOIN doc.Document AS d ON d.Id = j.D
                  INNER LOOP JOIN calc.CalculationRun AS cr WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey)))
                        ON cr.Status = N'Current' AND cr.ProjectId = d.ProjectId AND cr.PeriodKey = j.P AND (cr.DocumentId = j.D OR cr.DocumentId IS NULL)
-                 INNER LOOP JOIN calc.CalculationResult AS res WITH (FORCESEEK (IX_CalculationResult_DocRun (PeriodKey, DocumentId, CalculationRunId)))
+                 INNER LOOP JOIN calc.CalculationResult AS res WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
                        ON res.PeriodKey = j.P AND res.DocumentId = j.D AND res.CalculationRunId = cr.Id
                  INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id)))
                        ON i.PeriodKey = res.PeriodKey AND i.Id = res.TableInstanceId AND i.SheetCopyId IS NULL
@@ -626,7 +720,104 @@ public sealed partial class SourceDocumentChangeHook(
         return held.ToLookup(h => (h.DocumentId, h.PeriodKey), h => h.MonthNumber);
     }
 
-    /// <summary>A month a page has a cell for.</summary>
+    /// <summary>F247: the replaced runs of each page: its own ones, and those of a calculation of the whole project.</summary>
+    private static List<(long DocumentId, int PeriodKey, long RunId)> ReplacedOf(
+        List<(long DocumentId, int PeriodKey)> pages, IReadOnlyList<SupersededRun> runs)
+    {
+        if (runs.Count == 0 || pages.Count == 0)
+        {
+            return [];
+        }
+
+        var own = runs.ToLookup(r => (r.DocumentId, r.PeriodKey), r => r.RunId);
+        return
+        [
+            .. pages.SelectMany(p => own[(p.DocumentId, p.PeriodKey)].Concat(own[(null, p.PeriodKey)]).Distinct(), (p, run) => (p.DocumentId, p.PeriodKey, run)),
+        ];
+    }
+
+    /// <summary>
+    /// F247: the months, not told yet, of which a page had a result in one of the runs that are out of use now and has none for the same row,
+    /// output and substance in the current run. One command for any number of pages; none when every month of the pages is told already.
+    /// </summary>
+    /// <param name="db">Database.</param>
+    /// <param name="replaced">Document, period and the replaced run.</param>
+    /// <param name="told">The months of a page that are told anyway.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Each page with the months it has lost a number of; empty - none.</returns>
+    /// <remarks>
+    /// It runs in the lock of the document. The few month columns go first and the results are only passed by them: of a page that has its own month
+    /// alone nothing is kept in memory, and the current run is not read. The numbers are compared by a hash join on purpose: for
+    /// <c>EXCEPT</c> and <c>NOT EXISTS</c> the server, which can't tell how many results a run has, may take nested loops (minutes for 100 000).
+    /// A current run of the whole project counts as current for each of its documents, also when it is older than the runs of the document: while such
+    /// a run of former days holds the number, the month is not a lost one.
+    /// </remarks>
+    internal static async Task<ILookup<(long DocumentId, int PeriodKey), int>> DroppedMonthsAsync(
+        EcrDbContext db, IReadOnlyCollection<(long DocumentId, int PeriodKey, long RunId)> replaced,
+        Func<(long DocumentId, int PeriodKey), IEnumerable<int>> told, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(db);
+        ArgumentNullException.ThrowIfNull(replaced);
+        ArgumentNullException.ThrowIfNull(told);
+
+        // The months to look for, a bit for each.
+        var asked = replaced.Select(r => (r.DocumentId, r.PeriodKey)).Distinct()
+            .ToDictionary(p => p, p => WholeYear.Except(told(p)).Sum(m => 1 << m));
+        var open = asked.Where(p => p.Value != 0).ToList();
+        if (open.Count == 0)
+        {
+            return Array.Empty<HeldMonth>().ToLookup(h => (h.DocumentId, h.PeriodKey), h => h.MonthNumber);
+        }
+
+        var pages = System.Text.Json.JsonSerializer.Serialize(open.Select(p => new { d = p.Key.DocumentId, p = p.Key.PeriodKey, k = p.Value }));
+        var before = System.Text.Json.JsonSerializer.Serialize(
+            replaced.Where(r => asked[(r.DocumentId, r.PeriodKey)] != 0).Select(r => new { d = r.DocumentId, p = r.PeriodKey, r = r.RunId }));
+        var dropped = await db.Database.SqlQuery<HeldMonth>($"""
+                SELECT DISTINCT g.DocumentId, g.PeriodKey, CAST(g.MonthNumber AS int) AS MonthNumber
+                  FROM (SELECT m.DocumentId, m.PeriodKey, m.MonthNumber, res.TableInstanceId, res.OutputCode, res.SourceRowKey, res.SubstanceEntryId
+                          FROM (SELECT i.PeriodKey, i.DocumentId, i.Id, cd.Code, cd.MonthNumber
+                                  FROM OPENJSON({pages}) WITH (D bigint '$.d', P int '$.p', K int '$.k') AS a
+                                 INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                       ON i.PeriodKey = a.P AND i.DocumentId = a.D AND i.SheetCopyId IS NULL
+                                 INNER LOOP JOIN cfg.ColumnDef AS cd WITH (FORCESEEK (UQ_ColumnDef (TableDefId)))
+                                       ON cd.TableDefId = i.TableDefId AND cd.IsMonthColumn = 1 AND cd.IsDeleted = 0
+                                      AND a.K & POWER(2, cd.MonthNumber) <> 0) AS m
+                         INNER HASH JOIN
+                               (SELECT r.PeriodKey, r.TableInstanceId, r.OutputCode, r.SourceRowKey, r.SubstanceEntryId
+                                  FROM OPENJSON({before}) WITH (D bigint '$.d', P int '$.p', R bigint '$.r') AS j
+                                 INNER LOOP JOIN calc.CalculationResult AS r
+                                       WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
+                                       ON r.PeriodKey = j.P AND r.DocumentId = j.D AND r.CalculationRunId = j.R) AS res
+                               ON res.PeriodKey = m.PeriodKey AND res.TableInstanceId = m.Id AND res.OutputCode = m.Code) AS g
+                  LEFT HASH JOIN
+                       (SELECT m.DocumentId, m.PeriodKey, m.MonthNumber, res.TableInstanceId, res.OutputCode, res.SourceRowKey, res.SubstanceEntryId
+                          FROM (SELECT i.PeriodKey, i.DocumentId, i.Id, cd.Code, cd.MonthNumber
+                                  FROM OPENJSON({pages}) WITH (D bigint '$.d', P int '$.p', K int '$.k') AS a
+                                 INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                       ON i.PeriodKey = a.P AND i.DocumentId = a.D AND i.SheetCopyId IS NULL
+                                 INNER LOOP JOIN cfg.ColumnDef AS cd WITH (FORCESEEK (UQ_ColumnDef (TableDefId)))
+                                       ON cd.TableDefId = i.TableDefId AND cd.IsMonthColumn = 1 AND cd.IsDeleted = 0
+                                      AND a.K & POWER(2, cd.MonthNumber) <> 0) AS m
+                         INNER HASH JOIN
+                               (SELECT r.PeriodKey, r.TableInstanceId, r.OutputCode, r.SourceRowKey, r.SubstanceEntryId
+                                  FROM OPENJSON({pages}) WITH (D bigint '$.d', P int '$.p') AS j
+                                 INNER LOOP JOIN doc.Document AS d ON d.Id = j.D
+                                 INNER LOOP JOIN calc.CalculationRun AS cr WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey)))
+                                       ON cr.Status = N'Current' AND cr.ProjectId = d.ProjectId AND cr.PeriodKey = j.P
+                                      AND (cr.DocumentId = j.D OR cr.DocumentId IS NULL)
+                                 INNER LOOP JOIN calc.CalculationResult AS r
+                                       WITH (FORCESEEK (IX_CalculationResult_DocRun (DocumentId, PeriodKey, CalculationRunId)))
+                                       ON r.PeriodKey = j.P AND r.DocumentId = j.D AND r.CalculationRunId = cr.Id) AS res
+                               ON res.PeriodKey = m.PeriodKey AND res.TableInstanceId = m.Id AND res.OutputCode = m.Code) AS n
+                       ON n.TableInstanceId = g.TableInstanceId AND n.OutputCode = g.OutputCode
+                      AND ISNULL(n.SourceRowKey, N'') = ISNULL(g.SourceRowKey, N'') AND ISNULL(n.SubstanceEntryId, 0) = ISNULL(g.SubstanceEntryId, 0)
+                 WHERE n.TableInstanceId IS NULL
+                """)
+            .ToListAsync(ct).ConfigureAwait(false);
+        return dropped.ToLookup(h => (h.DocumentId, h.PeriodKey), h => h.MonthNumber);
+    }
+
+    /// <summary>A month of a page.</summary>
     private sealed record HeldMonth(long DocumentId, int PeriodKey, int MonthNumber);
 
     /// <summary>A changed column: its month, or whether a formula fills it.</summary>

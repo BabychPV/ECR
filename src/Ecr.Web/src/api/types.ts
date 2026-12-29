@@ -140,6 +140,9 @@ export type DocumentPage = Schemas['PagedResultOfDocumentSummary'];
 /** Екземпляр таблиці документа разом з аркушем, якому він належить. */
 export type DocumentTableDto = Schemas['DocumentTableDto'];
 
+/** What opens a document whose link names no month: the month, the calendar, the card and the tables of that month. */
+export type DocumentOpeningDto = Schemas['DocumentOpeningDto'];
+
 /** Шаблон у переліку. */
 export type TemplateSummary = Schemas['TemplateSummary'];
 
@@ -535,6 +538,7 @@ export type CreateRowRequest = Schemas['CreateRowRequest'];
 
 /** Створений рядок: ключ і задача формул SHEETNAME нового рядка (`recalculationJobId`). */
 export type RowKeyResponse = Schemas['RowKeyResponse'];
+export type RowsLeftOutDto = Schemas['RowsLeftOutDto'];
 
 /** Видалення рядка динамічної таблиці (`D3-A`). */
 export type DeleteRowResponse = Schemas['DeleteRowResponse'];
@@ -566,6 +570,7 @@ export type CloneVersionRequest = Schemas['CloneVersionRequest'];
 export type PublishVersionRequest = Schemas['PublishVersionRequest'];
 export type TemplateConnectionsDto = Schemas['TemplateConnectionsDto'];
 export type LeftColumnsDto = Schemas['LeftColumnsDto'];
+export type MixedUnitsDto = Schemas['MixedUnitsDto'];
 export type TableResultsDto = Schemas['TableResultsDto'];
 export type AvailableResultDto = Schemas['AvailableResultDto'];
 export type ColumnShownResultDto = Schemas['ColumnShownResultDto'];
@@ -611,7 +616,7 @@ export type CreateUnitRequest = Schemas['CreateUnitRequest'];
 export type ConvertUnitResponse = Schemas['ConvertUnitResponse'];
 
 /** Сторінка журналу змін. */
-export type CellChangePage = Schemas['PagedResultOfCellChangeView'];
+export type CellChangePage = Schemas['CellChangePage'];
 
 /**
  * Знахідка перевірки узгодженості (`aud.ConsistencyIssue`).

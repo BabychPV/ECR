@@ -28,7 +28,7 @@ namespace Ecr.Api.Tests;
 public sealed partial class DocumentVersionMigrationTests
 {
     /// <summary>Параметри світу «з місяця».</summary>
-    private sealed record FromMonthOptions
+    internal sealed record FromMonthOptions
     {
         /// <summary>Чим v2 відрізняється від v1 (типово — лише нова колонка C4).</summary>
         public Target Target { get; init; } = Target.AddsC4Only;
@@ -46,7 +46,7 @@ public sealed partial class DocumentVersionMigrationTests
         public IReadOnlyList<int> ApprovedPeriods { get; init; } = [];
 
         /// <summary>Періоди, які відкрити для правки (проєкт тоді активується).</summary>
-        public IReadOnlyList<int> OpenPeriods { get; init; } = [];
+        public int[] OpenPeriods { get; init; } = [];
 
         /// <summary>У v1 є ще аркуш, якого немає у v2 (входить до складу документа) — <see cref="FromMonthWorld.DroppedSheetDefId"/>.</summary>
         public bool SheetDroppedInTarget { get; init; }
@@ -62,7 +62,7 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>Світ «з місяця»: сценарій переносу, екземпляри за періодами, застосунок і клієнт користувача світу.</summary>
-    private sealed class FromMonthWorld(
+    internal sealed class FromMonthWorld(
         Scenario scenario,
         IReadOnlyDictionary<int, TestPeriodInstance> instances,
         int fromPeriodKey,
@@ -124,7 +124,7 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>Будує світ «з місяця» і (типово) застосовує перенос «з X». Світ звільняти (<c>using var w = …</c>).</summary>
-    private async Task<FromMonthWorld> ArrangeFromMonthAsync(FromMonthOptions? options = null)
+    internal async Task<FromMonthWorld> ArrangeFromMonthAsync(FromMonthOptions? options = null)
     {
         options ??= new FromMonthOptions();
         Assert.Contains(options.FromPeriodKey, options.Periods);
@@ -171,7 +171,7 @@ public sealed partial class DocumentVersionMigrationTests
             await SetSheetStateAsync(s.Doc.DocumentId, s.Doc.SheetDefId, period, DocumentStatus.Approved).ConfigureAwait(false);
         }
 
-        if (options.OpenPeriods.Count > 0)
+        if (options.OpenPeriods.Length > 0)
         {
             await OpenPeriodsAsync(s, options.OpenPeriods).ConfigureAwait(false);
         }
@@ -213,9 +213,9 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>Застосовує перенос «з X» світу (Safe; перейменування таблиці — якщо його робить <see cref="Target"/>).</summary>
-    private static async Task MigrateFromMonthAsync(FromMonthWorld w)
+    internal static async Task MigrateFromMonthAsync(FromMonthWorld w, object? renames = null)
     {
-        var renames = w.S.TargetTableCode != w.S.SourceTableCode ? Renames(w.S) : null;
+        renames ??= w.S.TargetTableCode != w.S.SourceTableCode ? Renames(w.S) : null;
         using var response = await PostRangeAsync(w.Client, w.S, dryRun: false, "FromMonth", w.FromPeriodKey, renames: renames)
             .ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);

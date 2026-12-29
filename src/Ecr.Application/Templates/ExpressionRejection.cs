@@ -39,6 +39,7 @@ public static class ExpressionRejection
     /// <param name="dialect">Діалект.</param>
     /// <param name="site">Місце виразу: таблиця, рядок, колонка.</param>
     /// <param name="maxLength">Довжина колонки, в яку вираз зберігається (A4-03).</param>
+    /// <param name="isRule">A rule of validation: it may read a methodology's results.</param>
     /// <exception cref="BusinessRuleException"><c>ECR-TMPL-0422</c> із ключем першого зауваження.</exception>
     /// <remarks>
     /// ⚠ Типи й одиниці на збереженні НЕ перевіряються — лише синтаксис і
@@ -53,7 +54,8 @@ public static class ExpressionRejection
         string expression,
         ExpressionDialect dialect,
         ExpressionSite site,
-        int maxLength = Ecr.Application.Expressions.ExpressionLengthGuard.MaxLength)
+        int maxLength = Ecr.Application.Expressions.ExpressionLengthGuard.MaxLength,
+        bool isRule = false)
     {
         ArgumentNullException.ThrowIfNull(formulaEngine);
         ArgumentNullException.ThrowIfNull(version);
@@ -67,7 +69,7 @@ public static class ExpressionRejection
             expression,
             dialect,
             site,
-            new ExpressionScope(formulaEngine, PublishChecks.Snapshot(version), TypeContext: null, UnitContext: null),
+            new ExpressionScope(formulaEngine, PublishChecks.Snapshot(version), TypeContext: null, UnitContext: null) { IsRule = isRule },
             diagnostics);
 
         if (diagnostics.Count > 0)

@@ -97,16 +97,12 @@ public sealed class RegistryUseStore(EcrDbContext db) : IRegistryUseStore
         db.RegistryUses.AddRange(uses);
     }
 
-    /// <inheritdoc />
-    public async Task AddImporterUsesAsync(
-        int libraryMethodologyId, IReadOnlyCollection<int> registryDefIds, bool readsCallerEntries, CancellationToken ct)
+    /// <summary>Published and deprecated versions that import the library, directly or through other libraries, with their methodologies.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="libraryMethodologyId">Library.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<Dictionary<int, int>> ImportersOfAsync(EcrDbContext db, int libraryMethodologyId, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(registryDefIds);
-        if (registryDefIds.Count == 0 && !readsCallerEntries)
-        {
-            return;
-        }
-
         var imports = await (
                 from import in db.MethodologyImports.AsNoTracking()
                 join version in db.MethodologyVersions.AsNoTracking() on import.MethodologyVersionId equals version.Id
@@ -127,6 +123,20 @@ public sealed class RegistryUseStore(EcrDbContext db) : IRegistryUseStore
             reached.UnionWith(importers.Values);
         }
 
+        return importers;
+    }
+
+    /// <inheritdoc />
+    public async Task AddImporterUsesAsync(
+        int libraryMethodologyId, IReadOnlyCollection<int> registryDefIds, bool readsCallerEntries, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(registryDefIds);
+        if (registryDefIds.Count == 0 && !readsCallerEntries)
+        {
+            return;
+        }
+
+        var importers = await ImportersOfAsync(db, libraryMethodologyId, ct).ConfigureAwait(false);
         if (importers.Count == 0)
         {
             return;

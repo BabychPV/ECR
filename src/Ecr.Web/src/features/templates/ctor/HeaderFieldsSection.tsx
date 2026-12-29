@@ -5,7 +5,7 @@ import { dataTypeLabel } from '@/features/templates/enumLabels';
 import type { HeaderFieldDefDto } from '@/features/templates/headerField';
 import { localized } from '@/shared/i18n/localized';
 import { t } from '@/shared/i18n';
-import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 
 /**
  * Document header fields (the level of the whole document, not of a table).
@@ -25,6 +25,8 @@ export function HeaderFieldsSection({
   readonly onAdd: () => void;
   readonly onEdit: (field: HeaderFieldDefDto) => void;
 }): JSX.Element {
+  const { lost, notice } = keptRead(fields);
+
   return (
     <>
       <Group justify="space-between" mb="xs" mt="md">
@@ -36,11 +38,11 @@ export function HeaderFieldsSection({
         )}
       </Group>
 
-      {fields.error !== null && <ErrorAlert error={fields.error} onRetry={() => void fields.refetch()} />}
+      {lost ?? notice}
 
-      {fields.error === null && fields.isPending && <Skeleton height={80} radius="sm" mb="sm" />}
+      {lost === null && fields.data === undefined && <Skeleton height={80} radius="sm" mb="sm" />}
 
-      {fields.error === null &&
+      {lost === null &&
         fields.data !== undefined &&
         (fields.data.length === 0 ? (
           <Text size="sm" c="dimmed" mb="sm">

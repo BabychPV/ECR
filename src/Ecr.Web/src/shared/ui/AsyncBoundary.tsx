@@ -1,9 +1,12 @@
-import { lazy, Suspense, type JSX, type ReactNode } from 'react';
+import { Suspense, type JSX, type ReactNode } from 'react';
 import { Center, Code, Skeleton, Stack, Text, Title, VisuallyHidden } from '@mantine/core';
 import { EcrApiError, isTransportErrorCode } from '@/api/client';
 import { ErrorAlert } from './ErrorAlert';
 import { logSuppressedDetail, problemText } from './problemText';
 import { t } from '@/shared/i18n';
+import { InlineNotLoaded, lazyPart } from './lazyPart';
+import { useShownSince } from './failedRead';
+import { NotReadAgain } from './NotReadAgain';
 
 /**
  * ⛔ Correlation copying lives BEHIND `import()` (budget `D-132`).
@@ -13,7 +16,7 @@ import { t } from '@/shared/i18n';
  * routes (measured: `TemplateVersionPage` 250.4 → 250.8), although it is needed
  * only where the request failed AND the caller passed the button label.
  */
-const CorrelationCopy = lazy(() => import('./CorrelationCopy'));
+const CorrelationCopy = lazyPart(() => import('./CorrelationCopy'), InlineNotLoaded);
 
 /** Skeleton shape: what exactly is about to appear. */
 type SkeletonShape = 'table' | 'form' | 'none';
@@ -115,10 +118,15 @@ export function AsyncBoundary<T>({
   onRetry,
   children,
 }: AsyncBoundaryProps<T>): JSX.Element {
+  // ✎ F322: a new reading that failed for a passing reason (5xx, no connection) takes nothing away: the former answer stays, together with
+  // what was typed into it, and the notice above says since when it is. With no former answer, or a refusal, everything is as before.
+  const readAt = useShownSince(error);
+  const since = data === undefined ? null : readAt;
+
   // ⛔ The order of checks matters. The error comes FIRST: a failed request also
   // leaves `data` empty, and checking emptiness earlier would show «no data»
   // where the server actually refused.
-  if (error !== null && error !== undefined) {
+  if (error !== null && error !== undefined && since === null) {
     // ⛔ `403` is a SEPARATE state (directive B3: `no-permission`), checked
     // FIRST among errors: without this branching a permission denial would fall
     // into the general `ErrorAlert` - the same text and «retry» button as
@@ -139,11 +147,17 @@ export function AsyncBoundary<T>({
     return <EmptyState title={emptyTitle} hint={emptyHint} action={emptyAction} headingOrder={emptyHeadingOrder} />;
   }
 
-  if (isEmpty?.(data) === true) {
-    return <EmptyState title={emptyTitle} hint={emptyHint} action={emptyAction} headingOrder={emptyHeadingOrder} />;
-  }
-
-  return <>{children(data)}</>;
+  // ⛔ One shape with and without the notice: otherwise its coming and going would mount the content anew.
+  return (
+    <>
+      {since !== null && <NotReadAgain error={error} since={since} onRetry={onRetry} />}
+      {isEmpty?.(data) === true ? (
+        <EmptyState title={emptyTitle} hint={emptyHint} action={emptyAction} headingOrder={emptyHeadingOrder} />
+      ) : (
+        children(data)
+      )}
+    </>
+  );
 }
 
 /**

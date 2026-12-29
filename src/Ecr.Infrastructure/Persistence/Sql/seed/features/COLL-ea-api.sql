@@ -2,8 +2,8 @@
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
-    (N'err.ECR-ACCS-0403.notEditAssignmentManager', N'ru', N'Передавать месяц исполнителям может только автор документа или менеджер проекта.'),
-    (N'err.ECR-ACCS-0403.notEditAssignmentManager', N'kz', N'Айды орындаушыларға тек құжат авторы немесе жоба менеджері бере алады.'),
+    (N'err.ECR-ACCS-0403.notEditAssignmentManager', N'ru', N'Передавать период исполнителям может только автор документа или менеджер проекта.'),
+    (N'err.ECR-ACCS-0403.notEditAssignmentManager', N'kz', N'Кезеңді орындаушыларға тек құжат авторы немесе жоба менеджері бере алады.'),
     (N'err.ECR-ACCS-0403.editAssignmentReadOnly', N'ru', N'Документ сейчас доступен только для чтения (архив или имитация).'),
     (N'err.ECR-ACCS-0403.editAssignmentReadOnly', N'kz', N'Құжат қазір тек оқуға арналған (мұрағат немесе симуляция).'),
     (N'err.ECR-DOC-0409.editAssignmentStale', N'ru', N'Передачу изменили после того, как вы её открыли. Перезагрузите и повторите действие.'),
@@ -70,7 +70,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'err.ECR-ACCS-0403.notEditAssignmentManager', N'en', N'Only the document author or a project manager can manage month assignments.', 1),
+    (N'err.ECR-ACCS-0403.notEditAssignmentManager', N'en', N'Only the document author or a project manager can manage period assignments.', 1),
     (N'err.ECR-ACCS-0403.editAssignmentReadOnly', N'en', N'The document is read-only now (archive or simulation).', 1),
     (N'err.ECR-DOC-0409.editAssignmentStale', N'en', N'The assignment was changed after you opened it. Reload and repeat the action.', 1),
     (N'err.ECR-DOC-0409.editAssignmentState', N'en', N'This action is not possible in the current state of the assignment.', 1),

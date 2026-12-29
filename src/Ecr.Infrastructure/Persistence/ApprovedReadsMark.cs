@@ -32,6 +32,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// A later month counts only for a script that may read it: which months, its text says (<see cref="ScriptMonthIndexes"/>).
 /// Records of the approved sheet itself never mark its own month: it is locked, and what it holds is what was approved. The exception is a year
 /// table with its months in rows, kept in the first month: an approval locks the rows of its own month only.
+/// No methodology calculates a copy of a sheet or reads one: an approved copy is marked only by what its formulas read, and a change on a page of a copy is
+/// nothing to the methodologies of the originals.
 /// Rows added or deleted since the approval are compared the same way (<see cref="RowsAsync"/>), and so is the version of each methodology that
 /// is valid for the month (<see cref="VersionsAsync"/>). A formula of the template that reads another month is compared the same way
 /// (<see cref="FormulasOfVersion"/>). A record of the very moment of the approval belongs to it; the next millisecond counts.
@@ -42,7 +44,12 @@ internal static partial class ApprovedReadsMark
     private static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(10);
 
     /// <summary>A marked month with the moment of a change that still stands.</summary>
-    internal sealed record Live(int PeriodKey, DateTime Since);
+    /// <param name="PeriodKey">The month.</param>
+    /// <param name="Since">The moment of the change.</param>
+    /// <param name="Versions">Methodologies with another version than at the approval, when the mark is about versions; else it is about data.</param>
+    /// <param name="Cause">Of a month with all its marks: what they say together.</param>
+    internal sealed record Live(
+        int PeriodKey, DateTime Since, IReadOnlyList<ApprovedVersionChange>? Versions = null, ApprovedReadsCause? Cause = null);
 
     /// <summary>
     /// An approved sheet of a month that has a methodology, or a formula that reads another month. What people change counts after
@@ -239,11 +246,11 @@ internal static partial class ApprovedReadsMark
         + "OPTION (RECOMPILE, LOOP JOIN);\n" + TypedOlderSql;
 
     /// <summary>The written columns of the window, and 0 where a month has more records than the window: it is named whatever they hold.</summary>
-    private const string ColumnsSql =
+    internal const string ColumnsSql =
         WindowSql + "SELECT ColumnDefId AS [Value] FROM @w WHERE Origin NOT IN " + CalcOrigins
         + " UNION SELECT 0 FROM @w GROUP BY PeriodKey HAVING COUNT(*) > @rows;";
 
-    /// <summary>What the sheets read, and <c>@n</c>: the newest record of every cell of the window.</summary>
+    /// <summary>What the sheets read, and <c>@k</c>: the columns that are read at all.</summary>
     private const string ReadsSql =
         """
         DECLARE @c TABLE (N int NOT NULL, ColumnDefId int NOT NULL, SameMonth bit NOT NULL, Later int NOT NULL, OtherRows bit NOT NULL,
@@ -256,122 +263,270 @@ internal static partial class ApprovedReadsMark
         DECLARE @m TABLE (RowDefId int NOT NULL PRIMARY KEY, MonthNumber int NOT NULL);
         INSERT INTO @m (RowDefId, MonthNumber) SELECT R, M FROM OPENJSON(@rowMonths) WITH (R int, M int);
 
-        DECLARE @n TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL,
-                          IsNow nvarchar(1000) NULL, Origin nvarchar(32) NOT NULL, PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId));
-        INSERT INTO @n (PeriodKey, TableRowId, ColumnDefId, ChangedAt, IsNow, Origin)
-        SELECT x.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.IsNow, x.Origin
-          FROM (SELECT w.PeriodKey, w.TableRowId, w.ColumnDefId, w.ChangedAt, w.IsNow, w.Origin,
-                       ROW_NUMBER() OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId ORDER BY w.ChangedAt DESC, w.Id DESC) AS R
-                  FROM @w AS w
-                 WHERE w.Origin NOT IN
+        DECLARE @k TABLE (ColumnDefId int NOT NULL PRIMARY KEY, TableDefId int NOT NULL, IsText bit NOT NULL);
         """
-        + " " + CalcOrigins + ") AS x\n"
-        + """
-         WHERE x.R = 1;
+        + ColumnsReadSql + "@c" + ColumnsReadEndSql;
+
+    /// <summary>Adds the columns of the table that follows (<c>@c</c>, <c>@f</c>) to <c>@k</c>.</summary>
+    private const string ColumnsReadSql =
+        "\nINSERT INTO @k (ColumnDefId, TableDefId, IsText)\n"
+        + "SELECT d.Id, d.TableDefId, CASE WHEN d.DataType = " + TextType + " THEN 1 ELSE 0 END\n"
+        + "  FROM (SELECT DISTINCT ColumnDefId FROM ";
+
+    private const string ColumnsReadEndSql =
+        """
+        ) AS c
+          JOIN cfg.ColumnDef AS d ON d.Id = c.ColumnDefId
+         WHERE NOT EXISTS (SELECT 1 FROM @k AS k WHERE k.ColumnDefId = d.Id)
+        OPTION (RECOMPILE, LOOP JOIN);
         """;
+
+    /// <summary>The value <c>x.Value</c> is not the last one <c>x.Last</c> of the cell; <c>k</c> is the column.</summary>
+    private const string OtherThanLastSql =
+        " COLLATE Latin1_General_BIN2 <> ISNULL(x.Last, N'') COLLATE Latin1_General_BIN2\n"
+        + "        AND NOT (k.IsText = 0 AND TRY_CONVERT(decimal(38,12), x.Value) IS NOT NULL AND TRY_CONVERT(decimal(38,12), x.Last) IS NOT NULL\n"
+        + "                 AND TRY_CONVERT(decimal(38,12), x.Value) = TRY_CONVERT(decimal(38,12), x.Last))";
+
+    /// <summary>The record <c>w</c> holds a value that a person or a load wrote, not one of a calculation.</summary>
+    private const string IsTypedSql =
+        "CASE WHEN w.Origin IN (N'" + CellChangeOrigins.Recalculation + "', N'" + CellChangeOrigins.FormulaRestored + "') THEN 0 ELSE 1 END";
 
     /// <summary>
-    /// The value the approval stands for (<c>f</c>), of the cell <c>v</c> and the approval <c>t</c>: the old one of the first record since, or the one that the
-    /// calculation of the approved numbers wrote itself.
+    /// Every record of the window is compared here, once, with the last value of its cell, however many approvals there are; for an approval only what
+    /// differs is looked through (<see cref="ChangedCellsSql"/>).
     /// </summary>
-    private const string FirstRecordSql =
+    /// <remarks>
+    /// What is compared is what was before the record. A record is the first one after an approval when it came after it and the one before it did not;
+    /// what people write and what a calculation writes count from two moments, so the last one of each kind before the record is kept.
+    /// The records of a calculation that an approval stands for are compared with what they WROTE. They are kept by its start (<c>@u</c>), only
+    /// those of such a calculation, so usually there are none and nothing is read for them.
+    /// </remarks>
+    private const string ComparedSql =
         """
-                CROSS APPLY (SELECT TOP (1) CASE WHEN o.Own = 1 THEN c.IsNow ELSE c.Was END AS OldValue,
-                                    CASE WHEN o.Own = 1 THEN v.ChangedAt ELSE c.ChangedAt END AS ChangedAt
-                               FROM @w AS c
-                              -- As ApprovedNumbersMoment.IsStart: a millisecond on either side.
-                              CROSS APPLY (SELECT CASE WHEN c.RunMonth <= t.Month AND c.RunStart BETWEEN t.RunFrom AND t.RunTo THEN 1 ELSE 0 END AS Own) AS o
-                              WHERE c.PeriodKey = v.PeriodKey AND c.TableRowId = v.TableRowId AND c.ColumnDefId = v.ColumnDefId
-                                AND c.ChangedAt > CASE WHEN c.Origin = N'
+
+        -- ByRun: a calculation wrote it. HandBefore, RunBefore: the last record of the cell before it, of people and of a calculation. LastAt: its last one.
+        -- LastTyped: the value of today is one that a person or a load wrote.
+        DECLARE @d TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL,
+                          ByRun bit NOT NULL, HandBefore datetime2(3) NULL, RunBefore datetime2(3) NULL, LastAt datetime2(3) NOT NULL, TableDefId int NOT NULL,
+                          LastTyped bit NOT NULL, PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id));
+        INSERT INTO @d (PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, ByRun, HandBefore, RunBefore, LastAt, TableDefId, LastTyped)
+        SELECT x.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.Id, x.ByRun, x.HandBefore, x.RunBefore, x.LastAt, k.TableDefId, x.LastTyped
+          FROM @k AS k
+          JOIN (SELECT y.PeriodKey, y.TableRowId, y.ColumnDefId, y.ChangedAt, y.Id, y.ByRun, y.Was AS Value,
+                       LAG(y.HandAt) OVER (PARTITION BY y.PeriodKey, y.TableRowId, y.ColumnDefId ORDER BY y.ChangedAt, y.Id) AS HandBefore,
+                       LAG(y.RunAt) OVER (PARTITION BY y.PeriodKey, y.TableRowId, y.ColumnDefId ORDER BY y.ChangedAt, y.Id) AS RunBefore,
+                       FIRST_VALUE(y.IsNow) OVER (PARTITION BY y.PeriodKey, y.TableRowId, y.ColumnDefId ORDER BY y.ChangedAt DESC, y.Id DESC
+                                                  ROWS UNBOUNDED PRECEDING) AS Last,
+                       FIRST_VALUE(y.ChangedAt) OVER (PARTITION BY y.PeriodKey, y.TableRowId, y.ColumnDefId ORDER BY y.ChangedAt DESC, y.Id DESC
+                                                      ROWS UNBOUNDED PRECEDING) AS LastAt,
+                       FIRST_VALUE(y.IsTyped) OVER (PARTITION BY y.PeriodKey, y.TableRowId, y.ColumnDefId ORDER BY y.ChangedAt DESC, y.Id DESC
+                                                    ROWS UNBOUNDED PRECEDING) AS LastTyped
+                  FROM (SELECT w.PeriodKey, w.TableRowId, w.ColumnDefId, w.ChangedAt, w.Id, w.Was, w.IsNow, z.ByRun, z.IsTyped,
+                               MAX(CASE WHEN z.ByRun = 0 THEN w.ChangedAt END) OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId
+                                                                                     ORDER BY w.ChangedAt, w.Id ROWS UNBOUNDED PRECEDING) AS HandAt,
+                               MAX(CASE WHEN z.ByRun = 1 THEN w.ChangedAt END) OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId
+                                                                                     ORDER BY w.ChangedAt, w.Id ROWS UNBOUNDED PRECEDING) AS RunAt
+                          FROM @w AS w
+                         CROSS APPLY (SELECT CASE WHEN w.Origin = N'
         """
-        + CellChangeOrigins.Recalculation + "' THEN t.CalculationsSince ELSE t.Since END AND c.Origin NOT IN " + CalcOrigins + "\n"
+        + CellChangeOrigins.Recalculation + "' THEN 1 ELSE 0 END AS ByRun, " + IsTypedSql + " AS IsTyped) AS z\n"
+        + "                 WHERE w.Origin NOT IN " + CalcOrigins + ") AS y) AS x ON x.ColumnDefId = k.ColumnDefId\n"
+        + " WHERE ISNULL(x.Value, N'')" + OtherThanLastSql + "\n"
         + """
-                              ORDER BY o.Own DESC, CASE WHEN o.Own = 1 THEN c.Id END DESC, c.ChangedAt, c.Id) AS f
+        OPTION (RECOMPILE, HASH JOIN);
+
+        -- The calculations that an approval stands for, among those that wrote something of the window.
+        DECLARE @r TABLE (RunStart nchar(8) COLLATE Latin1_General_BIN2 NOT NULL, RunMonth nchar(1) COLLATE Latin1_General_BIN2 NOT NULL,
+                          PRIMARY KEY (RunStart, RunMonth));
+        INSERT INTO @r (RunStart, RunMonth)
+        SELECT w.RunStart, w.RunMonth
+          FROM @w AS w
+         WHERE w.RunMonth IS NOT NULL
+         GROUP BY w.RunStart, w.RunMonth
+        HAVING EXISTS (SELECT 1 FROM @t AS t WHERE w.RunMonth <= t.Month AND w.RunStart BETWEEN t.RunFrom AND t.RunTo)
+        OPTION (RECOMPILE);
+
+        DECLARE @u TABLE (RunStart nchar(8) COLLATE Latin1_General_BIN2 NOT NULL, RunMonth nchar(1) COLLATE Latin1_General_BIN2 NOT NULL,
+                          PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL,
+                          LastAt datetime2(3) NOT NULL, Differs bit NOT NULL, TableDefId int NOT NULL, LastTyped bit NOT NULL,
+                          PRIMARY KEY (RunStart, RunMonth, PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id));
+        IF EXISTS (SELECT 1 FROM @r)
+        INSERT INTO @u (RunStart, RunMonth, PeriodKey, TableRowId, ColumnDefId, ChangedAt, Id, LastAt, Differs, TableDefId, LastTyped)
+        SELECT x.RunStart, x.RunMonth, x.PeriodKey, x.TableRowId, x.ColumnDefId, x.ChangedAt, x.Id, x.LastAt,
+        """
+        + "\n       CASE WHEN ISNULL(x.Value, N'')" + OtherThanLastSql + " THEN 1 ELSE 0 END, k.TableDefId, x.LastTyped\n"
+        + """
+          FROM @r AS r
+          JOIN (SELECT w.PeriodKey, w.TableRowId, w.ColumnDefId, w.ChangedAt, w.Id, w.RunStart, w.RunMonth, w.IsNow AS Value,
+                       FIRST_VALUE(w.IsNow) OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId ORDER BY w.ChangedAt DESC, w.Id DESC
+                                                  ROWS UNBOUNDED PRECEDING) AS Last,
+                       FIRST_VALUE(w.ChangedAt) OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId ORDER BY w.ChangedAt DESC, w.Id DESC
+                                                      ROWS UNBOUNDED PRECEDING) AS LastAt,
+                       FIRST_VALUE(z.IsTyped) OVER (PARTITION BY w.PeriodKey, w.TableRowId, w.ColumnDefId ORDER BY w.ChangedAt DESC, w.Id DESC
+                                                    ROWS UNBOUNDED PRECEDING) AS LastTyped
+                  FROM @w AS w
+        """
+        + "\n                 CROSS APPLY (SELECT " + IsTypedSql + " AS IsTyped) AS z\n"
+        + """
+                 WHERE w.Origin NOT IN
+        """
+        + " " + CalcOrigins + ") AS x ON x.RunStart = r.RunStart AND x.RunMonth = r.RunMonth\n"
+        + """
+          JOIN @k AS k ON k.ColumnDefId = x.ColumnDefId
+        OPTION (RECOMPILE, HASH JOIN);
+
+        -- The months with more records than are looked at, with the oldest one that was.
+        DECLARE @o TABLE (PeriodKey int NOT NULL PRIMARY KEY, Oldest datetime2(3) NOT NULL);
+        INSERT INTO @o (PeriodKey, Oldest) SELECT PeriodKey, MIN(ChangedAt) FROM @w WHERE Older = 0 GROUP BY PeriodKey HAVING COUNT(*) > @rows;
         """;
 
-    /// <summary>The row of the cell <c>v</c> is no part of the approved month <c>t</c>; <c>k</c> says the mark of its rows, <c>d</c> is the column.</summary>
+    /// <summary>The document <c>@document</c> has a copy of a sheet. Two seeks: no index begins with the document and holds the copies.</summary>
+    private const string HasCopiesSql =
+        "EXISTS (SELECT 1 FROM doc.DocumentSheet AS o JOIN doc.DocumentSheet AS n ON n.CopyOfId = o.Id\n"
+        + "         WHERE o.DocumentId = @document AND o.CopyOfId IS NULL AND n.CopyOfId IS NOT NULL)";
+
+    /// <summary>
+    /// <c>@z</c>: the rows of the changed cells that are on a page of a copy. Empty, and nothing is read for it, in a document without copies. A row that is
+    /// gone is not in it: it counts for everybody.
+    /// </summary>
+    private const string CopiesSql =
+        """
+
+        DECLARE @z TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, PRIMARY KEY (PeriodKey, TableRowId));
+        IF
+        """
+        + " " + HasCopiesSql + "\n"
+        + """
+            INSERT INTO @z (PeriodKey, TableRowId)
+            SELECT r.PeriodKey, r.Id
+              FROM (SELECT d.PeriodKey, d.TableRowId FROM @d AS d UNION SELECT u.PeriodKey, u.TableRowId FROM @u AS u) AS c
+              JOIN doc.TableRow AS r WITH (FORCESEEK (PK_TableRow (PeriodKey, Id))) ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+              JOIN doc.TableInstance AS i WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id))) ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+             WHERE i.SheetCopyId IS NOT NULL
+            OPTION (RECOMPILE, LOOP JOIN);
+        """;
+
+    /// <summary>The cell <c>v</c> is on no page of a copy: a methodology reads the originals, its own sheet and the others.</summary>
+    private const string OfOriginalSql =
+        """
+                  AND NOT EXISTS (SELECT 1 FROM @z AS z WHERE z.PeriodKey = v.PeriodKey AND z.TableRowId = v.TableRowId)
+        """;
+
+    /// <summary>The records of the calculation that the approval <c>t</c> stands for; as <see cref="ApprovedNumbersMoment.IsStart"/>, a millisecond on either side.</summary>
+    private const string OwnRecordSql =
+        "u.RunStart BETWEEN t.RunFrom AND t.RunTo AND u.RunMonth <= t.Month AND u.ChangedAt > t.CalculationsSince";
+
+    /// <summary>
+    /// The cells whose value of today is not the one the approval <c>t</c> stands for, as <c>v</c>: with the old value of the first record since, or, where
+    /// the calculation of the approved numbers wrote the cell itself, with what it wrote last. <c>TableDefId</c> is the table of the column,
+    /// <c>LastTyped</c> says that no calculation wrote the value of today.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ The joins by hash are named, and with them the order: what the sheet reads is hashed once and the records that differ go past it. A seek for each
+    /// of them costs the records times the sheets.
+    /// </remarks>
+    private const string ChangedCellsSql =
+        """
+                      (SELECT d.PeriodKey, d.TableRowId, d.ColumnDefId, d.TableDefId, d.ChangedAt AS Since, d.LastTyped
+                         FROM (SELECT DISTINCT u.PeriodKey, u.TableRowId, u.ColumnDefId FROM @u AS u WHERE
+        """
+        + " " + OwnRecordSql + ") AS own\n"
+        + """
+                        RIGHT HASH JOIN @d AS d ON d.PeriodKey = own.PeriodKey AND d.TableRowId = own.TableRowId AND d.ColumnDefId = own.ColumnDefId
+                        WHERE own.PeriodKey IS NULL AND d.LastAt > t.Since
+                          AND d.ChangedAt > CASE WHEN d.ByRun = 1 THEN t.CalculationsSince ELSE t.Since END
+                          AND (d.HandBefore IS NULL OR d.HandBefore <= t.Since) AND (d.RunBefore IS NULL OR d.RunBefore <= t.CalculationsSince)
+                       UNION ALL
+                       SELECT w.PeriodKey, w.TableRowId, w.ColumnDefId, w.TableDefId, w.LastAt, w.LastTyped
+                         FROM (SELECT u.PeriodKey, u.TableRowId, u.ColumnDefId, u.TableDefId, u.LastAt, u.LastTyped, u.Differs,
+                                      ROW_NUMBER() OVER (PARTITION BY u.PeriodKey, u.TableRowId, u.ColumnDefId ORDER BY u.Id DESC) AS R
+                                 FROM @u AS u
+                                WHERE
+        """
+        + " " + OwnRecordSql + ") AS w\n"
+        + "                WHERE w.R = 1 AND w.Differs = 1 AND w.LastAt > t.Since) AS v ON v.ColumnDefId = k.ColumnDefId";
+
+    /// <summary>The row of the cell <c>v</c> is no part of the approved month <c>t</c>; <c>k</c> says the mark of its rows.</summary>
+    /// <remarks>
+    /// ⛔ The months are rows of their own and come first. The joins by hash (<see cref="ChangedCellsSql"/>) fix the order of all joins, and on partitioned tables
+    /// the server has no plan for a seek by <c>IN (month, (SELECT ...))</c> then: error 8622, only when it runs.
+    /// </remarks>
     private const string LateRowSql =
         """
                   -- LateRowRule: a later row is no part of the approved month, but for a row of the template and for one the month still has. A row
                   -- without a month is late like any other; one of the template keeps its month, so June counts where the rows of June are read.
+                  -- The mark is of the original: a row of a copy is not held against it.
                   AND (k.RowMark IS NULL OR v.TableRowId <= k.RowMark
+                       OR EXISTS (SELECT 1 FROM @z AS z WHERE z.PeriodKey = v.PeriodKey AND z.TableRowId = v.TableRowId)
                        OR EXISTS (SELECT 1
-                                    FROM doc.TableRow AS r
+                                    FROM doc.TableRow AS r WITH (FORCESEEK)
                                    WHERE r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
                                      AND (r.RowDefId IS NOT NULL
                                           OR EXISTS (SELECT 1
-                                                       FROM doc.TableInstance AS i
-                                                       JOIN doc.TableRow AS h ON h.PeriodKey = i.PeriodKey AND h.TableInstanceId = i.Id
-                                                      -- The month's own copy, or the row itself: the first month of the year holds it.
-                                                      WHERE i.PeriodKey IN (t.PeriodKey,
-                                                                (SELECT MIN(p.PeriodKey)
-                                                                   FROM doc.Document AS e
-                                                                   JOIN doc.Period AS p ON p.ProjectId = e.ProjectId
-                                                                  WHERE e.Id = @document AND p.PeriodKey / 100 = t.PeriodKey / 100))
-                                                        AND i.DocumentId = @document AND i.TableDefId IN (d.TableDefId, k.TableDefId)
+                                                       -- The month's own copy, or the row itself: the first month of the year holds it.
+                                                       FROM (SELECT t.PeriodKey AS P
+                                                             UNION ALL
+                                                             SELECT MIN(p.PeriodKey)
+                                                               FROM doc.Document AS e
+                                                               JOIN doc.Period AS p ON p.ProjectId = e.ProjectId
+                                                              WHERE e.Id = @document AND p.PeriodKey / 100 = t.PeriodKey / 100) AS y
+                                                       JOIN doc.TableInstance AS i WITH (FORCESEEK) ON i.PeriodKey = y.P
+                                                       JOIN doc.TableRow AS h WITH (FORCESEEK) ON h.PeriodKey = i.PeriodKey AND h.TableInstanceId = i.Id
+                                                      WHERE i.DocumentId = @document AND i.TableDefId IN (v.TableDefId, k.TableDefId)
                                                         AND i.SheetCopyId IS NULL AND h.RowKey = r.RowKey AND h.IsDeleted = 0
                                                         AND h.Id <= k.RowMark))))
         """;
 
-    /// <summary>The value of today is another one than <c>f</c>.</summary>
-    private const string OtherValueSql =
-        """
-                  AND ISNULL(f.OldValue, N'') COLLATE Latin1_General_BIN2 <> ISNULL(v.IsNow, N'') COLLATE Latin1_General_BIN2
-        """
-        + "\n           AND NOT (d.DataType <> " + TextType + " AND TRY_CONVERT(decimal(38,12), f.OldValue) IS NOT NULL"
-        + " AND TRY_CONVERT(decimal(38,12), v.IsNow) IS NOT NULL AND TRY_CONVERT(decimal(38,12), f.OldValue) = TRY_CONVERT(decimal(38,12), v.IsNow))\n";
-
     /// <summary>
-    /// For every approved sheet the first cell of an earlier month, or of another sheet of its own month, among the newest records, whose value is not the one of the first record
-    /// after the approval: the reading stops at the first hit. If the calculation the approval stands for wrote the cell itself, what it wrote is
-    /// compared, not what was before it (<see cref="CalculationMark"/>). Then the sheets whose window was too small to say. The journal is read for the
-    /// window only: where the window holds every record after an approval, the first one of a cell is in it; where it doesn't, the sheet is
-    /// named by the second part anyway.
+    /// For every approved sheet the earliest changed cell of an earlier month, or of another sheet of its own month, among the newest records: its value
+    /// is not the one of the first record after the approval. The earliest, since the page says since when the numbers are old. If the calculation
+    /// the approval stands for wrote the cell itself, what it wrote is compared, not what was before it (<see cref="CalculationMark"/>). Then the
+    /// sheets whose window was too small to say. The journal is read for the window only: where the window holds every record after an approval, the
+    /// first one of a cell is in it; where it doesn't, the sheet is named by the second part anyway.
     /// </summary>
     private const string DiffersSelectSql =
         """
         SELECT t.N AS N, h.Since AS Since
           FROM @t AS t
          CROSS APPLY (
-               SELECT TOP (1) f.ChangedAt AS Since
-                 FROM @n AS v
-                 JOIN @c AS k ON k.N = t.N AND k.ColumnDefId = v.ColumnDefId
-                 JOIN cfg.ColumnDef AS d ON d.Id = v.ColumnDefId
+               SELECT TOP (1) v.Since
+                 FROM @c AS k
+                INNER HASH JOIN
         """
-        + "\n" + FirstRecordSql + "\n"
+        + "\n" + ChangedCellsSql + "\n"
         + """
-                WHERE (v.PeriodKey < t.PeriodKey OR (v.PeriodKey = t.PeriodKey AND k.SameMonth = 1)
+                WHERE k.N = t.N
+                  AND (v.PeriodKey < t.PeriodKey OR (v.PeriodKey = t.PeriodKey AND k.SameMonth = 1)
                        OR (v.PeriodKey = t.PeriodKey AND k.OtherRows = 1
                            -- A row that is gone counts: nothing tells its month any more. Not a late one, see below: the month never had it.
-                           AND NOT EXISTS (SELECT 1 FROM doc.TableRow AS r LEFT JOIN @m AS m ON m.RowDefId = r.RowDefId
+                           AND NOT EXISTS (SELECT 1 FROM doc.TableRow AS r WITH (FORCESEEK) LEFT JOIN @m AS m ON m.RowDefId = r.RowDefId
                                             WHERE r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
                                               AND ISNULL(m.MonthNumber, t.PeriodKey % 100) = t.PeriodKey % 100))
                        OR (v.PeriodKey > t.PeriodKey AND k.Later & POWER(2, v.PeriodKey % 100) <> 0))
-                  AND v.PeriodKey / 100 = t.PeriodKey / 100 AND v.ChangedAt > t.Since
+                  AND v.PeriodKey / 100 = t.PeriodKey / 100
         """
-        + "\n" + LateRowSql + "\n" + OtherValueSql
+        + "\n" + OfOriginalSql + "\n" + LateRowSql + "\n"
         + """
+                ORDER BY v.Since
                ) AS h
         UNION ALL
         SELECT t.N, t.Since
           FROM @t AS t
           JOIN @c AS k ON k.N = t.N AND k.ColumnDefId = 0
-         WHERE EXISTS (SELECT 1 FROM @w AS w
-                        WHERE w.Older = 0
-                          AND (w.PeriodKey < t.PeriodKey + (k.SameMonth | k.OtherRows)
-                               OR (w.PeriodKey > t.PeriodKey AND k.Later & POWER(2, w.PeriodKey % 100) <> 0))
-                          AND w.PeriodKey / 100 = t.PeriodKey / 100
-                        GROUP BY w.PeriodKey
-                       HAVING COUNT(*) > @rows AND MIN(w.ChangedAt) > t.CalculationsSince)
+         WHERE EXISTS (SELECT 1 FROM @o AS o
+                        WHERE (o.PeriodKey < t.PeriodKey + (k.SameMonth | k.OtherRows)
+                               OR (o.PeriodKey > t.PeriodKey AND k.Later & POWER(2, o.PeriodKey % 100) <> 0))
+                          AND o.PeriodKey / 100 = t.PeriodKey / 100 AND o.Oldest > t.CalculationsSince)
         """;
 
-    private const string DiffersEndSql = "\nOPTION (RECOMPILE, LOOP JOIN);";
+    private const string DiffersEndSql = "\nOPTION (RECOMPILE);";
 
-    private const string DiffersSql = WindowSql + ReadsSql + "\n" + DiffersSelectSql + DiffersEndSql;
+    internal const string DiffersSql = WindowSql + ReadsSql + "\n" + ComparedSql + "\n" + CopiesSql + "\n" + DiffersSelectSql + DiffersEndSql;
 
     /// <summary>The same with the sheets whose formulas read another month (<see cref="FormulaDiffersSql"/>); one command, one window.</summary>
-    private const string DiffersWithFormulasSql =
-        WindowSql + ReadsSql + "\n" + FormulaReadsSql + "\n" + DiffersSelectSql + "\n" + FormulaDiffersSql + DiffersEndSql;
+    internal const string DiffersWithFormulasSql =
+        WindowSql + ReadsSql + "\n" + FormulaReadsSql + "\n" + ComparedSql + "\n" + CopiesSql + "\n" + DiffersSelectSql + "\n" + FormulaDiffersSql
+        + DiffersEndSql;
 
     /// <summary>
     /// <see cref="Domain.Enums.CellDataType.String"/>: a text column is compared letter by letter, elsewhere <c>0.5</c> is <c>0.50</c>.
@@ -445,13 +600,17 @@ internal static partial class ApprovedReadsMark
     {
         var readers = (formulas?.Values ?? []).SelectMany(f => f.Sheets).ToList();
         var bound = db.CalculationBindings.Where(b => b.IsActive);
+
+        // No methodology calculates a copy: only its formulas may read something.
         System.Linq.Expressions.Expression<Func<Domain.Entities.Workflow.ApprovalState, bool>> isTarget = readers.Count == 0
-            ? a => db.TableInstances.Any(i => i.DocumentId == documentId && i.PeriodKeyValue == a.PeriodKey && i.SheetCopyId == a.SheetCopyId
+            ? a => a.SheetCopyId == null
+                   && db.TableInstances.Any(i => i.DocumentId == documentId && i.PeriodKeyValue == a.PeriodKey && i.SheetCopyId == null
                                               && db.TableDefs.Any(t => t.Id == i.TableDefId && t.SheetDefId == a.SheetDefId)
                                               && bound.Any(b => b.TableDefId == i.TableDefId))
             : a => db.TableInstances.Any(i => i.DocumentId == documentId && i.PeriodKeyValue == a.PeriodKey && i.SheetCopyId == a.SheetCopyId
                                               && db.TableDefs.Any(t => t.Id == i.TableDefId && t.SheetDefId == a.SheetDefId)
-                                              && (readers.Contains(a.SheetDefId) || bound.Any(b => b.TableDefId == i.TableDefId)));
+                                              && (readers.Contains(a.SheetDefId)
+                                                  || (a.SheetCopyId == null && bound.Any(b => b.TableDefId == i.TableDefId))));
 
         // By table and code, and named: asked without the seek, the server read the columns of all templates for one approved sheet.
         var columnsByCode = db.ColumnDefs.FromSqlRaw("SELECT x.* FROM cfg.ColumnDef AS x WITH (FORCESEEK (UQ_ColumnDef (TableDefId, Code)))");
@@ -659,12 +818,13 @@ internal static partial class ApprovedReadsMark
         {
             var target = targets[n];
             var version = versions[target.TemplateVersionId];
-            if (newVersions?.Of(target, version) is { } published)
+            var isCopy = target.SheetCopyId is not null;
+            if (!isCopy && newVersions?.Of(target, version) is { Count: > 0 } changed)
             {
-                marks.Add(new Live(target.PeriodKey, published));
+                marks.Add(new Live(target.PeriodKey, changed.Min(c => c.PublishedAt), changed));
             }
 
-            if (await RowsReadAsync(db, runtime, edges, version, target, rows, approvals, rowReads, ct).ConfigureAwait(false)
+            if (!isCopy && await RowsReadAsync(db, runtime, edges, version, target, rows, approvals, rowReads, ct).ConfigureAwait(false)
                 is { } rowsSince)
             {
                 marks.Add(new Live(target.PeriodKey, rowsSince));
@@ -694,6 +854,11 @@ internal static partial class ApprovedReadsMark
                 {
                     marks.Add(new Live(target.PeriodKey, gone));
                 }
+            }
+
+            if (isCopy)
+            {
+                continue; // The rest is what methodologies read.
             }
 
             var month = version.MonthThatCounts(target.SheetDefId, target.PeriodKey);
@@ -772,7 +937,7 @@ internal static partial class ApprovedReadsMark
             [
                 .. marks
                     .GroupBy(m => m.PeriodKey)
-                    .Select(g => new Live(g.Key, g.Min(m => m.Since)))
+                    .Select(g => new Live(g.Key, g.Min(m => m.Since), Cause: CauseOf([.. g])))
                     .OrderBy(m => m.PeriodKey),
             ],
             readsLast,
@@ -803,7 +968,10 @@ internal static partial class ApprovedReadsMark
             => _sheetsWithNumbersOfOneMonth.Contains(sheetDefId) ? new PeriodKey(periodKey).Sequence : 0;
 
         /// <summary>Methodologies that read a table by name, per set of tables.</summary>
-        public Dictionary<string, HashSet<int>> Readers { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, IReadOnlyList<ReadTableReader>> Readers { get; } = new(StringComparer.Ordinal);
+
+        /// <summary>The columns a bound methodology takes from a table it reads by name; <c>null</c> - not known.</summary>
+        public Dictionary<(int MethodologyId, string TableCode), IReadOnlySet<string>?> TableColumns { get; } = [];
 
         /// <summary>For which months the scripts read a column, by methodology; asked for only if one may read a later month.</summary>
         public Dictionary<int, Dictionary<string, MonthIndexes>?>? Indexes { get; set; }
@@ -890,7 +1058,7 @@ internal static partial class ApprovedReadsMark
 
     /// <summary>What a change reaches.</summary>
     /// <param name="Columns">The changed columns and those made of them.</param>
-    /// <param name="Readers">Methodologies that read one of their tables by name.</param>
+    /// <param name="Readers">Bound methodologies that read one of them by the name of its table.</param>
     /// <param name="Consumers">Methodologies that take the results of a methodology that fills one of them.</param>
     private sealed record Reach(List<ColumnDef> Columns, HashSet<int> Readers, HashSet<int> Consumers);
 
@@ -912,14 +1080,17 @@ internal static partial class ApprovedReadsMark
         {
             var current = version.Columns.Where(c => affected.Contains(c.Id)).ToList();
             var currentTables = current.Select(c => c.TableDefId).ToHashSet();
-            string[] codes = [.. version.Tables.Where(t => currentTables.Contains(t.Id)).Select(t => t.Code).Distinct().Order(StringComparer.Ordinal)];
+            var codeOf = version.Tables.Where(t => currentTables.Contains(t.Id)).ToDictionary(t => t.Id, t => t.Code);
+            string[] codes = [.. codeOf.Values.Distinct().Order(StringComparer.Ordinal)];
             var key = string.Join('\n', codes);
-            if (!version.Readers.TryGetValue(key, out var readers))
+            if (!version.Readers.TryGetValue(key, out var ofTables))
             {
-                version.Readers[key] = readers = (await runtime.GetReadersOfTablesAsync(codes, ct).ConfigureAwait(false))
-                    .Select(r => r.MethodologyId)
-                    .ToHashSet();
+                version.Readers[key] = ofTables = await runtime.GetReadersOfTablesAsync(codes, ct).ConfigureAwait(false);
             }
+
+            var readers = await ReadersOfAsync(
+                    runtime, version, ofTables, current.ToLookup(c => codeOf[c.TableDefId], StringComparer.OrdinalIgnoreCase), ct)
+                .ConfigureAwait(false);
 
             var producers = version.Bound.Where(b => affected.Contains(b.ColumnDefId)).Select(b => b.MethodologyId).ToHashSet();
             var consumers = edges.Where(e => producers.Contains(e.ToMethodologyId)).Select(e => e.FromMethodologyId).ToHashSet();
@@ -937,5 +1108,32 @@ internal static partial class ApprovedReadsMark
 
             affected.UnionWith(next);
         }
+    }
+
+    /// <summary>
+    /// F338.1: the bound methodologies that take one of the columns from a table they read by name. A script whose columns are not known takes any.
+    /// </summary>
+    private static async Task<HashSet<int>> ReadersOfAsync(
+        ScriptRuntimeStore runtime, VersionReads version, IReadOnlyList<ReadTableReader> ofTables, ILookup<string, ColumnDef> columns, CancellationToken ct)
+    {
+        var bound = version.Bound.Select(b => b.MethodologyId).ToHashSet();
+        var readers = ofTables.Where(r => bound.Contains(r.MethodologyId)).ToList();
+        var known = version.TableColumns.Keys.Select(k => k.MethodologyId).ToHashSet();
+        var missing = readers.Select(r => r.MethodologyId).Where(id => !known.Contains(id)).Distinct().ToList();
+        if (missing.Count > 0)
+        {
+            foreach (var (table, taken) in await runtime.GetTableColumnsAsync(missing, ct).ConfigureAwait(false))
+            {
+                version.TableColumns[table] = taken;
+            }
+        }
+
+        return
+        [
+            .. readers
+                .Where(r => version.TableColumns.GetValueOrDefault((r.MethodologyId, r.TableCode.ToUpperInvariant())) is not { } taken
+                            || columns[r.TableCode].Any(c => taken.Contains(c.Code) || version.Names[c.Id].Any(taken.Contains)))
+                .Select(r => r.MethodologyId),
+        ];
     }
 }

@@ -3,6 +3,7 @@ import { Alert, Box, Button, Stack, Text } from '@mantine/core';
 import { SheetLogRow } from '@/features/documents/inspector/SheetLog';
 import '@/features/documents/inspector/inspector.css';
 import { EcrApiError } from '@/api/client';
+import { usePeriodName } from '@/features/documents/documentPeriod';
 import { t } from '@/shared/i18n';
 import { ConfirmModal } from '@/shared/ui/ConfirmModal';
 import { formatDateTime } from '@/shared/format/datetime';
@@ -27,7 +28,7 @@ interface ApproveModalProps
 
 /** Why the numbers are out of date, sheet by sheet, and what to do instead of approving them. */
 function OutOfDate({ facts }: { readonly facts: OutOfDateFacts }): JSX.Element {
-  const lines = outOfDateLines(facts);
+  const lines = outOfDateLines(facts, usePeriodName());
   return (
     <Alert color="statusWarning" title={t('workflow.outOfDate.title')} data-approve-out-of-date="">
       <Stack gap="xs">
@@ -133,6 +134,11 @@ export function ApproveModal({
         {first !== undefined && items.length === 0 && !list.hasNextPage && totals?.resultChanges === 0 && (
           <Text size="sm" c="dimmed">
             {t('workflow.noChangesSinceSubmission')}
+          </Text>
+        )}
+        {first?.mayMissEntries && (
+          <Text size="xs" c="dimmed" data-approve-may-miss="">
+            {t('inspector.sheetHistoryMayMiss')}
           </Text>
         )}
         {totals && (items.length > 0 || list.hasNextPage) && (

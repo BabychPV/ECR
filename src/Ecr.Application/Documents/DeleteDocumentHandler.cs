@@ -349,6 +349,7 @@ public sealed class DeleteDocumentHandler(
                         ["reason"] = "PeriodClosed",
                         ["periodKey"] = period.PeriodKeyValue.ToString(CultureInfo.InvariantCulture),
                         ["periodState"] = state.ToString(),
+                        ["documentId"] = documentId.ToString(CultureInfo.InvariantCulture),
                     });
             }
         }

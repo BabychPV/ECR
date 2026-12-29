@@ -13,6 +13,7 @@ import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { DetailDrawer, useDetailPanel } from '@/shared/ui/DetailDrawer';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
+import { keptRead } from '@/shared/ui/keptRead';
 import { KeyValue } from '@/shared/ui/KeyValue';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { Timestamp } from '@/shared/ui/Timestamp';
@@ -121,6 +122,9 @@ export function DocumentQuickLook({
 
   if (!valid) return null;
 
+  // F322: the drawer has no fields; it only says that what it shows is from before.
+  const { notice } = keptRead(...(document === undefined ? [] : [fetched, month]));
+
   const name = document === undefined ? '' : localized(document.nameL10n);
   const title = document === undefined ? '' : name.length > 0 ? name : document.businessKey;
   const state = document === undefined ? null : documentYearState(document, startedOf?.(document.projectId));
@@ -155,6 +159,7 @@ export function DocumentQuickLook({
         </>
       }
     >
+      {notice}
       {document === undefined ? (
         fetched.error !== null ? (
           <ErrorAlert error={fetched.error} onRetry={() => void fetched.refetch()} />
@@ -356,15 +361,17 @@ function LatestChanges({
    * the visible ones (`sheets` from the same server response) is not shown, even
    * if the log returned it.
    */
+  const again = keptRead(history);
   const events = history.data?.filter((event) => labelOf.has(event.sheetCode));
 
   // ⛔ `D15-06`: no history data — the block is not drawn (not «empty»).
-  if (events !== undefined && events.length === 0) return null;
+  if (again.lost === null && events !== undefined && events.length === 0) return null;
 
   return (
     <Section title={t('documents.quickLookLatestChanges')}>
-      {history.error !== null ? (
-        <ErrorAlert error={history.error} onRetry={() => void history.refetch()} />
+      {again.notice}
+      {again.lost !== null ? (
+        again.lost
       ) : events === undefined ? (
         <Skeleton height={48} radius="sm" />
       ) : (

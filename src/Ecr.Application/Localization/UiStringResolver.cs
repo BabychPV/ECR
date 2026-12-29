@@ -218,14 +218,12 @@ public static partial class UiStringResolver
         };
     }
 
-    /// <summary>Підстановки-ключі періоду (<c>yyyyMM</c>), які в тексті відмови показуються назвою місяця.</summary>
+    /// <summary>Parameters whose value is the key of one period.</summary>
     private static readonly string[] PeriodKeyParameters = ["sourcePeriodKey"];
 
     /// <summary>
-    /// Підміняє в підстановках ключ періоду <c>202601</c> людською назвою місяця мовою читача («January 2026»,
-    /// «Январь 2026»): відмова воріт місяця джерела (<c>ECR-SUB-4221</c>) показувала сирий ключ. Назва складається з тих
-    /// самих ключів каталогу, що й клієнтський <c>formatMonthYear</c> (<c>periods.monthOf</c>, <c>periods.month.N</c>);
-    /// значення не <c>yyyyMM</c> або ключів у каталозі немає — без змін (сирий ключ краще за порожнечу).
+    /// Puts the name of a period in the language of the reader in the place of its key: <c>202601</c> becomes «January 2026», or «Q1 2026» when
+    /// <see cref="PeriodKindDetail"/> says that the project has quarters (<see cref="PeriodName"/>). A value that has no name stays as it is.
     /// </summary>
     /// <param name="catalog">Каталог мови запиту.</param>
     /// <param name="parameters">Підстановки.</param>
@@ -238,21 +236,27 @@ public static partial class UiStringResolver
         Dictionary<string, string>? result = null;
         foreach (var name in PeriodKeyParameters)
         {
-            if (parameters.TryGetValue(name, out var raw) && MonthName(catalog, raw) is { } month)
+            if (parameters.TryGetValue(name, out var raw)
+                && PeriodName(catalog, parameters.GetValueOrDefault(PeriodKindDetail), raw) is { } period)
             {
                 result ??= new Dictionary<string, string>(parameters, StringComparer.Ordinal);
-                result[name] = month;
+                result[name] = period;
             }
         }
 
-        // The number of a period is a month, a quarter or a period of the project's own: a list is named only when its kind is known.
-        if (parameters.TryGetValue(PeriodsParameter, out var list)
-            && parameters.TryGetValue(PeriodKindDetail, out var kind)
-            && PeriodKeyPattern().Replace(list, match => PeriodName(catalog, kind, match.Value)) is var named
-            && !string.Equals(named, list, StringComparison.Ordinal))
+        // The number of a period is a month, a quarter or a period of the project's own: it is named only when the kind is known.
+        if (parameters.TryGetValue(PeriodKindDetail, out var kind))
         {
-            result ??= new Dictionary<string, string>(parameters, StringComparer.Ordinal);
-            result[PeriodsParameter] = named;
+            foreach (var name in KindedPeriodParameters)
+            {
+                if (parameters.TryGetValue(name, out var raw)
+                    && PeriodKeyPattern().Replace(raw, match => PeriodName(catalog, kind, match.Value) ?? match.Value) is var named
+                    && !string.Equals(named, raw, StringComparison.Ordinal))
+                {
+                    result ??= new Dictionary<string, string>(parameters, StringComparer.Ordinal);
+                    result[name] = named;
+                }
+            }
         }
 
         return result ?? parameters;
@@ -261,34 +265,69 @@ public static partial class UiStringResolver
     /// <summary>A list of periods (<c>202603, 202608</c>) as a text for the sentence.</summary>
     public const string PeriodsParameter = "periods";
 
-    /// <summary>Beside <see cref="PeriodsParameter"/>: the name of the <c>PeriodKind</c> of the project.</summary>
+    /// <summary>One period of a project (<c>202603</c>).</summary>
+    public const string PeriodKeyParameter = "periodKey";
+
+    /// <summary>Every name under which a refusal may put the keys of periods into its text.</summary>
+    private static readonly string[] KindedPeriodParameters = [PeriodsParameter, PeriodKeyParameter, "period", "month", "months"];
+
+    /// <summary>
+    /// The first bare key of a period (<c>202602</c>) in the parameters: a month, a quarter or a year only with the kind beside it; <c>null</c> - none.
+    /// </summary>
+    /// <param name="parameters">Parameters of the message.</param>
+    public static string? PeriodKeyIn(IReadOnlyDictionary<string, string> parameters)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        return KindedPeriodParameters
+            .Select(name => parameters.TryGetValue(name, out var raw) && PeriodKeyPattern().Match(raw) is { Success: true } key ? key.Value : null)
+            .FirstOrDefault(key => key is not null);
+    }
+
+    /// <summary>Beside a key of a period or <see cref="PeriodsParameter"/>: the name of the <c>PeriodKind</c> of the project.</summary>
     public const string PeriodKindDetail = "periodKind";
 
     [System.Text.RegularExpressions.GeneratedRegex(@"(?<![\d+])\d{6}(?!\d)")]
     private static partial System.Text.RegularExpressions.Regex PeriodKeyPattern();
 
-    /// <summary>The period as the screens call it (<c>formatPeriodKey</c> of the client); the number when it has no name.</summary>
-    private static string PeriodName(UiStringCatalog catalog, string kind, string periodKey)
+    /// <summary>
+    /// The period (<c>202602</c> or <c>2026-02</c>) as the screens call it (<c>formatPeriodKey</c> of the client): February 2026, Q2 2026, 2026;
+    /// <c>null</c> - it is no period of that kind, or there is no text for it.
+    /// </summary>
+    /// <param name="catalog">Catalog of the reader's language.</param>
+    /// <param name="kind">Name of the <c>PeriodKind</c> of the project; <c>null</c> - not known, the period is a month.</param>
+    /// <param name="raw">Raw value.</param>
+    public static string? PeriodName(UiStringCatalog catalog, string? kind, string raw)
     {
-        var year = periodKey[..4];
-        var number = int.Parse(periodKey.AsSpan(4), System.Globalization.CultureInfo.InvariantCulture);
-        var sequence = number.ToString(System.Globalization.CultureInfo.InvariantCulture);
-        var key = kind switch
+        ArgumentNullException.ThrowIfNull(catalog);
+        ArgumentNullException.ThrowIfNull(raw);
+
+        var digits = raw.Length == 7 && raw[4] == '-' ? raw.Remove(4, 1) : raw;
+        if (digits.Length != 6
+            || !int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var periodKey)
+            || periodKey % 100 == 0)
         {
-            nameof(Domain.Enums.PeriodKind.Monthly) => "periods.monthOf",
-            nameof(Domain.Enums.PeriodKind.Quarterly) => "periods.quarterOf",
-            nameof(Domain.Enums.PeriodKind.Custom) => "periods.customOf",
-            _ => null,
+            return null;
+        }
+
+        var year = digits[..4];
+        var sequence = (periodKey % 100).ToString(System.Globalization.CultureInfo.InvariantCulture);
+        (string? Key, int Last) name = kind switch
+        {
+            null or nameof(Domain.Enums.PeriodKind.Monthly) => ("periods.monthOf", 12),
+            nameof(Domain.Enums.PeriodKind.Quarterly) => ("periods.quarterOf", 4),
+            nameof(Domain.Enums.PeriodKind.Custom) => ("periods.customOf", 99),
+            _ => (null, 0),
         };
-        if (key is null)
+        if (name.Key is null)
         {
-            return kind == nameof(Domain.Enums.PeriodKind.Yearly) ? year : periodKey;
+            return kind == nameof(Domain.Enums.PeriodKind.Yearly) ? year : null;
         }
 
         var month = catalog.Strings.GetValueOrDefault($"periods.month.{sequence}");
-        return !catalog.Strings.TryGetValue(key, out var pattern) || string.IsNullOrWhiteSpace(pattern)
-               || (kind == nameof(Domain.Enums.PeriodKind.Monthly) && string.IsNullOrWhiteSpace(month))
-            ? periodKey
+        return periodKey % 100 > name.Last
+               || !catalog.Strings.TryGetValue(name.Key, out var pattern) || string.IsNullOrWhiteSpace(pattern)
+               || (name.Key == "periods.monthOf" && string.IsNullOrWhiteSpace(month))
+            ? null
             : Format(pattern, new Dictionary<string, string>(StringComparer.Ordinal)
             {
                 ["year"] = year,
@@ -298,54 +337,66 @@ public static partial class UiStringResolver
             });
     }
 
-    /// <summary>Name of a month (<c>202601</c> or <c>2026-01</c>) in the language of the catalog; <c>null</c>: not a month, or no text for it.</summary>
-    /// <param name="catalog">Catalog of the reader's language.</param>
-    /// <param name="raw">Raw value.</param>
-    public static string? MonthName(UiStringCatalog catalog, string raw)
+    /// <summary>The states of a permit; their labels are <c>permits.state.*</c>, the ones of its page.</summary>
+    private const string PermitFamily = "permit";
+
+    /// <summary>The levels of a participant of a document.</summary>
+    private const string LevelFamily = "level";
+
+    /// <summary>
+    /// Puts the name of a right beside its code: <c>Document.View</c> becomes <c>View documents (Document.View)</c>. The code stays, the
+    /// administrator looks for it in the list of rights; a code without a name in the catalogue stays alone.
+    /// </summary>
+    /// <param name="catalog">Catalogue in the language of the reader.</param>
+    /// <param name="parameters">Parameters.</param>
+    public static IReadOnlyDictionary<string, string> WithLocalizedPermission(
+        UiStringCatalog catalog, IReadOnlyDictionary<string, string> parameters)
     {
         ArgumentNullException.ThrowIfNull(catalog);
-        ArgumentNullException.ThrowIfNull(raw);
+        ArgumentNullException.ThrowIfNull(parameters);
 
-        var digits = raw.Length == 7 && raw[4] == '-' ? raw.Remove(4, 1) : raw;
-        if (!int.TryParse(digits, System.Globalization.NumberStyles.None, System.Globalization.CultureInfo.InvariantCulture, out var key)
-            || key / 100 < 1 || key % 100 is < 1 or > 12
-            || !catalog.Strings.TryGetValue("periods.monthOf", out var pattern)
-            || string.IsNullOrWhiteSpace(pattern)
-            || !catalog.Strings.TryGetValue($"periods.month.{key % 100}", out var month)
-            || string.IsNullOrWhiteSpace(month))
-        {
-            return null;
-        }
+        return parameters.TryGetValue("permission", out var code) && PermissionName(catalog, code) is { } name
+            ? new Dictionary<string, string>(parameters, StringComparer.Ordinal) { ["permission"] = name }
+            : parameters;
+    }
 
-        return Format(pattern, new Dictionary<string, string>
-        {
-            ["month"] = month,
-            ["year"] = (key / 100).ToString(System.Globalization.CultureInfo.InvariantCulture),
-        });
+    /// <summary>Name of a right with its code in brackets; <c>null</c> - the catalogue has no name for it.</summary>
+    /// <param name="catalog">Catalogue in the language of the reader.</param>
+    /// <param name="code">Code of the right.</param>
+    public static string? PermissionName(UiStringCatalog catalog, string code)
+    {
+        ArgumentNullException.ThrowIfNull(catalog);
+
+        return catalog.Strings.TryGetValue($"permission.{code}", out var name) && !string.IsNullOrWhiteSpace(name) ? $"{name} ({code})" : null;
     }
 
     /// <summary>
     /// Які підстановки повідомлення — НАЗВИ СТАНІВ (<c>Grace</c>, <c>Published</c>) і з якого словника
     /// <c>status.&lt;родина&gt;.*</c> їх перекладати (T2-09).
     /// </summary>
-    private static readonly Dictionary<string, (string Parameter, string Family)> StateParameters =
+    private static readonly Dictionary<string, (string Parameter, string Family)[]> StateParameters =
         new(StringComparer.Ordinal)
         {
-            ["err.ECR-JOB-0409.notActive"] = ("state", "job"),
-            ["err.ECR-JOB-0409.notFailed"] = ("state", "job"),
-            ["err.ECR-JOB-0409.consistencyCheckRunning"] = ("state", "job"),
-            ["err.ECR-TMPL-0409.alreadyPublishedOrDeprecated"] = ("status", "version"),
-            ["err.ECR-TMPL-0409.deprecateRequiresPublished"] = ("status", "version"),
-            ["err.ECR-TMPL-0409.structurallyFrozen"] = ("status", "version"),
-            ["err.ECR-CALC-0409.draftRequired"] = ("status", "version"),
-            ["err.ECR-DOC-0409.reopenWrongState"] = ("status", "sheet"),
-            ["err.ECR-DOC-0409.submitWrongState"] = ("status", "sheet"),
-            ["err.ECR-DOC-0409.approveWrongState"] = ("status", "sheet"),
-            ["err.ECR-DOC-0409.rejectWrongState"] = ("status", "sheet"),
-            ["err.ECR-DOC-0409.recallWrongState"] = ("status", "sheet"),
-            ["err.ECR-PRD-0409.reopenOnlyClosed"] = ("state", "period"),
-            ["err.ECR-PRJ-0422.notDraft"] = ("status", "project"),
-            ["err.ECR-PRD-0409.archiveNotActive"] = ("status", "project"),
+            ["err.ECR-JOB-0409.notActive"] = [("state", "job")],
+            ["err.ECR-JOB-0409.notFailed"] = [("state", "job")],
+            ["err.ECR-JOB-0409.consistencyCheckRunning"] = [("state", "job")],
+            ["err.ECR-TMPL-0409.alreadyPublishedOrDeprecated"] = [("status", "version")],
+            ["err.ECR-TMPL-0409.deprecateRequiresPublished"] = [("status", "version")],
+            ["err.ECR-TMPL-0409.structurallyFrozen"] = [("status", "version")],
+            ["err.ECR-CALC-0409.draftRequired"] = [("status", "version")],
+            ["err.ECR-DOC-0409.reopenWrongState"] = [("status", "sheet")],
+            ["err.ECR-DOC-0409.submitWrongState"] = [("status", "sheet")],
+            ["err.ECR-DOC-0409.approveWrongState"] = [("status", "sheet")],
+            ["err.ECR-DOC-0409.rejectWrongState"] = [("status", "sheet")],
+            ["err.ECR-DOC-0409.recallWrongState"] = [("status", "sheet")],
+            ["err.ECR-PRD-0409.reopenOnlyClosed"] = [("state", "period")],
+            ["err.ECR-PRJ-0422.notDraft"] = [("status", "project")],
+            ["err.ECR-PRD-0409.archiveNotActive"] = [("status", "project")],
+            ["err.ECR-PRM-4096.notDraft"] = [("status", PermitFamily)],
+            ["err.ECR-PRM-4096.notActive"] = [("status", PermitFamily)],
+            ["err.ECR-DOC-0409.rekeyLocked"] = [("reason", "sheet")],
+            ["err.ECR-DOC-0409.deleteNotDraft"] = [("reason", "sheet")],
+            ["err.ECR-ACCS-0403.editAssignmentLevelAboveOwn"] = [("level", LevelFamily), ("ownLevel", LevelFamily)],
         };
 
     /// <summary>
@@ -363,18 +414,36 @@ public static partial class UiStringResolver
         ArgumentNullException.ThrowIfNull(messageKey);
         ArgumentNullException.ThrowIfNull(parameters);
 
-        if (!StateParameters.TryGetValue(messageKey, out var target)
-            || !parameters.TryGetValue(target.Parameter, out var raw)
-            || !catalog.Strings.TryGetValue($"status.{target.Family}.{raw}", out var label)
-            || string.IsNullOrWhiteSpace(label))
+        if (!StateParameters.TryGetValue(messageKey, out var targets))
         {
             return parameters;
         }
 
-        return new Dictionary<string, string>(parameters, StringComparer.Ordinal)
+        Dictionary<string, string>? result = null;
+        foreach (var (name, family) in targets)
         {
-            [target.Parameter] = label,
+            if (parameters.TryGetValue(name, out var raw) && StateLabel(catalog, family, raw) is { } label)
+            {
+                result ??= new Dictionary<string, string>(parameters, StringComparer.Ordinal);
+                result[name] = label;
+            }
+        }
+
+        return result ?? parameters;
+    }
+
+    /// <summary>The label of a state; <c>null</c> - the catalogue has none.</summary>
+    private static string? StateLabel(UiStringCatalog catalog, string family, string raw)
+    {
+        // A level of a participant as its dialog calls it; the level of a manager is not given there and has the name of the role page.
+        string[] keys = family switch
+        {
+            PermitFamily => [$"permits.state.{raw}"],
+            LevelFamily => [$"editAssign.level.{raw}", $"enum.grantLevel.{raw}"],
+            _ => [$"status.{family}.{raw}"],
         };
+
+        return Array.Find([.. keys.Select(k => catalog.Strings.GetValueOrDefault(k))], text => !string.IsNullOrWhiteSpace(text));
     }
 
     /// <summary>

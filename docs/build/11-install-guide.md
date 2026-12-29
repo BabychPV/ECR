@@ -58,16 +58,16 @@
   > запуститься і рік-два працюватиме, а потім почне мовчки псувати дані.
   > Ланцюг перевірено в коді:
   >
-  > 1. `src/Ecr.Infrastructure/Persistence/Sql/02-partitions.sql:24-32` —
-  >    межі `pf_ByPeriodKey` виписані наперед рівно до `202712`
-  >    (`RANGE RIGHT FOR VALUES (202601 … 202712)`);
+  > 1. `src/Ecr.Infrastructure/Persistence/Sql/02-partitions.sql` рахує межі
+  >    `pf_ByPeriodKey` під час розгортання: від `202601` до січня року
+  >    розгортання + 2 (не раніше `202801`);
   > 2. рухає межі вперед лише `arc.usp_EnsurePartitions`
-  >    (`04-partition-maintenance.sql:15`), і єдиний її викликач у всьому
+  >    (`04-partition-maintenance.sql`), і єдиний її викликач у всьому
   >    репозиторії — завдання SQL Server Agent `ECR: Partitions ahead`
-  >    (`14-agent-jobs.sql:61,69`; перевірено `git grep usp_EnsurePartitions`
+  >    (`14-agent-jobs.sql`; перевірено `git grep usp_EnsurePartitions`
   >    по `src/`, `tools/`, `installer/` — третього викликача немає);
-  > 3. SQL Server Express **не має Agent взагалі**, тож із січня 2028 усі
-  >    періоди лягають в останню партицію — без помилки, без запису в журнал.
+  > 3. SQL Server Express **не має Agent взагалі**, тож із січня року
+  >    розгортання + 2 усі періоди лягають в останню партицію — без помилки, без запису в журнал.
   >
   > ⛔ Сторож, який мав би це зупинити, не спрацює:
   > `14-agent-jobs.sql:29-30` перевіряє `IF DB_ID('msdb') IS NULL`, а `msdb`
@@ -184,7 +184,7 @@ setup\`) + `Ecr.msi` (з `artifacts\msi\en-US\`) — усі три в ОДНУ �
 
 **Набір для першого тестування** (A1-08, ✎ 2026-10-05) — zip без .exe майстра, той
 самий пакований розклад, що й payload `build-installer.ps1`: `Ecr.msi` + `.sha256`,
-`deploy-ecr.ps1`, ідемпотентний `migration.sql`, `sql\*.sql`, `verify-msi.ps1`,
+`deploy-ecr.ps1`, ідемпотентний `migration.sql`, `migration-back.sql`, `sql\*.sql`, `verify-msi.ps1`,
 `QUICKSTART-FIRST-TEST.md` і документи. Збирається з розпакованого артефакту CI `ecr-msi`:
 
 ```powershell
@@ -196,6 +196,14 @@ setup\`) + `Ecr.msi` (з `artifacts\msi\en-US\`) — усі три в ОДНУ �
 `migration.sql` не ідемпотентний чи не містить останньої міграції дерева, або бракує
 SQL-скрипта чи документа. На сервері — розділ 2.2, запуск `.\deploy-ecr.ps1` з кореня
 розпакованого набору (`sql\` і `migration.sql` поруч — SDK не потрібен).
+
+**Повернення на попередню версію.** Обидва скрипти збірки кладуть у пакет `migration-back.sql`: він прибирає з бази
+рівно ті міграції, яких попередня видана версія не має (коли й як його виконувати -
+[operations-runbook.md](../admin/operations-runbook.md), п. 9.1). `build-installer.ps1` лишає його ще й поруч з `.exe`:
+покладіть цей файл до копії бази. Останню міграцію попередньої версії названо в одному місці,
+`tools/previous-release-migration.txt`. Версію видано - запишіть туди її останню міграцію, перш ніж збирати наступну.
+Забули - пакет не збереться (`[BUNDLE-E11]`): кожну міграцію після названої має називати найновіша нотатка `docs/release-notes/batch-<n>.md`. Одразу після видачі нічого
+не червоніє; червоніє перша гілка з новою міграцією або з нотаткою наступної пачки.
 
 Прапорці `-SkipPublish`/`-SkipWeb`, якщо потрібні лише частково —
 дивись `build-msi.ps1`/`rebuild-and-package-msi.ps1` напряму;
@@ -459,10 +467,11 @@ Invoke-WebRequest 'https://<ім''я з сертифіката HTTPS>/health/liv
 10. `04-partition-maintenance.sql`
 11. `05-rpt-views.sql`
 12. `17-rpt-datasets.sql`
-13. `15-cell-tvp.sql`
-14. `10-triggers.sql`
-15. `06-rcsi.sql`
-16. `14-agent-jobs.sql` — лише з `-FirstDeployment` (одноразово, завдання SQL Agent у `msdb`)
+13. `18-document-issue-counts.sql`
+14. `15-cell-tvp.sql`
+15. `10-triggers.sql`
+16. `06-rcsi.sql`
+17. `14-agent-jobs.sql` — лише з `-FirstDeployment` (одноразово, завдання SQL Agent у `msdb`)
 
 Сід (`Sql/seed/**`) у цей перелік не входить: його виконує сам застосунок при першому старті.
 <!-- /generated:sql-order -->
@@ -543,6 +552,7 @@ GRANT EXECUTE ON OBJECT::arc.usp_ArchiveYear TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::arc.usp_EnsureAuditPartitions TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::arc.usp_ArchiveAudit TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::arc.usp_RestoreYear TO [<SERVICE_ACCOUNT>];
+GRANT EXECUTE ON OBJECT::arc.usp_PurgeArchivedCalcResults TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateTemplateViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateStableViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateDatasetViews TO [<SERVICE_ACCOUNT>];
@@ -555,6 +565,7 @@ GRANT EXECUTE ON OBJECT::rpt.usp_GenerateHeaderViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_DescribeDatasetJoin TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_CheckDatasetJoin TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_ArchiveDataset TO [<SERVICE_ACCOUNT>];
+GRANT EXECUTE ON OBJECT::doc.usp_DocumentIssueCounts TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::rpt.usp_GenerateCalcSubjectViews TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::doc.fn_VersionOf TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::doc.fn_TemplateVersionOf TO [<SERVICE_ACCOUNT>];
@@ -911,6 +922,9 @@ cookie `Secure` працює, бо браузер говорить із прок
   з'єднання прийшло з адреси з `ECR_Security__RateLimit__KnownProxies`: проксі, що переписує `Host`, **треба** туди внести.
 - Проксі має мати таймаути й ліміт тіла запиту, не
   менші за потрібні для імпорту Excel (файли до кількох десятків МБ).
+- «Повернути з архіву» окремого таймауту проксі не потребує: довге повернення (позначки введених людьми значень, близько
+  хвилини на 120 000 значень, вимір на тестовій базі) іде фоновою задачею, а хід видно на вкладці проєкту. Задача, що впала чи
+  яку зупинили, лишає проєкт в архіві без змін; причину й наступний крок показує та сама вкладка.
 - Вхід Windows (Negotiate) за проксі зазвичай не працює (потрібне з'єднання
   клієнта з Kestrel «наскрізь»); форма логін/пароль працює.
 
@@ -1000,7 +1014,7 @@ ALTER ROLE [ecr_legacy_reader] ADD MEMBER [ecr_flert_reader];
 
 ### 2.10 Налаштування SQL Server: рекомендації DBA (MAXDOP, Resource Governor) {#2-10-sql-інстанс}
 
-Усе в цьому розділі — **рекомендації для DBA**, а не вимоги: розгортання (`deploy-ecr.ps1`, майстер) нічого з цього **не
+Усе в цьому розділі, крім `CE_FEEDBACK_FOR_EXPRESSIONS`, — **рекомендації для DBA**, а не вимоги: розгортання (`deploy-ecr.ps1`, майстер) нічого з цього **не
 виконує**, обліковий запис служби не має прав на налаштування інстансу (`D-66`). Рішення про застосування приймає DBA замовника
 з огляду на те, що ще працює на цьому інстансі.
 
@@ -1033,6 +1047,21 @@ EXEC sp_configure 'max degree of parallelism', 4;       RECONFIGURE;
 
 Значення впливають на **весь інстанс**, тож погоджуються з власниками інших баз. Відкат — повернути попередні значення
 (`sp_configure` показує поточні).
+
+**Налаштування бази, яке розгортання ставить саме: `CE_FEEDBACK_FOR_EXPRESSIONS = OFF`**
+(✎ 2026-12-28, F139; стосується лише бази ECR, не інстансу). SQL Server 2025 типово тримає його увімкненим і через це
+кілька разів поспіль компілює той самий запит звіту: на великій базі - 4-5 компіляцій по 7-12 с на перших читаннях. З
+`OFF` компіляція одна. Вимикає його `06-rcsi.sql` під час кожного розгортання, але лише якщо сервер знає це налаштування і
+воно ще не вимкнене: зміна очищує кеш планів бази. На старіших версіях SQL Server скрипт нічого не робить. Потрібне право
+`ALTER ANY DATABASE SCOPED CONFIGURATION` у базі; `db_owner`, від якого йде розгортання, його має. Службі це право не потрібне.
+Подивитися стан:
+
+```sql
+SELECT name, value FROM sys.database_scoped_configurations WHERE name = N'CE_FEEDBACK_FOR_EXPRESSIONS';
+```
+
+Увімкнути назад (діє до наступного розгортання, яке знову вимкне):
+`ALTER DATABASE SCOPED CONFIGURATION SET CE_FEEDBACK_FOR_EXPRESSIONS = ON;`
 
 **Необов'язково: Resource Governor** — `src/Ecr.Infrastructure/Persistence/Sql/16-resource-governor.sql` (у пакеті — `sql\`).
 Скрипт **не входить** до порядку з 2.2 і не виконується автоматично. Він створює групу `ecr_background` (MAX_DOP 2, до 10 %
@@ -1197,7 +1226,9 @@ SERVICE_ACCOUNT=<той самий> WORKER_ENABLED=<1 або 0>` (звичайн
 версії до #898 так само офлайн будує два індекси архіву `IX_arc_CellValue_Row` і `IX_arc_TableRow_Instance`
 (`12-archive-tables.sql`; columnstore-таблиці `arc.*` не дозволяють `ONLINE` на жодній редакції): на порожньому
 архіві — секунди, на наповненому — пропорційно до обсягу `arc.CellValue`, вікно — за пробним прогоном (runbook
-§8.2, «Індекси `arc.*` з `12-archive-tables.sql`»). ✎ 2026-12-13 (fx-calc-issues-purge AC-5): оновлення на версію з
+§8.2, «Індекси `arc.*` з `12-archive-tables.sql`»). ✎ 2026-12-28 (пачка 23): оновлення з будь-якої
+попередньої версії один раз перебудовує `IX_CalculationResult_DocRun` (документ став першим у ключі) - офлайн на будь-якій редакції;
+служби на цей час уже зупинено. ✎ 2026-12-13 (fx-calc-issues-purge AC-5): оновлення на версію з
 міграцією `20261209161815_CalcSubjectStandalone` будує фільтрований індекс `IX_CalculationResult_Subject` на всій
 `calc.CalculationResult`: на Enterprise/Developer — `ONLINE`, **на Standard/Express — офлайн** (читання й запис результатів
 чекають; тривалість ≈ одне читання таблиці) — закладайте у вікно за пробним прогоном. Після вікна, у тихий час, — необов'язковий

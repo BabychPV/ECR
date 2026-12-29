@@ -11,11 +11,13 @@ export const ConsistencyRuleCodes = [
   'ORPHANED_CELL',
   'BROKEN_FK',
   'ARCHIVE_CHECKSUM',
+  'ARCHIVE_PART_OF_YEAR',
   'UNBOUND_CALCULATED_COLUMN',
   'UNSOURCED_FORMULA_COLUMN',
   'NON_CURRENT_RUN_ROWS',
   'STALE_APPROVED_DEPENDENT',
   'RECALCULATION_UNREADABLE',
+  'SOURCE_UNIT_NOT_OF_CELL',
   'CALC_RESULT_VERSION_NOT_EFFECTIVE',
   'EFFECTIVE_VERSION_FORMULAS',
   'ROW_INPUTS_COMPLETE_NO_RESULT',
@@ -23,6 +25,8 @@ export const ConsistencyRuleCodes = [
   'CALC_ISSUE_WITHOUT_RUN',
   'OUTPUT_WITHOUT_BINDING',
   'BINDING_DEAD_COLUMN',
+  'RESULT_COLUMN_OTHER_UNIT',
+  'BINDING_YEAR_COLUMN',
   'CALC_DUPLICATE_CURRENT_RESULT',
   'CALC_CURRENT_RUN_NOT_SUCCEEDED',
   'CALC_UNMARKED_INPUT_CHANGE',
@@ -59,8 +63,12 @@ export function ruleLabel(code: string): string {
       return t('consistency.rule.NON_CURRENT_RUN_ROWS');
     case 'STALE_APPROVED_DEPENDENT':
       return t('consistency.rule.STALE_APPROVED_DEPENDENT');
+    case 'ARCHIVE_PART_OF_YEAR': // hardcode-ok: server rule code
+      return t('consistency.rule.ARCHIVE_PART_OF_YEAR');
     case 'RECALCULATION_UNREADABLE':
       return t('consistency.rule.RECALCULATION_UNREADABLE');
+    case 'SOURCE_UNIT_NOT_OF_CELL': // hardcode-ok: server rule code
+      return t('consistency.rule.SOURCE_UNIT_NOT_OF_CELL');
     case 'CALC_RESULT_VERSION_NOT_EFFECTIVE':
       return t('consistency.rule.CALC_RESULT_VERSION_NOT_EFFECTIVE');
     case 'EFFECTIVE_VERSION_FORMULAS':
@@ -75,6 +83,10 @@ export function ruleLabel(code: string): string {
       return t('consistency.rule.OUTPUT_WITHOUT_BINDING');
     case 'BINDING_DEAD_COLUMN':
       return t('consistency.rule.BINDING_DEAD_COLUMN');
+    case 'RESULT_COLUMN_OTHER_UNIT':
+      return t('consistency.rule.RESULT_COLUMN_OTHER_UNIT');
+    case 'BINDING_YEAR_COLUMN': // hardcode-ok: server rule code
+      return t('consistency.rule.BINDING_YEAR_COLUMN');
     case 'CALC_DUPLICATE_CURRENT_RESULT': // hardcode-ok: server rule code
       return t('consistency.rule.CALC_DUPLICATE_CURRENT_RESULT');
     case 'CALC_CURRENT_RUN_NOT_SUCCEEDED': // hardcode-ok: server rule code

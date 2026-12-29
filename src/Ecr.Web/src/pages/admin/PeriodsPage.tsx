@@ -1,4 +1,4 @@
-import { Suspense, lazy, useId, useState, type JSX } from 'react';
+import { Suspense, useId, useState, type JSX } from 'react';
 import { Badge, Box, Button, Group, Modal, ScrollArea, Stack, Table, Text, Textarea, UnstyledButton, VisuallyHidden } from '@mantine/core';
 import { useMutation, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
@@ -22,16 +22,17 @@ import {
   projectDocumentReopensKey,
   type ProjectDocumentReopenItem,
 } from '@/features/documents/periodReopen/api';
+import { lazyPart } from '@/shared/ui/lazyPart';
 
 // The site time zone rule lives in `shared/siteMoment`; the name stays available from here.
 export { siteMomentText } from '@/shared/siteMoment';
 
 // UI-33: year tiles and "All projects" — a separate chunk (budget `D-132`).
-const PeriodYearTiles = lazy(async () => ({
+const PeriodYearTiles = lazyPart(async () => ({
   default: (await import('@/features/projects/PeriodsOverview')).PeriodYearTiles,
 }));
 // ✎ UAT-p3: the person looked for recalculation right here — the same action as on the document list (a separate chunk, D-132).
-const ProjectRecalculateAction = lazy(async () => ({
+const ProjectRecalculateAction = lazyPart(async () => ({
   default: (await import('@/features/documents/ProjectRecalculateAction')).ProjectRecalculateAction,
 }));
 /**
@@ -43,7 +44,7 @@ const ProjectRecalculateAction = lazy(async () => ({
  * administrator performs a few times a year; there is no reason to load `dayjs` for everyone who just
  * looks at the period calendar.
  */
-const DateInput = lazy(async () => {
+const DateInput = lazyPart(async () => {
   const module = await import('@/shared/dates/DateInputWithStyles');
 
   return { default: module.DateInput };

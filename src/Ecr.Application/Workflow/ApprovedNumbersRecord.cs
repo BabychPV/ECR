@@ -14,7 +14,8 @@ namespace Ecr.Application.Workflow;
 /// <remarks>
 /// The approval is named by its own id and moment, so a move of the document to another template version does not lose it, and a second approval of the
 /// sheet does not take the moment of the first. One confirmed with old numbers has <see cref="OutOfDateRecord"/> instead.
-/// The approval of a copy of a sheet has none: no methodology calculates a copy, so its approval counts from its own moment.
+/// The approval of a copy of a sheet has none: no methodology calculates a copy, so its approval counts from its own moment. Only if a calculation of the
+/// document was open at the approval, a copy has one too: its submission.
 /// </remarks>
 public static class ApprovedNumbersRecord
 {
@@ -27,6 +28,12 @@ public static class ApprovedNumbersRecord
     /// <summary>Name of the moment in <c>NewJson</c>.</summary>
     public const string SinceKey = "since";
 
+    /// <summary>
+    /// Name of the second moment in <c>NewJson</c>, written only if a calculation of the document was open at the approval: since when what calculations
+    /// write is a change, the same moment as the first. Without it that is the moment of the approval.
+    /// </summary>
+    public const string CalculationsSinceKey = "calculationsSince";
+
     /// <summary>As exact as the start of a run in the database.</summary>
     private const string Format = "yyyy-MM-ddTHH:mm:ss.fff";
 
@@ -34,11 +41,18 @@ public static class ApprovedNumbersRecord
     /// <param name="approval">The approval, with its last step passed.</param>
     /// <param name="templateVersionId">Template version of the month.</param>
     /// <param name="since">Start of the calculation of its numbers, UTC.</param>
+    /// <param name="calculationOpen">A calculation of the document was open: what calculations write counts since the same moment.</param>
     /// <param name="approvedAt">Moment of the approval, UTC.</param>
     /// <param name="userId">Who approved.</param>
-    public static StructureChangeRecord Of(ApprovalState approval, int templateVersionId, DateTime since, DateTime approvedAt, int userId)
+    public static StructureChangeRecord Of(ApprovalState approval, int templateVersionId, DateTime since, bool calculationOpen, DateTime approvedAt, int userId)
     {
         ArgumentNullException.ThrowIfNull(approval);
+        var moments = new Dictionary<string, string> { [SinceKey] = since.ToString(Format, CultureInfo.InvariantCulture) };
+        if (calculationOpen)
+        {
+            moments[CalculationsSinceKey] = moments[SinceKey];
+        }
+
         return new(
             approvedAt,
             templateVersionId,
@@ -47,7 +61,7 @@ public static class ApprovedNumbersRecord
             ChangeClass.Safe,
             Operation,
             OldJson: null,
-            NewJson: JsonSerializer.Serialize(new Dictionary<string, string> { [SinceKey] = since.ToString(Format, CultureInfo.InvariantCulture) }),
+            NewJson: JsonSerializer.Serialize(moments),
             ChangeReason: null,
             ChangedByUserId: userId,
             CorrelationId: string.Create(CultureInfo.InvariantCulture, $"{CorrelationPrefix}{approval.Id}"));

@@ -1,4 +1,4 @@
-import { Fragment, lazy, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
+import { Fragment, memo, Suspense, useCallback, useDeferredValue, useEffect, useMemo, useRef, useState, type JSX } from 'react';
 import { ActionIcon, Badge, Button, Group, Popover, Stack, Text, VisuallyHidden } from '@mantine/core';
 import { useMediaQuery } from '@mantine/hooks';
 import { RevoGrid } from '@revolist/react-datagrid';
@@ -52,7 +52,7 @@ import { captureRange, isRangeEdit, type RangeEditDetail } from './rangeEdit';
 import { editsOverTheirs, type OpenConflict } from './conflictModel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
 import { isMissingColumns, isSliceEmpty } from './emptiness';
-import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, wholeNumberMinWidth, widthsFromEvent } from './columnWidths';
+import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, TightTotalClass, totalIsTight, wholeNumberMinWidth, widthsFromEvent } from './columnWidths';
 import { CopiedEntriesType, copiedEntries, copiedTextOf, unnamedColumnOf, type ListNames } from './listClipboard';
 import { createLookupCellEditor, lookupCellDisplay, NameOnItsWay } from './LookupCellEditor';
 import { lateColumnMark } from './lateColumn';
@@ -63,7 +63,7 @@ import { createUnitCellEditor, unitCellDisplay } from './UnitCellEditor';
 import { createDateCellEditor } from './DateCellEditor';
 import type { RoundedCell } from './rounding';
 import { attachLater } from './attachLater';
-import { copyPiece, listEditorPiece, pastePiece, revealGridCell, revealPiece, showGridColumn, type PastePiece } from './gridPieces';
+import { copyPiece, filterEditorPiece, listEditorPiece, pastePiece, revealGridCell, revealPiece, showGridColumn, type PastePiece } from './gridPieces';
 import {
   addRowDenialOf,
   cellKey,
@@ -94,6 +94,7 @@ import { calcErrorHint, calcErrorOf } from './calcError';
 import { useEmptyYearCells, useWaitingCells, waitingCellKey, waitingTableKey } from './waitingMarks';
 import { sinceSubmissionCellKey, useSinceSubmissionCells, type SinceSubmissionCells } from './sinceSubmissionMarks';
 import { markOverrideReason, overrideReasonOf, previousOverrideReasonOf } from './overrideReasons';
+import { periodNameOf, useDocumentPeriod, usePeriodName, type PeriodName } from '@/features/documents/documentPeriod';
 import { reasonToEdit } from '@/features/piData/overrideReason';
 import {
   publishTableAttention,
@@ -106,6 +107,8 @@ import {
   useRowFindings,
   type RowLookupProblem,
 } from './rowAttention';
+import { DialogNotLoaded, InlineNotLoaded, PanelNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
+import { GridDialogsNotLoaded } from './gridDialogsNotLoaded';
 
 /**
  * ✎ D-461: history step with the "manual value / formula" state before and after (`annotateOverrideHistory`) — Undo/Redo
@@ -139,21 +142,21 @@ function withOverrideHistory<S extends { edits: CellEdit[] }>(
 
 // ✎ D-461: manual-value reason dialog — a lazy module (`D-132`): needed only when the person really
 // replaces a formula.
-const ConflictPanel = lazy(async () => ({ default: (await import('./ConflictPanel')).ConflictPanel }));
-const FormulaOverrideReasonDialog = lazy(() => import('./FormulaOverrideReasonDialog'));
+const ConflictPanel = lazyPart(async () => ({ default: (await import('./ConflictPanel')).ConflictPanel }), PanelNotLoaded);
+const FormulaOverrideReasonDialog = lazyPart(() => import('./FormulaOverrideReasonDialog'), DialogNotLoaded);
 // ⛔ Grid chunk budget: rarely used dialogs and the "View ▾" menu content go into separate chunks.
-const GridDialogs = lazy(() => import('./GridDialogs'));
-const GridRowActions = lazy(() => import('./GridRowActions'));
-const GridViewMenu = lazy(() => import('./GridViewMenu'));
-const RestoreFormulaButton = lazy(() => import('./RestoreFormulaButton'));
-const SaveErrorAlert = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).SaveErrorAlert }));
-const RoundedNotice = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).RoundedNotice }));
-const PatchNoticesAlert = lazy(async () => ({ default: (await import('./GridNoticeBlocks')).PatchNoticesAlert }));
+const GridDialogs = lazyPart(() => import('./GridDialogs'), GridDialogsNotLoaded);
+const GridRowActions = lazyPart(() => import('./GridRowActions'), InlineNotLoaded);
+const GridViewMenu = lazyPart(() => import('./GridViewMenu'), InlineNotLoaded);
+const RestoreFormulaButton = lazyPart(() => import('./RestoreFormulaButton'), InlineNotLoaded);
+const SaveErrorAlert = lazyPart(async () => ({ default: (await import('./GridNoticeBlocks')).SaveErrorAlert }), PanelNotLoaded);
+const RoundedNotice = lazyPart(async () => ({ default: (await import('./GridNoticeBlocks')).RoundedNotice }), PanelNotLoaded);
+const PatchNoticesAlert = lazyPart(async () => ({ default: (await import('./GridNoticeBlocks')).PatchNoticesAlert }), PanelNotLoaded);
 const NoReasons: readonly RejectedCellReason[] = [];
 /** The right of “Bind to PI…” — the same as in the builder's “PI” tab (`TemplateVersionPage` → `canManagePiBindings`). */
 const PiBindPermission = 'Integration.Manage';
 // ✎ D-603: "Bind to PI…" — the dialog host loads with the first click.
-const GridBindingHost = lazy(() => import('@/features/piBinding/GridBindingHost'));
+const GridBindingHost = lazyPart(() => import('@/features/piBinding/GridBindingHost'), InlineNotLoaded);
 // ✎ doc-header-1366-4 (PSS-20 budget, the RowLockDialog chunk pulls in the grid): colour palette is a lazy module; while loading -
 // a placeholder with the same markup and size (buttons disabled), so the panel does not jump. Loading starts when the grid mounts.
 // ✎ integ-table-filter-sort: the query bar and the filter engine are lazy (grid chunk budget); preloaded on grid mount.
@@ -161,15 +164,15 @@ const loadTableQueryBar = async (): Promise<{ default: typeof import('./TableQue
   const [bar] = await Promise.all([import('./TableQueryBar'), loadTableQueryEngine()]);
   return { default: bar.TableQueryBar };
 };
-const TableQueryBar = lazy(loadTableQueryBar);
-const RequiredInputsBlockedAlert = lazy(async () => ({ default: (await import('./requiredInputsAlert')).RequiredInputsBlockedAlert }));
+const TableQueryBar = lazyPart(loadTableQueryBar, InlineNotLoaded);
+const RequiredInputsBlockedAlert = lazyPart(async () => ({ default: (await import('./requiredInputsAlert')).RequiredInputsBlockedAlert }), PanelNotLoaded);
 // Grid chunk budget: the counter shows only when required cells are empty; preloaded on grid mount, its row has a constant height.
 const loadNeedsInputCounter = () => import('./NeedsInputCounter');
-const NeedsInputCounter = lazy(async () => ({ default: (await loadNeedsInputCounter()).NeedsInputCounter }));
+const NeedsInputCounter = lazyPart(async () => ({ default: (await loadNeedsInputCounter()).NeedsInputCounter }), InlineNotLoaded);
 const loadStickyGroupLabels = () => import('./stickyGroupLabels');
 // Grid chunk budget: the colour menu with everything it needs - which cells, whether they may be painted, the write.
 const loadCellColorMenu = () => import('./GridCellColour');
-const GridCellColour = lazy(loadCellColorMenu);
+const GridCellColour = lazyPart(loadCellColorMenu, InlineNotLoaded);
 
 function CellColorMenuPlaceholder({ scope }: { scope: StyleScope }): JSX.Element {
   return (
@@ -271,6 +274,7 @@ import {
   trackFocusedCell,
   trackSelection,
   type GridSelection,
+  type TotalsSelection,
 } from './selection';
 import { publishFocus } from './focusStore';
 import { publishSelection, useSelectedRange } from './selectionStore';
@@ -288,10 +292,13 @@ import { useLoadingRowGuard, type LoadingPlace } from './loadingRowGuard';
 import { GridStatusBar } from './GridStatusBar';
 import { useOutOfWindowMarks } from './outOfWindowMarks';
 import {
+  isCounted,
   isTotalableColumn,
   showsTotal,
   isTotalsRow,
-  totalsRow,
+  totalOfModel,
+  totalsRows,
+  unitOfTotal,
   type ColumnTotal,
   type GridTotalsRow,
   type TotalsView,
@@ -315,7 +322,7 @@ import { useRowHeight } from '@/shared/theme/preferences';
 import { language, t } from '@/shared/i18n';
 import { useMonthColumnMonths, useMonthColumnStatuses, type MarkedMonthStatus } from '@/features/grid/monthColumnStatus';
 import { formatPeriodKey } from '@/shared/format/periodKey';
-import { chooseMarkedMonth, monthColumnShown, useDecisionView, useMonthColumnToShow, type DecisionView } from '@/features/workflow/decisionTarget';
+import { chooseMarkedMonth, chosenMonthOf, monthColumnShown, useDecisionView, useMonthColumnToShow, type DecisionView } from '@/features/workflow/decisionTarget';
 // ⚠ Style order preserved: `cell-states.css` (previously in `App.tsx`) comes
 // BEFORE `cellEditors.css`, as it did in the single bundle. The reason the file is
 // here and not in the entry chunk is the route budget (`D-132`).
@@ -370,6 +377,7 @@ import { useToolbarFit } from './toolbarFit';
 import { asViewOf, useTableQueryView, wholeTableOf } from './useTableQueryView';
 import type { QueryContext } from './tableQuery';
 import { EmptyQuery, isEmptyQuery, loadTableQueryEngine, nextSort, NoStaleRows, useTableQueryEngine } from './tableQueryBasics';
+import { preloadPart } from '@/shared/ui/partFailures';
 
 /** Grid properties. */
 interface DocumentGridProps {
@@ -417,6 +425,9 @@ interface DocumentGridProps {
    * only values. Not set — as before.
    */
   sheetState?: string | undefined;
+
+  /** F337: the rows are of the month `periodKey` and no other (a table of source events in a year document). */
+  ownMonth?: boolean;
 
   /**
    * Whether the user adds rows.
@@ -581,6 +592,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     periodEnd = null,
     readOnly: pageReadOnly,
     sheetState,
+    ownMonth = false,
     allowsDynamicRows,
     maxDynamicRows,
     navigateTo = null,
@@ -628,13 +640,14 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const earlyFilter = useEarlyFilterShortcut();
   const queryEngine = useTableQueryEngine(!isEmptyQuery(tableQuery));
   useEffect(() => {
-    void loadTableQueryBar();
-    void loadNeedsInputCounter();
+    preloadPart(loadTableQueryBar);
+    preloadPart(loadNeedsInputCounter);
     pastePiece.preload();
     listEditorPiece.preload();
+    filterEditorPiece.preload();
     revealPiece.preload();
     preloadRefreshIssues();
-    void loadStickyGroupLabels().catch(() => undefined);
+    preloadPart(loadStickyGroupLabels);
   }, []);
   useEffect(() => {
     if (longTable) copyPiece.preload();
@@ -731,7 +744,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    */
   const selection = useRef<GridSelection | null>(null);
   /** The columns selected in the pinned total row; `null` - the selection is in the table (`selection`). */
-  const totalsSelection = useRef<{ readonly from: number; readonly to: number } | null>(null);
+  const totalsSelection = useRef<TotalsSelection | null>(null);
 
   /**
    * Unsaved edits of THIS slice — a view over the document store
@@ -1157,7 +1170,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ⚠ NOT for `ECR-CALC-0437`: that refusal already has its own, fuller `Alert`
   // (`requiredInputBlocked` below) — duplicating the same text in two
   // banners would scatter attention where the reason is already named.
-  const [saveError, setSaveError] = useState<string | null>(null);
+  const [lastSaveError, setSaveError] = useState<string | null>(null);
   // ✎ D2: reasons from the 422 body (`cells[].message`) — the banner names the rule, not just the count.
   const [saveErrorReasons, setSaveErrorReasons] = useState<readonly RejectedCellReason[]>([]);
   // ✎ (j) j3: «not saved — the month is split between two permits»: the banner offers «Split <month>».
@@ -1195,7 +1208,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // every new period. The hook resets its state itself when the table changes.
   const { widths, onResize: saveColumnWidths, reset: resetColumnWidths } = useColumnWidths(tableDefId);
   useEffect(() => {
-    void loadCellColorMenu();
+    preloadPart(loadCellColorMenu);
   }, []);
   // ✎ Frozen key columns: the user's choice per table (`frozenColumnsSync.ts`); `undefined` - the default rule.
   const { count: frozenOverride, setCount: setFrozenOverride } = useFrozenColumns(tableDefId);
@@ -1338,6 +1351,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [saveErrorReasons, keptRequired],
   );
   const onlyKeptRequired = keptRequired.length > 0 && saveErrorReasons.length > 0 && otherReasons.length === 0;
+  // The month was refused as one number and is divided by now: the refusal is over.
+  const splitDone = splitRefusal !== null && splitRefusal.cells.length > 0 && !splitRefusal.cells.some((cell) => rejections.has(pendingCellKey(cell)));
+  const saveError = splitDone ? null : lastSaveError;
   const saveErrorText = useMemo(() => {
     const kept = keptRequired.length === 0 ? [] : [requiredKeptText(fullSlice, keptRequired)];
     if (saveError !== null) return [...kept, ...(onlyKeptRequired ? [] : [saveError])].join(' ');
@@ -1595,6 +1611,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   // ✎ UAT 08.11 (F13-p209 P2-2): a row with a lost reference — WHICH value and why ("permit KZ…, valid
   // 01.03.2026 – …, does not cover January 2026"). The data is already on the client: the list on the date and the fetched closed entries.
+  const documentPeriod = useDocumentPeriod(periodKey);
   const rowLookupProblems = useMemo(() => {
     if (knownSlice === undefined) return new Map<string, RowLookupProblem>();
     const permitRegistries = new Set(
@@ -1613,8 +1630,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           : { label: localized(detail.displayL10n) || detail.code, validFrom: detail.validFrom, validTo: detail.validTo };
       },
       (registryId) => permitRegistries.has(registryId),
+      documentPeriod,
     );
-  }, [knownSlice, registryTargets, lookupEntriesByRegistryId, unlistedDetailsByRegistryId]);
+  }, [knownSlice, registryTargets, lookupEntriesByRegistryId, unlistedDetailsByRegistryId, documentPeriod]);
 
   // ✎ UAT 08.11 (Water Report): rows with a lost reference and closed months — into the shared store, from which
   // Issues (item and explanation) and the save-status row read. The same slice as in the grid (`rowAttention.ts`).
@@ -1644,12 +1662,12 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   useEffect(() => {
     if (known === undefined) return undefined;
-    const attention = tableAttentionOf(known.slice, rowLookupProblems, rowWarnings, tableDefId, columnMonths, lookupLabel);
+    const attention = tableAttentionOf(known.slice, rowLookupProblems, rowWarnings, tableDefId, columnMonths, lookupLabel, documentPeriod);
     // A long table: a list of closed rows would be a list of the rows scrolled to - the one sentence about its columns instead.
     publishTableAttention(tableInstanceId, longTable ? { ...attention, lockedRows: [], lostTotal: known.total, lostUnread: known.unread === true } : attention);
 
     return () => publishTableAttention(tableInstanceId, null);
-  }, [known, longTable, tableInstanceId, rowLookupProblems, rowWarnings, tableDefId, columnMonths, lookupLabel]);
+  }, [known, longTable, tableInstanceId, rowLookupProblems, rowWarnings, tableDefId, columnMonths, lookupLabel, documentPeriod]);
 
   /*
    * ⚠ `X-13`: registries that are STILL IN FLIGHT. The editor of such a column shows
@@ -1748,6 +1766,23 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     return (serverTotals?.status === 'ready' && loaded !== undefined ? serverTotals.view?.(loaded, pending, overrides) : undefined) ?? new Map();
   }, [totalsStatus, serverTotals, localTotals, filteredView, fullSlice, paged.view, pending, overrides]);
 
+  // E06: sums by the units of the rows are named also where no column holds a unit; the same request as above. A long table: its rows may not be
+  // here yet, the totals know it.
+  const rowUnits = useMemo(() => baseView?.rows.some((row) => row.unitId != null) === true, [baseView]);
+  const totalUnits = useMemo(() => [...totals.values()].some((total) => total.units !== undefined || total.unit !== undefined), [totals]);
+  useQuery({
+    queryKey: queryKeys.units.all(),
+    queryFn: () => apiFetch<UnitRef[]>('/api/v1/units'),
+    enabled: rowUnits || totalUnits,
+    staleTime: 60 * 60 * 1000,
+  });
+  // The unit of a whole column needs no list: its symbol came with the table. With the list here, two units with one symbol are told apart.
+  const unitName = useCallback(
+    (unitId: number) =>
+      (units.data === undefined ? baseView?.columns.find((column) => column.unitId === unitId)?.unitSymbol : null) ?? unitCellDisplay(unitId, units.data),
+    [baseView, units.data],
+  );
+
   // ⛔ `P2`: columns do NOT depend on the totals map directly. It is needed only by the totals cell
   // tooltip, and a new map (deferred computation, every edit) would rebuild
   // 232 column definitions and make RevoGrid process them again. We read the tooltip at the moment of
@@ -1797,8 +1832,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     () =>
       view === undefined || queryView.result === null || queryView.busy
         ? null
-        : { view, query: tableQuery, result: queryView.result, totals: longTable ? totals : null, overlay: { pending: deferredPending, overrides } },
-    [longTable, totals, view, queryView.result, queryView.busy, tableQuery, deferredPending, overrides],
+        : { view, query: tableQuery, result: queryView.result, totals: longTable ? totals : null, overlay: { pending: deferredPending, overrides }, unitName },
+    [unitName, longTable, totals, view, queryView.result, queryView.busy, tableQuery, deferredPending, overrides],
   );
   queryContextRef.current = {
     pending,
@@ -1958,9 +1993,9 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       order: tableInstanceId,
       labelOffset: labeledForNeeds ? 1 : 0,
       // ✎ DOCUX L9: the column month — so that "Submit: April" counts only its own empty cells.
-      cells: needsCells.map((cell) => ({ ...cell, ownerPeriodKey: columnMonths.get(cell.columnCode)?.periodKey ?? null })),
+      cells: needsCells.map((cell) => ({ ...cell, ownerPeriodKey: columnMonths.get(cell.columnCode)?.periodKey ?? (ownMonth ? periodKey : null) })),
     });
-  }, [needsCells, tableInstanceId, tableDefId, periodKey, labeledForNeeds, columnMonths]);
+  }, [needsCells, tableInstanceId, tableDefId, periodKey, labeledForNeeds, columnMonths, ownMonth]);
   useEffect(() => () => clearNeedsInput(tableInstanceId, periodKey), [tableInstanceId, periodKey]);
   useEffect(() => installNeedsInputKeys(), []);
   const needsHeader = useMemo(
@@ -1990,6 +2025,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const marksKey = sheetCode === undefined || tableCode === undefined ? null : waitingTableKey(sheetCode, tableCode, sheetCopyId ?? null);
   const waitingCells = useWaitingCells(marksKey);
   const emptyYearCells = useEmptyYearCells(marksKey);
+  const periodName = usePeriodName();
   const changedSince = useSinceSubmissionCells(tableCode);
   const plainColumns = useMemo(
     () =>
@@ -2021,6 +2057,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             changedSince,
             waitingCells,
             emptyYearCells,
+            periodName,
           ),
     [
       data,
@@ -2048,6 +2085,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       waitingCells,
       emptyYearCells,
       changedSince,
+      periodName,
     ],
   );
   const columns = useMemo(
@@ -2226,14 +2264,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     () =>
       data === undefined || (totalsStatus === 'local' ? totals.size === 0 : !data.columns.some(showsTotal))
         ? []
-        : [
-            totalsRow(
-              data,
-              totals,
-              totalsCaption,
-              hasRowLabels(data) ? RowLabelProp : null,
-            ),
-          ],
+        : totalsRows(data, totals, totalsCaption, hasRowLabels(data) ? RowLabelProp : null),
     [data, totals, totalsStatus, totalsCaption],
   );
 
@@ -3004,12 +3035,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   /** The selected cells of the total row, as text; `null` - there is no total row. */
   const totalsText = useCallback(
-    (chosen: { readonly from: number; readonly to: number }): string | null => {
-      const sums = pinnedTotals[0];
-      if (data === undefined || sums === undefined) return null;
+    (chosen: TotalsSelection): string | null => {
+      const [first, last] = chosen.rows ?? [0, 0];
+      const sums = pinnedTotals.slice(first, last + 1);
+      if (data === undefined || sums.length === 0) return null;
       const codes = [...(hasRowLabels(data) ? [RowLabelProp] : []), ...data.columns.map((column) => column.code)];
 
-      return toClipboard([codes.slice(chosen.from, chosen.to + 1).map((code) => cellText(sums[code]))]);
+      return toClipboard(sums.map((row) => codes.slice(chosen.from, chosen.to + 1).map((code) => cellText(row[code]))));
     },
     [data, pinnedTotals],
   );
@@ -3555,7 +3587,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         attachLater(loadStickyGroupLabels(), (module) => module.attachStickyGroupLabels(node)),
         // Full text of a truncated header, group or cell: delegated listeners on the root, one tooltip.
         // ✎ doc-header-1366-4 (PSS-20 budget): the tooltip is needed only on hover - the module loads separately right after mounting.
-        attachLater(import('./truncationTooltip'), (module) => module.installTruncationTooltip(node)),
+        attachLater(import('./afterDrawn'), (module) => module.installAfterDrawn(node)),
         (() => {
           const tracker = trackEditorTouched(node);
           editorTouched.current = tracker;
@@ -3699,12 +3731,18 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       setNavigated({ key: cellKey(rowKey, column.code), seq: request.seq });
     }
 
+    // F49: the cell gone to is the chosen one, as after a key (`go`): Ctrl+C gave the cells chosen before the jump, or nothing.
+    const cell = { rowIndex: coordinate.y, columnIndex: coordinate.x };
+    const range = { fromRow: coordinate.y, toRow: coordinate.y, fromColumn: coordinate.x, toColumn: coordinate.x };
+    selection.current = { anchor: cell, range };
+    totalsSelection.current = null;
+    publishSelection(tableInstanceId, periodKey, range);
     void revealGridCell(node, coordinate, pinnedStartRef.current, request.keepPage !== true, request.keepPage === true)
       .then((revealed) => {
         // ⛔ A programmatic `setCellsFocus` does NOT send the `focuscell` DOM event (only the human cursor sends it), so without this
         // the formula bar and inspector (History "This cell", Info) would not see the cell navigated to from
         // a remark or from the sheet log, although the highlight and focus are on it.
-        if (revealed) publishFocus(tableInstanceId, periodKey, { rowIndex: coordinate.y, columnIndex: coordinate.x });
+        if (revealed) publishFocus(tableInstanceId, periodKey, cell);
       })
       .finally(done);
   }, [navigateTo, replayTarget, data, tableInstanceId, periodKey, tableQuery, queryEngine, queryView.busy, hiddenByFilter, longTable, serverQuery.current, serverOrder, goTo, locateRow]);
@@ -3712,6 +3750,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // fx-month-link-selects-month: a month chosen in the strip - its column comes into view; focus, selection and rows stay as they are.
   const monthToShow = useMonthColumnToShow(documentId);
   // ⛔ The wish may be older than the table, its rows or the months of its columns: it counts as done only when a column has been shown.
+  const openedOnMonth = useRef(false);
   const shownMonthSeq = useRef(monthToShow?.done === true ? monthToShow.seq : 0);
   useEffect(() => {
     if (monthToShow === null || monthToShow.seq === shownMonthSeq.current || data === undefined || gridContainer.current === null) return;
@@ -3719,9 +3758,22 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     const at = column === undefined ? null : cellCoordinateOf(data, hasRowLabels(data), FirstRowKey, column.code);
     if (at === null) return;
     shownMonthSeq.current = monthToShow.seq;
+    openedOnMonth.current = true;
     monthColumnShown(monthToShow.seq);
     void showGridColumn(gridContainer.current, at.x, pinnedStartRef.current);
   }, [monthToShow, data, columnMonths]);
+
+  // F338: the wish above is carried out by the tables that are there; one opened later starts on the month of the page too. Decided once, with
+  // its first rows and months: after that only the person moves the table. A jump to a cell, a wish on its way or a chosen cell go first.
+  useEffect(() => {
+    if (openedOnMonth.current || data === undefined || columnMonths.size === 0 || gridContainer.current === null) return;
+    openedOnMonth.current = true;
+    const month = chosenMonthOf(documentId);
+    if (month === null || navigateTo !== null || selection.current !== null || monthToShow?.done === false) return;
+    const column = data.columns.find((candidate) => columnMonths.get(candidate.code)?.periodKey === month);
+    const at = column === undefined ? null : cellCoordinateOf(data, hasRowLabels(data), FirstRowKey, column.code);
+    if (at !== null) void showGridColumn(gridContainer.current, at.x, pinnedStartRef.current);
+  }, [documentId, data, columnMonths, navigateTo, monthToShow]);
 
   // ⚠ The timer is separate from the navigation: the request finishes right after focus, and
   // cleaning up the navigation effect would extinguish the highlight before it is seen.
@@ -4131,6 +4183,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           labelProp={RowLabelProp}
           pending={pending}
           columnMonths={columnMonths}
+          ownMonth={ownMonth}
           displayOf={displayOf}
           changedSince={changedSince}
         />
@@ -4434,6 +4487,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           shownSum={shownSum}
           totals={longTable ? totals : null}
           totalsNote={totalsNote}
+          unitName={unitName}
         />
       )}
 
@@ -4586,6 +4640,8 @@ export function gridColumns(
   waitingCells: ReadonlySet<string> = new Set(),
   // Cell → why it has no number of the year (`waitingMarks`).
   emptyYearCells: ReadonlyMap<string, string> = new Map(),
+  // Names of the periods of the document: a key is a month, a quarter or a year.
+  periodName: PeriodName = periodNameOf,
 ): ColumnRegular[] {
   // ⚠ The type is declared EXPLICITLY, not inferred from `map`. Without it the lambdas
   // inside (`readonly`, `cellProperties`, `cellTemplate`) lose the
@@ -4609,7 +4665,7 @@ export function gridColumns(
         ? t('grid.columnRequiredSomeRows')
         : null;
     // A column added after a month was approved says so in its head, next to what it requires.
-    const late = lateColumnMark(column);
+    const late = lateColumnMark(column, periodName);
     const headHint = [requiredHint, late?.hint].filter((part) => part !== null && part !== undefined).join(' ');
     const needsCount = needsHeader?.counts.get(column.code) ?? 0;
     const monthState = monthStatus.get(column.code) ?? null;
@@ -4644,6 +4700,7 @@ export function gridColumns(
     const isNumeric = isNumericColumn(column);
     // `P2`: value format — with per-column memoization (twice per cell + every scroll).
     const display = cellDisplayMemo(column);
+    const size = columnWidth(widths[column.code], column.widthPx, column.header, wholeNumberMinWidth(column, slice.rows.length));
     const numericClass = isNumeric ? 'ecr-cell-numeric' : null;
 
     const headerStyled = headerStyleProps(slice.headerStyle);
@@ -4777,7 +4834,7 @@ export function gridColumns(
           }),
 
       // Saved width of this column for this user (FR-14.29, D-201).
-      size: columnWidth(widths[column.code], column.widthPx, column.header, wholeNumberMinWidth(column, slice.rows.length)),
+      size,
 
       // ⚠ The asterisk in the header is a SIGN, not an explanation: a screen reader and
       // mouse hover must hear/see the FULL text of the requirement, not just the
@@ -4829,7 +4886,12 @@ export function gridColumns(
       ...(lookupEntries !== null || !isNumericColumn(column)
         ? {}
         : {
-            cellTemplate: (_h, props: { value?: unknown }) => display(props.value),
+            cellTemplate: (_h, props: { value?: unknown; model?: unknown }) => {
+              // E06: a column whose rows have different units has a total for each, so the total itself says its unit.
+              const unit = isTotalsRow(props.model) ? unitOfTotal(totalOfModel(totals.get(column.code), props.model)) : null;
+
+              return unit === null ? display(props.value) : `${display(props.value)} ${unitCellDisplay(unit, units)}`;
+            },
           }),
 
       // ⛔ `V-07`: a boolean cell is a "yes / no / empty" list, not
@@ -4850,8 +4912,8 @@ export function gridColumns(
           }
         : {}),
 
-      // ⛔ `R-01`: a unit is a unit list with a code, not a number in a text
-      // field, and displaying the code (`kg`), not the identifier.
+      // ⛔ `R-01`: a unit is a list of units, not a number in a text
+      // field, and the cell shows the name (`kg`), not the identifier.
       ...(column.dataType === 'Unit'
         ? {
             editor: createUnitCellEditor(units),
@@ -4878,7 +4940,7 @@ export function gridColumns(
         // error markers, no permission hints: all of this would concern
         // a row the user did not enter.
         if (isTotalsRow(model)) {
-          const total = totals.get(column.code);
+          const total = totalOfModel(totals.get(column.code), model);
           // ✎ UAT-p3 №2: the totals cell is read-only VISIBLY (a lock, like the others; no hatching since UAT 08.11), and with the reason as
           // text: before, with no total in the column (an empty cell next to "Total") there was neither a sign nor a
           // tooltip, and the set silently did nothing.
@@ -4888,9 +4950,10 @@ export function gridColumns(
           // ⚠ `U-05`: the total is aligned by the same rule as the
           // column. A sum under a column aligned differently from itself
           // reads as a foreign row.
-          const totalsClass = numericClass === null ? cellStateClass('readOnly') : `${cellStateClass('readOnly')} ${numericClass}`;
-          // grid-total-mixed-units: the slice knows a unit only by column; without one the sum may add tonnes to cubic metres.
-          const unitHint = column.unitSymbol === null ? `${t('grid.totalsNoUnitHint')} ` : '';
+          const tight = totalIsTight(total === undefined ? '' : String(display(total.sum)), size) ? ` ${TightTotalClass}` : '';
+          const totalsClass = `${cellStateClass('readOnly')}${numericClass === null ? '' : ` ${numericClass}`}${tight}`;
+          // grid-total-mixed-units: no unit is known, neither of the column nor of these rows: the sum may add tonnes to cubic metres.
+          const unitHint = column.unitSymbol === null && unitOfTotal(total) === null ? `${t('grid.totalsNoUnitHint')} ` : '';
           const switchedOff = isTotalableColumn(column) && !showsTotal(column);
           const totalsTitle = switchedOff
             ? t('grid.totalSwitchedOff')
@@ -4970,9 +5033,12 @@ export function gridColumns(
         const calcError = calcErrorOf(slice, rowKey, column.code);
         // A row added after the first month of the year was approved has no number: the same line, and the words say which month holds it.
         const emptyYearHint = calcError === null ? (emptyYearCells.get(waitingCellKey(rowKey, column.code)) ?? null) : null;
+        // F13: a row its approved month does not have. The number stays, the sums of that month leave it out, and the words say why.
+        const lateRow = rowIndexOf(slice).get(rowKey);
+        const notCountedHint = lateRow === undefined || isCounted(lateRow, column) ? null : t('grid.rowAfterApproval');
         const calcErrorClass =
-          emptyYearHint !== null || calcError?.kind === 'Blocked' ? 'ecr-cell-calc-stale' : calcError === null ? null : 'ecr-cell-calc-error';
-        const calcErrorHintText = calcError === null ? emptyYearHint : calcErrorHint(calcError);
+          (calcError === null && notCountedHint !== null) || emptyYearHint !== null || calcError?.kind === 'Blocked' ? 'ecr-cell-calc-stale' : calcError === null ? null : 'ecr-cell-calc-error';
+        const calcErrorHintText = calcError === null ? (emptyYearHint ?? notCountedHint) : calcErrorHint(calcError, periodName);
 
         // The source has another value than the approved one: a corner on top of the state, the words in `title`.
         const sourceWaits = waitingCells.size > 0 && waitingCells.has(waitingCellKey(rowKey, column.code));

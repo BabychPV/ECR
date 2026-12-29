@@ -18,9 +18,9 @@ public sealed class FormulaWriteDeferral : IDisposable
     private readonly Lock _gate = new();
     private readonly SortedDictionary<int, List<RecalculationService.PendingFormulaWrite>> _byPeriod = [];
     private readonly IDisposable _overlay;
-    private readonly Dictionary<int, HashSet<int>> _overlaid = [];
+    private readonly Dictionary<int, HashSet<(int SheetDefId, long? CopyId)>> _overlaid = [];
     private readonly int _maxCells;
-    private Dictionary<int, HashSet<int>> _neverWritten = [];
+    private HashSet<(int PeriodKey, int SheetDefId, long? CopyId)> _neverWritten = [];
     private long _cells;
     private bool _disposed;
 
@@ -58,13 +58,25 @@ public sealed class FormulaWriteDeferral : IDisposable
     /// Sheets of a period whose computed values are never written by this job (approved sheets the run skips): their values
     /// stay out of the overlay, so other readers of the step keep seeing what stays in the database.
     /// </summary>
-    /// <param name="sheetsByPeriod">Period key to sheet definition ids.</param>
-    public void NeverWritten(IReadOnlyDictionary<int, HashSet<int>> sheetsByPeriod)
+    /// <remarks>
+    /// A sheet and each of its copies are approved on their own: one says nothing about the other. A copy that is returned to work before the switch
+    /// is written, though its values were left out: only its own later months read a copy, and they are calculated after the switch of this one
+    /// (the job opens the scope for one month). What reads an original in the same month is why a returned original starts the job again.
+    /// </remarks>
+    /// <param name="originals">Period key to sheet definition ids of originals.</param>
+    /// <param name="copies">Approved copies.</param>
+    public void NeverWritten(
+        IReadOnlyDictionary<int, HashSet<int>> originals, IEnumerable<(int PeriodKey, int SheetDefId, long CopyId)> copies)
     {
-        ArgumentNullException.ThrowIfNull(sheetsByPeriod);
+        ArgumentNullException.ThrowIfNull(originals);
+        ArgumentNullException.ThrowIfNull(copies);
         lock (_gate)
         {
-            _neverWritten = sheetsByPeriod.ToDictionary(pair => pair.Key, pair => new HashSet<int>(pair.Value));
+            _neverWritten =
+            [
+                .. originals.SelectMany(pair => pair.Value.Select(sheet => (pair.Key, sheet, (long?)null))),
+                .. copies.Select(c => (c.PeriodKey, c.SheetDefId, (long?)c.CopyId)),
+            ];
         }
     }
 
@@ -84,13 +96,13 @@ public sealed class FormulaWriteDeferral : IDisposable
     /// overlay (review MED-3): such a sheet must be written in the switch, or the switch must not happen.
     /// </summary>
     /// <param name="periodKey">Period.</param>
-    /// <param name="sheetDefId">Sheet definition.</param>
+    /// <param name="sheet">Sheet definition and copy; no copy - the original.</param>
     /// <returns><c>true</c> if a value of the sheet was put into the overlay.</returns>
-    public bool Overlaid(int periodKey, int sheetDefId)
+    public bool Overlaid(int periodKey, (int SheetDefId, long? CopyId) sheet)
     {
         lock (_gate)
         {
-            return _overlaid.TryGetValue(periodKey, out var sheets) && sheets.Contains(sheetDefId);
+            return _overlaid.TryGetValue(periodKey, out var sheets) && sheets.Contains(sheet);
         }
     }
 
@@ -141,7 +153,7 @@ public sealed class FormulaWriteDeferral : IDisposable
     internal void Add(RecalculationService.PendingFormulaWrite pending)
     {
         var period = pending.PeriodKey.Value;
-        HashSet<int>? hidden;
+        HashSet<(int PeriodKey, int SheetDefId, long? CopyId)> hidden;
         lock (_gate)
         {
             // DESIGN 2 (review LOW-1): the unwritten cells live in memory until the switch - fail closed past the limit;
@@ -168,18 +180,17 @@ public sealed class FormulaWriteDeferral : IDisposable
             }
 
             list.Add(pending);
-            hidden = _neverWritten.GetValueOrDefault(period);
+            hidden = _neverWritten;
         }
 
         var sheetOfInstance = pending.Instances.ToDictionary(
             i => i.TableInstanceId,
-            i => pending.Tables.TryGetValue(i.TableDefId, out var table) ? table.SheetDefId : (int?)null);
+            i => pending.Tables.TryGetValue(i.TableDefId, out var table) ? (table.SheetDefId, i.SheetCopyId) : ((int SheetDefId, long? CopyId)?)null);
         foreach (var (instanceId, cells) in pending.ByInstance)
         {
             if (cells.Count == 0
-                || (hidden is not null
-                    && sheetOfInstance.GetValueOrDefault(instanceId) is { } sheet
-                    && hidden.Contains(sheet)))
+                || (sheetOfInstance.GetValueOrDefault(instanceId) is { } sheet
+                    && hidden.Contains((period, sheet.SheetDefId, sheet.CopyId))))
             {
                 continue;
             }

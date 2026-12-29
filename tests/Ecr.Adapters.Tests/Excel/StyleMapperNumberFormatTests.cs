@@ -1,3 +1,4 @@
+using System.Globalization;
 using ClosedXML.Excel;
 using Ecr.Adapters.Excel;
 using Xunit;
@@ -37,7 +38,7 @@ public sealed class StyleMapperNumberFormatTests
         new StyleMapper().ApplyNumberFormat(cell.Style, null, 0);
 
         Assert.Equal(string.Empty, cell.Style.NumberFormat.Format);
-        Assert.Equal("12.5", cell.GetFormattedString());
+        Assert.Equal("12.5", cell.GetFormattedString(CultureInfo.InvariantCulture));
     }
 
     [Theory]
@@ -58,7 +59,7 @@ public sealed class StyleMapperNumberFormatTests
 
         new StyleMapper().ApplyNumberFormat(cell.Style, null, scale);
 
-        Assert.Equal(shown, cell.GetFormattedString());
+        Assert.Equal(shown, cell.GetFormattedString(CultureInfo.InvariantCulture));
     }
 
     [Fact]
@@ -88,7 +89,7 @@ public sealed class StyleMapperNumberFormatTests
 
         Assert.Equal(string.Empty, cell.Style.NumberFormat.Format);
         Assert.Equal(0, cell.Style.NumberFormat.NumberFormatId);
-        Assert.Equal("3", cell.GetFormattedString());
+        Assert.Equal("3", cell.GetFormattedString(CultureInfo.InvariantCulture));
     }
 
     [Fact]

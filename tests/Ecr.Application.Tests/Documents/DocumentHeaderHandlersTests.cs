@@ -751,6 +751,25 @@ public sealed class DocumentHeaderHandlersTests
         await AssertNothingWrittenAsync();
     }
 
+    /// <summary>J17: 202601 is the first quarter in a project of quarters, and the refusal calls it so.</summary>
+    [Theory]
+    [InlineData(PeriodKind.Monthly, "01.2026")]
+    [InlineData(PeriodKind.Quarterly, "Q1 2026")]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Finding", "J17")]
+    public async Task The_refusal_names_an_approved_period_by_the_kind_of_the_project(PeriodKind kind, string named)
+    {
+        _periods.FindPeriodKindAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(kind);
+        var version = await VersionOfAsync([]);
+        SheetIs(DocumentStatus.Approved);
+
+        var error = await Assert.ThrowsAsync<AccessDeniedException>(() => Patch().HandleAsync(
+            DocumentId, Request(version, new PatchHeaderField("Area", "x", false)), CancellationToken.None));
+
+        Assert.EndsWith($": {named}", Assert.IsType<string>(error.Details!["sheets"]), StringComparison.Ordinal);
+        Assert.EndsWith($": {named}", Assert.IsType<LocalizedText>(error.Details["sheetNames"]).Get("en"), StringComparison.Ordinal);
+    }
+
     /// <summary>The same value again changes nothing, so an approved month doesn't refuse it; another value still does.</summary>
     [Theory]
     [InlineData("Nordfield", false)]

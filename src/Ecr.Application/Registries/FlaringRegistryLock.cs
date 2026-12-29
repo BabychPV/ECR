@@ -46,7 +46,12 @@ public sealed record FlaringRegistryEdit(ValidityWindow? OldWindow, ValidityWind
 /// <item>обмеження (C4(d)): замкнений місяць, усі рядки якого відхилено, результату не має, тож не замикає.</item>
 /// </list>
 /// </remarks>
-public sealed class FlaringRegistryLock(IGasCompositionStore store, IAccessDecisionService access, ICurrentUser currentUser)
+/// <param name="store">Locked months.</param>
+/// <param name="access">Rights.</param>
+/// <param name="currentUser">Who changes the list.</param>
+/// <param name="atCommit">Asks once more at the end of the transaction; <c>null</c> - only in tests that build the lock by hand.</param>
+public sealed class FlaringRegistryLock(
+    IGasCompositionStore store, IAccessDecisionService access, ICurrentUser currentUser, LockedMonthsAtCommit? atCommit = null)
 {
     /// <summary>Роль довідника місць факела AF (✎ no-hardcode-templates PR8: довідник — за роллю, код — дані).</summary>
     public const string LocationRole = "flare.location";
@@ -69,9 +74,11 @@ public sealed class FlaringRegistryLock(IGasCompositionStore store, IAccessDecis
     /// <param name="definition">Довідник.</param>
     /// <param name="edits">Зміни записів (порожньо — лише право).</param>
     /// <param name="ct">Скасування.</param>
+    /// <param name="willWrite"><c>false</c> - only a check (dryRun): refused like the write, but waits for nobody.</param>
     /// <exception cref="Errors.AccessDeniedException">403: немає <c>GasComposition.Edit</c>.</exception>
     /// <exception cref="Errors.BusinessRuleException">409: зміна зачіпає замкнений період.</exception>
-    public async Task EnsureEditAllowedAsync(RegistryDef definition, IReadOnlyCollection<FlaringRegistryEdit> edits, CancellationToken ct)
+    public async Task EnsureEditAllowedAsync(
+        RegistryDef definition, IReadOnlyCollection<FlaringRegistryEdit> edits, CancellationToken ct, bool willWrite = true)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(edits);
@@ -90,14 +97,14 @@ public sealed class FlaringRegistryLock(IGasCompositionStore store, IAccessDecis
         }
 
         var locked = await store.ListLockedPeriodsAsync([definition.Id], ct).ConfigureAwait(false);
-        if (locked.Count == 0)
-        {
-            return;
-        }
-
         foreach (var range in ranges)
         {
             GasCompositionRules.RequireUnlocked(range, locked);
+        }
+
+        if (willWrite)
+        {
+            atCommit?.Add([definition.Id], ranges);
         }
     }
 

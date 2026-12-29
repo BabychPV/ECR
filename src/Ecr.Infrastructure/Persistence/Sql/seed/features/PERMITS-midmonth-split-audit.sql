@@ -4,8 +4,8 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'audit.entityLabel.PermitSegment', N'ru', N'История разрешения'),
     (N'audit.entityLabel.PermitSegment', N'kz', N'Рұқсат тарихы'),
-    (N'audit.entityLabel.CellPermitPart', N'ru', N'Разделение месяца между разрешениями'),
-    (N'audit.entityLabel.CellPermitPart', N'kz', N'Айды рұқсаттар арасында бөлу'),
+    (N'audit.entityLabel.CellPermitPart', N'ru', N'Разделение периода между разрешениями'),
+    (N'audit.entityLabel.CellPermitPart', N'kz', N'Кезеңді рұқсаттар арасында бөлу'),
     (N'audit.operationLabel.Add', N'ru', N'Добавление'),
     (N'audit.operationLabel.Add', N'kz', N'Қосу'),
     (N'audit.operationLabel.Remove', N'ru', N'Удаление'),
@@ -21,7 +21,7 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'audit.entityLabel.PermitSegment', N'en', N'Permit history', 1),
-    (N'audit.entityLabel.CellPermitPart', N'en', N'Month split between permits', 1),
+    (N'audit.entityLabel.CellPermitPart', N'en', N'Period split between permits', 1),
     (N'audit.operationLabel.Add', N'en', N'Add', 1),
     (N'audit.operationLabel.Remove', N'en', N'Remove', 1),
     (N'audit.operationLabel.Split', N'en', N'Split', 1)

@@ -31,6 +31,7 @@ public sealed class GateKnowsEveryRecalculationJobTests
         ["IRowWindowFetchJob"] = "the same with row windows",
         ["IExcelImportJob"] = "the same with a file",
         ["IMigrateDocumentVersionJob"] = "moves the project first; its recalculation is an intent or a job of the project",
+        ["IUnarchiveProjectJob"] = "opens an archived project; its recalculation is an intent or a job of the project",
         ["IRevalidateDocumentJob"] = "only validates",
         ["IExcelExportJob"] = "only reads",
         ["IReportViewsJob"] = "only views",

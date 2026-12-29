@@ -37,7 +37,7 @@ public sealed class ArchiveFlagScopeTests(SqlServerFixture sql)
              WHERE Id IN (SELECT DISTINCT ProjectId FROM doc.Period WHERE PeriodKey = {Period});
             """);
         await ExecuteAsync(
-            $"EXEC arc.usp_ArchiveYear @ProjectId = {archived.ProjectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
+            $"EXEC arc.usp_ArchiveYear @ProjectId = {archived.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
 
         // Активний проєкт завів документ у той самий ключ періоду вже після архівації.
         var active = await DocumentAsync();
@@ -61,7 +61,7 @@ public sealed class ArchiveFlagScopeTests(SqlServerFixture sql)
         try
         {
             await ExecuteAsync(
-                $"EXEC arc.usp_RestoreYear @ProjectId = {archived.ProjectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
+                $"EXEC arc.usp_RestoreYear @ProjectId = {archived.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};");
 
             Assert.False(await FlagDuringRunAsync(active.ProjectId));
             Assert.True(await FlagDuringRunAsync(archived.ProjectId));
@@ -95,7 +95,7 @@ public sealed class ArchiveFlagScopeTests(SqlServerFixture sql)
         try
         {
             var error = await Assert.ThrowsAsync<SqlException>(() => ExecuteAsync(
-                $"EXEC arc.usp_ArchiveYear @ProjectId = {archived.ProjectId}, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};"));
+                $"EXEC arc.usp_ArchiveYear @ProjectId = {archived.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {Period}, @ToPeriodKey = {Period};"));
 
             Assert.Equal(50012, error.Number);
             Assert.False(await IsArchivingAsync(active.ProjectId));

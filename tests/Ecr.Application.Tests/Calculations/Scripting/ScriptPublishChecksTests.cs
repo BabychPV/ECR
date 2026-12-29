@@ -133,6 +133,23 @@ public sealed class ScriptPublishChecksTests
         Assert.Equal(["script.noBoundOutput"], Keys(ex));
     }
 
+    /// <summary>E17: the only column with the name of the result is kept once for the year. The refusal names it: "nothing is bound" alone would puzzle.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Finding", "E17")]
+    public async Task A_script_with_a_year_column_only_is_refused_by_the_name_of_the_column()
+    {
+        var table = Table() with { Layout = TemplateLayout.YearWithMonthColumns };
+        var (checks, _) = Build("rows from T1;\nvar h = row.Hours;\noutput OUT_A : t = h;", MethodologyKind.DataDriven, table);
+        var (methodology, version) = Subject();
+
+        var ex = await RejectedAsync(checks.RunAsync(methodology, version, From, default));
+
+        Assert.Equal(["script.noBoundOutput", ColumnLeftForYear.TextKey], Keys(ex));
+        Assert.Equal("OUT_A", ((IReadOnlyList<PublishProblem>)ex.Details!["problems"]!)[1].Args["column"]);
+        Assert.Empty(_added);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [Trait("Requirement", "MS-T3.1")]

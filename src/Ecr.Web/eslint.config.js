@@ -71,6 +71,11 @@ export default [
             'У компоненті використовуйте токен: c="dimmed", color="statusError", var(--mantine-...).',
         },
         {
+          // The class has no styles in the build: the text would be seen.
+          selector: 'Literal[value=/mantine-visually-hidden/], TemplateElement[value.raw=/mantine-visually-hidden/]',
+          message: 'The class mantine-visually-hidden has no styles. Use <VisuallyHidden> of Mantine, for the name of a table - <HiddenCaption>.',
+        },
+        {
           // Функціональні записи кольору — той самий літерал іншими словами.
           selector: "Literal[value=/^(?:rgb|rgba|hsl|hsla)\\(/]",
           message: 'Колір задається лише темою (src/shared/theme/theme.ts) — ФВ-14.11.',

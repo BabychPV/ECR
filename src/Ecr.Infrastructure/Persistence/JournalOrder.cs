@@ -89,27 +89,53 @@ internal static class JournalOrder
             END;
         END;
         UPDATE j
-           SET StartedAt = (SELECT MAX(s.StartedAt)
-                              FROM (SELECT r.StartedAt
-                                      FROM doc.Period AS p
-                                      JOIN calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
-                                        ON r.ProjectId = p.ProjectId AND r.PeriodKey = p.PeriodKey AND r.DocumentId = d.Id
-                                     WHERE p.ProjectId = d.ProjectId AND p.PeriodKey > j.[Year] * 100 AND p.PeriodKey < (j.[Year] + 1) * 100
-                                       AND r.Status = N'{CalculationRun.CurrentStatus}'
-                                     UNION ALL
-                                    SELECT r.StartedAt
-                                      FROM doc.Period AS p
-                                      JOIN calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
-                                        ON r.ProjectId = p.ProjectId AND r.PeriodKey = p.PeriodKey AND r.DocumentId IS NULL
-                                     WHERE p.ProjectId = d.ProjectId AND p.PeriodKey > j.[Year] * 100 AND p.PeriodKey < (j.[Year] + 1) * 100
-                                       AND r.Status = N'{CalculationRun.CurrentStatus}'
-                                     UNION ALL
-                                    SELECT r.StartedAt
-                                      FROM calc.CalculationRun AS r WITH (FORCESEEK (IX_CalculationRun_Running (StartedAt)))
-                                     WHERE r.Status = N'Running' AND r.StartedAt >= j.ChangedAt AND r.ProjectId = d.ProjectId AND r.PeriodKey / 100 = j.[Year]
-                                       AND (r.DocumentId = d.Id OR r.DocumentId IS NULL)) AS s)
+           SET StartedAt = {LastStart("j.[Year]", "j.ChangedAt")}
           FROM @joRuns AS j
           JOIN doc.Document AS d ON d.Id = j.DocumentId;
+        """;
+
+    /// <summary>
+    /// The same as <see cref="Enter"/> for entries of one document and one year, as a save has them: the same lock and the same runs, kept in
+    /// variables. The table of <see cref="Enter"/> costs a command about 4 ms of processor time.
+    /// </summary>
+    /// <param name="months">As in <see cref="Enter"/>; every row has the same document and year.</param>
+    internal static string EnterOne(string months) => $"""
+        DECLARE @joDocument bigint, @joYear int, @joChangedAt datetime2(3), @joStartedAt datetime2(3), @joName nvarchar(255), @joHeld int;
+        SELECT @joDocument = MIN(q.DocumentId), @joYear = MIN(q.PeriodKey) / 100, @joChangedAt = MIN(q.ChangedAt) FROM ({months}) AS q;
+        IF @@TRANCOUNT > 0 AND @joDocument IS NOT NULL
+        BEGIN
+            SET @joName = CONCAT(N'{Prefix}', @joDocument);
+            EXEC @joHeld = sys.sp_getapplock @Resource = @joName, @LockMode = N'Shared', @LockOwner = N'Transaction', @LockTimeout = 0;
+            IF @joHeld < 0 THROW 50937, N'The lock of the journal of the document was refused.', 1;
+        END;
+        SELECT @joStartedAt = {LastStart("@joYear", "@joChangedAt")}
+          FROM doc.Document AS d
+         WHERE d.Id = @joDocument;
+        """;
+
+    /// <summary>The last start of a run that an entry of the document <c>d</c> has to come after.</summary>
+    /// <param name="year">Year of the entries.</param>
+    /// <param name="at">The first moment of the entries.</param>
+    private static string LastStart(string year, string at) => $"""
+        (SELECT MAX(s.StartedAt)
+                        FROM (SELECT r.StartedAt
+                                FROM doc.Period AS p
+                                JOIN calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                  ON r.ProjectId = p.ProjectId AND r.PeriodKey = p.PeriodKey AND r.DocumentId = d.Id
+                               WHERE p.ProjectId = d.ProjectId AND p.PeriodKey > {year} * 100 AND p.PeriodKey < ({year} + 1) * 100
+                                 AND r.Status = N'{CalculationRun.CurrentStatus}'
+                               UNION ALL
+                              SELECT r.StartedAt
+                                FROM doc.Period AS p
+                                JOIN calc.CalculationRun AS r WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
+                                  ON r.ProjectId = p.ProjectId AND r.PeriodKey = p.PeriodKey AND r.DocumentId IS NULL
+                               WHERE p.ProjectId = d.ProjectId AND p.PeriodKey > {year} * 100 AND p.PeriodKey < ({year} + 1) * 100
+                                 AND r.Status = N'{CalculationRun.CurrentStatus}'
+                               UNION ALL
+                              SELECT r.StartedAt
+                                FROM calc.CalculationRun AS r WITH (FORCESEEK (IX_CalculationRun_Running (StartedAt)))
+                               WHERE r.Status = N'Running' AND r.StartedAt >= {at} AND r.ProjectId = d.ProjectId AND r.PeriodKey / 100 = {year}
+                                 AND (r.DocumentId = d.Id OR r.DocumentId IS NULL)) AS s)
         """;
 
     /// <summary>
@@ -119,7 +145,10 @@ internal static class JournalOrder
     /// <param name="at">Moment of the change.</param>
     /// <param name="document">Document of the entry.</param>
     /// <param name="period">Month of the entry.</param>
-    internal static string Moment(string at, string document, string period) => $"""
+    /// <param name="ofOne">After <see cref="EnterOne"/>.</param>
+    internal static string Moment(string at, string document, string period, bool ofOne = false) => ofOne
+        ? $"(CASE WHEN CAST({at} AS datetime2(3)) <= @joStartedAt THEN DATEADD(MILLISECOND, 1, @joStartedAt) ELSE CAST({at} AS datetime2(3)) END)"
+        : $"""
         (SELECT CASE WHEN CAST({at} AS datetime2(3)) <= MAX(j.StartedAt) THEN DATEADD(MILLISECOND, 1, MAX(j.StartedAt))
                      ELSE CAST({at} AS datetime2(3)) END
            FROM @joRuns AS j WHERE j.DocumentId = {document} AND j.[Year] = {period} / 100)

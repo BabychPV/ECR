@@ -21,20 +21,26 @@ public sealed class PublicationOrder(EcrDbContext db) : IPublicationOrder
     public const string RetiredFieldsResource = "ecr.retired-fields";
 
     /// <inheritdoc />
-    public Task EnterTemplateAsync(CancellationToken ct) => EnterAsync(Resource, "Exclusive", BusyKey, ct);
+    public Task EnterTemplateAsync(CancellationToken ct) => EnterAsync(db, Resource, "Exclusive", BusyKey, ct);
 
     /// <inheritdoc />
-    public Task EnterMethodologyAsync(CancellationToken ct) => EnterAsync(Resource, "Shared", BusyKey, ct);
+    public Task EnterMethodologyAsync(CancellationToken ct) => EnterAsync(db, Resource, "Shared", BusyKey, ct);
 
     /// <inheritdoc />
     public Task EnterRetiredFieldsAsync(CancellationToken ct)
-        => EnterAsync(RetiredFieldsResource, "Exclusive", LockWaitGuard.MessageKey, ct);
+        => EnterAsync(db, RetiredFieldsResource, "Exclusive", LockWaitGuard.MessageKey, ct);
 
-    private async Task EnterAsync(string resource, string mode, string busyKey, CancellationToken ct)
+    /// <summary>An application lock of the open transaction; the commit or the rollback gives it back.</summary>
+    /// <param name="db">Context with the transaction.</param>
+    /// <param name="resource">Name of the lock.</param>
+    /// <param name="mode">Shared or Exclusive.</param>
+    /// <param name="busyKey">Key of the refusal.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task EnterAsync(EcrDbContext db, string resource, string mode, string busyKey, CancellationToken ct)
     {
         if (db.Database.CurrentTransaction is null)
         {
-            throw new InvalidOperationException("The lock of publications is taken only in an open transaction: outside one it would be released at once.");
+            throw new InvalidOperationException("The lock is taken only in an open transaction: outside one it would be released at once.");
         }
 
         var result = new SqlParameter("@rc", SqlDbType.Int) { Direction = ParameterDirection.Output };

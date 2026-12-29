@@ -259,14 +259,15 @@ internal sealed class PermitReader(
 
     /// <summary>Токен із запиту збігається з актуальним, інакше <c>409 ECR-PRM-4096 changed</c>.</summary>
     /// <param name="permitId">Дозвіл.</param>
+    /// <param name="number">Number of the permit, for the refusal.</param>
     /// <param name="rowVersion">Токен з запиту.</param>
     /// <param name="ct">Токен скасування.</param>
-    internal async Task RequireVersionAsync(long permitId, string? rowVersion, CancellationToken ct)
+    internal async Task RequireVersionAsync(long permitId, string number, string? rowVersion, CancellationToken ct)
     {
         var current = await CurrentVersionAsync(permitId, ct).ConfigureAwait(false) ?? throw PermitErrors.NotFound(permitId);
         if (!string.Equals(current, rowVersion, StringComparison.Ordinal))
         {
-            throw PermitErrors.Changed(permitId, current);
+            throw PermitErrors.Changed(permitId, number, current);
         }
     }
 

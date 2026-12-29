@@ -1,6 +1,7 @@
 import { execFileSync } from 'node:child_process';
 import path from 'node:path';
 import { expect, type APIResponse, type Page } from '@playwright/test';
+import { postWhenRecalcDone, submitWhenRecalcDone } from './calcIdle';
 
 /**
  * Самодостатні дані для `sourceImpact.spec.ts` (B80 N5, D-554): документ-джерело на шаблоні зі станом
@@ -221,15 +222,13 @@ async function createDocument(
 /** Подає (і за потреби затверджує) оригінал аркуша документа за період. */
 export async function submitSheet(page: Page, doc: DocRef, periodKey: number, approve: boolean): Promise<void> {
   await ok(
-    await page.request.post(`/api/v1/documents/${String(doc.documentId)}/submit`, {
-      data: { sheetDefId: doc.sheetDefId, periodKey, acknowledgeWarnings: true },
-    }),
+    await submitWhenRecalcDone(page.request, doc.documentId, { sheetDefId: doc.sheetDefId, periodKey, acknowledgeWarnings: true }),
     `submit ${doc.documentKey}`,
   );
   if (approve) {
     await ok(
-      await page.request.post(`/api/v1/documents/${String(doc.documentId)}/approve`, {
-        data: { sheetDefId: doc.sheetDefId, periodKey, approved: true, reason: null },
+      await postWhenRecalcDone(page.request, `/api/v1/documents/${String(doc.documentId)}/approve`, {
+        sheetDefId: doc.sheetDefId, periodKey, approved: true, reason: null,
       }),
       `approve ${doc.documentKey}`,
     );

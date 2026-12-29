@@ -136,8 +136,8 @@ function catalogDetailOf(problem: EcrApiError['problem']): string | null {
   const params: Record<string, string | number> = {};
   const kind = problem.extensions2?.['periodKind'];
   for (const [name, value] of Object.entries(problem.extensions2 ?? {})) {
-    // The two lists a sentence names, as on the server (`WithLocalizedPeriods`, `RowKeyText.ListOf`).
-    if (name === 'periods' && typeof value === 'string' && typeof kind === 'string') {
+    // The periods and the rows a sentence names, as on the server (`WithLocalizedPeriods`, `RowKeyText.ListOf`).
+    if (KindedPeriods.has(name) && typeof value === 'string' && typeof kind === 'string') {
       params[name] = value.replace(PeriodKeyInList, (key) => formatPeriodKey(Number(key), kind) || key);
       continue;
     }
@@ -147,7 +147,7 @@ function catalogDetailOf(problem: EcrApiError['problem']): string | null {
     }
     if (name !== 'messageKey' && (typeof value === 'string' || typeof value === 'number')) {
       // Period key (`202601`) shown to a person as a month name, as on the server (`WithLocalizedPeriods`).
-      params[name] = name === 'sourcePeriodKey' ? formatPeriodKey(Number(value)) || value : value;
+      params[name] = name === 'sourcePeriodKey' ? formatPeriodKey(Number(value), typeof kind === 'string' ? kind : undefined) || value : value;
     }
   }
 
@@ -157,8 +157,15 @@ function catalogDetailOf(problem: EcrApiError['problem']): string | null {
     if (code in params && typeof text === 'string' && text.trim() !== '') params[code] = text;
   }
 
+  // The name of a right beside its code, as on the server (`WithLocalizedPermission`).
+  const right = params['permission'];
+  if (typeof right === 'string' && hasText(`permission.${right}`)) params['permission'] = `${t(`permission.${right}`)} (${right})`;
+
   return t(key, params);
 }
+
+/** The names under which a refusal may put the keys of periods into its text, as on the server (`KindedPeriodParameters`). */
+const KindedPeriods: ReadonlySet<string> = new Set(['periods', 'periodKey', 'period', 'month', 'months']);
 
 /** A period key (`202603`) in a list; not the number of the others (`(+202603)`). */
 const PeriodKeyInList = /(?<![\d+])\d{6}(?!\d)/g;
@@ -190,6 +197,8 @@ const NameOf: Readonly<Record<string, string>> = {
   sheets: 'sheetNames',
   months: 'sheetMonths',
   headerFieldCodes: 'headerFieldNames',
+  projectId: 'projectName',
+  documentId: 'documentKey',
 };
 
 /**

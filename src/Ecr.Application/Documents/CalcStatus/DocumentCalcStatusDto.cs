@@ -1,5 +1,6 @@
 // src/Ecr.Application/Documents/CalcStatus/DocumentCalcStatusDto.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Documents.CalcStatus;
 
@@ -29,6 +30,9 @@ namespace Ecr.Application.Documents.CalcStatus;
 /// є новіший успішний прогін).
 /// </param>
 /// <param name="SourceRefresh">The newest values of the sources are on their way to the month on the screen, or did not come; <c>null</c> - neither.</param>
+/// <param name="ReadAt">
+/// When the server began to read this state (UTC). Answers do not come in the order they were read; the page keeps the later one (F80).
+/// </param>
 public sealed record DocumentCalcStatusDto(
     long DocumentId,
     int PeriodKey,
@@ -40,7 +44,8 @@ public sealed record DocumentCalcStatusDto(
     IReadOnlyList<CalcActiveJobDto> ActiveJobs,
     DateTime? CalculatedAt,
     CalcFailureDto? LastFailure,
-    SourceRefreshStateDto? SourceRefresh = null);
+    SourceRefreshStateDto? SourceRefresh = null,
+    DateTime? ReadAt = null);
 
 /// <summary>The newest values of the sources are on their way to the document, or did not come.</summary>
 /// <param name="State"><c>Waiting</c>, <c>Reading</c>, <c>Writing</c> or <c>Failed</c>.</param>
@@ -57,7 +62,34 @@ public sealed record SourceRefreshStateDto(string State, int Percent, string? So
 /// Чому не перерахує (<see cref="CalcLockedReasons"/>): <c>closed</c>, <c>notOpen</c>, <c>approved</c>, <c>archived</c>;
 /// <c>null</c> — <see cref="Recalculable"/>.
 /// </param>
-public sealed record CalcStaleMonthDto(int PeriodKey, DateTime? Since, bool Recalculable, string? LockedReason);
+/// <param name="Cause">What has changed since the approval of the month; <c>null</c> - no approved month, or the reader may not see methodologies.</param>
+public sealed record CalcStaleMonthDto(
+    int PeriodKey, DateTime? Since, bool Recalculable, string? LockedReason, ApprovedMonthCauseDto? Cause = null);
+
+/// <summary>What has changed since the approval of a month.</summary>
+/// <param name="DataChanged">Data that the calculations of the month may use has changed.</param>
+/// <param name="Versions">Methodologies and libraries another version of which is valid for the month now, by code; the first five.</param>
+/// <param name="VersionCount">How many changes of version there are in all: a methodology counts twice when two sheets were approved with different versions.</param>
+public sealed record ApprovedMonthCauseDto(bool DataChanged, IReadOnlyList<ApprovedMonthVersionDto> Versions, int VersionCount)
+{
+    internal static ApprovedMonthCauseDto? Of(ApprovedReadsCause? cause)
+        => cause is null
+            ? null
+            : new ApprovedMonthCauseDto(
+                cause.DataChanged,
+                [.. cause.Versions.Select(v => new ApprovedMonthVersionDto(v.MethodologyId, v.Code, v.NameL10n, v.ApprovedVersion, v.Version, v.PublishedAt))],
+                cause.VersionCount);
+}
+
+/// <summary>A methodology or library that would calculate an approved month with another version today.</summary>
+/// <param name="MethodologyId">Methodology or library.</param>
+/// <param name="Code">Its code.</param>
+/// <param name="NameL10n">Its name.</param>
+/// <param name="ApprovedVersion">The version valid for the month at the approval; <c>null</c> - none was.</param>
+/// <param name="Version">The version valid for the month now.</param>
+/// <param name="PublishedAt">When that version was published, UTC.</param>
+public sealed record ApprovedMonthVersionDto(
+    int MethodologyId, string Code, LocalizedText NameL10n, string? ApprovedVersion, string Version, DateTime PublishedAt);
 
 /// <summary>Перерахунок документа в черзі чи той, що виконується.</summary>
 /// <param name="JobId">Задача (опитування — <c>GET /jobs/{id}</c> лише для свого; чип опитує цей ресурс).</param>
