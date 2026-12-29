@@ -47,9 +47,39 @@ public sealed class CellBindingCarry(
     }
 
     /// <summary>
-    /// Copies the bindings, in the transaction of the move. The tables are held first: a person who connects a cell of the new version at the same time is
-    /// waited for, and that source stays as it is. Two moves are already kept apart by the lock of the last step of a move.
+    /// Holds the tables of the new version that get bindings, until the end of the transaction of the move: a person who connects a cell there at the same
+    /// time is waited for, and that source stays as it is. Two moves are already kept apart by the lock of the last step of a move.
     /// </summary>
+    /// <remarks>
+    /// ⛔ Before the move writes to the mappings of the collection: a person who connects a cell or adds a mapping takes the lock first and writes to the
+    /// mapping then. In the opposite order the two wait for each other.
+    /// </remarks>
+    /// <param name="from">Source version.</param>
+    /// <param name="to">Target version.</param>
+    /// <param name="plan">The columns, as the move takes them.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Whether the source version has bindings at all; without them nothing is held.</returns>
+    public async Task<bool> HoldAsync(TemplateVersionSnapshot from, TemplateVersionSnapshot to, VersionMigrationPlan plan, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(from);
+        ArgumentNullException.ThrowIfNull(to);
+        ArgumentNullException.ThrowIfNull(plan);
+        var bound = (await store.ListAsync(from.TemplateVersionId, to.TemplateVersionId, ct).ConfigureAwait(false))
+            .Where(c => c.VersionId == from.TemplateVersionId)
+            .Select(c => from.ColumnsById.TryGetValue(c.ColumnDefId, out var column) ? column.TableDefId : 0)
+            .ToHashSet();
+
+        // In one order for everybody.
+        var anyColumn = to.ColumnsById.Values.GroupBy(c => c.TableDefId).ToDictionary(g => g.Key, g => g.Min(c => c.Id));
+        foreach (var table in bound.Where(plan.Tables.ContainsKey).Select(t => plan.Tables[t]).Distinct().Where(anyColumn.ContainsKey).Order())
+        {
+            await fillers.HoldAsync([anyColumn[table]], ct).ConfigureAwait(false);
+        }
+
+        return bound.Count > 0;
+    }
+
+    /// <summary>Copies the bindings, in the transaction of the move and after <see cref="HoldAsync"/>.</summary>
     /// <param name="projectId">The project that moves.</param>
     /// <param name="from">Source version.</param>
     /// <param name="to">Target version.</param>
@@ -63,22 +93,6 @@ public sealed class CellBindingCarry(
         ArgumentNullException.ThrowIfNull(from);
         ArgumentNullException.ThrowIfNull(to);
         ArgumentNullException.ThrowIfNull(plan);
-        var bound = (await store.ListAsync(from.TemplateVersionId, to.TemplateVersionId, ct).ConfigureAwait(false))
-            .Where(c => c.VersionId == from.TemplateVersionId)
-            .Select(c => from.ColumnsById.TryGetValue(c.ColumnDefId, out var column) ? column.TableDefId : 0)
-            .ToHashSet();
-        if (bound.Count == 0)
-        {
-            return CellBindingCarryPlan.None;
-        }
-
-        // In one order for everybody.
-        var anyColumn = to.ColumnsById.Values.GroupBy(c => c.TableDefId).ToDictionary(g => g.Key, g => g.Min(c => c.Id));
-        foreach (var table in bound.Where(plan.Tables.ContainsKey).Select(t => plan.Tables[t]).Distinct().Where(anyColumn.ContainsKey).Order())
-        {
-            await fillers.HoldAsync([anyColumn[table]], ct).ConfigureAwait(false);
-        }
-
         var result = await PlanAsync(projectId, from, to, plan, ct).ConfigureAwait(false);
         if (result.Carry.Count == 0)
         {

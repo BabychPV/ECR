@@ -1347,6 +1347,12 @@ public sealed class MigrateDocumentVersionHandler(
                     }
                 }
 
+                // Before the mappings are written: whoever connects a cell takes this lock first too.
+                var carriesPi = piCells is not null
+                    && await piCells.HoldAsync(
+                        await metadata.GetAsync(current, innerCt).ConfigureAwait(false), await metadata.GetAsync(target.Id, innerCt).ConfigureAwait(false),
+                        plan, innerCt).ConfigureAwait(false);
+
                 // ⛔ D-1: мапінги збору — в ТІЙ САМІЙ транзакції, що й документи й версія проєкту: збій відкочує все,
                 // і збір не опиняється між версіями. Рахується те, що справді перенесено (мапінг могли додати між
                 // планом і оновленням — він теж переїде, якщо його колонка є в мапі).
@@ -1363,7 +1369,11 @@ public sealed class MigrateDocumentVersionHandler(
                         projectId, extended, plan.Columns.ToDictionary(c => c.SourceColumnDefId, c => c.TargetColumnDefId),
                         innerCt)
                     .ConfigureAwait(false);
-                (carriedPi, dto) = await CarryPiCellsAsync(projectId, current, target.Id, planned, dto, profile, innerCt).ConfigureAwait(false);
+                if (carriesPi)
+                {
+                    (carriedPi, dto) = await CarryPiCellsAsync(projectId, current, target.Id, planned, dto, profile, innerCt).ConfigureAwait(false);
+                }
+
                 result = dto with
                 {
                     Applied = true,
