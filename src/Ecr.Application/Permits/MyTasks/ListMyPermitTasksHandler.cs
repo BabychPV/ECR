@@ -1,4 +1,5 @@
 // src/Ecr.Application/Permits/MyTasks/ListMyPermitTasksHandler.cs
+using System.Globalization;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Errors;
@@ -31,7 +32,13 @@ public sealed record PermitTaskItemDto(
 /// who only reads permits can do nothing about the end of one.
 /// </summary>
 public sealed class ListMyPermitTasksHandler(
-    IPermitTypeStore types, IPermitTaskStore store, IAccessDecisionService access, ICurrentUser currentUser, IClock clock)
+    IPermitTypeStore types,
+    IPermitTaskStore store,
+    IPermitTaskPlacesCache kept,
+    IPermitGroupStore groups,
+    IAccessDecisionService access,
+    ICurrentUser currentUser,
+    IClock clock)
 {
     /// <summary>
     /// How long before the end a permit becomes a task. The Permits page warns earlier (<c>EndingSoonDays</c> of the client): there it is a
@@ -75,24 +82,99 @@ public sealed class ListMyPermitTasksHandler(
 
         var take = Math.Clamp(limit ?? DefaultLimit, 1, MaxLimit);
         var today = DateOnly.FromDateTime(clock.UtcNow);
-        var places = (await store.ListAsync(
-                mine.Keys, projects, today, today.AddDays(DaysAhead), eachDocument: profile.HasDocumentParticipations, ct).ConfigureAwait(false))
-            .Where(p => !RegistryAccess.IsDeniedIn(profile, p.RegistryDefId, p.ProjectId))
-            .ToList();
-        var cells = places.Where(p => p.ColumnDefId is not null).Select(p => p.DocumentId).Distinct().ToList();
-        var scopes = cells.Count == 0
-            ? new Dictionary<long, DocumentReadScope>()
-            : await access.ReadScopesAsync(profile, cells, ct).ConfigureAwait(false);
+        var each = profile.HasDocumentParticipations;
+        var question = counter ? await QuestionAsync(mine.Keys, projects, today, each, ct).ConfigureAwait(false) : string.Empty;
+        Task<PermitTaskPlaces> LookAsync(string step, IReadOnlyCollection<long>? only)
+        {
+            Task<PermitTaskPlaces> SearchAsync(CancellationToken token)
+                => store.LookAsync(mine.Keys, projects, today, today.AddDays(DaysAhead), each, only, token);
+            return counter ? kept.GetOrAddAsync(step + question, SearchAsync, ct) : SearchAsync(ct);
+        }
+
+        var first = await LookAsync("first", only: null).ConfigureAwait(false);
+        var seen = new Dictionary<long, PermitTaskPlace>();
+        await AddSeenAsync(first.Places).ConfigureAwait(false);
+
+        // What the first look left out matters only for a permit without a seen place, and only until the answer is full.
+        List<long> Missing(IEnumerable<long> of)
+        {
+            var asked = of.ToHashSet();
+            var missing = new List<long>();
+            var rowsBefore = 0;
+            foreach (var permit in first.Order)
+            {
+                if (seen.ContainsKey(permit))
+                {
+                    if (++rowsBefore > take)
+                    {
+                        break;
+                    }
+                }
+                else if (asked.Contains(permit))
+                {
+                    missing.Add(permit);
+                }
+            }
+
+            return missing;
+        }
+
+        if (counter)
+        {
+            // Shared searches do not depend on the person: first the permits nobody has a place of yet, then those whose places this person does not see.
+            var placed = first.Places.Select(p => p.PermitId).ToHashSet();
+            var bare = first.Unfinished.Where(p => !placed.Contains(p)).ToList();
+            var others = first.Unfinished.Where(placed.Contains).ToList();
+            foreach (var (step, permits) in new[] { ("bare", bare), ("others", others) })
+            {
+                if (Missing(permits).Count > 0)
+                {
+                    await AddSeenAsync((await LookAsync(step, permits).ConfigureAwait(false)).Places).ConfigureAwait(false);
+                }
+            }
+        }
+        else if (Missing(first.Unfinished) is { Count: > 0 } missing)
+        {
+            await AddSeenAsync((await LookAsync("rest", missing).ConfigureAwait(false)).Places).ConfigureAwait(false);
+        }
 
         // A permit is named by any of its places that the reader sees; the header is seen by everybody who sees the document. The column is asked by
         // its id: a code that a later version renamed is not known any more, and the place would be hidden from everybody.
-        bool Seen(PermitTaskPlace place)
-            => place is not { ColumnDefId: { } column, PeriodKey: { } period }
-               || (scopes.TryGetValue(place.DocumentId, out var scope) && scope.InPeriod(new PeriodKey(period)).CanReadColumn(column));
-        var rows = places.Where(Seen).DistinctBy(p => p.PermitId).Take(take + 1).ToList();
+        async Task AddSeenAsync(IReadOnlyList<PermitTaskPlace> found)
+        {
+            var places = found.Where(p => !RegistryAccess.IsDeniedIn(profile, p.RegistryDefId, p.ProjectId)).ToList();
+            var cells = places.Where(p => p.ColumnDefId is not null).Select(p => p.DocumentId).Distinct().ToList();
+            var scopes = cells.Count == 0
+                ? new Dictionary<long, DocumentReadScope>()
+                : await access.ReadScopesAsync(profile, cells, ct).ConfigureAwait(false);
+            foreach (var place in places)
+            {
+                if (place is not { ColumnDefId: { } column, PeriodKey: { } period }
+                    || (scopes.TryGetValue(place.DocumentId, out var scope) && scope.InPeriod(new PeriodKey(period)).CanReadColumn(column)))
+                {
+                    seen.TryAdd(place.PermitId, place);
+                }
+            }
+        }
+
+        var rows = first.Order.Where(seen.ContainsKey).Select(p => seen[p]).Take(take + 1).ToList();
         return new PermitTasksDto(
             [.. rows.Take(take).Select(r => new PermitTaskItemDto(
                 r.PermitId, r.Number, mine[r.RegistryDefId].Code, mine[r.RegistryDefId].NameL10n.Values, r.EndsOn, r.EndsOn.DayNumber - today.DayNumber))],
             rows.Count > take);
+    }
+
+    /// <summary>
+    /// What the kept places are of. A permit that is saved, activated or renewed raises the revision of its registry, so the next number is a new one at once,
+    /// in every process.
+    /// </summary>
+    private async Task<string> QuestionAsync(
+        IEnumerable<int> registries, IReadOnlyCollection<int> projects, DateOnly today, bool each, CancellationToken ct)
+    {
+        int[] sorted = [.. registries.Order()];
+        var revisions = await groups.GetDataRevisionsAsync(sorted, ct).ConfigureAwait(false);
+        return string.Create(
+            CultureInfo.InvariantCulture,
+            $"|{today:yyyyMMdd}|{(each ? 1 : 0)}|{string.Join(',', sorted.Select(r => string.Create(CultureInfo.InvariantCulture, $"{r}:{revisions.GetValueOrDefault(r)}")))}|{string.Join(',', projects.Order())}");
     }
 }
