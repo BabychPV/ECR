@@ -1,5 +1,6 @@
 import { Suspense, useEffect, useRef, useState, type JSX } from 'react';
-import { Badge, Button } from '@mantine/core';
+import { Button } from '@mantine/core';
+import { CountBadge } from '@/shared/ui/CountBadge';
 import type { DocumentTableDto } from '@/api/types';
 import { t } from '@/shared/i18n';
 import { useUrlState } from '@/shared/ui/useUrlState';
@@ -71,9 +72,7 @@ export function TableChatButton({ documentId }: { readonly documentId: number })
       leftSection={<ChatGlyph />}
       rightSection={
         unread > 0 ? (
-          <Badge size="sm" circle color="brand" data-chat-unread-total={String(unread)} aria-hidden="true">
-            {unread}
-          </Badge>
+          <CountBadge count={unread} size="sm" color="brand" data-chat-unread-total={String(unread)} aria-hidden="true" />
         ) : null
       }
       onMouseEnter={prefetchPanel}

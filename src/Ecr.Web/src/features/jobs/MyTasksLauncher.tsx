@@ -1,5 +1,5 @@
 import { Suspense, useRef, useState, type JSX } from 'react';
-import { Badge, Button, Group, Text } from '@mantine/core';
+import { Button, Group, Text } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { DialogNotLoaded, lazyPart, PanelNotLoaded } from '@/shared/ui/lazyPart';
 import { useMyTasks } from './useMyTasks';
@@ -10,6 +10,7 @@ import { useApprovalQueue } from './useApprovalQueue';
 import { useReturnedSheets } from './useReturnedSheets';
 import { useProjectTasks } from './useProjectTasks';
 import { permitTaskItems, usePermitTaskCount } from './usePermitTasks';
+import { CountBadge } from '@/shared/ui/CountBadge';
 import { preloadPart } from '@/shared/ui/partFailures';
 
 /**
@@ -148,27 +149,23 @@ export function MyTasksLauncher(): JSX.Element {
           active > 0 || waiting > 0 ? (
             <Group gap="xs" wrap="nowrap">
               {active > 0 && (
-                <Badge
+                <CountBadge
+                  count={active}
                   size="sm"
-                  circle
                   color="brand"
                   aria-label={t('jobs.myTasksActive', { n: active })}
                   data-my-tasks-active={String(active)}
-                >
-                  {active}
-                </Badge>
+                />
               )}
               {waiting > 0 && (
-                <Badge
+                <CountBadge
+                  count={waitingText}
                   size="sm"
-                  circle={!waitingMore}
                   variant="outline"
                   color="brand"
                   aria-label={t('myTasks.waitingBadge', { n: waitingText })}
                   data-my-tasks-waiting={waitingText}
-                >
-                  {waitingText}
-                </Badge>
+                />
               )}
             </Group>
           ) : null
