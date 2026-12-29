@@ -434,12 +434,14 @@ Step 'Тести Infrastructure (Reporting 2)' {
 # сторожі CiCoreShardsTests і CiPersistenceStepTests.
 # 2026-12-28 (full run 52222815135): part 2 took 35.7 minutes of tests and its job was stopped at 40; part 1 took 23.2. The classes from E to N went to part 1:
 # 1654 s and 1655 s of tests by that run, about 34 and 33 minutes for a job on a runner as slow as that one, about 25 on a usual one.
+# 2026-12-29 (run 52522839965): part 1 took 34 of the 40 minutes of its job, 2007 tests in 1675 s. The classes in D (727 tests, 898 s) are part 3 now;
+# part 1 keeps 1280 tests, 777 s. Part 2 is unchanged: everything that is in neither of the two.
 Step 'Тести Infrastructure (Persistence 1)' {
     if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
 
     & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
         --logger 'console;verbosity=normal' `
-        --filter '(FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.A|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.B|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.C|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.D|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.E|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.F|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.G|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.H|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.I|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.J|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.L|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.M|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.N)'
+        --filter '(FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.A|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.B|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.C|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.E|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.F|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.G|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.H|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.I|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.J|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.L|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.M|FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.N)'
 }
 
 Step 'Тести Infrastructure (Persistence 2)' {
@@ -448,6 +450,14 @@ Step 'Тести Infrastructure (Persistence 2)' {
     & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
         --logger 'console;verbosity=normal' `
         --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.A&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.B&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.C&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.D&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.E&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.F&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.G&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.H&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.I&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.J&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.L&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.M&FullyQualifiedName!~Ecr.Infrastructure.Tests.Persistence.N'
+}
+
+Step 'Тести Infrastructure (Persistence 3)' {
+    if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
+
+    & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
+        --logger 'console;verbosity=normal' `
+        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Persistence.D'
 }
 
 # ⛔ `Ecr.Api.Tests` — ЧОТИРМА кроками (✎ 2026-10-12), щоб конвеєр гнав їх

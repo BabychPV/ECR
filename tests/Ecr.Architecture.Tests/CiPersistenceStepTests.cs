@@ -5,7 +5,7 @@ using Xunit;
 namespace Ecr.Architecture.Tests;
 
 /// <summary>
-/// Кроки <c>Тести Infrastructure (Persistence 1/2)</c> (<c>server-part (core-persistence-1/2)</c>) не може
+/// Кроки <c>Тести Infrastructure (Persistence 1/2/3)</c> (<c>server-part (core-persistence-1/2/3)</c>) не може
 /// мовчки стати порожнім зеленим: простір імен у фільтрі <c>verify-all.ps1</c> і в сирцях збігається,
 /// а тестів у ньому не менше порогу.
 /// </summary>
@@ -94,6 +94,7 @@ public sealed partial class CiPersistenceStepTests
 
         var part1 = StepFilter(script, "Тести Infrastructure (Persistence 1)");
         var part2 = StepFilter(script, "Тести Infrastructure (Persistence 2)");
+        var part3 = StepFilter(script, "Тести Infrastructure (Persistence 3)");
         var dotnet = StepFilter(script, "Тести .NET");
 
         // Крок Persistence бере РІВНО простір імен із крапкою наприкінці (щоб не зачепити сусідній `PersistenceX`) —
@@ -103,10 +104,15 @@ public sealed partial class CiPersistenceStepTests
         var p1 = part1.Trim('(', ')').Split('|');
         Assert.True(p1.Length >= 2 && p1.All(c => Regex.IsMatch(c, $@"^FullyQualifiedName~{Regex.Escape(PersistenceNamespace)}\.[A-Za-z]$")),
             $"Частина 1 має бути об'єднанням префіксів `~{PersistenceNamespace}.<літера>`: {part1}");
+        // 2026-12-29: part 3 is a union of prefixes too, none of them in part 1; part 2 excludes those of both.
+        var p3 = part3.Trim('(', ')').Split('|');
+        Assert.True(p3.All(c => Regex.IsMatch(c, $@"^FullyQualifiedName~{Regex.Escape(PersistenceNamespace)}\.[A-Za-z]$")),
+            $"Part 3 has to be a union of prefixes `~{PersistenceNamespace}.<letter>`: {part3}");
+        Assert.Empty(p1.Intersect(p3, StringComparer.Ordinal));
         var p2 = part2.Split('&');
         Assert.Equal($"FullyQualifiedName~{PersistenceNamespace}.", p2[0]);
         Assert.Equal(
-            p1.Select(c => c.Replace("FullyQualifiedName~", "FullyQualifiedName!~", StringComparison.Ordinal)).OrderBy(x => x, StringComparer.Ordinal),
+            p1.Concat(p3).Select(c => c.Replace("FullyQualifiedName~", "FullyQualifiedName!~", StringComparison.Ordinal)).OrderBy(x => x, StringComparer.Ordinal),
             p2.Skip(1).OrderBy(x => x, StringComparer.Ordinal));
 
         // Крок «Тести .NET» = усе, крім Persistence: `!~X` проти `~X` того самого простору, інакше тест дублюється
