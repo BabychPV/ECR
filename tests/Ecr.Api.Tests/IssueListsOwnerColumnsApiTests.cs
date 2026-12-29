@@ -338,7 +338,7 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
 
     private sealed record Scenario(TestDocument Doc, string M10, string M11, string OctoberOnly, string OctoberNovember);
 
-    /// <param name="severity">Level of two Checks that compare M10 and M11 with a limit in another table and fail: the text holds the
+    /// <param name="severity">Level of two Checks that compare M10 and M11 with a limit of October in another table and fail: the text holds the
     /// value of the month. <c>null</c> - no Checks.</param>
     /// <param name="formulaErrors">Stored formula errors of M10 and M11 of row 1 and of M10 of row 2, with their inputs.</param>
     /// <param name="nextPeriodErrors">First rows (fewer than <paramref name="rows"/>) with an error of M10 that reads November; M10 of the
@@ -387,9 +387,11 @@ public sealed class IssueListsOwnerColumnsApiTests(SqlServerFixture sql, ITestOu
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         if (severity is { } level)
         {
-            var limit = await builder.AddTableAsync(doc, TableLayoutKind.PerPeriodInstance, monthColumns: 0, columnCount: 2, rowCount: 1)
+            // The limit is a number of October, so October answers for both comparisons. Against a limit without a month the one of M11 would be
+            // left to November (F334), and October would have no finding to hide.
+            var limit = await builder.AddTableAsync(doc, TableLayoutKind.MonthsInColumns, monthColumns: 12, columnCount: 2, rowCount: 1)
                 .ConfigureAwait(false);
-            var limitId = limit.ColumnDefIds[1];
+            var limitId = limit.MonthColumnDefIds[9];
             var limitCode = await db.ColumnDefs.Where(c => c.Id == limitId).Select(c => c.Code).SingleAsync().ConfigureAwait(false);
             db.CellValues.Add(new CellValue(
                 new CellAddress(new PeriodKey(Oct), limit.RowIds[0], limitId), limit.TableDefId, new CellValueData { ValueNumeric = 1m }));
