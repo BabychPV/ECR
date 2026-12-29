@@ -34,6 +34,7 @@ import { useStatusRequests, type InspectorRequest } from '../notices/useOpenStat
 import type { MonthUnmatchedRows } from '../useUnmatchedRows';
 import { issueErrorsKey } from '../issues/issueErrorsKey';
 import { useQueryClient } from '@tanstack/react-query';
+import { useTabStrip } from '@/shared/ui/useTabStrip';
 import { auditValueText } from '@/features/audit/auditValue';
 import { issueOnSheet, issueSummary, issueTotals, type IssueTarget, type IssueTotals } from '../issues/documentIssuesModel';
 import { IssuesPanel, PermitSplitRule, triggerLabel } from '../issues/IssuesPanel';
@@ -204,6 +205,7 @@ export function DocumentInspector({
   const reopenAction = useIssueReopenAction();
   const waitingContext = useMemo(() => ({ documentId, periodKey, tables }), [documentId, periodKey, tables]);
   const noticeCount = useNoticeCount();
+  const tabStrip = useRef<HTMLDivElement>(null);
   const [historyMode, setHistoryMode] = useState<HistoryMode>('sheet');
   const tab = asTab(panel);
   const opened = tab !== null;
@@ -460,6 +462,7 @@ export function DocumentInspector({
 
   // ✎ D-584: no messages tab while there are no messages (a person does not see an empty tab).
   const showMessages = noticeCount > 0 || tab === 'status';
+  const edges = useTabStrip(tabStrip, tab, `${String(opened)}:${String(totals.document)}:${String(noticeCount)}:${String(showMessages)}`);
 
   return (
     <>
@@ -523,7 +526,13 @@ export function DocumentInspector({
             }}
             keepMounted={false}
           >
-            <Tabs.List aria-label={t('inspector.tabsLabel')}>
+            <Tabs.List
+              ref={tabStrip}
+              className="ecr-tab-strip"
+              aria-label={t('inspector.tabsLabel')}
+              data-edge-left={edges.left ? '' : undefined}
+              data-edge-right={edges.right ? '' : undefined}
+            >
               <Tabs.Tab value="issues">
                 <Group gap="xs" wrap="nowrap">
                   {t('inspector.tabIssues')}
