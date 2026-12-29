@@ -505,10 +505,9 @@ public sealed class SheetMonthState(IMethodologyStore methodologies, DocumentSta
             int[] ofSheet = [.. sheet.Tables.Where(t => !t.IsDeleted && onlyTables?.Contains(t.Id) != false).Select(t => t.Id)];
             elsewhere.UnionWith((await ResultsReadElsewhere
                     .FindAsync(versions, snapshot, templateVersionId, ofSheet, periodKey, byMonth: true, ct).ConfigureAwait(false))
-                .Select(p => p.PeriodKey));
+                .Select(p => p.PeriodKey).Where(p => p != periodKey));
         }
 
-        elsewhere.Remove(periodKey);
         return elsewhere.Count > 0
             && (await oldNumbers.WholeAsync(elsewhere, ct).ConfigureAwait(false)).Values.Any(m => m.MayHaveSheetBehind);
     }
