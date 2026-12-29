@@ -10,8 +10,8 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// F354: the same question for everybody at once. The batch is the one of the reader's own question; only the steps that ask one cell after another are
-/// replaced: with all cells known, the server chooses the joins by their real number (100,000 cells were 35 pages each, one lookup after another).
+/// F354: the same question for everybody at once. The batch is the one of the reader's own question; only the cells are read together: with all of them known,
+/// the server chooses the joins by their real number. The checks stay one row at a time: for all rows together they took four times as long.
 /// </summary>
 public sealed partial class PermitTaskStore
 {
@@ -49,40 +49,6 @@ public sealed partial class PermitTaskStore
         """;
 
     /// <summary>
-    /// The checks of <see cref="ChecksOfEach"/> for all rows together, one after the other. A history and a later month name the project by their own
-    /// document: joined by the column alone, every project of a template would meet the rows of all.
-    /// </summary>
-    private const string ChecksAtOnce = """
-        DELETE x
-          FROM @cell AS x
-         WHERE EXISTS (SELECT 1
-                         FROM doc.PermitSegment AS g
-                         JOIN doc.Document AS gd ON gd.Id = g.DocumentId
-                         JOIN @linked AS l ON l.ProjectId = gd.ProjectId AND l.Id = g.ColumnDefId
-                        WHERE g.TableDefId IS NOT NULL AND g.DocumentId = x.DocumentId AND l.SourceId = x.ColumnDefId AND g.RowKey = x.RowKey
-                          AND ISNULL(g.SheetCopyId, 0) = ISNULL(x.SheetCopyId, 0) AND g.RegistryEntryId <> x.PermitId)
-        OPTION (RECOMPILE);
-        DELETE x
-          FROM @cell AS x
-         WHERE x.Mode IN (0, 2)
-           AND EXISTS (SELECT 1
-                         FROM doc.TableInstance AS ti2
-                         JOIN doc.Document AS d2 ON d2.Id = ti2.DocumentId
-                         JOIN @period AS p2 ON p2.ProjectId = d2.ProjectId AND p2.PeriodKey = ti2.PeriodKey
-                         JOIN cfg.ColumnDef AS c2 ON c2.TableDefId = ti2.TableDefId AND c2.IsDeleted = 0
-                         JOIN @linked AS l ON l.ProjectId = d2.ProjectId AND l.Id = c2.Id
-                         JOIN doc.TableRow AS r2 ON r2.PeriodKey = ti2.PeriodKey AND r2.TableInstanceId = ti2.Id
-                         LEFT JOIN doc.CellValue AS v2 ON v2.PeriodKey = r2.PeriodKey AND v2.TableRowId = r2.Id AND v2.ColumnDefId = c2.Id
-                        WHERE ti2.DocumentId = x.DocumentId AND l.SourceId = x.ColumnDefId AND r2.RowKey = x.RowKey AND ti2.PeriodKey > x.PeriodKey
-                          AND ISNULL(ti2.SheetCopyId, 0) = ISNULL(x.SheetCopyId, 0)
-                          AND ((x.Mode = 0 AND (r2.IsDeleted = 1 OR v2.IsEmpty = 1))
-                               OR (r2.IsDeleted = 0 AND v2.ValueRegistryEntryId <> x.PermitId)))
-        OPTION (RECOMPILE);
-        INSERT @place (PermitId, DocumentId, PeriodKey, ColumnDefId)
-        SELECT DISTINCT x.PermitId, x.DocumentId, x.PeriodKey, x.ColumnDefId FROM @cell AS x;
-        """;
-
-    /// <summary>
     /// The permits, then for each of them only what the rights are decided by. The document that stands for the others is the same for all permits, so the
     /// limits of a reader are asked for few documents. A document with an assignment stands for itself alone: who takes part in it has limits of their own.
     /// </summary>
@@ -102,7 +68,7 @@ public sealed partial class PermitTaskStore
         OPTION (RECOMPILE);
         """;
 
-    private static readonly string BatchOfAll = Compose(AllProjects, CellsAtOnce, ChecksAtOnce, PermitsAndPlaces);
+    private static readonly string BatchOfAll = Compose(AllProjects, CellsAtOnce, ChecksOfEach, PermitsAndPlaces);
 
     /// <inheritdoc />
     public Task<PermitTaskIndex> SearchAllAsync(IReadOnlyCollection<int> registryDefIds, DateOnly today, DateOnly lastEnd, CancellationToken ct)

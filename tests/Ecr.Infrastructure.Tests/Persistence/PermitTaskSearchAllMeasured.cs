@@ -6,11 +6,14 @@ using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>F354, a measurement, red on purpose and not to be joined: the runner shows the output of a red test only.</summary>
-public sealed partial class PermitTaskSearchAllTests
+[Collection(SqlServerLargeCollection.Name)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+public sealed class PermitTaskSearchAllMeasured(SqlServerFixture sql, ITestOutputHelper output) : IClassFixture<SqlServerFixture>
 {
     [Theory]
     [InlineData(10, 200, 1)]
@@ -20,34 +23,35 @@ public sealed partial class PermitTaskSearchAllTests
     [InlineData(1_000, 1_000, 1)]
     public async Task Measured(int permits, int cellsOfPermit, int months)
     {
-        var (registry, all) = await ArrangeAsync(permits, permits * cellsOfPermit, months);
+        var (registry, all) = await new PermitTaskSearchAllTests(sql, output).ArrangeAsync(permits, permits * cellsOfPermit, months);
         await using var db = sql.CreateContext();
         db.Database.SetCommandTimeout(600);
         await db.Database.OpenConnectionAsync();
         var store = new PermitTaskStore(db);
         var report = new List<string> { $"MEASURED {permits} permits, {permits * cellsOfPermit} cells, {months} months" };
-        await MeasureAsync("own question of all projects", async () => $"{(await store.ListAsync([registry], all, Today, LastEnd, false, CancellationToken.None)).Count} places");
+        await MeasureAsync("own question of all projects", async () => $"{(await store.ListAsync([registry], all, PermitTaskSearchAllTests.Today, PermitTaskSearchAllTests.LastEnd, false, CancellationToken.None)).Count} places");
         await MeasureAsync("for everybody", async () =>
         {
-            var found = await store.SearchAllAsync([registry], Today, LastEnd, CancellationToken.None);
+            var found = await store.SearchAllAsync([registry], PermitTaskSearchAllTests.Today, PermitTaskSearchAllTests.LastEnd, CancellationToken.None);
             return $"{found.Permits.Sum(p => p.Places.Count)} places, {found.Kinds.Count} kinds, {found.Kinds.Select(k => k.DocumentId).Distinct().Count()} documents";
         });
-        await MeasureAsync("FORM bulk cells, bulk checks", () => RunAsync(null, null));
-        await MeasureAsync("FORM lookup cells, bulk checks", () => RunAsync("CellsOfEach", null));
-        await MeasureAsync("FORM bulk cells, lookup checks", () => RunAsync(null, "ChecksOfEach"));
-        await MeasureAsync("FORM lookup cells, lookup checks", () => RunAsync("CellsOfEach", "ChecksOfEach"));
-        await using var sent = store.CommandOfAll([registry], Today, LastEnd);
+        await MeasureAsync("FORM bulk cells", () => RunAsync("CellsAtOnce"));
+        await MeasureAsync("FORM lookup cells", () => RunAsync("CellsOfEach"));
+        if (permits * cellsOfPermit > 100_000)
+        {
+            Assert.Fail(string.Join('\n', report));
+        }
+
+        await using var sent = store.CommandOfAll([registry], PermitTaskSearchAllTests.Today, PermitTaskSearchAllTests.LastEnd);
         report.AddRange(await PlanAsync((SqlConnection)db.Database.GetDbConnection(), sent));
         Assert.Fail(string.Join('\n', report));
 
-        async Task<string> RunAsync(string? cells, string? checks)
+        async Task<string> RunAsync(string cells)
         {
             static string Part(string name)
                 => (string)typeof(PermitTaskStore).GetField(name, BindingFlags.NonPublic | BindingFlags.Static)!.GetRawConstantValue()!;
-            await using var form = store.CommandOfAll([registry], Today, LastEnd);
-            form.CommandText = form.CommandText
-                .Replace(Part("CellsAtOnce"), Part(cells ?? "CellsAtOnce"), StringComparison.Ordinal)
-                .Replace(Part("ChecksAtOnce"), Part(checks ?? "ChecksAtOnce"), StringComparison.Ordinal);
+            await using var form = store.CommandOfAll([registry], PermitTaskSearchAllTests.Today, PermitTaskSearchAllTests.LastEnd);
+            form.CommandText = form.CommandText.Replace(Part("CellsAtOnce"), Part(cells), StringComparison.Ordinal);
             var rows = 0;
             await using var reader = await form.ExecuteReaderAsync();
             do
