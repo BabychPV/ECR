@@ -209,8 +209,41 @@ public static class RecalculationDocumentLock
             held.BeforeRelease(DocumentRecalcMarks.ClearBatch(documentId, own));
         }
 
-        return new DocumentRecalcLease(held, documentId);
+        var lease = new DocumentRecalcLease(held, documentId, db);
+        Held.AddOrUpdate(db, lease);
+        return lease;
     }
+
+    /// <summary>The lock that the job of a context holds: its writes ask for it (<see cref="EnsureStillHeldAsync"/>).</summary>
+    private static readonly System.Runtime.CompilerServices.ConditionalWeakTable<EcrDbContext, DocumentRecalcLease> Held = new();
+
+    /// <summary>
+    /// Refuses a write of a job whose document lock is gone: the session of the lock may end (network, a server restart, KILL)
+    /// while the job calculates, and then another job calculates the same document at the same time.
+    /// </summary>
+    /// <param name="db">Context of the job. Without a lock of its own (a submission, an approval) nothing is asked.</param>
+    /// <param name="documentId">The document that is written.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="JobDeferredException">The lock is gone; the job goes back to the queue and calculates again.</exception>
+    /// <remarks>
+    /// One command per write transaction, after the sheets were waited for. A lock lost between this question and the commit is
+    /// not noticed: that is moments, not the whole calculation. The marks of the run stay in the database.
+    /// </remarks>
+    internal static async Task EnsureStillHeldAsync(EcrDbContext db, long documentId, CancellationToken ct)
+    {
+        if (!Held.TryGetValue(db, out var lease) || lease.DocumentId != documentId
+            || await lease.IsHeldAsync(ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        throw new JobDeferredException(
+            DeferDelay, "The recalculation lock of the document was lost; the job calculates it again.", Resource(documentId));
+    }
+
+    /// <summary>The lock is released: the context may take another one.</summary>
+    /// <param name="db">Context of the job.</param>
+    internal static void Forget(EcrDbContext db) => Held.Remove(db);
 }
 
 /// <summary>
@@ -221,16 +254,31 @@ public static class RecalculationDocumentLock
 public sealed class DocumentRecalcLease : IAsyncDisposable
 {
     private readonly SqlDistributedLock held;
+    private readonly WeakReference<EcrDbContext> context;
     private bool released;
 
-    internal DocumentRecalcLease(SqlDistributedLock held, long documentId)
+    internal DocumentRecalcLease(SqlDistributedLock held, long documentId, EcrDbContext db)
     {
         this.held = held;
+        context = new WeakReference<EcrDbContext>(db);
         DocumentId = documentId;
     }
 
     /// <summary>Документ.</summary>
     public long DocumentId { get; }
+
+    /// <summary>Whether the lock is still held. Once it is lost, the release leaves the marks of the run in the database.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<bool> IsHeldAsync(CancellationToken ct)
+    {
+        if (await held.IsHeldAsync(ct).ConfigureAwait(false))
+        {
+            return true;
+        }
+
+        held.BeforeRelease(null);
+        return false;
+    }
 
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
@@ -241,6 +289,11 @@ public sealed class DocumentRecalcLease : IAsyncDisposable
         }
 
         released = true;
+        if (context.TryGetTarget(out var db))
+        {
+            RecalculationDocumentLock.Forget(db);
+        }
+
         try
         {
             await held.DisposeAsync().ConfigureAwait(false);

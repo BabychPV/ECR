@@ -259,6 +259,81 @@ public sealed class FormulaRecalculationDocumentLockTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// The session that holds the document lock ends after the job worked out its number and before it writes it: another job may
+    /// calculate the document by then. The job writes nothing and goes back to the queue, its durable mark stays, and the next run
+    /// writes the number and takes the mark away.
+    /// </summary>
+    /// <param name="full">The whole document (<see cref="RecalculationJob"/>), or the job of an edit.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-9.4")]
+    public async Task A_job_that_lost_its_document_lock_writes_nothing_and_runs_again(bool full)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(columnCount: 3, rowCount: 1, rowMode: TableRowMode.Dynamic);
+        await ExecuteAsync(
+            "INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty) VALUES " +
+            $"({doc.PeriodKey.Value}, {doc.RowIds[0]}, {doc.ColumnDefIds[1]}, {doc.TableDefId}, {Num(InputBefore)}, 0, 0), " +
+            $"({doc.PeriodKey.Value}, {doc.RowIds[0]}, {doc.ColumnDefIds[2]}, {doc.TableDefId}, {Num(StaleOutput)}, 1, 0);");
+
+        async Task RunAsync(Func<Task>? beforeWrite)
+        {
+            await using var db = builder.CreateContext();
+            var clock = new TestClock(Now);
+            var formulas = Formulas(db, doc, beforeWrite, realHold: true);
+            if (full)
+            {
+                await new RecalculationJob(db, new NoOpRunner(), RunHandler(db, clock), formulas, clock).ExecuteAsync(
+                    new RecalculationRequest(doc.ProjectId, doc.DocumentId, doc.PeriodKey.Value, TriggeredByUserId: 7),
+                    NoOpProgress.Instance, CancellationToken.None);
+                return;
+            }
+
+            await using var provider = new ServiceCollection().AddSingleton(db).AddSingleton(formulas).BuildServiceProvider();
+            await ActivatorUtilities.CreateInstance<FormulaRecalculationJob>(provider).ExecuteAsync(
+                new FormulaRecalculationRequest(
+                    doc.TableInstanceId, doc.PeriodKey.Value, [new DirtyCell(doc.RowIds[0], doc.ColumnDefIds[1])]),
+                NoOpProgress.Instance, CancellationToken.None);
+        }
+
+        var lost = await Assert.ThrowsAsync<JobDeferredException>(() => RunAsync(() => EndLockSessionAsync(doc.DocumentId)));
+
+        Assert.Equal(RecalculationDocumentLock.Resource(doc.DocumentId), lost.Resource);
+        Assert.Equal(StaleOutput, await LiveOutputAsync(doc));
+        Assert.Equal(1, await MarksAsync(doc));
+
+        await RunAsync(beforeWrite: null);
+
+        Assert.Equal(InputBefore * 2, await LiveOutputAsync(doc));
+        Assert.Equal(0, await MarksAsync(doc));
+    }
+
+    private Task<int> MarksAsync(TestDocument doc)
+        => ScalarAsync<int>($"SELECT COUNT(*) FROM itg.DocumentRecalcMark WHERE DocumentId = {doc.DocumentId}");
+
+    /// <summary>Ends the session that holds the lock of this test's document, and returns when the server has given the lock away.</summary>
+    private async Task EndLockSessionAsync(long documentId)
+    {
+        await ExecuteAsync(FormattableString.Invariant($"""
+            DECLARE @session int = (
+                SELECT request_session_id FROM sys.dm_tran_locks
+                WHERE resource_type = 'APPLICATION' AND request_status = 'GRANT' AND resource_database_id = DB_ID()
+                  AND resource_description LIKE '%ecr:recalc:doc:{documentId}]%');
+            IF @session IS NULL THROW 50000, 'Nobody holds the document lock.', 1;
+            DECLARE @kill nvarchar(30) = CONCAT(N'KILL ', @session);
+            EXEC (@kill);
+            """));
+
+        // Taking the lock waits for exactly that: the server gives it away when the session is gone.
+        await using var free = await SqlDistributedLock.AcquireAsync(
+            sql.ConnectionString, RecalculationDocumentLock.Resource(documentId), Patience, CancellationToken.None);
+        Assert.NotNull(free);
+    }
+
+    /// <summary>
     /// Задача через DI-активатор: тест не залежить від форми конструктора й
     /// компілюється і до, і після фіксу.
     /// </summary>
@@ -356,7 +431,8 @@ public sealed class FormulaRecalculationDocumentLockTests(SqlServerFixture sql)
     }
 
     /// <summary>Перерахунок формул на реальних сховищах; <paramref name="beforeWrite"/> — точка перемикання.</summary>
-    internal static RecalculationService Formulas(EcrDbContext db, TestDocument doc, Func<Task>? beforeWrite)
+    internal static RecalculationService Formulas(
+        EcrDbContext db, TestDocument doc, Func<Task>? beforeWrite, bool realHold = false)
     {
         var bulk = new BulkCellLoader(db.Database.GetConnectionString()!, 1000);
         var clock = new TestClock(Now);
@@ -376,6 +452,12 @@ public sealed class FormulaRecalculationDocumentLockTests(SqlServerFixture sql)
 
                    return (PeriodState?)PeriodState.Open;
                });
+        if (realHold)
+        {
+            periods.HoldForRecalculationAsync(Arg.Any<long>(), Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
+                   .Returns(call => new PeriodStore(db, clock).HoldForRecalculationAsync(
+                       call.ArgAt<long>(0), call.ArgAt<int>(1), call.ArgAt<bool>(2), call.ArgAt<CancellationToken>(3)));
+        }
 
         // Ребро графа: OUT залежить від колонки IN усіх рядків — без нього
         // інкрементний прогін від брудної комірки IN не знайшов би формули.
