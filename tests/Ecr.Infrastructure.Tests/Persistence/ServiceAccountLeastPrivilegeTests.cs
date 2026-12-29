@@ -151,7 +151,7 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
         {
             Assert.All(await new ReportDatasetStore(db).ViewRebuildsAsync(default), r => Assert.NotNull(r.RebuildingSince));
             Assert.NotEmpty(await new ReportDatasetStore(db).ViewRebuildsAsync(default));
-            _ = await new ReportDatasetViewGenerator(db).ViewStatesAsync(default);
+            _ = await Reporting.DatasetViewStates.ReadAsync(db);
         }
         finally
         {

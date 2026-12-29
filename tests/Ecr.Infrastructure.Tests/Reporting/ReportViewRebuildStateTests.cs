@@ -179,7 +179,7 @@ public sealed class ReportViewRebuildStateTests(ITestOutputHelper output) : IAsy
     private async Task AssertStateAsync(string expected)
     {
         await using var db = _sql.CreateContext();
-        Assert.Equal(expected, Assert.Single(await new ReportDatasetViewGenerator(db).ViewStatesAsync(default)).State);
+        Assert.Equal(expected, Assert.Single(await DatasetViewStates.ReadAsync(db, output)).State);
 
         // The list asks the same question.
         var item = Assert.Single(await new ReportDatasetStore(db).ListAsync(null, false, default));

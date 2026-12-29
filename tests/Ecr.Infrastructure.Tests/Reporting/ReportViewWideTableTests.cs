@@ -1187,7 +1187,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
     private async Task<string> StateAsync(string dataset)
     {
         await using var db = _sql.CreateContext();
-        return Assert.Single(await new ReportDatasetViewGenerator(db).ViewStatesAsync(default), s => s.ViewName == dataset).State;
+        return Assert.Single(await DatasetViewStates.ReadAsync(db), s => s.ViewName == dataset).State;
     }
 
     /// <summary>Decimal columns of one month more, each with a number of its own in R1.</summary>
