@@ -33,6 +33,12 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
     /// <summary>A deeper index and a page more here and there, not a longer reading.</summary>
     private const int Deeper = 30;
 
+    /// <summary>
+    /// From the document of a test to the one that others write to. ⛔ Not the next number: that is the document of the next test, and the pages this test has
+    /// emptied by its rollback would stand in the very keys that one seeks: 456 pages for eight entries.
+    /// </summary>
+    private const long Others = 1_000_000_000;
+
     private static readonly DateTime At = new(2026, 9, 10, 12, 0, 0, DateTimeKind.Utc);
 
     /// <summary>The mark "the numbers are those of the run before", asked in the transaction that switches the runs.</summary>
@@ -68,7 +74,7 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
                 async n =>
                 {
                     await InPortionsAsync(w.Doc.DocumentId, n, At.AddDays(-30));
-                    await InPortionsAsync(w.Doc.DocumentId + 1, n, At.AddMinutes(1));
+                    await InPortionsAsync(w.Doc.DocumentId + Others, n, At.AddMinutes(1));
                 },
                 async () => Assert.Equal(
                     1, await RecalculationJob.MarkNumbersUnchangedAsync(w.Db, run, w.Doc.DocumentId, period, CancellationToken.None)));
@@ -100,7 +106,7 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
             w, "aud.RowChange", 100, 49_900, true,
             n => w.Db.Database.ExecuteSqlAsync($"""
                 INSERT INTO aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
-                SELECT DATEADD(second, n.N * 30, {At.AddMinutes(1)}), {w.Doc.DocumentId + 1}, {period}, 1, 1, n.N, N'R', 1, 1, N'UserEdit'
+                SELECT DATEADD(second, n.N * 30, {At.AddMinutes(1)}), {w.Doc.DocumentId + Others}, {period}, 1, 1, n.N, N'R', 1, 1, N'UserEdit'
                   FROM (SELECT TOP ({n}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
                 """),
             async () => Assert.Empty(await ChangedColumnsOfMonth.ReadAsync(
@@ -129,9 +135,10 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
         // The journal alone: with all it reads, table variables and plans included, the same mark was 570 pages and 610 a moment later.
         await CompareAsync(
             w, "aud.CellChange", 100, 49_900, true,
-            n => JournalAsync(w.Db, w.Doc.DocumentId + 1, period, n, At.AddMinutes(1), 30),
+            n => JournalAsync(w.Db, w.Doc.DocumentId + Others, period, n, At.AddMinutes(1), 30),
             async () => Assert.Equal(3, await FirstAsync(w.Db, AuditReader.SubmittedMarkSql, column: 0, Parameters())),
-            count: () => PagesOfTableAsync(w.Db, "CellChange", AuditReader.SubmittedMarkSql, Parameters()));
+            count: () => PagesOfTableAsync(w.Db, "CellChange", AuditReader.SubmittedMarkSql, Parameters()),
+            most: Deeper);
     }
 
     /// <summary>The same for the frames of changed cells, with and without a rule at a binding: a rule asks for the whole year.</summary>
@@ -157,13 +164,14 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
         ];
         await CompareAsync(
             w, "aud.CellChange", 100, 49_900, true,
-            n => JournalAsync(w.Db, w.Doc.DocumentId + 1, period, n, At.AddMinutes(1), 30),
+            n => JournalAsync(w.Db, w.Doc.DocumentId + Others, period, n, At.AddMinutes(1), 30),
             async () =>
             {
                 Assert.Equal(3, await FirstAsync(w.Db, AuditReader.ChangedMarkSql, column: 1, Parameters()));
                 Assert.Equal(rule == "{}" ? 0 : 8, await FirstAsync(w.Db, AuditReader.ChangedMarkSql, column: 2, Parameters(), result: 1));
             },
-            count: () => PagesOfTableAsync(w.Db, "CellChange", AuditReader.ChangedMarkSql, Parameters())); // As above: the journal alone.
+            count: () => PagesOfTableAsync(w.Db, "CellChange", AuditReader.ChangedMarkSql, Parameters()), // As above: the journal alone.
+            most: rule == "{}" ? Deeper : 100); // One seek for the month; with a rule twelve more, five pages each.
     }
 
     /// <summary>"My tasks": ten sheets wait, the approved ones are of the past.</summary>
@@ -425,7 +433,7 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
               FROM (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
             """);
 
-    private async Task CompareAsync(World w, string table, int few, int more, bool freshStatistics, Func<int, Task> add, Func<Task> ask, int seeks = 0, Func<Task<long>>? count = null, Func<Task<string>>? plan = null)
+    private async Task CompareAsync(World w, string table, int few, int more, bool freshStatistics, Func<int, Task> add, Func<Task> ask, int seeks = 0, Func<Task<long>>? count = null, Func<Task<string>>? plan = null, int? most = null)
     {
         var refresh = $"UPDATE STATISTICS {table};";
         await add(few);
@@ -439,7 +447,7 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
 
         var large = await CountAsync();
         output.WriteLine($"{table}, {few} -> {few + more}: {small} -> {large} pages");
-        var dearer = large > small + Deeper + seeks;
+        var dearer = large > small + Deeper + seeks || large > most; // A price that is high from the start does not grow.
         Assert.False(dearer, $"{table}, {few} -> {few + more}: {small} -> {large} pages\n{(dearer && plan is not null ? await plan() : string.Empty)}");
 
         async Task<long> CountAsync()
