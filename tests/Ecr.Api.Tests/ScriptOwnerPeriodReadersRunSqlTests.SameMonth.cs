@@ -106,23 +106,30 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             + $"called out of date: {(months.Length == 0 ? "none" : string.Join(", ", months))}");
     }
 
-    /// <summary>The number of the approved sheet reads the other sheet only through a methodology of a third one.</summary>
-    [Fact]
+    /// <summary>
+    /// The number of the approved sheet reads the other sheet only through a methodology of a third one. If it takes the typed column of the third
+    /// sheet and not the result, the change does not reach it (F338.1).
+    /// </summary>
+    /// <param name="takesResult">The script takes the result of the methodology of the third sheet.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-approved-input-changed-same-document")]
-    public async Task A_value_read_through_a_third_sheet_marks_the_month()
+    public async Task A_value_read_through_a_third_sheet_marks_the_month(bool takesResult)
     {
         var world = await ArrangeAsync();
         var source = await AddSheetAsync(world);
         var between = await AddSheetAsync(world);
-        await ReadOtherSheetAsync(world, source, onto: between);
-        await ReadOtherSheetAsync(world, between);
+        var result = await ReadOtherSheetAsync(world, source, onto: between);
+        await ReadOtherSheetAsync(world, takesResult ? between with { ColumnCode = result } : between);
         await ApproveAsync(world, 2);
 
         await JournalOtherAsync(world, source, 2, "700", "900", minutes: 1);
 
-        Assert.Equal([Period(2)], await MarkedAsync(world));
+        int[] expected = takesResult ? [Period(2)] : [];
+        Assert.Equal(expected, await MarkedAsync(world));
     }
 
     /// <summary>Both sheets are approved one after the other: right after it nothing is marked, whatever was entered before.</summary>
@@ -277,8 +284,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         return new OtherSheet(sheet.Id, table.Code, value.Code, value.Id, rows);
     }
 
-    /// <summary>A methodology that sums the column of <paramref name="source"/>, bound on the first sheet or on <paramref name="onto"/>.</summary>
-    private static async Task ReadOtherSheetAsync(World world, OtherSheet source, OtherSheet? onto = null)
+    /// <summary>A methodology that sums the column of <paramref name="source"/>, bound on the first sheet or on <paramref name="onto"/>; returns the code of the column it fills.</summary>
+    private static async Task<string> ReadOtherSheetAsync(World world, OtherSheet source, OtherSheet? onto = null)
     {
         var tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
         int column;
@@ -298,6 +305,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         await PublishAsync(
             world.Builder, world.Doc with { TableDefId = tableDefId }, unitId, "Q" + tag,
             $"rows from {tableCode};\ntable Src = {source.TableCode};\noutput Q: kg = Sum(Src.{source.ColumnCode});", "Q", column);
+        return "Q" + tag;
     }
 
     private static async Task ApproveOtherAsync(World world, OtherSheet sheet, int month)
