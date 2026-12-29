@@ -118,15 +118,20 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
         await JournalAsync(w.Db, w.Doc.DocumentId, period, 3, At.AddMinutes(1), 30);
         await JournalAsync(w.Db, w.Doc.DocumentId, period + 1, 5, At.AddMinutes(1), 30); // of a month that is not asked for
         await JournalAsync(w.Db, w.Doc.DocumentId, period, 5, At.AddDays(-3), 30); // before the submission
+        SqlParameter[] Parameters() =>
+        [
+            new("@documentId", w.Doc.DocumentId), new("@copy", SqlDbType.BigInt) { Value = DBNull.Value }, Moment("@since", At),
+            new("@columns", Json(w.Doc.ColumnDefIds.Select(c => new { p = period, c }))), new("@sheet", w.Doc.SheetDefId), new("@period", period),
+            new("@known", SqlDbType.BigInt) { Value = 0L }, new("@action", SqlDbType.TinyInt) { Value = (byte)ApprovalAction.SourceRefreshed },
+            new("@periods", Json(new[] { period, period })),
+        ];
+
+        // The journal alone: with all it reads, table variables and plans included, the same mark was 570 pages and 610 a moment later.
         await CompareAsync(
             w, "aud.CellChange", 100, 49_900, true,
             n => JournalAsync(w.Db, w.Doc.DocumentId + 1, period, n, At.AddMinutes(1), 30),
-            async () => Assert.Equal(3, await FirstAsync(
-                w.Db, AuditReader.SubmittedMarkSql, column: 0,
-                new("@documentId", w.Doc.DocumentId), new("@copy", SqlDbType.BigInt) { Value = DBNull.Value }, Moment("@since", At),
-                new("@columns", Json(w.Doc.ColumnDefIds.Select(c => new { p = period, c }))), new("@sheet", w.Doc.SheetDefId), new("@period", period),
-                new("@known", SqlDbType.BigInt) { Value = 0L }, new("@action", SqlDbType.TinyInt) { Value = (byte)ApprovalAction.SourceRefreshed },
-                new("@periods", Json(new[] { period, period })))));
+            async () => Assert.Equal(3, await FirstAsync(w.Db, AuditReader.SubmittedMarkSql, column: 0, Parameters())),
+            count: () => PagesOfTableAsync(w.Db, "CellChange", AuditReader.SubmittedMarkSql, Parameters()));
     }
 
     /// <summary>The same for the frames of changed cells, with and without a rule at a binding: a rule asks for the whole year.</summary>
@@ -157,7 +162,8 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
             {
                 Assert.Equal(3, await FirstAsync(w.Db, AuditReader.ChangedMarkSql, column: 1, Parameters()));
                 Assert.Equal(rule == "{}" ? 0 : 8, await FirstAsync(w.Db, AuditReader.ChangedMarkSql, column: 2, Parameters(), result: 1));
-            });
+            },
+            count: () => PagesOfTableAsync(w.Db, "CellChange", AuditReader.ChangedMarkSql, Parameters())); // As above: the journal alone.
     }
 
     /// <summary>"My tasks": ten sheets wait, the approved ones are of the past.</summary>
@@ -331,8 +337,8 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
     }
 
     /// <summary>
-    /// The pages of one table alone. This text makes temporary tables, so the server makes its plan anew at every call and reads its own tables for it:
-    /// 1,500 pages, a hundred more or less each time.
+    /// The pages of one table alone, for a text with temporary tables or table variables. What the server reads for these is not the same each time: the look
+    /// for emptied cells was 1,500 pages, a hundred more or less.
     /// </summary>
     private static async Task<long> PagesOfTableAsync(EcrDbContext db, string table, string text, SqlParameter[] parameters)
     {
