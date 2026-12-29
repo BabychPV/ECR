@@ -19,9 +19,13 @@ namespace Ecr.Application.Registries;
 /// ⛔ Документи звужені проєктами, де читач має <c>Document.View</c> (як <c>GET permits/{id}/usages</c>): чужі
 /// документи не рахуються й не називаються, інакше картка запису розкривала б їхнє існування.
 /// </para>
+/// <para>
+/// F300: a document is named and counted if the reader finds the entry in it: in the header or in a place they see, by the rule of "Where used" of a permit.
+/// </para>
 /// </remarks>
 public sealed class GetRegistryEntryUsageHandler(
     IRegistryStore registries,
+    IPermitStore permits,
     Security.IAccessDecisionService access,
     ICurrentUser currentUser)
 {
@@ -73,8 +77,11 @@ public sealed class GetRegistryEntryUsageHandler(
             return new UsageResponse(0, []);
         }
 
+        var seen = await Permits.PermitDocumentCounts
+            .DocumentsOfEntryAsync(permits, access, profile, entryId, projects, ct)
+            .ConfigureAwait(false);
         return await registries
-            .FindEntryDocumentsAsync(entryId, projects, UsageResponse.PageSize, ct)
+            .FindEntryDocumentsAsync(entryId, projects, UsageResponse.PageSize, ct, seen)
             .ConfigureAwait(false);
     }
 }

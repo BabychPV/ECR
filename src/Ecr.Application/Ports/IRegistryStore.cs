@@ -315,11 +315,12 @@ public interface IRegistryStore
     /// <param name="projectIds">Проєкти, документи яких читач бачить; порожньо — нічого.</param>
     /// <param name="take">Скільки документів віддати переліком.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="seen">The documents in which the reader finds the entry, when they are known already; <c>null</c> - all that use it.</param>
     /// <remarks>
     /// Один рядок на документ (вид <c>document</c>); <c>Total</c> — усі такі документи, не лише показані.
     /// </remarks>
     public Task<Common.UsageResponse> FindEntryDocumentsAsync(
-        long registryEntryId, IReadOnlyCollection<int> projectIds, int take, CancellationToken ct);
+        long registryEntryId, IReadOnlyCollection<int> projectIds, int take, CancellationToken ct, IReadOnlyCollection<long>? seen = null);
 
     /// <summary>
     /// Чи є хоч один період у стані <c>Open</c> або <c>Grace</c>.

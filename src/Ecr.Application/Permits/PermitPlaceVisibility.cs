@@ -74,6 +74,26 @@ internal static class PermitDocumentCounts
         return (seen.Select(p => p.DocumentId).Distinct().Count(), seen.Count(p => p.IsHistory));
     }
 
+    /// <summary>For an entry of any registry: the documents in which the reader finds it. A permit is such an entry, and the questions are the same.</summary>
+    /// <param name="store">Permits in documents.</param>
+    /// <param name="access">Limits of the reader.</param>
+    /// <param name="profile">Reader.</param>
+    /// <param name="entryId">Entry.</param>
+    /// <param name="projectIds">Projects whose documents the reader sees.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>null</c> - a reader without limits finds it in all of them, and nothing was asked.</returns>
+    public static async Task<IReadOnlyCollection<long>?> DocumentsOfEntryAsync(
+        IPermitStore store, IAccessDecisionService access, AccessProfile profile, long entryId, IReadOnlyCollection<int> projectIds, CancellationToken ct)
+    {
+        if (!DocumentSheetVisibility.HasRestrictions(profile))
+        {
+            return null;
+        }
+
+        var found = await store.FindPlacesAsync([entryId], projectIds, ct).ConfigureAwait(false);
+        return [.. (await SeenDocumentsAsync(access, profile, found, ct).ConfigureAwait(false)).Select(p => p.DocumentId).Distinct()];
+    }
+
     private static async Task<Dictionary<long, int>> SeenAsync(
         IAccessDecisionService access, AccessProfile profile, PermitPlaces found, CancellationToken ct)
         => (await SeenDocumentsAsync(access, profile, found, ct).ConfigureAwait(false)).GroupBy(p => p.OwnerId).ToDictionary(g => g.Key, g => g.Count());
