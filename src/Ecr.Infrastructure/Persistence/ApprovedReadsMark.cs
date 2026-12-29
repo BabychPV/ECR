@@ -380,10 +380,13 @@ internal static partial class ApprovedReadsMark
         INSERT INTO @o (PeriodKey, Oldest) SELECT PeriodKey, MIN(ChangedAt) FROM @w WHERE Older = 0 GROUP BY PeriodKey HAVING COUNT(*) > @rows;
         """;
 
-    /// <summary>The document <c>@document</c> has a copy of a sheet. Two seeks: no index begins with the document and holds the copies.</summary>
-    private const string HasCopiesSql =
-        "EXISTS (SELECT 1 FROM doc.DocumentSheet AS o JOIN doc.DocumentSheet AS n ON n.CopyOfId = o.Id\n"
-        + "         WHERE o.DocumentId = @document AND o.CopyOfId IS NULL AND n.CopyOfId IS NOT NULL)";
+    /// <summary>The document <c>@document</c> has a copy of a sheet. One seek by <c>IX_DocumentSheet_Document</c>: a copy is of the document of its original.</summary>
+    /// <remarks>
+    /// F352: not a join of the originals with their copies. While there are few copies the server begins with all of them, of every document, and it keeps
+    /// to that when there are thousands: the statistics of the copies are renewed by the changes of the whole table.
+    /// </remarks>
+    internal const string HasCopiesSql =
+        "EXISTS (SELECT 1 FROM doc.DocumentSheet AS n WHERE n.DocumentId = @document AND n.CopyOfId IS NOT NULL)";
 
     /// <summary>
     /// <c>@z</c>: the rows of the changed cells that are on a page of a copy. Empty, and nothing is read for it, in a document without copies. A row that is
