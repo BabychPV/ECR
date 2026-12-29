@@ -154,6 +154,8 @@
 # off at 25 minutes. Their prefixes 'Class.X' are gone, each class goes to one process: shards 8, 10, 11, 12, 16 and 17. Seconds of these six: the wall
 # time of the process in run 52066011989 without the old pieces, and 1.1 x the slowest time measured for each case. MonthMirrorSharedNumberTests counts
 # with 500 s; 395 of them are one theory that took 5 to 20 s in every other run. Expected: no process over 20 minutes.
+# 2026-12-29 (batch 23; runs 52522839965 and 52549565996): process 24 took 26 and more than 35 minutes, and part 8 was cut off at the limit of the job. 'Removed'
+# (301 and 455 s) goes to 9 and 'My' (170 s and the new cases of F354) to 7: part 3 was the shortest of the full parts (processes 16 to 19 minutes).
 @{
     Measured = '2026-12-26'
     Shards   = @(
@@ -163,9 +165,9 @@
         @{ Id = 4; Part = 2; Seconds = 930; Prefixes = @('DocumentVersionMigrationTests.M', 'DocumentVersionMigrationTests.П', 'DocumentVersionMigrationTests.В', 'DocumentVersionMigrationTests.Н', 'DocumentVersionMigrationTests.У', 'DocumentVersionMigrationTests.Ф', 'DocumentVersionMigrationTests.Я', 'B', 'DocumentVersionMigrationTests.R', 'DocumentVersionMigrationTests.T', 'DocumentVersionMigrationTests.P') }
         @{ Id = 5; Part = 2; Seconds = 940; Prefixes = @('DocumentVersionMigrationTests.An', 'DocumentVersionMigrationTests.З', 'DocumentVersionMigrationTests.Д', 'DocumentVersionMigrationTests.К', 'DocumentVersionMigrationTests.М', 'DocumentVersionMigrationTests.І', 'DocumentVersionMigrationTests.Ч', 'DocumentVersionMigrationTests.Г', 'DocumentVersionMigrationTests.Р', 'Ar') }
         @{ Id = 6; Part = 2; Seconds = 900; Prefixes = @('DocumentVersionMigrationTests.A_', 'DocumentVersionMigrationTests.Ap', 'DocumentVersionMigrationTests.As', 'DocumentVersionMigrationTests.Ad', 'DocumentVersionMigrationTests.O', 'DocumentVersionMigrationTests.D', 'DocumentVersionMigrationTests.С', 'DocumentVersionMigrationTests.О', 'DocumentVersionMigrationTests.B', 'DocumentVersionMigrationTests.Ц', 'DocumentVersionMigrationTests.C', 'DocumentVersionMigrationTests.F', 'DocumentVersionMigrationTests.J', 'DocumentVersionMigrationTests.G', 'Ret', 'W') }
-        @{ Id = 7; Part = 3; Seconds = 1030; Prefixes = @('RegistryB', 'RegistryC', 'RegistryD', 'RegistryEn', 'RegistryEx', 'RegistryF', 'RegistryH', 'RegistryK', 'RegistryR', 'RegistryV', 'RegistryW', 'F', 'DocumentKeyChangeTests') }
+        @{ Id = 7; Part = 3; Seconds = 1200; Prefixes = @('My', 'RegistryB', 'RegistryC', 'RegistryD', 'RegistryEn', 'RegistryEx', 'RegistryF', 'RegistryH', 'RegistryK', 'RegistryR', 'RegistryV', 'RegistryW', 'F', 'DocumentKeyChangeTests') }
         @{ Id = 8; Part = 3; Seconds = 1030; Prefixes = @('MonthMirrorYearNumberTests', 'RegistryEdit', 'Security.U', 'DocumentPa', 'DocumentPu') }
-        @{ Id = 9; Part = 3; Seconds = 1010; Prefixes = @('H', 'Security.C', 'Sh', 'Security.E', 'DocumentDeleteTests', 'DuplicateRequestHttpTests', 'Security.R', 'Security.HiddenSheetRouteMatrixTests', 'Security.I', 'ReopenedPeriodExpiryTests', 'RequestNumberCultureTests', 'Security.ForwardedClientAddressTests') }
+        @{ Id = 9; Part = 3; Seconds = 1330; Prefixes = @('Removed', 'H', 'Security.C', 'Sh', 'Security.E', 'DocumentDeleteTests', 'DuplicateRequestHttpTests', 'Security.R', 'Security.HiddenSheetRouteMatrixTests', 'Security.I', 'ReopenedPeriodExpiryTests', 'RequestNumberCultureTests', 'Security.ForwardedClientAddressTests') }
         @{ Id = 10; Part = 4; Seconds = 1190; Prefixes = @('MonthMirrorSharedNumberTests', 'DependentMonthsOwedWorkTests', 'MonthI', 'MonthS', 'DocumentT', 'Security.HiddenSheetHeader', 'Security.W', 'MainPathLocalizedErrorTests', 'AcceptLanguageTagTests', 'GenericMessageKeyLocalizationTests') }
         @{ Id = 11; Part = 4; Seconds = 1060; Prefixes = @('MonthMirrorLateRowsTests', 'MonthMirrorSharedNumberWaysTests', 'Den', 'Dependency', 'DocumentC', 'DocumentH', 'Security.GrantableProjectsApiTests') }
         @{ Id = 12; Part = 4; Seconds = 1045; Prefixes = @('DependentMonthsApiTests', 'Ro', 'J', 'Sy', 'DocumentR', 'SpaFallbackTests', 'Co', 'Cl', 'Cr', 'Cu') }
@@ -180,6 +182,6 @@
         @{ Id = 21; Part = 7; Seconds = 1030; Prefixes = @('Security.D', 'DocumentOwnerFilterApiTests', 'Security.HiddenSheetCalc', 'Security.VerifyValidateRateLimitTests', 'Sc') }
         @{ Id = 22; Part = 8; Seconds = 820; Prefixes = @('N', 'Ce', 'Tem') }
         @{ Id = 23; Part = 8; Seconds = 940; Prefixes = @('V', 'Ta', 'Ti', 'Tr') }
-        @{ Id = 24; Part = 8; Seconds = 950; Rest = $true }
+        @{ Id = 24; Part = 8; Seconds = 1080; Rest = $true }
     )
 }
