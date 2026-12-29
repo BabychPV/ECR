@@ -304,13 +304,14 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
 
         // ✎ Аудит 31.10 (G3): підтвердження прив'язане до показаного — мапінг і 11 кандидатів.
         var shown = Assert.Single(block.PerMap!);
-        Assert.Equal(new SourceEventRemovalConfirmation(stand.MapId, 11), shown);
+        Assert.Equal(new SourceEventRemovalConfirmation(stand.MapId, 11, await RowsOfAsync(stand, except: "E00")), shown);
+        Assert.Null(block.Changed);
 
         // Підтвердження ІНШОГО мапінгу чи меншої кількості не відкриває видалення — блок і банер знову.
         var stale = new CapturingProgress();
-        await RunAsync(stand, source, confirm: [new SourceEventRemovalConfirmation(stand.MapId, 10)], progress: stale);
+        await RunAsync(stand, source, confirm: [shown with { Candidates = 10 }], progress: stale);
         Assert.Equal(12, (await RowKeysAsync(stand)).Count);
-        Assert.NotNull(SourceEventSyncOutcome.RemovalBlockOf("Succeeded", stale.Last));
+        Assert.True(SourceEventSyncOutcome.RemovalBlockOf("Succeeded", stale.Last)!.Changed);
 
         var confirmed = new CapturingProgress();
         await RunAsync(stand, source, confirm: block.PerMap, progress: confirmed);
@@ -609,6 +610,10 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
             .Where(k => k.StartsWith("EF-", StringComparison.Ordinal))
             .Order(StringComparer.Ordinal)];
     }
+
+    /// <summary>The name of all rows of the mapping but those of these events.</summary>
+    private async Task<string> RowsOfAsync(Stand stand, params string[] except)
+        => SourceEventSyncOutcome.RowsOf((await LinksAsync(stand)).Where(l => !except.Contains(l.SourceEventId)).Select(l => l.Id));
 
     private async Task<List<SourceEventLink>> LinksAsync(Stand stand)
     {

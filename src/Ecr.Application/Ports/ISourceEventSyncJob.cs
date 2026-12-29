@@ -61,7 +61,7 @@ public sealed record SourceEventSyncRequest(
 
     /// <summary>
     /// One run for this request, which waits, and for <paramref name="added"/>: the wider window, only the changes when both ask for them, the
-    /// documents of both when both are for named ones, and the removals a person has confirmed in either (the smaller number of one mapping). The queue in the database has the same rule (<c>DbJobQueue.EventWindowSql</c>).
+    /// documents of both when both are for named ones, and the removals a person has confirmed in either (of two for one mapping the smaller number, and no rows unless both name the same: then it is asked again). The queue in the database has the same rule (<c>DbJobQueue.EventWindowSql</c>).
     /// </summary>
     /// <param name="added">The later request of the same source.</param>
     public SourceEventSyncRequest MergedWith(SourceEventSyncRequest added)
@@ -77,7 +77,9 @@ public sealed record SourceEventSyncRequest(
             ConfirmRemoval = ConfirmRemoval || added.ConfirmRemoval,
             ConfirmedRemovals = !ConfirmRemoval && !added.ConfirmRemoval
                 ? null
-                : [.. Confirmed(this).Concat(Confirmed(added)).GroupBy(c => c.MapId).Select(g => g.MinBy(c => c.Candidates)!)],
+                : [.. Confirmed(this).Concat(Confirmed(added)).GroupBy(c => c.MapId).Select(g =>
+                    new Integration.SourceEvents.SourceEventRemovalConfirmation(
+                        g.Key, g.Min(c => c.Candidates), g.Select(c => c.Rows).Distinct(StringComparer.Ordinal).Count() == 1 ? g.First().Rows : null))],
         };
 
         static IReadOnlyList<Integration.SourceEvents.SourceEventRemovalConfirmation> Confirmed(SourceEventSyncRequest request)

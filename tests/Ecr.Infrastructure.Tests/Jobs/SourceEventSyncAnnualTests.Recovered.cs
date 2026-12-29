@@ -15,14 +15,18 @@ public sealed partial class SourceEventSyncAnnualTests
 {
     /// <summary>
     /// A person confirms the removal of 12 rows, the job removes them, and its stored row outlives it. Until it runs again 11 others are gone from the
-    /// source: nobody has confirmed those, so nothing is removed and the question is asked again.
+    /// source: nobody has confirmed those, so nothing is removed and the question is asked again, with its reason. The rows that were confirmed and
+    /// are still there are removed by the second run.
     /// </summary>
-    /// <remarks>Mutation: the recovered job keeps the confirmation - 11 rows are removed: red.</remarks>
-    [Fact]
+    /// <param name="removed">The first run has removed them; otherwise the process ended before.</param>
+    /// <remarks>Mutation: only the number is compared, as before F373 - 11 rows are removed: red.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Finding", "F347")]
-    public async Task A_recovered_job_does_not_remove_rows_nobody_has_confirmed()
+    [Trait("Finding", "F373")]
+    public async Task A_recovered_job_does_not_remove_rows_nobody_has_confirmed(bool removed)
     {
         await using var stand = await ArrangeAsync();
         var events = Enumerable.Range(0, 24).Select(i => Ev($"E{i:00}", Feb.AddDays(i * 7), 1m)).ToArray();
@@ -30,21 +34,57 @@ public sealed partial class SourceEventSyncAnnualTests
         await RunAsync(stand, source);
 
         source.Result = new SourceEventResult(events[..12], false, null);
+        var asked = new CapturingProgress();
+        await RunAsync(stand, source, progress: asked);
         var confirmed = JsonSerializer.Serialize(
-            new SourceEventSyncRequest(stand.EntityId, null, Now, true, [new SourceEventRemovalConfirmation(stand.MapId, 12)]),
+            new SourceEventSyncRequest(stand.EntityId, null, Now, true, SourceEventSyncOutcome.RemovalBlockOf("Succeeded", asked.Last)!.PerMap),
             JsonSerializerOptions.Web);
-        await RunAsync(stand, source, payload: confirmed);
-        var left = await RowKeysAsync(stand);
-        Assert.Equal(12, left.Count);
+        if (removed)
+        {
+            await RunAsync(stand, source, payload: confirmed);
+            source.Result = new SourceEventResult(events[..1], false, null);
+        }
 
-        source.Result = new SourceEventResult(events[..1], false, null);
+        var before = await RowKeysAsync(stand);
         var again = await RecoveredAsync(stand.EntityId, confirmed);
-        Assert.Equal(Now, SourceEventSyncRequest.Parse(again).ToUtc);
         var progress = new CapturingProgress();
         await RunAsync(stand, source, payload: again, progress: progress);
 
-        Assert.Equal(left, await RowKeysAsync(stand));
-        Assert.Equal(11, SourceEventSyncOutcome.RemovalBlockOf("Succeeded", progress.Last)!.Candidates);
+        var left = await RowKeysAsync(stand);
+        var block = SourceEventSyncOutcome.RemovalBlockOf("Succeeded", progress.Last);
+        Assert.Equal(12, left.Count);
+        Assert.Equal(removed ? 12 : 24, before.Count);
+        Assert.Equal(removed ? "11 True" : " ", $"{block?.Candidates} {block?.Changed}");
+    }
+
+    /// <summary>
+    /// The attempt that comes again after a failure has the same confirmation: 11 rows are confirmed, and by then 11 others are missing. The number is
+    /// the same, the rows are not.
+    /// </summary>
+    /// <remarks>Mutation: only the number is compared, as before F373 - 11 rows nobody has seen are removed: red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F373")]
+    public async Task As_many_other_rows_are_not_what_was_confirmed()
+    {
+        await using var stand = await ArrangeAsync();
+        var events = Enumerable.Range(0, 24).Select(i => Ev($"E{i:00}", Feb.AddDays(i * 7), 1m)).ToArray();
+        var source = new FakeEventSource(events);
+        await RunAsync(stand, source);
+        source.Result = new SourceEventResult(events[11..], false, null);
+        var asked = new CapturingProgress();
+        await RunAsync(stand, source, progress: asked);
+        var shown = SourceEventSyncOutcome.RemovalBlockOf("Succeeded", asked.Last)!.PerMap;
+
+        source.Result = new SourceEventResult(events[..13], false, null);
+        await RunAsync(stand, source, confirm: shown, progress: asked);
+
+        var block = SourceEventSyncOutcome.RemovalBlockOf("Succeeded", asked.Last)!;
+        Assert.Equal((24, 11, true), ((await RowKeysAsync(stand)).Count, block.Candidates, block.Changed));
+        Assert.NotEqual(shown!.Single().Rows, block.PerMap!.Single().Rows);
+        await RunAsync(stand, source, confirm: block.PerMap);
+        Assert.Equal(13, (await RowKeysAsync(stand)).Count);
     }
 
     /// <summary>What the job gets when its stored row is queued again.</summary>

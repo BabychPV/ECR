@@ -651,10 +651,12 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                     IF JSON_VALUE(@payload, '$.confirmRemoval') = N'true'
                         SET @existing = JSON_MODIFY(JSON_MODIFY(@existing,
                             '$.confirmedRemovals', JSON_QUERY(ISNULL((
-                                SELECT c.MapId AS mapId, MIN(c.Candidates) AS candidates
-                                FROM (SELECT p.MapId, p.Candidates FROM OPENJSON(@payload, '$.confirmedRemovals') WITH (MapId int '$.mapId', Candidates int '$.candidates') AS p
+                                SELECT c.MapId AS mapId, MIN(c.Candidates) AS candidates,
+                                       CASE WHEN COUNT(c.[Rows]) = COUNT(*) AND MIN(c.[Rows] COLLATE Latin1_General_BIN2) = MAX(c.[Rows] COLLATE Latin1_General_BIN2)
+                                            THEN MIN(c.[Rows] COLLATE Latin1_General_BIN2) END AS [rows]
+                                FROM (SELECT p.MapId, p.Candidates, p.[Rows] FROM OPENJSON(@payload, '$.confirmedRemovals') WITH (MapId int '$.mapId', Candidates int '$.candidates', [Rows] nvarchar(64) '$.rows') AS p
                                       UNION ALL
-                                      SELECT e.MapId, e.Candidates FROM OPENJSON(@existing, '$.confirmedRemovals') WITH (MapId int '$.mapId', Candidates int '$.candidates') AS e
+                                      SELECT e.MapId, e.Candidates, e.[Rows] FROM OPENJSON(@existing, '$.confirmedRemovals') WITH (MapId int '$.mapId', Candidates int '$.candidates', [Rows] nvarchar(64) '$.rows') AS e
                                        WHERE JSON_VALUE(@existing, '$.confirmRemoval') = N'true') AS c
                                 GROUP BY c.MapId
                                 FOR JSON PATH), N'[]'))),

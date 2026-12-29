@@ -1,5 +1,8 @@
 // src/Ecr.Application/Integration/SourceEvents/SourceEventSyncOutcome.cs
 using System.Globalization;
+using System.Security.Cryptography;
+using System.Text;
+using System.Text.Json.Serialization;
 using Ecr.Application.Ports;
 
 namespace Ecr.Application.Integration.SourceEvents;
@@ -16,17 +19,22 @@ namespace Ecr.Application.Integration.SourceEvents;
 /// ✎ Аудит 31.10 (G3): заблоковані мапінги поіменно — саме їх (і не більше кандидатів) підтверджує людина
 /// (<c>POST …/source-events/sync</c> з <c>confirmRemovals</c>); <c>null</c> — конверт до цієї правки.
 /// </param>
+/// <param name="Changed">A removal was confirmed for this run, but the events have changed since: that is why it is asked again.</param>
 public sealed record SourceEventRemovalBlock(
-    int Maps, int Candidates, int Limit, int Linked, IReadOnlyList<SourceEventRemovalConfirmation>? PerMap = null);
+    int Maps, int Candidates, int Limit, int Linked, IReadOnlyList<SourceEventRemovalConfirmation>? PerMap = null, bool? Changed = null);
 
 /// <summary>
 /// ✎ Аудит 31.10 (G3): підтвердження масового видалення, прив'язане до того, що людина бачила: мапінг і скільки
-/// кандидатів на видалення в ньому було заблоковано. Задача видаляє понад ліміт лише в цьому мапінгу й лише якщо
-/// кандидатів зараз не більше; інакше — звичайні межі й новий банер.
+/// кандидатів на видалення в ньому було заблоковано. The job removes beyond the limit only in this mapping, and only
+/// exactly the rows that were shown; otherwise the ordinary limits hold and it asks again.
 /// </summary>
 /// <param name="MapId">Мапінг подій.</param>
 /// <param name="Candidates">Скільки рядків людина погодилась видалити (кандидатів у заблокованому прогоні).</param>
-public sealed record SourceEventRemovalConfirmation(int MapId, int Candidates);
+/// <param name="Rows">Which rows these are (<see cref="SourceEventSyncOutcome.RowsOf"/>), as it came with the block; without it nothing beyond the limit is removed.</param>
+public sealed record SourceEventRemovalConfirmation(
+    int MapId,
+    int Candidates,
+    [property: JsonIgnore(Condition = JsonIgnoreCondition.WhenWritingNull)] string? Rows = null);
 
 /// <summary>
 /// Підсумок синку подій (<c>SourceEventSyncJob</c>) у СИРОМУ конверті повідомлення задачі: ключ і параметри
@@ -54,18 +62,59 @@ public static class SourceEventSyncOutcome
     /// <summary>Параметр: зв'язків-з-рядками у вікні.</summary>
     public const string RemovalLinkedParam = "removalLinked";
 
-    /// <summary>✎ Аудит 31.10 (G3): параметр «мапінг:кандидати» заблокованих мапінгів через кому.</summary>
+    /// <summary>Parameter: mappings whose removal was confirmed for other rows than those that are missing now; absent - none.</summary>
+    public const string RemovalChangedParam = "removalChanged";
+
+    /// <summary>Length of <see cref="RowsOf"/>: short, because the summary of a run has room for 400 characters.</summary>
+    public const int RowsLength = 8;
+
+    /// <summary>✎ Аудит 31.10 (G3): параметр «мапінг:кандидати:rows» заблокованих мапінгів через кому.</summary>
     public const string RemovalMapsParam = "removalMaps";
 
     /// <summary>Стеля підтверджень в одному запиті (мапінгів однієї сутності).</summary>
     public const int MaxConfirmations = 200;
 
-    /// <summary>Значення <see cref="RemovalMapsParam"/>: <c>12:37,15:20</c>.</summary>
+    /// <summary>A short name of a set of rows, the same in whatever order they come: another row, one more or one less gives another name.</summary>
+    /// <param name="linkIds">Ids of the links of the events that would be removed.</param>
+    public static string RowsOf(IEnumerable<long> linkIds)
+    {
+        var text = string.Join(',', linkIds.Order().Select(id => id.ToString(CultureInfo.InvariantCulture)));
+        return Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(text)))[..RowsLength].Replace('+', '-').Replace('/', '_');
+    }
+
+    /// <summary>
+    /// Adds <see cref="RemovalMapsParam"/> (<c>12:37:Ab3dE9_x,15:20:…</c>) and, if so, <see cref="RemovalChangedParam"/>. Mappings the message has no
+    /// room for are left out: they are asked about after those that are named.
+    /// </summary>
+    /// <param name="parameters">The other parameters of the summary.</param>
     /// <param name="perMap">Заблоковані мапінги.</param>
-    public static string FormatMaps(IEnumerable<SourceEventRemovalConfirmation> perMap)
-        => string.Join(
-            ',',
-            perMap.Select(m => string.Create(CultureInfo.InvariantCulture, $"{m.MapId}:{m.Candidates}")));
+    /// <param name="changed">How many of them were confirmed for other rows.</param>
+    public static void AddMaps(IDictionary<string, string> parameters, IEnumerable<SourceEventRemovalConfirmation> perMap, int changed)
+    {
+        ArgumentNullException.ThrowIfNull(parameters);
+        ArgumentNullException.ThrowIfNull(perMap);
+        if (changed > 0)
+        {
+            parameters[RemovalChangedParam] = changed.ToString(CultureInfo.InvariantCulture);
+        }
+
+        parameters[RemovalMapsParam] = string.Empty;
+        var room = JobProgressMessageCodec.MaxEncodedLength
+                   - JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(DoneKey, new Dictionary<string, string>(parameters))).Length;
+        var text = new StringBuilder();
+        foreach (var m in perMap)
+        {
+            var one = string.Create(CultureInfo.InvariantCulture, $"{(text.Length > 0 ? "," : "")}{m.MapId}:{m.Candidates}:{m.Rows}");
+            if (text.Length + one.Length > room)
+            {
+                break;
+            }
+
+            text.Append(one);
+        }
+
+        parameters[RemovalMapsParam] = text.ToString();
+    }
 
     /// <summary>Розбирає <see cref="RemovalMapsParam"/>; нерозбірне — пропускається.</summary>
     /// <param name="text">Значення параметра.</param>
@@ -80,11 +129,11 @@ public static class SourceEventSyncOutcome
         foreach (var part in text.Split(',', StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
         {
             var pair = part.Split(':');
-            if (pair.Length == 2
+            if (pair.Length is 2 or 3
                 && int.TryParse(pair[0], NumberStyles.Integer, CultureInfo.InvariantCulture, out var map) && map > 0
                 && int.TryParse(pair[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var count) && count > 0)
             {
-                result.Add(new SourceEventRemovalConfirmation(map, count));
+                result.Add(new SourceEventRemovalConfirmation(map, count, pair.Length == 3 && pair[2].Length > 0 ? pair[2] : null));
             }
         }
 
@@ -117,7 +166,8 @@ public static class SourceEventSyncOutcome
             Number(p, RemovalCountParam) ?? 0,
             Number(p, RemovalLimitParam) ?? 0,
             Number(p, RemovalLinkedParam) ?? 0,
-            p.TryGetValue(RemovalMapsParam, out var perMap) ? ParseMaps(perMap) : null);
+            p.TryGetValue(RemovalMapsParam, out var perMap) ? ParseMaps(perMap) : null,
+            Number(p, RemovalChangedParam) > 0 ? true : null);
     }
 
     private static int? Number(IReadOnlyDictionary<string, string> parameters, string name)

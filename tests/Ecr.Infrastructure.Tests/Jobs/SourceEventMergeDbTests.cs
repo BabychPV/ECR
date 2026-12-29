@@ -56,20 +56,22 @@ public sealed class SourceEventMergeDbTests(SqlServerFixture sql) : DbJobQueueTe
 
     /// <summary>
     /// A person confirmed a removal while a run waits: the run has the confirmation, whichever request came first. Of two numbers for one mapping
-    /// the smaller holds: more than somebody has seen is never removed.
+    /// the smaller holds: more than somebody has seen is never removed. Two that were shown different rows have confirmed none in common (F373).
     /// </summary>
     [Fact]
     public async Task Confirmation_of_a_removal_survives_the_merge()
     {
         var plain = new SourceEventSyncRequest(5);
-        var confirmed = new SourceEventSyncRequest(5, ConfirmRemoval: true, ConfirmedRemovals: [new(3, 40), new(4, 7)]);
-        var other = new SourceEventSyncRequest(5, ConfirmRemoval: true, ConfirmedRemovals: [new(3, 25), new(9, 1)]);
+        var confirmed = new SourceEventSyncRequest(5, ConfirmRemoval: true, ConfirmedRemovals: [new(3, 40, "seen40__"), new(4, 7, "seen7___")]);
+        var other = new SourceEventSyncRequest(5, ConfirmRemoval: true, ConfirmedRemovals: [new(3, 25, "seen25__"), new(9, 1)]);
+        var again = new SourceEventSyncRequest(5, ConfirmRemoval: true, ConfirmedRemovals: [new(3, 40, "seen40__")]);
         // A list without the confirmation itself opens nothing.
         var unconfirmed = new SourceEventSyncRequest(5, ConfirmedRemovals: [new(8, 1000)]);
 
         foreach (var (one, two, expected) in new[]
                  {
-                     (plain, confirmed, "3:40 4:7"), (confirmed, other, "3:25 4:7 9:1"), (unconfirmed, confirmed, "3:40 4:7"), (plain, plain, "-"),
+                     (plain, confirmed, "3:40:seen40__ 4:7:seen7___"), (confirmed, other, "3:25: 4:7:seen7___ 9:1:"),
+                     (unconfirmed, confirmed, "3:40:seen40__ 4:7:seen7___"), (confirmed, again, "3:40:seen40__ 4:7:seen7___"), (plain, plain, "-"),
                  })
         {
             Assert.Equal(expected, Confirmed(await MergedAsync(one, two)));
@@ -80,7 +82,7 @@ public sealed class SourceEventMergeDbTests(SqlServerFixture sql) : DbJobQueueTe
 
         static string Confirmed(SourceEventSyncRequest request) => !request.ConfirmRemoval
             ? "-"
-            : string.Join(' ', (request.ConfirmedRemovals ?? []).OrderBy(c => c.MapId).Select(c => $"{c.MapId}:{c.Candidates}"));
+            : string.Join(' ', (request.ConfirmedRemovals ?? []).OrderBy(c => c.MapId).Select(c => $"{c.MapId}:{c.Candidates}:{c.Rows}"));
     }
 
     private async Task<string> MergedAsync(string first, string second) => Text(await MergedAsync(Request(first), Request(second)));

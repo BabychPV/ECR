@@ -100,7 +100,7 @@ public sealed partial class SourceEventSyncJob(
     /// ✎ Аудит 31.10 (G3): підтверджені людиною блоки — мапінг → скільки кандидатів вона погодилась видалити. Голого
     /// «підтверджено» більше немає: понад ліміт видаляється лише в цих мапінгах і не більше показаного.
     /// </summary>
-    private Dictionary<int, int> _confirmedRemovals = [];
+    private Dictionary<int, SourceEventRemovalConfirmation> _confirmedRemovals = [];
     private int _actorUserId;
 
     /// <summary>Code of the source of this run, for the journal of changes.</summary>
@@ -151,7 +151,7 @@ public sealed partial class SourceEventSyncJob(
         _confirmedRemovals = request.ConfirmRemoval && request.ConfirmedRemovals is { } confirmed
             ? confirmed.Where(c => c.MapId > 0 && c.Candidates > 0)
                 .GroupBy(c => c.MapId)
-                .ToDictionary(g => g.Key, g => g.First().Candidates)
+                .ToDictionary(g => g.Key, g => g.First())
             : [];
         _actorUserId = await db.Users
             .AsNoTracking()
@@ -372,34 +372,29 @@ public sealed partial class SourceEventSyncJob(
                 .ConfigureAwait(false);
         }
 
-        await progress
-            .ReportKeyAsync(
-                100,
-                SourceEventSyncOutcome.DoneKey,
-                new Dictionary<string, string>(StringComparer.Ordinal)
-                {
-                    ["created"] = Text(totals.Created),
-                    ["updated"] = Text(totals.Updated),
-                    ["keptManual"] = Text(totals.KeptManual),
-                    ["missing"] = Text(totals.Missing),
-                    ["open"] = Text(totals.Open),
-                    ["unmapped"] = Text(totals.Unmapped),
-                    ["closed"] = Text(totals.Closed),
-                    ["pending"] = Text(totals.Pending),
+        var done = new Dictionary<string, string>(StringComparer.Ordinal)
+        {
+            ["created"] = Text(totals.Created),
+            ["updated"] = Text(totals.Updated),
+            ["keptManual"] = Text(totals.KeptManual),
+            ["missing"] = Text(totals.Missing),
+            ["open"] = Text(totals.Open),
+            ["unmapped"] = Text(totals.Unmapped),
+            ["closed"] = Text(totals.Closed),
+            ["pending"] = Text(totals.Pending),
 
-                    // D-464: поданий аркуш і заблоковане масове видалення — для кнопки «Підтвердити видалення»
-                    // (`JobStatus.EventRemovalBlocked` читає їх із сирого конверта).
-                    [SourceEventSyncOutcome.SheetLockedParam] = Text(totals.SheetLocked),
-                    [SourceEventSyncOutcome.RemovalBlockedParam] = Text(totals.RemovalBlocked),
-                    [SourceEventSyncOutcome.RemovalCountParam] = Text(totals.BlockedCandidates),
-                    [SourceEventSyncOutcome.RemovalLimitParam] = Text(totals.BlockedLimit),
-                    [SourceEventSyncOutcome.RemovalLinkedParam] = Text(totals.BlockedLinked),
+            // D-464: поданий аркуш і заблоковане масове видалення — для кнопки «Підтвердити видалення»
+            // (`JobStatus.EventRemovalBlocked` читає їх із сирого конверта).
+            [SourceEventSyncOutcome.SheetLockedParam] = Text(totals.SheetLocked),
+            [SourceEventSyncOutcome.RemovalBlockedParam] = Text(totals.RemovalBlocked),
+            [SourceEventSyncOutcome.RemovalCountParam] = Text(totals.BlockedCandidates),
+            [SourceEventSyncOutcome.RemovalLimitParam] = Text(totals.BlockedLimit),
+            [SourceEventSyncOutcome.RemovalLinkedParam] = Text(totals.BlockedLinked),
+        };
 
-                    // ✎ Аудит 31.10 (G3): заблоковані мапінги поіменно — підтвердження прив'язується саме до них.
-                    [SourceEventSyncOutcome.RemovalMapsParam] = SourceEventSyncOutcome.FormatMaps(totals.BlockedMaps),
-                },
-                ct)
-            .ConfigureAwait(false);
+        // ✎ Аудит 31.10 (G3): заблоковані мапінги поіменно — підтвердження прив'язується саме до них.
+        SourceEventSyncOutcome.AddMaps(done, totals.BlockedMaps, totals.RemovalChanged);
+        await progress.ReportKeyAsync(100, SourceEventSyncOutcome.DoneKey, done, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -1353,9 +1348,11 @@ public sealed partial class SourceEventSyncJob(
         var linkedWithRows = links.Count(l => l.HasRow && l.StartUtc >= from && l.StartUtc < to);
         var exceeds = ExceedsRemovalLimit(rows.Count, linkedWithRows, out var limit);
 
-        // ✎ Аудит 31.10 (G3): підтвердження діє лише на ЦЕЙ мапінг і лише якщо кандидатів не більше, ніж людина бачила;
-        // інакше — звичайні межі й новий банер із новими числами.
-        var confirmedHere = _confirmedRemovals.TryGetValue(map.Id, out var confirmedCount) && rows.Count <= confirmedCount;
+        // ⛔ F373: a confirmation is for the rows a person has seen in this mapping. A run that comes again, after a failure or a restart, may find
+        // others missing, and as many of them: then the ordinary limits hold, and it asks again and says why.
+        var shown = new SourceEventRemovalConfirmation(map.Id, rows.Count, SourceEventSyncOutcome.RowsOf(rows.Select(r => r.Link.Id)));
+        var confirmed = _confirmedRemovals.GetValueOrDefault(map.Id);
+        var confirmedHere = confirmed == shown;
         if (exceeds && !confirmedHere)
         {
             events.Add(new CoverageEvent(
@@ -1368,7 +1365,8 @@ public sealed partial class SourceEventSyncJob(
             totals.BlockedCandidates += rows.Count;
             totals.BlockedLimit += limit;
             totals.BlockedLinked += linkedWithRows;
-            totals.BlockedMaps.Add(new SourceEventRemovalConfirmation(map.Id, rows.Count));
+            totals.BlockedMaps.Add(shown);
+            totals.RemovalChanged += confirmed is null ? 0 : 1;
             LogRemovalLimit(_logger, map.Id, rows.Count, linkedWithRows, MaxRemovalsPerRun);
             return new RemovalDecision([], [], true);
         }
@@ -2750,6 +2748,9 @@ public sealed partial class SourceEventSyncJob(
 
         /// <summary>✎ Аудит 31.10 (G3): заблоковані мапінги й їхні кандидати — для прив'язаного підтвердження.</summary>
         public List<SourceEventRemovalConfirmation> BlockedMaps { get; } = [];
+
+        /// <summary>How many of them were confirmed for other rows.</summary>
+        public int RemovalChanged { get; set; }
 
         /// <summary>D-464: подій не записано через поданий/затверджений аркуш.</summary>
         public int SheetLocked { get; set; }

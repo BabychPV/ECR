@@ -2,7 +2,6 @@
 using System.Reflection;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
-using System.Text.Json.Nodes;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -77,7 +76,7 @@ public static partial class QuartzDelayedJobRecovery
             try
             {
                 var delay = row.DueAt - clock.UtcNow;
-                using var payload = JsonDocument.Parse(type == typeof(ISourceEventSyncJob) ? WithoutConfirmedRemoval(row.Payload) : row.Payload);
+                using var payload = JsonDocument.Parse(row.Payload);
                 var enqueue = EnqueueMethod.MakeGenericMethod(type);
                 var task = (Task<string>)enqueue.Invoke(
                     scheduler,
@@ -121,23 +120,6 @@ public static partial class QuartzDelayedJobRecovery
         }
 
         return recovered;
-    }
-
-    /// <summary>
-    /// A person has confirmed the removal of the rows seen then. The job may have run already, and by now other rows may be gone from the source: the
-    /// second run asks again.
-    /// </summary>
-    /// <param name="payload">Payload of the stored job.</param>
-    private static string WithoutConfirmedRemoval(string payload)
-    {
-        if (JsonNode.Parse(payload, new JsonNodeOptions { PropertyNameCaseInsensitive = true }) is not JsonObject request)
-        {
-            return payload;
-        }
-
-        request.Remove(nameof(SourceEventSyncRequest.ConfirmRemoval));
-        request.Remove(nameof(SourceEventSyncRequest.ConfirmedRemovals));
-        return request.ToJsonString();
     }
 
     /// <summary>Ціль із ключа задачі <c>Тип~ціль~GUID</c>; <c>null</c> — ключ без цілі.</summary>
