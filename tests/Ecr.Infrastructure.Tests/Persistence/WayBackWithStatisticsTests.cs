@@ -13,17 +13,26 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// </summary>
 /// <remarks>
 /// Mutation: take <c>ColumnStatisticsSql.Drop</c> out of the way back of JD01 or PP01 - red. The target is the file the package reads, so a new migration that
-/// removes a column on its way back is covered too.
+/// removes a column on its way back is covered too. Right after a hand-over nothing is newer than that release, so the test goes back to
+/// <see cref="BeforeTheColumns"/> at least: otherwise it would go nowhere and be green.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 public sealed class WayBackWithStatisticsTests
 {
+    /// <summary>The last migration before JD01 and PP01, which add columns.</summary>
+    private const string BeforeTheColumns = "20261226120000_UL01UnitLimits";
+
     [Fact]
     public async Task Statistics_on_every_column_stop_neither_the_way_back_nor_the_next_update()
     {
         var target = (await File.ReadAllTextAsync(Path.Combine(RepositoryRoot(), "tools", "previous-release-migration.txt"))).Trim();
+        if (string.CompareOrdinal(target, BeforeTheColumns) > 0)
+        {
+            target = BeforeTheColumns;
+        }
+
         var own = SqlServerFixture.WithOwnDatabase("_wayback");
         await own.InitializeAsync();
         try
