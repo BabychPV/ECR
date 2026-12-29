@@ -213,8 +213,11 @@ jobs:
           - part: core-jobs-2
             only: "-Only 'Складання','Тести Infrastructure (Jobs 2)'"
             build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
-          - part: core-reporting
-            only: "-Only 'Складання','Тести Infrastructure (Reporting)'"
+          - part: core-reporting-1
+            only: "-Only 'Складання','Тести Infrastructure (Reporting 1)'"
+            build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
+          - part: core-reporting-2
+            only: "-Only 'Складання','Тести Infrastructure (Reporting 2)'"
             build: "-BuildProject 'tests/Ecr.Infrastructure.Tests'"
           - part: scenarios
             only: "-Only 'Складання','Сценарії директиви №09 (довідково)'"

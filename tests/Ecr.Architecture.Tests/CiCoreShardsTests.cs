@@ -5,8 +5,8 @@ using Xunit;
 namespace Ecr.Architecture.Tests;
 
 /// <summary>
-/// ✎ 2026-11-30 (ci-core-timeout): <c>Ecr.Infrastructure.Tests</c> іде шістьма кроками конвеєра
-/// («Тести .NET», Persistence 1, Persistence 2, Jobs 1, Jobs 2, Reporting). Сторож рахує за сирцями, що КОЖЕН тестовий клас
+/// ✎ 2026-11-30 (ci-core-timeout): <c>Ecr.Infrastructure.Tests</c> іде сімома кроками конвеєра
+/// («Тести .NET», Persistence 1, Persistence 2, Jobs 1, Jobs 2, Reporting 1, Reporting 2). Сторож рахує за сирцями, що КОЖЕН тестовий клас
 /// проєкту потрапляє рівно в один крок: не випадає й не дублюється, і що кожен новий крок не порожній.
 /// </summary>
 /// <remarks>
@@ -24,7 +24,8 @@ public sealed partial class CiCoreShardsTests
         "Тести Infrastructure (Persistence 2)",
         "Тести Infrastructure (Jobs 1)",
         "Тести Infrastructure (Jobs 2)",
-        "Тести Infrastructure (Reporting)",
+        "Тести Infrastructure (Reporting 1)",
+        "Тести Infrastructure (Reporting 2)",
     ];
 
     [GeneratedRegex(@"(?m)^\s*namespace\s+([A-Za-z0-9_.]+)")]

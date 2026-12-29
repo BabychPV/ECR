@@ -395,12 +395,22 @@ Step 'Тести Infrastructure (Jobs 2)' {
     }
 }
 
-Step 'Тести Infrastructure (Reporting)' {
+# 2026-12-29: two parts. As one it had 712 tests and took 39 of the 40 minutes of its job (run 52478690819), and was cut off once
+# (52474528091). Part 1: the classes ReportViewW*, ReportViewY* and DocumentCells* (about 45 % of the time); part 2: all the others.
+Step 'Тести Infrastructure (Reporting 1)' {
     if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
 
     & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
         --logger 'console;verbosity=normal' `
-        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Reporting.'
+        --filter '(FullyQualifiedName~Ecr.Infrastructure.Tests.Reporting.ReportViewW|FullyQualifiedName~Ecr.Infrastructure.Tests.Reporting.ReportViewY|FullyQualifiedName~Ecr.Infrastructure.Tests.Reporting.DocumentCells)'
+}
+
+Step 'Тести Infrastructure (Reporting 2)' {
+    if ($TestSql) { $env:ECR_TEST_SQL = $TestSql }
+
+    & dotnet test (Join-Path $root 'tests/Ecr.Infrastructure.Tests') --no-build -v q --nologo `
+        --logger 'console;verbosity=normal' `
+        --filter 'FullyQualifiedName~Ecr.Infrastructure.Tests.Reporting.&FullyQualifiedName!~Ecr.Infrastructure.Tests.Reporting.ReportViewW&FullyQualifiedName!~Ecr.Infrastructure.Tests.Reporting.ReportViewY&FullyQualifiedName!~Ecr.Infrastructure.Tests.Reporting.DocumentCells'
 }
 
 # ⛔ `Ecr.Infrastructure.Tests.Persistence.*` — окремий крок (✎ 2026-10-19, CI-борг:
