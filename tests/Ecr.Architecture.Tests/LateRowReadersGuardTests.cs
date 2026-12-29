@@ -144,7 +144,6 @@ public sealed class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/PermitDataMonthsReader.cs"] = (Use.Open, 1, "Months with data for a permit: shared numbers of a late row lie in the first month."),
         ["src/Ecr.Infrastructure/Persistence/ArchivedEntryUsage.cs"] = (Use.Whole, 8, "Is an entry used by any archived row; two places ask whether PermitStore counts the live copy already, a late row like any other: it counts those too (F308)."),
         ["src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs"] = (Use.Whole, 3, "Is a permit used by any row."),
-        ["src/Ecr.Infrastructure/Persistence/PermitTaskStore.All.cs"] = (Use.Whole, 1, "The same question for everybody at once, as PermitTaskStore.cs asks it: the row of a cell."),
         ["src/Ecr.Infrastructure/Persistence/PermitTaskStore.cs"] = (Use.Whole, 4, "Does a row still need its permit replaced: a late row is no part of the approved month, but the months after it need the permit. Two places are the row, by its cell and by its history; the other two are the same row in a later month."),
         ["src/Ecr.Infrastructure/Persistence/PermitStore.cs"] = (Use.Whole, 4, "Documents that use a permit."),
         ["src/Ecr.Infrastructure/Persistence/ProjectPurgeStore.cs"] = (Use.Whole, 1, "Deletes a project."),

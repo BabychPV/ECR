@@ -140,10 +140,10 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
             ON g.PermitId = u.Id;
         """;
 
-    private static readonly string Batch = Compose(AskedProjects, CellsOfEach, ChecksOfEach, PlacesOfPermits);
+    private static readonly string Batch = Compose(AskedProjects, PlacesOfPermits);
 
-    /// <summary>The batch: which projects, how the cells are found and checked, and what it answers.</summary>
-    private static string Compose(string projects, string cells, string checks, string answer) => $"""
+    /// <summary>The batch: which projects, and what it answers.</summary>
+    private static string Compose(string projects, string answer) => $"""
         -- Due, and no renewal of the same number lasts longer than the time that is asked for: one that has ended, or ends soon too, replaces
         -- nothing, and it is not named itself when no document has it. The lasting ones of a number come first, so the maximum so far is the one of
         -- all. LastDay: the last day in force that open work can need.
@@ -247,7 +247,7 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
             -- found: every document was read for one cell (F352).
             DECLARE @cell TABLE (PermitId int NOT NULL, DocumentId bigint NOT NULL, ProjectId int NOT NULL, PeriodKey int NOT NULL, SheetCopyId bigint NULL,
                                  RowKey nvarchar(100) NOT NULL, ColumnDefId int NOT NULL, Mode tinyint NOT NULL);
-        {cells}
+        {CellsOfEach}
             IF @most < 2147483647
                 INSERT @place (PermitId, PeriodKey)
                 SELECT PermitId, 0 FROM @header GROUP BY PermitId HAVING COUNT(*) >= @most
@@ -299,7 +299,7 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                  WHERE o.Id <> o.SourceId;
             END;
 
-        {checks}
+        {ChecksOfEach}
 
             -- The permit is the last one in the history of a row that is still there.
             INSERT @place (PermitId, DocumentId, PeriodKey, ColumnDefId)

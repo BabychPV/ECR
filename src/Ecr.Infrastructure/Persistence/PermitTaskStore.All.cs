@@ -10,43 +10,14 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
-/// F354: the same question for everybody at once. The batch is the one of the reader's own question; only the cells are read together: with all of them known,
-/// the server chooses the joins by their real number. The checks stay one row at a time: for all rows together they took four times as long.
+/// F354: the same question for everybody at once, with the batch of the reader's own question: other projects, another answer. To read the cells of all permits
+/// together costs fewer pages, but more time where it counts: 109 s of processor time instead of 47 s for a million cells. The checks of all rows together
+/// took four times as long as those of one row at a time.
 /// </summary>
 public sealed partial class PermitTaskStore
 {
     /// <summary>All projects that are still worked on.</summary>
     private const string AllProjects = "FROM (SELECT p.Id, p.PeriodKind FROM doc.Project AS p WHERE p.Status <> @archived) AS pr";
-
-    /// <summary>The cells of all permits first, by the index; then their rows, tables and documents.</summary>
-    private const string CellsAtOnce = $"""
-        DECLARE @hit TABLE (PeriodKey int NOT NULL, TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, PermitId int NOT NULL,
-                            PRIMARY KEY (PeriodKey, TableRowId, ColumnDefId));
-        INSERT @hit (PeriodKey, TableRowId, ColumnDefId, PermitId)
-        SELECT cv.PeriodKey, cv.TableRowId, cv.ColumnDefId, u.Id
-          FROM @due AS u
-         CROSS JOIN (SELECT DISTINCT p.PeriodKey FROM @period AS p WHERE p.IsOpen = 1 OR (p.PeriodKey = p.FirstOfYear AND p.YearOpenUntil IS NOT NULL)) AS m
-         INNER LOOP JOIN doc.CellValue AS cv ON cv.PeriodKey = m.PeriodKey AND cv.ValueRegistryEntryId = u.Id;
-        INSERT @cell (PermitId, DocumentId, ProjectId, PeriodKey, SheetCopyId, RowKey, ColumnDefId, Mode)
-        SELECT u.Id, d.Id, d.ProjectId, cv.PeriodKey, ti.SheetCopyId, r.RowKey, cv.ColumnDefId,
-               CASE WHEN k.Mode = 2 AND ti.PeriodKey <> per.FirstOfYear THEN 0 ELSE k.Mode END
-          FROM @hit AS cv
-          JOIN @due AS u ON u.Id = cv.PermitId
-          JOIN doc.TableRow AS r ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
-          JOIN doc.TableInstance AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
-          JOIN doc.Document AS d ON d.Id = ti.DocumentId
-          JOIN @period AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = cv.PeriodKey
-          JOIN cfg.ColumnDef AS c ON c.Id = cv.ColumnDefId AND c.IsDeleted = 0
-          JOIN cfg.TableDef AS t ON t.Id = ti.TableDefId AND t.IsDeleted = 0
-          JOIN cfg.SheetDef AS sh ON sh.Id = t.SheetDefId AND sh.IsDeleted = 0
-          JOIN cfg.TemplateVersion AS v ON v.Id = sh.TemplateVersionId
-         CROSS APPLY (SELECT {ModeOfTable} AS Mode) AS k
-         WHERE {NeededMonth} AND NOT EXISTS (
-               SELECT 1 FROM doc.DocumentSheet AS h JOIN cfg.SheetDef AS hs ON hs.Id = h.SheetDefId
-                WHERE h.DocumentId = ti.DocumentId AND h.IsIncluded = 0
-                  AND (h.Id = ti.SheetCopyId OR (ti.SheetCopyId IS NULL AND h.CopyOfId IS NULL AND hs.Code = sh.Code)))
-        OPTION (RECOMPILE);
-        """;
 
     /// <summary>
     /// The permits, then for each of them only what the rights are decided by. The document that stands for the others is the same for all permits, so the
@@ -68,7 +39,7 @@ public sealed partial class PermitTaskStore
         OPTION (RECOMPILE);
         """;
 
-    private static readonly string BatchOfAll = Compose(AllProjects, CellsAtOnce, ChecksOfEach, PermitsAndPlaces);
+    private static readonly string BatchOfAll = Compose(AllProjects, PermitsAndPlaces);
 
     /// <inheritdoc />
     public Task<PermitTaskIndex> SearchAllAsync(IReadOnlyCollection<int> registryDefIds, DateOnly today, DateOnly lastEnd, CancellationToken ct)
