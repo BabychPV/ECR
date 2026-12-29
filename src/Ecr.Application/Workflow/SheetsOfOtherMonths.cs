@@ -69,7 +69,7 @@ public static class SheetsOfOtherMonths
             [
                 .. others.Where(s => (version is null || s.TemplateVersionId == version) && s.Tables.Any(t => linked.Contains(t.Id))).Select(s => s.Id),
             ];
-            return there.Count == 0 && version is not null ? null : [.. there, sheet];
+            return there.Count == 0 ? null : [.. there, sheet];
         };
     }
 }
