@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Globalization;
 using System.Text.Json;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -101,12 +102,20 @@ public sealed partial class PermitUsageAfterMoveTests
     /// Rows and permits of other projects cost a question about this one nothing: ten times as many of them, the same pages. The server used to copy all rows
     /// of the database into a temporary index first, and to ask of every permit in the history whether its row is alive. The history itself is read whole.
     /// </summary>
-    [Fact]
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2_500)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Rows_of_other_projects_are_not_read()
+    public async Task Rows_of_other_projects_are_not_read(int unusedPermitsOfType)
     {
         var world = await CostWorldAsync(1, oldVersions: 3);
+        await using (var more = sql.CreateContext())
+        {
+            more.RegistryEntries.AddRange(Enumerable.Range(1, unusedPermitsOfType).Select(i => new RegistryEntry(world.RegistryId, EcrCode.Create($"U{i}"), Text($"U-{i}"))));
+            await more.SaveChangesAsync();
+        }
+
         var foreign = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Months[1], columnCount: 1, rowCount: 5);
         var permit = (await PermitsAsync(1)).Ids[0];
         var prefix = $"CR{Guid.NewGuid():N}"[..10];

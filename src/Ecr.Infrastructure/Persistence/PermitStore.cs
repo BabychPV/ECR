@@ -486,22 +486,23 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, typeOf.Keys, ct).ConfigureAwait(false);
         var entries = PermitHistoryUsage.Entries(typeOf.Keys);
 
-        // ⛔ B56: історія дозволів (j) — як у CountUsedInDocumentsAsync; пари (тип, документ), не сегменти.
-        var fromHistory = await (
+        // The same rule as in CountUsedInDocumentsAsync, asked by the permits; the type of each is known already. With the registry joined by its type
+        // instead, SQL Server 2019 copied the history or the documents of all projects into a temporary index for a question about one document.
+        var permits = typeOf.Keys.ToList();
+        var ofPermits = await (
                 from s in PermitHistoryUsage.LiveSegments(db, tables, entries)
-                join e in db.RegistryEntries.AsNoTracking() on s.RegistryEntryId equals e.Id
-                where !e.IsDeleted && types.Contains(e.RegistryDefId)
+                where EF.Parameter(permits).Contains(s.RegistryEntryId)
                 join d in db.Documents.AsNoTracking() on s.DocumentId equals d.Id
                 where projects == null || projects.Contains(d.ProjectId)
-                select new { Type = e.RegistryDefId, Document = d.Id })
+                select new { Permit = s.RegistryEntryId, Document = d.Id })
             .Union(
                 from part in PermitHistoryUsage.LiveParts(db, tables, entries)
-                join e in db.RegistryEntries.AsNoTracking() on part.RegistryEntryId equals e.Id
-                where !e.IsDeleted && types.Contains(e.RegistryDefId)
+                where EF.Parameter(permits).Contains(part.RegistryEntryId)
                 join d in db.Documents.AsNoTracking() on part.DocumentId equals d.Id
                 where projects == null || projects.Contains(d.ProjectId)
-                select new { Type = e.RegistryDefId, Document = d.Id })
+                select new { Permit = part.RegistryEntryId, Document = d.Id })
             .ToListAsync(ct).ConfigureAwait(false);
+        var fromHistory = ofPermits.Select(u => new { Type = typeOf[u.Permit], u.Document });
 
         var fromArchive = (await ArchivedDocumentsAsync(typeOf.Keys, projects, tables, ct).ConfigureAwait(false))
             .Select(a => new { Type = typeOf[a.EntryId], Document = a.DocumentId });
