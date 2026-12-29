@@ -16,7 +16,9 @@ namespace Ecr.Infrastructure.Persistence;
 /// </summary>
 /// <remarks>
 /// A million cells are 47 seconds, near the limit of a command. So the permits are searched for in parts of <see cref="CellsOfPart"/> cells: more cells are more
-/// parts, not longer ones. The smallest part is one permit.
+/// parts, not longer ones.
+/// ⚠ The smallest part is one permit: one with more than about 600,000 cells in open months does not fit into <see cref="PartTimeoutSeconds"/>, and then the
+/// search fails for everybody. The log of <c>PermitTaskPlacesCache</c> says so; the way out is to split such a permit by its months.
 /// </remarks>
 public sealed partial class PermitTaskStore
 {

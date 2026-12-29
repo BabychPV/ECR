@@ -427,7 +427,7 @@ public sealed partial class PermitTaskPlacesCache(
     [LoggerMessage(Level = LogLevel.Warning, Message = "Permits of all projects for the number of tasks: a part failed, attempt {Attempt}.")]
     private static partial void LogStepFailed(ILogger logger, Exception error, int attempt);
 
-    [LoggerMessage(Level = LogLevel.Error, Message = "Permits of all projects for the number of tasks: the search failed.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Permits of all projects for the number of tasks: the search failed. If a part times out each time: one permit with more than about 600,000 cells in open months does not fit into a part.")]
     private static partial void LogSearchFailed(ILogger logger, Exception error);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Permits of one reader for the number of tasks: the look failed after a long time.")]
