@@ -18,7 +18,7 @@ import { clearInspectedCell, publishInspectedCell, type InspectedCell } from '..
  * Кожна гілка — у парі з копією на місяць (як до L7).
  *
  * ⛔ Мутаційний доказ (READY): умова чипа місяця `yearLayout &&` → `false &&`; `periodLabel` → завжди місяць;
- * `year={yearLayout}` журналу → `false`; рядок «Period» Info `year === undefined` → завжди `[]`; `yearTableIssues` →
+ * `year={yearLayout}` журналу → `false`; рядок «Period» Info `year === undefined` → завжди `[]`; `issueTableCounts` →
  * `tables/status`.
  */
 

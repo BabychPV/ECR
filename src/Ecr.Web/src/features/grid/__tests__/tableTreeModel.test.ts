@@ -7,6 +7,7 @@ import {
   resolveTable,
   tableNumber,
   tableUrlKey,
+  withIssueCounts,
 } from '../tableTreeModel';
 import { filterTableTree, sheetProgress } from '../tableTreeFilter';
 
@@ -49,6 +50,22 @@ describe('fillStateOf', () => {
     ['нуль помилок — не помилка', status(1, 10, 10, 0, 3), 'filled'],
   ] as const)('%s', (_name, given, expected) => {
     expect(fillStateOf(given)).toBe(expected);
+  });
+});
+
+describe('withIssueCounts (F361): the tree counts as Issues does', () => {
+  const raw = [status(1, 5, 5, 2, 0), status(2, 5, 5, 0, 0)];
+
+  it('the numbers of the model replace the raw ones, with the state of the table', () => {
+    const items = buildTableTree([table(1), table(2)], withIssueCounts(raw, [table(1), table(2)], { '101': { errors: 0, warnings: 0 }, '102': { errors: 1, warnings: 1 } }));
+
+    expect(items.map(({ state, errors, warnings }) => [state, errors, warnings])).toEqual([['filled', 0, 0], ['error', 1, 1]]);
+  });
+
+  it('without the model, or for a table it does not know, the raw numbers stay', () => {
+    expect(withIssueCounts(raw, [table(1)], undefined)).toBe(raw);
+    expect(withIssueCounts(raw, [table(1)], { '101': { errors: 1, warnings: 0 } })?.map((row) => row.errorCount)).toEqual([1, 0]);
+    expect(withIssueCounts(undefined, [table(1)], {})).toBeUndefined();
   });
 });
 

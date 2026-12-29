@@ -1213,6 +1213,24 @@ export function issueSummary(issues: DocumentIssues, activeSheet: string | null)
   return { sheet, document };
 }
 
+/**
+ * F361: the issues of ONE table, for its Info and the navigator: the same items and the same numbers as in the list, so they cannot say
+ * something else. An item spread over several tables gives each table its own places.
+ */
+export function issueTableCounts(issues: DocumentIssues, table: DocumentTableDto): IssueCounts {
+  const counts = { errors: 0, warnings: 0 };
+  const sheetKey = sheetTabKey(table.sheetCode, copyFieldsOf(table).sheetCopyId);
+  for (const item of issues.items) {
+    const cells = item.entries.filter((entry) => !entry.pending).flatMap((entry) => (entry.target?.type === 'cell' ? [entry.target] : []));
+    const own = cells.filter((cell) => cell.tableInstanceId === table.tableInstanceId).length;
+    // A calculation cause without cells names no table: its `tableDefId` is only the first table of the sheet.
+    const whole = cells.length > 0 ? own === cells.length : item.kind !== 'calc' && item.tableDefId === table.tableDefId && item.sheetKey === sheetKey;
+    counts[item.severity === 'error' ? 'errors' : 'warnings'] += whole ? item.count : own;
+  }
+
+  return counts;
+}
+
 export function issueTotals(issues: DocumentIssues, activeSheet: string | null): IssueTotals {
   const { sheet, document } = issueSummary(issues, activeSheet);
 

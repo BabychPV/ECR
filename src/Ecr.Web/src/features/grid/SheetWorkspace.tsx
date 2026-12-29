@@ -20,7 +20,8 @@ import { useSheetLiveRefresh } from './liveRefresh/SheetLiveRefresh';
 import { SheetTables, type SheetTablesProps } from './SheetTables';
 import { Icon, tableName } from './tableNavigatorParts';
 import { TableNavigator } from './TableNavigatorSlot';
-import { buildTableTree, findByKey, lastTableStorageKey, resolveTable, tableUrlKey } from './tableTreeModel';
+import { buildTableTree, findByKey, lastTableStorageKey, resolveTable, tableUrlKey, withIssueCounts } from './tableTreeModel';
+import { issueErrorsKey, type PublishedIssues } from '@/features/documents/issues/issueErrorsKey';
 import type { DocumentTableDto } from '@/api/types';
 import { isByMonth, periodOfTable } from '@/features/documents/tablesByMonth';
 import { publishShownTable } from './shownTable';
@@ -144,12 +145,15 @@ export function SheetWorkspace({
   const navigatorOpen = narrow ? openNarrow : !hiddenWide;
   const full = fullParam === '1' && view !== 'all';
 
+  // F361: one count with Issues (published by the inspector). The month of source events is counted by its own status below.
+  const tableIssues = useQuery<PublishedIssues | null>({ queryKey: issueErrorsKey(documentId, periodKey), enabled: false }).data?.tables;
   const statuses = useMemo(() => {
-    if (eventMonth === null || status.data === undefined) return status.data;
+    const counted = withIssueCounts(status.data, tables, tableIssues);
+    if (eventMonth === null || counted === undefined) return counted;
     const events = new Set(tables.filter(isByMonth).map((table) => table.tableDefId));
 
-    return [...status.data.filter((row) => !events.has(row.tableDefId)), ...(monthStatus.data ?? []).filter((row) => events.has(row.tableDefId))];
-  }, [eventMonth, status.data, monthStatus.data, tables]);
+    return [...counted.filter((row) => !events.has(row.tableDefId)), ...(monthStatus.data ?? []).filter((row) => events.has(row.tableDefId))];
+  }, [eventMonth, status.data, monthStatus.data, tables, tableIssues]);
   const items = useMemo(() => buildTableTree(tables, statuses), [tables, statuses]);
 
   // AN-69: "rows without a rule" marks in the tree. A sheet is the original or one copy, so the copy is taken from the tables;
