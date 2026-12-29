@@ -347,9 +347,11 @@ public sealed class ValidateDocumentHandler(
                 var rowIds = rowIdsByInstance.TryGetValue(id, out var r)
                     ? r
                     : extraRows.GetValueOrDefault(id) ?? new Dictionary<string, long>(StringComparer.Ordinal);
+                var answers = (await UnitLimitScope
+                    .ForAsync(instance.SheetCopyId is null ? monthRouter : null, documentId, periodKey, table, ct).ConfigureAwait(false)).Answers(snapshot, table);
                 var found = RequiredInputs.RequiredInputsScanner.Scan(
                     plan, table, snapshot.ColumnsById, cells, rowIds, currentUser.Language,
-                    Math.Max(0, MaxRequiredInputMessages - listed), m => m.Severity != Domain.Enums.ValidationSeverity.Info, out var tableTotal,
+                    Math.Max(0, MaxRequiredInputMessages - listed), m => m.Severity != Domain.Enums.ValidationSeverity.Info && answers(m), out var tableTotal,
                     (cellsByInstance.ContainsKey(id) ? month : extra).LateColumnsOf(id));
                 messages.AddRange(found);
                 listed += found.Count;

@@ -123,6 +123,31 @@ public sealed class ChecksOfTheMonthTests
         Assert.Equal(3, TableValidation.MissingRequiredColumnMessages(table, columns, [], rows).Count);
     }
 
+    /// <summary>
+    /// What is said about the table or a row as a whole, or about a column that is not of the table, is of every month. MUTATION: answer
+    /// <c>false</c> for any of them - red.
+    /// </summary>
+    [Theory]
+    [InlineData("M1", "R1", true)]
+    [InlineData("M2", "R1", false)]
+    [InlineData("COMMON", "R1", true)]
+    [InlineData("M2", null, true)]
+    [InlineData(null, "R1", true)]
+    [InlineData("ELSEWHERE", "R1", true)]
+    public void A_finding_belongs_to_the_month_of_the_cell_it_names(string? column, string? row, bool ofJanuary)
+    {
+        var builder = new TemplateBuilder();
+        var table = builder.Table(builder.Sheet("S"), "T");
+        builder.Column(table, "M1", isMonthColumn: true);
+        var february = builder.Column(table, "M2", isMonthColumn: true);
+        builder.Column(table, "COMMON");
+        var snapshot = builder.Build();
+        var finding = new ValidationMessage(ValidationSeverity.Error, "X", "x", table.Id, row, column, BlocksSave: false);
+
+        Assert.Equal(ofJanuary, new UnitLimitScope(new HashSet<int> { february.Id }, new HashSet<int>(), 1).Answers(snapshot, table)(finding));
+        Assert.True(UnitLimitScope.Everything.Answers(snapshot, table)(finding));
+    }
+
     private static int About(IReadOnlyList<ValidationMessage> found, params ValidationRule[] rules)
         => found.Count(m => rules.Any(r => m.RuleCode == r.Code || m.Params?.GetValueOrDefault("rule") == r.Code));
 
