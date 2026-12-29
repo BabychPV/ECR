@@ -398,10 +398,11 @@ public sealed class GetCellChangesHandler(
         {
             var cell = filter.ColumnDefId!.Value;
             var (certain, open) = await columns.LineageWithDoubtAsync([cell], filter.DocumentId, ct).ConfigureAwait(false);
-            var lineage = certain.GetValueOrDefault(cell) ?? [cell];
+            var same = certain.GetValueOrDefault(cell) ?? [cell];
+            IReadOnlyList<int> lineage = [.. same.Where(readable.MayShowColumn)];
             var own = lineage.ToHashSet();
             var months = readable.MonthColumns([cell], new Dictionary<int, IReadOnlyList<int>> { [cell] = lineage });
-            return (filter with { VisibleColumnIds = lineage, ColumnLineage = lineage, MonthColumns = months }, own, null, MayMiss([cell], open, own));
+            return (filter with { VisibleColumnIds = lineage, ColumnLineage = lineage, MonthColumns = months }, own, null, MayMiss([cell], open, same.ToHashSet()));
         }
 
         var visible = readable.VisibleColumnIds();
@@ -411,11 +412,12 @@ public sealed class GetCellChangesHandler(
         }
 
         var (lineages, inDoubt) = await columns.LineageWithDoubtAsync(visible, filter.DocumentId, ct).ConfigureAwait(false);
-        IReadOnlyList<int> widened = [.. visible.Concat(lineages.Values.SelectMany(v => v)).Distinct().Order()];
+        IReadOnlyList<int> known = [.. visible.Concat(lineages.Values.SelectMany(v => v)).Distinct().Order()];
+        IReadOnlyList<int> widened = [.. known.Where(readable.MayShowColumn)];
         var result = filter with { VisibleColumnIds = widened, MonthColumns = readable.MonthColumns(visible, lineages) };
         var shown = widened.ToHashSet();
         IReadOnlyList<int> asked = visible;
-        var listed = shown;
+        var listed = known.ToHashSet();
 
         // ✎ AC-14: «Column» = логічна колонка. Група — з родоводів ВИДИМИХ колонок, тож прихованих вона не додає.
         if (filter.ColumnDefId is { } picked && LineageGroups(lineages) is { } groups && groups.TryGetValue(picked, out var group))
@@ -424,7 +426,7 @@ public sealed class GetCellChangesHandler(
             (asked, listed) = (members, members.ToHashSet());
             if (members.Count > 1)
             {
-                result = result with { ColumnLineage = members };
+                result = result with { ColumnLineage = [.. members.Where(shown.Contains)] };
             }
         }
 
@@ -501,7 +503,13 @@ public sealed class GetCellChangesHandler(
             return (filter, true);
         }
 
-        return (filter with { PeriodKey = owner.Value }, false);
+        // The columns of other versions as well are asked in the month of the owner.
+        var there = readable?.Scope.InPeriod(owner);
+        IReadOnlyList<int>? Seen(IReadOnlyList<int>? ids) => there is null || ids is null ? ids : [.. ids.Where(there.MayShowColumn)];
+        return (filter with
+        {
+            PeriodKey = owner.Value, VisibleColumnIds = Seen(filter.VisibleColumnIds), ColumnLineage = Seen(filter.ColumnLineage),
+        }, false);
     }
 
     /// <summary>
@@ -566,6 +574,7 @@ public sealed class GetCellChangesHandler(
                         .. o.ColumnDefIds
                             .SelectMany(c => lineages.GetValueOrDefault(c) ?? [c])
                             .Where(allowed.Contains)
+                            .Where(readable.Scope.InPeriod(new PeriodKey(o.PeriodKey)).MayShowColumn)
                             .Distinct()
                             .Order(),
                     ],
@@ -797,6 +806,9 @@ public sealed class GetCellChangesHandler(
         /// <summary>Whether the reader sees the column in a month of the request.</summary>
         public bool CanReadColumn(int columnDefId) => _spans.Any(s => s.Scope.CanReadColumn(columnDefId));
 
+        /// <summary>Whether a change under a column of the lineage may be shown in a month of the request (<see cref="DocumentReadScope.MayShowColumn"/>).</summary>
+        public bool MayShowColumn(int columnDefId) => _spans.Any(s => s.Scope.MayShowColumn(columnDefId));
+
         /// <summary>The columns the reader sees in at least one month of the request.</summary>
         public IReadOnlyList<int> VisibleColumnIds()
             => _spans.Count == 1
@@ -815,7 +827,7 @@ public sealed class GetCellChangesHandler(
             }
 
             var groups = _spans
-                .Select(s => (Span: (s.From, s.To), Seen: columns.Where(s.Scope.CanReadColumn).ToArray()))
+                .Select(s => (Span: (s.From, s.To), Seen: Seen(s.Scope)))
                 .GroupBy(s => string.Join(',', s.Seen), StringComparer.Ordinal)
                 .ToList();
             return groups.Count == 1
@@ -824,10 +836,14 @@ public sealed class GetCellChangesHandler(
                 [
                     .. groups.Select(g => (Spans: g.Select(s => s.Span).ToList(), g.First().Seen))
                         .Where(g => g.Seen.Length > 0)
-                        .Select(g => new CellChangeMonthColumns(
-                            g.Spans,
-                            [.. g.Seen.Concat(g.Seen.SelectMany(c => lineages?.GetValueOrDefault(c) ?? [])).Distinct().Order()])),
+                        .Select(g => new CellChangeMonthColumns(g.Spans, g.Seen)),
                 ];
+
+            int[] Seen(DocumentReadScope month)
+            {
+                var own = columns.Where(month.CanReadColumn).ToList();
+                return [.. own.Concat(own.SelectMany(c => lineages?.GetValueOrDefault(c) ?? [])).Distinct().Where(month.MayShowColumn).Order()];
+            }
         }
     }
 }

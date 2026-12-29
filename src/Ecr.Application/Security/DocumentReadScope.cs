@@ -610,6 +610,17 @@ public sealed class DocumentReadScope
         return readable;
     }
 
+    /// <summary>
+    /// Whether a record under this column may be shown when the reader sees the column that it became: the versions of the project may both be in use, and the
+    /// column of the other one has limits of its own. A column of a version that the project uses no more has none, and goes by the one it became.
+    /// </summary>
+    /// <param name="columnDefId">Column that the lineage of a readable column names.</param>
+    public bool MayShowColumn(int columnDefId) => !_tableOfColumn.ContainsKey(columnDefId) || CanReadColumn(columnDefId);
+
+    /// <summary>The same of a table.</summary>
+    /// <param name="tableDefId">Table that the lineage of a readable table names.</param>
+    public bool MayShowTable(int tableDefId) => !_sheetOfTable.ContainsKey(tableDefId) || CanReadTable(tableDefId);
+
     /// <summary>Чи бачить профіль таблицю цілком.</summary>
     /// <param name="tableDefId">Таблиця версії шаблону.</param>
     /// <remarks>

@@ -13,6 +13,23 @@ namespace Ecr.Application.Workflow;
 /// <param name="columnPaths">Lineage of the tables.</param>
 public sealed class OutOfDateReasons(IDocumentStore documents, IProjectVersionTimeline timeline, IColumnPathMapper columnPaths)
 {
+    /// <summary>The months in which the reader sees a sheet as what it is in the version of each of them.</summary>
+    /// <param name="profile">Rights of the reader.</param>
+    /// <param name="scope">Limits of the reader in the document, for no month.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="months">Months.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<IReadOnlyList<int>> MonthsOfSheetAsync(
+        AccessProfile profile, DocumentReadScope scope, long documentId, int sheetDefId, IReadOnlyCollection<int> months, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        var asked = await SheetsOfOtherMonths
+            .OfTextAsync(profile, scope, documentId, [.. months.Select(m => (sheetDefId, string.Empty, (int?)m))], documents, timeline, columnPaths, ct)
+            .ConfigureAwait(false);
+        return [.. months.Where(m => asked(sheetDefId, m)?.All(scope.InPeriod(new PeriodKey(m)).CanReadSheet) == true)];
+    }
+
     /// <summary>Reads what is needed for all the rows at once; nothing when no reason names a sheet or the reader has no limits.</summary>
     /// <param name="profile">Rights of the reader.</param>
     /// <param name="scope">Limits of the reader in the document, for no month.</param>
