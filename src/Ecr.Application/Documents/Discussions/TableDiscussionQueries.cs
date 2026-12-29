@@ -54,22 +54,24 @@ public sealed class TableDiscussionQueries(
         var all = scope.TableCodes();
         var sheetsOf = all.ToDictionary(c => c, scope.SheetCodesOfTableCode, StringComparer.Ordinal);
         var codes = all.Where(c => sheetsOf[c].Count == 1).ToList();
-        var full = codes.Where(scope.CanReadTableCode).ToList();
+        var byVersion = TableDiscussionAccess.DiffersByVersion(profile, scope);
+        List<int>? periods = byVersion ? await PeriodsAsync().ConfigureAwait(false) : null;
+        bool InAll(Func<PeriodKey, bool> seen) => periods is null || periods.TrueForAll(p => seen(new PeriodKey(p)));
+        var full = codes.Where(c => scope.CanReadTableCode(c) && InAll(p => scope.CanReadTableCodeIn(c, p))).ToList();
         var restricted = new Dictionary<string, IReadOnlyCollection<int>>(StringComparer.Ordinal);
 
         var pairs = all.Where(c => sheetsOf[c].Count > 1)
             .SelectMany(c => sheetsOf[c].Select(s => new TableChatKey(c, s)))
             .ToList();
         var ambiguous = pairs
-            .Where(k => scope.CanReadTableCode(k.TableCode, k.SheetCode!))
+            .Where(k => scope.CanReadTableCode(k.TableCode, k.SheetCode!) && InAll(p => scope.CanReadTableCodeIn(k.TableCode, k.SheetCode!, p)))
             .ToDictionary(k => k, _ => (IReadOnlyCollection<int>?)null);
         var hiddenPairs = pairs.Where(k => !ambiguous.ContainsKey(k)).ToList();
 
         var hidden = codes.Except(full, StringComparer.Ordinal).ToList();
-        if ((hidden.Count > 0 || hiddenPairs.Count > 0) && TableDiscussionAccess.MayBePeriodRestricted(profile))
+        if ((hidden.Count > 0 || hiddenPairs.Count > 0) && (byVersion || TableDiscussionAccess.MayBePeriodRestricted(profile)))
         {
-            var periods = (await store.DocumentPeriodsAsync(documentId, ct).ConfigureAwait(false))
-                .Where(p => new PeriodKey(p).IsValid).ToList();
+            periods ??= await PeriodsAsync().ConfigureAwait(false);
 
             foreach (var pair in hiddenPairs)
             {
@@ -109,6 +111,9 @@ public sealed class TableDiscussionQueries(
                 SummaryKey(r.SheetCode is null ? r.TableCode : r.TableCode + "@" + r.SheetCode, r.SheetCopyKey),
                 r.SheetCode))],
             canWrite);
+
+        async Task<List<int>> PeriodsAsync()
+            => [.. (await store.DocumentPeriodsAsync(documentId, ct).ConfigureAwait(false)).Where(p => new PeriodKey(p).IsValid)];
     }
 
     /// <summary>
