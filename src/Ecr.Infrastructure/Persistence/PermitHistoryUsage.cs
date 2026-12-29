@@ -129,7 +129,7 @@ internal static class PermitHistoryUsage
     /// read whole: the pages follow its size (some 80 records a page), not the documents, rows or permits of others.
     /// </remarks>
     public static IQueryable<PermitSegment> LiveSegments(EcrDbContext db, string tables, string entries)
-        => db.PermitSegments.AsNoTracking().Where(s => s.HeaderFieldDefId != null)
+        => HeaderSegments(db, entries)
             .Concat(db.PermitSegments.FromSql($"""
                 SELECT s.Id, s.DocumentId, s.HeaderFieldDefId, s.TableDefId, s.SheetCopyId, s.RowKey, s.ColumnDefId, s.ValidFrom, s.RegistryEntryId,
                        s.CreatedByUserId, s.CreatedAt
@@ -153,13 +153,21 @@ internal static class PermitHistoryUsage
                                                      AND n.ValidFrom > s.ValidFrom AND n.ValidFrom <= p.PeriodStart))
                 """).AsNoTracking());
 
+    private static IQueryable<PermitSegment> HeaderSegments(EcrDbContext db, string entries)
+        => db.PermitSegments.FromSql($"""
+                SELECT s.Id, s.DocumentId, s.HeaderFieldDefId, s.TableDefId, s.SheetCopyId, s.RowKey, s.ColumnDefId, s.ValidFrom, s.RegistryEntryId,
+                       s.CreatedByUserId, s.CreatedAt
+                  FROM doc.PermitSegment AS s
+                 WHERE s.HeaderFieldDefId IS NOT NULL AND s.RegistryEntryId IN (SELECT e.Id FROM OPENJSON({entries}) WITH (Id bigint '$') AS e)
+                """).AsNoTracking();
+
     /// <summary>
     /// Сегменти, чия ціль жива САМЕ в періоді <paramref name="periodKey"/>: поле шапки або рядок, невидалений у цьому
     /// періоді (як комірки під фільтром періоду). Рядок, видалений лише в цьому періоді, але живий в іншому, тут не рахується;
     /// без фільтра періоду — <see cref="LiveSegments"/> («бодай в одному періоді»).
     /// </summary>
     public static IQueryable<PermitSegment> LiveSegmentsIn(EcrDbContext db, string tables, string entries, int periodKey)
-        => db.PermitSegments.AsNoTracking().Where(s => s.HeaderFieldDefId != null)
+        => HeaderSegments(db, entries)
             .Concat(db.PermitSegments.FromSql($"""
                 SELECT s.Id, s.DocumentId, s.HeaderFieldDefId, s.TableDefId, s.SheetCopyId, s.RowKey, s.ColumnDefId, s.ValidFrom, s.RegistryEntryId,
                        s.CreatedByUserId, s.CreatedAt

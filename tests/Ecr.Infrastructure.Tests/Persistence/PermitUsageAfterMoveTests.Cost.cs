@@ -112,8 +112,11 @@ public sealed partial class PermitUsageAfterMoveTests
         var world = await CostWorldAsync(1, oldVersions: 3);
         await using (var more = sql.CreateContext())
         {
-            more.RegistryEntries.AddRange(Enumerable.Range(1, unusedPermitsOfType).Select(i => new RegistryEntry(world.RegistryId, EcrCode.Create($"U{i}"), Text($"U-{i}"))));
+            var unused = Enumerable.Range(1, unusedPermitsOfType)
+                .Select(i => new RegistryEntry(world.RegistryId, EcrCode.Create($"U{i}"), Text($"U-{i}"))).ToList();
+            more.RegistryEntries.AddRange(unused);
             await more.SaveChangesAsync();
+            world = world with { Unused = [.. unused.Select(e => e.Id)] };
         }
 
         var foreign = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Months[1], columnCount: 1, rowCount: 5);
@@ -126,7 +129,7 @@ public sealed partial class PermitUsageAfterMoveTests
             var history = await HistoryPagesAsync();
             await CrowdAsync(foreign, permit, prefix + "b", 9_000);
             var many = await PagesOfQuestionsAsync(world);
-            var grown = await HistoryPagesAsync() - history;
+            var grown = Math.Max(0, await HistoryPagesAsync() - history); // pages of what another test deleted are given back meanwhile
 
             output.WriteLine(string.Join(Environment.NewLine, few.Zip(many, (f, m) => $"{f.Name}: {f.Pages} pages, with ten times the foreign rows {m.Pages}")));
             output.WriteLine($"The history has {grown} pages more");
@@ -295,7 +298,7 @@ public sealed partial class PermitUsageAfterMoveTests
         yield return ("where used, a month before the move", 18, async db =>
             Assert.Equal(documents, (await new PermitStore(db).FindUsagesAsync(w.Before, projects, Months[2], 50, none)).Usage.DocumentCount));
         yield return ("documents of permits", 6, async db =>
-            Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.Before, w.After], projects, none))[w.Before]));
+            Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.Before, w.After, .. w.Unused], projects, none))[w.Before]));
         yield return ("documents of a type", 7, async db =>
             Assert.Equal(documents, (await new PermitStore(db).CountTypeUsedInDocumentsAsync([w.RegistryId], projects, none))[w.RegistryId]));
         yield return ("documents of an entry", 4, async db =>
@@ -388,7 +391,10 @@ public sealed partial class PermitUsageAfterMoveTests
         public bool IsTooMuch => Commands > MaxCommands || Worst > FixedPages + (LooksOfStatement * Look) || Sum > FixedPages + (LooksOfQuestion * Look);
     }
 
-    private sealed record CostWorld(int ProjectId, IReadOnlyList<long> Documents, int NewTableId, int RegistryId, long Before, long After);
+    private sealed record CostWorld(int ProjectId, IReadOnlyList<long> Documents, int NewTableId, int RegistryId, long Before, long After)
+    {
+        public IReadOnlyList<long> Unused { get; init; } = [];
+    }
 
     /// <summary>Pages and processor time of every command, read from the counters of its session on a second connection.</summary>
     private sealed class CommandCosts(string connectionString) : DbCommandInterceptor, IAsyncDisposable
