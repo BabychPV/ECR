@@ -1537,15 +1537,20 @@ public sealed class AccessDecisionService(
 
         // ⛔ No limit: the export and the search hide what this snapshot KNOWS to be denied, so a version left out would show it.
         // The months go along: a sheet or a table asked by its code for a month is that of the version of the month.
-        var timeline = await db.ProjectTemplateVersions
+        var versions = await db.ProjectTemplateVersions
             .AsNoTracking()
             .Where(t => t.ProjectId == projectId)
             // ✎ B74 P3 (D-576): лише шкала шаблону цієї версії — версії інших шаблонів проєкту до знімка документа не належать.
             .Where(t => t.TemplateId == db.TemplateVersions.Where(v => v.Id == currentVersionId).Select(v => v.TemplateId).FirstOrDefault())
             .OrderBy(t => t.FromPeriodKey)
-            .Select(t => new TimelineEntry(t.FromPeriodKey, t.TemplateVersionId))
+            .Select(t => new
+            {
+                Entry = new TimelineEntry(t.FromPeriodKey, t.TemplateVersionId),
+                IsRenamed = db.ColumnRenameProjects.Any(r => r.ProjectId == projectId) || db.ColumnRenames.Any(r => r.IsLegacyGlobal),
+            })
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        var timeline = versions.ConvertAll(v => v.Entry);
         var others = timeline.Select(t => t.TemplateVersionId).Where(v => v != currentVersionId).Distinct().Order().ToList();
         if (others.Count == 0)
         {
@@ -1560,7 +1565,11 @@ public sealed class AccessDecisionService(
             parts.Add(await metadata.GetAsync(versionId, ct).ConfigureAwait(false));
         }
 
-        return ProjectReadSnapshots.Merge(current, parts, timeline);
+        // A table renamed by a move is found by the renames. A project without any, the usual one, is not asked for them.
+        var renames = versions.Exists(v => v.IsRenamed)
+            ? await new ColumnPathMapper(db).RenamesOfTablesAsync(projectId, ct).ConfigureAwait(false)
+            : [];
+        return ProjectReadSnapshots.Merge(current, parts, timeline, renames);
     }
 
     /// <inheritdoc />

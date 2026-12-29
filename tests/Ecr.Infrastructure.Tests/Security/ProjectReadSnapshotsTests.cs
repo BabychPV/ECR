@@ -1,5 +1,6 @@
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
 using Xunit;
@@ -100,6 +101,31 @@ public sealed class ProjectReadSnapshotsTests
         Assert.Equal(spring, first.VersionsByMonth);
         Assert.Equal(summer, second.VersionsByMonth);
         Assert.Same(first, ProjectReadSnapshots.Merge(current, [v1], [.. spring]));
+    }
+
+    /// <summary>The same versions with a table that a move renamed: it is told, and not taken from the snapshot of a project without the rename.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "ФВ-6.6")]
+    public void A_renamed_table_is_told_in_a_snapshot_of_its_own()
+    {
+        var current = Version(3, "S3", "NEW", "A");
+        var v1 = Version(1, "S1", "OLD", "A");
+        var (older, newer) = (v1.Sheets[0].Tables[0].Id, current.Sheets[0].Tables[0].Id);
+        ColumnPathMapper.RenamedRow[] renames =
+        [
+            new(older, 1, 7, "S/OLD", "OLD", 0, false),
+            new(newer, 3, 7, "S/NEW", "NEW", 0, false),
+            new(older, 0, 0, "", "", newer, false),
+        ];
+
+        var plain = ProjectReadSnapshots.Merge(current, [v1]);
+        var renamed = ProjectReadSnapshots.Merge(current, [v1], renames: renames);
+
+        Assert.Empty(plain.RenamedTables);
+        Assert.Equal(new[] { older, newer }.Order(), renamed.RenamedTables[older].Order());
+        Assert.Equal(new[] { older, newer }.Order(), renamed.RenamedTables[newer].Order());
+        Assert.Same(renamed, ProjectReadSnapshots.Merge(current, [v1], renames: renames.AsEnumerable().Reverse().ToList()));
     }
 
     /// <summary>Версія з одним аркушем і таблицею; Id сутностей не перетинаються між версіями.</summary>

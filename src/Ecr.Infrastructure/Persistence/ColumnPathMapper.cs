@@ -303,7 +303,18 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     internal async Task<LineageByMoves> MovesAsync(long? documentId, CancellationToken ct)
         => Moves(await db.Database.SqlQueryRaw<RenamedRow>(RenamedColumnsSql, DocumentParameter(documentId)).ToListAsync(ct).ConfigureAwait(false));
 
-    private static LineageByMoves Moves(List<RenamedRow> renamed)
+    /// <summary>What the moves of a project renamed, for tables: the pairs and every table under a path of theirs. One command.</summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<IReadOnlyList<RenamedRow>> RenamesOfTablesAsync(int projectId, CancellationToken ct)
+        => await db.Database
+            .SqlQueryRaw<RenamedRow>(RenamedTablesOfProjectSql, new SqlParameter("@projectId", SqlDbType.Int) { Value = projectId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+    /// <summary>The renames as they are asked for a column or a table.</summary>
+    /// <param name="renamed">The rows of a command about renames.</param>
+    internal static LineageByMoves Moves(IReadOnlyList<RenamedRow> renamed)
         => new(
             renamed.Where(r => r.RenamedToId == 0).Select(r => new LineageNode(r.Id, r.VersionId, r.TemplateId, r.Path)),
             renamed.Where(r => r.RenamedToId != 0).Select(r => (r.Id, r.RenamedToId, r.IsGlobal)));
@@ -344,8 +355,15 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     /// <summary>F183: <see cref="RenamedColumnsSql"/> for tables: a pair of columns says that their tables are one.</summary>
     private const string RenamedTablesSql = TablesOfPairs + RenamedTablesSelect;
 
+    /// <summary><see cref="RenamedTablesSql"/> of a project that is known already: <c>@projectId</c> is a parameter.</summary>
+    private const string RenamedTablesOfProjectSql = TablesOfPairsOfProject + RenamedTablesSelect;
+
     private const string TablesOfPairs = $"""
         {ProjectOfDocument}
+        {TablesOfPairsOfProject}
+        """;
+
+    private const string TablesOfPairsOfProject = $"""
         {PairsOfDocument}
         DECLARE @tables TABLE (FromId int NOT NULL, ToId int NOT NULL, IsGlobal bit NOT NULL, PRIMARY KEY (FromId, ToId));
         INSERT INTO @tables (FromId, ToId, IsGlobal)

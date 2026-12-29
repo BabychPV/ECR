@@ -2,6 +2,7 @@ using System.Collections.Concurrent;
 using System.Runtime.CompilerServices;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 
 namespace Ecr.Infrastructure.Security;
 
@@ -14,6 +15,9 @@ namespace Ecr.Infrastructure.Security;
 /// </remarks>
 internal static class ProjectReadSnapshots
 {
+    private static readonly Comparer<ColumnPathMapper.RenamedRow> ByIds =
+        Comparer<ColumnPathMapper.RenamedRow>.Create((a, b) => (a.Id, a.RenamedToId).CompareTo((b.Id, b.RenamedToId)));
+
     private sealed record Merged(TemplateVersionSnapshot[] Others, TemplateVersionSnapshot Snapshot);
 
     private static readonly ConditionalWeakTable<TemplateVersionSnapshot, ConcurrentDictionary<string, Merged>> Cache = new();
@@ -22,12 +26,17 @@ internal static class ProjectReadSnapshots
     /// <param name="current">Знімок поточної версії проєкту.</param>
     /// <param name="others">Знімки решти версій проєкту в сталому порядку (за Id версії).</param>
     /// <param name="versionsByMonth">From which month each version stands in the project; projects with other months have a snapshot of their own.</param>
+    /// <param name="renames">What the moves of the project renamed, as <see cref="ColumnPathMapper.RenamesOfTablesAsync"/> gives it.</param>
     public static TemplateVersionSnapshot Merge(
-        TemplateVersionSnapshot current, IReadOnlyList<TemplateVersionSnapshot> others, IReadOnlyList<TimelineEntry>? versionsByMonth = null)
+        TemplateVersionSnapshot current, IReadOnlyList<TemplateVersionSnapshot> others, IReadOnlyList<TimelineEntry>? versionsByMonth = null,
+        IReadOnlyList<ColumnPathMapper.RenamedRow>? renames = null)
     {
         versionsByMonth ??= [];
+        renames ??= [];
         var key = string.Join(',', others.Select(o => o.TemplateVersionId))
-                  + "|" + string.Join(',', versionsByMonth.Select(v => FormattableString.Invariant($"{v.FromPeriodKey}:{v.TemplateVersionId}")));
+                  + "|" + string.Join(',', versionsByMonth.Select(v => FormattableString.Invariant($"{v.FromPeriodKey}:{v.TemplateVersionId}")))
+                  + "|" + renames.Count
+                  + "|" + string.Join(',', renames.Where(r => r.RenamedToId != 0).Order(ByIds).Select(r => FormattableString.Invariant($"{r.Id}:{r.RenamedToId}:{r.IsGlobal}")));
         var byOthers = Cache.GetValue(current, _ => new ConcurrentDictionary<string, Merged>(StringComparer.Ordinal));
         if (byOthers.TryGetValue(key, out var known)
             && known.Others.Length == others.Count
@@ -53,7 +62,21 @@ internal static class ProjectReadSnapshots
             }
         }
 
-        var merged = current with { Sheets = sheets, ColumnsById = columns, RowsByKey = rows, VersionsByMonth = versionsByMonth };
+        var renamed = new Dictionary<int, IReadOnlyList<int>>();
+        if (renames.Count > 0)
+        {
+            var moves = ColumnPathMapper.Moves(renames);
+            foreach (var id in sheets.SelectMany(s => s.Tables).Select(t => t.Id).Where(moves.Knows))
+            {
+                var lineage = moves.Of(id);
+                renamed[id] = [.. lineage.Linked.Union(lineage.Doubtful)];
+            }
+        }
+
+        var merged = current with
+        {
+            Sheets = sheets, ColumnsById = columns, RowsByKey = rows, VersionsByMonth = versionsByMonth, RenamedTables = renamed,
+        };
         byOthers[key] = new Merged([.. others], merged);
         return merged;
     }

@@ -51,6 +51,7 @@ public sealed class DocumentReadScope
     private readonly Dictionary<string, List<int>> _tablesByCode;
     private readonly Dictionary<(string Sheet, int VersionId), int> _sheetOfVersion;
     private readonly Dictionary<(string Sheet, string Table, int VersionId), int> _tableOfVersion;
+    private readonly Dictionary<int, int> _versionOfTable;
 
     // Пам'ять рішень — власна в кожних меж: залежить від профілю, періоду й надань.
     private readonly Dictionary<int, bool> _tables = [];
@@ -81,6 +82,7 @@ public sealed class DocumentReadScope
         _tablesByCode = structure.TablesByCode;
         _sheetOfVersion = structure.SheetOfVersion;
         _tableOfVersion = structure.TableOfVersion;
+        _versionOfTable = structure.VersionOfTable;
         _monthOfColumn = structure.MonthOfColumn;
     }
 
@@ -120,6 +122,7 @@ public sealed class DocumentReadScope
         /// проєкту це поточна версія). Код не унікальний у версії (<c>T7_00</c> — у двох аркушах), тож «перша таблиця з
         /// кодом» відкривала б чат схованої; та сама таблиця в кількох версіях проєкту неоднозначності не дає.
         /// </summary>
+        /// <remarks>The current version answers only a question without a month; that of a month is answered by the version of the month (<see cref="TableOfVersion"/>).</remarks>
         public Dictionary<string, List<int>> TablesByCode { get; } = new(StringComparer.Ordinal);
 
         /// <summary>Sheets and tables by their codes with the version: only for a snapshot that joins several versions of a project.</summary>
@@ -127,6 +130,9 @@ public sealed class DocumentReadScope
 
         /// <inheritdoc cref="SheetOfVersion"/>
         public Dictionary<(string Sheet, string Table, int VersionId), int> TableOfVersion { get; } = [];
+
+        /// <inheritdoc cref="SheetOfVersion"/>
+        public Dictionary<int, int> VersionOfTable { get; } = [];
 
         public static Structure For(TemplateVersionSnapshot snapshot)
         {
@@ -147,6 +153,7 @@ public sealed class DocumentReadScope
                     foreach (var table in sheet.Tables)
                     {
                         built.TableOfVersion.TryAdd((sheet.Code, table.Code, sheet.TemplateVersionId), table.Id);
+                        built.VersionOfTable[table.Id] = sheet.TemplateVersionId;
                     }
                 }
 
@@ -466,22 +473,7 @@ public sealed class DocumentReadScope
     /// обходилась би через іншу.
     /// </remarks>
     public bool CanReadTableCode(string tableCode)
-    {
-        if (TableIdsOf(tableCode) is not { } ids)
-        {
-            return false;
-        }
-
-        foreach (var id in ids)
-        {
-            if (!CanReadTable(OfMonth(id, _period)))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+        => TableIdsOf(tableCode) is { } ids && CanReadAll(ids, _period, CanReadTable);
 
     /// <summary>Коди всіх таблиць структури (видимих чи ні).</summary>
     public IReadOnlyCollection<string> TableCodes() => [.. _tableCodes.Values.Distinct(StringComparer.Ordinal)];
@@ -514,14 +506,14 @@ public sealed class DocumentReadScope
     /// <param name="tableCode">Код таблиці.</param>
     /// <param name="sheetCode">Код аркуша.</param>
     public bool CanReadTableCode(string tableCode, string sheetCode)
-        => TableIdIn(tableCode, sheetCode) is { } id && CanReadTable(OfMonth(id, _period));
+        => TableIdIn(tableCode, sheetCode) is { } id && CanReadAll([id], _period, CanReadTable);
 
     /// <summary>✎ Порція 6: те саме в періоді (роль чи надання, звужені періодами).</summary>
     /// <param name="tableCode">Код таблиці.</param>
     /// <param name="sheetCode">Код аркуша.</param>
     /// <param name="period">Період.</param>
     public bool CanReadTableCodeIn(string tableCode, string sheetCode, PeriodKey period)
-        => TableIdIn(tableCode, sheetCode) is { } id && CanReadTableIn(OfMonth(id, period), period);
+        => TableIdIn(tableCode, sheetCode) is { } id && CanReadAll([id], period, t => CanReadTableIn(t, period));
 
     /// <summary>The version of the template that the project stands on in the month; <c>null</c> - no month, or the project has one version.</summary>
     private int? VersionOf(PeriodKey? period)
@@ -530,14 +522,56 @@ public sealed class DocumentReadScope
             : null;
 
     /// <summary>
-    /// The table under the same codes in the version of the month; the table itself where that version has none. The versions of a project repeat the codes, and
-    /// each has limits of its own.
+    /// Whether the tables of a code can be read in the month: those of the version of the month, for the versions of a project repeat the codes, and each has
+    /// limits of its own. Without a month, or where the project has one version, the tables themselves.
     /// </summary>
-    private int OfMonth(int tableDefId, PeriodKey? period)
-        => VersionOf(period) is { } version
-           && _tableOfVersion.TryGetValue((_sheetCodes[_sheetOfTable[tableDefId]], _tableCodes[tableDefId], version), out var there)
-            ? there
-            : tableDefId;
+    private bool CanReadAll(IReadOnlyList<int> tableDefIds, PeriodKey? period, Func<int, bool> canRead)
+    {
+        if (VersionOf(period) is not { } version)
+        {
+            return tableDefIds.All(canRead);
+        }
+
+        var there = OfVersion(tableDefIds, version);
+        return there.Count > 0 ? there.All(canRead) : NothingIsHiddenIn(period!.Value);
+    }
+
+    /// <summary>
+    /// The tables of the version that stand under the codes of these, and those that a move of the project renamed to or from one under these codes. Where a
+    /// code was given up and used again both are there, and both have to be readable.
+    /// </summary>
+    private HashSet<int> OfVersion(IReadOnlyList<int> tableDefIds, int version)
+    {
+        var there = new HashSet<int>();
+        foreach (var path in tableDefIds.Select(id => (Sheet: _sheetCodes[_sheetOfTable[id]], Table: _tableCodes[id])))
+        {
+            if (_tableOfVersion.TryGetValue((path.Sheet, path.Table, version), out var same))
+            {
+                there.Add(same);
+            }
+
+            if (_snapshot.RenamedTables.Count == 0)
+            {
+                continue;
+            }
+
+            foreach (var each in _snapshot.VersionsByMonth.Select(v => v.TemplateVersionId).Append(_snapshot.TemplateVersionId).Distinct())
+            {
+                if (_tableOfVersion.TryGetValue((path.Sheet, path.Table, each), out var id) && _snapshot.RenamedTables.TryGetValue(id, out var renamed))
+                {
+                    there.UnionWith(renamed.Where(t => _versionOfTable.GetValueOrDefault(t) == version));
+                }
+            }
+        }
+
+        return there;
+    }
+
+    /// <summary>
+    /// The version of the month has nothing under a code of the project, and no rename leads there. Another version does not answer for it, so only who has
+    /// nothing closed in the month may see what it names.
+    /// </summary>
+    private bool NothingIsHiddenIn(PeriodKey period) => !InPeriod(period).HidesAnything();
 
     private int? TableIdIn(string tableCode, string sheetCode)
     {
@@ -564,22 +598,7 @@ public sealed class DocumentReadScope
     /// <param name="period">Період.</param>
     /// <remarks>⛔ AC-2: неоднозначний код — лише коли кожна таблиця з ним читається в періоді (як <see cref="CanReadTableCode(string)"/>).</remarks>
     public bool CanReadTableCodeIn(string tableCode, PeriodKey period)
-    {
-        if (TableIdsOf(tableCode) is not { } ids)
-        {
-            return false;
-        }
-
-        foreach (var id in ids)
-        {
-            if (!CanReadTableIn(OfMonth(id, period), period))
-            {
-                return false;
-            }
-        }
-
-        return true;
-    }
+        => TableIdsOf(tableCode) is { } ids && CanReadAll(ids, period, t => CanReadTableIn(t, period));
 
     private bool CanReadTableIn(int tableDefId, PeriodKey period)
     {
@@ -750,9 +769,12 @@ public sealed class DocumentReadScope
     /// <remarks>Код, якого знімок не знає, — невидимий (закрито за замовчуванням).</remarks>
     public bool CanReadSheetCode(string sheetCode)
     {
-        if (VersionOf(_period) is { } version && _sheetOfVersion.TryGetValue((sheetCode, version), out var ofMonth))
+        if (VersionOf(_period) is { } version)
         {
-            return CanReadSheet(ofMonth);
+            // ⚠ A move keeps no pairs of sheets: under another code it is another sheet.
+            return _sheetOfVersion.TryGetValue((sheetCode, version), out var ofMonth)
+                ? CanReadSheet(ofMonth)
+                : _sheetCodes.ContainsValue(sheetCode) && NothingIsHiddenIn(_period!.Value);
         }
 
         foreach (var (id, code) in _sheetCodes)
@@ -791,17 +813,15 @@ public sealed class DocumentReadScope
         }
 
         var inPeriod = InPeriod(period);
-        foreach (var id in ids)
+        if (VersionOf(period) is not { } version)
         {
-            // A column that the version of the month does not have goes by the version that has it.
-            var there = OfMonth(id, period);
-            if (!inPeriod.CanReadAt(_columnByCode.ContainsKey((there, columnCode)) ? there : id, columnCode))
-            {
-                return false;
-            }
+            return ids.TrueForAll(id => inPeriod.CanReadAt(id, columnCode));
         }
 
-        return true;
+        var there = OfVersion(ids, version).Where(id => _columnByCode.ContainsKey((id, columnCode))).ToList();
+        return there.Count > 0
+            ? there.TrueForAll(id => inPeriod.CanReadAt(id, columnCode))
+            : ids.Exists(id => _columnByCode.ContainsKey((id, columnCode))) && NothingIsHiddenIn(period);
     }
 
     /// <summary>
