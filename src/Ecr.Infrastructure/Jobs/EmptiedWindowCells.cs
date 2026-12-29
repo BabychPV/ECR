@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/EmptiedWindowCells.cs
 using System.Data;
 using System.Text.Json;
+using System.Text.Json.Serialization;
 using Ecr.Application.Documents;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Ports;
@@ -64,6 +65,8 @@ internal static class EmptiedWindowCells
         """;
 
     private const string EmptyCells = $"""
+        SELECT DISTINCT o.p AS ProjectId, o.t AS TableDefId, o.c AS MapColumnId, o.o AS OwnColumnId INTO #own
+          FROM OPENJSON(@own) WITH (p int, t int, c int, o int) AS o;
         SELECT v.PeriodKey, v.TableInstanceId, i.DocumentId, i.TableDefId, d.ProjectId, t.SheetDefId, y.IsYear, o.TemplateId,
                CASE WHEN y.IsYear = 1
                     THEN (SELECT MIN(f.PeriodKey) FROM doc.Period AS f WHERE f.ProjectId = d.ProjectId AND f.PeriodKey / 100 = v.PeriodKey / 100)
@@ -99,8 +102,14 @@ internal static class EmptiedWindowCells
           JOIN cfg.ColumnDef AS vc ON vc.Id = v.ColumnDefId
           JOIN cfg.ColumnDef AS mc ON mc.Id = m.TargetColumnDefId
           -- Another project may have taken the mapping to this version before: the record still names the former column, whose code may be another one.
+          -- Or the month stayed on the version before, while a move from a later month took the mapping and the record along (#own).
+          LEFT JOIN #own AS o ON o.ProjectId = w.ProjectId AND o.TableDefId = w.TableDefId AND o.MapColumnId = m.TargetColumnDefId
+          LEFT JOIN cfg.ColumnDef AS oc ON oc.Id = o.OwnColumnId
           JOIN cfg.ColumnDef AS tc ON tc.TableDefId = w.TableDefId AND tc.IsDeleted = 0
-                                  AND tc.Code = CASE WHEN vc.TableDefId <> w.TableDefId AND mc.TableDefId = w.TableDefId THEN mc.Code ELSE vc.Code END
+                                  AND tc.Code = CASE WHEN vc.TableDefId = w.TableDefId THEN vc.Code
+                                                     WHEN mc.TableDefId = w.TableDefId THEN mc.Code
+                                                     WHEN o.MapColumnId IS NOT NULL THEN oc.Code
+                                                     ELSE vc.Code END
           LEFT JOIN doc.Period AS month ON w.IsYear = 1 AND tc.IsMonthColumn = 1 AND month.ProjectId = w.ProjectId
                                        AND month.PeriodKey = w.PeriodKey / 100 * 100 + tc.MonthNumber
          WHERE {Asked}
@@ -224,10 +233,13 @@ internal static class EmptiedWindowCells
                         WHERE rs.RowWindowMapId = m.Id AND s.IsActive = 1)
            AND NOT EXISTS (SELECT 1
                              FROM cfg.ColumnDef AS need
+                             LEFT JOIN #own AS o ON o.ProjectId = w.ProjectId AND o.TableDefId = w.TableDefId AND o.MapColumnId = need.Id
+                             LEFT JOIN cfg.ColumnDef AS oc ON oc.Id = o.OwnColumnId
                             WHERE need.Id IN (m.TargetColumnDefId, m.StartColumnDefId, m.EndColumnDefId, m.SelectorColumnDefId)
                               AND need.TableDefId <> w.TableDefId
                               AND NOT EXISTS (SELECT 1 FROM cfg.ColumnDef AS own
-                                               WHERE own.TableDefId = w.TableDefId AND own.Code = need.Code AND own.IsDeleted = 0))
+                                               WHERE own.TableDefId = w.TableDefId AND own.IsDeleted = 0
+                                                 AND own.Code = CASE WHEN o.MapColumnId IS NULL THEN need.Code ELSE oc.Code END))
            AND NOT EXISTS (SELECT 1 FROM #entries AS name
                             INNER LOOP JOIN aud.CellChange AS later WITH (FORCESEEK, INDEX(IX_CellChange_Cell))
                                ON later.DocumentId = c.DocumentId AND later.TableRowId = c.TableRowId AND later.ColumnDefId = name.EntryColumnId
@@ -279,14 +291,16 @@ internal static class EmptiedWindowCells
     /// <param name="now">Moment of the decision.</param>
     /// <param name="defaults">Window of the installation.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="own">What the columns of the mappings are in this table; needed for a month that stands on another version than they do.</param>
     internal static async Task<HashSet<long>> OfTableAsync(
-        EcrDbContext db, bool allYearTables, long tableInstanceId, int periodKey, DateTime now, IProjectWindowDefaults? defaults, CancellationToken ct)
+        EcrDbContext db, bool allYearTables, long tableInstanceId, int periodKey, DateTime now, IProjectWindowDefaults? defaults, CancellationToken ct,
+        IReadOnlyCollection<OwnColumn>? own = null)
     {
         var found = await db.Database
             .SqlQueryRaw<Found>(
                 OfTableSql,
                 [
-                    .. Shared(allYearTables),
+                    .. Shared(allYearTables, own),
                     new SqlParameter("@period", SqlDbType.Int) { Value = periodKey },
                     new SqlParameter("@instance", SqlDbType.BigInt) { Value = tableInstanceId },
                 ])
@@ -298,7 +312,7 @@ internal static class EmptiedWindowCells
     /// <summary>How often the tables are asked for again without the closed months the draw before had found.</summary>
     private const int MaxDraws = 10;
 
-    /// <summary>Tables that hold such a cell, at most <paramref name="take"/>. One command for each draw, and those of <see cref="WritableAsync"/>.</summary>
+    /// <summary>Tables that hold such a cell, at most <paramref name="take"/>. One command for each draw, that of <see cref="OwnColumnsAsync"/> and those of <see cref="WritableAsync"/>.</summary>
     /// <remarks>
     /// A full draw in which some months turned out to be closed is repeated without them, so that they do not take the places of open ones. Only then,
     /// and at most <see cref="MaxDraws"/> times: each draw names months the former ones did not know.
@@ -312,6 +326,7 @@ internal static class EmptiedWindowCells
     internal static async Task<List<Table>> TablesAsync(
         EcrDbContext db, bool allYearTables, int take, DateTime now, IProjectWindowDefaults? defaults, CancellationToken ct)
     {
+        var own = await OwnColumnsAsync(db, ct).ConfigureAwait(false);
         var tables = new HashSet<Table>();
         var closed = new HashSet<ClosedMonth>();
         for (var draw = 0; draw < MaxDraws && tables.Count < take; draw++)
@@ -320,7 +335,7 @@ internal static class EmptiedWindowCells
                 .SqlQueryRaw<Found>(
                     TablesSql,
                     [
-                        .. Shared(allYearTables),
+                        .. Shared(allYearTables, own),
                         new SqlParameter("@take", SqlDbType.Int) { Value = take },
                         new SqlParameter("@now", SqlDbType.DateTime2) { Value = now },
                         new SqlParameter("@closed", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(closed) },
@@ -338,6 +353,64 @@ internal static class EmptiedWindowCells
         }
 
         return [.. tables.Take(take)];
+    }
+
+    /// <summary>
+    /// A column of a mapping in the table a month of the project stands on: <c>P</c> - project, <c>T</c> - table, <c>C</c> - column of the mapping,
+    /// <c>O</c> - the column there, 0 if there is none.
+    /// </summary>
+    internal sealed record OwnColumn(
+        [property: JsonPropertyName("p")] int P, [property: JsonPropertyName("t")] int T,
+        [property: JsonPropertyName("c")] int C, [property: JsonPropertyName("o")] int O);
+
+    /// <summary>
+    /// For the projects that moved "from a month on" and have renamed columns: what the columns of the mappings are in the tables the earlier months still
+    /// stand on. The code does not tell it there: it may be another one, or that of another column.
+    /// </summary>
+    /// <remarks>One small command, and nothing more unless there is such a project. The columns are found as the load itself finds them.</remarks>
+    private static async Task<List<OwnColumn>> OwnColumnsAsync(EcrDbContext db, CancellationToken ct)
+    {
+        var correspondences = MappingTargetResolver.Correspondences(db);
+        var earlier = await (
+                from m in db.RowWindowMaps.AsNoTracking()
+                where m.IsActive
+                join k in correspondences on m.TableDefId equals k.MapTableDefId
+                join t in db.TableDefs.AsNoTracking() on k.TableDefId equals t.Id
+                join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                join before in db.ProjectTemplateVersions.AsNoTracking() on s.TemplateVersionId equals before.TemplateVersionId
+                where db.ProjectTemplateVersions.Any(v => v.ProjectId == before.ProjectId && v.TemplateId == before.TemplateId
+                                                          && v.TemplateVersionId == k.MapVersionId && v.FromPeriodKey > before.FromPeriodKey)
+                      && (db.ColumnRenameProjects.Any(r => r.ProjectId == before.ProjectId) || db.ColumnRenames.Any(r => r.IsLegacyGlobal))
+                select new { before.ProjectId, k.TableDefId, m.TargetColumnDefId, m.StartColumnDefId, m.EndColumnDefId, m.SelectorColumnDefId })
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (earlier.Count == 0)
+        {
+            return [];
+        }
+
+        // The renames are those of the project, and any of its documents names it.
+        var projects = earlier.Select(e => e.ProjectId).Distinct().ToList();
+        var documents = await db.Documents.AsNoTracking()
+            .Where(d => projects.Contains(d.ProjectId))
+            .GroupBy(d => d.ProjectId)
+            .Select(g => new { ProjectId = g.Key, DocumentId = g.Min(d => d.Id) })
+            .ToDictionaryAsync(d => d.ProjectId, d => d.DocumentId, ct)
+            .ConfigureAwait(false);
+        var resolver = new MappingTargetResolver(db);
+        var own = new List<OwnColumn>();
+        foreach (var table in earlier.Where(e => documents.ContainsKey(e.ProjectId)).GroupBy(e => (e.ProjectId, e.TableDefId)))
+        {
+            var columns = table
+                .SelectMany(e => new int?[] { e.TargetColumnDefId, e.StartColumnDefId, e.EndColumnDefId, e.SelectorColumnDefId })
+                .OfType<int>().Distinct().ToList();
+            var found = await resolver.MapColumnsAsync(columns, table.Key.TableDefId, documents[table.Key.ProjectId], ct).ConfigureAwait(false);
+            own.AddRange(columns.Select(c => new OwnColumn(
+                table.Key.ProjectId, table.Key.TableDefId, c, found.TryGetValue(c, out var column) ? column.ColumnDefId : 0)));
+        }
+
+        return own;
     }
 
     /// <summary>A month, or the year it begins, that a template has closed in a project.</summary>
@@ -430,8 +503,9 @@ internal static class EmptiedWindowCells
                                   || reopened.Contains((f.DocumentId, f.CellPeriod)));
     }
 
-    internal static object[] Shared(bool allYearTables) =>
+    internal static object[] Shared(bool allYearTables, IReadOnlyCollection<OwnColumn>? own = null) =>
     [
+        new SqlParameter("@own", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(own ?? []) },
         new SqlParameter("@allYearTables", SqlDbType.Bit) { Value = allYearTables },
         new SqlParameter("@yearLayout", SqlDbType.TinyInt) { Value = (byte)TemplateLayout.YearWithMonthColumns },
         new SqlParameter("@monthsInColumns", SqlDbType.TinyInt) { Value = (byte)TableLayoutKind.MonthsInColumns },

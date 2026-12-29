@@ -636,6 +636,178 @@ public sealed partial class RowWindowFetchJobTests
     }
 
     /// <summary>
+    /// The project moved from April on, and March stays on the version before: the mapping and the record of March name the columns of the new version. A
+    /// person empties the cell in March. The source is asked for it again, whatever the move has renamed: the load itself finds the columns too.
+    /// </summary>
+    /// <param name="renamed">Nothing; the target, to a new code or to that of a column the new version drops; the start of the window.</param>
+    /// <remarks>
+    /// Known red: by the codes of the new version the cell was not found, or that of another column, which is filled, was looked at. Mutations: the code of
+    /// the mapping for the target; the same for the columns the mapping needs.
+    /// </remarks>
+    [Theory]
+    [InlineData("nothing")]
+    [InlineData("target")]
+    [InlineData("target to a code used before")]
+    [InlineData("start")]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F340")]
+    public async Task The_hourly_look_finds_an_emptied_cell_of_a_month_the_move_left_on_the_old_version(string renamed)
+    {
+        const int march = 202603;
+        const int april = 202604;
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(periodKey: march, columnCount: 2, rowCount: 1, ct: CancellationToken.None);
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await using var db = sql.CreateContext();
+        await db.Periods.Where(p => p.ProjectId == doc.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Open));
+        var (dropped, target) = (doc.ColumnDefIds[0], doc.ColumnDefIds[1]);
+        var start = new ColumnDef(doc.TableDefId, EcrCode.Create($"MS_{doc.TableDefId}"), Name("Start"), 20, CellDataType.Date);
+        var end = new ColumnDef(doc.TableDefId, EcrCode.Create($"ME_{doc.TableDefId}"), Name("End"), 21, CellDataType.Date);
+        db.ColumnDefs.AddRange(start, end);
+        await db.SaveChangesAsync();
+        var map = RowWindowMap.Create(
+            await db.ColumnDefs.AsNoTracking().SingleAsync(c => c.Id == target), start, end, null, RowWindowSummaryKind.Average, isStep: false, stand.StdCubicId);
+        db.RowWindowMaps.Add(map);
+        await db.SaveChangesAsync();
+        map.AddSource(null, stand.SourceEntityId, "tag.left", stand.StdCubicId);
+        var read = new DateTime(2026, 4, 10, 0, 0, 0, DateTimeKind.Utc);
+        var rowKey = await db.TableRows.Where(r => r.PeriodKeyValue == march && r.Id == doc.RowIds[0]).Select(r => r.RowKeyValue).SingleAsync();
+        db.RowWindowValues.Add(new RowWindowValue(
+            march, doc.TableInstanceId, rowKey, target, map.Id, stand.SourceEntityId, "tag.left",
+            read.AddDays(-2), read.AddDays(-1), RowWindowSummaryKind.Average, stand.StdCubicId, read));
+        await db.SaveChangesAsync();
+        try
+        {
+            var codes = new Dictionary<int, string>();
+            foreach (var id in new[] { target, start.Id, end.Id, dropped })
+            {
+                codes[id] = await db.Database.SqlQuery<string>($"SELECT c.Code AS Value FROM cfg.ColumnDef AS c WHERE c.Id = {id}").SingleAsync();
+            }
+
+            string[] now =
+            [
+                renamed switch { "target" => "NAMED_ANEW", "target to a code used before" => codes[dropped], _ => codes[target] },
+                renamed == "start" ? "STARTS_ANEW" : codes[start.Id],
+                codes[end.Id],
+            ];
+            var (table, columns) = await Persistence.EntriesUnderCodesOfTodayTests.VersionAsync(db, doc, "2", layout: 0, [.. now.Select(code => (code, (int?)null))]);
+            var version = await db.SheetDefs.Where(s => db.TableDefs.Any(t => t.Id == table && t.SheetDefId == s.Id)).Select(s => s.TemplateVersionId).SingleAsync();
+            db.ProjectTemplateVersions.AddRange(
+                new ProjectTemplateVersion(doc.ProjectId, doc.TemplateId, 202601, doc.TemplateVersionId),
+                new ProjectTemplateVersion(doc.ProjectId, doc.TemplateId, april, version));
+            foreach (var (from, to) in renamed switch
+            {
+                "nothing" => [],
+                "start" => new[] { (start.Id, columns[1]) },
+                _ => new[] { (target, columns[0]) },
+            })
+            {
+                db.ColumnRenames.Add(new ColumnRename(from, to));
+                db.ColumnRenameProjects.Add(new ColumnRenameProject(from, to, doc.ProjectId));
+            }
+
+            await db.SaveChangesAsync();
+            await using (var transaction = await db.Database.BeginTransactionAsync())
+            {
+                await new DocumentVersionMigrationStore(db).RemapEventAndWindowMapsAsync(
+                    doc.ProjectId,
+                    new ExtendedMappingRemap([], [new WindowMapRemap(map.Id, table, columns[0], columns[1], columns[2], null)]),
+                    new Dictionary<int, int> { [target] = columns[0], [start.Id] = columns[1], [end.Id] = columns[2] }, CancellationToken.None);
+                await transaction.CommitAsync();
+            }
+
+            Assert.Equal(
+                columns[0],
+                await db.RowWindowValues.AsNoTracking().Where(v => v.PeriodKey == march && v.TableInstanceId == doc.TableInstanceId).Select(v => v.ColumnDefId).SingleAsync());
+            var sought = new EmptiedWindowCells.Table(doc.TableInstanceId, march);
+            Assert.DoesNotContain(sought, await FoundAsync());
+
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
+                VALUES ({read.AddDays(1)}, {march}, {doc.DocumentId}, {doc.RowIds[0]}, {rowKey}, {target}, N'5', NULL, {stand.HumanId}, N'UserEdit', 0)
+                """);
+
+            Assert.Contains(sought, await FoundAsync());
+        }
+        finally
+        {
+            await db.RowWindowMaps.Where(m => m.Id == map.Id).ExecuteUpdateAsync(s => s.SetProperty(m => m.IsActive, false));
+        }
+
+        Task<List<EmptiedWindowCells.Table>> FoundAsync()
+            => EmptiedWindowCells.TablesAsync(db, false, RowWindowRefetchJob.MaxInstances, DateTime.UtcNow, null, CancellationToken.None);
+    }
+
+    /// <summary>
+    /// The same to the end: the project moved from February on with the target renamed, a person empties the cell in January, and the load brings the
+    /// number again.
+    /// </summary>
+    /// <remarks>Mutation: the load doesn't tell the look what the columns of the mapping are in its table - the cell stays empty.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F340")]
+    public async Task An_emptied_cell_of_a_month_the_move_left_on_the_old_version_gets_its_number_again()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        var source = new FakeWindowSource(Result(5m));
+        await RunAsync(stand, source);
+        Assert.Equal(5m, await NumberAsync(stand));
+
+        await using (var db = sql.CreateContext())
+        {
+            var old = await (
+                    from c in db.ColumnDefs.AsNoTracking()
+                    where c.Id == stand.VolumeColumn
+                    join t in db.TableDefs.AsNoTracking() on c.TableDefId equals t.Id
+                    join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                    join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                    select new { v.TemplateId, VersionId = v.Id, c.TableDefId })
+                .SingleAsync();
+            var version = await new TemplateVersionStore(db).CloneAsync(old.VersionId, "2.0.0", stand.HumanId, Now, CancellationToken.None);
+            var table = await db.TableDefs.Where(t => db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == version)).Select(t => t.Id).SingleAsync();
+            var anew = new ColumnDef(table, EcrCode.Create("NAMED_ANEW"), Name("Anew"), 90, CellDataType.Decimal);
+            db.ColumnDefs.Add(anew);
+            await db.SaveChangesAsync();
+            db.ColumnRenames.Add(new ColumnRename(stand.VolumeColumn, anew.Id));
+            db.ColumnRenameProjects.Add(new ColumnRenameProject(stand.VolumeColumn, anew.Id, stand.ProjectId));
+            db.ProjectTemplateVersions.AddRange(
+                new ProjectTemplateVersion(stand.ProjectId, old.TemplateId, 202601, old.VersionId),
+                new ProjectTemplateVersion(stand.ProjectId, old.TemplateId, 202602, version));
+            await db.SaveChangesAsync();
+
+            var pairs = new Dictionary<int, int> { [stand.VolumeColumn] = anew.Id };
+            foreach (var id in new[] { stand.StartColumn, stand.EndColumn })
+            {
+                pairs[id] = await (
+                        from c in db.ColumnDefs.AsNoTracking()
+                        where c.Id == id
+                        join n in db.ColumnDefs.AsNoTracking() on c.Code equals n.Code
+                        where n.TableDefId == table
+                        select n.Id)
+                    .SingleAsync();
+            }
+
+            var map = await db.RowWindowMaps.Where(m => m.TargetColumnDefId == stand.VolumeColumn).Select(m => m.Id).SingleAsync();
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await new DocumentVersionMigrationStore(db).RemapEventAndWindowMapsAsync(
+                stand.ProjectId,
+                new ExtendedMappingRemap([], [new WindowMapRemap(map, table, anew.Id, pairs[stand.StartColumn], pairs[stand.EndColumn], null)]),
+                pairs, CancellationToken.None);
+            await transaction.CommitAsync();
+        }
+
+        await HumanWriteAsync(stand, "R1", Emptied(stand, seen: 5m));
+        Assert.Null(await NumberAsync(stand));
+
+        await RunAsync(stand, source, now: Now.AddHours(1));
+
+        Assert.Equal(5m, await NumberAsync(stand));
+    }
+
+    /// <summary>
     /// The template has one version, so no project can have moved: an emptied cell must not make every load read the log of events since its window, which
     /// holds each sign-in.
     /// </summary>

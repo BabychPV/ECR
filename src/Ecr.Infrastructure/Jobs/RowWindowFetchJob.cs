@@ -197,7 +197,18 @@ public sealed partial class RowWindowFetchJob(
         if (context.Current.Count > 0)
         {
             _emptied = await EmptiedWindowCells
-                .OfTableAsync(db, monthRouter?.AllVersions == true, instance.Id, request.PeriodKey, now, windowDefaults, ct)
+                .OfTableAsync(
+                    db, monthRouter?.AllVersions == true, instance.Id, request.PeriodKey, now, windowDefaults, ct,
+                    [
+                        .. views.Where(v => v.Map.TableDefId != instanceTable)
+                            .SelectMany(v => new (int? Map, int? Own)[]
+                            {
+                                (v.Map.TargetColumnDefId, v.Target), (v.Map.StartColumnDefId, v.Start), (v.Map.EndColumnDefId, v.End),
+                                (v.Map.SelectorColumnDefId, v.Selector),
+                            })
+                            .Where(c => c.Map is not null)
+                            .Select(c => new EmptiedWindowCells.OwnColumn(projectId, instanceTable, c.Map!.Value, c.Own ?? 0)),
+                    ])
                 .ConfigureAwait(false);
         }
 

@@ -257,6 +257,51 @@ public sealed class DataLineageApiTests(SqlServerFixture sql)
         }
     }
 
+    /// <summary>
+    /// A move has given the column another code, and with it the mapping of the source and the methodology stand on the new version. Asked by the former code,
+    /// the reader names both; asked by the new one, too.
+    /// </summary>
+    /// <remarks>Known red: under the former code neither was named. Mutation: leave the lineage out of <c>ReadColumnsAsync</c>.</remarks>
+    [Fact]
+    [Trait("Finding", "F340")]
+    public async Task A_renamed_column_names_its_source_under_both_codes()
+    {
+        var w = await ArrangeAsync();
+        try
+        {
+            await using var db = w.Builder.CreateContext();
+            var input = w.Doc.ColumnDefIds[1];
+            var version = await new Ecr.Infrastructure.Persistence.TemplateVersionStore(db)
+                .CloneAsync(w.Doc.TemplateVersionId, "2.0.0", 1, new DateTime(2026, 1, 2, 0, 0, 0, DateTimeKind.Utc), default);
+            var table = await db.TableDefs.AsNoTracking()
+                .Where(t => db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == version)).Select(t => t.Id).SingleAsync();
+            var anew = new ColumnDef(
+                table, EcrCode.Create("NAMED_ANEW"), new LocalizedText(new Dictionary<string, string> { ["en"] = "anew" }), 90, CellDataType.Decimal);
+            db.ColumnDefs.Add(anew);
+            await db.SaveChangesAsync();
+            db.ColumnRenames.Add(new ColumnRename(input, anew.Id));
+            db.ColumnRenameProjects.Add(new ColumnRenameProject(input, anew.Id, w.Doc.ProjectId));
+            await db.SaveChangesAsync();
+            await db.EntityFieldMaps.Where(m => m.TargetColumnDefId == input).ExecuteUpdateAsync(s => s.SetProperty(m => m.TargetColumnDefId, (int?)anew.Id));
+
+            var columns = await new Ecr.Infrastructure.Persistence.DataLineageReader(db).ReadColumnsAsync(
+                [
+                    new Ecr.Application.Ports.LineageColumnAddress(w.Template, w.Sheet, w.Table, w.InputColumn),
+                    new Ecr.Application.Ports.LineageColumnAddress(w.Template, w.Sheet, w.Table, "NAMED_ANEW"),
+                    new Ecr.Application.Ports.LineageColumnAddress(w.Template, w.Sheet, w.Table, w.OutputColumn),
+                ],
+                default);
+
+            Assert.Equal(w.EntityId, Assert.Single(columns[0].CollectedBy).EntityId);
+            Assert.Equal(w.EntityId, Assert.Single(columns[1].CollectedBy).EntityId);
+            Assert.Empty(columns[2].CollectedBy);
+        }
+        finally
+        {
+            await DeactivateAsync(w);
+        }
+    }
+
     private sealed class CatalogQueryCounter : Microsoft.EntityFrameworkCore.Diagnostics.DbCommandInterceptor
     {
         public int Entities { get; private set; }

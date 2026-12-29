@@ -126,6 +126,10 @@ public sealed class DataLineageReader(EcrDbContext db, Microsoft.Extensions.Cach
                 continue;
             }
 
+            // The address names a column by its codes of one version; before a move of some project, or after it, it may have had others.
+            var lineage = (await new ColumnPathMapper(db).LineageInDoubtAsync(columns, documentId: null, ct).ConfigureAwait(false)).ByColumn;
+            columns = [.. columns.Union(lineage.Values.SelectMany(l => l.Linked))];
+
             var collectors = await CollectorsAsync(columns, catalog, ct).ConfigureAwait(false);
             result.Add(new LineageColumn(
                 a,
