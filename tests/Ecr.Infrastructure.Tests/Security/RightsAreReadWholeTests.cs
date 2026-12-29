@@ -176,6 +176,7 @@ public sealed class RightsAreReadWholeTests(SqlServerFixture sql) : IDisposable
         var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
         SheetDef lastSheet;
         int lastVersion;
+        int renamedColumn;
         await using (var setup = sql.CreateContext())
         {
             var versions = Enumerable.Range(1, OtherVersions)
@@ -198,13 +199,14 @@ public sealed class RightsAreReadWholeTests(SqlServerFixture sql) : IDisposable
             var column = new ColumnDef(table.Id, EcrCode.Create("WHOLE_COLUMN"), Name("Whole"), 1, CellDataType.Decimal);
             setup.ColumnDefs.Add(column);
             await setup.SaveChangesAsync(CancellationToken.None);
+            renamedColumn = column.Id;
             setup.ColumnRenames.Add(new ColumnRename(doc.ColumnDefIds[0], column.Id));
             setup.ColumnRenameProjects.Add(new ColumnRenameProject(doc.ColumnDefIds[0], column.Id, doc.ProjectId));
             await setup.SaveChangesAsync(CancellationToken.None);
         }
 
         await using var db = sql.CreateContext();
-        lastSheet = await db.SheetDefs.AsNoTracking().Include(s => s.Tables).SingleAsync(s => s.Id == lastSheet.Id);
+        lastSheet = await db.SheetDefs.AsNoTracking().Include(s => s.Tables).ThenInclude(t => t.Columns).SingleAsync(s => s.Id == lastSheet.Id);
         var denied = lastSheet.Tables.Single().Id;
 
         var role = new Role(EcrCode.Create($"ZW{Guid.NewGuid():N}"[..12]), Name("Whole"));
@@ -233,8 +235,9 @@ public sealed class RightsAreReadWholeTests(SqlServerFixture sql) : IDisposable
             .OrderBy(t => t.FromPeriodKey).Select(t => new TimelineEntry(t.FromPeriodKey, t.TemplateVersionId)).ToListAsync(CancellationToken.None);
         Assert.Equal(timeline, scope.Snapshot.VersionsByMonth);
 
-        // And which table of the other version it is.
+        // And which table and column of the other version it is.
         Assert.Equal(new[] { doc.TableDefId, denied }.Order(), scope.Snapshot.RenamedTables[denied].Order());
+        Assert.Equal(new[] { doc.ColumnDefIds[0], renamedColumn }.Order(), scope.Snapshot.RenamedColumns[renamedColumn].Order());
     }
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });

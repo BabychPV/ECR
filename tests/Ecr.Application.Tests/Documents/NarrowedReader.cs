@@ -42,11 +42,12 @@ internal static class NarrowedReader
         };
     }
 
-    /// <summary>The basis with a second role that closes one resource in one month and gives nothing.</summary>
+    /// <summary>The basis with a second role that closes one resource in one month, or up to another one, and gives nothing.</summary>
     /// <param name="basis">Rights without that role.</param>
     /// <param name="month">Month.</param>
     /// <param name="resource">Resource, as <c>Sheet:5</c>.</param>
-    public static AccessProfile ClosedIn(AccessProfile basis, int month, string resource)
+    /// <param name="to">Last month; <c>null</c> - only the one.</param>
+    public static AccessProfile ClosedIn(AccessProfile basis, int month, string resource, int? to = null)
         => new()
         {
             OwnerScopedProjectIds = basis.OwnerScopedProjectIds,
@@ -65,7 +66,7 @@ internal static class NarrowedReader
                     Narrowed =
                     [
                         new NarrowedAccess(
-                            null, new PeriodKey(month), new PeriodKey(month), new Dictionary<string, GrantLevel>(),
+                            null, new PeriodKey(month), new PeriodKey(to ?? month), new Dictionary<string, GrantLevel>(),
                             new HashSet<string> { resource }, new HashSet<int> { 5 }, new HashSet<string>()),
                     ],
                 },

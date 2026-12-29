@@ -49,7 +49,13 @@ public sealed class WorkflowHistoryReasonTests
         _removed = older.Sheet("REMOVED");
         older.Table(_removed, "X");
         var today = newer.Build();
-        _all = today with { Sheets = [.. today.Sheets, .. older.Build().Sheets] };
+        int[] one = [table.Id, formerTable.Id];
+        _all = today with
+        {
+            Sheets = [.. today.Sheets, .. older.Build().Sheets],
+            VersionsByMonth = [new TimelineEntry(202601, 1), new TimelineEntry(Same, 2)],
+            RenamedTables = one.ToDictionary(id => id, _ => (IReadOnlyList<int>)one),
+        };
         _paths.TableLineageAsync(Arg.Any<IReadOnlyCollection<int>>(), DocumentId, Arg.Any<CancellationToken>())
             .Returns(new Dictionary<int, IReadOnlyList<int>> { [table.Id] = [table.Id, formerTable.Id], [formerTable.Id] = [table.Id, formerTable.Id] });
     }

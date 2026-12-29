@@ -45,7 +45,13 @@ public sealed class SheetsOfOtherMonthsTests
         var formerTable = older.Table(_former, "T");
         _removed = older.Sheet("REMOVED");
         older.Table(_removed, "R");
-        _all = _today with { Sheets = [.. _today.Sheets, .. older.Build().Sheets] };
+        int[] one = [table.Id, formerTable.Id];
+        _all = _today with
+        {
+            Sheets = [.. _today.Sheets, .. older.Build().Sheets],
+            VersionsByMonth = [new TimelineEntry(202601, 1), new TimelineEntry(Same, 2)],
+            RenamedTables = one.ToDictionary(id => id, _ => (IReadOnlyList<int>)one),
+        };
         _documents.FindTemplateIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(Template);
         _timeline.VersionOfAsync(AccessBuilder.ProjectId, Template, Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(call => call.ArgAt<int>(2) == Before ? 1 : 2);

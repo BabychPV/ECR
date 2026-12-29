@@ -86,6 +86,9 @@ public sealed record TemplateVersionSnapshot(
     /// </summary>
     public IReadOnlyDictionary<int, IReadOnlyList<int>> RenamedTables { get; init; } = new Dictionary<int, IReadOnlyList<int>>();
 
+    /// <summary>As <see cref="RenamedTables"/>, for columns.</summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<int>> RenamedColumns { get; init; } = new Dictionary<int, IReadOnlyList<int>>();
+
     /// <summary>Псевдоніми таблиці для місяця <paramref name="monthNumber"/>; порожньо — немає.</summary>
     /// <param name="tableDefId">Таблиця.</param>
     /// <param name="monthNumber">Місяць 1..12.</param>
