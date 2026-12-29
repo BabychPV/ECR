@@ -355,6 +355,7 @@ public static class DependencyInjection
         services.AddScoped<Workflow.ApprovalSnapshotRefresh>();
         services.AddScoped<Workflow.OutOfDateApproval>();
         services.AddScoped<Workflow.OutOfDateReasons>();
+        services.AddScoped<Workflow.MonthsByVersion>();
         services.AddScoped<Workflow.ApproveSheetHandler>();
         services.AddScoped<Workflow.ReopenDocumentHandler>();
         services.AddScoped<Workflow.RecalculateApprovedDependentsHandler>(); // B80 N5: явний перерахунок затверджених залежних (адміністратор)
