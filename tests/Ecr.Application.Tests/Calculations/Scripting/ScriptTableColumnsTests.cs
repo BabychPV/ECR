@@ -70,6 +70,23 @@ public sealed class ScriptTableColumnsTests
         Assert.Equal("V,W", string.Join(',', tables!["T2"]!.Order(StringComparer.Ordinal)));
     }
 
+    /// <summary>
+    /// The same for a value of the library: that it is not known here hides no column. Mutation: a value of a library that is not looked for reported as a
+    /// wrong access - red, the text says nothing then.
+    /// </summary>
+    /// <param name="value">What the script takes from the library.</param>
+    [Theory]
+    [InlineData("LIB.Rate")]
+    [InlineData("LIB.Rates[\"a\"]")]
+    [InlineData("LIB.Rates[Sum(G.W)]")]
+    public void A_value_of_a_library_hides_nothing(string value)
+    {
+        var tables = ScriptTableColumns.Of(
+            $"import LIB;\nrows from T1;\ntable G = T2;\noutput O1 : t = Sum(G.V) + Sum(G.W * LIB.Rate) + {value};", NumericMode.Strict, isLibrary: false);
+
+        Assert.Equal("V,W", string.Join(',', tables!["T2"]!.Order(StringComparer.Ordinal)));
+    }
+
     /// <summary>Months are kept by table: a read of the same name in another table says nothing about this one. A name taken without a month is not known.</summary>
     [Theory]
     [InlineData("Sum(G.V[1]) + Sum(H.V[period.Month])", 1, "1,2,3")]
