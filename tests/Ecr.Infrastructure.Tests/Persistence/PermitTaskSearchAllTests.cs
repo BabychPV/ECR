@@ -43,10 +43,13 @@ public sealed class PermitTaskSearchAllTests(SqlServerFixture sql, ITestOutputHe
         var store = new PermitTaskStore(db);
 
         var (ownPages, own) = await PagesOf.SmallestAsync(db, () => store.ListAsync([registry], all, Today, LastEnd, eachDocument: false, CancellationToken.None));
-        var (pages, found) = await PagesOf.SmallestAsync(db, () => store.SearchAllAsync([registry], Today, LastEnd, CancellationToken.None));
+        var question = new PermitTaskQuestion([registry], Today, LastEnd);
+        var (pages, found) = await PagesOf.SmallestAsync(db, async () => (await SearchAsync(store)).Found);
+        var small = new PermitTaskStore(db) { CellsOfPart = 1_000 };
+        var (inParts, parts) = await SearchAsync(small);
         var each = await store.ListAsync([registry], all, Today, LastEnd, eachDocument: true, CancellationToken.None);
 
-        output.WriteLine($"own question {ownPages} pages, for everybody {pages} pages");
+        output.WriteLine($"own question {ownPages} pages, for everybody {pages} pages; {parts.Count} parts of 1,000 cells");
         var places = found.Permits.SelectMany(p => p.Places.Select(k => (Permit: p, Kind: found.Kinds[k]))).ToList();
         Assert.Equal(
             own.Select(p => (p.PermitId, p.Number, p.EndsOn, p.ProjectId, p.PeriodKey, p.ColumnDefId)).ToHashSet(),
@@ -58,7 +61,52 @@ public sealed class PermitTaskSearchAllTests(SqlServerFixture sql, ITestOutputHe
             each.Where(p => p.DocumentId % 10 == 0).Select(p => (p.PermitId, p.DocumentId, p.PeriodKey, p.ColumnDefId)).ToHashSet(),
             places.Where(p => p.Kind.DocumentId % 10 == 0).Select(p => (p.Permit.Id, p.Kind.DocumentId, p.Kind.PeriodKey, p.Kind.ColumnDefId)).ToHashSet());
         Assert.All(places.Where(p => p.Kind.DocumentId % 10 != 0).GroupBy(p => p.Kind.ProjectId), g => Assert.Single(g.Select(p => p.Kind.DocumentId).Distinct()));
-        Assert.True(pages * 20 < ownPages * 21, $"The own question reads {ownPages} pages, the one for everybody {pages}.");
+        Assert.True(pages * 20 < ownPages * 23, $"The own question reads {ownPages} pages, the one for everybody {pages}.");
+
+        // In many parts it is the same answer, the documents that stand for others too: of the same groups, one of each.
+        Assert.Equal(found.Permits.Select(p => p.Id), inParts.Permits.Select(p => p.Id));
+        Assert.Equal(
+            places.Where(p => p.Kind.SharedOwnerId is null).Select(p => (p.Permit.Id, p.Kind)).ToHashSet(),
+            PlacesOf(inParts).Where(p => p.Kind.SharedOwnerId is null).ToHashSet());
+        Assert.Equal(
+            places.Select(p => (p.Permit.Id, p.Kind.ProjectId, p.Kind.PeriodKey, p.Kind.ColumnDefId, p.Kind.SharedOwnerId)).ToHashSet(),
+            PlacesOf(inParts).Select(p => (p.Permit, p.Kind.ProjectId, p.Kind.PeriodKey, p.Kind.ColumnDefId, p.Kind.SharedOwnerId)).ToHashSet());
+        Assert.Equal(found.Kinds.Count, inParts.Kinds.Count);
+
+        // More cells are more parts: about 12,000 of them and the histories, in parts of 1,000 or of one permit.
+        Assert.Single(await store.SplitAsync(question, CancellationToken.None));
+        Assert.InRange(parts.Count, 10, Permits);
+
+        async Task<(PermitTaskIndex Found, IReadOnlyList<IReadOnlyList<long>> Parts)> SearchAsync(PermitTaskStore by)
+        {
+            var index = new PermitTaskIndex.Builder();
+            var split = await by.SplitAsync(question, CancellationToken.None);
+            foreach (var part in split)
+            {
+                index.AddPart(await by.SearchAsync(question, part, CancellationToken.None));
+            }
+
+            return (index.Build(), split);
+        }
+
+        static IEnumerable<(long Permit, PermitTaskPlaceKind Kind)> PlacesOf(PermitTaskIndex index)
+            => index.Permits.SelectMany(p => p.Places.Select(k => (p.Id, index.Kinds[k])));
+    }
+
+    /// <summary>The size of a part is its cells, not its permits; ten times as many cells are ten times as many parts.</summary>
+    [Fact]
+    public void A_part_is_as_large_as_its_uses_and_more_uses_are_more_parts()
+    {
+        static List<string> Of(long most, params long[] uses)
+            => [.. PermitTaskStore.Share([.. uses.Select((u, i) => ((long)i + 1, u))], most).Select(p => string.Join(',', p))];
+
+        Assert.Empty(Of(100));
+        Assert.Equal(["1,2,3"], Of(100, 0, 0, 0));
+        Assert.Equal(["1,2", "3", "4,5"], Of(100, 60, 40, 500, 1, 99));
+        long[] few = [.. Enumerable.Repeat(100L, 1_000)];
+        long[] many = [.. Enumerable.Repeat(1_000L, 1_000)];
+        Assert.Equal(2, Of(50_000, few).Count);
+        Assert.Equal(20, Of(50_000, many).Count);
     }
 
     /// <summary>

@@ -140,10 +140,8 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
             ON g.PermitId = u.Id;
         """;
 
-    private static readonly string Batch = Compose(AskedProjects, PlacesOfPermits);
-
-    /// <summary>The batch: which projects, and what it answers.</summary>
-    private static string Compose(string projects, string answer) => $"""
+    /// <summary>The permits in question, before any document is looked at.</summary>
+    private const string DuePermits = """
         -- Due, and no renewal of the same number lasts longer than the time that is asked for: one that has ended, or ends soon too, replaces
         -- nothing, and it is not named itself when no document has it. The lasting ones of a number come first, so the maximum so far is the one of
         -- all. LastDay: the last day in force that open work can need.
@@ -172,6 +170,13 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
         SELECT p.Id, p.RegistryDefId, p.Number, p.EndsOn, CASE WHEN p.EndsOn > @today THEN @today ELSE DATEADD(day, -1, p.EndsOn) END
           FROM renewed AS p
          WHERE p.EndsOn <= @lastEnd AND p.IsRenewed = 0;
+        """;
+
+    private static readonly string Batch = Compose(AskedProjects, PlacesOfPermits);
+
+    /// <summary>The batch: which projects, and what it answers.</summary>
+    private static string Compose(string projects, string answer) => $"""
+        {DuePermits}
 
         IF @only IS NOT NULL
             DELETE FROM @due WHERE Id NOT IN (SELECT CAST(o.[value] AS int) FROM OPENJSON(@only) AS o);

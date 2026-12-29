@@ -28621,6 +28621,11 @@
             "description": "There are more than Items.",
             "type": "boolean"
           },
+          "isPartial": {
+            "default": false,
+            "description": "Only for the number on a button: the search is not finished, Items are certain and there may be more.",
+            "type": "boolean"
+          },
           "items": {
             "description": "The permits: the ended ones first, then by the day of the end.",
             "items": {

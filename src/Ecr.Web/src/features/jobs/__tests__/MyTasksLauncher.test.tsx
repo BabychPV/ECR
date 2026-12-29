@@ -462,6 +462,21 @@ describe('the counter: permits to renew (F295)', () => {
     expect(await screen.findByLabelText('⟦myTasks.waitingBadge (n=?)⟧')).toBeTruthy();
   });
 
+  /** F354: the server still searches. What it has found is certain; the drawer must not show it as the whole list. */
+  it.each([
+    [0, true, '?'],
+    [1, true, '1+'],
+    [0, false, '4+'],
+  ])('%i known while the server still searches (nothing else waits: %s) are "%s"', async (count, nothingElse, shown) => {
+    const items = Array.from({ length: count }, (_, i) => ({
+      id: i + 1, number: 'P-1', typeCode: 'AIR', typeNameL10n: { en: 'Air' }, endsOn: '2027-01-10', endsInDays: 3,
+    }));
+    mountFor(['Registry.View', 'Registry.EditData'], false, () =>
+      Promise.resolve(new Response(JSON.stringify({ items, hasMore: false, isPartial: true }), { status: 200, headers: { 'Content-Type': 'application/json' } })), nothingElse);
+
+    expect(await screen.findByLabelText(`⟦myTasks.waitingBadge (n=${shown})⟧`)).toBeTruthy();
+  });
+
   it('are neither counted nor asked for when the person may only view permits', async () => {
     const calls = mountFor(['Registry.View'], false);
 

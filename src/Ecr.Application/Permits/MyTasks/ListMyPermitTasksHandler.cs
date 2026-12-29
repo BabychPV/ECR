@@ -15,7 +15,8 @@ namespace Ecr.Application.Permits.MyTasks;
 /// <summary>F295: the permits the caller has to replace, the most urgent first.</summary>
 /// <param name="Items">The permits: the ended ones first, then by the day of the end.</param>
 /// <param name="HasMore">There are more than <paramref name="Items"/>.</param>
-public sealed record PermitTasksDto(IReadOnlyList<PermitTaskItemDto> Items, bool HasMore);
+/// <param name="IsPartial">Only for the number on a button: the search is not finished, <paramref name="Items"/> are certain and there may be more.</param>
+public sealed record PermitTasksDto(IReadOnlyList<PermitTaskItemDto> Items, bool HasMore, bool IsPartial = false);
 
 /// <summary>A permit that documents use and nothing follows.</summary>
 /// <param name="Id">The permit.</param>
@@ -35,6 +36,7 @@ public sealed class ListMyPermitTasksHandler(
     IPermitTypeStore types,
     IPermitTaskStore store,
     IPermitTaskPlacesCache kept,
+    IPermitTaskSearch search,
     IPermitGroupStore groups,
     IAccessDecisionService access,
     ICurrentUser currentUser,
@@ -113,9 +115,11 @@ public sealed class ListMyPermitTasksHandler(
                 return new PermitTaskLook(PermitTaskIndex.Of(found.Places), found.Unfinished, found.Order);
             },
             ct).ConfigureAwait(false);
+        PermitTaskView? certain = null;
         if (own is not null)
         {
             var ofOwn = NewView();
+            certain = ofOwn;
             if (!await ofOwn.AddAsync(own.Index, own.Order, take, ct).ConfigureAwait(false))
             {
                 kept.Forget(own.Index);
@@ -126,16 +130,23 @@ public sealed class ListMyPermitTasksHandler(
             }
         }
 
-        for (var again = false; ; again = true)
+        PermitTaskIndex? outdated = null;
+        while (true)
         {
-            var shared = await kept.GetSharedAsync(today, state, token => store.SearchAllAsync(registries, today, lastEnd, token), ct).ConfigureAwait(false);
-            var ofShared = NewView();
-            if (await ofShared.AddAsync(shared, [.. shared.Permits.Select(p => p.Id)], take, ct).ConfigureAwait(false) || again)
+            var shared = await kept.GetSharedAsync(new PermitTaskQuestion(registries, today, lastEnd), state, search, outdated, ct).ConfigureAwait(false);
+            if (shared is null)
             {
-                return Answer(ofShared);
+                return Answer(certain ?? NewView(), isPartial: true);
             }
 
-            kept.Forget(shared);
+            var ofShared = NewView();
+            var isWhole = await ofShared.AddAsync(shared, [.. shared.Permits.Select(p => p.Id)], take, ct).ConfigureAwait(false);
+            if (isWhole || outdated is not null)
+            {
+                return Answer(ofShared, isPartial: !isWhole);
+            }
+
+            (certain, outdated) = (ofShared, shared);
         }
 
         PermitTaskView NewView() => new(profile, access, mine.Keys.ToHashSet(), projects);
@@ -161,13 +172,14 @@ public sealed class ListMyPermitTasksHandler(
                 first.Order));
         }
 
-        PermitTasksDto Answer(PermitTaskView view)
+        PermitTasksDto Answer(PermitTaskView view, bool isPartial = false)
         {
             var rows = view.InOrder.Take(take + 1).ToList();
             return new PermitTasksDto(
                 [.. rows.Take(take).Select(r => new PermitTaskItemDto(
                     r.Id, r.Number, mine[r.RegistryDefId].Code, mine[r.RegistryDefId].NameL10n.Values, r.EndsOn, r.EndsOn.DayNumber - today.DayNumber))],
-                rows.Count > take);
+                rows.Count > take,
+                isPartial);
         }
     }
 

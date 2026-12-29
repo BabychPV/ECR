@@ -86,7 +86,7 @@ public sealed partial class MyPermitTasksApiTests
             var searches = 0;
             bool Count(DbCommand command)
             {
-                if (command.CommandText.Contains("@due", StringComparison.Ordinal))
+                if (command.CommandText.Contains("@place", StringComparison.Ordinal))
                 {
                     Interlocked.Increment(ref searches);
                 }
@@ -174,7 +174,7 @@ public sealed partial class MyPermitTasksApiTests
         var searches = 0;
         bool Count(DbCommand command)
         {
-            if (command.CommandText.Contains("@due", StringComparison.Ordinal))
+            if (command.CommandText.Contains("@place", StringComparison.Ordinal))
             {
                 Interlocked.Increment(ref searches);
             }
@@ -330,7 +330,7 @@ public sealed partial class MyPermitTasksApiTests
         var searches = 0;
         using (new SqlClientCommandCounter(new CommandTally(), command =>
         {
-            if (command.CommandText.Contains("@due", StringComparison.Ordinal))
+            if (command.CommandText.Contains("@place", StringComparison.Ordinal))
             {
                 Interlocked.Increment(ref searches);
             }

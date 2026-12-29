@@ -1,18 +1,25 @@
-using System.Runtime.ExceptionServices;
 using Ecr.Application.Ports;
+using Microsoft.Extensions.Logging;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ecr.Infrastructure.Caching;
 
 /// <summary>Implementation of <see cref="IPermitTaskPlacesCache"/>: for five minutes, bounded by the memory of what is held.</summary>
 /// <remarks>
-/// People who ask the same question wait for one search (<see cref="SingleFlight{T}"/>), and there is one search at a time: the number on a button may be
-/// late, the database is needed by everybody. After a change of a permit a long search is not repeated at once, but after <see cref="RestAfter"/> times its
-/// length; no answer gets older than <see cref="Lifetime"/>, however long the search. One that failed after a long time is not tried again for that time: who
-/// asks gets the same failure.
+/// People who ask the same question wait for one look (<see cref="SingleFlight{T}"/>), and one step is taken at a time, a look or a part of the shared search:
+/// the number on a button may be late, the database is needed by everybody. After a change of a permit a long search is not repeated at once, but after
+/// <see cref="RestAfter"/> times its length; no answer gets older than <see cref="Lifetime"/>, however long the search.
+/// <para>
+/// The shared search runs in the background, part by part, and its answer takes the place of the old one only when it is whole. A reader who finds none
+/// waits for <see cref="Patience"/>; then they are told that the number is not known yet. A part that fails is repeated by itself; when that doesn't help either,
+/// the next search begins after <see cref="Grace"/>.
+/// </para>
 /// </remarks>
 /// <param name="time">Clock of the lifetime.</param>
 /// <param name="maxBytes">Memory of all answers together, about; the shared one is always kept, the others make room for it.</param>
-public sealed class PermitTaskPlacesCache(TimeProvider time, long maxBytes = PermitTaskPlacesCache.MaxBytes) : IPermitTaskPlacesCache, IDisposable
+/// <param name="logger">Hears of searches and their failures: how many parts, never what was found.</param>
+public sealed partial class PermitTaskPlacesCache(
+    TimeProvider time, long maxBytes = PermitTaskPlacesCache.MaxBytes, ILogger<PermitTaskPlacesCache>? logger = null) : IPermitTaskPlacesCache, IDisposable
 {
     /// <summary>Memory held at most, about.</summary>
     public const long MaxBytes = 20_000_000;
@@ -29,13 +36,17 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, long maxBytes = Per
     /// <summary>How long an answer still serves when a permit has changed since.</summary>
     public static readonly TimeSpan Grace = TimeSpan.FromMinutes(1);
 
-    /// <summary>A failure after this time is no accident of the moment: the next search would take as long.</summary>
-    private static readonly TimeSpan LongSearch = TimeSpan.FromSeconds(5);
+    /// <summary>How often a step of the shared search is tried.</summary>
+    public const int Attempts = 3;
+
+    /// <summary>A failure after this time is no accident of the moment: the next look would take as long, and the shared search goes in small parts.</summary>
+    private static readonly TimeSpan LongLook = TimeSpan.FromSeconds(5);
 
     private readonly Lock _gate = new();
     private readonly SemaphoreSlim _one = new(1, 1);
     private readonly SingleFlight<PermitTaskLook?> _looks = new();
-    private readonly SingleFlight<PermitTaskIndex> _searches = new();
+    private readonly CancellationTokenSource _stop = new();
+    private readonly ILogger _log = logger ?? NullLogger<PermitTaskPlacesCache>.Instance;
 
     /// <summary>The looks, in the order they were found.</summary>
     private readonly LinkedList<Held<PermitTaskLook>> _held = new();
@@ -45,9 +56,22 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, long maxBytes = Per
 
     private Held<PermitTaskIndex>? _shared;
 
-    private (ExceptionDispatchInfo Error, DateTimeOffset Until)? _failed;
+    /// <summary>The shared search that runs, or the last one.</summary>
+    private Task _search = Task.CompletedTask;
+
+    /// <summary>No shared search before this time: the last one has failed.</summary>
+    private DateTimeOffset _restsUntil;
+
+    /// <summary>No look before this time: one has failed after a long time.</summary>
+    private DateTimeOffset _looksRestUntil;
 
     private long _bytes;
+
+    /// <summary>How long a reader waits for the shared search; a small one is ready by then.</summary>
+    internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(5);
+
+    /// <summary>The pause before a failed step is repeated.</summary>
+    internal TimeSpan RepeatAfter { get; init; } = TimeSpan.FromSeconds(2);
 
     /// <summary>Memory held now, about.</summary>
     public long BytesHeld
@@ -84,43 +108,96 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, long maxBytes = Per
 
         return await _looks.RunAsync(question, SearchOwnAsync, ct).ConfigureAwait(false);
 
-        Task<PermitTaskLook?> SearchOwnAsync(CancellationToken token) => OneAtATimeAsync<PermitTaskLook?>(
-            () => (FindOwn(question, state), IsSharedBetter(state)) switch
+        // Waits for its turn, looks again whether somebody has the answer by now, and only then looks.
+        Task<PermitTaskLook?> SearchOwnAsync(CancellationToken token) => InTurnAsync(
+            async () =>
             {
-                ({ } kept, _) => (true, kept),
-                (_, true) => (true, null),
-                _ => (false, null),
+                lock (_gate)
+                {
+                    if (FindOwn(question, state) is { } kept)
+                    {
+                        return kept;
+                    }
+
+                    if (IsSharedBetter(state))
+                    {
+                        return null;
+                    }
+                }
+
+                // The age counts from the start: what changed during the look may be missing in it.
+                var startedAt = time.GetUtcNow();
+                try
+                {
+                    var found = await look(token).ConfigureAwait(false);
+                    lock (_gate)
+                    {
+                        Keep(new(question, state, found, startedAt, time.GetUtcNow() - startedAt, startedAt + Lifetime, SizeOf(question, state, found)));
+                    }
+
+                    return found;
+                }
+                catch (Exception error) when (time.GetUtcNow() - startedAt >= LongLook)
+                {
+                    LogLookFailed(_log, error);
+                    lock (_gate)
+                    {
+                        _looksRestUntil = time.GetUtcNow() + Lifetime;
+                    }
+
+                    return null;
+                }
             },
-            async () => await look(token).ConfigureAwait(false),
-            (found, startedAt, took) => Keep(new(question, state, found!, startedAt, took, startedAt + Lifetime, SizeOf(question, state, found!))));
+            token);
     }
 
     /// <inheritdoc />
-    public async Task<PermitTaskIndex> GetSharedAsync(
-        DateOnly day, string state, Func<CancellationToken, Task<PermitTaskIndex>> search, CancellationToken ct)
+    public async Task<PermitTaskIndex?> GetSharedAsync(
+        PermitTaskQuestion question, string state, IPermitTaskSearch search, PermitTaskIndex? outdated, CancellationToken ct)
     {
+        ArgumentNullException.ThrowIfNull(question);
         ArgumentNullException.ThrowIfNull(state);
         ArgumentNullException.ThrowIfNull(search);
-        var question = day.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
-        PermitTaskIndex? Find() => FindShared(state) is { } kept && kept.Question == question ? kept.Found : null;
+        var day = question.Today.ToString("O", System.Globalization.CultureInfo.InvariantCulture);
+        Held<PermitTaskIndex>? Find() => FindShared(state) is { } kept && kept.Question == day && !ReferenceEquals(kept.Found, outdated) ? kept : null;
+        Task running;
         lock (_gate)
         {
             if (Find() is { } kept)
             {
-                return kept;
+                // The next answer is to be there before this one ends: one and a half times what the last search took.
+                if (kept.Until - time.GetUtcNow() <= kept.Took * 1.5)
+                {
+                    Start();
+                }
+
+                return kept.Found;
             }
+
+            Start();
+            running = _search;
         }
 
-        return await _searches.RunAsync(question, SearchSharedAsync, ct).ConfigureAwait(false);
+        // The search itself never fails for who waits.
+        await Task.WhenAny(running, Task.Delay(Patience, ct)).ConfigureAwait(false);
+        ct.ThrowIfCancellationRequested();
+        lock (_gate)
+        {
+            return Find()?.Found;
+        }
 
-        Task<PermitTaskIndex> SearchSharedAsync(CancellationToken token) => OneAtATimeAsync(
-            () => Find() is { } kept ? (true, kept) : (false, null!),
-            () => search(token),
-            (found, startedAt, took) =>
+        void Start()
+        {
+            if (!_search.IsCompleted || _restsUntil > time.GetUtcNow() || _stop.IsCancellationRequested)
             {
-                _shared = new(question, state, found, startedAt, took, startedAt + Lifetime, SizeOf(question, state, found));
-                MakeRoom();
-            });
+                return;
+            }
+
+            // Nothing of the request that happens to start it: neither its user nor its trace.
+            var stop = _stop.Token;
+            using var flow = ExecutionContext.IsFlowSuppressed() ? default(AsyncFlowControl?) : ExecutionContext.SuppressFlow();
+            _search = Task.Run(() => SearchAllAsync(day, question, state, search, stop), CancellationToken.None);
+        }
     }
 
     /// <inheritdoc />
@@ -140,17 +217,17 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, long maxBytes = Per
     {
         lock (_gate)
         {
-            if (ReferenceEquals(_shared?.Found, found))
-            {
-                _shared = null;
-            }
-
             DropWhere(h => ReferenceEquals(h.Found.Index, found));
         }
     }
 
     /// <inheritdoc />
-    public void Dispose() => _one.Dispose();
+    public void Dispose()
+    {
+        _stop.Cancel();
+        _stop.Dispose();
+        _one.Dispose();
+    }
 
     private static long SizeOf(string question, string state, PermitTaskLook look)
         => SizeOf(question, state, look.Index) + ((look.Unfinished.Count + look.Order.Count) * (long)sizeof(long));
@@ -161,51 +238,71 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, long maxBytes = Per
            + index.Permits.Sum(p => 120L + (p.Number.Length * sizeof(char)) + (p.Places.Count * (long)sizeof(int)))
            + (index.Kinds.Count * 32L);
 
-    /// <summary>Waits for its turn, looks again whether somebody has the answer by now, and only then searches.</summary>
-    private async Task<T> OneAtATimeAsync<T>(Func<(bool Ready, T Found)> find, Func<Task<T>> search, Action<T, DateTimeOffset, TimeSpan> keep)
+    /// <summary>The whole search, part by part. Between two parts a look of a reader may take its turn.</summary>
+    private async Task SearchAllAsync(string day, PermitTaskQuestion question, string state, IPermitTaskSearch search, CancellationToken stop)
     {
-        await _one.WaitAsync(CancellationToken.None).ConfigureAwait(false);
+        // The age counts from the start: what changed during the search may be missing in it.
+        var startedAt = time.GetUtcNow();
         try
         {
+            var parts = await StepAsync(() => search.SplitAsync(question, stop), stop).ConfigureAwait(false);
+            var index = new PermitTaskIndex.Builder();
+            foreach (var part in parts)
+            {
+                index.AddPart(await StepAsync(() => search.SearchAsync(question, part, stop), stop).ConfigureAwait(false));
+            }
+
+            var found = index.Build();
+            var took = time.GetUtcNow() - startedAt;
             lock (_gate)
             {
-                if (find() is (true, var ready))
-                {
-                    return ready;
-                }
-
-                if (_failed is { } failed)
-                {
-                    if (failed.Until > time.GetUtcNow())
-                    {
-                        failed.Error.Throw();
-                    }
-
-                    _failed = null;
-                }
+                _shared = new(day, state, found, startedAt, took, startedAt + Lifetime, SizeOf(day, state, found));
+                MakeRoom();
             }
 
-            // The age counts from the start: what changed during the search may be missing in it.
-            var startedAt = time.GetUtcNow();
+            LogSearched(_log, parts.Count, (long)took.TotalMilliseconds);
+        }
+#pragma warning disable CA1031 // Nobody waits for this task: the failure goes to the log, the readers are told that the number is not known.
+        catch (Exception error)
+#pragma warning restore CA1031
+        {
+            if (stop.IsCancellationRequested)
+            {
+                return;
+            }
+
+            LogSearchFailed(_log, error);
+            lock (_gate)
+            {
+                _restsUntil = time.GetUtcNow() + Grace;
+            }
+        }
+    }
+
+    /// <summary>One step of the search in its turn, and once more by itself when it fails.</summary>
+    private async Task<T> StepAsync<T>(Func<Task<T>> step, CancellationToken stop)
+    {
+        for (var attempt = 1; ; attempt++)
+        {
             try
             {
-                var found = await search().ConfigureAwait(false);
-                lock (_gate)
-                {
-                    keep(found, startedAt, time.GetUtcNow() - startedAt);
-                }
-
-                return found;
+                return await InTurnAsync(step, stop).ConfigureAwait(false);
             }
-            catch (Exception error) when (time.GetUtcNow() - startedAt >= LongSearch)
+            catch (Exception error) when (attempt < Attempts && !stop.IsCancellationRequested)
             {
-                lock (_gate)
-                {
-                    _failed = (ExceptionDispatchInfo.Capture(error), time.GetUtcNow() + Lifetime);
-                }
-
-                throw;
+                LogStepFailed(_log, error, attempt);
             }
+
+            await Task.Delay(RepeatAfter, stop).ConfigureAwait(false);
+        }
+    }
+
+    private async Task<T> InTurnAsync<T>(Func<Task<T>> step, CancellationToken ct)
+    {
+        await _one.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            return await step().ConfigureAwait(false);
         }
         finally
         {
@@ -232,7 +329,7 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, long maxBytes = Per
     }
 
     private bool IsSharedBetter(string state)
-        => FindShared(state) is not null || (_asked.Count == SetsForShared && _asked.Last!.Value.At > time.GetUtcNow() - Lifetime);
+        => FindShared(state) is not null || _looksRestUntil > time.GetUtcNow() || (_asked.Count == SetsForShared && _asked.Last!.Value.At > time.GetUtcNow() - Lifetime);
 
     private PermitTaskLook? FindOwn(string question, string state)
     {
@@ -323,4 +420,16 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, long maxBytes = Per
     }
 
     private sealed record Held<T>(string Question, string State, T Found, DateTimeOffset StartedAt, TimeSpan Took, DateTimeOffset Until, long Size);
+
+    [LoggerMessage(Level = LogLevel.Information, Message = "Permits of all projects for the number of tasks: {Parts} parts, {ElapsedMs} ms.")]
+    private static partial void LogSearched(ILogger logger, int parts, long elapsedMs);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Permits of all projects for the number of tasks: a part failed, attempt {Attempt}.")]
+    private static partial void LogStepFailed(ILogger logger, Exception error, int attempt);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "Permits of all projects for the number of tasks: the search failed.")]
+    private static partial void LogSearchFailed(ILogger logger, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Permits of one reader for the number of tasks: the look failed after a long time.")]
+    private static partial void LogLookFailed(ILogger logger, Exception error);
 }

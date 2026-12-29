@@ -56287,6 +56287,11 @@ export interface components {
         PermitTasksDto: {
             /** @description There are more than Items. */
             hasMore: boolean;
+            /**
+             * @description Only for the number on a button: the search is not finished, Items are certain and there may be more.
+             * @default false
+             */
+            isPartial: boolean;
             /** @description The permits: the ended ones first, then by the day of the end. */
             items: components["schemas"]["PermitTaskItemDto"][];
         };

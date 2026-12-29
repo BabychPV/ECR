@@ -32,6 +32,7 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
         private readonly List<PermitTaskPlaceKind> _kinds = [];
         private readonly Dictionary<long, List<int>> _places = [];
         private readonly List<PermitTaskPermit> _permits = [];
+        private readonly Dictionary<(int Project, int? Template, int Owner), long> _standing = [];
 
         /// <summary>Adds a permit; one that is there already stays as it is.</summary>
         /// <param name="id">The record of the permit.</param>
@@ -61,10 +62,48 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
             _places[permit].Add(number);
         }
 
+        /// <summary>
+        /// Adds a part of a search, whose permits come after those of the parts before. The document that stands for others in the first part that names one
+        /// stands for them in all: the limits of a reader are asked for as few documents as if it were one search.
+        /// </summary>
+        /// <param name="part">The part, whole.</param>
+        public void AddPart(PermitTaskPart part)
+        {
+            ArgumentNullException.ThrowIfNull(part);
+            foreach (var permit in part.Permits)
+            {
+                AddPermit(permit.Id, permit.RegistryDefId, permit.Number, permit.EndsOn);
+            }
+
+            foreach (var (permit, kind, template) in part.Places)
+            {
+                if (kind.SharedOwnerId is not { } owner)
+                {
+                    AddPlace(permit, kind);
+                    continue;
+                }
+
+                ref var document = ref CollectionsMarshal.GetValueRefOrAddDefault(_standing, (kind.ProjectId, template, owner), out var known);
+                document = known ? document : kind.DocumentId;
+                AddPlace(permit, kind with { DocumentId = document });
+            }
+        }
+
         /// <summary>What was collected.</summary>
         public PermitTaskIndex Build() => new([.. _permits.Select(p => p with { Places = _places[p.Id].ToArray() })], _kinds.ToArray());
     }
 }
+
+/// <summary>What one part of a search has found.</summary>
+/// <param name="Permits">Its permits with a place, the earliest end first; their places are in <paramref name="Places"/>.</param>
+/// <param name="Places">The places, in any order.</param>
+public sealed record PermitTaskPart(IReadOnlyList<PermitTaskPermit> Permits, IReadOnlyList<PermitTaskPartPlace> Places);
+
+/// <summary>A place of a part.</summary>
+/// <param name="Permit">The record of the permit.</param>
+/// <param name="Kind">The place.</param>
+/// <param name="TemplateId">Template of the document: with the project and the owner it says for which documents this one stands.</param>
+public readonly record struct PermitTaskPartPlace(long Permit, PermitTaskPlaceKind Kind, int? TemplateId);
 
 /// <summary>A permit that documents use and nothing follows.</summary>
 /// <param name="Id">The record of the permit.</param>

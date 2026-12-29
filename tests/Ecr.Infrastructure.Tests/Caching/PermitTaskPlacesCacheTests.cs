@@ -50,12 +50,13 @@ public sealed class PermitTaskPlacesCacheTests
             return found;
         }
 
+        var search = new Search(1) { Before = async _ => { Interlocked.Increment(ref searches); await WorkAsync(true); } };
         async Task AskOneAsync(int i)
         {
             var own = await cache.GetOwnAsync($"q{i}", State, _ => { Interlocked.Increment(ref looks); return WorkAsync(Look(1)); }, CancellationToken.None);
             if (own is null)
             {
-                Assert.Single((await cache.GetSharedAsync(Day, State, _ => { Interlocked.Increment(ref searches); return WorkAsync(Index(1)); }, CancellationToken.None)).Permits);
+                Assert.Single((await SharedAsync(cache, search: search))!.Permits);
             }
         }
 
@@ -93,7 +94,7 @@ public sealed class PermitTaskPlacesCacheTests
 
         Assert.Null(await OwnAsync(cache, "a"));
         Assert.Same(shared, await SharedAsync(cache));
-        Assert.NotSame(shared, await cache.GetSharedAsync(Day.AddDays(1), State, _ => Task.FromResult(Index(1)), CancellationToken.None));
+        Assert.NotSame(shared, await SharedAsync(cache, day: Day.AddDays(1)));
     }
 
     [Fact]
@@ -111,8 +112,23 @@ public sealed class PermitTaskPlacesCacheTests
         Assert.Same(shared, await SharedAsync(cache));
         clock.Now += TimeSpan.FromSeconds(1);
         Assert.NotSame(shared, await SharedAsync(cache));
-        cache.Forget(await SharedAsync(cache));
+        clock.Now += PermitTaskPlacesCache.Lifetime;
         Assert.NotSame(first, await OwnAsync(cache, "a"));
+    }
+
+    /// <summary>A document that stood for others is gone: who noticed it gets a newer answer, the others keep theirs until it is there.</summary>
+    [Fact]
+    public async Task An_outdated_answer_is_searched_for_again_and_serves_the_others_until_then()
+    {
+        using var cache = new PermitTaskPlacesCache(new Clock());
+        var old = await SharedAsync(cache);
+        var gate = new TaskCompletionSource();
+        var newer = SharedAsync(cache, search: new Search(1) { Before = _ => gate.Task }, outdated: old);
+
+        Assert.Same(old, await SharedAsync(cache));
+        gate.SetResult();
+        Assert.NotSame(old, await newer);
+        Assert.Same(await newer, await SharedAsync(cache));
     }
 
     /// <summary>Somebody has saved a permit: one more minute, counted from the first who asks with the new state, not from each.</summary>
@@ -138,64 +154,144 @@ public sealed class PermitTaskPlacesCacheTests
         Assert.Same(newer, await SharedAsync(cache, "7:3"));
     }
 
-    /// <summary>A search of 48 seconds while permits are saved all the time: one every five minutes, and no number is older than that.</summary>
+    /// <summary>
+    /// A search of 48 seconds while permits are saved all the time: not one with every change, and the next begins before the old answer ends, so that nobody
+    /// waits and no number is older than five minutes.
+    /// </summary>
     [Fact]
-    public async Task A_long_search_is_repeated_every_five_minutes_and_not_with_every_change()
+    public async Task A_long_search_is_repeated_in_time_and_not_with_every_change()
     {
         var clock = new Clock();
         using var cache = new PermitTaskPlacesCache(clock);
-        var searches = 0;
-        Task<PermitTaskIndex> LongAsync(string state) => cache.GetSharedAsync(
-            Day,
-            state,
-            _ =>
-            {
-                searches++;
-                clock.Now += TimeSpan.FromSeconds(48);
-                return Task.FromResult(Index(1));
-            },
-            CancellationToken.None);
-
-        await LongAsync("0");
-        for (var minute = 1; minute <= 4; minute++)
+        var search = new Search(1) { Before = _ => { clock.Now += TimeSpan.FromSeconds(48); return Task.CompletedTask; } };
+        var first = await SharedAsync(cache, "0", search);
+        for (var minute = 1; minute <= 3; minute++)
         {
             clock.Now += TimeSpan.FromSeconds(59);
-            await LongAsync($"{minute}");
+            Assert.Same(first, await SharedAsync(cache, $"{minute}", search));
         }
 
-        Assert.Equal(1, searches);
-        clock.Now += TimeSpan.FromSeconds(16);
-        await LongAsync("5");
-        Assert.Equal(2, searches);
+        Assert.Equal(1, search.Searched);
+        clock.Now += TimeSpan.FromSeconds(10);
+        var gate = new TaskCompletionSource();
+        search.Before = _ => gate.Task;
+        Assert.Same(first, await SharedAsync(cache, "4", search));
+        Assert.Same(first, await SharedAsync(cache, "4", search));
+        gate.SetResult();
+        await UntilAsync(async () => !ReferenceEquals(first, await SharedAsync(cache, "4", search)));
+        Assert.Equal(2, search.Searched);
     }
 
-    /// <summary>The database gave up after a minute: whoever asks hears that, and the database is not asked again at once.</summary>
+    /// <summary>One part fails once: it alone is searched for again, and the answer is whole. Until then the old answer serves.</summary>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(PermitTaskPlacesCache.Attempts - 1)]
+    public async Task A_part_that_fails_is_repeated_alone_and_the_answer_is_whole(int failures)
+    {
+        var clock = new Clock();
+        using var cache = new PermitTaskPlacesCache(clock) { RepeatAfter = TimeSpan.Zero };
+        var old = await SharedAsync(cache);
+        var left = failures;
+        var seen = new List<PermitTaskIndex?>();
+        var search = new Search(5)
+        {
+            Before = async part =>
+            {
+                seen.Add(await SharedAsync(cache, search: new Search(1)));
+                if (part == 3 && left-- > 0)
+                {
+                    throw new TimeoutException("this part took too long");
+                }
+            },
+        };
+
+        var found = await SharedAsync(cache, search: search, outdated: old);
+
+        Assert.Equal([1L, 2, 3, 4, 5], found!.Permits.Select(p => p.Id));
+        Assert.All(found.Permits, p => Assert.Equal(p.Id, found.Kinds[Assert.Single(p.Places)].DocumentId));
+        Assert.Equal(5 + failures, search.Searched);
+        Assert.Equal(5 + failures, seen.Count);
+        Assert.All(seen, s => Assert.Same(old, s));
+    }
+
+    /// <summary>A part fails again and again: no half answer, the old one serves until its end, and the database is not asked again for a minute.</summary>
     [Fact]
-    public async Task A_search_that_failed_after_a_long_time_is_not_tried_again_for_five_minutes()
+    public async Task A_search_that_failed_gives_no_half_answer_and_rests_for_a_minute()
+    {
+        var clock = new Clock();
+        using var cache = new PermitTaskPlacesCache(clock) { RepeatAfter = TimeSpan.Zero };
+        var old = await SharedAsync(cache);
+        var search = new Search(3) { Before = part => part == 2 ? throw new TimeoutException("too long") : Task.CompletedTask };
+        Assert.Null(await SharedAsync(cache, search: search, outdated: old));
+        Assert.Equal(1 + PermitTaskPlacesCache.Attempts, search.Searched);
+        Assert.Same(old, await SharedAsync(cache, search: search));
+
+        clock.Now += PermitTaskPlacesCache.Grace - TimeSpan.FromSeconds(1);
+        Assert.Null(await SharedAsync(cache, search: search, outdated: old));
+        Assert.Equal(1 + PermitTaskPlacesCache.Attempts, search.Searched);
+        clock.Now += TimeSpan.FromSeconds(1);
+        search.Before = _ => Task.CompletedTask;
+        Assert.Equal(3, (await SharedAsync(cache, search: search, outdated: old))!.Permits.Count);
+    }
+
+    /// <summary>A search of a minute: who asks is told soon that the number is not known, and the search goes on without them. A look takes its turn between two parts.</summary>
+    [Fact]
+    public async Task Nobody_waits_for_a_long_search_and_it_goes_on_by_itself()
+    {
+        using var cache = new PermitTaskPlacesCache(new Clock()) { Patience = TimeSpan.FromMilliseconds(20) };
+        var gates = Enumerable.Range(1, 2).Select(_ => new TaskCompletionSource()).ToList();
+        var search = new Search(2) { Before = part => gates[part - 1].Task };
+        using var gone = new CancellationTokenSource();
+        var leaves = cache.GetSharedAsync(new PermitTaskQuestion([1], Day, Day), State, search, null, gone.Token);
+        await gone.CancelAsync();
+        await Assert.ThrowsAnyAsync<OperationCanceledException>(() => leaves);
+        Assert.Null(await SharedAsync(cache, search: search));
+
+        var look = OwnAsync(cache, "a");
+        gates[0].SetResult();
+        Assert.NotNull(await look);
+        gates[1].SetResult();
+        await UntilAsync(async () => await SharedAsync(cache, search: search) is not null);
+        Assert.Equal(2, search.Searched);
+    }
+
+    /// <summary>The look of one reader ran into the limit of a command: the next would too, and the shared search goes in small parts.</summary>
+    [Fact]
+    public async Task After_a_look_that_failed_after_a_long_time_the_shared_places_are_asked()
     {
         var clock = new Clock();
         using var cache = new PermitTaskPlacesCache(clock);
-        var searches = 0;
-        Task<PermitTaskIndex> FailAsync() => cache.GetSharedAsync(
-            Day,
+        Assert.Null(await cache.GetOwnAsync(
+            "a",
             State,
             _ =>
             {
-                searches++;
                 clock.Now += TimeSpan.FromSeconds(60);
                 throw new TimeoutException("too long");
             },
-            CancellationToken.None);
+            CancellationToken.None));
 
-        for (var i = 0; i < 10; i++)
-        {
-            await Assert.ThrowsAsync<TimeoutException>(FailAsync);
-        }
-
-        Assert.Equal(1, searches);
-        await Assert.ThrowsAsync<TimeoutException>(() => OwnAsync(cache, "a"));
+        Assert.Null(await OwnAsync(cache, "b"));
         clock.Now += PermitTaskPlacesCache.Lifetime;
-        Assert.NotNull(await SharedAsync(cache));
+        Assert.NotNull(await OwnAsync(cache, "b"));
+    }
+
+    /// <summary>The parts of a search name different documents of the same project, template and owner: one of them stands for all, as in one search.</summary>
+    [Fact]
+    public void One_document_stands_for_the_others_in_all_parts()
+    {
+        var index = new PermitTaskIndex.Builder();
+        index.AddPart(Part(1, (10, 7, 1), (20, null, 1), (30, 8, 1)));
+        index.AddPart(Part(2, (11, 7, 1), (21, null, 1), (31, 7, 2)));
+        index.AddPart(Part(3, (9, 7, 1)));
+        var found = index.Build();
+
+        Assert.Equal(["10,20,30", "10,21,31", "10"], found.Permits.Select(p => string.Join(',', p.Places.Select(k => found.Kinds[k].DocumentId))));
+        Assert.Equal(5, found.Kinds.Count);
+
+        static PermitTaskPart Part(long permit, params (long Document, int? Owner, int Template)[] places) => new(
+            [new PermitTaskPermit(permit, 1, "P", Day, [])],
+            [.. places.Select(p => new PermitTaskPartPlace(permit, new PermitTaskPlaceKind(1, p.Document, 202601, 5, p.Owner), p.Template))]);
     }
 
     [Fact]
@@ -220,11 +316,10 @@ public sealed class PermitTaskPlacesCacheTests
     {
         using var cache = new PermitTaskPlacesCache(new Clock(), maxBytes: await SizeAsync(4));
         await OwnAsync(cache, "a", 4);
-        var shared = await cache.GetSharedAsync(Day, State, _ => Task.FromResult(Index(100)), CancellationToken.None);
+        var shared = await SharedAsync(cache, search: new Search(100));
 
         Assert.Same(shared, await SharedAsync(cache));
-        cache.Forget(shared);
-        Assert.Equal(0, cache.BytesHeld);
+        Assert.InRange(cache.BytesHeld, 100 * 120, 100 * 200);
     }
 
     /// <summary>A thousand permits in a thousand documents each: a million places are kept as numbers.</summary>
@@ -245,7 +340,7 @@ public sealed class PermitTaskPlacesCacheTests
         var index = builder.Build();
         var held = GC.GetTotalMemory(forceFullCollection: true) - before;
         using var cache = new PermitTaskPlacesCache(new Clock());
-        await cache.GetSharedAsync(Day, State, _ => Task.FromResult(index), CancellationToken.None);
+        cache.Replace("a", State, new PermitTaskLook(index, [], []), DateTimeOffset.UnixEpoch.AddYears(56));
 
         Assert.Equal(1_000, index.Kinds.Count);
         Assert.Equal(1_000_000, index.Permits.Sum(p => p.Places.Count));
@@ -303,8 +398,18 @@ public sealed class PermitTaskPlacesCacheTests
     private static Task<PermitTaskLook?> OwnAsync(PermitTaskPlacesCache cache, string question, int permits = 1, string state = State)
         => cache.GetOwnAsync(question, state, _ => Task.FromResult(Look(permits)), CancellationToken.None);
 
-    private static Task<PermitTaskIndex> SharedAsync(PermitTaskPlacesCache cache, string state = State)
-        => cache.GetSharedAsync(Day, state, _ => Task.FromResult(Index(1)), CancellationToken.None);
+    private static Task<PermitTaskIndex?> SharedAsync(
+        PermitTaskPlacesCache cache, string state = State, Search? search = null, PermitTaskIndex? outdated = null, DateOnly? day = null)
+        => cache.GetSharedAsync(new PermitTaskQuestion([1], day ?? Day, Day), state, search ?? new Search(1), outdated, CancellationToken.None);
+
+    private static async Task UntilAsync(Func<Task<bool>> isSo)
+    {
+        for (var i = 0; !await isSo(); i++)
+        {
+            Assert.True(i < 1_000, "This did not happen in ten seconds.");
+            await Task.Delay(10);
+        }
+    }
 
     private static PermitTaskLook Look(int permits) => new(Index(permits), [], []);
 
@@ -316,6 +421,30 @@ public sealed class PermitTaskPlacesCacheTests
         int seen;
         while ((seen = Volatile.Read(ref target)) < value && Interlocked.CompareExchange(ref target, value, seen) != seen)
         {
+        }
+    }
+
+    /// <summary>A search with a permit in each part, its document of the same number.</summary>
+    private sealed class Search(int parts) : IPermitTaskSearch
+    {
+        private int _searched;
+
+        /// <summary>What happens before the answer of a part.</summary>
+        public Func<int, Task> Before { get; set; } = _ => Task.CompletedTask;
+
+        /// <summary>Parts searched for, the repeated ones too.</summary>
+        public int Searched => Volatile.Read(ref _searched);
+
+        public Task<IReadOnlyList<IReadOnlyList<long>>> SplitAsync(PermitTaskQuestion question, CancellationToken ct)
+            => Task.FromResult<IReadOnlyList<IReadOnlyList<long>>>([.. Enumerable.Range(1, parts).Select(i => new long[] { i })]);
+
+        public async Task<PermitTaskPart> SearchAsync(PermitTaskQuestion question, IReadOnlyList<long> permits, CancellationToken ct)
+        {
+            Interlocked.Increment(ref _searched);
+            var permit = Assert.Single(permits);
+            await Before((int)permit);
+            return new PermitTaskPart(
+                [new PermitTaskPermit(permit, 1, "P", Day, [])], [new PermitTaskPartPlace(permit, new PermitTaskPlaceKind(1, permit, null, null), 1)]);
         }
     }
 
