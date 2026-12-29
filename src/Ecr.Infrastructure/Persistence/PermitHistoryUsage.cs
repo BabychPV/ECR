@@ -224,20 +224,28 @@ internal static class PermitHistoryUsage
 
     /// <summary>Whether a segment <c>s</c> of a row is alive in a month in which it is in force.</summary>
     /// <param name="pairs">Where the pairs "column, table" are.</param>
-    private static string SegmentIsLive(string pairs) => $"EXISTS (SELECT 1 {MonthsOfSegment(pairs)})";
-
-    /// <summary>The months <c>p</c> in which a segment <c>s</c> of a row is in force and its row stands.</summary>
-    /// <param name="pairs">Where the pairs "column, table" are.</param>
-    private static string MonthsOfSegment(string pairs) => $$"""
+    private static string SegmentIsLive(string pairs) => $$"""
+        EXISTS (SELECT 1
                 FROM doc.Document AS d WITH (FORCESEEK (PK_Document (Id)))
-                JOIN doc.Period AS p WITH (FORCESEEK (UQ_Period (ProjectId))) ON p.ProjectId = d.ProjectId AND p.PeriodEnd >= s.ValidFrom
+                {{MonthsOfDocument}}
+               WHERE d.Id = s.DocumentId
+                 AND {{IsInForce(pairs)}})
+        """;
+
+    /// <summary>The months <c>p</c> of a document <c>d</c>, and in them the tables <c>i</c> and the row <c>r</c> of a segment <c>s</c>.</summary>
+    private const string MonthsOfDocument = """
+        JOIN doc.Period AS p WITH (FORCESEEK (UQ_Period (ProjectId))) ON p.ProjectId = d.ProjectId AND p.PeriodEnd >= s.ValidFrom
                 JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                   ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id
                  AND (i.SheetCopyId = s.SheetCopyId OR (i.SheetCopyId IS NULL AND s.SheetCopyId IS NULL))
                 JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
                   ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = s.RowKey AND r.IsDeleted = 0
-               WHERE d.Id = s.DocumentId
-                 AND i.TableDefId IN (SELECT t.TableDefId FROM {{pairs}} AS t
+        """;
+
+    /// <summary>Whether the table <c>i</c> holds the column of a segment <c>s</c>, and no later one of the same row is in force when the month <c>p</c> begins.</summary>
+    /// <param name="pairs">Where the pairs "column, table" are.</param>
+    private static string IsInForce(string pairs) => $$"""
+        i.TableDefId IN (SELECT t.TableDefId FROM {{pairs}} AS t
                                        WHERE t.ColumnDefId = s.ColumnDefId)
                  AND NOT EXISTS (SELECT 1 FROM doc.PermitSegment AS n
                                   WHERE n.DocumentId = s.DocumentId AND n.TableDefId = s.TableDefId
@@ -291,15 +299,25 @@ internal static class PermitHistoryUsage
         OPTION (LOOP JOIN, FORCE ORDER, NO_PERFORMANCE_SPOOL);
         """;
 
+    /// <summary>Every month <c>p</c> of <see cref="SegmentIsLive"/>, for the segments of <c>@segment</c>.</summary>
+    /// <remarks>
+    /// ⛔ One table after another, not CROSS APPLY of the four: the server makes a join of such an APPLY, FORCE ORDER keeps the four together in it, and then
+    /// nothing gives FORCESEEK its document. The question had no plan at all (error 8622), whatever the tables held.
+    /// </remarks>
+    private static readonly string MonthsOfSegments = $$"""
+        JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = s.DocumentId
+        {{MonthsOfDocument}}
+         WHERE s.HeaderFieldDefId IS NULL AND {{IsInForce("@pair")}}
+        """;
+
     private static readonly string PlacesSql = $$"""
         {{HistoryOfEntries}}
         SELECT CAST(s.RegistryEntryId AS bigint) AS EntryId, s.DocumentId AS DocumentId, CAST(NULL AS int) AS PeriodKey, CAST(NULL AS int) AS ColumnDefId
           FROM @segment AS s WHERE s.HeaderFieldDefId IS NOT NULL
          UNION
-        SELECT CAST(s.RegistryEntryId AS bigint), s.DocumentId, m.PeriodKey, s.ColumnDefId
+        SELECT CAST(s.RegistryEntryId AS bigint), s.DocumentId, p.PeriodKey, s.ColumnDefId
           FROM @segment AS s
-         CROSS APPLY (SELECT p.PeriodKey {{MonthsOfSegment("@pair")}}) AS m
-         WHERE s.HeaderFieldDefId IS NULL
+          {{MonthsOfSegments}}
          UNION
         SELECT CAST(p.RegistryEntryId AS bigint), p.DocumentId, h.PeriodKey, p.ColumnDefId
           FROM @part AS p
@@ -310,10 +328,9 @@ internal static class PermitHistoryUsage
 
     private static readonly string RowRecordsSql = $$"""
         {{HistoryOfEntries}}
-        SELECT s.DocumentId AS DocumentId, m.PeriodKey AS PeriodKey, s.ColumnDefId AS ColumnDefId, s.Id AS SegmentId, CAST(NULL AS bigint) AS PartId
+        SELECT s.DocumentId AS DocumentId, p.PeriodKey AS PeriodKey, s.ColumnDefId AS ColumnDefId, s.Id AS SegmentId, CAST(NULL AS bigint) AS PartId
           FROM @segment AS s
-         CROSS APPLY (SELECT p.PeriodKey {{MonthsOfSegment("@pair")}}) AS m
-         WHERE s.HeaderFieldDefId IS NULL
+          {{MonthsOfSegments}}
          UNION
         SELECT p.DocumentId, h.PeriodKey, p.ColumnDefId, CAST(NULL AS int), p.Id
           FROM @part AS p
