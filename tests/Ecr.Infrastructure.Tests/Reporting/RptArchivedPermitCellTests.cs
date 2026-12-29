@@ -106,8 +106,7 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     /// whether the archive has them too). Of the live table a cell takes its own parts, a few times: a pass over the parts of all documents is over the limit.
     /// </summary>
     /// <remarks>
-    /// Measured on SQL Server 2025, rows of parts now and before: "arc" 1.0, "both" 1.4; "doc" 8 rows for a cell. The smallest case is timed five times, its
-    /// single times are too short to compare.
+    /// Measured on SQL Server 2025, rows of parts now and before: "arc" 1.0, "both" 1.4; "doc" 8 rows for a cell. The times are printed only.
     /// </remarks>
     /// <param name="place">Where the parts lie.</param>
     /// <param name="document">Document; none: the month of a hundred other documents.</param>
@@ -123,17 +122,16 @@ public sealed class RptArchivedPermitCellTests(RptArchivedPermitCellWorld world,
     [InlineData("both", "THOUSAND", 1000)]
     public async Task The_parts_of_an_archived_number_cost_no_more_than_a_few_times_the_archive_alone(string place, string? document, int cells)
     {
-        var times = document == "HUNDRED" ? 5 : 1;
         await world.DivideAsync();
         try
         {
             await world.ExpectAsync(fewRows: false);
-            var (formerRows, former, formerTime) = await world.PartsTakenAsync("rpt.v_FormerNumbersByPermit", document, times);
+            var (formerRows, former, formerTime) = await world.PartsTakenAsync("rpt.v_FormerNumbersByPermit", document);
             await world.PutPartsAsync(place);
 
-            var (rows, taken, time) = await world.PartsTakenAsync("rpt.v_DocumentNumbersByPermit", document, times);
+            var (rows, taken, time) = await world.PartsTakenAsync("rpt.v_DocumentNumbersByPermit", document);
 
-            output.WriteLine($"{place} {document ?? "OTHER"}: {taken} rows of parts for {rows} shown, {string.Join('/', time)} ms; the archive alone {former}, {string.Join('/', formerTime)} ms");
+            output.WriteLine($"{place} {document ?? "OTHER"}: {taken} rows of parts for {rows} shown, {time} ms; the archive alone {former}, {formerTime} ms");
             Assert.Equal((2 * cells, 2 * cells), (formerRows, rows));
             Assert.InRange(taken, 2 * cells, place switch { "arc" => former * 5 / 4, "doc" => 10L * cells, _ => 2 * former });
         }
@@ -196,6 +194,9 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
 
     private SqlServerFixture? _database;
 
+    /// <summary>What <see cref="ExpectAsync"/> did last; none: not known. The archive itself is the same for every test, so nothing is scanned twice.</summary>
+    private bool? _expectsFewRows;
+
     /// <inheritdoc />
     public async Task InitializeAsync()
     {
@@ -236,6 +237,12 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
     /// <summary>Fresh statistics, or tables that say they hold one row.</summary>
     internal async Task ExpectAsync(bool fewRows)
     {
+        if (_expectsFewRows == fewRows)
+        {
+            return;
+        }
+
+        _expectsFewRows = null;
         await using var connection = await OpenAsync();
         foreach (var table in new[] { "arc.TableInstance", "arc.TableRow", "arc.CellValue" })
         {
@@ -246,11 +253,14 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
                 : $"DBCC UPDATEUSAGE (0, N'{table}') WITH COUNT_ROWS, NO_INFOMSGS; UPDATE STATISTICS {table} WITH FULLSCAN;";
             await command.ExecuteNonQueryAsync();
         }
+
+        _expectsFewRows = fewRows;
     }
 
     /// <summary>A view of tables of many kinds, live and then archived: lines, lines with a permit, lines only live, lines only archived. Nothing of it stays.</summary>
     internal async Task<(int Live, int Permits, int Lost, int Added)> ArchivedAsync(string view)
     {
+        _expectsFewRows = null; // It writes to the archive and takes it back: the statistics may be other ones.
         await using var connection = await OpenAsync();
         await using var command = connection.CreateCommand();
         command.CommandTimeout = 300;
@@ -408,20 +418,8 @@ public sealed class RptArchivedPermitCellWorld : IAsyncLifetime
             DELETE FROM doc.CellPermitPart;
             """);
 
-    /// <summary>The rows shown and taken by one run, and the times of all of them in order of size.</summary>
-    internal async Task<(int Shown, long Taken, IReadOnlyList<long> Milliseconds)> PartsTakenAsync(string view, string? document, int times)
-    {
-        var runs = new List<(int Shown, long Taken, long Milliseconds)>();
-        for (var i = 0; i < times; i++)
-        {
-            runs.Add(await PartsTakenAsync(view, document));
-        }
-
-        return (runs[^1].Shown, runs[^1].Taken, [.. runs.Select(r => r.Milliseconds).Order()]);
-    }
-
     /// <summary>One report of January of divided numbers: the shown rows, the rows of parts that the steps of its plan take, and its time with the plan made.</summary>
-    private async Task<(int Shown, long Taken, long Milliseconds)> PartsTakenAsync(string view, string? document)
+    internal async Task<(int Shown, long Taken, long Milliseconds)> PartsTakenAsync(string view, string? document)
     {
         await using var connection = await OpenAsync();
         await using var command = connection.CreateCommand();
