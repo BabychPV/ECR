@@ -98,10 +98,9 @@ public sealed class MonthRoutedCellStoreTests(SqlServerFixture sql) : IDisposabl
 
         var byPeriod = await store.ReadSliceAsync(a.Doc.TableInstanceId, a.Doc.PeriodKey, CancellationToken.None);
         var byId = await store.ReadSliceAsync(a.Doc.TableInstanceId, CancellationToken.None);
-        var batch = await store.ReadSlicesAsync([a.Doc.TableInstanceId], CancellationToken.None);
-        var batchByPeriod = await store.ReadSlicesAsync([a.Doc.TableInstanceId], a.Doc.PeriodKey, CancellationToken.None);
+        var batch = await store.ReadSlicesAsync([a.Doc.TableInstanceId], a.Doc.PeriodKey, CancellationToken.None);
 
-        foreach (var slice in new[] { byPeriod, byId, batch[a.Doc.TableInstanceId], batchByPeriod[a.Doc.TableInstanceId] })
+        foreach (var slice in new[] { byPeriod, byId, batch[a.Doc.TableInstanceId] })
         {
             Assert.Equal(111m, ValueOf(slice, a.Doc.RowIds[1], m11));
             Assert.Equal(10m, ValueOf(slice, a.Doc.RowIds[1], m10));
@@ -197,9 +196,8 @@ public sealed class MonthRoutedCellStoreTests(SqlServerFixture sql) : IDisposabl
         var byPeriod = await store.ReadSliceAsync(a.Doc.TableInstanceId, a.Doc.PeriodKey, CancellationToken.None);
         var byId = await store.ReadSliceAsync(a.Doc.TableInstanceId, CancellationToken.None);
         var batch = await store.ReadSlicesAsync([a.Doc.TableInstanceId], a.Doc.PeriodKey, CancellationToken.None);
-        var batchById = await store.ReadSlicesAsync([a.Doc.TableInstanceId], CancellationToken.None);
 
-        foreach (var slice in new[] { byPeriod, byId, batch[a.Doc.TableInstanceId], batchById[a.Doc.TableInstanceId] })
+        foreach (var slice in new[] { byPeriod, byId, batch[a.Doc.TableInstanceId] })
         {
             var atAddress = slice.Where(c => c.Address.TableRowId == a.Doc.RowIds[0] && c.Address.ColumnDefId == m11).ToList();
             var only = Assert.Single(atAddress);

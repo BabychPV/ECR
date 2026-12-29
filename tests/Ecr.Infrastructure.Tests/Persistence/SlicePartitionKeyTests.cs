@@ -56,10 +56,13 @@ public sealed class SlicePartitionKeyTests(SqlServerFixture sql)
             Assert.Equal(expected, Keys(Assert.Single(inPeriod).Value));
         }
 
-        // Пакет із двох партицій без ключа — той самий, що й до O3b.
-        var both = await store.ReadSlicesAsync([april.TableInstanceId, november.TableInstanceId], ct);
-        Assert.Equal(await UnboundedAsync(db, april.TableInstanceId), Keys(both[april.TableInstanceId]));
-        Assert.Equal(await UnboundedAsync(db, november.TableInstanceId), Keys(both[november.TableInstanceId]));
+        // Пакет із екземплярами двох партицій: кожен місяць віддає свій зріз, цілий, і лише його.
+        foreach (var doc in new[] { april, november })
+        {
+            var ofMonth = Assert.Single(await store.ReadSlicesAsync([april.TableInstanceId, november.TableInstanceId], doc.PeriodKey, ct));
+            Assert.Equal(doc.TableInstanceId, ofMonth.Key);
+            Assert.Equal(await UnboundedAsync(db, doc.TableInstanceId), Keys(ofMonth.Value));
+        }
 
         // ⛔ Ключ справді в запиті: з ЧУЖИМ періодом екземпляр не знаходиться.
         // Без предиката на PeriodKey обидва виклики повернули б повний зріз.
@@ -91,7 +94,7 @@ public sealed class SlicePartitionKeyTests(SqlServerFixture sql)
 
         Assert.Equal(expected, Keys(await store.ReadSliceAsync(doc.TableInstanceId, ct)));
         Assert.Equal(expected, Keys(await store.ReadSliceAsync(doc.TableInstanceId, doc.PeriodKey, ct)));
-        Assert.Equal(expected, Keys((await store.ReadSlicesAsync([doc.TableInstanceId], ct))[doc.TableInstanceId]));
+        Assert.Equal(expected, Keys((await store.ReadSlicesAsync([doc.TableInstanceId], doc.PeriodKey, ct))[doc.TableInstanceId]));
     }
 
     [Fact]

@@ -84,7 +84,7 @@ public sealed class ImportDiffBuilderPerformanceTests(SqlServerFixture sql)
         // ⛔ Рівно ТРИ пакетні запити на ВСЮ книгу — не на таблицю.
         var rowIdsBatch = await rowStore.GetRowIdsBatchAsync(tableInstanceIds, periodKey, CancellationToken.None);
         var versionsBatch = await rowStore.GetRowVersionsBatchAsync(tableInstanceIds, periodKey, CancellationToken.None);
-        var slicesBatch = await cellStore.ReadSlicesAsync(tableInstanceIds, CancellationToken.None);
+        var slicesBatch = await cellStore.ReadSlicesAsync(tableInstanceIds, periodKey, CancellationToken.None);
 
         var emptyDecisions = new Dictionary<CellAddress, EditDecision>();
         var emptyLookups = new Dictionary<int, IReadOnlyDictionary<string, long>>();

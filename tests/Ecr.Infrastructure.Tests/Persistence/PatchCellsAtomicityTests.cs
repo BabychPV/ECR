@@ -311,10 +311,6 @@ public sealed class PatchCellsAtomicityTests(SqlServerFixture sql)
             => inner.ReadSliceAsync(tableInstanceId, periodKey, ct);
 
         public Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesAsync(
-            IReadOnlyList<long> tableInstanceIds, CancellationToken ct)
-            => inner.ReadSlicesAsync(tableInstanceIds, ct);
-
-        public Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesAsync(
             IReadOnlyList<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct)
             => inner.ReadSlicesAsync(tableInstanceIds, periodKey, ct);
 
@@ -348,10 +344,6 @@ public sealed class PatchCellsAtomicityTests(SqlServerFixture sql)
         public Task<IReadOnlyList<CellRecord>> ReadSliceAsync(
             long tableInstanceId, PeriodKey periodKey, CancellationToken ct)
             => inner.ReadSliceAsync(tableInstanceId, periodKey, ct);
-
-        public Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesAsync(
-            IReadOnlyList<long> tableInstanceIds, CancellationToken ct)
-            => inner.ReadSlicesAsync(tableInstanceIds, ct);
 
         public Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesAsync(
             IReadOnlyList<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct)

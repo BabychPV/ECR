@@ -292,9 +292,6 @@ public sealed class ArchiveBatchSizeTests(SqlServerFixture sql)
                 expected, (await store.ReadSliceAsync(doc.TableInstanceId, doc.PeriodKey, CancellationToken.None)).Count);
             Assert.Equal(
                 expected,
-                (await store.ReadSlicesAsync([doc.TableInstanceId], CancellationToken.None))[doc.TableInstanceId].Count);
-            Assert.Equal(
-                expected,
                 (await store.ReadSlicesAsync([doc.TableInstanceId], doc.PeriodKey, CancellationToken.None))[doc.TableInstanceId].Count);
         }
 

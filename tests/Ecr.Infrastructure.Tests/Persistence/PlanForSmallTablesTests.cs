@@ -29,10 +29,7 @@ public sealed class PlanForSmallTablesTests(SqlServerFixture sql, ITestOutputHel
     private const int ApprovalsOfOthers = 2_000;
 
     /// <summary>The cells of a table: its rows are found by the table, not among all rows of the month, and its cells by the rows.</summary>
-    /// <remarks>
-    /// Rows, not pages: the reading of tables whose month is not named scans <c>doc.TableInstance</c> on purpose, and its pages are those of all documents
-    /// that the other tests of this database have made. They are no part of the question here.
-    /// </remarks>
+    /// <remarks>Rows, not pages: pages also depend on what the other tests of this database have left behind.</remarks>
     [Fact]
     public async Task The_cells_of_a_table_do_not_read_the_rows_of_other_documents()
     {
@@ -82,17 +79,16 @@ public sealed class PlanForSmallTablesTests(SqlServerFixture sql, ITestOutputHel
             recorder.IsOn = true;
             Assert.Single(await store.ReadSliceAsync(doc.TableInstanceId, doc.PeriodKey, CancellationToken.None));
             Assert.Single(await store.ReadSlicesAsync([doc.TableInstanceId], doc.PeriodKey, CancellationToken.None));
-            Assert.Single(await store.ReadSlicesAsync([doc.TableInstanceId], CancellationToken.None));
             recorder.IsOn = false;
             var steps = await PlanStep.ReplayAsync((SqlConnection)db.Database.GetDbConnection(), transaction: null, recorder);
             var shown = $"plan for {plan}:\n{string.Join('\n', steps)}";
             output.WriteLine(shown);
 
-            // Three readings, each of the rows of this table and of the one cell.
-            Assert.True(RowsOf("TableRow") is >= 3 and var rows && rows <= 3 * doc.RowIds.Count, shown);
-            Assert.True(RowsOf("CellValue") is >= 3 and <= 6, shown);
+            // Two readings, each of the rows of this table and of the one cell.
+            Assert.True(RowsOf("TableRow") is >= 2 and var rows && rows <= 2 * doc.RowIds.Count, shown);
+            Assert.True(RowsOf("CellValue") is >= 2 and <= 4, shown);
 
-            // The two readings that name the month find the table itself, too.
+            // Both find the table itself by its key, too.
             var byKey = steps.Where(s => s is { Table: "TableInstance", SoughtBy: "Id, PeriodKey" }).ToList();
             Assert.True(byKey.Count >= 2 && byKey.Sum(s => s.Rows) == 2, shown);
 

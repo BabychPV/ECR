@@ -186,14 +186,6 @@ public sealed class MonthRoutedCellStore(
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesAsync(
-        IReadOnlyList<long> tableInstanceIds, CancellationToken ct)
-    {
-        var physical = await inner.ReadSlicesAsync(tableInstanceIds, ct).ConfigureAwait(false);
-        return await RouteAsync(physical, tableInstanceIds, period: null, ct).ConfigureAwait(false);
-    }
-
-    /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesAsync(
         IReadOnlyList<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct)
     {
         var physical = await inner.ReadSlicesAsync(tableInstanceIds, periodKey, ct).ConfigureAwait(false);

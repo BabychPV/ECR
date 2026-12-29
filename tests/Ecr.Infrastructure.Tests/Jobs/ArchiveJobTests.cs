@@ -325,7 +325,7 @@ public sealed class ArchiveJobTests(SqlServerFixture sql) : IClassFixture<SqlSer
         Assert.Equal(88.5m, Assert.Single(cells).Value.ValueNumeric);
 
         // Той самий шлях батчем (DocumentDataExporter).
-        var slices = await cellStore.ReadSlicesAsync([doc.TableInstanceId], default);
+        var slices = await cellStore.ReadSlicesAsync([doc.TableInstanceId], doc.PeriodKey, default);
         var slice = Assert.Single(slices);
         Assert.Equal(doc.TableInstanceId, slice.Key);
         Assert.Equal(88.5m, Assert.Single(slice.Value).Value.ValueNumeric);

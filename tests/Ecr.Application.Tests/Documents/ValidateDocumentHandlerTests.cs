@@ -150,7 +150,6 @@ public sealed class ValidateDocumentHandlerTests
         // O3c: з ключем партиції документо-періоду, не пошуком по всіх.
         await _cells.Received(1).ReadSlicesAsync(
             Arg.Any<IReadOnlyList<long>>(), new PeriodKey(Period), Arg.Any<CancellationToken>());
-        await _cells.DidNotReceive().ReadSlicesAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>());
         await _rows.Received(1).GetRowIdsBatchAsync(
             Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
 

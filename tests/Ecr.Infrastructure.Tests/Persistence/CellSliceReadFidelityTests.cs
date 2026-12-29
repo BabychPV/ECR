@@ -13,7 +13,7 @@ using Xunit;
 namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
-/// Читання зрізу (<see cref="NormalizedCellStore"/>: усі чотири форми <c>ReadSliceAsync</c>/<c>ReadSlicesAsync</c>)
+/// Читання зрізу (<see cref="NormalizedCellStore"/>: усі форми <c>ReadSliceAsync</c>/<c>ReadSlicesAsync</c>)
 /// віддає ТІ САМІ значення й у ТОМУ САМОМУ порядку, що й матеріалізація EF тієї самої вибірки.
 /// </summary>
 /// <remarks>
@@ -98,15 +98,12 @@ public sealed class CellSliceReadFidelityTests(SqlServerFixture sql)
         Assert.Equal(expected, Keys(await store.ReadSliceAsync(doc.TableInstanceId, ct)));
         Assert.Equal(expected, Keys(await store.ReadSliceAsync(doc.TableInstanceId, doc.PeriodKey, ct)));
 
-        var batch = await store.ReadSlicesAsync([doc.TableInstanceId, other.TableInstanceId], ct);
-        Assert.Equal(expected, Keys(batch[doc.TableInstanceId]));
-        Assert.Single(batch[other.TableInstanceId]);
-
         var inPeriod = await store.ReadSlicesAsync([other.TableInstanceId, doc.TableInstanceId], doc.PeriodKey, ct);
         Assert.Equal(expected, Keys(inPeriod[doc.TableInstanceId]));
         Assert.Equal(
-            Keys(batch[other.TableInstanceId]),
+            Keys(await store.ReadSliceAsync(other.TableInstanceId, other.PeriodKey, ct)),
             Keys(inPeriod[other.TableInstanceId]));
+        Assert.Single(inPeriod[other.TableInstanceId]);
 
         // Порожня таблиця — порожній зріз, не виняток і не чужі комірки.
         var empty = await builder.BuildAsync(periodKey: 202605, columnCount: 2, rowCount: 1, ct: ct);

@@ -422,9 +422,11 @@ public sealed class ArchivedYearOwnerMonthTests(SqlServerFixture sql, ITestOutpu
             shown[$"slices {period}"] = Of(period, row, (await store.ReadSlicesAsync([instance], key, ct))[instance]);
         }
 
-        var all = await store.ReadSlicesAsync([.. Opened.Select(p => s.Months[p].Instance)], CancellationToken.None);
+        // The tables of all months asked at once give, for each month, that month's own.
+        long[] instances = [.. Opened.Select(p => s.Months[p].Instance)];
         foreach (var period in Opened)
         {
+            var all = await store.ReadSlicesAsync(instances, new PeriodKey(period), CancellationToken.None);
             shown[$"all slices {period}"] = Of(period, s.Months[period].Row, all[s.Months[period].Instance]);
         }
 
