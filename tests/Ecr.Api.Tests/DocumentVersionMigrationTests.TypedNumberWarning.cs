@@ -310,7 +310,9 @@ public sealed partial class DocumentVersionMigrationTests
         public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
         {
-            if (command.CommandText.Contains(DocumentVersionMigrationStore.TypedNumbersInDoubtSql, StringComparison.Ordinal))
+            // On Windows the lines of the command end with CRLF, those of the text in the store as its file was checked out.
+            if (command.CommandText.ReplaceLineEndings("\n").Contains(
+                    DocumentVersionMigrationStore.TypedNumbersInDoubtSql.ReplaceLineEndings("\n"), StringComparison.Ordinal))
             {
                 InTransaction.Enqueue(command.Transaction is not null);
             }
