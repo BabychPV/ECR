@@ -308,6 +308,39 @@ public sealed class ColumnPathMapper(EcrDbContext db) : IColumnPathMapper
     internal async Task<LineageByMoves> MovesAsync(long? documentId, CancellationToken ct)
         => Moves(await db.Database.SqlQueryRaw<RenamedRow>(RenamedColumnsSql, DocumentParameter(documentId)).ToListAsync(ct).ConfigureAwait(false));
 
+    /// <summary>
+    /// The renames of a project in a few numbers: other ones - other renames. <c>null</c> - it has none, and there is no obsolete global one. A version that no
+    /// month of the project stands on changes no link between those it does, so the versions are not in it.
+    /// </summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task<string?> MarkOfRenamesAsync(int projectId, CancellationToken ct)
+    {
+        var mark = await db.Database
+            .SqlQueryRaw<RenamesMark>(MarkOfRenamesSql, new SqlParameter("@projectId", SqlDbType.Int) { Value = projectId })
+            .SingleAsync(ct)
+            .ConfigureAwait(false);
+        return mark.Own + mark.Global == 0
+            ? null
+            : FormattableString.Invariant($"{projectId}/{mark.Own}/{mark.OwnSum}/{mark.Global}/{mark.GlobalSum}");
+    }
+
+    /// <summary>
+    /// The numbers of <see cref="MarkOfRenamesAsync"/>: each side a range of its own index (<c>IX_ColumnRenameProject_Project</c>,
+    /// <c>IX_ColumnRename_LegacyGlobal</c>), whatever other projects have.
+    /// </summary>
+    /// <remarks>⚠ <c>IsLegacyGlobal = 1</c> stays a literal: with a parameter the filtered index is not used.</remarks>
+    internal const string MarkOfRenamesSql = """
+        SELECT o.Own, o.OwnSum, g.[Global], g.GlobalSum
+          FROM (SELECT COUNT(*) AS Own, ISNULL(SUM(CAST(rp.FromColumnDefId AS bigint) * rp.ToColumnDefId), 0) AS OwnSum
+                  FROM cfg.ColumnRenameProject AS rp WHERE rp.ProjectId = @projectId) AS o
+         CROSS JOIN (SELECT COUNT(*) AS [Global], ISNULL(SUM(CAST(r.FromColumnDefId AS bigint) * r.ToColumnDefId), 0) AS GlobalSum
+                       FROM cfg.ColumnRename AS r WHERE r.IsLegacyGlobal = 1) AS g
+        """;
+
+    /// <summary>The line of <see cref="MarkOfRenamesSql"/>.</summary>
+    internal sealed record RenamesMark(int Own, long OwnSum, int Global, long GlobalSum);
+
     /// <summary>What the moves of a project renamed, for tables: the pairs and every table under a path of theirs. One command.</summary>
     /// <param name="projectId">Project.</param>
     /// <param name="ct">Cancellation token.</param>

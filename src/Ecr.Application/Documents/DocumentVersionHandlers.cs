@@ -2,6 +2,7 @@ using System.Globalization;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Workflow;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.ValueObjects;
 
 namespace Ecr.Application.Documents;

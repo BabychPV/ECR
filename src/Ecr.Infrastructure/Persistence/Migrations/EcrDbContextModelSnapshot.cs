@@ -2053,6 +2053,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex("ToColumnDefId")
                         .HasDatabaseName("IX_ColumnRename_To");
 
+                    b.HasIndex("FromColumnDefId", "ToColumnDefId")
+                        .HasDatabaseName("IX_ColumnRename_LegacyGlobal")
+                        .HasFilter("[IsLegacyGlobal] = 1");
+
                     b.ToTable("ColumnRename", "cfg");
                 });
 
@@ -2069,6 +2073,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("FromColumnDefId", "ToColumnDefId", "ProjectId")
                         .HasName("PK_ColumnRenameProject");
+
+                    b.HasIndex("ProjectId", "FromColumnDefId", "ToColumnDefId")
+                        .HasDatabaseName("IX_ColumnRenameProject_Project");
 
                     b.ToTable("ColumnRenameProject", "cfg");
                 });

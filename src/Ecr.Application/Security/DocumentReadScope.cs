@@ -330,6 +330,15 @@ public sealed class DocumentReadScope
     public bool DependsOnPeriod
         => IsLimitedToMonths || (_versions.Length > 1 && ClosesSomething);
 
+    /// <summary>
+    /// The same within one year: months of a year that stands on one version have the same limits, so for a column whose value another month of the year keeps the
+    /// month matters only where a role does, or where the version changes within the year.
+    /// </summary>
+    /// <param name="year">Year.</param>
+    public bool DependsOnPeriodOf(int year)
+        => IsLimitedToMonths
+           || (_versions.Length > 1 && Enumerable.Range(1, 12).Select(m => VersionOf(PeriodKey.Create(year, m))).Distinct().Skip(1).Any() && ClosesSomething);
+
     /// <summary>The limits have parts that are for some months only, whatever the versions are.</summary>
     private bool IsLimitedToMonths
         => _grants.Count > 0
@@ -621,7 +630,7 @@ public sealed class DocumentReadScope
            where _tableOfVersion.ContainsKey((path.Sheet, path.Table, version))
            select (_tableOfVersion[(path.Sheet, path.Table, version)], version);
 
-    /// <summary>The sheets that stand under the code in the version of the month, those renamed by a move too; empty - it has none.</summary>
+    /// <summary>The sheets that stand under the code in the version of the month, those its tables went to as well; empty - it has none.</summary>
     /// <param name="sheetCode">Code of a sheet in any version of the project.</param>
     public IReadOnlyCollection<int> SheetsUnder(string sheetCode)
         => _version is not { } version
@@ -642,7 +651,9 @@ public sealed class DocumentReadScope
             : [.. TablesThere(_tableOfColumn[columnDefId], version)
                 .Where(t => _columnByCode.ContainsKey((t, _columnCodes[columnDefId]))).Select(t => _columnByCode[(t, _columnCodes[columnDefId])])];
 
-    /// <summary>The same of a sheet. A move keeps no pairs of sheets, but it keeps those of their tables.</summary>
+    /// <summary>
+    /// The same of a sheet. A move finds sheets by their code alone and renames none; a pair of tables leads to another sheet only where a table went to one.
+    /// </summary>
     private HashSet<int> SheetsThere(int sheetDefId, int version)
     {
         var there = _tablesOfSheet[sheetDefId].Where(_snapshot.RenamedTables.ContainsKey).SelectMany(t => TablesThere(t, version)).Select(t => _sheetOfTable[t]).ToHashSet();
@@ -683,11 +694,54 @@ public sealed class DocumentReadScope
     }
 
     /// <summary>Whether the limits close a part of any version by itself, without <see cref="ThereToo"/>, which asks this.</summary>
-    private bool ClosesSomething
-        => _closesSomething ??= _sheetCodes.Keys.Any(id => !SheetItself(id)) || _sheetOfTable.Keys.Any(id => !TableItself(id))
-                                || _tableOfColumn.Keys.Any(id => !ColumnItself(id));
+    /// <remarks>
+    /// The rights answer first: where they name no part of this structure, all its parts are as the project is, so one sheet answers for them. Only a reader with
+    /// a denial or a grant on a part, or with limits by month, is asked part by part, and once for these limits.
+    /// </remarks>
+    private bool ClosesSomething => _closesSomething ??= !_profile.AdministersAll && (NamesNoPart
+        ? _sheetCodes.Count > 0 && !Readable(_sheetCodes.Keys.First(), tableDefId: 0, columnDefId: 0)
+        : _sheetCodes.Keys.Any(id => !SheetItself(id)) || _sheetOfTable.Keys.Any(id => !TableItself(id)) || _tableOfColumn.Keys.Any(id => !ColumnItself(id)));
 
     private bool? _closesSomething;
+
+    /// <summary>No denial and no grant of the reader is about a sheet, a table or a column of this structure, and nothing depends on the month.</summary>
+    private bool NamesNoPart
+    {
+        get
+        {
+            if (IsLimitedToMonths || _closedMore)
+            {
+                return false;
+            }
+
+            IEnumerable<string> named = _profile.Grants.Keys.Concat(_profile.Denies);
+            if (_profile.Scoped.TryGetValue(_projectId, out var scoped))
+            {
+                named = named.Concat(scoped.Grants.Keys).Concat(scoped.Denies);
+            }
+
+            return !named.Any(IsPart);
+        }
+    }
+
+    /// <summary>Whether a key of the rights (<c>Table:5</c>) names a part of this structure; one that cannot be read counts as such.</summary>
+    private bool IsPart(string key)
+    {
+        var colon = key.IndexOf(':', StringComparison.Ordinal);
+        if (colon < 0 || !Enum.TryParse<ResourceKind>(key.AsSpan(0, colon), out var kind)
+            || !int.TryParse(key.AsSpan(colon + 1), System.Globalization.CultureInfo.InvariantCulture, out var id))
+        {
+            return true;
+        }
+
+        return kind switch
+        {
+            ResourceKind.Sheet => _sheetCodes.ContainsKey(id),
+            ResourceKind.Table => _sheetOfTable.ContainsKey(id),
+            ResourceKind.Column => _tableOfColumn.ContainsKey(id),
+            _ => false,
+        };
+    }
 
     /// <summary>
     /// The version of the month has nothing under a code of the project, and no rename leads there. Another version does not answer for it, so only who has

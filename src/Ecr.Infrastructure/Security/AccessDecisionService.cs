@@ -1537,24 +1537,15 @@ public sealed class AccessDecisionService(
 
         // ⛔ No limit: the export and the search hide what this snapshot KNOWS to be denied, so a version left out would show it.
         // The months go along: a sheet or a table asked by its code for a month is that of the version of the month.
-        var versions = await db.ProjectTemplateVersions
+        var timeline = await db.ProjectTemplateVersions
             .AsNoTracking()
             .Where(t => t.ProjectId == projectId)
             // ✎ B74 P3 (D-576): лише шкала шаблону цієї версії — версії інших шаблонів проєкту до знімка документа не належать.
             .Where(t => t.TemplateId == db.TemplateVersions.Where(v => v.Id == currentVersionId).Select(v => v.TemplateId).FirstOrDefault())
             .OrderBy(t => t.FromPeriodKey)
-            .Select(t => new
-            {
-                Entry = new TimelineEntry(t.FromPeriodKey, t.TemplateVersionId),
-                Own = db.ColumnRenameProjects.Count(r => r.ProjectId == projectId),
-                OwnSum = db.ColumnRenameProjects.Where(r => r.ProjectId == projectId).Sum(r => (long?)r.FromColumnDefId * r.ToColumnDefId) ?? 0,
-                Global = db.ColumnRenames.Count(r => r.IsLegacyGlobal),
-                GlobalSum = db.ColumnRenames.Where(r => r.IsLegacyGlobal).Sum(r => (long?)r.FromColumnDefId * r.ToColumnDefId) ?? 0,
-                Versions = db.TemplateVersions.Count(v => db.TemplateVersions.Any(c => c.Id == currentVersionId && c.TemplateId == v.TemplateId)),
-            })
+            .Select(t => new TimelineEntry(t.FromPeriodKey, t.TemplateVersionId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        var timeline = versions.ConvertAll(v => v.Entry);
         var others = timeline.Select(t => t.TemplateVersionId).Where(v => v != currentVersionId).Distinct().Order().ToList();
         if (others.Count == 0)
         {
@@ -1569,22 +1560,21 @@ public sealed class AccessDecisionService(
             parts.Add(await metadata.GetAsync(versionId, ct).ConfigureAwait(false));
         }
 
-        // What a move renamed is found by the renames. A project without any, the usual one, is not asked for them, and with them only once: the numbers say
+        // What a move renamed is found by the renames. A project without any, the usual one, is not asked for them, and with them only once: the mark says
         // whether they are the same ones as before.
-        if (versions[0] is not { } first || first.Own + first.Global == 0)
+        var mapper = new ColumnPathMapper(db);
+        if (await mapper.MarkOfRenamesAsync(projectId, ct).ConfigureAwait(false) is not { } key)
         {
-            return ProjectReadSnapshots.Merge(current, parts, timeline);
+            return ProjectReadSnapshots.Merge(projectId, current, parts, timeline);
         }
 
-        var key = FormattableString.Invariant($"{projectId}/{first.Own}/{first.OwnSum}/{first.Global}/{first.GlobalSum}/{first.Versions}");
-        if (ProjectReadSnapshots.Find(current, parts, timeline, key) is { } known)
+        if (ProjectReadSnapshots.Find(projectId, current, parts, timeline, key) is { } known)
         {
             return known;
         }
 
-        var mapper = new ColumnPathMapper(db);
         return ProjectReadSnapshots.Merge(
-            current, parts, timeline,
+            projectId, current, parts, timeline,
             new ProjectReadSnapshots.Renames(
                 key, await mapper.RenamesOfTablesAsync(projectId, ct).ConfigureAwait(false), await mapper.RenamesOfColumnsAsync(projectId, ct).ConfigureAwait(false)));
     }
