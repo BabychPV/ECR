@@ -138,9 +138,9 @@ public sealed class PermitTaskPlacesCacheTests
         Assert.Same(newer, await SharedAsync(cache, "7:3"));
     }
 
-    /// <summary>A search of 48 seconds: the next one comes after twenty times as long, also when permits are saved all the time.</summary>
+    /// <summary>A search of 48 seconds while permits are saved all the time: one every five minutes, and no number is older than that.</summary>
     [Fact]
-    public async Task A_long_search_is_followed_by_a_long_rest()
+    public async Task A_long_search_is_repeated_every_five_minutes_and_not_with_every_change()
     {
         var clock = new Clock();
         using var cache = new PermitTaskPlacesCache(clock);
@@ -157,15 +157,15 @@ public sealed class PermitTaskPlacesCacheTests
             CancellationToken.None);
 
         await LongAsync("0");
-        for (var minute = 1; minute <= 15; minute++)
+        for (var minute = 1; minute <= 4; minute++)
         {
             clock.Now += TimeSpan.FromSeconds(59);
             await LongAsync($"{minute}");
         }
 
         Assert.Equal(1, searches);
-        clock.Now += TimeSpan.FromMinutes(2);
-        await LongAsync("16");
+        clock.Now += TimeSpan.FromSeconds(16);
+        await LongAsync("5");
         Assert.Equal(2, searches);
     }
 

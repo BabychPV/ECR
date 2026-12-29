@@ -1,4 +1,5 @@
 using System.Diagnostics;
+using System.Reflection;
 using System.Xml.Linq;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -12,6 +13,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 public sealed partial class PermitTaskSearchAllTests
 {
     [Theory]
+    [InlineData(10, 200, 1)]
     [InlineData(100, 200, 1)]
     [InlineData(1_000, 100, 1)]
     [InlineData(1_000, 100, 4)]
@@ -30,13 +32,42 @@ public sealed partial class PermitTaskSearchAllTests
             var found = await store.SearchAllAsync([registry], Today, LastEnd, CancellationToken.None);
             return $"{found.Permits.Sum(p => p.Places.Count)} places, {found.Kinds.Count} kinds, {found.Kinds.Select(k => k.DocumentId).Distinct().Count()} documents";
         });
+        await MeasureAsync("FORM bulk cells, bulk checks", () => RunAsync(null, null));
+        await MeasureAsync("FORM lookup cells, bulk checks", () => RunAsync("CellsOfEach", null));
+        await MeasureAsync("FORM bulk cells, lookup checks", () => RunAsync(null, "ChecksOfEach"));
+        await MeasureAsync("FORM lookup cells, lookup checks", () => RunAsync("CellsOfEach", "ChecksOfEach"));
         await using var sent = store.CommandOfAll([registry], Today, LastEnd);
         report.AddRange(await PlanAsync((SqlConnection)db.Database.GetDbConnection(), sent));
         Assert.Fail(string.Join('\n', report));
 
+        async Task<string> RunAsync(string? cells, string? checks)
+        {
+            static string Part(string name)
+                => (string)typeof(PermitTaskStore).GetField(name, BindingFlags.NonPublic | BindingFlags.Static)!.GetRawConstantValue()!;
+            await using var form = store.CommandOfAll([registry], Today, LastEnd);
+            form.CommandText = form.CommandText
+                .Replace(Part("CellsAtOnce"), Part(cells ?? "CellsAtOnce"), StringComparison.Ordinal)
+                .Replace(Part("ChecksAtOnce"), Part(checks ?? "ChecksAtOnce"), StringComparison.Ordinal);
+            var rows = 0;
+            await using var reader = await form.ExecuteReaderAsync();
+            do
+            {
+                while (await reader.ReadAsync())
+                {
+                    rows++;
+                }
+            }
+            while (await reader.NextResultAsync());
+            return $"{rows} rows";
+        }
+
         async Task MeasureAsync(string what, Func<Task<string>> search)
         {
-            await search();
+            if (permits * cellsOfPermit <= 100_000)
+            {
+                await search();
+            }
+
             var before = await SpentAsync();
             var allocated = GC.GetTotalAllocatedBytes(precise: true);
             var clock = Stopwatch.StartNew();

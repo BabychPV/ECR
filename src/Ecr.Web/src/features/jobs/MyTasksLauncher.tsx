@@ -112,20 +112,21 @@ export function MyTasksLauncher(): JSX.Element {
   const permitTasks = usePermitTaskCount(opened);
   /*
    * F354: at a large site their number may come late, or not at all while the database is busy. ⛔ Until it is known the number of the other tasks is
-   * "at least", never the whole; and with nothing else to show, a failure is "?" and not an empty button.
+   * "at least", never the whole; and with nothing else to show, a failure is "?" and not an empty button. After a failure the
+   * number from before it does not count either: it would be shown as a new one.
    */
-  const permitsUnknown = permitTasks.data === undefined && (permitTasks.isError || permitTasks.isFetching);
-  const onlyUnknown = permitTasks.data === undefined && permitTasks.isError;
+  const permits = permitTasks.isError ? undefined : permitTasks.data;
+  const permitsUnknown = permits === undefined && (permitTasks.isError || permitTasks.isFetching);
   const waiting =
     pendingEdits +
     loadedItemCount(approvals.data) +
     loadedItemCount(returned.data) +
     loadedItemCount(projectTasks.data) +
-    permitTaskItems(permitTasks.data).length;
+    permitTaskItems(permits).length;
   const waitingMore =
-    approvals.hasNextPage || returned.hasNextPage || projectTasks.hasNextPage || permitTasks.data?.hasMore === true || permitsUnknown;
-  const waitingText = waiting === 0 && onlyUnknown ? '?' : `${String(waiting)}${waitingMore ? '+' : ''}`;
-  const showsWaiting = waiting > 0 || onlyUnknown;
+    approvals.hasNextPage || returned.hasNextPage || projectTasks.hasNextPage || permits?.hasMore === true || permitsUnknown;
+  const waitingText = waiting === 0 && permitTasks.isError ? '?' : `${String(waiting)}${waitingMore ? '+' : ''}`;
+  const showsWaiting = waiting > 0 || permitTasks.isError;
 
   const label = t('jobs.myTasks');
 

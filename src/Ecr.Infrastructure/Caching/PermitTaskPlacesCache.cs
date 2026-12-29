@@ -6,8 +6,9 @@ namespace Ecr.Infrastructure.Caching;
 /// <summary>Implementation of <see cref="IPermitTaskPlacesCache"/>: for five minutes, bounded by the memory of what is held.</summary>
 /// <remarks>
 /// People who ask the same question wait for one search (<see cref="SingleFlight{T}"/>), and there is one search at a time: the number on a button may be
-/// late, the database is needed by everybody. A long search is also followed by a long rest, <see cref="RestAfter"/> times as long as it took, so no question
-/// takes more than five percent of one processor; one that failed after a long time is not tried again for five minutes: who asks gets the same failure.
+/// late, the database is needed by everybody. After a change of a permit a long search is not repeated at once, but after <see cref="RestAfter"/> times its
+/// length; no answer gets older than <see cref="Lifetime"/>, however long the search. One that failed after a long time is not tried again for that time: who
+/// asks gets the same failure.
 /// </remarks>
 /// <param name="time">Clock of the lifetime.</param>
 /// <param name="maxBytes">Memory of all answers together, about; the shared one is always kept, the others make room for it.</param>
@@ -19,7 +20,7 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, long maxBytes = Per
     /// <summary>From this number of different questions within <see cref="Lifetime"/> one search over all projects is cheaper: it costs as much as some five looks.</summary>
     public const int SetsForShared = 5;
 
-    /// <summary>The rest after a search, in times of its length.</summary>
+    /// <summary>The rest after a search when a permit has changed since, in times of its length; the end of the answer comes first.</summary>
     private const int RestAfter = 20;
 
     /// <summary>How old an answer gets.</summary>
@@ -91,7 +92,7 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, long maxBytes = Per
                 _ => (false, null),
             },
             async () => await look(token).ConfigureAwait(false),
-            (found, startedAt, took) => Keep(new(question, state, found!, startedAt, took, startedAt + LifeAfter(took), SizeOf(question, state, found!))));
+            (found, startedAt, took) => Keep(new(question, state, found!, startedAt, took, startedAt + Lifetime, SizeOf(question, state, found!))));
     }
 
     /// <inheritdoc />
@@ -117,7 +118,7 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, long maxBytes = Per
             () => search(token),
             (found, startedAt, took) =>
             {
-                _shared = new(question, state, found, startedAt, took, startedAt + LifeAfter(took), SizeOf(question, state, found));
+                _shared = new(question, state, found, startedAt, took, startedAt + Lifetime, SizeOf(question, state, found));
                 MakeRoom();
             });
     }
@@ -150,9 +151,6 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, long maxBytes = Per
 
     /// <inheritdoc />
     public void Dispose() => _one.Dispose();
-
-    /// <summary>How long an answer lives, or a long failure is remembered: five minutes, longer after a search that took long.</summary>
-    private static TimeSpan LifeAfter(TimeSpan took) => took * RestAfter > Lifetime ? took * RestAfter : Lifetime;
 
     private static long SizeOf(string question, string state, PermitTaskLook look)
         => SizeOf(question, state, look.Index) + ((look.Unfinished.Count + look.Order.Count) * (long)sizeof(long));

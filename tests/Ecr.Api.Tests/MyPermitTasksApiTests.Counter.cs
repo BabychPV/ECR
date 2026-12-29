@@ -263,6 +263,91 @@ public sealed partial class MyPermitTasksApiTests
         Assert.DoesNotContain("NOT-MINE", number);
     }
 
+    /// <summary>A right that is taken away while the places are kept closes them at once, whether they were found for this reader or for everybody.</summary>
+    [Theory]
+    [InlineData("sheet", false)]
+    [InlineData("sheet", true)]
+    [InlineData("table", false)]
+    [InlineData("table", true)]
+    [InlineData("column", false)]
+    [InlineData("column", true)]
+    [InlineData("month", false)]
+    [InlineData("month", true)]
+    [InlineData("registry", false)]
+    [InlineData("registry", true)]
+    [InlineData("project", false)]
+    [InlineData("project", true)]
+    [InlineData("documents", false)]
+    [InlineData("documents", true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F354")]
+    public async Task A_right_taken_away_while_the_places_are_kept_closes_them_at_once(string right, bool manyAsk)
+    {
+        var kit = await Kit.CreateAsync(sql).ConfigureAwait(true);
+        await kit.UseInRowAsync(await kit.PermitAsync("NOW", 4).ConfigureAwait(true)).ConfigureAwait(true);
+        await kit.UseInRowBeforeAsync(await kit.PermitAsync("BEFORE", 5).ConfigureAwait(true)).ConfigureAwait(true);
+        await kit.UseInOtherColumnBeforeAsync(await kit.PermitAsync("OTHER-COLUMN", 6).ConfigureAwait(true)).ConfigureAwait(true);
+        await kit.UseInHeaderAsync(await kit.PermitAsync("HEADER", 7).ConfigureAwait(true)).ConfigureAwait(true);
+        string[] left = right switch
+        {
+            "sheet" or "table" => ["HEADER"],
+            "column" => ["OTHER-COLUMN", "HEADER"],
+            "month" => ["NOW", "HEADER"],
+            _ => [],
+        };
+
+        await ClosedAtOnceAsync(
+            await kit.LimitedUserAsync("nothing").ConfigureAwait(true), manyAsk, ["NOW", "BEFORE", "OTHER-COLUMN", "HEADER"], reader => kit.TakeAwayAsync(reader, right), left).ConfigureAwait(true);
+    }
+
+    /// <summary>The same for who sees a month only because they take part in the document: the assignment ends, or goes to another sheet.</summary>
+    [Theory]
+    [InlineData("ended", false)]
+    [InlineData("ended", true)]
+    [InlineData("other sheet", false)]
+    [InlineData("other sheet", true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F354")]
+    public async Task An_assignment_changed_while_the_places_are_kept_closes_them_at_once(string change, bool manyAsk)
+    {
+        var kit = await Kit.CreateAsync(sql).ConfigureAwait(true);
+        await kit.UseInRowAsync(await kit.PermitAsync("NOW", 4).ConfigureAwait(true)).ConfigureAwait(true);
+        await kit.UseInRowBeforeAsync(await kit.PermitAsync("BEFORE", 5).ConfigureAwait(true)).ConfigureAwait(true);
+        var reader = await kit.ParticipantAsync(await kit.LimitedUserAsync("month").ConfigureAwait(true)).ConfigureAwait(true);
+
+        await ClosedAtOnceAsync(reader, manyAsk, ["NOW", "BEFORE"], _ => kit.ChangeAssignmentAsync(change), ["NOW"]).ConfigureAwait(true);
+    }
+
+    private async Task ClosedAtOnceAsync(string reader, bool manyAsk, string[] before, Func<string, Task> change, string[] after)
+    {
+        using var app = new EcrApiFactory(sql);
+        using var client = await Kit.SignInAsync(app, reader).ConfigureAwait(true);
+        if (manyAsk)
+        {
+            await Kit.ManyAskAsync(app).ConfigureAwait(true);
+        }
+
+        var searches = 0;
+        using (new SqlClientCommandCounter(new CommandTally(), command =>
+        {
+            if (command.CommandText.Contains("@due", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref searches);
+            }
+
+            return false;
+        }))
+        {
+            Assert.Equal(before, await NumbersAsync(client, "?counter=true").ConfigureAwait(true));
+            await change(reader).ConfigureAwait(true);
+            Assert.Equal(after, await NumbersAsync(client, "?counter=true").ConfigureAwait(true));
+        }
+
+        // The second answer came from the kept places. The look of one reader names their projects and registries: those are another question.
+        Assert.InRange(searches, 1, manyAsk ? 1 : 2);
+        Assert.Equal(after, await NumbersAsync(client, string.Empty).ConfigureAwait(true));
+    }
+
     /// <summary>
     /// A change in a document may take five minutes to reach the number, unless somebody looks at the list. After a permit was saved the old number serves one
     /// more minute (the clock of that is in <c>PermitTaskPlacesCacheTests</c>): who saved it asks for the list.
@@ -338,6 +423,45 @@ public sealed partial class MyPermitTasksApiTests
             await db.SaveChangesAsync().ConfigureAwait(false);
             return reader;
         }
+
+        /// <summary>One more role closes a resource; the role that opens the documents is narrowed to the current month, or goes.</summary>
+        public async Task TakeAwayAsync(string reader, string right)
+        {
+            await using var db = _sql.CreateContext();
+            var userId = await db.Users.Where(u => u.UserName == reader).Select(u => u.Id).SingleAsync().ConfigureAwait(false);
+            if (right is "month" or "documents")
+            {
+                var opens = await db.RoleAssignments.Where(a => a.UserId == userId).OrderByDescending(a => a.Id).Select(a => a.Id).FirstAsync().ConfigureAwait(false);
+                var scope = RoleAssignmentScope.Create([Document.ProjectId], null, Document.PeriodKey, null).ToJson();
+                await (right == "month"
+                    ? RunAsync($"UPDATE sec.RoleAssignment SET ScopeJson = {scope} WHERE Id = {opens}")
+                    : RunAsync($"DELETE FROM sec.RoleAssignment WHERE Id = {opens}")).ConfigureAwait(false);
+                return;
+            }
+
+            var (kind, id) = right switch
+            {
+                "sheet" => (ResourceKind.Sheet, Document.SheetDefId),
+                "table" => (ResourceKind.Table, Document.TableDefId),
+                "column" => (ResourceKind.Column, _ids.Column),
+                "registry" => (ResourceKind.Registry, _ids.Registry),
+                _ => (ResourceKind.Project, Document.ProjectId),
+            };
+            var role = new Role(EcrCode.Create($"MTD_{Guid.NewGuid():N}"), Text("Closed"));
+            db.Roles.Add(role);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            db.ResourceGrants.Add(new ResourceGrant(role.Id, kind, id, GrantLevel.Read, isDeny: true));
+            db.RoleAssignments.Add(new RoleAssignment(role.Id, userId, null));
+            await db.SaveChangesAsync().ConfigureAwait(false);
+        }
+
+        public Task ChangeAssignmentAsync(string change)
+            => change == "ended"
+                ? RunAsync($"""
+                    DELETE r FROM doc.EditAssignmentRecipient AS r JOIN doc.EditAssignment AS a ON a.Id = r.AssignmentId WHERE a.DocumentId = {Document.DocumentId};
+                    DELETE FROM doc.EditAssignment WHERE DocumentId = {Document.DocumentId};
+                    """)
+                : RunAsync($"UPDATE doc.EditAssignment SET SheetCode = N'ELSEWHERE', SliceKey = REPLACE(SliceKey, SheetCode, N'ELSEWHERE') WHERE DocumentId = {Document.DocumentId}");
 
         /// <summary>A second document of the same project, template and owner, with one row in the month before: its table.</summary>
         public async Task<long> OtherDocumentAsync()

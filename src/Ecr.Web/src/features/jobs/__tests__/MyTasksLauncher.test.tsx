@@ -197,8 +197,10 @@ function mockFetch(): void {
   );
 }
 
+let client: QueryClient;
+
 function mount(): void {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
   render(
     <MantineProvider theme={testTheme}>
@@ -382,7 +384,7 @@ describe('лічильник: завдання проєктів (project-window,
 });
 
 describe('the counter: permits to renew (F295)', () => {
-  function mountFor(permissions: readonly string[], hasMore: boolean, permits?: () => Promise<Response>): string[] {
+  function mountFor(permissions: readonly string[], hasMore: boolean, permits?: () => Promise<Response>, nothingElse = false): string[] {
     mockFetch();
     const calls: string[] = [];
     const inner = globalThis.fetch;
@@ -403,7 +405,9 @@ describe('the counter: permits to renew (F295)', () => {
           return answer({ items, hasMore });
         }
 
-        return inner(input);
+        if (!nothingElse || url.includes('/api/v1/jobs')) return inner(input);
+
+        return answer({ items: [], nextCursor: null, totalCount: 0, assignedToMe: [], awaitingMyValidation: [] });
       }),
     );
     mount();
@@ -437,6 +441,25 @@ describe('the counter: permits to renew (F295)', () => {
     expect(await screen.findByLabelText('⟦myTasks.waitingBadge (n=4+)⟧')).toBeTruthy();
     await new Promise((resolve) => setTimeout(resolve, 50));
     expect(screen.queryByLabelText('⟦myTasks.waitingBadge (n=4)⟧')).toBeNull();
+  });
+
+  it('do not keep their old number after a failure', async () => {
+    const found = { items: [{ id: 1, number: 'P-1', typeCode: 'AIR', typeNameL10n: { en: 'Air' }, endsOn: '2027-01-10', endsInDays: 3 }], hasMore: false };
+    let status = 200;
+    mountFor(['Registry.View', 'Registry.EditData'], false, () =>
+      Promise.resolve(new Response(JSON.stringify(status === 200 ? found : { status }), { status, headers: { 'Content-Type': 'application/json' } })));
+    expect(await screen.findByLabelText('⟦myTasks.waitingBadge (n=5)⟧')).toBeTruthy();
+
+    status = 503;
+    await client.invalidateQueries();
+
+    expect(await screen.findByLabelText('⟦myTasks.waitingBadge (n=4+)⟧')).toBeTruthy();
+  });
+
+  it('are "?" when they have failed and nothing else waits', async () => {
+    mountFor(['Registry.View', 'Registry.EditData'], false, () => Promise.resolve(new Response('{"status":503}', { status: 503 })), true);
+
+    expect(await screen.findByLabelText('⟦myTasks.waitingBadge (n=?)⟧')).toBeTruthy();
   });
 
   it('are neither counted nor asked for when the person may only view permits', async () => {
