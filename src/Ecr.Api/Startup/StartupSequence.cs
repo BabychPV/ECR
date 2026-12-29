@@ -22,10 +22,10 @@ namespace Ecr.Api.Startup;
 public static partial class StartupSequence
 {
     /// <summary>Скільки разів чекати на базу, перш ніж здатися.</summary>
-    private const int DatabaseRetries = 10;
+    internal const int DatabaseRetries = 10;
 
     /// <summary>Пауза між спробами.</summary>
-    private static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(3);
+    internal static readonly TimeSpan RetryDelay = TimeSpan.FromSeconds(3);
 
     /// <summary>
     /// <c>true</c>: the process brings the data up to date (seed and the repairs beside it) and ends with code 0. It takes no background job and
@@ -80,7 +80,7 @@ public static partial class StartupSequence
         //    валідатор вирішує про редакцію саме за цими даними, і з
         //    непрочитаною пробою він бачив би нулі й пропускав будь-який сервер.
         var capabilities = scope.ServiceProvider.GetRequiredService<ISqlCapabilities>();
-        await ProbeCapabilitiesAsync(app, db, capabilities, logger).ConfigureAwait(false);
+        await StartupStep.NeedAsync(db, logger, "properties of the server", () => ProbeCapabilitiesAsync(app, db, capabilities, logger)).ConfigureAwait(false);
         Lap(logger, lap, "2 можливості СУБД");
 
         // 3) Сумісність середовища (ФВ-7.9) — ЄДИНЕ джерело цих перевірок,
@@ -91,9 +91,12 @@ public static partial class StartupSequence
         //    зіставлення, запас партицій — попередження. У проді застосунок DDL-прав не має
         //    (D-66), тому Validate — це саме перевірка, а не тихе «домігруємо».
         var mode = app.Configuration["Schema:StartupMode"] ?? "Validate";
-        var validator = new SchemaValidator(
-            db, capabilities, scope.ServiceProvider.GetRequiredService<Domain.Abstractions.IClock>());
-        await validator.ValidateAsync(mode, CancellationToken.None).ConfigureAwait(false);
+        SchemaValidator validator = null!;
+        await StartupStep.NeedAsync(db, logger, "check of the database schema", async () =>
+        {
+            validator = new SchemaValidator(db, capabilities, scope.ServiceProvider.GetRequiredService<Domain.Abstractions.IClock>()); // keeps its findings
+            await validator.ValidateAsync(mode, CancellationToken.None).ConfigureAwait(false);
+        }).ConfigureAwait(false);
 
         foreach (var finding in validator.Critical)
         {
@@ -112,14 +115,9 @@ public static partial class StartupSequence
         //    застосунок формально піднімається і не робить нічого.
         //    ⚠ B166: `IStartupSeedRunner` реєструє лише хост тестів (довший таймаут + повтор); у продукті його немає.
         var seedOverride = scope.ServiceProvider.GetService<IStartupSeedRunner>();
-        if (seedOverride is null)
-        {
-            await new SeedRunner(db, logger).RunAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-        else
-        {
-            await seedOverride.RunAsync(db, logger, CancellationToken.None).ConfigureAwait(false);
-        }
+        await StartupStep.NeedAsync(db, logger, "seed", () => seedOverride is null
+            ? new SeedRunner(db, logger).RunAsync(CancellationToken.None)
+            : seedOverride.RunAsync(db, logger, CancellationToken.None)).ConfigureAwait(false);
 
         LogSeedDone(logger);
         Lap(logger, lap, "4 seed");
@@ -127,18 +125,9 @@ public static partial class StartupSequence
         // 4c) Похідні аргументи методологій (2026-11-02): старі, введені руками `ArgumentsCsv` → маркери `?` у
         //     виразах + похідний список. Ідемпотентно, лише версії старого формату; звіт — у журнал. ⚠ Відмова —
         //     попередження, а не зупинка: рантайм читає маркери зі списку, і старий список рахує так само.
-        try
-        {
-            await new MethodologyArgumentsBackfill(db, logger).RunAsync(CancellationToken.None).ConfigureAwait(false);
-        }
-        catch (System.Data.Common.DbException ex)
-        {
-            LogArgumentsBackfillFailed(logger, ex.Message);
-        }
-        catch (Microsoft.EntityFrameworkCore.Storage.RetryLimitExceededException ex)
-        {
-            LogArgumentsBackfillFailed(logger, ex.Message);
-        }
+        await StartupStep.TryAsync(
+            logger, "derived methodology arguments", "Old ArgumentsCsv lists are used as before; the next startup repeats it.",
+            () => new MethodologyArgumentsBackfill(db, logger).RunAsync(CancellationToken.None)).ConfigureAwait(false);
 
         Lap(logger, lap, "4c аргументи методологій");
 
@@ -202,21 +191,24 @@ public static partial class StartupSequence
             LogBootstrapSecretNotDeleted(logger, secretFile.DeleteError);
         }
 
-        var bootstrap = scope.ServiceProvider
-            .GetRequiredService<Application.Security.EnsureBootstrapAdminHandler>();
-
-        await bootstrap
-            .HandleAsync(secretFile.Password ?? app.Configuration["Bootstrap:Password"], CancellationToken.None)
-            .ConfigureAwait(false);
-
-        // ⚠ Попередження ВИДИМІ. «Увійти буде нікому» — це стан, про який
-        // адміністратор має дізнатися зі старту, а не зі скарги користувача.
-        foreach (var warning in bootstrap.Warnings)
+        await StartupStep.NeedAsync(db, logger, "bootstrap administrator", async () =>
         {
-            LogBootstrapWarning(logger, warning);
-        }
+            // An own scope each time: the context of a failed attempt still holds the user it could not save.
+            await using var attempt = app.Services.CreateAsyncScope();
+            var bootstrap = attempt.ServiceProvider.GetRequiredService<Application.Security.EnsureBootstrapAdminHandler>();
+            await bootstrap
+                .HandleAsync(secretFile.Password ?? app.Configuration["Bootstrap:Password"], CancellationToken.None)
+                .ConfigureAwait(false);
 
-        LogBootstrapOutcome(logger, bootstrap.LastOutcome);
+            // ⚠ Попередження ВИДИМІ. «Увійти буде нікому» — це стан, про який
+            // адміністратор має дізнатися зі старту, а не зі скарги користувача.
+            foreach (var warning in bootstrap.Warnings)
+            {
+                LogBootstrapWarning(logger, warning);
+            }
+
+            LogBootstrapOutcome(logger, bootstrap.LastOutcome);
+        }).ConfigureAwait(false);
         Lap(logger, lap, "4a bootstrap-адмін");
 
         // 4d) ✎ AIR-ON-AIR: the AIR permit type's sources tables and the Area registry — idempotent, after the bootstrap admin
@@ -257,35 +249,12 @@ public static partial class StartupSequence
         //     Рядки ПОПЕРЕДНЬОГО процесу цієї ж машини закриваються НЕЗАЛЕЖНО від
         //     свіжості биття — за `itg.JobProgress.InstanceId`; рядки інших машин
         //     — як і раніше, лише за віком биття.
-        var progress = scope.ServiceProvider.GetService<IJobProgressStore>();
-        if (progress is not null)
-        {
-            var clock = scope.ServiceProvider.GetRequiredService<Domain.Abstractions.IClock>();
-            var swept = await new Infrastructure.Jobs.AbandonedWorkSweeper(
-                    db, progress, lost: scope.ServiceProvider.GetService<Infrastructure.Jobs.LostRecalculations>())
-                .SweepAsync(
-                    Ecr.Application.Errors.StoredMessage.Encode("jobs.applicationRestarted"),
-                    clock.UtcNow,
-                    purge: false,
-                    CancellationToken.None,
-                    (Infrastructure.Persistence.JobProgressStore.CurrentHostName,
-                     Infrastructure.Persistence.JobProgressStore.CurrentRole,
-                     Infrastructure.Persistence.JobProgressStore.CurrentInstanceId))
-                .ConfigureAwait(false);
-
-            if (swept.Any)
-            {
-                LogStaleJobsFailed(logger, swept.Jobs, swept.CollectionRuns, swept.MaintenanceRuns);
-            }
-        }
-
-        Lap(logger, lap, "5 покинуті задачі");
-
+        //
         // 5a) ✎ D-582: відкладені постановки Quartz (автоперерахунок після правки, ланки джерел), які процес, що зник, не встиг
-        //     запустити, — знову в чергу. ⚠ ПІСЛЯ кроку 5: прибирання закриває рядки-дзеркала попереднього процесу, і саме за
+        //     запустити, — знову в чергу. ⚠ ПІСЛЯ прибирання: воно закриває рядки-дзеркала попереднього процесу, і саме за
         //     ними видно, що постановка осиротіла, а не належить живому сусідові. Збій не зупиняє старт.
-        await DelayedJobsStartupStep.RunAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
-        Lap(logger, lap, "5a відкладені постановки");
+        await LeftBehindJobsStartupStep.RunAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
+        Lap(logger, lap, "5 покинуті задачі");
 
         // 4b) Вʼюхи сирих даних rpt.v_* для SSRS (ФВ-10.2, ФВ-10.4) по
         //     кожній таблиці опублікованих версій шаблонів. ⚠ ПІСЛЯ seed і на
@@ -297,31 +266,7 @@ public static partial class StartupSequence
         //     лишалась Degraded назавжди): старт лише СТАВИТЬ фонову задачу «усі шаблони, лише змінене» (ціль
         //     ReportViewsTarget.All, стеля команди 1800 с) і йде далі. AN-155d (лише якщо входи змінилися) — у задачі.
         //     ⚠ ПІСЛЯ кроку 5: щойно поставлена задача не потрапляє в прохід покинутих задач.
-        try
-        {
-            var scheduler = scope.ServiceProvider.GetService<IBackgroundJobScheduler>();
-            var queued = await Infrastructure.Jobs.ReportViewsJob.QueueAllOnStartupAsync(
-                    scheduler,
-                    scope.ServiceProvider.GetRequiredService<IReportViewGenerator>(),
-                    scope.ServiceProvider.GetService<IReportViewStatus>(),
-                    logger,
-                    CancellationToken.None)
-                .ConfigureAwait(false);
-            if (!queued && scheduler is not null)
-            {
-                LogReportViewsFailed(logger, "background regeneration was not queued (see the reportviews health card)");
-            }
-        }
-        catch (SqlException ex)
-        {
-            LogReportViewsFailed(logger, ex.Message);
-        }
-        catch (Infrastructure.Jobs.JobDeferredException ex)
-        {
-            // ✎ PSS-10 (рев'ю L6): синхронний шлях без планувальника — генератор відступив перед читачами вʼюх (50424) і
-            // просить повтору; задачі, що повторила б, тут немає. Не зупиняє старт: збій уже на картці `reportviews`.
-            LogReportViewsFailed(logger, ex.Message);
-        }
+        await QueueReportViewsAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
 
         // 5c) fx-registry-use-complete: which registries the versions published before this rule read. Too long for the start (42 s for 210
         //     versions): one job, only while something is left. After step 5, so that the new job isn't taken for an abandoned one.
@@ -341,12 +286,7 @@ public static partial class StartupSequence
         //    Помилка прогріву старт не валить: це оптимізація, і застосунок,
         //    що не піднявся через непрогрітий кеш, гірший за повільний
         //    перший запит.
-        var warmed = await scope.ServiceProvider
-            .GetRequiredService<MetadataWarmup>()
-            .WarmupAsync(CancellationToken.None)
-            .ConfigureAwait(false);
-
-        LogWarmupDone(logger, warmed);
+        await WarmUpMetadataAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
         Lap(logger, lap, "6 прогрів кешу метаданих");
 
         // 6a) Прогрів метаданих моделі MVC (record-тіла запитів) ДО першого запиту: інакше два одночасні перші
@@ -361,6 +301,48 @@ public static partial class StartupSequence
         //    застосунок піднявся: планувальник Quartz стає придатним лише
         //    після ApplicationStarted (RecurringScheduleService).
     }
+
+    /// <summary>Step 4b: queues the making of the views of raw data for SSRS. The application serves without them.</summary>
+    /// <param name="services">Services of the host.</param>
+    /// <param name="logger">Log of the start.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns><c>false</c> - the step was left out.</returns>
+    public static Task<bool> QueueReportViewsAsync(IServiceProvider services, ILogger logger, CancellationToken ct)
+        => StartupStep.TryAsync(
+            logger, "the views rpt.v_*", "SSRS does not see new template versions until the DBA runs EXEC rpt.usp_GenerateTemplateViews.",
+            async () =>
+            {
+                await using var scope = services.CreateAsyncScope();
+                var scheduler = scope.ServiceProvider.GetService<IBackgroundJobScheduler>();
+                var queued = await Infrastructure.Jobs.ReportViewsJob.QueueAllOnStartupAsync(
+                        scheduler,
+                        scope.ServiceProvider.GetRequiredService<IReportViewGenerator>(),
+                        scope.ServiceProvider.GetService<IReportViewStatus>(),
+                        logger,
+                        ct)
+                    .ConfigureAwait(false);
+                if (!queued && scheduler is not null)
+                {
+                    LogReportViewsFailed(logger, "background regeneration was not queued (see the reportviews health card)");
+                }
+            },
+            ct);
+
+    /// <summary>Step 6: reads the metadata of the versions in use into the cache. Without it the first request is slower, nothing more.</summary>
+    /// <param name="services">Services of the host.</param>
+    /// <param name="logger">Log of the start.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns><c>false</c> - the step was left out.</returns>
+    public static Task<bool> WarmUpMetadataAsync(IServiceProvider services, ILogger logger, CancellationToken ct)
+        => StartupStep.TryAsync(
+            logger, "warming of the metadata cache", "The first requests are slower.",
+            async () =>
+            {
+                await using var scope = services.CreateAsyncScope();
+                var warmed = await scope.ServiceProvider.GetRequiredService<MetadataWarmup>().WarmupAsync(ct).ConfigureAwait(false);
+                LogWarmupDone(logger, warmed);
+            },
+            ct);
 
     // AN-156: тривалість кроку з початку попереднього, потім секундомір з нуля.
     private static void Lap(ILogger logger, Stopwatch lap, string step)
@@ -468,20 +450,9 @@ public static partial class StartupSequence
     private static partial void LogSeedDone(ILogger logger);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Startup: derived methodology arguments not aligned: {Error}. Old ArgumentsCsv lists are used as before; "
-            + "the step is repeated on the next startup.")]
-    private static partial void LogArgumentsBackfillFailed(ILogger logger, string error);
-
-    [LoggerMessage(Level = LogLevel.Warning,
         Message = "Startup: rpt.v_* views not generated: {Error}. SSRS does not see new template versions "
             + "until the DBA runs EXEC rpt.usp_GenerateTemplateViews.")]
     private static partial void LogReportViewsFailed(ILogger logger, string error);
-
-    [LoggerMessage(
-        Level = LogLevel.Warning,
-        Message = "Старт: застарілих задач позначено Failed — {Count}; прогонів збору закрито — {CollectionRuns}; "
-            + "прогонів обслуговування закрито — {MaintenanceRuns}.")]
-    private static partial void LogStaleJobsFailed(ILogger logger, int count, int collectionRuns, int maintenanceRuns);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Startup: {Warning}")]
     private static partial void LogBootstrapWarning(ILogger logger, string warning);
