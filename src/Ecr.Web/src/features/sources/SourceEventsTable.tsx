@@ -182,6 +182,8 @@ function EventRow({ row }: { readonly row: SourceEventRow }): JSX.Element {
       </Table.Td>
       <Table.Td>
         <Badge
+          miw="max-content"
+          tt="none"
           variant="light"
           color={statusColor(row.status)}
           title={statusExplanation(row.status)}
@@ -224,7 +226,7 @@ function EventRow({ row }: { readonly row: SourceEventRow }): JSX.Element {
                 {t("sourceEvents.keptManual")}
               </Text>
               {row.keptManual.map((column) => (
-                <Badge key={column} variant="outline" color="gray" size="sm">
+                <Badge key={column} miw="max-content" tt="none" variant="outline" color="gray" size="sm">
                   {column}
                 </Badge>
               ))}

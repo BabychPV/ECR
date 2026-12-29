@@ -180,7 +180,7 @@ export function ElementIdsModal({
                       )}
                     </Table.Td>
                     <Table.Td>
-                      <Badge size="xs" variant={item.to === 'Ambiguous' ? 'filled' : 'light'} color="gray">
+                      <Badge size="xs" miw="max-content" variant={item.to === 'Ambiguous' ? 'filled' : 'light'} color="gray">
                         {stateText(item.to)}
                       </Badge>
                     </Table.Td>

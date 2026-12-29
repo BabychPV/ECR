@@ -96,6 +96,8 @@ export function ComparisonCell({ attribute }: { readonly attribute: PiEventAttri
       <Group gap="xs" wrap="nowrap">
         <Badge
           size="sm"
+          miw="max-content"
+          tt="none"
           variant="light"
           color={comparisonColor(attribute.comparison)}
           data-pi-event-comparison={attribute.comparison}

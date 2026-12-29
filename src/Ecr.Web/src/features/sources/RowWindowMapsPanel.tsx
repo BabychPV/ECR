@@ -128,7 +128,7 @@ export function RowWindowMapsPanel({
                   <Table.Td>{summaryLabel(map.summary)}</Table.Td>
                   <Table.Td>{formatNumber(map.sources.length)}</Table.Td>
                   <Table.Td>
-                    <Badge variant="light" color={map.isActive ? 'statusSuccess' : 'gray'}>
+                    <Badge miw="max-content" tt="none" variant="light" color={map.isActive ? 'statusSuccess' : 'gray'}>
                       {map.isActive ? t('rowWindow.stateActive') : t('rowWindow.statePaused')}
                     </Badge>
                   </Table.Td>
