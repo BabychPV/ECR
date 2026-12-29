@@ -147,4 +147,43 @@ describe('the count of permits to renew on the button (F354)', () => {
     await shows('button', 3);
     expect(calls).toEqual([Remembered, Exact]);
   });
+
+  it.each([
+    ['the answer from memory', false],
+    ['the exact answer', true],
+  ])('%s of a request that was dropped by a change of a permit is not written later', async (_, opened) => {
+    const { client, set } = mount();
+    await shows('button', 5);
+    set(opened);
+    if (opened) await shows('button', 3);
+    await settled();
+    calls.length = 0;
+
+    // A request is on its way beside a count that is shown already; it answers last, with what was true before the change.
+    const inner = globalThis.fetch;
+    const old = opened ? Exact : Remembered;
+    let release = (): void => undefined;
+    const held = new Promise<void>((resolve) => (release = resolve));
+    let first = true;
+    vi.stubGlobal('fetch', vi.fn(async (input: RequestInfo | URL) => {
+      if (!first || String(input) !== old) return inner(input);
+      first = false;
+      const answer = await inner(input);
+      await held;
+
+      return answer;
+    }));
+    void client.refetchQueries({ queryKey: ['permits', 'list', 'tasks'], type: 'active' });
+    await waitFor(() => expect(calls).toEqual([old]));
+
+    server.exact = 2;
+    await act(() => client.invalidateQueries({ queryKey: ['permits', 'list'] }));
+    await shows('button', 2);
+    release();
+    await settled();
+
+    expect(calls).toEqual([old, Exact]);
+    expect(screen.getByTestId('button').textContent).toBe('2');
+    expect(client.getQueryData<tasks.PermitTasks>(['permits', 'list', 'tasks'])?.items).toHaveLength(2);
+  });
 });
