@@ -189,7 +189,7 @@ public sealed partial class MyPermitTasksApiTests
             using var client = await Kit.SignInAsync(app, name).ConfigureAwait(true);
             using (new SqlClientCommandCounter(new CommandTally(), Count))
             {
-                shared[kind] = await NumbersAsync(client, "?counter=true").ConfigureAwait(true);
+                shared[kind] = await NumbersAsync(client, "?counter=true&limit=200", kit.TypeCode).ConfigureAwait(true);
             }
         }
 
@@ -197,7 +197,7 @@ public sealed partial class MyPermitTasksApiTests
         foreach (var (kind, (name, _)) in readers)
         {
             using var client = await Kit.SignInAsync(app, name).ConfigureAwait(true);
-            exact[kind] = await NumbersAsync(client, string.Empty).ConfigureAwait(true);
+            exact[kind] = await NumbersAsync(client, "?limit=200", kit.TypeCode).ConfigureAwait(true);
         }
 
         Assert.Equal(1, searches);
@@ -243,7 +243,7 @@ public sealed partial class MyPermitTasksApiTests
         await Kit.ManyAskAsync(app).ConfigureAwait(true);
         using (var everybody = await Kit.SignInAsync(app, all).ConfigureAwait(true))
         {
-            Assert.Equal(["MINE", "NOT-MINE"], await NumbersAsync(everybody, "?counter=true").ConfigureAwait(true));
+            Assert.Equal(["MINE", "NOT-MINE"], await NumbersAsync(everybody, "?counter=true&limit=200", kit.TypeCode).ConfigureAwait(true));
         }
 
         if (how == "owner")
@@ -256,8 +256,8 @@ public sealed partial class MyPermitTasksApiTests
         }
 
         using var client = await Kit.SignInAsync(app, reader).ConfigureAwait(true);
-        var number = await NumbersAsync(client, "?counter=true").ConfigureAwait(true);
-        var exact = await NumbersAsync(client, string.Empty).ConfigureAwait(true);
+        var number = await NumbersAsync(client, "?counter=true&limit=200", kit.TypeCode).ConfigureAwait(true);
+        var exact = await NumbersAsync(client, "?limit=200", kit.TypeCode).ConfigureAwait(true);
 
         Assert.Equal(["MINE"], exact);
         Assert.DoesNotContain("NOT-MINE", number);
@@ -383,10 +383,13 @@ public sealed partial class MyPermitTasksApiTests
         Assert.Equal(["P-1", "P-2", "P-3"], await NumbersAsync(editor, "?counter=true").ConfigureAwait(true));
     }
 
-    private static async Task<string[]> NumbersAsync(HttpClient client, string query)
+    /// <summary>The numbers in the order of the answer; of one type only when it is named: who sees all documents also sees what other tests have made.</summary>
+    private static async Task<string[]> NumbersAsync(HttpClient client, string query, string? ofType = null)
     {
         var body = await client.GetFromJsonAsync<JsonElement>(new Uri(Route + query, UriKind.Relative)).ConfigureAwait(false);
-        return [.. body.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("number").GetString()!)];
+        return [.. body.GetProperty("items").EnumerateArray()
+            .Where(i => ofType is null || i.GetProperty("typeCode").GetString() == ofType)
+            .Select(i => i.GetProperty("number").GetString()!)];
     }
 
     internal sealed partial class Kit
