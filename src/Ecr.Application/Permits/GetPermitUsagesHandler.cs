@@ -84,14 +84,6 @@ public sealed class GetPermitUsagesHandler(
         return await WithoutHiddenCellsAsync(profile, page, ct).ConfigureAwait(false);
     }
 
-    /// <summary>The column of a place in a month: that of the version the month is on, as the page of the document has it.</summary>
-    private static IReadOnlyList<int?> ColumnsIn(
-        PermitUsagePage page, ILookup<(long DocumentId, int PeriodKey, int ColumnDefId), int> monthColumns, int index, int period)
-        => page.ItemColumns[index] is { } column
-           && (page.Usage.Items[index].DocumentId, period, column) is var place && monthColumns.Contains(place)
-            ? [.. monthColumns[place].Select(c => (int?)c)]
-            : [page.ItemColumns[index]];
-
     /// <summary>
     /// ⛔ S-4: місце комірки поза межами читання документа (Deny, D-214, період) не називається — те саме рішення, що й зріз.
     /// Поля шапки лишаються: шапку бачить кожен, хто бачить документ.
@@ -113,7 +105,7 @@ public sealed class GetPermitUsagesHandler(
         var scopes = new Dictionary<long, Security.DocumentReadScope>();
         var kept = new List<PermitUsageItemDto>(usage.Items.Count);
         var removedHistory = 0;
-        var monthColumns = page.MonthColumns.ToLookup(m => (m.DocumentId, m.PeriodKey, m.ColumnDefId), m => m.HeldColumnId);
+        var rule = new PermitPlaceVisibility(page.MonthColumns);
 
         for (var i = 0; i < usage.Items.Count; i++)
         {
@@ -134,7 +126,7 @@ public sealed class GetPermitUsagesHandler(
 
             var periods = page.ItemPeriods[i] ?? [];
             var readable = item.TableCode is { } table
-                ? periods.Where(p => ColumnsIn(page, monthColumns, i, p).All(c => scope.CanReadColumnIn(c, table, item.FieldCode, new PeriodKey(p)))).ToList()
+                ? periods.Where(p => rule.Sees(scope, item.DocumentId, p, page.ItemColumns[i], table, item.FieldCode)).ToList()
                 : [];
             if (readable.Count > 0)
             {

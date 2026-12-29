@@ -193,12 +193,29 @@ internal static class PermitHistoryUsage
             .SqlQuery<ArchivedEntryUsage.EntryDocument>(FormattableStringFactory.Create(DocumentsSql, tables, Entries(entryIds)))
             .ToListAsync(ct);
 
+    /// <summary>
+    /// The places of the live history of the entries: a month for each one a segment is in force in and its row stands, the month of a part, none for a
+    /// header field. The rules and the way of reading are those of <see cref="DocumentsAsync"/>.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    /// <param name="entryIds">Entries.</param>
+    /// <param name="tables">The pairs of <see cref="TablesOfEntriesAsync"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static Task<List<ArchivedEntryUsage.EntryPlace>> PlacesAsync(
+        EcrDbContext db, IEnumerable<long> entryIds, string tables, CancellationToken ct)
+        => db.Database
+            .SqlQuery<ArchivedEntryUsage.EntryPlace>(FormattableStringFactory.Create(PlacesSql, tables, Entries(entryIds)))
+            .ToListAsync(ct);
+
     private const string PairsOfParameter = "OPENJSON({0}) WITH (ColumnDefId int, TableDefId int)";
 
     /// <summary>Whether a segment <c>s</c> of a row is alive in a month in which it is in force.</summary>
     /// <param name="pairs">Where the pairs "column, table" are.</param>
-    private static string SegmentIsLive(string pairs) => $$"""
-        EXISTS (SELECT 1
+    private static string SegmentIsLive(string pairs) => $"EXISTS (SELECT 1 {MonthsOfSegment(pairs)})";
+
+    /// <summary>The months <c>p</c> in which a segment <c>s</c> of a row is in force and its row stands.</summary>
+    /// <param name="pairs">Where the pairs "column, table" are.</param>
+    private static string MonthsOfSegment(string pairs) => $$"""
                 FROM doc.Document AS d WITH (FORCESEEK (PK_Document (Id)))
                 JOIN doc.Period AS p WITH (FORCESEEK (UQ_Period (ProjectId))) ON p.ProjectId = d.ProjectId AND p.PeriodEnd >= s.ValidFrom
                 JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
@@ -213,7 +230,7 @@ internal static class PermitHistoryUsage
                                   WHERE n.DocumentId = s.DocumentId AND n.TableDefId = s.TableDefId
                                     AND (n.SheetCopyId = s.SheetCopyId OR (n.SheetCopyId IS NULL AND s.SheetCopyId IS NULL))
                                     AND n.RowKey = s.RowKey AND n.ColumnDefId = s.ColumnDefId
-                                    AND n.ValidFrom > s.ValidFrom AND n.ValidFrom <= p.PeriodStart))
+                                    AND n.ValidFrom > s.ValidFrom AND n.ValidFrom <= p.PeriodStart)
         """;
 
     /// <summary>Whether the row of a part <c>p</c> is alive in the month <c>h</c> that keeps its number.</summary>
@@ -229,7 +246,8 @@ internal static class PermitHistoryUsage
                                        WHERE t.ColumnDefId = p.ColumnDefId))
         """;
 
-    private static readonly string DocumentsSql = $$"""
+    /// <summary>The history of the entries, as <c>@pair</c>, <c>@segment</c> and <c>@part</c> for the question after it.</summary>
+    private const string HistoryOfEntries = $$"""
         SET NOCOUNT ON;
         DECLARE @pair TABLE (ColumnDefId int NOT NULL, TableDefId int NOT NULL);
         DECLARE @segment TABLE (RegistryEntryId int NOT NULL, DocumentId bigint NOT NULL, HeaderFieldDefId int NULL, TableDefId int NULL, SheetCopyId bigint NULL,
@@ -245,11 +263,32 @@ internal static class PermitHistoryUsage
         SELECT p.RegistryEntryId, p.PeriodKey, p.DocumentId, p.SheetCopyId, p.RowKey, p.ColumnDefId
           FROM (SELECT DISTINCT j.Id FROM OPENJSON({1}) WITH (Id int '$') AS j) AS e JOIN doc.CellPermitPart AS p ON p.RegistryEntryId = e.Id
         OPTION (HASH JOIN, FORCE ORDER);
+        """;
+
+    private static readonly string DocumentsSql = $$"""
+        {{HistoryOfEntries}}
         SELECT CAST(s.RegistryEntryId AS bigint) AS EntryId, s.DocumentId AS DocumentId FROM @segment AS s WHERE s.HeaderFieldDefId IS NOT NULL
          UNION
         SELECT CAST(s.RegistryEntryId AS bigint), s.DocumentId FROM @segment AS s WHERE s.HeaderFieldDefId IS NULL AND {{SegmentIsLive("@pair")}}
          UNION
         SELECT CAST(p.RegistryEntryId AS bigint), p.DocumentId
+          FROM @part AS p
+         CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+         WHERE {{PartIsLive("@pair")}}
+        OPTION (LOOP JOIN, FORCE ORDER, NO_PERFORMANCE_SPOOL);
+        """;
+
+    private static readonly string PlacesSql = $$"""
+        {{HistoryOfEntries}}
+        SELECT CAST(s.RegistryEntryId AS bigint) AS EntryId, s.DocumentId AS DocumentId, CAST(NULL AS int) AS PeriodKey, CAST(NULL AS int) AS ColumnDefId
+          FROM @segment AS s WHERE s.HeaderFieldDefId IS NOT NULL
+         UNION
+        SELECT CAST(s.RegistryEntryId AS bigint), s.DocumentId, m.PeriodKey, s.ColumnDefId
+          FROM @segment AS s
+         CROSS APPLY (SELECT p.PeriodKey {{MonthsOfSegment("@pair")}}) AS m
+         WHERE s.HeaderFieldDefId IS NULL
+         UNION
+        SELECT CAST(p.RegistryEntryId AS bigint), p.DocumentId, h.PeriodKey, p.ColumnDefId
           FROM @part AS p
          CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
          WHERE {{PartIsLive("@pair")}}

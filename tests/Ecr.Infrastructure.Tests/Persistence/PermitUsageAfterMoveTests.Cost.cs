@@ -301,11 +301,18 @@ public sealed partial class PermitUsageAfterMoveTests
             Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.Before, w.After, .. w.Unused], projects, none))[w.Before]));
         yield return ("documents of a type", 7, async db =>
             Assert.Equal(documents, (await new PermitStore(db).CountTypeUsedInDocumentsAsync([w.RegistryId], projects, none))[w.RegistryId]));
+        yield return ("places of permits", 8, async db =>
+            Assert.Equal(documents, DocumentsOf((await new PermitStore(db).FindPlacesAsync([w.Before, w.After, .. w.Unused], projects, none)).Places, w.Before)));
+        yield return ("places of a type", 9, async db =>
+            Assert.Equal(documents, DocumentsOf((await new PermitStore(db).FindTypePlacesAsync([w.RegistryId], projects, none)).Places, w.RegistryId)));
         yield return ("documents of an entry", 4, async db =>
             Assert.Equal(documents, (await new RegistryStore(db).FindEntryDocumentsAsync(w.Before, projects, 50, none)).Total));
         yield return ("parts of a row", 1, async db =>
             Assert.True(await new PermitHistoryStore(db).RowHasPartsOfAsync(w.Documents[0], w.NewTableId, null, "R1", w.Before, none)));
     }
+
+    private static int DocumentsOf(IEnumerable<Ecr.Application.Ports.PermitPlace> places, long owner)
+        => places.Where(p => p.OwnerId == owner).Select(p => p.DocumentId).Distinct().Count();
 
     /// <summary>
     /// Documents of one project and one template: five tables of thirty columns, six months, the last one on the newest version. The codes

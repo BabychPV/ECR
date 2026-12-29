@@ -393,26 +393,10 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
 
         var projects = projectIds?.ToList();
 
-        var fromHeaders = await (
-                from v in db.DocumentHeaderValues.AsNoTracking()
-                where v.ValueRegistryEntryId != null && permits.Contains(v.ValueRegistryEntryId.Value)
-                join d in db.Documents.AsNoTracking() on v.DocumentId equals d.Id
-                where projects == null || projects.Contains(d.ProjectId)
-                select new { Permit = v.ValueRegistryEntryId!.Value, Document = d.Id })
-            .Distinct().ToListAsync(ct).ConfigureAwait(false);
-
-        var fromCells = await (
-                from c in db.CellValues.AsNoTracking()
-                where c.ValueRegistryEntryId != null && permits.Contains(c.ValueRegistryEntryId.Value)
-                join r in db.TableRows.AsNoTracking()
-                    on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
-                where !r.IsDeleted
-                join ti in db.TableInstances.AsNoTracking()
-                    on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
-                join d in db.Documents.AsNoTracking() on ti.DocumentId equals d.Id
-                where projects == null || projects.Contains(d.ProjectId)
-                select new { Permit = c.ValueRegistryEntryId!.Value, Document = d.Id })
-            .Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var fromHeaders = await HeaderUses(permits, projects)
+            .Select(u => new { Permit = u.Owner, u.Document }).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var fromCells = await CellUses(permits, projects)
+            .Select(u => new { Permit = u.Owner, u.Document }).Distinct().ToListAsync(ct).ConfigureAwait(false);
 
         var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, permits, ct).ConfigureAwait(false);
 
@@ -437,36 +421,12 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
 
         var projects = projectIds?.ToList();
 
-        // Той самий предикат «де обрано значенням», що в CountUsedInDocumentsAsync, але дозвіл → його тип (реєстр шапки).
-        var fromHeaders = await (
-                from v in db.DocumentHeaderValues.AsNoTracking()
-                where v.ValueRegistryEntryId != null
-                join e in db.RegistryEntries.AsNoTracking() on v.ValueRegistryEntryId equals e.Id
-                where !e.IsDeleted && types.Contains(e.RegistryDefId)
-                join d in db.Documents.AsNoTracking() on v.DocumentId equals d.Id
-                where projects == null || projects.Contains(d.ProjectId)
-                select new { Type = e.RegistryDefId, Document = d.Id })
-            .Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var fromHeaders = await HeaderUsesOfTypes(types, projects)
+            .Select(u => new { Type = u.TypeOwner, u.Document }).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var fromCells = await CellUsesOfTypes(types, projects)
+            .Select(u => new { Type = u.TypeOwner, u.Document }).Distinct().ToListAsync(ct).ConfigureAwait(false);
 
-        var fromCells = await (
-                from c in db.CellValues.AsNoTracking()
-                where c.ValueRegistryEntryId != null
-                join e in db.RegistryEntries.AsNoTracking() on c.ValueRegistryEntryId equals e.Id
-                where !e.IsDeleted && types.Contains(e.RegistryDefId)
-                join r in db.TableRows.AsNoTracking()
-                    on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
-                where !r.IsDeleted
-                join ti in db.TableInstances.AsNoTracking()
-                    on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
-                join d in db.Documents.AsNoTracking() on ti.DocumentId equals d.Id
-                where projects == null || projects.Contains(d.ProjectId)
-                select new { Type = e.RegistryDefId, Document = d.Id })
-            .Distinct().ToListAsync(ct).ConfigureAwait(false);
-
-        var typeOf = await db.RegistryEntries.AsNoTracking()
-            .Where(e => !e.IsDeleted && types.Contains(e.RegistryDefId))
-            .Select(e => new { e.Id, e.RegistryDefId })
-            .ToDictionaryAsync(e => e.Id, e => e.RegistryDefId, ct).ConfigureAwait(false);
+        var typeOf = await TypesOfPermitsAsync(types, ct).ConfigureAwait(false);
         var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, typeOf.Keys, ct).ConfigureAwait(false);
 
         // Asked by the permits, not by the type: the type of each is known already.
@@ -500,12 +460,166 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             return used;
         }
 
-        var ids = used.Select(u => u.DocumentId).Distinct().ToList();
-        var visible = await db.Documents.AsNoTracking()
-            .Where(d => EF.Parameter(ids).Contains(d.Id) && projects.Contains(d.ProjectId))
-            .Select(d => d.Id)
-            .ToHashSetAsync(ct).ConfigureAwait(false);
+        var visible = await InProjectsAsync([.. used.Select(u => u.DocumentId).Distinct()], projects, ct).ConfigureAwait(false);
         return used.FindAll(u => visible.Contains(u.DocumentId));
+    }
+
+    private Task<HashSet<long>> InProjectsAsync(List<long> documents, List<int> projects, CancellationToken ct)
+        => db.Documents.AsNoTracking()
+            .Where(d => EF.Parameter(documents).Contains(d.Id) && projects.Contains(d.ProjectId))
+            .Select(d => d.Id)
+            .ToHashSetAsync(ct);
+
+    private Task<Dictionary<long, int>> TypesOfPermitsAsync(List<int> types, CancellationToken ct)
+        => db.RegistryEntries.AsNoTracking()
+            .Where(e => !e.IsDeleted && types.Contains(e.RegistryDefId))
+            .Select(e => new { e.Id, e.RegistryDefId })
+            .ToDictionaryAsync(e => e.Id, e => e.RegistryDefId, ct);
+
+    /// <summary>A permit as the value of a header field or a cell. One question for the numbers and for the places.</summary>
+    private sealed class Use
+    {
+        /// <summary>The permit.</summary>
+        public long Owner { get; init; }
+
+        /// <summary>The header registry of its type; only of the questions about types.</summary>
+        public int TypeOwner { get; init; }
+
+        public long Document { get; init; }
+
+        /// <summary>Month and column; only of a cell.</summary>
+        public int Period { get; init; }
+
+        public int Column { get; init; }
+    }
+
+    private IQueryable<Use> HeaderUses(List<long> permits, List<int>? projects)
+        => from v in db.DocumentHeaderValues.AsNoTracking()
+           where v.ValueRegistryEntryId != null && permits.Contains(v.ValueRegistryEntryId.Value)
+           join d in db.Documents.AsNoTracking() on v.DocumentId equals d.Id
+           where projects == null || projects.Contains(d.ProjectId)
+           select new Use { Owner = v.ValueRegistryEntryId!.Value, Document = d.Id };
+
+    private IQueryable<Use> CellUses(List<long> permits, List<int>? projects)
+        => from c in db.CellValues.AsNoTracking()
+           where c.ValueRegistryEntryId != null && permits.Contains(c.ValueRegistryEntryId.Value)
+           join r in db.TableRows.AsNoTracking()
+               on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
+           where !r.IsDeleted
+           join ti in db.TableInstances.AsNoTracking()
+               on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
+           join d in db.Documents.AsNoTracking() on ti.DocumentId equals d.Id
+           where projects == null || projects.Contains(d.ProjectId)
+           select new Use { Owner = c.ValueRegistryEntryId!.Value, Document = d.Id, Period = c.PeriodKeyValue, Column = c.ColumnDefId };
+
+    /// <summary>As <see cref="HeaderUses"/>, by the types of the permits.</summary>
+    private IQueryable<Use> HeaderUsesOfTypes(List<int> types, List<int>? projects)
+        => from v in db.DocumentHeaderValues.AsNoTracking()
+           where v.ValueRegistryEntryId != null
+           join e in db.RegistryEntries.AsNoTracking() on v.ValueRegistryEntryId equals e.Id
+           where !e.IsDeleted && types.Contains(e.RegistryDefId)
+           join d in db.Documents.AsNoTracking() on v.DocumentId equals d.Id
+           where projects == null || projects.Contains(d.ProjectId)
+           select new Use { TypeOwner = e.RegistryDefId, Document = d.Id };
+
+    /// <summary>As <see cref="CellUses"/>, by the types of the permits.</summary>
+    private IQueryable<Use> CellUsesOfTypes(List<int> types, List<int>? projects)
+        => from c in db.CellValues.AsNoTracking()
+           where c.ValueRegistryEntryId != null
+           join e in db.RegistryEntries.AsNoTracking() on c.ValueRegistryEntryId equals e.Id
+           where !e.IsDeleted && types.Contains(e.RegistryDefId)
+           join r in db.TableRows.AsNoTracking()
+               on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
+           where !r.IsDeleted
+           join ti in db.TableInstances.AsNoTracking()
+               on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
+           join d in db.Documents.AsNoTracking() on ti.DocumentId equals d.Id
+           where projects == null || projects.Contains(d.ProjectId)
+           select new Use { TypeOwner = e.RegistryDefId, Document = d.Id, Period = c.PeriodKeyValue, Column = c.ColumnDefId };
+
+    /// <inheritdoc />
+    public async Task<PermitPlaces> FindPlacesAsync(
+        IReadOnlyCollection<long> permitIds, IReadOnlyCollection<int>? projectIds, CancellationToken ct)
+    {
+        var permits = permitIds.Distinct().ToList();
+        if (permits.Count == 0)
+        {
+            return PermitPlaces.None;
+        }
+
+        var projects = projectIds?.ToList();
+        var headers = await HeaderUses(permits, projects)
+            .Select(u => new { u.Owner, u.Document }).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var cells = await CellUses(permits, projects)
+            .Select(u => new { u.Owner, u.Document, u.Period, u.Column }).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        return await WithHistoryAsync(
+            [
+                .. headers.Select(u => new PermitPlace(u.Owner, u.Document, null, null)),
+                .. cells.Select(u => new PermitPlace(u.Owner, u.Document, u.Period, u.Column)),
+            ],
+            permits, permit => permit, projects, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<PermitPlaces> FindTypePlacesAsync(
+        IReadOnlyCollection<int> headerRegistryDefIds, IReadOnlyCollection<int>? projectIds, CancellationToken ct)
+    {
+        var types = headerRegistryDefIds.Distinct().ToList();
+        if (types.Count == 0)
+        {
+            return PermitPlaces.None;
+        }
+
+        var projects = projectIds?.ToList();
+        var headers = await HeaderUsesOfTypes(types, projects)
+            .Select(u => new { u.TypeOwner, u.Document }).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var cells = await CellUsesOfTypes(types, projects)
+            .Select(u => new { u.TypeOwner, u.Document, u.Period, u.Column }).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var typeOf = await TypesOfPermitsAsync(types, ct).ConfigureAwait(false);
+        return await WithHistoryAsync(
+            [
+                .. headers.Select(u => new PermitPlace(u.TypeOwner, u.Document, null, null)),
+                .. cells.Select(u => new PermitPlace(u.TypeOwner, u.Document, u.Period, u.Column)),
+            ],
+            typeOf.Keys, permit => typeOf[permit], projects, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The places of the values together with those of the history and the archive, and what is needed to ask who sees them.</summary>
+    /// <param name="values">Places of the values.</param>
+    /// <param name="permits">Permits.</param>
+    /// <param name="owner">What a permit counts for.</param>
+    /// <param name="projects">Projects, or all.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private async Task<PermitPlaces> WithHistoryAsync(
+        List<PermitPlace> values, IReadOnlyCollection<long> permits, Func<long, long> owner, List<int>? projects, CancellationToken ct)
+    {
+        var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, permits, ct).ConfigureAwait(false);
+        var history = (await PermitHistoryUsage.PlacesAsync(db, permits, tables, ct).ConfigureAwait(false))
+            .Union(await ArchivedEntryUsage.PlacesOfEntriesAsync(db, permits, tables, ct).ConfigureAwait(false))
+            .ToList();
+        if (projects is not null && history.Count > 0)
+        {
+            var visible = await InProjectsAsync([.. history.Select(u => u.DocumentId).Distinct()], projects, ct).ConfigureAwait(false);
+            history.RemoveAll(u => !visible.Contains(u.DocumentId));
+        }
+
+        List<PermitPlace> places =
+            [.. values.Union(history.Select(u => new PermitPlace(owner(u.EntryId), u.DocumentId, u.PeriodKey, u.ColumnDefId)))];
+        var columnIds = places.Select(p => p.ColumnDefId).OfType<int>().Distinct().ToList();
+        var columns = await (
+                from column in db.ColumnDefs.AsNoTracking()
+                where EF.Parameter(columnIds).Contains(column.Id)
+                join table in db.TableDefs.AsNoTracking() on column.TableDefId equals table.Id
+                select new { column.Id, TableCode = table.Code, column.Code })
+            .ToDictionaryAsync(c => c.Id, c => new PermitPlaceColumn(c.TableCode, c.Code), ct).ConfigureAwait(false);
+
+        // As on the page of a permit: a record of the history has the column of one version; a month of the document may be on another.
+        var asked = history.Where(u => u.PeriodKey is not null && u.ColumnDefId is not null)
+            .Select(u => (u.DocumentId, PeriodKey: u.PeriodKey!.Value, ColumnDefId: u.ColumnDefId!.Value)).Distinct().ToList();
+        List<PermitMonthColumn> monthColumns = asked.Count > 0 && PermitHistoryUsage.HasOtherVersions(tables)
+            ? await ArchivedEntryUsage.MonthColumnsAsync(db, asked, tables, ct).ConfigureAwait(false)
+            : [];
+        return new PermitPlaces(places, columns, monthColumns);
     }
 
     /// <inheritdoc />

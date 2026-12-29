@@ -77,7 +77,48 @@ public interface IPermitStore
     /// <returns>Реєстр шапки → кількість документів; тип без посилань у словнику відсутній.</returns>
     public Task<IReadOnlyDictionary<int, int>> CountTypeUsedInDocumentsAsync(
         IReadOnlyCollection<int> headerRegistryDefIds, IReadOnlyCollection<int>? projectIds, CancellationToken ct);
+
+    /// <summary>
+    /// The places <see cref="CountUsedInDocumentsAsync"/> counts, for a reader who may not see all of a document. The same number of commands for any
+    /// number of permits.
+    /// </summary>
+    /// <param name="permitIds">Permits.</param>
+    /// <param name="projectIds">Only documents of these projects; <c>null</c> - of all.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The places; <see cref="PermitPlace.OwnerId"/> is the permit.</returns>
+    public Task<PermitPlaces> FindPlacesAsync(IReadOnlyCollection<long> permitIds, IReadOnlyCollection<int>? projectIds, CancellationToken ct);
+
+    /// <summary>The places <see cref="CountTypeUsedInDocumentsAsync"/> counts, as <see cref="FindPlacesAsync"/>.</summary>
+    /// <param name="headerRegistryDefIds">Header registries of the types.</param>
+    /// <param name="projectIds">Only documents of these projects; <c>null</c> - of all.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The places; <see cref="PermitPlace.OwnerId"/> is the header registry.</returns>
+    public Task<PermitPlaces> FindTypePlacesAsync(
+        IReadOnlyCollection<int> headerRegistryDefIds, IReadOnlyCollection<int>? projectIds, CancellationToken ct);
 }
+
+/// <summary>Where permits stand, without the rows: each document, month and column once.</summary>
+/// <param name="Places">The places.</param>
+/// <param name="Columns">The codes of the columns of the places.</param>
+/// <param name="MonthColumns">As in <see cref="PermitUsagePage"/>.</param>
+public sealed record PermitPlaces(
+    IReadOnlyList<PermitPlace> Places, IReadOnlyDictionary<int, PermitPlaceColumn> Columns, IReadOnlyList<PermitMonthColumn> MonthColumns)
+{
+    /// <summary>No places.</summary>
+    public static PermitPlaces None { get; } = new([], new Dictionary<int, PermitPlaceColumn>(), []);
+}
+
+/// <summary>A place of a permit.</summary>
+/// <param name="OwnerId">The permit, or the header registry of its type.</param>
+/// <param name="DocumentId">Document.</param>
+/// <param name="PeriodKey">Month of the cell or of the record of the history; <c>null</c> - a header field.</param>
+/// <param name="ColumnDefId">Column; <c>null</c> - a header field.</param>
+public sealed record PermitPlace(long OwnerId, long DocumentId, int? PeriodKey, int? ColumnDefId);
+
+/// <summary>The codes of a column of a place.</summary>
+/// <param name="TableCode">Code of its table.</param>
+/// <param name="Code">Its code.</param>
+public sealed record PermitPlaceColumn(string TableCode, string Code);
 
 /// <summary>Підсумок рядків однієї таблиці одного дозволу.</summary>
 /// <param name="Count">Живих рядків.</param>

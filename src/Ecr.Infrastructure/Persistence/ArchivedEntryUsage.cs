@@ -21,6 +21,9 @@ internal static class ArchivedEntryUsage
     /// <summary>An entry and a document that uses it.</summary>
     internal sealed record EntryDocument(long EntryId, long DocumentId);
 
+    /// <summary>An entry and a document, month and column that use it; a header field has neither month nor column.</summary>
+    internal sealed record EntryPlace(long EntryId, long DocumentId, int? PeriodKey, int? ColumnDefId);
+
     /// <summary>How many cells (<c>IsPart</c> false) or parts of a month of a document name the entry.</summary>
     internal sealed record DocumentPlaces(bool IsPart, long DocumentId, int Places);
 
@@ -85,20 +88,32 @@ internal static class ArchivedEntryUsage
     /// <summary>The documents whose archived months use the entries, each pair once.</summary>
     public static Task<List<EntryDocument>> DocumentsAsync(
         EcrDbContext db, IReadOnlyCollection<long> entryIds, string tables, CancellationToken ct)
+        => OfEntriesAsync<EntryDocument>(db, entryIds, tables, string.Empty, string.Empty, string.Empty, ct);
+
+    /// <summary>The places in the archived months that use the entries, each document, month and column once.</summary>
+    public static Task<List<EntryPlace>> PlacesOfEntriesAsync(
+        EcrDbContext db, IReadOnlyCollection<long> entryIds, string tables, CancellationToken ct)
+        => OfEntriesAsync<EntryPlace>(
+            db, entryIds, tables, ", i.PeriodKey AS PeriodKey, c.ColumnDefId AS ColumnDefId", ", h.PeriodKey, p.ColumnDefId", ", pe.PeriodKey, s.ColumnDefId", ct);
+
+    /// <summary>What uses the entries; the texts are the columns asked for beside the entry and the document, by the kind of the use.</summary>
+    private static Task<List<T>> OfEntriesAsync<T>(
+        EcrDbContext db, IReadOnlyCollection<long> entryIds, string tables, string ofCell, string ofPart, string ofSegment, CancellationToken ct)
+        where T : class
         => entryIds.Count == 0
-            ? Task.FromResult(new List<EntryDocument>())
+            ? Task.FromResult(new List<T>())
             : db.Database
-                .SqlQuery<EntryDocument>(FormattableStringFactory.Create(
+                .SqlQuery<T>(FormattableStringFactory.Create(
                     $$"""
                     {{PartsOf}} WHERE q.RegistryEntryId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({1}) AS j) OPTION (HASH JOIN);
                     WITH e AS (SELECT DISTINCT CAST(j.[value] AS int) AS Id FROM OPENJSON({1}) AS j)
-                    SELECT CAST(e.Id AS bigint) AS EntryId, i.DocumentId AS DocumentId
+                    SELECT CAST(e.Id AS bigint) AS EntryId, i.DocumentId AS DocumentId{{ofCell}}
                       FROM e
                       JOIN arc.CellValue AS c ON c.ValueRegistryEntryId = e.Id
                       JOIN arc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId AND r.IsDeleted = 0
                       JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
                      UNION
-                    SELECT CAST(e.Id AS bigint), p.DocumentId
+                    SELECT CAST(e.Id AS bigint), p.DocumentId{{ofPart}}
                       FROM e
                       JOIN @part AS p ON p.RegistryEntryId = e.Id
                      CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
@@ -106,7 +121,7 @@ internal static class ArchivedEntryUsage
                                                  AND ISNULL(i.SheetCopyId, 0) = ISNULL(p.SheetCopyId, 0) AND {{TableIn}} p.ColumnDefId)
                       JOIN arc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = p.RowKey AND r.IsDeleted = 0
                      UNION
-                    SELECT CAST(e.Id AS bigint), s.DocumentId
+                    SELECT CAST(e.Id AS bigint), s.DocumentId{{ofSegment}}
                       FROM e
                       JOIN doc.PermitSegment AS s ON s.RegistryEntryId = e.Id AND s.HeaderFieldDefId IS NULL
                       JOIN doc.Document AS d ON d.Id = s.DocumentId
