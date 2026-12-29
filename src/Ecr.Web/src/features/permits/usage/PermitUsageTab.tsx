@@ -127,6 +127,10 @@ export function PermitUsageTab({ permitId }: PermitUsageTabProps): JSX.Element {
           <Text size="sm" c="dimmed">
             {t('permits.usage.note')}
           </Text>
+          {/* Always and to everybody: shown only when something was left out, it would tell the reader that there is something. */}
+          <Text size="sm" data-usage-closed="">
+            {t('usage.closedNotCounted')}
+          </Text>
         </div>
         <Select
           id="pp-usage-period"
