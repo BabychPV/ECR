@@ -6,6 +6,7 @@ using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -216,6 +217,53 @@ public sealed partial class MyPermitTasksApiTests
     }
 
     /// <summary>
+    /// The document that stands for others changes hands, or somebody begins to take part in it, while the places are kept: the new reader of this one
+    /// document is not told of the permits in the others.
+    /// </summary>
+    [Theory]
+    [InlineData("owner")]
+    [InlineData("takes part")]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F354")]
+    public async Task Who_is_given_one_document_is_not_told_of_permits_in_the_others(string how)
+    {
+        var kit = await Kit.CreateAsync(sql).ConfigureAwait(true);
+        var other = await kit.OtherDocumentAsync().ConfigureAwait(true);
+        await kit.UseInRowBeforeAsync(await kit.PermitAsync("MINE", 4).ConfigureAwait(true)).ConfigureAwait(true);
+        await kit.UseInRowOfAsync(other, await kit.PermitAsync("NOT-MINE", 5).ConfigureAwait(true)).ConfigureAwait(true);
+        if (how == "owner")
+        {
+            await kit.ShowOwnDocumentsOnlyAsync().ConfigureAwait(true);
+        }
+
+        // Both permits stand in the month before, and the role of the reader opens the current one.
+        var reader = await kit.LimitedUserAsync("month").ConfigureAwait(true);
+        var all = await kit.UserAsync(["Registry.View", "Registry.EditData", "Document.View", "Document.ViewAll"], project: true).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        await Kit.ManyAskAsync(app).ConfigureAwait(true);
+        using (var everybody = await Kit.SignInAsync(app, all).ConfigureAwait(true))
+        {
+            Assert.Equal(["MINE", "NOT-MINE"], await NumbersAsync(everybody, "?counter=true").ConfigureAwait(true));
+        }
+
+        if (how == "owner")
+        {
+            await kit.GiveDocumentAsync(reader).ConfigureAwait(true);
+        }
+        else
+        {
+            await kit.ParticipantAsync(reader).ConfigureAwait(true);
+        }
+
+        using var client = await Kit.SignInAsync(app, reader).ConfigureAwait(true);
+        var number = await NumbersAsync(client, "?counter=true").ConfigureAwait(true);
+        var exact = await NumbersAsync(client, string.Empty).ConfigureAwait(true);
+
+        Assert.Equal(["MINE"], exact);
+        Assert.DoesNotContain("NOT-MINE", number);
+    }
+
+    /// <summary>
     /// A change in a document may take five minutes to reach the number, unless somebody looks at the list. After a permit was saved the old number serves one
     /// more minute (the clock of that is in <c>PermitTaskPlacesCacheTests</c>): who saved it asks for the list.
     /// </summary>
@@ -290,6 +338,29 @@ public sealed partial class MyPermitTasksApiTests
             await db.SaveChangesAsync().ConfigureAwait(false);
             return reader;
         }
+
+        /// <summary>A second document of the same project, template and owner, with one row in the month before: its table.</summary>
+        public async Task<long> OtherDocumentAsync()
+        {
+            await using var db = _sql.CreateContext();
+            var first = await db.Documents.AsNoTracking().SingleAsync(d => d.Id == Document.DocumentId).ConfigureAwait(false);
+            var other = new Document(first.ProjectId, $"OTHER-{Guid.NewGuid():N}"[..20], first.CreatedByUserId, DateTime.UtcNow, first.TemplateId);
+            db.Documents.Add(other);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            var loader = new BulkCellLoader(_sql.ConnectionString, 1000);
+            var table = await loader.ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None).ConfigureAwait(false);
+            var row = await loader.ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None).ConfigureAwait(false);
+            db.TableInstances.Add(new TableInstance(_before.PeriodKey, table, other.Id, Document.TableDefId, DateTime.UtcNow));
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            db.TableRows.Add(new TableRow(_before.PeriodKey, row, table, RowKey.Create("ONLY"), 1, DateTime.UtcNow));
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            return table;
+        }
+
+        public Task<string> UseInRowOfAsync(long table, long permit) => CellAsync(_before.PeriodKey.Value, table, permit, "ONLY", false);
+
+        public Task GiveDocumentAsync(string owner)
+            => RunAsync($"UPDATE doc.Document SET CreatedByUserId = (SELECT Id FROM sec.[User] WHERE UserName = {owner}) WHERE Id = {Document.DocumentId}");
 
         public Task ShowOwnDocumentsOnlyAsync()
             => RunAsync($"UPDATE doc.Project SET DocumentAccessMode = {(byte)DocumentAccessMode.OwnerScoped} WHERE Id = {Document.ProjectId}");

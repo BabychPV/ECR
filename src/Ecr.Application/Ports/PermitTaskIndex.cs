@@ -19,7 +19,7 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
         foreach (var place in places)
         {
             index.AddPermit(place.PermitId, place.RegistryDefId, place.Number, place.EndsOn);
-            index.AddPlace(place.PermitId, new PermitTaskPlaceKind(place.ProjectId, place.DocumentId, place.PeriodKey, place.ColumnDefId));
+            index.AddPlace(place.PermitId, new PermitTaskPlaceKind(place.ProjectId, place.DocumentId, place.PeriodKey, place.ColumnDefId, place.SharedOwnerId));
         }
 
         return index.Build();
@@ -79,7 +79,8 @@ public sealed record PermitTaskPermit(long Id, int RegistryDefId, string Number,
 /// <param name="DocumentId">Document, for all that have the same limits.</param>
 /// <param name="PeriodKey">Period of the cell; <c>null</c> - a header field.</param>
 /// <param name="ColumnDefId">Column of the cell; <c>null</c> - a header field.</param>
-public readonly record struct PermitTaskPlaceKind(int ProjectId, long DocumentId, int? PeriodKey, int? ColumnDefId);
+/// <param name="SharedOwnerId">Owner of all documents that <paramref name="DocumentId"/> stands for; <c>null</c> - it stands for itself alone.</param>
+public readonly record struct PermitTaskPlaceKind(int ProjectId, long DocumentId, int? PeriodKey, int? ColumnDefId, int? SharedOwnerId = null);
 
 /// <summary>What the look of one reader found, for the number on the button.</summary>
 /// <param name="Index">The places.</param>

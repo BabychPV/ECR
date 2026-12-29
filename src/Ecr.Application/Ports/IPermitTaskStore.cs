@@ -106,5 +106,7 @@ public interface IPermitTaskPlacesCache
 /// <param name="DocumentId">Document, for all that have the same limits.</param>
 /// <param name="PeriodKey">Period of the cell; <c>null</c> - a header field.</param>
 /// <param name="ColumnDefId">Column of the cell, in the version of that period; <c>null</c> - a header field.</param>
+/// <param name="SharedOwnerId">Owner of all documents that <paramref name="DocumentId"/> stands for; <c>null</c> - it stands for itself alone.</param>
 public sealed record PermitTaskPlace(
-    long PermitId, int RegistryDefId, string Number, DateOnly EndsOn, int ProjectId, long DocumentId, int? PeriodKey, int? ColumnDefId);
+    long PermitId, int RegistryDefId, string Number, DateOnly EndsOn, int ProjectId, long DocumentId, int? PeriodKey, int? ColumnDefId,
+    int? SharedOwnerId = null);

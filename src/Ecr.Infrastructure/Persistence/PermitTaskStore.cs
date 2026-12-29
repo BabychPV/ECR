@@ -131,9 +131,9 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
         -- Documents of one project, template and owner have the same limits for a reader: one of them stands for all. Who takes part in single
         -- documents has limits of their own in each, and gets every one.
         -- The order is a number of the permit: to sort the rows themselves, wide as they are, spilled to the disk.
-        SELECT CAST(u.Id AS bigint) AS PermitId, u.RegistryDefId, u.Number, u.EndsOn, u.[Rank], g.ProjectId, g.DocumentId, g.PeriodKey, g.ColumnDefId
+        SELECT CAST(u.Id AS bigint) AS PermitId, u.RegistryDefId, u.Number, u.EndsOn, u.[Rank], g.ProjectId, g.DocumentId, g.PeriodKey, g.ColumnDefId, g.OwnerId
           FROM (SELECT p.Id, p.RegistryDefId, p.Number, p.EndsOn, CAST(ROW_NUMBER() OVER (ORDER BY p.EndsOn, p.Number, p.Id) AS int) AS [Rank] FROM @due AS p) AS u
-          JOIN (SELECT pl.PermitId, d.ProjectId, MIN(d.Id) AS DocumentId, pl.PeriodKey, pl.ColumnDefId
+          JOIN (SELECT pl.PermitId, d.ProjectId, MIN(d.Id) AS DocumentId, pl.PeriodKey, pl.ColumnDefId, d.CreatedByUserId AS OwnerId
                   FROM @place AS pl
                   LEFT JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = pl.DocumentId
                  GROUP BY pl.PermitId, d.ProjectId, d.TemplateId, d.CreatedByUserId, CASE WHEN @eachDocument = 1 THEN d.Id END, pl.PeriodKey, pl.ColumnDefId) AS g
@@ -368,12 +368,13 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
         rows.Sort((x, y) => x.Rank.CompareTo(y.Rank));
         return new PermitTaskPlaces(
             [.. rows.Where(r => r.DocumentId is not null).Select(r => new PermitTaskPlace(
-                r.PermitId, r.RegistryDefId, r.Number, r.EndsOn, r.ProjectId!.Value, r.DocumentId!.Value, r.PeriodKey, r.ColumnDefId))],
+                r.PermitId, r.RegistryDefId, r.Number, r.EndsOn, r.ProjectId!.Value, r.DocumentId!.Value, r.PeriodKey, r.ColumnDefId, eachDocument ? null : r.OwnerId))],
             [.. rows.Where(r => r.DocumentId is null).Select(r => r.PermitId)],
             [.. rows.Select(r => r.PermitId).Distinct()]);
     }
 
     /// <summary>Row of the answer; the column names are the property names. Without a document: the first look left candidates of the permit out.</summary>
     private sealed record Row(
-        long PermitId, int RegistryDefId, string Number, DateOnly EndsOn, int Rank, int? ProjectId, long? DocumentId, int? PeriodKey, int? ColumnDefId);
+        long PermitId, int RegistryDefId, string Number, DateOnly EndsOn, int Rank, int? ProjectId, long? DocumentId, int? PeriodKey, int? ColumnDefId,
+        int? OwnerId);
 }

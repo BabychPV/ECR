@@ -17,7 +17,7 @@ internal sealed class PermitTaskView(AccessProfile profile, IAccessDecisionServi
 {
     private readonly Dictionary<long, PermitTaskPermit> _seen = [];
     private readonly Dictionary<(int Registry, int Project), bool> _open = [];
-    private readonly Dictionary<long, DocumentReadScope> _scopes = [];
+    private readonly Dictionary<(long Document, bool ForOthers), DocumentReadScope> _scopes = [];
 
     private IReadOnlyList<long> _order = [];
 
@@ -31,10 +31,12 @@ internal sealed class PermitTaskView(AccessProfile profile, IAccessDecisionServi
     /// <param name="order">All permits, the earliest end first.</param>
     /// <param name="take">Rows of the answer.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns><c>false</c> - a document that stands for others is gone, so permits may be missing.</returns>
+    /// <returns><c>false</c> - a document that stands for others is gone or has another owner now, so permits may be missing.</returns>
     /// <remarks>
     /// A permit is named by any of its places that the reader sees; the header is seen by everybody who sees the document. The column is asked by its id: a
     /// code that a later version renamed is not known any more, and the place would be hidden from everybody.
+    /// ⛔ A document that stands for others is asked without what the reader was given in it alone, and only while its owner is the one of the others: the
+    /// answer may be minutes old, and the reader must not be told of permits in documents that are closed to them.
     /// One document of a permit is asked first, the others only when that one does not answer: a permit may have hundreds.
     /// </remarks>
     public async Task<bool> AddAsync(PermitTaskIndex found, IReadOnlyList<long> order, int take, CancellationToken ct)
@@ -61,16 +63,19 @@ internal sealed class PermitTaskView(AccessProfile profile, IAccessDecisionServi
                 break;
             }
 
-            long[] documents = [.. asked.Select(a => found.Kinds[a.Kind].DocumentId).Distinct().Where(d => !_scopes.ContainsKey(d))];
-            foreach (var (document, scope) in await access.ReadScopesAsync(profile, documents, ct).ConfigureAwait(false))
+            foreach (var group in asked.Select(a => KeyOf(found.Kinds[a.Kind])).Distinct().Where(k => !_scopes.ContainsKey(k)).ToLookup(k => k.ForOthers, k => k.Document))
             {
-                _scopes[document] = scope;
+                var reader = group.Key ? profile.WithoutParticipations() : profile;
+                foreach (var (document, scope) in await access.ReadScopesAsync(reader, [.. group], ct).ConfigureAwait(false))
+                {
+                    _scopes[(document, group.Key)] = scope;
+                }
             }
 
             foreach (var (permit, number) in asked)
             {
                 var kind = found.Kinds[number];
-                if (!_scopes.TryGetValue(kind.DocumentId, out var scope))
+                if (!_scopes.TryGetValue(KeyOf(kind), out var scope) || (kind.SharedOwnerId is { } owner && scope.OwnerUserId != owner))
                 {
                     whole = false;
                     continue;
@@ -113,6 +118,10 @@ internal sealed class PermitTaskView(AccessProfile profile, IAccessDecisionServi
 
         return missing;
     }
+
+    /// <summary>The document, and whether it is asked for others; without any participation that makes no difference, and all are asked at once.</summary>
+    private (long Document, bool ForOthers) KeyOf(PermitTaskPlaceKind kind)
+        => (kind.DocumentId, kind.SharedOwnerId is not null && profile.HasDocumentParticipations);
 
     private static bool IsHeader(PermitTaskPlaceKind kind) => kind.ColumnDefId is null || kind.PeriodKey is null;
 
