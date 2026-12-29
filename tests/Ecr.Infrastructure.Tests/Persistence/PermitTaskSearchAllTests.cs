@@ -73,6 +73,7 @@ public sealed partial class PermitTaskSearchAllTests(SqlServerFixture sql, ITest
         var code = $"PERMIT{document.DocumentId}";
         const string Name = "{\"en\":\"synthetic\"}";
         var user = new User($"all{document.DocumentId}", "synthetic", AuthProvider.Local);
+        user.SetPassword("synthetic");
         db.Users.Add(user);
         await db.SaveChangesAsync();
         await db.Database.ExecuteSqlAsync(

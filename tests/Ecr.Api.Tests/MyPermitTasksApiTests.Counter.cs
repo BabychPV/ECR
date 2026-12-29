@@ -416,7 +416,7 @@ public sealed partial class MyPermitTasksApiTests
             db.ResourceGrants.Add(new ResourceGrant(role, ResourceKind.Project, Document.ProjectId, GrantLevel.Manage));
             var sheet = await db.SheetDefs.SingleAsync(s => s.Id == Document.SheetDefId).ConfigureAwait(false);
             var assignment = new EditAssignment(
-                Document.DocumentId, EditAssignmentSlice.Create(sheet.Code.Value, null, null, null), isExclusive: false, managerId, Guid.NewGuid(), managerId,
+                Document.DocumentId, EditAssignmentSlice.Create(sheet.Code, null, null, null), isExclusive: false, managerId, Guid.NewGuid(), managerId,
                 DateTime.UtcNow, level: GrantLevel.Read);
             assignment.AddRecipient(ids[reader], managerId, DateTime.UtcNow);
             db.EditAssignments.Add(assignment);
