@@ -113,6 +113,10 @@ describe('PermitsPage: дані', () => {
       'permits.list.col.state',
       'permits.list.col.actions',
     ]);
+    // The tooltip says that what is closed to the reader is not counted.
+    expect(within(screen.getByRole('table')).getAllByRole('columnheader')[4]?.getAttribute('title')).toBe(
+      'permits.usage.listColumnHint. usage.closedNotCounted',
+    );
 
     const first = bodyRows()[0]!;
     expect(first.textContent).toContain('Central processing facility');
