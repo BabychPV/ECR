@@ -3,6 +3,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
+using Microsoft.Extensions.Logging.Abstractions;
 
 namespace Ecr.Api.Startup;
 
@@ -51,6 +52,32 @@ public static partial class LeftBehindJobsStartupStep
         return services.GetService<LeftBehindJobsStatus>() is { } status && status.Due(services.GetRequiredService<IClock>().UtcNow)
             ? RunAsync(services, services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(LeftBehindJobsStartupStep)), ct)
             : Task.CompletedTask;
+    }
+
+    /// <summary>
+    /// The sweep of the service has closed jobs whose process is gone: those that waited for their time go back into the queue. Another server may have
+    /// ended less than <see cref="IJobProgressStore.StaleAfter"/> before this one started, or it never comes back: at the start its jobs still looked alive.
+    /// </summary>
+    /// <param name="services">Services of the host.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>A task. A failure does not stop the sweep; <see cref="RetryAsync"/> repeats it.</returns>
+    public static async Task QueueClosedAsync(IServiceProvider services, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(services);
+        var logger = (services.GetService<ILoggerFactory>() ?? NullLoggerFactory.Instance).CreateLogger(typeof(LeftBehindJobsStartupStep));
+        var done = await StartupStep.TryAsync(
+                logger, "queueing the delayed jobs of a process that is gone", "They stay stored, and the service tries again by itself.",
+                async () =>
+                {
+                    await using var scope = services.CreateAsyncScope();
+                    await QueueAgainAsync(scope.ServiceProvider, logger, ct).ConfigureAwait(false);
+                },
+                ct)
+            .ConfigureAwait(false);
+        if (!done)
+        {
+            services.GetService<LeftBehindJobsStatus>()?.Set(failed: true, services.GetRequiredService<IClock>().UtcNow);
+        }
     }
 
     private static async Task CloseAsync(IServiceProvider scope, ILogger logger, CancellationToken ct)

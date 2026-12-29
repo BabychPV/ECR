@@ -319,6 +319,45 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
         Assert.Equal(1, await StoredAsync(ids));
     }
 
+    /// <summary>
+    /// F347: the first two of three rows cannot be written into the queue. The third is, and nothing says of the other two that they wait: a pass later
+    /// they do, each once.
+    /// </summary>
+    /// <remarks>Mutation: no <c>store.Forget()</c> - the save of the third row writes the two that failed too, as jobs that wait for ever: red.</remarks>
+    [Fact]
+    [Trait("Finding", "F347")]
+    public async Task A_row_that_fails_is_not_written_with_the_next_one()
+    {
+        var ids = await StoredRowsAsync(3, DateTime.UtcNow.AddHours(1));
+        var (quartz, jobs) = await NotStartedAsync();
+        await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+                         .UseSqlServer(sql.ConnectionString).AddInterceptors(new RefusesNewJobs(times: 2)).Options))
+        {
+            await Assert.ThrowsAsync<DbUpdateException>(() => QuartzDelayedJobRecovery.RecoverAsync(
+                new QuartzDelayedJobStore(db), jobs(db), new SystemClock(), null, CancellationToken.None));
+        }
+
+        Assert.Equal(await QueuedAsync(), await SaidToWaitAsync());
+        Assert.Single(await QueuedAsync());
+        Assert.Equal(2, await StoredAsync(ids));
+
+        Assert.Equal(2, await RecoverAsync(jobs));
+        Assert.Equal(await QueuedAsync(), await SaidToWaitAsync());
+        Assert.Equal(3, (await QueuedAsync()).Count);
+        Assert.Equal(0, await StoredAsync(ids));
+
+        async Task<List<string>> QueuedAsync()
+            => [.. (await quartz.GetJobKeys(GroupMatcher<JobKey>.AnyGroup())).Select(k => k.Name).Order(StringComparer.Ordinal)];
+
+        async Task<List<string>> SaidToWaitAsync()
+        {
+            var targets = ids.Select(i => i[..(i.LastIndexOf('~') + 1)]).ToList();
+            await using var db = Context();
+            var waiting = await db.JobProgresses.Where(p => p.State == "Queued").Select(p => p.JobId).ToListAsync();
+            return [.. waiting.Where(w => targets.Any(t => w.StartsWith(t, StringComparison.Ordinal))).Order(StringComparer.Ordinal)];
+        }
+    }
+
     /// <summary>F347: a job of a newer version, or a key this version cannot read: the row belongs to a server that can.</summary>
     /// <param name="jobCode">Type of the job; <c>null</c> - a known one.</param>
     /// <param name="key">Beginning of the key.</param>
@@ -413,6 +452,35 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
         var quartz = await factory.GetScheduler();
         schedulers.Add(quartz);
         return (quartz, db => new QuartzJobScheduler(factory, new JobProgressStore(db), new SystemClock(), delayed: new QuartzDelayedJobStore(db)));
+    }
+
+    /// <summary>The first commands that write a new job are refused; the database itself answers.</summary>
+    private sealed class RefusesNewJobs(int times) : DbCommandInterceptor
+    {
+        private int left = times;
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Refuse(command);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Refuse(command);
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        private void Refuse(DbCommand command)
+        {
+            if (left > 0 && command.CommandText.Contains("INSERT INTO [itg].[JobProgress]", StringComparison.Ordinal))
+            {
+                left--;
+                throw new InvalidOperationException("refused");
+            }
+        }
     }
 
     /// <summary>One statement fails once: before it is done, or after, when only its answer is lost.</summary>

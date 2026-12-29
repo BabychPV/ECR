@@ -362,13 +362,19 @@ public sealed partial class RecurringScheduleService(
             provider.GetService<ILoggerFactory>()?.CreateLogger<Infrastructure.Jobs.AbandonedWorkSweeper>(),
             provider.GetService<Infrastructure.Jobs.LostRecalculations>());
 
-        return await sweeper
+        var outcome = await sweeper
             .SweepAsync(
                 Infrastructure.Jobs.AbandonedWorkSweeper.AbandonedJobReason,
                 provider.GetRequiredService<Domain.Abstractions.IClock>().UtcNow,
                 purge,
                 ct)
             .ConfigureAwait(false);
+        if (outcome.Jobs > 0)
+        {
+            await LeftBehindJobsStartupStep.QueueClosedAsync(provider, ct).ConfigureAwait(false);
+        }
+
+        return outcome;
     }
 
     [LoggerMessage(

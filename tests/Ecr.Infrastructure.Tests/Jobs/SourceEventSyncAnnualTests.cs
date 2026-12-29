@@ -518,7 +518,8 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
         SourceEventSyncOptions? options = null,
         IJobProgress? progress = null,
         DateTime? at = null,
-        ITemplateLayoutRegistry? layouts = null)
+        ITemplateLayoutRegistry? layouts = null,
+        object? payload = null)
     {
         await using var scope = stand.Provider.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -542,7 +543,7 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
 
         // ⚠ Без вікна — повна звірка (як розклад і негайний синк); `to` — «зараз» годинника.
         await job.ExecuteAsync(
-            new SourceEventSyncRequest(stand.EntityId, from, to ?? at ?? Now, confirm is { Count: > 0 }, confirm),
+            payload ?? new SourceEventSyncRequest(stand.EntityId, from, to ?? at ?? Now, confirm is { Count: > 0 }, confirm),
             progress ?? Substitute.For<IJobProgress>(),
             CancellationToken.None);
     }

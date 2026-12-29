@@ -78,6 +78,70 @@ public sealed class StartupStepTests(SqlServerFixture sql)
         Assert.Empty(progress.ReceivedCalls());
     }
 
+    /// <summary>
+    /// Another server has ended a minute before this one started, and does not come back. The start leaves its waiting job alone, the sweep closes it later
+    /// and queues it again, or tries again when that fails.
+    /// </summary>
+    /// <remarks>
+    /// Mutations: the sweep does not queue what it has closed - the job is in no queue: red; it does not remember that it failed - the next sweep closes
+    /// nothing, so it does nothing: red.
+    /// </remarks>
+    [Fact]
+    public async Task A_job_of_another_server_is_queued_when_the_sweep_has_closed_it()
+    {
+        var now = new DateTime(2026, 10, 1, 8, 0, 0, DateTimeKind.Utc);
+        var clock = Substitute.For<IClock>();
+        clock.UtcNow.Returns(_ => now);
+        var key = $"{nameof(IRecalculationJob)}~doc{Random.Shared.NextInt64(1_000_000_000, 9_000_000_000)}-p202610-auto~";
+        var (id, code) = (key + Guid.NewGuid().ToString("N"), typeof(IRecalculationJob).FullName!);
+        var queued = new List<string>();
+        var works = false;
+        var scheduler = Substitute.For<IBackgroundJobScheduler>();
+        scheduler.EnqueueCoalescedDelayedAsync<IRecalculationJob>(default!, default, default, default, default).ReturnsForAnyArgs(async call =>
+        {
+            Assert.True(works, "refused");
+            var newId = $"{nameof(IRecalculationJob)}~{call.ArgAt<string>(0)}~{Guid.NewGuid():N}";
+            await using var queue = sql.CreateContext();
+            await new QuartzDelayedJobStore(queue).SaveAsync(newId, code, "{}", now, null, now, CancellationToken.None);
+            queued.Add(newId);
+            return newId;
+        });
+
+        var status = new LeftBehindJobsStatus();
+        await using var provider = Services(sql.ConnectionString, retries: false, s => s
+            .AddSingleton(clock).AddSingleton(scheduler).AddSingleton(status).AddLogging()
+            .AddScoped<IJobProgressStore>(p => new JobProgressStore(p.GetRequiredService<EcrDbContext>()))
+            .AddScoped<QuartzDelayedJobStore>());
+        await using var db = sql.CreateContext();
+        await db.PendingDelayedJobs.ExecuteDeleteAsync();
+        await new JobProgressStore(db).QueueAsync(id, code, now.AddMinutes(-1), CancellationToken.None);
+        await db.JobProgresses.Where(p => p.JobId == id).ExecuteUpdateAsync(s => s.SetProperty(p => p.InstanceId, "other-server/api/1"));
+        await new QuartzDelayedJobStore(db).SaveAsync(id, code, "{}", now, null, now, CancellationToken.None);
+
+        Assert.True(await LeftBehindJobsStartupStep.RunAsync(provider, new Lines(), CancellationToken.None));
+        Assert.Equal("Queued", await db.JobProgresses.Where(p => p.JobId == id).Select(p => p.State).SingleAsync());
+
+        now = now.AddMinutes(5);
+        Assert.True((await SweepAsync()).Jobs >= 1);
+        Assert.Equal(1, status.Attempts);
+        Assert.Equal([id], await StoredAsync());
+
+        works = true;
+        Assert.Equal(0, (await SweepAsync()).Jobs);
+        Assert.Equal(0, status.Attempts);
+        Assert.StartsWith(key, Assert.Single(queued), StringComparison.Ordinal);
+        Assert.Equal(queued, await StoredAsync());
+        await db.PendingDelayedJobs.ExecuteDeleteAsync();
+
+        async Task<SweepOutcome> SweepAsync()
+        {
+            await using var scope = provider.CreateAsyncScope();
+            return await RecurringScheduleService.SweepOnceAsync(scope.ServiceProvider, purge: false, CancellationToken.None);
+        }
+
+        Task<List<string>> StoredAsync() => db.PendingDelayedJobs.Select(p => p.JobId).ToListAsync();
+    }
+
     /// <summary>The steps that are not needed, each on a database that cannot be opened.</summary>
     /// <param name="step">The step.</param>
     /// <param name="retries">EF repeats and then throws its own exception, as in the service.</param>
