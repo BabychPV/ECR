@@ -43844,6 +43844,14 @@
               "integer"
             ]
           },
+          "readElsewhereAt": {
+            "description": "F359: the entity has no collection run, but it was read by a synchronisation that writes none (events, registry, calculation stream):\nthe moment of that read; `null` - nobody read it, or it has a run.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "registryDefId": {
             "description": "Довідник, до якого прив'язана сутність; `null` — не прив'язана.",
             "format": "int32",

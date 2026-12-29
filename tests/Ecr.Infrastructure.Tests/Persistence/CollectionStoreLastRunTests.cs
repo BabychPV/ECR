@@ -162,6 +162,16 @@ public sealed class CollectionStoreLastRunTests(SqlServerFixture sql)
         await db.SaveChangesAsync(CancellationToken.None);
 
         Assert.True(await store.HasSyncedKeysAsync(bound, CancellationToken.None));
+
+        // F359: a key put by hand was not read; the key of the foreign registry is not a read of this entity.
+        async Task<DateTime?> ReadAt()
+            => Assert.Single(await store.ListSourceEntitiesAsync(CancellationToken.None), s => s.Id == bound).ReadElsewhereAt;
+        (await db.RegistryExternalKeys.SingleAsync(k => k.RegistryEntryId == foreignEntry.Id)).MarkSynced(null, Now);
+        await db.SaveChangesAsync(CancellationToken.None);
+        Assert.Null(await ReadAt());
+        (await db.RegistryExternalKeys.SingleAsync(k => k.RegistryEntryId == ownEntry.Id)).MarkSynced(null, Now);
+        await db.SaveChangesAsync(CancellationToken.None);
+        Assert.Equal(Now, await ReadAt());
     }
 
     [Fact]
@@ -207,10 +217,28 @@ public sealed class CollectionStoreLastRunTests(SqlServerFixture sql)
 
         Assert.False(await store.HasSyncedKeysAsync(keyed, CancellationToken.None));
 
+        // F359: events are read without a collection run, and the list says so only of the entity they belong to.
+        async Task<SourceEntityStatus> StatusAsync(int id)
+            => Assert.Single(await store.ListSourceEntitiesAsync(CancellationToken.None), s => s.Id == id);
+        Assert.Null((await StatusAsync(keyed)).ReadElsewhereAt);
+        Assert.Equal(Now, (await StatusAsync(other)).ReadElsewhereAt);
+
         db.SourceEventLinks.Add(LinkOf(ownMap.Id));
         await db.SaveChangesAsync(CancellationToken.None);
 
         Assert.True(await store.HasSyncedKeysAsync(keyed, CancellationToken.None));
+        Assert.Equal((null, Now), ((await StatusAsync(keyed)).LastRun, (await StatusAsync(keyed)).ReadElsewhereAt));
+
+        // A read that found no change touches no event: the mark of the schedule tells of it.
+        var schedule = new CollectionSchedule(keyed, "0 5 * * * ?");
+        schedule.AdvanceWatermark(Now.AddHours(2));
+        db.CollectionSchedules.Add(schedule);
+        await db.SaveChangesAsync(CancellationToken.None);
+        Assert.Equal(Now.AddHours(2), (await StatusAsync(keyed)).ReadElsewhereAt);
+
+        // With a run of its own the run answers.
+        await store.StartRunAsync(keyed, Now.AddHours(-1), Now, false, null, CancellationToken.None);
+        Assert.Null((await StatusAsync(keyed)).ReadElsewhereAt);
     }
 
     private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });

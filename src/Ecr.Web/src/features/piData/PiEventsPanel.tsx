@@ -345,6 +345,9 @@ function EventStatus({ row }: { readonly row: PiEventView }): JSX.Element {
   return (
     <Stack gap="xs">
       <Badge
+        // The column does not squeeze the words to "SYN…" (F360).
+        miw="max-content"
+        tt="none"
         variant="light"
         color={statusColor(status)}
         title={statusExplanation(status)}
@@ -394,7 +397,7 @@ function AttributesSummary({ row }: { readonly row: PiEventView }): JSX.Element 
   ).length;
 
   return (
-    <Badge variant="light" color={differs === 0 ? 'statusSuccess' : 'statusWarning'} data-pi-event-differs={differs}>
+    <Badge miw="max-content" tt="none" variant="light" color={differs === 0 ? 'statusSuccess' : 'statusWarning'} data-pi-event-differs={differs}>
       {differs === 0 ? t('piEvents.allMatch') : t('piEvents.differs', { count: differs, total: compared.length })}
     </Badge>
   );

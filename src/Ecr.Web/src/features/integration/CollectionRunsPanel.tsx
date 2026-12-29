@@ -112,8 +112,6 @@ export function CollectionRunsPanel({ scope = Everything }: { readonly scope?: R
   const entities = useQuery({
     queryKey: SourceEntitiesQueryKey,
     queryFn: () => apiFetch<SourceEntityStatus[]>('/api/v1/sources'),
-    // Its only use is the filter by item.
-    enabled: scope.entityId === null,
   });
 
   const filters: CollectionRunFilters = {
@@ -162,6 +160,10 @@ export function CollectionRunsPanel({ scope = Everything }: { readonly scope?: R
       value: String(candidate.id),
       label: `${candidate.displayName ?? candidate.code} (${candidate.code})`,
     }));
+  // F359: the log knows only collection runs; events, registries and streams are read past it.
+  const elsewhere = (entities.data ?? [])
+    .filter((candidate) => (entity !== null ? candidate.id === entity : dataSource === null || candidate.dataSourceId === dataSource))
+    .reduce<string | null>((last, { readElsewhereAt: at }) => (at != null && (last === null || at > last) ? at : last), null);
   const stateOptions = CollectionRunStates.map((value) => ({ value, label: stateFilterLabel(value) }));
 
   const openId = panel?.startsWith(RunPanelPrefix) === true ? Number(panel.slice(RunPanelPrefix.length)) : null;
@@ -326,8 +328,8 @@ export function CollectionRunsPanel({ scope = Everything }: { readonly scope?: R
         isPending={runs.isPending}
         error={runs.error}
         onRetry={() => void runs.refetch()}
-        emptyTitle={t('collectionRuns.empty')}
-        emptyHint={t('collectionRuns.emptyHint')}
+        emptyTitle={elsewhere === null ? t('collectionRuns.empty') : t('collectionRuns.emptyElsewhere')}
+        emptyHint={elsewhere === null ? t('collectionRuns.emptyHint') : t('collectionRuns.emptyElsewhereHint', { time: formatDateTime(elsewhere) })}
         filtered={filtered}
         noMatchTitle={t('sources.page.nothingMatches')}
         noMatchHint={t('sources.page.nothingMatchesHint')}
