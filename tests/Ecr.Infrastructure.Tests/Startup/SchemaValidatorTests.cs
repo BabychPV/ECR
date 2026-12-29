@@ -250,7 +250,8 @@ public sealed class SchemaValidatorTests(SqlServerFixture sql)
         {
             var older = await SchemaValidator.MigrationMismatchAsync(db, CancellationToken.None);
             Assert.NotNull(older);
-            Assert.StartsWith("ECR-SYS-5031: Схема БД застаріла", older, StringComparison.Ordinal);
+            Assert.StartsWith("ECR-SYS-5031: The database schema is out of date", older, StringComparison.Ordinal);
+            Assert.All(older, c => Assert.True(char.IsAscii(c), older)); // F346: the child worker prints it to a console
             Assert.Contains(victim, older, StringComparison.Ordinal);
         }
         finally
@@ -336,7 +337,7 @@ public sealed class SchemaValidatorTests(SqlServerFixture sql)
             var validator = new SchemaValidator(db, Capabilities(), Clock);
             var error = await Assert.ThrowsAsync<SchemaIncompatibleException>(
                 () => validator.ValidateAsync("Migrate", CancellationToken.None));
-            Assert.Contains("не завершено", error.Message, StringComparison.Ordinal);
+            Assert.Contains("not finished", error.Message, StringComparison.Ordinal);
         }
         finally
         {

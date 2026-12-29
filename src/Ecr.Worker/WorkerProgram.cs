@@ -44,8 +44,9 @@ internal static partial class WorkerProgram
     /// <summary>Файл налаштувань поруч з exe; не <c>appsettings.json</c>, бо exe лежить у теці Ecr.Api.</summary>
     public const string SettingsFile = "worker.settings.json";
 
+    // F346: what goes to the console is English and ASCII, because the console of a Windows server (code page 866, 437 …) has no other letters.
     private const string Usage =
-        "Використання: Ecr.Worker --supervisor [-- аргументи дочірнього]  |  "
+        "Usage: Ecr.Worker --supervisor [-- arguments of the child]  |  "
         + "Ecr.Worker --child  |  "
         + "Ecr.Worker --child --stub [--eat-mb N] [--hang] [--exit-after-ms N] [--exit-code C]";
 
@@ -107,7 +108,7 @@ internal static partial class WorkerProgram
 
         if (problems.Count > 0)
         {
-            var message = "Недійсна конфігурація воркера — служба не стартує:"
+            var message = "Invalid configuration of the worker - the service does not start:"
                 + Environment.NewLine + string.Join(Environment.NewLine, problems.Select(p => "  " + p));
             LogFatal(logger, message);
             await Console.Error.WriteLineAsync(message).ConfigureAwait(false);
@@ -255,11 +256,11 @@ internal static partial class WorkerProgram
             // ⛔ R6-X4/X4-03: і штамп релізу схеми — старий воркер на SQL-схемі новішого релізу.
             mismatch ??= await SchemaValidator.SchemaReleaseMismatchAsync(db, SchemaValidator.CodeRelease, cancellationToken)
                 .ConfigureAwait(false);
-            return mismatch is null ? null : "Дочірній воркер не бере задач — схема бази іншої версії: " + mismatch;
+            return mismatch is null ? null : "The child worker takes no jobs - the database schema is of another version: " + mismatch;
         }
         catch (DbException ex)
         {
-            return "Дочірній воркер не бере задач — схему бази не звірено: " + ex.Message;
+            return "The child worker takes no jobs - the database schema could not be checked: " + ex.Message;
         }
     }
 

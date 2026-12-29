@@ -95,6 +95,7 @@ public sealed class WorkerSiteConfigurationTests
         var problem = Assert.Single(WorkerConfigurationValidation.Validate(configuration));
         Assert.Contains(key, problem, StringComparison.Ordinal);
         Assert.Contains("ECR_" + key.Replace(":", "__", StringComparison.Ordinal), problem, StringComparison.Ordinal);
+        Assert.All(problem.Replace(value, string.Empty, StringComparison.Ordinal), c => Assert.True(char.IsAscii(c), problem)); // F346
     }
 
     [Theory]
