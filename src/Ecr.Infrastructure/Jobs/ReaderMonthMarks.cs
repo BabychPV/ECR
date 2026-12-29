@@ -50,11 +50,8 @@ public sealed partial class ReaderMonthMarks(
     /// <param name="IsCommon">It belongs to no month and is kept in the first one.</param>
     /// <param name="OfYearVersion">So says the layout of the version; otherwise the setting, and only in a project that goes by months.</param>
     /// <param name="Frozen">The version is no draft.</param>
-    /// <param name="Followers">
-    /// Columns of the table that may get a value with any edit, from a default or a formula: codes, <see cref="ChangedNames.AnyColumn"/> for a month column;
-    /// <c>null</c> - none.
-    /// </param>
-    private sealed record WrittenColumn(int Id, string Code, string TableCode, bool IsCommon, bool OfYearVersion, bool Frozen, string? Followers);
+    /// <param name="Defaults">Columns of the table with a default: codes, <see cref="ChangedNames.AnyColumn"/> for a month column; <c>null</c> - none.</param>
+    private sealed record WrittenColumn(int Id, string Code, string TableCode, bool IsCommon, bool OfYearVersion, bool Frozen, string? Defaults);
 
     private sealed record ColumnOfVersion(int Id, int TemplateVersionId);
 
@@ -112,11 +109,10 @@ public sealed partial class ReaderMonthMarks(
                 var names = new ChangedNames();
                 names.Codes.Add(ofColumn[0].Column.Code);
 
-                // A new row has the defaults of the other columns too, and only what was typed into it is written. The formulas of the table are
-                // written by a job later; until then a month that reads them would look up to date.
+                // A new row has the defaults of the other columns too, and only what was typed into it is written.
                 names.AddTable(
                     ofColumn[0].Column.TableCode,
-                    [ofColumn[0].Column.Code, .. ofColumn[0].Column.Followers?.Split('|', StringSplitOptions.RemoveEmptyEntries) ?? []]);
+                    [ofColumn[0].Column.Code, .. ofColumn[0].Column.Defaults?.Split('|', StringSplitOptions.RemoveEmptyEntries) ?? []]);
                 return new ColumnChange(names, [.. ofColumn.Select(c => (page.Key.PeriodKey, c.TableRowId))]);
             });
             await MarkYearAsync(
@@ -154,12 +150,8 @@ public sealed partial class ReaderMonthMarks(
                        CAST(IIF(v.Status = {(byte)TemplateVersionStatus.Draft}, 0, 1) AS bit) AS Frozen,
                        (SELECT N'|' + IIF(d.IsMonthColumn = 1, {ChangedNames.AnyColumn}, d.Code)
                           FROM cfg.ColumnDef AS d
-                         WHERE d.TableDefId = c.TableDefId AND d.IsDeleted = 0
-                           AND (d.DefaultValue <> N''
-                                OR EXISTS (SELECT 1 FROM cfg.FormulaDef AS f
-                                            WHERE f.TableDefId = d.TableDefId AND f.IsDeleted = 0
-                                              AND (f.ColumnDefId IS NULL OR f.ColumnDefId = d.Id)))
-                           FOR XML PATH('')) AS Followers
+                         WHERE d.TableDefId = c.TableDefId AND d.IsDeleted = 0 AND d.DefaultValue <> N''
+                           FOR XML PATH('')) AS Defaults
                   FROM OPENJSON({JsonSerializer.Serialize(ask)}) AS j
                   JOIN cfg.ColumnDef AS c ON c.Id = CAST(j.[value] AS int)
                   JOIN cfg.TableDef AS t ON t.Id = c.TableDefId
