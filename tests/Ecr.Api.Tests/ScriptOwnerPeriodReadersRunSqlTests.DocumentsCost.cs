@@ -86,7 +86,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         List<Cost> all = [.. await tests.CostsAsync(documents), .. await tests.CostsOfAnApprovedSheetAsync(documents)];
 
         // F151: each measurement leaves a project in the database and the next one reads a little more for it, whatever its own size: one document measured
-        // after 200 read more pages than the 200 did. So one document is measured again after the many, and only that measurement is what the many are compared with: the age of the
+        // after 200 read more pages than the 200 did. So one document is measured again after the many: the age of the
         // database is not taken for the price of a document.
         List<Cost> oneAgain = [.. await tests.CostsAsync(1), .. await tests.CostsOfAnApprovedSheetAsync(1)];
 
@@ -108,7 +108,9 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
                 all[i].Commands.Count <= one[i].Commands.Count,
                 $"{one[i].Name}: {one[i].Commands.Count} commands with 1 document, {all[i].Commands.Count} with {documents}\n"
                 + string.Join("\n--\n", all[i].Commands));
-            var allowed = oneAgain[i].Pages + PagesOfChance + ((documents - 1L) * one[i].PagesPerDocument);
+            // The dearer of the two measurements of one document: the server may change a plan before the last one only. Seen: 40,612 pages with 1 document, 40,556 with 20,
+            // 36,834 with 1 again, for one statement had cost 4,100 pages twice and then less than 2,500. What grows with the documents is in neither of the two.
+            var allowed = Math.Max(one[i].Pages, oneAgain[i].Pages) + PagesOfChance + ((documents - 1L) * one[i].PagesPerDocument);
             Assert.True(
                 all[i].Pages <= allowed,
                 $"{one[i].Name}: {one[i].Pages} pages with 1 document, {all[i].Pages} with {documents}, {oneAgain[i].Pages} with 1 again, allowed {allowed}");
