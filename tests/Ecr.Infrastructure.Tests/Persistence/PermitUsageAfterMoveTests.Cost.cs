@@ -2,6 +2,7 @@
 using System.Data.Common;
 using System.Globalization;
 using System.Text.Json;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Documents;
@@ -297,16 +298,28 @@ public sealed partial class PermitUsageAfterMoveTests
         });
         yield return ("where used, a month before the move", 18, async db =>
             Assert.Equal(documents, (await new PermitStore(db).FindUsagesAsync(w.Before, projects, Months[2], 50, none)).Usage.DocumentCount));
-        yield return ("where used, a cut list with all its places", 26, async db =>
+        yield return ("where used, all places of a cut list", 18, async db =>
         {
             var page = await new PermitStore(db).FindUsagesAsync(w.Before, projects, null, 1, none, withPlaces: true);
-            Assert.Equal((1, documents), (page.Usage.Items.Count, DocumentsOf(page.AllPlaces!.Places, w.Before)));
+            Assert.Equal((0, documents), (page.Usage.Items.Count, DocumentsOf(page.AllPlaces!.Places, w.Before)));
 
             // One segment and one part for each document, as in the whole list.
             var history = page.AllPlaces.Places.Where(p => p.IsHistory).ToList();
             Assert.Equal(
                 (documents, documents),
                 (history.Select(p => p.SegmentId).OfType<int>().Distinct().Count(), history.Where(p => p.SegmentId is null).Sum(p => p.Uses)));
+        });
+        yield return ("where used, the first of the chosen places", 18, async db =>
+        {
+            // The segment of the first document and the parts of all: the segments of the others are left out.
+            PermitPlace[] chosen =
+            [
+                .. w.Documents.Select(d => new PermitPlace(w.Before, d, Months[1], w.ColumnId, IsHistory: true)),
+                new PermitPlace(w.Before, w.Documents[0], Months[0], w.ColumnId, IsHistory: true, SegmentId: w.FirstSegmentId),
+            ];
+            var items = (await new PermitStore(db).FindUsagesAsync(w.Before, projects, null, 50, none, only: chosen)).Usage.Items;
+            Assert.Equal(documents + 1, items.Count);
+            Assert.Equal(2, items.Count(i => i.DocumentId == w.Documents[0]));
         });
         yield return ("documents of permits", 6, async db =>
             Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.Before, w.After, .. w.Unused], projects, none))[w.Before]));
@@ -322,7 +335,7 @@ public sealed partial class PermitUsageAfterMoveTests
             Assert.True(await new PermitHistoryStore(db).RowHasPartsOfAsync(w.Documents[0], w.NewTableId, null, "R1", w.Before, none)));
     }
 
-    private static int DocumentsOf(IEnumerable<Ecr.Application.Ports.PermitPlace> places, long owner)
+    private static int DocumentsOf(IEnumerable<PermitPlace> places, long owner)
         => places.Where(p => p.OwnerId == owner).Select(p => p.DocumentId).Distinct().Count();
 
     /// <summary>
@@ -401,7 +414,9 @@ public sealed partial class PermitUsageAfterMoveTests
               FROM doc.TableRow AS r JOIN arc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
               JOIN doc.Document AS d ON d.Id = i.DocumentId AND d.ProjectId = {seed.ProjectId};
             """);
-        return new CostWorld(seed.ProjectId, [.. documents.Select(d => d.Id)], newTable, permits.RegistryId, permits.Ids[0], permits.Ids[1]);
+        var first = await db.PermitSegments.Where(s => s.DocumentId == documents[0].Id && s.RegistryEntryId == permits.Ids[0]).Select(s => s.Id).SingleAsync();
+        return new CostWorld(
+            seed.ProjectId, [.. documents.Select(d => d.Id)], newTable, permits.RegistryId, permits.Ids[0], permits.Ids[1], column, first);
     }
 
     private sealed record Measured(string Name, int Documents, int Commands, int MaxCommands, long Sum, long Worst, long Look)
@@ -409,7 +424,7 @@ public sealed partial class PermitUsageAfterMoveTests
         public bool IsTooMuch => Commands > MaxCommands || Worst > FixedPages + (LooksOfStatement * Look) || Sum > FixedPages + (LooksOfQuestion * Look);
     }
 
-    private sealed record CostWorld(int ProjectId, IReadOnlyList<long> Documents, int NewTableId, int RegistryId, long Before, long After)
+    private sealed record CostWorld(int ProjectId, IReadOnlyList<long> Documents, int NewTableId, int RegistryId, long Before, long After, int ColumnId, int FirstSegmentId)
     {
         public IReadOnlyList<long> Unused { get; init; } = [];
     }

@@ -190,6 +190,18 @@ internal static class ArchivedEntryUsage
            AND ({2} IS NULL OR d.ProjectId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({2}) AS j))
         """;
 
+    /// <summary>A month and column of a document, one of those a page may show.</summary>
+    internal sealed record PlaceKey(long DocumentId, int PeriodKey, int ColumnDefId);
+
+    private const string PlaceKeyColumns = "WITH (DocumentId bigint, PeriodKey int, ColumnDefId int)";
+
+    /// <summary>The keys, written as JSON, as a table.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="keys">JSON of <see cref="PlaceKey"/>.</param>
+    public static IQueryable<PlaceKey> Keys(EcrDbContext db, string keys)
+        => db.Database.SqlQuery<PlaceKey>(FormattableStringFactory.Create(
+            $$"""SELECT j.DocumentId, j.PeriodKey, j.ColumnDefId FROM OPENJSON({0}) {{PlaceKeyColumns}} AS j""", keys));
+
     /// <summary>The order of the page of a permit, inside one document.</summary>
     private const string InDocumentOrder =
         "u.PeriodKey, u.ValidFrom, CASE WHEN u.IsPart = 1 THEN u.Id END, sd.Code, td.Code, u.Ordinal, u.RowKey, cd.Code, u.Id";
@@ -197,10 +209,11 @@ internal static class ArchivedEntryUsage
     /// <summary>
     /// The places of an entry, all from one question: the scan of the compressed cells is the price, so the numbers and the first places are not
     /// asked for separately. The answer has the first <paramref name="take"/> places of each kind and one row for each document,
-    /// with <paramref name="byColumn"/> also one for each of its months and columns.
+    /// with <paramref name="byColumn"/> also one for each of its months and columns. <paramref name="only"/> are the keys of <see cref="Keys"/> it is
+    /// limited to, <c>null</c> - all places.
     /// </summary>
     public static async Task<EntryPlaces> PlacesAsync(
-        EcrDbContext db, long entryId, IReadOnlyCollection<int>? projects, int? periodKey, string tables, int take, bool byColumn, CancellationToken ct)
+        EcrDbContext db, long entryId, IReadOnlyCollection<int>? projects, int? periodKey, string tables, int take, bool byColumn, string? only, CancellationToken ct)
     {
         const string column = "OVER (PARTITION BY u.IsPart, u.DocumentId, u.PeriodKey, u.ColumnDefId";
         var ofColumn = byColumn
@@ -221,11 +234,14 @@ internal static class ArchivedEntryUsage
                           JOIN doc.Project AS pr ON pr.Id = d.ProjectId
                           JOIN cfg.TableDef AS td ON td.Id = u.TableDefId
                           JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
-                          JOIN cfg.ColumnDef AS cd ON cd.Id = u.ColumnDefId) AS p
+                          JOIN cfg.ColumnDef AS cd ON cd.Id = u.ColumnDefId
+                         WHERE {5} IS NULL
+                            OR EXISTS (SELECT 1 FROM OPENJSON({5}) {{PlaceKeyColumns}} AS k
+                                        WHERE k.DocumentId = u.DocumentId AND k.PeriodKey = u.PeriodKey AND k.ColumnDefId = u.ColumnDefId)) AS p
                  WHERE p.Number <= {4} OR p.InDocument = 1 OR p.InColumn = 1
                 OPTION (RECOMPILE)
                 """,
-                tables, entryId, Json(projects), periodKey, take))
+                tables, entryId, Json(projects), periodKey, take, only))
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
