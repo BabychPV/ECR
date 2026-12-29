@@ -14,7 +14,7 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-function serve(permissions: string[], steps: unknown[] = [{ key: 'collect' }], lastSyncAt: string | null = null): string[] {
+function serve(permissions: string[], steps: unknown[] = [{ key: 'collect' }], lastSyncAt: string | null = null, lastStatus = 'Succeeded'): string[] {
   const paths: string[] = [];
   vi.stubGlobal(
     'fetch',
@@ -26,7 +26,7 @@ function serve(permissions: string[], steps: unknown[] = [{ key: 'collect' }], l
       }
       if (path.endsWith('/calc-subjects/9/pipeline')) return json({ steps });
       if (path.endsWith('/calc-subjects/9/stream')) return json({ sourceEntityId: 5, dataSourceId: 3 });
-      if (path.endsWith('/calc-subjects/9/sync-state')) return json({ subjectId: 9, lastSyncAt, sourceRows: 10330 });
+      if (path.endsWith('/calc-subjects/9/sync-state')) return json({ subjectId: 9, lastStatus, lastSyncAt, sourceRows: 10330 });
       if (path.endsWith('/api/v1/data-sources')) return json([{ id: 3, code: 'PI_AIR', transport: 'PiSqlClient' }]);
       if (path.endsWith('/api/v1/sources')) return json([{ id: 5, code: 'FLARES_V', dataSourceId: 3, displayName: 'Flares view', lastRun: null }]);
 
@@ -66,6 +66,13 @@ describe('StreamInputs', () => {
       return found;
     });
     expect(row?.textContent).not.toContain('never');
+    expect(row?.textContent).not.toContain('sources.page.lastFailed');
+  });
+
+  it('F369: the time of a failed try is named so', async () => {
+    serve(['Integration.Manage', 'Calculation.ManageSourceBinding'], [{ key: 'collect' }], '2026-12-14T15:20:00Z', 'Failed');
+    renderWithQuery(<StreamInputs subject={Subject} />);
+    await waitFor(() => expect(document.querySelector('[data-stream-input="FLARES_V"]')?.textContent).toMatch(/2026.*sources\.page\.lastFailed/));
   });
 
   it('fx-live-b72-meds AC-3: ні збору, ні синку — «never»', async () => {

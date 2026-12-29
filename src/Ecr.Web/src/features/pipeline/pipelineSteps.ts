@@ -1,5 +1,6 @@
 import type { MappingPreview, SourceEntityStatus } from '@/api/types';
 import type { CollectionSchedule } from '@/features/integration/scheduleApi';
+import { lastReadFailed } from '@/features/integration/sourcesPage/model';
 
 /**
  * Data pipeline model of one source entity (`FR-14.3`, area 9;
@@ -89,7 +90,7 @@ function rawOnlyPoints(preview: MappingPreview): number {
 
 function sourceState(entity: SourceEntityStatus): PipelineStepState {
   if (!entity.isActive) return 'off';
-  if (entity.lastRun?.status === 'Failed') return 'error';
+  if (lastReadFailed(entity)) return 'error';
   if (entity.lastRun?.status === 'Degraded') return 'warn';
 
   return 'ok';

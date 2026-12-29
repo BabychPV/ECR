@@ -15,7 +15,12 @@ import { sourceEntityLabel } from '../sourceEntityKind';
 export const ReadStates = ['failed', 'gap', 'never', 'inactive'] as const;
 export type ReadState = (typeof ReadStates)[number];
 
-type StateFields = Pick<SourceEntityStatus, 'isActive' | 'lastRun' | 'oldestGap' | 'readElsewhereAt'>;
+type StateFields = Pick<SourceEntityStatus, 'isActive' | 'lastRun' | 'oldestGap' | 'readElsewhereAt' | 'readElsewhereFailed'>;
+
+/** The last read failed, that of a collection run or of the item's own synchronisation (F369). */
+export function lastReadFailed(entity: Pick<SourceEntityStatus, 'lastRun' | 'readElsewhereFailed'>): boolean {
+  return entity.lastRun === null ? entity.readElsewhereFailed === true : entity.lastRun?.status === 'Failed';
+}
 
 /** Nobody read it by any route: events, registries and streams are read without a collection run (F359). */
 function neverRead(entity: Pick<SourceEntityStatus, 'lastRun' | 'readElsewhereAt'>): boolean {
@@ -26,7 +31,7 @@ function neverRead(entity: Pick<SourceEntityStatus, 'lastRun' | 'readElsewhereAt
 export function inState(entity: StateFields, state: ReadState): boolean {
   if (state === 'inactive') return !entity.isActive;
   if (!entity.isActive) return false;
-  if (state === 'failed') return entity.lastRun?.status === 'Failed';
+  if (state === 'failed') return lastReadFailed(entity);
 
   return state === 'gap' ? entity.oldestGap !== null : neverRead(entity);
 }

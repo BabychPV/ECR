@@ -160,6 +160,13 @@ describe('pipelineSteps', () => {
     expect(states(pipelineSteps({ entity: entity(), schedule: schedule({ isEnabled: false }), preview: undefined })))
       .toMatchObject({ schedule: 'off' });
 
+    // F369: read without a run of the log, and that read failed.
+    const elsewhere = { lastRun: null, readElsewhereAt: '2026-09-30T01:00:00Z' };
+    expect(states(pipelineSteps({ entity: entity({ ...elsewhere, readElsewhereFailed: true }), schedule: schedule(), preview: undefined })))
+      .toMatchObject({ source: 'error' });
+    expect(states(pipelineSteps({ entity: entity({ ...elsewhere, readElsewhereFailed: false }), schedule: schedule(), preview: undefined })))
+      .toMatchObject({ source: 'ok' });
+
     // ⛔ An unread schedule list is not "no schedule".
     expect(states(pipelineSteps({ entity: entity(), schedule: undefined, preview: undefined })))
       .toMatchObject({ schedule: 'ok' });

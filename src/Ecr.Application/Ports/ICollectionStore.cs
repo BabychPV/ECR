@@ -382,6 +382,9 @@ public interface ICollectionStore
 /// F359: the entity has no collection run, but it was read by a synchronisation that writes none (events, registry, calculation stream):
 /// the moment of that read; <c>null</c> - nobody read it, or it has a run.
 /// </param>
+/// <param name="ReadElsewhereFailed">
+/// F369: <c>ReadElsewhereAt</c> is the moment of a try that failed: a calculation stream keeps one time only, that of its last try.
+/// </param>
 /// <remarks>
 /// ⚠ The four sync policy fields are mandatory: <c>PUT …/registry/policy</c> is
 /// a full replacement, and the form must start from the CURRENT policy, not from the default
@@ -410,7 +413,8 @@ public sealed record SourceEntityStatus(
     SourceEntityTarget? Target = null,
     bool RemovalBlocked = false,
     bool ScheduleOff = false,
-    DateTime? ReadElsewhereAt = null);
+    DateTime? ReadElsewhereAt = null,
+    bool ReadElsewhereFailed = false);
 
 /// <summary>What a collection entity writes to.</summary>
 public enum SourceEntityTargetKind

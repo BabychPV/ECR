@@ -77,7 +77,7 @@ public sealed class SourcesHealthCheck(
             return HealthCheckResult.Healthy(noneActive, data: Data(0, 0, 0));
         }
 
-        var failed = active.Count(e => e.LastRun?.Status is "Failed");
+        var failed = active.Count(LastReadFailed);
 
         // ⛔ Сутність, яка НІКОЛИ не запускалася, рахується як прогалина, а не
         // як «поки що нічого». Саме так виглядає забуте налаштування: воно
@@ -179,8 +179,8 @@ public sealed class SourcesHealthCheck(
     private static ProblemSourcesDto Problems(List<SourceEntityStatus> active)
     {
         var problems = active
-            .Where(e => NeverRead(e) || e.LastRun?.Status is "Failed" || e.OldestGap is not null)
-            .OrderBy(e => e.LastRun?.Status is "Failed" ? 0 : 1)
+            .Where(e => NeverRead(e) || LastReadFailed(e) || e.OldestGap is not null)
+            .OrderBy(e => LastReadFailed(e) ? 0 : 1)
             .ThenBy(e => e.Code, StringComparer.OrdinalIgnoreCase)
             .ThenBy(e => e.Id)
             .ToList();
@@ -190,12 +190,16 @@ public sealed class SourcesHealthCheck(
     /// <summary>F359: events, registries and streams are read without a collection run; those are read all the same.</summary>
     private static bool NeverRead(SourceEntityStatus entity) => entity.LastRun is null && entity.ReadElsewhereAt is null;
 
+    /// <summary>F369: the last read failed, that of a collection run or of the entity's own synchronisation.</summary>
+    private static bool LastReadFailed(SourceEntityStatus entity)
+        => entity.LastRun is null ? entity.ReadElsewhereFailed : entity.LastRun.Status is "Failed";
+
     private static ProblemSourceDto Problem(SourceEntityStatus entity)
         => new(
             entity.Id,
             string.IsNullOrWhiteSpace(entity.DisplayName) ? entity.Code : entity.DisplayName,
             entity.DataSourceCode,
-            NeverRead(entity) ? "NeverCollected" : entity.LastRun?.Status is "Failed" ? "Failed" : "Gap",
+            NeverRead(entity) ? "NeverCollected" : LastReadFailed(entity) ? "Failed" : "Gap",
             entity.OldestGap is { } gap ? DateTime.SpecifyKind(gap, DateTimeKind.Utc) : null);
 
     private static Dictionary<string, object> Data(int active, int failed, int gaps, ProblemSourcesDto? named = null)

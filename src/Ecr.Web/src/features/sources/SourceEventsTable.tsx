@@ -193,13 +193,6 @@ function EventRow({ row }: { readonly row: SourceEventRow }): JSX.Element {
         </Badge>
       </Table.Td>
       <Table.Td>
-        {row.rowKey !== null && (
-          <Text size="xs" ff="monospace" data-event-row-key="">
-            {row.rowKey}
-          </Text>
-        )}
-      </Table.Td>
-      <Table.Td>
         <Anchor
           component={Link}
           to={documentHref(row.documentId, row.periodKey)}
@@ -211,6 +204,12 @@ function EventRow({ row }: { readonly row: SourceEventRow }): JSX.Element {
         {row.periodKey !== null && (
           <Text size="xs" c="dimmed">
             {periodNameOf(row.periodKey, row.periodKind)}
+          </Text>
+        )}
+        {/* The row is one of this document: a column of its own pushed the details behind the edge at 1366 (F368). */}
+        {row.rowKey !== null && (
+          <Text size="xs" ff="monospace" data-event-row-key="">
+            {row.rowKey}
           </Text>
         )}
       </Table.Td>
@@ -461,16 +460,18 @@ export function SourceEventsTable({
           }
           data-source-events-filter-map=""
         />
-        <Stack gap="xs" data-source-events-filter-status="">
+        <Stack gap="xs" maw="100%" data-source-events-filter-status="">
           <Text size="xs" fw={500}>
             {t("sourceEvents.filterStatus")}
           </Text>
           {/* ⚠ Toggle buttons, not `MultiSelect`: that pulls the shared combobox chunk into the entry chunk and
               shifts the `DocumentPage` budget (248.6 → 253.5 KB, `D-132`). */}
           {/* ⚠ Buttons are shorter than the field: a box of the field's height centers them on
-              its line, not on the bottom edge (`FilterInline`). */}
+              its line, not on the bottom edge (`FilterInline`). Eight states in Russian are wider than the page at 1366: they take a
+              second line, and the box grows with them (F367). */}
           <FilterInline
             gap="xs"
+            wrap="wrap"
             role="group"
             aria-label={t("sourceEvents.filterStatus")}
           >
@@ -559,15 +560,14 @@ export function SourceEventsTable({
       )}
 
       {rows.length > 0 && (
-        <Table.ScrollContainer minWidth={900}>
+        <Table.ScrollContainer minWidth={760}>
           <Table data-source-events-table="" aria-label={t('sourceEvents.title')}>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t("sourceEvents.colTime")}</Table.Th>
                 <Table.Th>{t("sourceEvents.colName")}</Table.Th>
                 <Table.Th>{t("sourceEvents.colStatus")}</Table.Th>
-                <Table.Th>{t("sourceEvents.colRowKey")}</Table.Th>
-                <Table.Th>{t("sourceEvents.colDocument")}</Table.Th>
+                <Table.Th>{`${t("sourceEvents.colDocument")} · ${t("sourceEvents.colRowKey")}`}</Table.Th>
                 <Table.Th>{t("sourceEvents.colDetails")}</Table.Th>
               </Table.Tr>
             </Table.Thead>

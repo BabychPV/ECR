@@ -62,7 +62,15 @@ export function StreamInputs({ subject }: { readonly subject: CalcSubject }): JS
   if (stream.data === undefined) return null;
   const input = entities.data?.find((entity) => entity.id === stream.data.sourceEntityId);
   const connection = connections.data?.find((candidate) => candidate.id === stream.data.dataSourceId);
-  const lastRead = input?.lastRun?.finishedAt ?? input?.readElsewhereAt ?? syncState.data?.lastSyncAt ?? null;
+  const ranAt = input?.lastRun?.finishedAt ?? null;
+  const lastRead = ranAt ?? input?.readElsewhereAt ?? syncState.data?.lastSyncAt ?? null;
+  // F369: the synchronisation keeps one time, that of its last try, also when it failed.
+  const failed =
+    ranAt !== null
+      ? input?.lastRun?.status === 'Failed'
+      : input?.readElsewhereAt != null
+        ? input.readElsewhereFailed === true
+        : syncState.data?.lastStatus === 'Failed';
 
   return (
     <Paper withBorder radius="md" p="sm" mb="md" data-stream-inputs={subject.code}>
@@ -94,6 +102,11 @@ export function StreamInputs({ subject }: { readonly subject: CalcSubject }): JS
                 ) : (
                   <Text size="sm">
                     <Timestamp value={lastRead} />
+                    {failed && (
+                      <Text span display="block" size="xs" c="statusError" data-stream-input-failed="">
+                        {t('sources.page.lastFailed')}
+                      </Text>
+                    )}
                   </Text>
                 )}
               </Table.Td>
