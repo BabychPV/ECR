@@ -193,6 +193,29 @@ describe('VersionMigrationDialog: ручні значення замість ф�
     expect(screen.getByText('⟦documents.migrateMoreItems (count=1)⟧')).toBeTruthy();
   });
 
+  it('F342: names the cell that loses its PI source, also when 51 other differences come first', async () => {
+    const first = Array.from({ length: 51 }, (_, i) => ({ path: `S1.T1.L${String(i)}`, kind: 'LockedMonthValue', changeClass: 'Presentation', values: 1 }));
+    over = {
+      warnings: [{ code: 'piSourcesLost', messageKey: 'documents.migrateWarnPiSourcesLost' }],
+      items: [
+        ...first,
+        { path: 'S1.T1.C8 [R1] ← ENTITY / tag', kind: 'PiSourceTaken', changeClass: 'Presentation', values: 1, newValue: null },
+        { path: 'S1.T1.C9 ← ENTITY / tag', kind: 'PiSourceRemoved', changeClass: 'Presentation', values: 7, newValue: null },
+        { path: 'S1.T1.C10 [R1]', kind: 'PiSourceNotFitting', changeClass: 'Presentation', values: 1, newValue: null },
+        { path: 'S1.T1.C11 [R1]', kind: 'PiSourceSharedVersion', changeClass: 'Presentation', values: 1, newValue: null },
+      ],
+    };
+    await openAndDryRun();
+
+    expect(document.querySelector('[data-migrate-warn-pi-sources]')?.textContent).toBe('⟦documents.migrateWarnPiSourcesLost⟧');
+    expect(within(screen.getByRole('row', { name: /S1\.T1\.C8 \[R1\] ← ENTITY \/ tag/ })).getByText('⟦documents.migrateKindPiSourceTaken⟧')).toBeTruthy();
+    const removed = screen.getByRole('row', { name: /S1\.T1\.C9 / });
+    expect(within(removed).getByText('⟦documents.migrateKindPiSourceRemoved⟧')).toBeTruthy();
+    expect(within(removed).getByText('7')).toBeTruthy();
+    expect(screen.getByText('⟦documents.migrateKindPiSourceNotFitting⟧')).toBeTruthy();
+    expect(screen.getByText('⟦documents.migrateKindPiSourceSharedVersion⟧')).toBeTruthy();
+  });
+
   it('J10: a list of differences the server has cut does not say that it knows how many are left', async () => {
     lostFormulaOverrides = 3;
     over = { itemsTruncated: true };

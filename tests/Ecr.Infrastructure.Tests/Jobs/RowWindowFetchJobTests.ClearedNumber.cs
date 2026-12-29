@@ -802,6 +802,17 @@ public sealed partial class RowWindowFetchJobTests
         await HumanWriteAsync(stand, "R1", Emptied(stand, seen: 5m));
         Assert.Null(await NumberAsync(stand));
 
+        // F342: the empty cell says that its number comes with the next load. The record names the column of the new version. Known red: null.
+        await using (var db = sql.CreateContext())
+        {
+            var read = await new CellSourceStore(db, new UnitCatalog(db))
+                .WindowReadAsync(stand.InstanceId, 202601, stand.VolumeColumn, "R1", CancellationToken.None);
+            Assert.NotNull(read);
+            Assert.False(read.Failed);
+            Assert.Null(await new CellSourceStore(db, new UnitCatalog(db))
+                .WindowReadAsync(stand.InstanceId, 202601, stand.StartColumn, "R1", CancellationToken.None));
+        }
+
         await RunAsync(stand, source, now: Now.AddHours(1));
 
         Assert.Equal(5m, await NumberAsync(stand));

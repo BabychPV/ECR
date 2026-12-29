@@ -899,6 +899,7 @@ public static class DependencyInjection
         services.AddScoped<IFieldMapConversionStore, FieldMapConversionStore>(); // D-603 крок 10
         services.AddScoped<IProjectVersionPath, ProjectVersionPaths>(); // F187
         services.AddScoped<ICellFillers, CellFillers>();
+        services.AddScoped<ICellBindingCarryStore, CellBindingCarryStore>(); // F342
         services.AddScoped<ICollectionScheduleStore, CollectionScheduleStore>();
         services.AddScoped<IDataSourceStore, DataSourceStore>();
         services.AddScoped<ICollectionRunReader, CollectionRunReader>();

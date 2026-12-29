@@ -34,6 +34,7 @@ describe('structureChangeReasonText', () => {
     'integrationAudit.rowWindowDeleted',
     // D-603: binding of a cell to PI
     'integrationAudit.cellBindingCreated',
+    'integrationAudit.cellBindingCarried',
     'integrationAudit.cellBindingChanged',
     'integrationAudit.cellBindingRemoved',
     'integrationAudit.sourceEntityCreated',

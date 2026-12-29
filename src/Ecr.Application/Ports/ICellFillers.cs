@@ -60,6 +60,11 @@ public interface ICellFillers
     /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<CellFiller>> FindAsync(IReadOnlyCollection<int> columnDefIds, string? rowKey, CancellationToken ct);
 
+    /// <summary>The same for many cells of different rows, with the row that was asked in every line. One command.</summary>
+    /// <param name="cells">Column and row.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<CellFiller>> FindCellsAsync(IReadOnlyCollection<(int ColumnDefId, string RowKey)> cells, CancellationToken ct);
+
     /// <summary>
     /// Cells one source entity fills together with something else: pairs from before the check.
     /// Paused mappings and windows are left out, they write nothing now. One command.

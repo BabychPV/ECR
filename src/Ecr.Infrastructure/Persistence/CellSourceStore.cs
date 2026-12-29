@@ -327,21 +327,47 @@ public sealed class CellSourceStore(
     }
 
     /// <inheritdoc />
-    /// <remarks>One seek on UX_RowWindowValue_Current. The codes of a failure are those of <c>EmptiedWindowCells</c>.</remarks>
-    public Task<CellWindowRead?> WindowReadAsync(
+    /// <remarks>
+    /// One seek on UX_RowWindowValue_Current. The codes of a failure are those of <c>EmptiedWindowCells</c>. In a month that a move has left on the former
+    /// version the record names the column of the new one (F342): only then what that column is here is looked up, as the load itself does it.
+    /// </remarks>
+    public async Task<CellWindowRead?> WindowReadAsync(
         long tableInstanceId, int periodKey, int columnDefId, string rowKey, CancellationToken ct)
-        => (from v in db.RowWindowValues.AsNoTracking()
-            where v.IsCurrent && v.PeriodKey == periodKey && v.TableInstanceId == tableInstanceId && v.RowKey == rowKey
-                  && v.ColumnDefId == columnDefId
-                  && v.Status != RowWindowValueStatus.InvalidWindow && v.Status != RowWindowValueStatus.NotApplicable
-            join m in db.RowWindowMaps.AsNoTracking() on v.RowWindowMapId equals m.Id
-            join e in db.SourceEntities.AsNoTracking() on v.SourceEntityId equals e.Id
-            where m.IsActive && e.IsActive
-            select new CellWindowRead(
-                v.RetrievedAt,
-                v.Status == RowWindowValueStatus.SourceError && EF.Functions.Like(v.ErrorCode!, "ECR-INT-%"),
-                v.Status == RowWindowValueStatus.NoData))
-            .SingleOrDefaultAsync(ct);
+    {
+        var reads = await (
+                from v in db.RowWindowValues.AsNoTracking()
+                where v.IsCurrent && v.PeriodKey == periodKey && v.TableInstanceId == tableInstanceId && v.RowKey == rowKey
+                      && v.Status != RowWindowValueStatus.InvalidWindow && v.Status != RowWindowValueStatus.NotApplicable
+                join c in db.ColumnDefs.AsNoTracking() on v.ColumnDefId equals c.Id
+                join i in db.TableInstances.AsNoTracking()
+                    on new { v.PeriodKey, Id = v.TableInstanceId } equals new { PeriodKey = i.PeriodKeyValue, i.Id }
+                where v.ColumnDefId == columnDefId || c.TableDefId != i.TableDefId
+                join m in db.RowWindowMaps.AsNoTracking() on v.RowWindowMapId equals m.Id
+                join e in db.SourceEntities.AsNoTracking() on v.SourceEntityId equals e.Id
+                where m.IsActive && e.IsActive
+                select new
+                {
+                    v.ColumnDefId,
+                    i.TableDefId,
+                    i.DocumentId,
+                    v.RetrievedAt,
+                    Failed = v.Status == RowWindowValueStatus.SourceError && EF.Functions.Like(v.ErrorCode!, "ECR-INT-%"),
+                    NoData = v.Status == RowWindowValueStatus.NoData,
+                })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        var read = reads.Find(r => r.ColumnDefId == columnDefId);
+        if (read is null && reads.Count > 0)
+        {
+            var here = await new Jobs.MappingTargetResolver(db)
+                .MapColumnsAsync([.. reads.Select(r => r.ColumnDefId)], reads[0].TableDefId, reads[0].DocumentId, ct)
+                .ConfigureAwait(false);
+            read = reads.Where(r => here.TryGetValue(r.ColumnDefId, out var column) && column.ColumnDefId == columnDefId)
+                .MaxBy(r => r.RetrievedAt);
+        }
+
+        return read is null ? null : new CellWindowRead(read.RetrievedAt, read.Failed, read.NoData);
+    }
 
     /// <inheritdoc />
     /// <remarks>One seek on UQ_TableInstance; asked only for a cell of another month.</remarks>

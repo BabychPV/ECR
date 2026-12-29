@@ -393,7 +393,10 @@ public sealed class MigrateDocumentVersionHandler(
     IProjectVersionPath? versionPath = null,
 
     // F268: names the approved months a move marks. `null` (the constructor called in a test) - none is named.
-    IApprovedMarkForecast? approvedMarks = null)
+    IApprovedMarkForecast? approvedMarks = null,
+
+    // F342: the PI bindings of cells go along with their columns. `null` (direct constructor in tests) - they stay on the old version.
+    CellBindingCarry? piCells = null)
 {
     private readonly bool _fromMonthEnabled = migrationOptions?.FromMonthEnabled ?? false;
 
@@ -462,6 +465,9 @@ public sealed class MigrateDocumentVersionHandler(
 
     /// <summary>Стеля переліку відмінностей у звіті.</summary>
     public const int MaxItems = 500;
+
+    /// <summary>F342: how many of the cells without a PI source the journal of the move names.</summary>
+    private const int MaxPiCellsKept = 50;
 
     /// <summary>LP-32: стеля переліку поданих/затверджених пар у звіті й у тілі <c>409</c>.</summary>
     public const int MaxLockedItems = 200;
@@ -1268,6 +1274,8 @@ public sealed class MigrateDocumentVersionHandler(
         // ── Важка частина: діапазони з комітом, без транзакції ──
         await store.MoveDataAsync(projectId, target.Id, planned.Plan, onStep, ct).ConfigureAwait(false);
 
+        var carriedPi = CellBindingCarryPlan.None;
+
         // ── T2: решта переносу й перемикання версії; маркер знімається тією самою командою ──
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
@@ -1355,6 +1363,7 @@ public sealed class MigrateDocumentVersionHandler(
                         projectId, extended, plan.Columns.ToDictionary(c => c.SourceColumnDefId, c => c.TargetColumnDefId),
                         innerCt)
                     .ConfigureAwait(false);
+                (carriedPi, dto) = await CarryPiCellsAsync(projectId, current, target.Id, planned, dto, profile, innerCt).ConfigureAwait(false);
                 result = dto with
                 {
                     Applied = true,
@@ -1378,6 +1387,11 @@ public sealed class MigrateDocumentVersionHandler(
                             transferredValues = result.TransferredValues,
                             mappingsRemapped = result.MappingsRemapped,
                             renames = plan.Items.Count(i => i.Kind == "Renamed"),
+
+                            // F342: each binding has a line of its own; here how many, and the cells without a source now. Codes of the template only.
+                            piSourcesCarried = carriedPi.Carry.Count == 0 ? (int?)null : carriedPi.Carry.Count,
+                            piSourcesLost = carriedPi.Lost.Count == 0 ? (int?)null : carriedPi.Lost.Sum(l => l.Cells),
+                            piSourcesLostCells = carriedPi.Lost.Count == 0 ? null : carriedPi.Lost.Take(MaxPiCellsKept).Select(l => l.Path).ToList(),
 
                             // ✎ P-1123-4: заявлені перепідписання одиниць (без перерахунку): шлях колонки, було → стало, скільки
                             // значень лишилось як є. ⛔ Без значень — лише адреса в шаблоні й коди одиниць.
@@ -1489,6 +1503,12 @@ public sealed class MigrateDocumentVersionHandler(
 
         // RPT-STABLE Part B: шкала версій змінилась - скидаємо кеш (інші вузли побачать за TTL; писарі читають свіжо).
         timeline?.Invalidate(projectId);
+
+        if (result is not null && piCells is not null)
+        {
+            await piCells.ForgetAsync(await metadata.GetAsync(target.Id, CancellationToken.None).ConfigureAwait(false), carriedPi, CancellationToken.None)
+                .ConfigureAwait(false);
+        }
 
         if (result is not null)
         {
@@ -1970,6 +1990,9 @@ public sealed class MigrateDocumentVersionHandler(
     {
         /// <summary>For each of <see cref="DocumentVersionMigrationDto.NonMonthConflicts"/>, in its order: the columns the values are read from today.</summary>
         public IReadOnlyList<IReadOnlyList<int>> DifferenceColumns { get; init; } = [];
+
+        /// <summary>F342: the PI bindings of cells that go along, and the cells that lose theirs.</summary>
+        public CellBindingCarryPlan PiCells { get; init; } = CellBindingCarryPlan.None;
     }
 
     /// <summary>What the first month of a year needs, read before the documents are locked.</summary>
@@ -2433,6 +2456,10 @@ public sealed class MigrateDocumentVersionHandler(
             : await TypedNotRecognisedAsync(projectId, from, to, sourceVersionId, target, plan, ct).ConfigureAwait(false);
         ordered.InsertRange(0, typed);
 
+        // F342: a cell that would be left without its PI source is named with it before the confirmation.
+        var pi = piCells is null ? CellBindingCarryPlan.None : await piCells.PlanAsync(projectId, from, to, plan, ct).ConfigureAwait(false);
+        ordered.InsertRange(0, pi.Items(SeesSources(reader)));
+
         var noticeKind = changes is not null && changes.Notices.Any()
             ? await periods.FindPeriodKindAsync(documentId, ct).ConfigureAwait(false)
             : null;
@@ -2457,6 +2484,7 @@ public sealed class MigrateDocumentVersionHandler(
         IReadOnlyList<VersionMigrationWarning>? warnings = typed.Count == 0
             ? range.Warnings
             : [.. range.Warnings ?? [], new VersionMigrationWarning(TypedNotRecognisedWarning, "documents.migrateWarnTypedNotRecognised")];
+        warnings = pi.Lost.Count == 0 ? warnings : [.. warnings ?? [], PiSourcesLost];
         warnings = owed ? [.. warnings ?? [], new VersionMigrationWarning(CalculationOwedWarning, "documents.migrateWarnCalculationOwed")] : warnings;
 
         var dto = new DocumentVersionMigrationDto(
@@ -2518,6 +2546,7 @@ public sealed class MigrateDocumentVersionHandler(
             dto, plan, foreignKeys, extendedPlan.Remap with { CollectionMappingIds = collectionPlan.RemapIds }, lookup.Rows,
             lockedSheets, differentBindings, assignmentConflicts, yearTransition, readFill, headerMonths)
         {
+            PiCells = pi,
             DifferenceColumns = SourceColumnsOf(anchorFill, plan),
         };
 
@@ -2548,6 +2577,40 @@ public sealed class MigrateDocumentVersionHandler(
 
     /// <summary>Submitted or approved sheets the move reaches are in months the reader does not see.</summary>
     private const string MoreLockedSheetsWarning = "moreLockedSheets";
+
+    /// <summary>F342: cells lose their PI source; the items of the kinds of <see cref="CellBindingCarryPlan"/> name them.</summary>
+    private static readonly VersionMigrationWarning PiSourcesLost = new("piSourcesLost", "documents.migrateWarnPiSourcesLost");
+
+    /// <summary>The address of a source is only for those who may see the sources.</summary>
+    private static bool SeesSources(AccessProfile? reader)
+        => reader is not null
+           && (PermissionCheck.IsGranted(reader, Integration.ListDataSourcesHandler.Permission)
+               || PermissionCheck.IsGranted(reader, Integration.SaveDataSourceHandler.Permission));
+
+    /// <summary>
+    /// F342: the bindings go along in the transaction of the move. Another move may have changed the picture since the plan: a cell that turns out to lose its
+    /// source only now is added to the report, so that it is never lost without a word.
+    /// </summary>
+    private async Task<(CellBindingCarryPlan Carried, DocumentVersionMigrationDto Dto)> CarryPiCellsAsync(
+        int projectId, int sourceVersionId, int targetVersionId, PlannedMigration planned, DocumentVersionMigrationDto dto, AccessProfile mover, CancellationToken ct)
+    {
+        if (piCells is null)
+        {
+            return (CellBindingCarryPlan.None, dto);
+        }
+
+        var carried = await piCells.ApplyAsync(
+            projectId, await metadata.GetAsync(sourceVersionId, ct).ConfigureAwait(false), await metadata.GetAsync(targetVersionId, ct).ConfigureAwait(false),
+            planned.Plan, mover.UserId, ct).ConfigureAwait(false);
+        var late = carried.Lost.Except(planned.PiCells.Lost).ToList();
+        return late.Count == 0
+            ? (carried, dto)
+            : (carried, dto with
+            {
+                Items = [.. CellBindingCarryPlan.ItemsOf(late, SeesSources(mover)), .. dto.Items],
+                Warnings = [.. (dto.Warnings ?? []).Where(w => w.Code != PiSourcesLost.Code), PiSourcesLost],
+            });
+    }
 
     /// <summary>
     /// F190: a number typed into a cell that only the new version connects to a source stays, as when a cell is connected by hand (D-603): the move marks

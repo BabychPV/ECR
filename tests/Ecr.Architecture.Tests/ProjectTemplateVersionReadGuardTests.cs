@@ -92,6 +92,8 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs"] = (2, Kind.Current),
         // The same question about the documents that read a changed registry: only those of a template with such a formula are asked.
         ["src/Ecr.Infrastructure/Jobs/RegistryMonthMarks.cs"] = (1, Kind.Current),
+        // F342: which PROJECTS stand on the target version: the main one, the current one of a pair and every step of the timeline together.
+        ["src/Ecr.Infrastructure/Persistence/CellBindingCarryStore.cs"] = (1, Kind.Current),
     };
 
     [Fact]
@@ -159,6 +161,7 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Infrastructure/DocumentDependencies/DependencyGraphProvider.cs"] = (2, "версії відкритих періодів — кроки шкали; чинна лише запасна для пари без кроку"),
         ["src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs"] = (1, "живі версії: основна, чинна пари і ВСІ версії шкали (B2 L3, знахідка 11)"),
         ["src/Ecr.Infrastructure/Persistence/BindingMonthStore.cs"] = (1, "проєкти, що мають версію цих таблиць: основна, чинна пари і ВСІ версії шкали разом; місяці — через екземпляри"),
+        ["src/Ecr.Infrastructure/Persistence/CellBindingCarryStore.cs"] = (1, "F342: which PROJECTS stand on the target version: the main one, the current one of a pair and every step of the timeline together"),
         ["src/Ecr.Infrastructure/Persistence/CollectionStore.cs"] = (1, "проєкти, що вживають колонку: без екземплярів — за чинною версією; старі версії — через екземпляри"),
         ["src/Ecr.Infrastructure/Persistence/DocumentStore.cs"] = (8, "версія за замовчуванням картки/переліку без періоду й ознака Multi; реалізація GetTemplateVersionIdAsync; запасна чинна для шкали"),
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] = (2, "автор переносу: джерело — чинна версія пари; пари на версії"),
