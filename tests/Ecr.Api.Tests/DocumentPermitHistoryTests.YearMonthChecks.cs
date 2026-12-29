@@ -95,7 +95,8 @@ public sealed partial class DocumentPermitHistoryTests
         return text.Length == 0
             ? []
             : [.. JsonDocument.Parse(text).RootElement.GetProperty("messages").EnumerateArray()
-                .Where(m => m.GetProperty("severity").GetString() == "Error")
+                // The refusal of a submission lists only what stops it and has no severity.
+                .Where(m => !m.TryGetProperty("severity", out var severity) || severity.GetString() == "Error")
                 .Select(m => m.GetProperty("ruleCode").GetString())];
     }
 
