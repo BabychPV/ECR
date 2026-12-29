@@ -219,6 +219,11 @@ public sealed class RightsAreReadWholeTests(SqlServerFixture sql) : IDisposable
         var scope = await access.ReadScopeAsync(profile, doc.DocumentId, CancellationToken.None);
 
         Assert.Equal([denied], scope.HiddenTableIds());
+
+        // The limits know the version of each month.
+        var timeline = await db.ProjectTemplateVersions.AsNoTracking().Where(t => t.ProjectId == doc.ProjectId && t.TemplateId == doc.TemplateId)
+            .OrderBy(t => t.FromPeriodKey).Select(t => new TimelineEntry(t.FromPeriodKey, t.TemplateVersionId)).ToListAsync(CancellationToken.None);
+        Assert.Equal(timeline, scope.Snapshot.VersionsByMonth);
     }
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
