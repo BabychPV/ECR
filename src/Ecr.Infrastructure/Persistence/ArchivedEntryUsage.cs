@@ -44,7 +44,11 @@ internal static class ArchivedEntryUsage
     /// Where the archive uses an entry: the numbers by document, the first places of each kind in the order of the page of a permit, and the numbers by
     /// month and column when they were asked for.
     /// </summary>
-    internal sealed record EntryPlaces(IReadOnlyList<DocumentPlaces> Documents, IReadOnlyList<Place> First, IReadOnlyList<ColumnPlaces> Columns);
+    internal sealed record EntryPlaces(IReadOnlyList<DocumentPlaces> Documents, IReadOnlyList<Place> First, IReadOnlyList<ColumnPlaces> Columns)
+    {
+        /// <summary>No places.</summary>
+        public static EntryPlaces None { get; } = new([], [], []);
+    }
 
     /// <summary>An entry and how many values of the archive name it.</summary>
     internal sealed record EntryCount(long EntryId, int Places);

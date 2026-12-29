@@ -67,7 +67,8 @@ internal static class PermitDocumentCounts
     /// <param name="profile">Reader.</param>
     /// <param name="found">The places of the list.</param>
     /// <param name="ct">Cancellation token.</param>
-    public static Task<List<PermitPlace>> SeenAsync(
+    /// <returns>The places, and the limits that were asked for them, by document.</returns>
+    public static Task<(List<PermitPlace> Places, IReadOnlyDictionary<long, DocumentReadScope> Scopes)> SeenAsync(
         IAccessDecisionService access, AccessProfile profile, PermitPlaces found, CancellationToken ct)
         => SeenPlacesAsync(access, profile, found, every: true, ct);
 
@@ -131,7 +132,7 @@ internal static class PermitDocumentCounts
 
     private static async Task<HashSet<(long OwnerId, long DocumentId)>> SeenDocumentsAsync(
         IAccessDecisionService access, AccessProfile profile, PermitPlaces found, CancellationToken ct)
-        => (await SeenPlacesAsync(access, profile, found, every: false, ct).ConfigureAwait(false)).Select(p => (p.OwnerId, p.DocumentId)).ToHashSet();
+        => (await SeenPlacesAsync(access, profile, found, every: false, ct).ConfigureAwait(false)).Places.Select(p => (p.OwnerId, p.DocumentId)).ToHashSet();
 
     /// <summary>A header field is seen by everybody who sees the document; for the other places the limits of their documents are asked, all at once.</summary>
     /// <param name="access">Limits of the reader.</param>
@@ -139,15 +140,16 @@ internal static class PermitDocumentCounts
     /// <param name="found">All places.</param>
     /// <param name="every"><c>false</c> - only the documents matter: a document the header names already is not asked about.</param>
     /// <param name="ct">Cancellation token.</param>
-    private static async Task<List<PermitPlace>> SeenPlacesAsync(
+    private static async Task<(List<PermitPlace> Places, IReadOnlyDictionary<long, DocumentReadScope> Scopes)> SeenPlacesAsync(
         IAccessDecisionService access, AccessProfile profile, PermitPlaces found, bool every, CancellationToken ct)
     {
         var seen = found.Places.Where(p => p.ColumnDefId is null).ToList();
         var known = every ? [] : seen.Select(p => (p.OwnerId, p.DocumentId)).ToHashSet();
         var open = found.Places.Where(p => p.ColumnDefId is not null && !known.Contains((p.OwnerId, p.DocumentId))).ToList();
+        IReadOnlyDictionary<long, DocumentReadScope> scopes = new Dictionary<long, DocumentReadScope>();
         if (open.Count > 0)
         {
-            var scopes = await access.ReadScopesAsync(profile, [.. open.Select(p => p.DocumentId).Distinct()], ct).ConfigureAwait(false);
+            scopes = await access.ReadScopesAsync(profile, [.. open.Select(p => p.DocumentId).Distinct()], ct).ConfigureAwait(false);
             var rule = new PermitPlaceVisibility(found.MonthColumns);
             foreach (var place in open)
             {
@@ -160,6 +162,6 @@ internal static class PermitDocumentCounts
             }
         }
 
-        return seen;
+        return (seen, scopes);
     }
 }

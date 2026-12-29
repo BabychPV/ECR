@@ -162,7 +162,7 @@ public sealed class RegistryEntryUsageTests(SqlServerFixture sql)
         Assert.True(commands.Count <= most, $"{commands.Count} commands, not more than {most} are allowed:\n{dump}");
         var ofCells = commands.FindAll(c => c.Contains("[CellValue]", StringComparison.Ordinal));
         Assert.True(ofCells.Count == 1, $"doc.CellValue has to be read by one command:\n{dump}");
-        Assert.DoesNotContain("[Document]", ofCells[0], StringComparison.Ordinal);
+        Assert.DoesNotContain("[doc].[Document]", ofCells[0], StringComparison.Ordinal);  // the table; a column may have the name [Document]
         Assert.DoesNotMatch(
             new System.Text.RegularExpressions.Regex(@"\bOR\b\s+(?:\w+\s+)?(?:\[[^\]]+\]\.\[[^\]]+\]\s+)?(?:IN|EXISTS)\s*\(\s*SELECT", System.Text.RegularExpressions.RegexOptions.IgnoreCase),
             dump);

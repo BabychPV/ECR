@@ -76,7 +76,8 @@ public sealed partial class PermitUsagesHttpTests
         using var limited = await SignedInAsync(app, reader).ConfigureAwait(true);
 
         Assert.Equal(1, (await EntriesAsync(writer, app, s).ConfigureAwait(true))[s.Unused]);
-        Assert.Equal(closedNow ? 1 : 0, (await EntriesAsync(limited, app, s).ConfigureAwait(true))[s.Unused]);
+        var seen = await EntriesAsync(limited, app, s).ConfigureAwait(true);
+        Assert.Equal((closedNow ? 1 : 0, 1), (seen[s.Unused], seen[s.Active])); // the first permit also stands in the header
     }
 
     /// <summary>

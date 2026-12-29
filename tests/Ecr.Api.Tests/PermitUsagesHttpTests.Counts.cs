@@ -79,14 +79,14 @@ public sealed partial class PermitUsagesHttpTests
 
     /// <summary>
     /// A cut list holds the first places this reader sees, whatever stands before them: the permit is in the cells of the month before and of this month,
-    /// and in the history of a row since then.
+    /// in the history of a row since then, and last in that of the header, which everybody sees who sees the document.
     /// </summary>
     [Theory]
-    [InlineData("sheet", 0)]
-    [InlineData("table", 0)]
-    [InlineData("column", 0)]
-    [InlineData("period", 2)]
-    [InlineData("elsewhere", 4)]
+    [InlineData("sheet", 1)]
+    [InlineData("table", 1)]
+    [InlineData("column", 1)]
+    [InlineData("period", 3)]
+    [InlineData("elsewhere", 5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F300")]
     public async Task A_cut_list_shows_the_first_places_the_reader_sees(string limits, int expected)
@@ -97,6 +97,9 @@ public sealed partial class PermitUsagesHttpTests
         await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
         {
             await db.DocumentHeaderValues.Where(v => v.DocumentId == s.Document.DocumentId).ExecuteDeleteAsync().ConfigureAwait(true);
+            db.PermitSegments.Add(PermitSegment.ForHeader(
+                s.Document.DocumentId, s.HeaderFieldId, new DateOnly(s.Period / 100, s.Period % 100, 15), s.Active, s.WriterId, DateTime.UtcNow));
+            await db.SaveChangesAsync().ConfigureAwait(true);
         }
 
         var reader = await RestrictedReaderAsync(s, limits).ConfigureAwait(true);
@@ -104,8 +107,8 @@ public sealed partial class PermitUsagesHttpTests
         using var writer = await SignedInAsync(app, s.Writer).ConfigureAwait(true);
         using var limited = await SignedInAsync(app, reader).ConfigureAwait(true);
 
-        // Two cells of the month before, one of this month; the later permit of the row.
-        Assert.Equal(4, await PagesAsync(writer, app, s.Active).ConfigureAwait(true));
+        // Two cells of the month before, one of this month; the later permits of the row and of the header.
+        Assert.Equal(5, await PagesAsync(writer, app, s.Active).ConfigureAwait(true));
         Assert.Equal(expected, await PagesAsync(limited, app, s.Active).ConfigureAwait(true));
     }
 
@@ -202,6 +205,9 @@ public sealed partial class PermitUsagesHttpTests
         Assert.Equal(1, (await NumbersAsync(writer, app, s).ConfigureAwait(true))[s.Unused]);
         Assert.Equal(closedNow ? 1 : 0, (await ShownAsync(limited, app, s).ConfigureAwait(true))[s.Unused]);
         Assert.Equal(closedNow ? 1 : 0, (await NumbersAsync(limited, app, s).ConfigureAwait(true))[s.Unused]);
+
+        // The first permit also stands in the header.
+        Assert.Equal((1, 1), ((await ShownAsync(limited, app, s).ConfigureAwait(true))[s.Active], (await NumbersAsync(limited, app, s).ConfigureAwait(true))[s.Active]));
     }
 
     /// <summary>One permit on the page or forty: the same number of commands, for a reader with limits and for one without.</summary>
@@ -229,6 +235,37 @@ public sealed partial class PermitUsagesHttpTests
         Assert.All(others, permit => Assert.Equal(1, many.Numbers[permit]));
         Assert.True(one.Commands > 0);
         Assert.Equal(one.Commands, many.Commands);
+    }
+
+    /// <summary>Three places or forty-two, each in a document of its own: the same number of commands for the list, whole or cut by one place.</summary>
+    [Theory]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, 1)]
+    [InlineData(true, 1)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F300")]
+    public async Task Where_used_asks_as_often_for_a_few_documents_as_for_many(bool withLimits, int leftOut)
+    {
+        const int few = 3, many = 42;
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await UseInMonthBeforeAsync(s).ConfigureAwait(true);
+        await UseInMoreDocumentsAsync(s, few - 1).ConfigureAwait(true);
+        var reader = withLimits ? await RestrictedReaderAsync(s, "elsewhere").ConfigureAwait(true) : s.Writer;
+        using var app = PagedOpenLoadKit.NewHost(sql);
+        using var client = await SignedInAsync(app, reader).ConfigureAwait(true);
+
+        var first = await CommandsAsync(app, client, $"/api/v1/permits/{s.Unused}/usages?limit={few - leftOut}").ConfigureAwait(true);
+        await UseInMoreDocumentsAsync(s, many - few).ConfigureAwait(true);
+        var second = await CommandsAsync(app, client, $"/api/v1/permits/{s.Unused}/usages?limit={many - leftOut}").ConfigureAwait(true);
+
+        Assert.Equal((few, few - leftOut), Lines(first.Answer));
+        Assert.Equal((many, many - leftOut), Lines(second.Answer));
+        Assert.True(first.Commands > 0);
+        Assert.Equal(first.Commands, second.Commands);
+
+        static (int Documents, int Shown) Lines(JsonElement usages)
+            => (usages.GetProperty("documentCount").GetInt32(), usages.GetProperty("items").GetArrayLength());
     }
 
     private static Dictionary<long, int> Numbers(Scenario s, int active, int expired, int unused)

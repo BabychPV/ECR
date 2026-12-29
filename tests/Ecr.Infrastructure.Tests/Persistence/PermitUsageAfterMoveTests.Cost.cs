@@ -83,6 +83,38 @@ public sealed partial class PermitUsageAfterMoveTests
         }
     }
 
+    /// <summary>
+    /// The cells of a permit are asked for without <c>doc.Document</c>: with it the server may start from that small table and look for the cells of each
+    /// document. The projects are asked once, afterwards.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_places_in_cells_are_asked_for_without_their_documents()
+    {
+        var world = await CostWorldAsync(1, oldVersions: 1);
+        try
+        {
+            var recorder = new PlanRecorder { IsOn = true };
+            await using var db = new EcrDbContext(
+                new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(recorder).Options);
+            var store = new PermitStore(db);
+            Assert.NotEmpty((await store.FindPlacesAsync([world.InCell], [world.ProjectId], default)).Places);
+            Assert.NotEmpty((await store.FindTypePlacesAsync([world.RegistryId], [world.ProjectId], default)).Places);
+            Assert.NotEmpty((await store.FindUsagesAsync(world.InCell, [world.ProjectId], null, 0, default, withPlaces: true)).AllPlaces!.Places);
+
+            // The numbers above the list are counted by other questions.
+            var asked = recorder.Commands.Select(c => c.Text)
+                .Where(t => t.Contains("[doc].[CellValue]", StringComparison.Ordinal) && !t.StartsWith("SELECT COUNT(", StringComparison.Ordinal)).ToList();
+            Assert.Equal(3, asked.Count);
+            Assert.DoesNotContain(asked, t => t.Contains("[doc].[Document]", StringComparison.Ordinal));
+        }
+        finally
+        {
+            await RemoveArchivedAsync(world);
+        }
+    }
+
     private async Task<(int Commands, long Pages)> PlacesOfLaterPermitAsync(CostWorld world, int expected)
     {
         async Task Ask(EcrDbContext db)
@@ -387,6 +419,20 @@ public sealed partial class PermitUsageAfterMoveTests
             Assert.Equal(documents + 1, items.Count);
             Assert.Equal(2, items.Count(i => i.DocumentId == w.Documents[0]));
         });
+        yield return ("where used, live cells", 18, async db =>
+        {
+            var usage = (await new PermitStore(db).FindUsagesAsync(w.InCell, projects, null, 50, none)).Usage;
+            Assert.Equal((documents, documents, documents, 0), (usage.DocumentCount, usage.LinkCount, usage.Items.Count, usage.HistoryLinkCount));
+        });
+        yield return ("where used, all places in live cells", 18, async db =>
+        {
+            var places = (await new PermitStore(db).FindUsagesAsync(w.InCell, projects, null, 0, none, withPlaces: true)).AllPlaces!.Places;
+            Assert.Equal((documents, documents), (places.Count, DocumentsOf(places, w.InCell)));
+        });
+        yield return ("documents of a permit in live cells", 6, async db =>
+            Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.InCell], projects, none))[w.InCell]));
+        yield return ("places of a permit in live cells", 8, async db =>
+            Assert.Equal(documents, DocumentsOf((await new PermitStore(db).FindPlacesAsync([w.InCell], projects, none)).Places, w.InCell)));
         yield return ("documents of permits", 6, async db =>
             Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.Before, w.After, .. w.Unused], projects, none))[w.Before]));
         yield return ("documents of a type", 7, async db =>
@@ -411,7 +457,7 @@ public sealed partial class PermitUsageAfterMoveTests
     /// </summary>
     private async Task<CostWorld> CostWorldAsync(int documentCount, int oldVersions)
     {
-        var permits = await PermitsAsync(2);
+        var permits = await PermitsAsync(3);
         var now = new DateTime(2026, 1, 15, 9, 0, 0, DateTimeKind.Utc);
         var seed = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Months[0], columnCount: 1, rowCount: 1);
         await using var db = sql.CreateContext();
@@ -458,6 +504,17 @@ public sealed partial class PermitUsageAfterMoveTests
              CROSS JOIN (VALUES (1), (2), (3), (4), (5)) AS n(n);
             """);
 
+        // The third permit is the value of one live cell of each document.
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId, IsCalculated, IsEmpty)
+            SELECT r.PeriodKey, r.Id, (SELECT MIN(c.Id) FROM cfg.ColumnDef AS c WHERE c.TableDefId = i.TableDefId), i.TableDefId, {permits.Ids[2]}, 0, 0
+              FROM doc.TableInstance AS i
+              JOIN doc.Document AS d ON d.Id = i.DocumentId AND d.ProjectId = {seed.ProjectId} AND d.Id <> {seed.DocumentId}
+              JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = N'R1'
+             WHERE i.PeriodKey = {Months[2]}
+               AND i.TableDefId = (SELECT MIN(x.TableDefId) FROM doc.TableInstance AS x WHERE x.PeriodKey = i.PeriodKey AND x.DocumentId = i.DocumentId);
+            """);
+
         var newTable = tables[oldVersions * 5].Id;
         var column = columns.Where(c => c.TableDefId == newTable).Select(c => c.Id).ElementAt(1);
         var user = await db.Users.Select(u => u.Id).FirstAsync();
@@ -482,7 +539,10 @@ public sealed partial class PermitUsageAfterMoveTests
             """);
         var first = await db.PermitSegments.Where(s => s.DocumentId == documents[0].Id && s.RegistryEntryId == permits.Ids[0]).Select(s => s.Id).SingleAsync();
         return new CostWorld(
-            seed.ProjectId, [.. documents.Select(d => d.Id)], newTable, permits.RegistryId, permits.Ids[0], permits.Ids[1], column, first, seed);
+            seed.ProjectId, [.. documents.Select(d => d.Id)], newTable, permits.RegistryId, permits.Ids[0], permits.Ids[1], column, first, seed)
+        {
+            InCell = permits.Ids[2],
+        };
     }
 
     private sealed record Measured(string Name, int Documents, int Commands, int MaxCommands, long Sum, long Worst, long Look)
@@ -493,6 +553,9 @@ public sealed partial class PermitUsageAfterMoveTests
     private sealed record CostWorld(int ProjectId, IReadOnlyList<long> Documents, int NewTableId, int RegistryId, long Before, long After, int ColumnId, int FirstSegmentId, TestDocument Seed)
     {
         public IReadOnlyList<long> Unused { get; init; } = [];
+
+        /// <summary>The permit in a live cell of each document.</summary>
+        public long InCell { get; init; }
     }
 
     /// <summary>Pages and processor time of every command, read from the counters of its session on a second connection.</summary>

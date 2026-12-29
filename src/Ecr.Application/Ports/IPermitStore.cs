@@ -57,7 +57,7 @@ public interface IPermitStore
     /// </param>
     /// <param name="only">
     /// The items come only from these places of the table cells, the history of rows and the archive, and from every header field; the numbers are not
-    /// counted. <c>null</c> - from all places.
+    /// counted. <c>null</c> - from all places. A place of the archive is found only with its <see cref="PermitPlace.InArchive"/>.
     /// </param>
     /// <returns>
     /// Відповідь і, для кожного рядка переліку (той самий порядок), періоди даних, за якими обробник перевіряє межі читання
@@ -125,8 +125,11 @@ public sealed record PermitPlaces(
 /// <param name="IsHistory">A record of the history; this and what follows is told only in <see cref="PermitUsagePage.AllPlaces"/>.</param>
 /// <param name="Uses">How many fields, rows or parts of a month it stands for.</param>
 /// <param name="SegmentId">The later permit of a row, one place for each month it is in force in; all of them are one use.</param>
+/// <param name="InArchive">
+/// A cell or a part of a month that was found in the archive. Asked for again with <c>only</c>, the archive is read for these places alone, and not at all without them.
+/// </param>
 public sealed record PermitPlace(
-    long OwnerId, long DocumentId, int? PeriodKey, int? ColumnDefId, bool IsHistory = false, int Uses = 1, int? SegmentId = null);
+    long OwnerId, long DocumentId, int? PeriodKey, int? ColumnDefId, bool IsHistory = false, int Uses = 1, int? SegmentId = null, bool InArchive = false);
 
 /// <summary>The codes of a column of a place.</summary>
 /// <param name="TableCode">Code of its table.</param>

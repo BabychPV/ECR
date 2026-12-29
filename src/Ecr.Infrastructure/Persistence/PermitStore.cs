@@ -54,22 +54,25 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         IReadOnlyCollection<PermitPlace>? only = null)
     {
         var projects = projectIds?.ToList();
-        var onlyKeys = only is null
-            ? null
-            : System.Text.Json.JsonSerializer.Serialize(only
-                .Where(p => p.SegmentId is null && p.PeriodKey is not null && p.ColumnDefId is not null)
-                .Select(p => new ArchivedEntryUsage.PlaceKey(p.DocumentId, p.PeriodKey!.Value, p.ColumnDefId!.Value)).Distinct());
+        var onlyKeys = KeysOf(only?.Where(p => !p.InArchive));
+        var onlyArchived = KeysOf(only?.Where(p => p.InArchive));
+        var onlySegments = only?.Select(p => p.SegmentId).OfType<int>().Distinct().Select(id => (long)id).ToList();
 
         var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, [permitId], ct).ConfigureAwait(false);
         var entries = PermitHistoryUsage.Entries([permitId]);
 
         // An archived month is not in the live tables: its cells, parts and rows are asked for in arc.* and added below.
-        var archivedMonths = await ArchivedEntryUsage.SegmentMonthsAsync(db, permitId, periodKey, tables, ct).ConfigureAwait(false);
+        // Its cells have no index by permit, so for chosen places it is scanned only if one of them is there.
+        var archivedMonths = onlySegments is { Count: 0 }
+            ? []
+            : await ArchivedEntryUsage.SegmentMonthsAsync(db, permitId, periodKey, tables, ct).ConfigureAwait(false);
         var archivedSegments = archivedMonths.Select(m => m.SegmentId).Distinct().ToList();
         List<long> archivedHeaders = periodKey is { } archivedKey
             ? await ArchivedEntryUsage.HeaderDocumentsAsync(db, permitId, archivedKey, ct).ConfigureAwait(false)
             : [];
-        var archived = await ArchivedEntryUsage.PlacesAsync(db, permitId, projects, periodKey, tables, take, withPlaces, onlyKeys, ct).ConfigureAwait(false);
+        var archived = onlyArchived == NoKeys
+            ? ArchivedEntryUsage.EntryPlaces.None
+            : await ArchivedEntryUsage.PlacesAsync(db, permitId, projects, periodKey, tables, take, withPlaces, onlyArchived, ct).ConfigureAwait(false);
         var archivedPlaces = archived.Documents;
 
         // Шапка: поле Lookup документа з дозволом. Періоду в шапки немає - з фільтром періоду беруться документи, що мають у ньому таблиці.
@@ -120,6 +123,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 TableCode = table.Code,
                 TableName = table.NameL10n,
                 RowKey = r.RowKeyValue,
+                RowId = r.Id,
                 RowOrdinal = r.Ordinal,
                 ColumnDefId = col.Id,
                 FieldCode = col.Code,
@@ -192,15 +196,14 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             };
 
         var counted = new PermitUsageDto(permitId, 0, 0, false, []);
-        if (only is not null)
+        if (onlySegments is not null)
         {
             var keys = ArchivedEntryUsage.Keys(db, onlyKeys!);
-            var segmentIds = only.Select(p => p.SegmentId).OfType<int>().Distinct().Select(id => (long)id).ToList();
             cellQuery = cellQuery.Where(x => keys.Any(
                 k => k.DocumentId == x.DocumentId && k.PeriodKey == x.PeriodKey && k.ColumnDefId == x.ColumnDefId));
             partRows = partRows.Where(x => keys.Any(
                 k => k.DocumentId == x.DocumentId && k.PeriodKey == x.PeriodKey && k.ColumnDefId == x.ColumnDefId));
-            segmentRows = segmentRows.Where(x => x.HeaderFieldDefId != null || EF.Parameter(segmentIds).Contains(x.Id));
+            segmentRows = segmentRows.Where(x => x.HeaderFieldDefId != null || EF.Parameter(onlySegments).Contains(x.Id));
         }
         else
         {
@@ -234,7 +237,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                         .GroupBy(u => new { u.Document, u.Period, u.Column })
                         .Select(g => new { g.Key.Document, g.Key.Period, g.Key.Column, Uses = g.Count() }).ToListAsync(ct).ConfigureAwait(false))
                     .Select(g => new PermitPlace(permitId, g.Document, g.Period, g.Column, Uses: g.Uses)),
-                .. archived.Columns.Select(a => new PermitPlace(permitId, a.DocumentId, a.PeriodKey, a.ColumnDefId, a.IsPart, a.Places)),
+                .. archived.Columns.Select(a => new PermitPlace(permitId, a.DocumentId, a.PeriodKey, a.ColumnDefId, a.IsPart, a.Places, InArchive: true)),
                 .. await RowHistoryPlacesAsync(permitId, periodKey, tables, archivedMonths, ct).ConfigureAwait(false),
             ];
             await LeaveProjectsAsync(all, projects, ct).ConfigureAwait(false);
@@ -249,7 +252,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             .Take(take).ToListAsync(ct).ConfigureAwait(false);
         var cells = await cellQuery
             .OrderBy(x => x.DocumentId).ThenBy(x => x.PeriodKey).ThenBy(x => x.SheetCode).ThenBy(x => x.TableCode)
-            .ThenBy(x => x.RowOrdinal).ThenBy(x => x.RowKey).ThenBy(x => x.FieldCode)
+            .ThenBy(x => x.RowOrdinal).ThenBy(x => x.RowKey).ThenBy(x => x.FieldCode).ThenBy(x => x.RowId)
             .Take(take).ToListAsync(ct).ConfigureAwait(false);
         var places = archived.First.Where(a => !a.IsPart).ToList();
         if (places.Count > 0)
@@ -275,6 +278,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 a.TableCode,
                 placeTables[a.TableDefId].TableName,
                 a.RowKey,
+                RowId = a.Id,
                 RowOrdinal = a.Ordinal,
                 a.ColumnDefId,
                 a.FieldCode,
@@ -376,13 +380,14 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         static Dictionary<string, string> Copy(Domain.ValueObjects.LocalizedText text)
             => text.Values.ToDictionary(p => p.Key, p => p.Value, StringComparer.Ordinal);
 
-        // ⚠ Порядок злиття в межах кожного джерела = порядок його вибірки в БД (інакше Take після злиття взяв би не ті рядки):
-        // історія — документ, період (сегмент 0, частина — свій), ValidFrom, Id.
+        // ⚠ The order of the merge is that in which the database took the lines, or the first ones would not be those of the whole list. So the texts are
+        // not compared again: the server has other rules for them. A header field and a cell have their number in the answer; the archived cells
+        // follow the live ones, and a month is in one of the two places. The history has the document, the month (0 for a segment), ValidFrom and Id.
         var page = headers
-            .Select(x => (Order: (x.DocumentId, 0, 0, string.Empty, string.Empty, 0L, x.FieldCode), Periods: (IReadOnlyList<int>?)null, Column: (int?)null, Item: new PermitUsageItemDto(
+            .Select((x, number) => (Order: (x.DocumentId, 0, 0, 0L, (long)number), Periods: (IReadOnlyList<int>?)null, Column: (int?)null, Item: new PermitUsageItemDto(
                 PermitUsageKinds.Header, x.DocumentId, x.DocumentKey, x.ProjectId, x.ProjectCode, null,
                 null, null, null, null, null, null, x.FieldCode, Copy(x.FieldLabel))))
-            .Concat(cells.Select(x => (Order: (x.DocumentId, 1, x.PeriodKey, x.SheetCode, x.TableCode, (long)x.RowOrdinal, x.FieldCode),
+            .Concat(cells.Select((x, number) => (Order: (x.DocumentId, 1, x.PeriodKey, 0L, (long)number),
                 Periods: (IReadOnlyList<int>?)[x.PeriodKey], Column: (int?)x.ColumnDefId, Item: new PermitUsageItemDto(
                 PermitUsageKinds.Cell, x.DocumentId, x.DocumentKey, x.ProjectId, x.ProjectCode, x.PeriodKey,
                 x.SheetCode, Copy(x.SheetName), x.TableCode, Copy(x.TableName), x.RowKey, x.RowOrdinal,
@@ -396,8 +401,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                 IReadOnlyList<int>? periods = table is null ? null
                     : x.PeriodKey is { } partPeriod ? [partPeriod]
                     : segmentPeriods[x.Id];
-                return (Order: (x.DocumentId, 2, x.PeriodKey ?? 0, string.Empty, string.Empty,
-                        (long)x.ValidFrom.DayNumber, x.Id.ToString("D20", System.Globalization.CultureInfo.InvariantCulture)),
+                return (Order: (x.DocumentId, 2, x.PeriodKey ?? 0, (long)x.ValidFrom.DayNumber, x.Id),
                     Periods: periods,
                     Column: x.ColumnDefId,
                     Item: new PermitUsageItemDto(
@@ -424,6 +428,16 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             [.. page.Select(p => p.Column)],
             [.. monthColumns.OrderBy(m => m.DocumentId).ThenBy(m => m.PeriodKey).ThenBy(m => m.ColumnDefId).ThenBy(m => m.HeldColumnId)]);
     }
+
+    private const string NoKeys = "[]";
+
+    /// <summary>The months and columns of the places, for <see cref="ArchivedEntryUsage.Keys"/>; <c>null</c> - all places. A later permit of a row goes by its id.</summary>
+    private static string? KeysOf(IEnumerable<PermitPlace>? places)
+        => places is null
+            ? null
+            : System.Text.Json.JsonSerializer.Serialize(places
+                .Where(p => p.SegmentId is null && p.PeriodKey is not null && p.ColumnDefId is not null)
+                .Select(p => new ArchivedEntryUsage.PlaceKey(p.DocumentId, p.PeriodKey!.Value, p.ColumnDefId!.Value)).Distinct());
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<long, int>> CountUsedInDocumentsAsync(
