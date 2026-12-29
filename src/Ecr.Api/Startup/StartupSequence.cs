@@ -413,8 +413,13 @@ public static partial class StartupSequence
     [LoggerMessage(Level = LogLevel.Information, Message = "Startup: step '{Step}' - {Ms} ms.")]
     private static partial void LogStepTiming(ILogger logger, string step, long ms);
 
-    private static async Task WaitForDatabaseAsync(EcrDbContext db, ILogger logger)
+    /// <summary>Waits until the database can be opened, <see cref="DatabaseRetries"/> times at most; then the error goes on and the start fails.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="logger">Log of the start.</param>
+    /// <param name="pause">How to wait between two attempts; <c>null</c> - by the clock.</param>
+    public static async Task WaitForDatabaseAsync(EcrDbContext db, ILogger logger, Func<TimeSpan, Task>? pause = null)
     {
+        ArgumentNullException.ThrowIfNull(db);
         for (var attempt = 1; ; attempt++)
         {
             try
@@ -424,10 +429,10 @@ public static partial class StartupSequence
                 LogDatabaseReady(logger, attempt);
                 return;
             }
-            catch (SqlException) when (attempt < DatabaseRetries)
+            catch (Exception ex) when (attempt < DatabaseRetries && (ex as SqlException ?? ex.InnerException) is SqlException) // EF wraps what it repeats
             {
                 LogDatabaseWaiting(logger, attempt, DatabaseRetries);
-                await Task.Delay(RetryDelay).ConfigureAwait(false);
+                await (pause ?? Task.Delay)(RetryDelay).ConfigureAwait(false);
             }
         }
     }
