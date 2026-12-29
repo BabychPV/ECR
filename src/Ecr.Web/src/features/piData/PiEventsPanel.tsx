@@ -260,17 +260,17 @@ function EventsList({
             render: (row) => <EventStatus row={row} />,
           },
           {
+            // The comparison is about the cells of this row; in a column of its own it stood behind the edge at 1366 (F368).
             key: 'row',
-            label: t('piEvents.row'),
+            label: `${t('piEvents.row')} · ${t('piEvents.attributesColumn')}`,
             sortable: false,
             minWidth: 180,
-            render: (row) => <EventRowLink row={row} />,
-          },
-          {
-            key: 'attributes',
-            label: t('piEvents.attributesColumn'),
-            sortable: false,
-            render: (row) => <AttributesSummary row={row} />,
+            render: (row) => (
+              <Stack gap="xs" align="flex-start">
+                <EventRowLink row={row} />
+                <AttributesSummary row={row} />
+              </Stack>
+            ),
           },
         ]}
         rows={rows}

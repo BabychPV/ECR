@@ -61,17 +61,19 @@ export function FilterRow({ size = 'xs', gap = 'xs', wrap = 'wrap', children, ..
 
 /**
  * A row element without a label above it (checkbox, switch, button, counter):
- * the height of the row's field, content centered.
+ * the height of the row's field, content centered. With `wrap="wrap"` that is its least height: what doesn't fit takes a second line,
+ * and the box grows with it (F367).
  */
 export function FilterInline({
   children,
   gap = 'xs',
+  wrap = 'nowrap',
   ...rest
 }: Omit<GroupProps, 'h' | 'align'> & { readonly children?: ReactNode }): JSX.Element {
   const size = useContext(FilterRowSizeContext);
 
   return (
-    <Group h={InputHeights[size]} gap={gap} wrap="nowrap" align="center" data-filter-inline="" {...rest}>
+    <Group {...(wrap === 'nowrap' ? { h: InputHeights[size] } : { mih: InputHeights[size] })} gap={gap} wrap={wrap} align="center" data-filter-inline="" {...rest}>
       {children}
     </Group>
   );
