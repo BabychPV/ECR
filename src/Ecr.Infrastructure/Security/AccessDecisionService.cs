@@ -1475,6 +1475,7 @@ public sealed class AccessDecisionService(
     }
 
     /// <summary>The last limits given by this service, which lives for one request (one job), and all they were made from.</summary>
+    /// <remarks>⚠ Not for parallel use within one request: what the limits have worked out is kept in plain dictionaries.</remarks>
     private LastScope? _lastScope;
 
     private sealed record LastScope(

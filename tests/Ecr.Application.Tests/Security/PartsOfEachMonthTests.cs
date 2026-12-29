@@ -369,6 +369,37 @@ public sealed class PartsOfEachMonthTests
         Assert.Equal([true, true, false, false, true], new List<int> { 202602, 202604, 202606, 202608, 202609 }.Select(Sees));
     }
 
+    /// <summary>
+    /// What a role over one month closes counts in that month alone: a part that the version of the month does not have is not read in it, and is in the month
+    /// after, which stands on the same version.
+    /// </summary>
+    [Theory]
+    [InlineData(ResourceKind.Sheet)]
+    [InlineData(ResourceKind.Table)]
+    [InlineData(ResourceKind.Column)]
+    public void A_role_over_one_month_answers_for_that_month_alone(ResourceKind kind)
+    {
+        var basis = new AccessBuilder().Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read).Build();
+        var scope = DocumentReadScope.For(
+            NarrowedReader.ClosedIn(basis, Before.Value, $"{ResourceKind.Column}:{_older.Column.Id}", to: Before.Value), AccessBuilder.ProjectId, _all);
+
+        Assert.True(scope.DependsOnPeriod);
+        Assert.False(Reads(scope.InPeriod(Before), kind, IdOf(_added, kind)));
+        Assert.True(Reads(scope.InPeriod(new PeriodKey(Before.Value + 1)), kind, IdOf(_added, kind)));
+    }
+
+    /// <summary>Columns taken out of the limits of one view say nothing about a period asked from them: it answers as the rights do.</summary>
+    [Fact]
+    public void Columns_taken_out_of_a_view_do_not_count_in_a_period_asked_from_it()
+    {
+        int[] taken = [_older.Column.Id];
+
+        var open = Closing(ResourceKind.Column, id: 0).Without(taken);
+        Assert.False(open.CanReadColumn(_older.Column.Id));
+        Assert.True(open.InPeriod(Before).CanReadColumn(_added.Column.Id));
+        Assert.False(Closing(ResourceKind.Column, _coded.Column.Id).Without(taken).InPeriod(Before).CanReadColumn(_added.Column.Id));
+    }
+
     /// <summary>A sheet is seen as a whole when nothing is closed in what it is in the version of the month: a column that is new there counts.</summary>
     [Fact]
     public void A_sheet_is_whole_when_that_of_the_version_of_the_month_is()
