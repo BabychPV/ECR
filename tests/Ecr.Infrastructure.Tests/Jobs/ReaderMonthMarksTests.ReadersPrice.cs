@@ -16,9 +16,18 @@ public sealed partial class ReaderMonthMarksTests
     /// of a sheet is known by the code of the sheet; sought by that code alone, every sheet of every template version was read. Neither do the sheets of another
     /// document cost anything: the template has 500 more sheets here, and another document has all of them.
     /// </summary>
-    [Fact]
+    /// <param name="documents">
+    /// Documents of others; a hundred of them have 200 tables, as real ones do (F351). From that the server expects many tables of the asked document as well, and
+    /// then reading every document looked cheaper than looking one up. Their keys come before that of the asked one: a scan in order of the key ends there.
+    /// </param>
+    /// <param name="withSheets">Each has a sheet, as documents have. Without: many documents beside few sheets.</param>
+    [Theory]
+    [InlineData(0, false)]
+    [InlineData(2_000, true)]
+    [InlineData(2_000, false)]
+    [InlineData(20_000, false)]
     [Trait("Requirement", "fx-month-column-by-code")]
-    public async Task The_readers_of_a_document_are_found_without_reading_the_catalogue()
+    public async Task The_readers_of_a_document_are_found_without_reading_the_catalogue(int documents, bool withSheets)
     {
         const int MoreSheets = 500;
         const string Name = "{\"en\":\"m\"}";
@@ -42,7 +51,33 @@ public sealed partial class ReaderMonthMarksTests
              INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId, IsIncluded, CopyOrdinal)
              SELECT @other, Id, 1, 1 FROM cfg.SheetDef WHERE TemplateVersionId = {s.Doc.TemplateVersionId};
              """);
-        await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS cfg.SheetDef; UPDATE STATISTICS doc.DocumentSheet;");
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             SET IDENTITY_INSERT doc.Document ON;
+             INSERT INTO doc.Document (Id, ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+             SELECT -n.N, d.ProjectId, CONCAT(N'FOREIGN', d.Id, N'-', n.N), d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
+               FROM doc.Document AS d
+              CROSS JOIN (SELECT TOP ({documents}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N
+                            FROM sys.all_columns AS a CROSS JOIN (VALUES (1), (2), (3)) AS b (N)) AS n
+              WHERE d.Id = {s.Doc.DocumentId};
+             SET IDENTITY_INSERT doc.Document OFF;
+             INSERT INTO cfg.TableDef (SheetDefId, Code, NameL10n, Ordinal, LayoutKind, RowMode)
+             SELECT TOP (200) more.Id, t.Code, t.NameL10n, t.Ordinal, t.LayoutKind, t.RowMode
+               FROM cfg.SheetDef AS more JOIN cfg.TableDef AS t ON t.Id = {s.Doc.TableDefId}
+              WHERE more.TemplateVersionId = {s.Doc.TemplateVersionId} AND more.Code LIKE 'MORE%';
+             INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+             SELECT {Jan}, -ROW_NUMBER() OVER (ORDER BY (SELECT NULL)), d.Id, t.Id, d.CreatedAt, d.CreatedAt
+               FROM (SELECT TOP (100) Id, CreatedAt FROM doc.Document WHERE Id < 0 ORDER BY Id) AS d
+              CROSS JOIN (SELECT td.Id FROM cfg.TableDef AS td JOIN cfg.SheetDef AS more ON more.Id = td.SheetDefId
+                           WHERE more.TemplateVersionId = {s.Doc.TemplateVersionId} AND more.Code LIKE 'MORE%') AS t;
+             IF {withSheets} = 1
+                 INSERT INTO doc.DocumentSheet (DocumentId, SheetDefId, IsIncluded, CopyOrdinal)
+                 SELECT d.Id, o.SheetDefId, 1, 1
+                   FROM doc.Document AS d JOIN doc.DocumentSheet AS o ON o.DocumentId = {s.Doc.DocumentId} AND o.CopyOfId IS NULL
+                  WHERE d.Id < 0;
+             """);
+        await db.Database.ExecuteSqlRawAsync(
+            "UPDATE STATISTICS cfg.SheetDef; UPDATE STATISTICS doc.DocumentSheet; UPDATE STATISTICS doc.Document; UPDATE STATISTICS doc.TableInstance;");
 
         recorder.IsOn = true;
         var readers = await MethodologyReaders.LoadAsync(db, s.Doc.DocumentId, Jan / 100, CancellationToken.None);
