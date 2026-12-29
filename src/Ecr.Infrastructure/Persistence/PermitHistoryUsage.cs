@@ -129,37 +129,14 @@ internal static class PermitHistoryUsage
     /// read whole: the pages follow its size (some 80 records a page), not the documents, rows or permits of others.
     /// </remarks>
     public static IQueryable<PermitSegment> LiveSegments(EcrDbContext db, string tables, string entries)
-        => HeaderSegments(db, entries)
-            .Concat(db.PermitSegments.FromSql($"""
+        => db.PermitSegments.AsNoTracking().Where(s => s.HeaderFieldDefId != null)
+            .Concat(db.PermitSegments.FromSql(FormattableStringFactory.Create($$"""
                 SELECT s.Id, s.DocumentId, s.HeaderFieldDefId, s.TableDefId, s.SheetCopyId, s.RowKey, s.ColumnDefId, s.ValidFrom, s.RegistryEntryId,
                        s.CreatedByUserId, s.CreatedAt
                   FROM (SELECT TOP (9223372036854775807) h.* FROM doc.PermitSegment AS h
-                         WHERE h.HeaderFieldDefId IS NULL AND h.RegistryEntryId IN (SELECT e.Id FROM OPENJSON({entries}) WITH (Id bigint '$') AS e)) AS s
-                 WHERE EXISTS (SELECT 1
-                                 FROM doc.Document AS d
-                                 JOIN doc.Period AS p WITH (FORCESEEK (UQ_Period (ProjectId))) ON p.ProjectId = d.ProjectId AND p.PeriodEnd >= s.ValidFrom
-                                 JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
-                                   ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id
-                                  AND (i.SheetCopyId = s.SheetCopyId OR (i.SheetCopyId IS NULL AND s.SheetCopyId IS NULL))
-                                 JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
-                                   ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = s.RowKey AND r.IsDeleted = 0
-                                WHERE d.Id = s.DocumentId
-                                  AND i.TableDefId IN (SELECT t.TableDefId FROM OPENJSON({tables}) WITH (ColumnDefId int, TableDefId int) AS t
-                                                        WHERE t.ColumnDefId = s.ColumnDefId)
-                                  AND NOT EXISTS (SELECT 1 FROM doc.PermitSegment AS n
-                                                   WHERE n.DocumentId = s.DocumentId AND n.TableDefId = s.TableDefId
-                                                     AND (n.SheetCopyId = s.SheetCopyId OR (n.SheetCopyId IS NULL AND s.SheetCopyId IS NULL))
-                                                     AND n.RowKey = s.RowKey AND n.ColumnDefId = s.ColumnDefId
-                                                     AND n.ValidFrom > s.ValidFrom AND n.ValidFrom <= p.PeriodStart))
-                """).AsNoTracking());
-
-    private static IQueryable<PermitSegment> HeaderSegments(EcrDbContext db, string entries)
-        => db.PermitSegments.FromSql($"""
-                SELECT s.Id, s.DocumentId, s.HeaderFieldDefId, s.TableDefId, s.SheetCopyId, s.RowKey, s.ColumnDefId, s.ValidFrom, s.RegistryEntryId,
-                       s.CreatedByUserId, s.CreatedAt
-                  FROM doc.PermitSegment AS s
-                 WHERE s.HeaderFieldDefId IS NOT NULL AND s.RegistryEntryId IN (SELECT e.Id FROM OPENJSON({entries}) WITH (Id bigint '$') AS e)
-                """).AsNoTracking();
+                         WHERE h.HeaderFieldDefId IS NULL AND h.RegistryEntryId IN (SELECT e.Id FROM OPENJSON({1}) WITH (Id bigint '$') AS e)) AS s
+                 WHERE {{SegmentIsLive(PairsOfParameter)}}
+                """, tables, entries)).AsNoTracking());
 
     /// <summary>
     /// Сегменти, чия ціль жива САМЕ в періоді <paramref name="periodKey"/>: поле шапки або рядок, невидалений у цьому
@@ -167,7 +144,7 @@ internal static class PermitHistoryUsage
     /// без фільтра періоду — <see cref="LiveSegments"/> («бодай в одному періоді»).
     /// </summary>
     public static IQueryable<PermitSegment> LiveSegmentsIn(EcrDbContext db, string tables, string entries, int periodKey)
-        => HeaderSegments(db, entries)
+        => db.PermitSegments.AsNoTracking().Where(s => s.HeaderFieldDefId != null)
             .Concat(db.PermitSegments.FromSql($"""
                 SELECT s.Id, s.DocumentId, s.HeaderFieldDefId, s.TableDefId, s.SheetCopyId, s.RowKey, s.ColumnDefId, s.ValidFrom, s.RegistryEntryId,
                        s.CreatedByUserId, s.CreatedAt
@@ -189,22 +166,95 @@ internal static class PermitHistoryUsage
     /// that keeps the number, as for a cell; the key the parts are stored under may be a month the project does not have (<c>rpt.fn_PeriodOfParts</c>).
     /// </remarks>
     public static IQueryable<CellPermitPart> LiveParts(EcrDbContext db, string tables, string entries)
-        => db.CellPermitParts.FromSql($"""
+        => db.CellPermitParts.FromSql(FormattableStringFactory.Create($$"""
                 SELECT p.Id, h.PeriodKey, p.DocumentId, p.TableDefId, p.SheetCopyId, p.RowKey, p.ColumnDefId, p.PartNo, p.RegistryEntryId, p.DayFrom, p.DayTo,
                        p.ValueNumeric, p.MethodologyId, p.OutputCode, p.SubstanceEntryId
                   FROM (SELECT TOP (9223372036854775807) q.* FROM doc.CellPermitPart AS q
-                         WHERE q.RegistryEntryId IN (SELECT e.Id FROM OPENJSON({entries}) WITH (Id bigint '$') AS e)) AS p
+                         WHERE q.RegistryEntryId IN (SELECT e.Id FROM OPENJSON({1}) WITH (Id bigint '$') AS e)) AS p
                  CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
-                 WHERE EXISTS (SELECT 1
-                                 FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
-                                 JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
-                                   ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = p.RowKey AND r.IsDeleted = 0
-                                WHERE i.PeriodKey = h.PeriodKey AND i.DocumentId = p.DocumentId
-                                  AND (i.SheetCopyId = p.SheetCopyId OR (i.SheetCopyId IS NULL AND p.SheetCopyId IS NULL))
-                                  AND i.TableDefId IN (SELECT t.TableDefId FROM OPENJSON({tables}) WITH (ColumnDefId int, TableDefId int) AS t
-                                                        WHERE t.ColumnDefId = p.ColumnDefId))
-                """)
+                 WHERE {{PartIsLive(PairsOfParameter)}}
+                """, tables, entries))
             .AsNoTracking();
+
+    /// <summary>The documents whose live history uses the entries, each pair once. The documents of all projects: the caller leaves out those not to be seen.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="entryIds">Entries, also thousands: a type of permits has as many.</param>
+    /// <param name="tables">The pairs of <see cref="TablesOfEntriesAsync"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// ⛔ In steps, so that no estimate decides what is read. As one question over <see cref="LiveSegments"/> and <see cref="LiveParts"/> SQL Server 2019 copied
+    /// foreign documents or records into a temporary index in every third case: 21 000 to 58 000 pages for one document, 280 000 with 2 500 entries. Here the history
+    /// is read once, by hash against the entries, and only what it has of them is asked whether it is alive, each record by seeks: the plan has no other way.
+    /// No keys on the table variables: each costs some 300 pages more of the catalogue of tempdb, for every question.
+    /// </remarks>
+    public static Task<List<ArchivedEntryUsage.EntryDocument>> DocumentsAsync(
+        EcrDbContext db, IEnumerable<long> entryIds, string tables, CancellationToken ct)
+        => db.Database
+            .SqlQuery<ArchivedEntryUsage.EntryDocument>(FormattableStringFactory.Create(DocumentsSql, tables, Entries(entryIds)))
+            .ToListAsync(ct);
+
+    private const string PairsOfParameter = "OPENJSON({0}) WITH (ColumnDefId int, TableDefId int)";
+
+    /// <summary>Whether a segment <c>s</c> of a row is alive in a month in which it is in force.</summary>
+    /// <param name="pairs">Where the pairs "column, table" are.</param>
+    private static string SegmentIsLive(string pairs) => $$"""
+        EXISTS (SELECT 1
+                FROM doc.Document AS d WITH (FORCESEEK (PK_Document (Id)))
+                JOIN doc.Period AS p WITH (FORCESEEK (UQ_Period (ProjectId))) ON p.ProjectId = d.ProjectId AND p.PeriodEnd >= s.ValidFrom
+                JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                  ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id
+                 AND (i.SheetCopyId = s.SheetCopyId OR (i.SheetCopyId IS NULL AND s.SheetCopyId IS NULL))
+                JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
+                  ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = s.RowKey AND r.IsDeleted = 0
+               WHERE d.Id = s.DocumentId
+                 AND i.TableDefId IN (SELECT t.TableDefId FROM {{pairs}} AS t
+                                       WHERE t.ColumnDefId = s.ColumnDefId)
+                 AND NOT EXISTS (SELECT 1 FROM doc.PermitSegment AS n
+                                  WHERE n.DocumentId = s.DocumentId AND n.TableDefId = s.TableDefId
+                                    AND (n.SheetCopyId = s.SheetCopyId OR (n.SheetCopyId IS NULL AND s.SheetCopyId IS NULL))
+                                    AND n.RowKey = s.RowKey AND n.ColumnDefId = s.ColumnDefId
+                                    AND n.ValidFrom > s.ValidFrom AND n.ValidFrom <= p.PeriodStart))
+        """;
+
+    /// <summary>Whether the row of a part <c>p</c> is alive in the month <c>h</c> that keeps its number.</summary>
+    /// <param name="pairs">Where the pairs "column, table" are.</param>
+    private static string PartIsLive(string pairs) => $$"""
+        EXISTS (SELECT 1
+                FROM doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
+                  ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = p.RowKey AND r.IsDeleted = 0
+               WHERE i.PeriodKey = h.PeriodKey AND i.DocumentId = p.DocumentId
+                 AND (i.SheetCopyId = p.SheetCopyId OR (i.SheetCopyId IS NULL AND p.SheetCopyId IS NULL))
+                 AND i.TableDefId IN (SELECT t.TableDefId FROM {{pairs}} AS t
+                                       WHERE t.ColumnDefId = p.ColumnDefId))
+        """;
+
+    private static readonly string DocumentsSql = $$"""
+        SET NOCOUNT ON;
+        DECLARE @pair TABLE (ColumnDefId int NOT NULL, TableDefId int NOT NULL);
+        DECLARE @segment TABLE (RegistryEntryId int NOT NULL, DocumentId bigint NOT NULL, HeaderFieldDefId int NULL, TableDefId int NULL, SheetCopyId bigint NULL,
+                                RowKey nvarchar(100) NULL, ColumnDefId int NULL, ValidFrom date NOT NULL);
+        DECLARE @part TABLE (RegistryEntryId int NOT NULL, PeriodKey int NOT NULL, DocumentId bigint NOT NULL, SheetCopyId bigint NULL,
+                             RowKey nvarchar(100) NOT NULL, ColumnDefId int NOT NULL);
+        INSERT @pair (ColumnDefId, TableDefId) SELECT DISTINCT t.ColumnDefId, t.TableDefId FROM {{PairsOfParameter}} AS t;
+        INSERT @segment (RegistryEntryId, DocumentId, HeaderFieldDefId, TableDefId, SheetCopyId, RowKey, ColumnDefId, ValidFrom)
+        SELECT s.RegistryEntryId, s.DocumentId, s.HeaderFieldDefId, s.TableDefId, s.SheetCopyId, s.RowKey, s.ColumnDefId, s.ValidFrom
+          FROM (SELECT DISTINCT j.Id FROM OPENJSON({1}) WITH (Id int '$') AS j) AS e JOIN doc.PermitSegment AS s ON s.RegistryEntryId = e.Id
+        OPTION (HASH JOIN, FORCE ORDER);
+        INSERT @part (RegistryEntryId, PeriodKey, DocumentId, SheetCopyId, RowKey, ColumnDefId)
+        SELECT p.RegistryEntryId, p.PeriodKey, p.DocumentId, p.SheetCopyId, p.RowKey, p.ColumnDefId
+          FROM (SELECT DISTINCT j.Id FROM OPENJSON({1}) WITH (Id int '$') AS j) AS e JOIN doc.CellPermitPart AS p ON p.RegistryEntryId = e.Id
+        OPTION (HASH JOIN, FORCE ORDER);
+        SELECT CAST(s.RegistryEntryId AS bigint) AS EntryId, s.DocumentId AS DocumentId FROM @segment AS s WHERE s.HeaderFieldDefId IS NOT NULL
+         UNION
+        SELECT CAST(s.RegistryEntryId AS bigint), s.DocumentId FROM @segment AS s WHERE s.HeaderFieldDefId IS NULL AND {{SegmentIsLive("@pair")}}
+         UNION
+        SELECT CAST(p.RegistryEntryId AS bigint), p.DocumentId
+          FROM @part AS p
+         CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+         WHERE {{PartIsLive("@pair")}}
+        OPTION (LOOP JOIN, FORCE ORDER, NO_PERFORMANCE_SPOOL);
+        """;
 
     /// <summary>Whether a column of the history is held by tables of more than one version: only then a month can have another column.</summary>
     public static bool HasOtherVersions(string tables)

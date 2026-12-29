@@ -415,9 +415,8 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             .Distinct().ToListAsync(ct).ConfigureAwait(false);
 
         var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, permits, ct).ConfigureAwait(false);
-        var entries = PermitHistoryUsage.Entries(permits);
 
-        var fromHistory = (await HistoryDocumentsAsync(permits, projects, tables, entries, ct).ConfigureAwait(false))
+        var fromHistory = (await HistoryDocumentsAsync(permits, projects, tables, ct).ConfigureAwait(false))
             .Select(u => new { Permit = u.EntryId, Document = u.DocumentId });
 
         return fromHeaders.Concat(fromCells).Concat(fromHistory)
@@ -469,10 +468,9 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             .Select(e => new { e.Id, e.RegistryDefId })
             .ToDictionaryAsync(e => e.Id, e => e.RegistryDefId, ct).ConfigureAwait(false);
         var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, typeOf.Keys, ct).ConfigureAwait(false);
-        var entries = PermitHistoryUsage.Entries(typeOf.Keys);
 
         // Asked by the permits, not by the type: the type of each is known already.
-        var fromHistory = (await HistoryDocumentsAsync(typeOf.Keys, projects, tables, entries, ct).ConfigureAwait(false))
+        var fromHistory = (await HistoryDocumentsAsync(typeOf.Keys, projects, tables, ct).ConfigureAwait(false))
             .Select(u => new { Type = typeOf[u.EntryId], Document = u.DocumentId });
 
         return fromHeaders.Concat(fromCells).Concat(fromHistory)
@@ -491,17 +489,10 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
     }
 
     /// <summary>The visible documents whose history or archive uses the permits (B56), each pair once.</summary>
-    /// <remarks>
-    /// ⛔ The history alone is one question, the documents are looked up after it. With the documents, or the registry, beside the history, SQL Server 2019 copied the documents or the
-    /// history of all projects into a temporary index: 21 000 to 58 000 pages for one document, and 280 000 with 2 500 permits as a list.
-    /// </remarks>
     private async Task<List<ArchivedEntryUsage.EntryDocument>> HistoryDocumentsAsync(
-        IReadOnlyCollection<long> permits, List<int>? projects, string tables, string entries, CancellationToken ct)
+        IReadOnlyCollection<long> permits, List<int>? projects, string tables, CancellationToken ct)
     {
-        var live = await PermitHistoryUsage.LiveSegments(db, tables, entries).Select(s => new { Entry = s.RegistryEntryId, Document = s.DocumentId })
-            .Union(PermitHistoryUsage.LiveParts(db, tables, entries).Select(p => new { Entry = p.RegistryEntryId, Document = p.DocumentId }))
-            .ToListAsync(ct).ConfigureAwait(false);
-        var used = live.Select(u => new ArchivedEntryUsage.EntryDocument(u.Entry, u.Document))
+        var used = (await PermitHistoryUsage.DocumentsAsync(db, permits, tables, ct).ConfigureAwait(false))
             .Union(await ArchivedEntryUsage.DocumentsAsync(db, permits, tables, ct).ConfigureAwait(false))
             .ToList();
         if (projects is null || used.Count == 0)
