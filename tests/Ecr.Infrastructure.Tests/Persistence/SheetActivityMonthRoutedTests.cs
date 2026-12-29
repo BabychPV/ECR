@@ -160,8 +160,6 @@ public sealed class SheetActivityMonthRoutedTests(SqlServerFixture sql)
             new GetDocumentHandler(new DocumentStore(db), access, user),
             new SheetActivityQuery(audit, new WorkflowStore(db), clock: null, rowChanges: null),
             access, user,
-            new Ecr.Application.Workflow.OutOfDateReasons(
-                Substitute.For<IDocumentStore>(), Substitute.For<IProjectVersionTimeline>(), Substitute.For<IColumnPathMapper>()),
             router, metadata);
 
         var page = await handler.HandleAsync(

@@ -74,10 +74,7 @@ public sealed class ValidateDocumentHandler(
     IDocumentStore? documents = null,
 
     // F200: the numbers of methodologies, only where parts of them are stored. `null` - tests.
-    Calculations.ShownResults? shownResults = null,
-
-    // Which other months a finding may name; `null` - tests.
-    Workflow.MonthsByVersion? monthsByVersion = null)
+    Calculations.ShownResults? shownResults = null)
 {
     /// <summary>✎ Огляд H4: стеля знахідок порожніх входів методологій у результаті «Перевірити» (як перелік при відкритті).</summary>
     public const int MaxRequiredInputMessages = 5000;
@@ -522,7 +519,7 @@ public sealed class ValidateDocumentHandler(
         var snapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
         messages.AddRange(await Issues.SheetMonthState.LiveStaleMessagesAsync(
                 new Issues.StaleCheckDependencies(
-                    methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow, names, monthsByVersion),
+                    methodologies, templateVersions, scriptRuntime, access, profile, periods, monthRouter, workflow, names, documents),
                 snapshot, instances[0].TemplateVersionId, instances.Select(i => i.TableDefId).ToHashSet(),
                 documentId, periodKey.Value, ct)
             .ConfigureAwait(false));

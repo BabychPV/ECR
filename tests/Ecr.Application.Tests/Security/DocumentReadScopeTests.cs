@@ -364,6 +364,8 @@ public sealed class DocumentReadScopeTests
     /// AC-2 (огляд RETURN): знімок-обʼєднання багатоверсійного проєкту (<c>ProjectReadSnapshots.Merge</c>: аркуші поточної
     /// версії першими, далі старих) несе ту саму таблицю кожної версії з РІЗНИМИ id. Це не неоднозначність: код
     /// резолвиться в таблицю поточної версії, як і до AC-2.
+    /// The snapshot here does not say from which month each version stands. Where it does, a question about a month takes the table of the version of that
+    /// month, and the current version answers only a question without a month: <see cref="CodesOfEachMonthTests"/>.
     /// </summary>
     /// <remarks>⛔ Мутація «групування за id, а не за кодом аркуша» → червоніють асерти про поточну версію.</remarks>
     [Fact]

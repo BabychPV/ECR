@@ -210,8 +210,8 @@ public sealed class SheetChangesSinceSubmission(
         var owners = await OwnerPeriodColumns
             .CollectAsync(monthRouter, metadata, anyPeriod, documentId, key, columns, ct, sheetDefId: sheetDefId, closed: closed)
             .ConfigureAwait(false);
-        (columns, owners, var mayMiss) = await GetSheetActivityHandler
-            .WithLineageAsync(columnPaths, columns, owners, documentId, ct).ConfigureAwait(false);
+        (columns, owners, _, var mayMiss) = await GetSheetActivityHandler
+            .WithLineageAsync(columnPaths, anyPeriod, key.Value, columns, owners, otherPeriods: null, documentId, ct).ConfigureAwait(false);
         var otherMonths = sheetCopyId is null
             ? (await RowMonthsAsync(documentId, sheetDefId, key, ct).ConfigureAwait(false))
                 .Where(r => r.Month != key.Value % 100).Select(r => r.Row).ToList()

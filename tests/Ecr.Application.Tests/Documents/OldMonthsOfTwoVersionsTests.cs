@@ -1,3 +1,4 @@
+using Ecr.Application.Calculations;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
 using Ecr.Application.Errors;
@@ -54,7 +55,16 @@ public sealed class OldMonthsOfTwoVersionsTests
         _removed = older.Sheet("REMOVED");
         older.Table(_removed, "X");
         _today = newer.Build() with { YearLayout = true };
-        _all = _today with { Sheets = [.. _today.Sheets, .. older.Build().Sheets] };
+        int[] one = [table.Id, formerTable.Id];
+        _all = _today with
+        {
+            Sheets = [.. _today.Sheets, .. older.Build().Sheets],
+            VersionsByMonth = [new TimelineEntry(January, 1), new TimelineEntry(February, 2)],
+            RenamedTables = one.ToDictionary(id => id, _ => (IReadOnlyList<int>)one),
+            RenamedColumns = table.Columns.Zip(formerTable.Columns)
+                .SelectMany(p => new[] { p.First.Id, p.Second.Id }.Select(id => (Id: id, Same: (IReadOnlyList<int>)[p.First.Id, p.Second.Id])))
+                .ToDictionary(p => p.Id, p => p.Same),
+        };
         _paths.TableLineageAsync(Arg.Any<IReadOnlyCollection<int>>(), DocumentId, Arg.Any<CancellationToken>())
             .Returns(new Dictionary<int, IReadOnlyList<int>> { [table.Id] = [table.Id, formerTable.Id], [formerTable.Id] = [table.Id, formerTable.Id] });
     }
@@ -100,11 +110,6 @@ public sealed class OldMonthsOfTwoVersionsTests
 
         ExpectMonth(named, [HiddenValidationIssues.FromSubmitRefusal(refusal)]);
     }
-
-    /// <summary>The handlers take the search if the application has it, so its registration is a part of the rule.</summary>
-    [Fact]
-    public void The_application_has_the_search()
-        => Assert.Contains(new ServiceCollection().AddEcrApplication(), s => s.ServiceType == typeof(MonthsByVersion));
 
     private AccessProfile Person(string closed)
     {
@@ -156,7 +161,7 @@ public sealed class OldMonthsOfTwoVersionsTests
         rows.GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<long, IReadOnlyDictionary<string, long>>());
         rows.GetTableInstancesAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
-            .Returns([new TableInstanceRef(1, DocumentId, _renamed.Tables.First().Id, 2, February)]);
+            .Returns([new TableInstanceRef(1, DocumentId, _renamed.Tables[0].Id, 2, February)]);
         var periods = Substitute.For<IPeriodStore>();
         periods.FindPeriodStatesAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<IReadOnlyCollection<int>>().ToDictionary(m => m, _ => (PeriodState?)PeriodState.Open));
@@ -187,7 +192,6 @@ public sealed class OldMonthsOfTwoVersionsTests
             .AddSingleton(new ValidationEngine(new RealFormulaEngine())).AddSingleton(workflow)
             .AddSingleton(Substitute.For<IRegistryStore>()).AddSingleton(Substitute.For<IClock>()).AddSingleton(Substitute.For<IAuditWriter>())
             .AddSingleton(Substitute.For<ISheetEditGate>()).AddSingleton(Substitute.For<ISubmitRecalculation>())
-            .AddScoped<MonthsByVersion>()
             .BuildServiceProvider();
     }
 

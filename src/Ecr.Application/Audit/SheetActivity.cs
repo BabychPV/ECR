@@ -146,11 +146,10 @@ public sealed record SheetActivityScope(
 
     /// <summary>
     /// What the reader is told of the reasons of the rows, each with the month of its row: the approval of an out-of-date sheet names other sheets
-    /// (<see cref="Workflow.OutOfDateReasons"/>). Not set - no sheet is named, only counted.
+    /// (<see cref="Workflow.OutOfDateRecord"/>). Not set - no sheet is named, only counted.
     /// </summary>
-    public Func<IReadOnlyCollection<(string? Reason, int PeriodKey)>, CancellationToken, Task<Func<string?, int, string?>>> ReasonsAsync { get; init; }
-        = static (_, _) => Task.FromResult<Func<string?, int, string?>>(
-            static (reason, _) => Workflow.OutOfDateRecord.ForReader(reason, static (_, _) => false, static (_, _) => false));
+    public Func<string?, int, string?> ReasonToTell { get; init; }
+        = static (reason, _) => Workflow.OutOfDateRecord.ForReader(reason, static (_, _) => false, static (_, _) => false);
 }
 
 /// <summary>✎ LAND-YEAR L6: місяць річного журналу аркуша з його межами.</summary>
@@ -285,8 +284,6 @@ public sealed class SheetActivityQuery(
                 .Select(e => (periodKey, e)));
         }
 
-        // The reasons of all months at once.
-        var told = await scope.ReasonsAsync([.. events.Select(x => (x.Event.Reason, x.PeriodKey))], ct).ConfigureAwait(false);
         return [.. events
             .Select(x => new Row(x.Event.At, WorkflowTag, x.Event.Id, new SheetActivityItem(
                 SheetActivityKinds.Workflow, x.Event.At,
@@ -294,7 +291,7 @@ public sealed class SheetActivityQuery(
                 Origin: null, x.PeriodKey, RowKey: null, RowLabelL10n: null, ColumnDefId: null, ColumnCode: null,
                 ColumnHeaderL10n: null, ColumnDataType: null, TableCode: null, TableNameL10n: null, OldValue: null,
                 NewValue: null, x.Event.Action.ToString(), x.Event.FromStatus.ToString(), x.Event.ToStatus.ToString(),
-                told(x.Event.Reason, x.PeriodKey))))];
+                scope.ReasonToTell(x.Event.Reason, x.PeriodKey))))];
     }
 
     /// <summary>

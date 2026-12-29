@@ -33,7 +33,6 @@ public sealed class WorkflowHistoryReasonTests
     private readonly SheetDef _former;
     private readonly SheetDef _removed;
     private readonly TemplateVersionSnapshot _all;
-    private readonly IColumnPathMapper _paths = Substitute.For<IColumnPathMapper>();
 
     public WorkflowHistoryReasonTests()
     {
@@ -49,9 +48,13 @@ public sealed class WorkflowHistoryReasonTests
         _removed = older.Sheet("REMOVED");
         older.Table(_removed, "X");
         var today = newer.Build();
-        _all = today with { Sheets = [.. today.Sheets, .. older.Build().Sheets] };
-        _paths.TableLineageAsync(Arg.Any<IReadOnlyCollection<int>>(), DocumentId, Arg.Any<CancellationToken>())
-            .Returns(new Dictionary<int, IReadOnlyList<int>> { [table.Id] = [table.Id, formerTable.Id], [formerTable.Id] = [table.Id, formerTable.Id] });
+        int[] one = [table.Id, formerTable.Id];
+        _all = today with
+        {
+            Sheets = [.. today.Sheets, .. older.Build().Sheets],
+            VersionsByMonth = [new TimelineEntry(202601, 1), new TimelineEntry(Same, 2)],
+            RenamedTables = one.ToDictionary(id => id, _ => (IReadOnlyList<int>)one),
+        };
     }
 
     /// <summary>
@@ -121,16 +124,13 @@ public sealed class WorkflowHistoryReasonTests
         router.RoutesComputedVersion(2).Returns(true);
         router.YearPeriodKeysAsync(AccessBuilder.ProjectId, 2026, Arg.Any<CancellationToken>()).Returns((IReadOnlyList<int>)[Before, Same, Own]);
         var documents = Substitute.For<IDocumentStore>();
-        documents.FindTemplateIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(3);
         documents.FindAsync(DocumentId, Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>())
             .Returns(new DocumentSummary(DocumentId, AccessBuilder.ProjectId, "DOC", At, 1, new Dictionary<string, string>()));
-        var timeline = Substitute.For<IProjectVersionTimeline>();
-        timeline.VersionOfAsync(AccessBuilder.ProjectId, 3, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(call => call.ArgAt<int>(2) == Before ? 1 : 2);
 
         var collection = new ServiceCollection();
         collection.AddEcrApplication();
         collection
-            .AddSingleton(workflow).AddSingleton(access).AddSingleton(user).AddSingleton(router).AddSingleton(documents).AddSingleton(timeline).AddSingleton(_paths)
+            .AddSingleton(workflow).AddSingleton(access).AddSingleton(user).AddSingleton(router).AddSingleton(documents)
             .AddSingleton(new GetDocumentHandler(documents, access, user)).AddSingleton(new SheetActivityQuery(Substitute.For<IAuditReader>(), workflow));
         await using var services = collection.BuildServiceProvider();
         string?[] reasons = ofSheet
