@@ -407,11 +407,15 @@ public sealed partial class ReaderMonthMarks(
     /// Marks the calculated months, except <paramref name="except"/>, on the sheets whose methodologies read the change; not those in
     /// <paramref name="marked"/>, and adds them there. A month that has none of <paramref name="rows"/> reads nothing new (<see cref="MonthsWithoutAsync"/>).
     /// </summary>
-    private async Task MarkAsync(
+    private Task MarkAsync(
         long documentId, int from, int to, MethodologyReaders readers, ChangedNames changed, IReadOnlySet<int> except, CancellationToken ct,
         HashSet<(int, int)>? marked = null, HashSet<(int PeriodKey, long RowId)>? rows = null)
+        => MarkMethodologiesAsync(documentId, from, to, readers, readers.Of(changed), except, marked, rows, ct);
+
+    private async Task MarkMethodologiesAsync(
+        long documentId, int from, int to, MethodologyReaders readers, HashSet<int> methodologies, IReadOnlySet<int> except,
+        HashSet<(int, int)>? marked, HashSet<(int PeriodKey, long RowId)>? rows, CancellationToken ct)
     {
-        HashSet<int> methodologies = readers.Of(changed);
         if (methodologies.Count == 0)
         {
             return;

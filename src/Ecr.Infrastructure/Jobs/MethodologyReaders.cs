@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/MethodologyReaders.cs
 using System.Globalization;
 using System.Text.Json;
+using Ecr.Application.Calculations.Scripting;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -75,6 +76,30 @@ internal sealed class ChangedNames
         => _tables.TryGetValue(tableCode, out var changed) && (read is null || changed.Contains(AnyColumn) || changed.Overlaps(read));
 
     /// <summary>
+    /// The changed month columns by the code of their table, for the scripts that read it by name: only in the months that take the changed one
+    /// (<see cref="MethodologyReaders.OfTablesIn"/>). By month, not by code: in another version of the template the code may be another month.
+    /// </summary>
+    private readonly Dictionary<string, Dictionary<byte, TableMonth>> _monthsOfTables = new(StringComparer.OrdinalIgnoreCase);
+
+    /// <param name="Codes">Codes of the changed columns of one month.</param>
+    /// <param name="Names">Names a script gives them with the month.</param>
+    private sealed record TableMonth(HashSet<string> Codes, HashSet<string> Names);
+
+    /// <summary>A month column changed that a script may read by the name of its table.</summary>
+    public bool HasMonthsOfTables => _monthsOfTables.Count > 0;
+
+    /// <summary>Whether a script that is calculated in a month may take one of the changed month columns from the table.</summary>
+    /// <param name="tableCode">Code of the table.</param>
+    /// <param name="read">The columns it takes from the table; <c>null</c> - not known, so any.</param>
+    /// <param name="monthsOf">For which months it takes a column, by its name; <c>null</c> - not known, so any.</param>
+    /// <param name="month">Month of the calculation.</param>
+    public bool IsReadFromIn(string tableCode, IReadOnlySet<string>? read, Func<string, MonthIndexes?> monthsOf, int month)
+        => _monthsOfTables.TryGetValue(tableCode, out var changed)
+           && (read is null
+               || changed.Any(c => c.Value.Codes.Any(read.Contains)
+                                   || c.Value.Names.Any(n => read.Contains(n) && monthsOf(n)?.MayRead(c.Key, month) != false)));
+
+    /// <summary>
     /// A script whose reads are not recorded counts as reading the month columns of other months too. For results of a run: they change rarely,
     /// and the months it names get a pass. An edit doesn't set it, or every edit of a month would touch the whole year.
     /// </summary>
@@ -92,6 +117,14 @@ internal sealed class ChangedNames
         foreach (var (table, columns) in other._tables)
         {
             AddTable(table, columns);
+        }
+
+        foreach (var (table, months) in other._monthsOfTables)
+        {
+            foreach (var (month, columns) in months)
+            {
+                AddMonthOfTable(table, month, columns.Codes, columns.Names);
+            }
         }
 
         foreach (var (code, column) in other.MonthCodes)
@@ -112,6 +145,22 @@ internal sealed class ChangedNames
         AddTableOf(snapshot, column);
     }
 
+    private void AddMonthOfTable(string table, byte month, IEnumerable<string> codes, IEnumerable<string> names)
+    {
+        if (!_monthsOfTables.TryGetValue(table, out var months))
+        {
+            _monthsOfTables[table] = months = [];
+        }
+
+        if (!months.TryGetValue(month, out var known))
+        {
+            months[month] = known = new TableMonth(new(StringComparer.OrdinalIgnoreCase), new(StringComparer.OrdinalIgnoreCase));
+        }
+
+        known.Codes.UnionWith(codes);
+        known.Names.UnionWith(names);
+    }
+
     private void AddTableOf(TemplateVersionSnapshot snapshot, ColumnDef column)
     {
         if (snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId) is { } table)
@@ -123,7 +172,9 @@ internal sealed class ChangedNames
     /// <summary>Adds a month column that a script reads for another month: by its name and the number of the month, or by its code.</summary>
     /// <param name="snapshot">Template version of the column.</param>
     /// <param name="column">Column.</param>
-    /// <param name="byTable">A script that reads its table by name counts too: for which month is not recorded.</param>
+    /// <param name="byTable">
+    /// A script that reads its table by name counts in every month; otherwise only in the months it takes this one for (<see cref="IsReadFromIn"/>).
+    /// </param>
     public void AddMonth(TemplateVersionSnapshot snapshot, ColumnDef column, bool byTable)
     {
         MonthBases.UnionWith(MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
@@ -135,6 +186,11 @@ internal sealed class ChangedNames
         if (byTable)
         {
             AddTableOf(snapshot, column);
+        }
+        else if (MonthColumnReads.MonthOf(column) is { } number
+                 && snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId) is { } table)
+        {
+            AddMonthOfTable(table.Code, number, [column.Code], MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
         }
     }
 }
@@ -214,7 +270,7 @@ internal sealed class MethodologyReaders
     private readonly List<Version> _versions;
     private readonly ILookup<int, Field> _fields;
     private readonly ILookup<int, string> _tables;
-    private readonly Dictionary<int, IReadOnlyDictionary<string, IReadOnlySet<string>?>?> _tableColumns;
+    private readonly Dictionary<int, ScriptTableTakes?> _tableColumns;
 
     /// <summary>The versions a version imports, those they import among them.</summary>
     private readonly ILookup<int, int> _imports;
@@ -242,7 +298,7 @@ internal sealed class MethodologyReaders
 
     private MethodologyReaders(
         List<Binding> bindings, List<Version> versions, List<Field> fields, List<Recorded> recorded, List<Version> libraries,
-        Dictionary<int, IReadOnlyDictionary<string, IReadOnlySet<string>?>?> tableColumns)
+        Dictionary<int, ScriptTableTakes?> tableColumns)
     {
         _tableColumns = tableColumns;
         _bindings = bindings;
@@ -446,23 +502,36 @@ internal sealed class MethodologyReaders
     public HashSet<int> TablesOf(IReadOnlySet<int> methodologyIds)
         => [.. _bindings.Where(b => methodologyIds.Contains(b.MethodologyId)).Select(b => b.TableDefId)];
 
+    /// <summary>The methodologies that, calculated in the month, take one of the changed month columns from a table they read by name.</summary>
+    /// <param name="changed">Changed columns.</param>
+    /// <param name="month">Number of the month.</param>
+    public HashSet<int> OfTablesIn(ChangedNames changed, int month)
+        => !changed.HasMonthsOfTables
+            ? []
+            :
+            [
+                .. _versions
+                    .Where(v => v.Engine == MethodologyEngine.Script
+                                && AnyOf(v, id => _tables[id].Any(table => changed.IsReadFromIn(
+                                    table, MethodologyTableColumns.Of(_tableColumns, id, table),
+                                    name => MethodologyTableColumns.MonthsOf(_tableColumns, id, table, name), month))))
+                    .Select(v => v.MethodologyId),
+            ];
+
     private bool Reads(Version version, ChangedNames changed)
+        => !changed.IsEmpty
+           && (version.Engine != MethodologyEngine.Script
+               ? changed.Codes.Count > 0
+               : AnyOf(version, id => ReadsItself(id, version.MethodologyId, changed)));
+
+    /// <summary>The version or a library it imports.</summary>
+    private bool AnyOf(Version version, Func<int, bool> reads)
     {
-        if (changed.IsEmpty)
-        {
-            return false;
-        }
-
-        if (version.Engine != MethodologyEngine.Script)
-        {
-            return changed.Codes.Count > 0;
-        }
-
         var seen = new HashSet<int> { version.Id };
         var next = new Queue<int>(seen);
         while (next.TryDequeue(out var id))
         {
-            if (ReadsItself(id, version.MethodologyId, changed))
+            if (reads(id))
             {
                 return true;
             }
