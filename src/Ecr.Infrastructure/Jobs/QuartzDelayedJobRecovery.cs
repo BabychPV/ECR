@@ -28,8 +28,6 @@ public static partial class QuartzDelayedJobRecovery
     /// <summary>Lock that lets one instance at a time do it: two that start together would queue the same rows.</summary>
     internal const string LockName = "Ecr.DelayedJobRecovery";
 
-    private static readonly TimeSpan LockWait = TimeSpan.FromSeconds(10);
-
     /// <summary>
     /// F347: a job that is overdue waits this long too. One that is queued without a delay gets no row of its own, and Quartz runs nothing before the start
     /// is over: a later step that throws would take it along.
@@ -47,7 +45,7 @@ public static partial class QuartzDelayedJobRecovery
     /// <param name="logger">Журнал; <c>null</c> — без журналу.</param>
     /// <param name="ct">Скасування.</param>
     /// <returns>Скільки постановок відновлено.</returns>
-    /// <exception cref="Exception">A row could not be queued or deleted: it stays stored, and the caller tries again later.</exception>
+    /// <exception cref="Exception">A row could not be queued or deleted: it stays stored, and the caller tries again later. The same when another instance is at it.</exception>
     public static async Task<int> RecoverAsync(
         QuartzDelayedJobStore store, IBackgroundJobScheduler scheduler, IClock clock, ILogger? logger, CancellationToken ct)
     {
@@ -55,8 +53,8 @@ public static partial class QuartzDelayedJobRecovery
         ArgumentNullException.ThrowIfNull(scheduler);
         ArgumentNullException.ThrowIfNull(clock);
 
-        await using var one = await SqlDistributedLock.AcquireAsync(store.ConnectionString, LockName, LockWait, ct).ConfigureAwait(false)
-            ?? throw new TimeoutException("Another instance is still queuing the delayed jobs again.");
+        await using var one = await SqlDistributedLock.TryAcquireAsync(store.ConnectionString, LockName, ct).ConfigureAwait(false)
+            ?? throw new TimeoutException("Another instance queues the delayed jobs again at this moment.");
 
         var recovered = 0;
         Exception? failure = null;

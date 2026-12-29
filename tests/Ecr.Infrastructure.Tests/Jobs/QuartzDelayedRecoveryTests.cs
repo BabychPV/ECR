@@ -342,7 +342,7 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
         Assert.Equal(1, await StoredAsync([id]));
     }
 
-    /// <summary>F347: two servers start together and see the same rows. Each row becomes one job, in one of them.</summary>
+    /// <summary>F347: two servers start together and see the same rows. Each row becomes one job, in one of them; the one that comes second tries again.</summary>
     /// <remarks>Mutation: no lock - both read the rows before either has deleted one: red.</remarks>
     [Fact]
     [Trait("Finding", "F347")]
@@ -352,13 +352,28 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
         var (first, firstJobs) = await NotStartedAsync();
         var (second, secondJobs) = await NotStartedAsync();
 
-        var recovered = await Task.WhenAll(RecoverAsync(firstJobs), RecoverAsync(secondJobs));
+        var recovered = await Task.WhenAll(InTurnAsync(firstJobs), InTurnAsync(secondJobs)).WaitAsync(Safety);
 
         Assert.Equal(5, recovered.Sum());
         Assert.Equal(0, await StoredAsync(ids));
         Assert.Equal(
             5,
             (await first.GetJobKeys(GroupMatcher<JobKey>.AnyGroup())).Count + (await second.GetJobKeys(GroupMatcher<JobKey>.AnyGroup())).Count);
+
+        async Task<int> InTurnAsync(Func<EcrDbContext, IBackgroundJobScheduler> jobs)
+        {
+            while (true)
+            {
+                try
+                {
+                    return await RecoverAsync(jobs);
+                }
+                catch (TimeoutException)
+                {
+                    await Task.Delay(20);
+                }
+            }
+        }
     }
 
     // ───────────────────────────── допоміжне ─────────────────────────────
