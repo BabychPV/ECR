@@ -663,11 +663,11 @@ public sealed class DocumentReadScope
 
         if (!_thereToo.TryGetValue((kind, id), out var readable))
         {
-            (IReadOnlyCollection<int> there, Func<int, bool> itself) = kind switch
+            var (there, itself) = kind switch
             {
-                PartKind.Sheet => (SheetsThere(id, version), SheetItself),
-                PartKind.Table => (TablesThere(id, version), TableItself),
-                _ => (ColumnsThere(id, version), ColumnItself),
+                PartKind.Sheet => ((IReadOnlyCollection<int>)SheetsThere(id, version), (Func<int, bool>)SheetItself),
+                PartKind.Table => (TablesThere(id, version), (Func<int, bool>)TableItself),
+                _ => (ColumnsThere(id, version), (Func<int, bool>)ColumnItself),
             };
             _thereToo[(kind, id)] = readable = there.Count > 0 ? there.All(itself) : !ClosesSomething;
         }
