@@ -68,6 +68,8 @@ public sealed class OutOfDateApproval(
     IDocumentStore documents,
     IAccessDecisionService access,
     IChangedInputStore changedInputs,
+    IProjectVersionTimeline timeline,
+    IColumnPathMapper columnPaths,
     IScriptRuntimeStore? scriptRuntime = null,
     IPeriodStore? periods = null,
     IMonthColumnRouter? monthRouter = null,
@@ -266,14 +268,15 @@ public sealed class OutOfDateApproval(
         var readable = anyMonth.InPeriod(key);
         bool Sees(int id) => names.ContainsKey(id) && readable.CanReadSheet(id);
         // Another month may stand on another version of the template: the sheet is asked there too.
-        var codes = snapshot.Sheets.Select(s => s.Code).ToHashSet(StringComparer.Ordinal);
-        IEnumerable<int> Asked(ChangedInput c)
-            => c.PeriodKey == key.Value ? [c.SheetDefId] : anyMonth.InOtherVersions(c.SheetDefId, codes).Append(c.SheetDefId);
+        var asked = await SheetsOfOtherMonths.LoadAsync(
+            profile, anyMonth, snapshot, documentId, key.Value, [.. changed.Select(c => (c.SheetDefId, c.PeriodKey))], documents, timeline, columnPaths, ct)
+            .ConfigureAwait(false);
+        bool InAll(ChangedInput c, Func<int, bool> sees) => asked(c.SheetDefId, c.PeriodKey)?.All(sees) == true;
         int? MonthToTell(ChangedInput c)
-            => c.PeriodKey is { } m && (m == key.Value || Asked(c).All(anyMonth.InPeriod(new(m)).CanReadSheet)) ? m : null;
+            => c.PeriodKey is { } m && (m == key.Value || InAll(c, anyMonth.InPeriod(new(m)).CanReadSheet)) ? m : null;
         // Newest first, those without a time at the end: their place in the order would tell it.
         var changes = changed.Where(c => Sees(c.SheetDefId))
-            .Select(c => (Change: c, Whole: Asked(c).All(id => readable.SeesWholeSheet(id, c.PeriodKey))))
+            .Select(c => (Change: c, Whole: InAll(c, id => readable.SeesWholeSheet(id, c.PeriodKey))))
             .OrderBy(c => c.Whole ? 0 : 1).ThenBy(c => c.Whole ? 0 : c.Change.SheetDefId)
             .Select(c => new OutOfDateChange(
                 c.Change.SheetDefId, names[c.Change.SheetDefId].Code, names[c.Change.SheetDefId].NameL10n, MonthToTell(c.Change),
