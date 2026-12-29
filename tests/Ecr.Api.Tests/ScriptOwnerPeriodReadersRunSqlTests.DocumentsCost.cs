@@ -108,13 +108,48 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
                 all[i].Commands.Count <= one[i].Commands.Count,
                 $"{one[i].Name}: {one[i].Commands.Count} commands with 1 document, {all[i].Commands.Count} with {documents}\n"
                 + string.Join("\n--\n", all[i].Commands));
-            // The dearer of the two measurements of one document: the server may change a plan before the last one only. Seen: 40,612 pages with 1 document, 40,556 with 20,
-            // 36,834 with 1 again, for one statement had cost 4,100 pages twice and then less than 2,500. What grows with the documents is in neither of the two.
-            var allowed = Math.Max(one[i].Pages, oneAgain[i].Pages) + PagesOfChance + ((documents - 1L) * one[i].PagesPerDocument);
+            var more = PagesOfChance + ((documents - 1L) * one[i].PagesPerDocument);
+            // The server may take a cheaper plan before the last measurement only: 40,612 pages with 1 document, 40,556 with 20, 36,834 with 1 again. Then
+            // each statement is compared with the dearer of its two measurements of one document. A statement that grows with the documents is dearer than both.
+            var grown = GrownPages(all[i], one[i], oneAgain[i]);
             Assert.True(
-                all[i].Pages <= allowed,
-                $"{one[i].Name}: {one[i].Pages} pages with 1 document, {all[i].Pages} with {documents}, {oneAgain[i].Pages} with 1 again, allowed {allowed}");
+                all[i].Pages <= oneAgain[i].Pages + more || grown <= more,
+                $"{one[i].Name}: {one[i].Pages} pages with 1 document, {all[i].Pages} with {documents}, {oneAgain[i].Pages} with 1 again, "
+                + $"by statement {grown} more, allowed {more} more");
         }
+    }
+
+    /// <summary>The pages of the statements that cost more than in either of the two others; what became cheaper does not make up for it.</summary>
+    private static long GrownPages(Cost many, Cost one, Cost oneAgain)
+    {
+        var first = ByStatement(one);
+        var last = ByStatement(oneAgain);
+        return ByStatement(many).Sum(s => Math.Max(0, s.Value - Math.Max(first.GetValueOrDefault(s.Key), last.GetValueOrDefault(s.Key))));
+
+        // The text without the values of its parameters and without other numbers.
+        static Dictionary<string, long> ByStatement(Cost cost)
+            => cost.Statements
+                .GroupBy(s => Regex.Replace(s.Text.Split("',N'@", 2)[0], "[0-9]+", "#"), StringComparer.Ordinal)
+                .ToDictionary(g => g.Key, g => g.Sum(s => s.Pages), StringComparer.Ordinal);
+    }
+
+    /// <summary>
+    /// What the comparison by statement still sees: a read for every document in one statement, also while another statement became cheaper.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-readers-documents-cost")]
+    [InlineData(4_100, 4_100, 100, 57, 57)]    // The plan got cheaper before the last measurement: only the read of the documents counts.
+    [InlineData(4_100, 100, 100, 57, 57)]      // It got cheaper before: that hides nothing.
+    [InlineData(100, 4_100, 100, 0, 4_000)]    // Dearer than both: that is growth.
+    public void Growth_of_a_statement_is_not_hidden_by_another(long first, long many, long last, long read, long expected)
+    {
+        Assert.Equal(expected, GrownPages(Of(many, 10 + read), Of(first, 10), Of(last, 10)));
+
+        static Cost Of(long plan, long documents) => new(
+            "step", 0, [],
+            [new("exec sp_executesql N'SELECT 2099 AS Y',N'@p0 bigint',@p0=" + plan, plan, 0), new("SELECT D FROM doc.Document", documents, 0)], 0);
     }
 
     /// <summary>
