@@ -45,6 +45,8 @@ public sealed class TableDiscussionOfPeriodsTests(SqlServerFixture sql)
                 : await store.AmbiguousSummaryAsync(
                     document.DocumentId, new Dictionary<TableChatKey, IReadOnlyCollection<int>?> { [chat] = months }, author.Id, default);
             var row = Assert.Single(summary);
+            var page = await store.StateOfPeriodsAsync(document.DocumentId, chat, 0, months, default);
+            Assert.Equal((row.Revision, row.LastMessageId), (page.Revision, page.LastMessageId));
             return (row.Revision, row.LastMessageId);
         }
 

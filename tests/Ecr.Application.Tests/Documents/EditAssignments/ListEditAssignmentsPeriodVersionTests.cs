@@ -16,17 +16,11 @@ namespace Ecr.Application.Tests.Documents.EditAssignments;
 /// ✎ B2 L4 (знахідка 9): перелік передач документа не ховає передачу на аркуш, якого немає в ЧИННІЙ версії, але який ще
 /// показує період до переносу «з місяця X» (ховає лише те, що закрито ролі за знімком версії, у якій аркуш є).
 /// </summary>
-/// <remarks>
-/// Мутаційні докази: у <see cref="ListEditAssignmentsHandler"/> повернути фільтр <c>scope.CanReadSheetCode(a.SheetCode)</c> без
-/// знімків інших версій — червоніє <see cref="Передача_на_аркуш_якого_немає_у_чинній_версії_не_ховається"/>; прибрати умову
-/// «код відсутній у чинній версії» — червоніє <see cref="Заборона_на_аркуш_чинної_версії_не_обходиться_старою_версією"/>.
-/// </remarks>
 public sealed class ListEditAssignmentsPeriodVersionTests
 {
     private const long Document = 900;
     private const int CurrentVersion = 22;
     private const int OldVersion = 11;
-    private const int TemplateId = 7;
     private const int Caller = 9;
     private static readonly DateTime Now = new(2026, 3, 20, 6, 0, 0, DateTimeKind.Utc);
 
@@ -176,25 +170,10 @@ public sealed class ListEditAssignmentsPeriodVersionTests
             assignments.ListByDocumentAsync(Document, Arg.Any<CancellationToken>())
                 .Returns(given);
 
-            var documents = Substitute.For<IDocumentStore>();
-            documents.GetTemplateVersionIdAsync(Document, Arg.Any<CancellationToken>()).Returns(CurrentVersion);
-            documents.FindTemplateIdAsync(Document, Arg.Any<CancellationToken>()).Returns((int?)TemplateId);
-
-            var metadata = Substitute.For<IMetadataCache>();
-            metadata.GetAsync(CurrentVersion, Arg.Any<CancellationToken>()).Returns(currentSnapshot);
-            metadata.GetAsync(OldVersion, Arg.Any<CancellationToken>()).Returns(oldSnapshot);
-
-            var timeline = Substitute.For<IProjectVersionTimeline>();
-            timeline.GetAsync(AccessBuilder.ProjectId, (int?)TemplateId, Arg.Any<CancellationToken>())
-                .Returns(SingleVersion
-                    ? []
-                    : (IReadOnlyList<TimelineEntry>)[new TimelineEntry(209901, OldVersion), new TimelineEntry(209903, CurrentVersion)]);
-
             var user = Substitute.For<ICurrentUser>();
             user.UserId.Returns(Caller);
 
-            return new ListEditAssignmentsHandler(
-                assignments, store, access, documents, metadata, user, new TestClock(Now), timeline);
+            return new ListEditAssignmentsHandler(assignments, store, access, user, new TestClock(Now));
         }
 
         private static EditAssignment Assignment(string? sheetCode, int? month = null)

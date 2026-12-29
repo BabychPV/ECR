@@ -21,14 +21,8 @@ public sealed class ListEditAssignmentsHandler(
     IEditAssignmentStore assignments,
     IEditAssignmentManagementStore store,
     IAccessDecisionService access,
-    IDocumentStore documents,
-    IMetadataCache metadata,
     Common.ICurrentUser currentUser,
-    Domain.Abstractions.IClock clock,
-
-    // ✎ B2 L4 (знахідка 9): шкала версій документа — щоб передача на аркуш, якого немає в чинній версії (його ще показує
-    // період до переносу «з місяця»), не ховалась. Необов'язковий лише заради тестів, що конструюють обробник вручну.
-    IProjectVersionTimeline? timeline = null)
+    Domain.Abstractions.IClock clock)
 {
     /// <summary>Стеля профілів виконавців, які перелік будує для позначки видимості (решта — <c>Unknown</c>).</summary>
     private const int MaxVisibilityProfiles = 200;
@@ -44,27 +38,17 @@ public sealed class ListEditAssignmentsHandler(
             .RequireVisibleDocumentAsync(store, access, profile, documentId, ct).ConfigureAwait(false);
         EditAssignmentAccess.RequireIssuerOrReviewer(profile, document);
 
-        var templateVersionId = await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
-        var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
-        var scope = DocumentReadScope.For(profile, document.ProjectId, snapshot, document.CreatedByUserId);
-
-        // ✎ B2 L4 (знахідка 9): перелік — без періоду, тож «аркуша немає у знімку» не означає «схований»: аркуш міг зникнути з
-        // чинної версії, лишаючись у періодах до переносу «з місяця». Код, якого чинна версія НЕ має, читач бачить, коли
-        // його бачить за знімком ІНШОЇ версії шкали (ті самі ролі, той самий документ); код, що в чинній версії є, вирішує
-        // лише чинний знімок (заборона не обходиться старою версією).
+        // The limits know every version of the project, so a task of a month goes by the version of that month. A task without a month goes by the version of
+        // today, and by a former one only when the sheet is no longer there.
+        var scope = await EditAssignmentAccess.ReadScopeAsync(access, profile, documentId, ct).ConfigureAwait(false);
         var all = await assignments.ListByDocumentAsync(documentId, ct).ConfigureAwait(false);
-        var currentCodes = snapshot.Sheets.Where(x => !x.IsDeleted).Select(x => x.Code).ToHashSet(StringComparer.Ordinal);
-        IReadOnlyList<DocumentReadScope> otherScopes = all.Any(a => a.SheetCode is not null && !currentCodes.Contains(a.SheetCode))
-            ? await OtherVersionScopesAsync(profile, document, templateVersionId, ct).ConfigureAwait(false)
-            : [];
 
         // A task of a month follows the limits of that month, with a sheet or without: limits without a period don't know a role that is
         // limited to months.
         bool CanSee(string? code, int? month)
             => code is null
                 ? month is not { } period || DocumentSheetVisibility.SeesMonth(scope, period, sheetCodes: null)
-                : EditAssignmentAccess.CanReadSheetIn(scope, code, month)
-                  || (!currentCodes.Contains(code) && otherScopes.Any(o => EditAssignmentAccess.CanReadSheetIn(o, code, month)));
+                : EditAssignmentAccess.CanReadSheetIn(scope, code, month);
 
         // A task of a month without a year: the month is asked in the years the limits speak of (the first and the last span lie outside them).
         var limitYears = scope.MonthSpans().Skip(1).SkipLast(1).Select(s => s.From / 100).Distinct().ToList();
@@ -137,7 +121,7 @@ public sealed class ListEditAssignmentsHandler(
                           && PermissionCheck.IsGrantedIn(recipientProfile, "Document.View", document.ProjectId);
             recipientScopes[recipientId] = recipientProfile.DeniesProject(document.ProjectId) || (!byRoles && grants.Count == 0)
                 ? null
-                : DocumentReadScope.ForParticipant(recipientProfile, document.ProjectId, snapshot, grants, document.CreatedByUserId);
+                : DocumentReadScope.ForParticipant(recipientProfile, document.ProjectId, scope.Snapshot, grants, document.CreatedByUserId);
         }
 
         var items = visible.Select(a => EditAssignmentMapper.ToDto(a, users, recipientScopes)).ToList();
@@ -151,29 +135,6 @@ public sealed class ListEditAssignmentsHandler(
                 profile, document.ProjectId, document.CreatedByUserId,
                 document.ProjectStatus == ProjectStatus.Archived || document.IsArchiving),
             CanTransferOwner: TransferDocumentOwnerHandler.CanTransfer(profile, document));
-    }
-
-    /// <summary>
-    /// Межі читання викликача за знімками ІНШИХ версій шкали документа (без чинної): ролі ті самі, знімок — старої версії.
-    /// </summary>
-    private async Task<IReadOnlyList<DocumentReadScope>> OtherVersionScopesAsync(
-        AccessProfile profile, EditAssignmentDocumentRef document, int currentVersionId, CancellationToken ct)
-    {
-        if (timeline is null)
-        {
-            return [];
-        }
-
-        var templateId = await documents.FindTemplateIdAsync(document.Id, ct).ConfigureAwait(false);
-        var line = await timeline.GetAsync(document.ProjectId, templateId, ct).ConfigureAwait(false);
-        var result = new List<DocumentReadScope>();
-        foreach (var versionId in line.Select(e => e.TemplateVersionId).Where(v => v != currentVersionId).Distinct())
-        {
-            var other = await metadata.GetAsync(versionId, ct).ConfigureAwait(false);
-            result.Add(DocumentReadScope.For(profile, document.ProjectId, other, document.CreatedByUserId));
-        }
-
-        return result;
     }
 }
 

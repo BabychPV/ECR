@@ -576,11 +576,15 @@ public sealed class GetPermitHistoryHandler(
         // Rows with history, visible to the reader, present in the period.
         var tables = snapshot.Sheets.SelectMany(s => s.Tables).ToDictionary(t => t.Id);
         var inTables = segments
-            .Where(s => translate.Table(s.Segment) is { } t && tables.ContainsKey(t) && readable.CanReadTable(t))
+            .Where(s => translate.Table(s.Segment) is { } t && tables.ContainsKey(t) && readable.CanReadTable(t)
+                        && readable.MayShowTable(s.Segment.TableDefId!.Value))
             .ToList();
-        var hasHidden = inTables.Exists(s => !readable.CanReadColumn(translate.Column(s.Segment)!.Value));
+
+        // The column a change lies under, of another version than that of the period, has limits of its own.
+        bool CanRead(PermitSegment s) => readable.CanReadColumn(translate.Column(s)!.Value) && readable.MayShowColumn(s.ColumnDefId!.Value);
+        var hasHidden = inTables.Exists(s => !CanRead(s.Segment));
         var rowGroups = inTables
-            .Where(s => readable.CanReadColumn(translate.Column(s.Segment)!.Value))
+            .Where(s => CanRead(s.Segment))
             .GroupBy(s => (translate.Table(s.Segment)!.Value, s.Segment.SheetCopyId, s.Segment.RowKey!, translate.Column(s.Segment)!.Value))
             .ToList();
 

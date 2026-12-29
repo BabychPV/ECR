@@ -91,13 +91,16 @@ public sealed class ListDocumentVersionsHandler(
         foreach (var v in list)
         {
             var sheet = v.SheetDefId;
+            var shownThen = true;
             if (current is not null && v.TemplateVersionId > 0 && v.TemplateVersionId != currentVersionId)
             {
                 var source = await metadata!.GetAsync(v.TemplateVersionId, ct).ConfigureAwait(false);
                 sheet = SubmissionSnapshotTranslation.Sheet(v.SheetDefId, source, current) ?? v.SheetDefId;
+                shownThen = readable.Of(source).CanReadSheet(v.SheetDefId);
             }
 
-            if (readable.CanReadSheet(sheet))
+            // The sheet of the version it was submitted in has limits of its own: both have to be readable.
+            if (shownThen && readable.CanReadSheet(sheet))
             {
                 result.Add(new DocumentVersionDto(
                     v.Id, sheet, v.PeriodKey, v.SubmittedAt,
@@ -164,6 +167,7 @@ public sealed class CompareDocumentVersionsHandler(
 
         IReadOnlyList<SubmissionPayloadCell> newerCells;
         IReadOnlyDictionary<string, SubmissionPayloadHeaderValue> newerHeader;
+        ClosedThen closed = older.Closed;
         if (toId is { } id)
         {
             var newer = await LoadAsync(documentId, id, readable, ct).ConfigureAwait(false);
@@ -175,6 +179,7 @@ public sealed class CompareDocumentVersionsHandler(
 
             newerCells = newer.Cells;
             newerHeader = newer.Header;
+            closed = closed.And(newer.Closed);
         }
         else
         {
@@ -191,7 +196,7 @@ public sealed class CompareDocumentVersionsHandler(
         var columnScope = readable.InPeriod(key);
 
         return await DiffAsync(
-            documentId, key, from, toId, columnScope, ownerBlocked,
+            documentId, key, from, toId, columnScope, [.. ownerBlocked, .. closed.Columns], closed.Tables,
             older.Cells, newerCells,
             older.Header, newerHeader,
             ct).ConfigureAwait(false);
@@ -224,7 +229,7 @@ public sealed class CompareDocumentVersionsHandler(
 
     private async Task<DocumentCompareDto> DiffAsync(
         long documentId, PeriodKey key, long from, long? to, Security.DocumentReadScope readable,
-        HashSet<int> ownerBlocked,
+        HashSet<int> blocked, IReadOnlySet<int> blockedTables,
         IReadOnlyList<SubmissionPayloadCell> oldCells, IReadOnlyList<SubmissionPayloadCell> newCells,
         IReadOnlyDictionary<string, SubmissionPayloadHeaderValue> oldHeader,
         IReadOnlyDictionary<string, SubmissionPayloadHeaderValue> newHeader,
@@ -243,13 +248,13 @@ public sealed class CompareDocumentVersionsHandler(
         // виглядав би доданим чи видаленим.
         var rowReadable = oldCells.Concat(newCells)
             .GroupBy(c => c.Row)
-            .ToDictionary(g => g.Key, g => g.Any(c => readable.CanReadTableOf(c.Column)));
+            .ToDictionary(g => g.Key, g => g.Any(c => readable.CanReadTableOf(c.Column) && !blockedTables.Contains(c.Column)));
 
         var added = newRows.Except(oldRows).Where(r => rowReadable[r]).Order().ToList();
         var removed = oldRows.Except(newRows).Where(r => rowReadable[r]).Order().ToList();
 
         var changed = oldMap.Keys.Union(newMap.Keys)
-            .Where(k => readable.CanReadColumn(k.ColumnDefId) && !ownerBlocked.Contains(k.ColumnDefId))
+            .Where(k => readable.CanReadColumn(k.ColumnDefId) && !blocked.Contains(k.ColumnDefId))
             .Where(k => oldRows.Contains(k.RowId) && newRows.Contains(k.RowId))
             .Where(k => !SameValue(oldMap.GetValueOrDefault(k), newMap.GetValueOrDefault(k)))
             .OrderBy(k => k.RowId).ThenBy(k => k.ColumnDefId)
@@ -402,14 +407,19 @@ public sealed class CompareDocumentVersionsHandler(
                 ? await metadata.GetAsync(found.TemplateVersionId, ct).ConfigureAwait(false)
                 : current;
             var sheetDefId = SubmissionSnapshotTranslation.Sheet(found.SheetDefId, source, current) ?? found.SheetDefId;
-            if (readable.InPeriod(new PeriodKey(found.PeriodKey)).CanReadSheet(sheetDefId))
+            var month = readable.InPeriod(new PeriodKey(found.PeriodKey));
+            var then = ReferenceEquals(source, current) ? null : month.Of(source);
+            if (month.CanReadSheet(sheetDefId) && then?.CanReadSheet(found.SheetDefId) != false)
             {
+                var cells = SubmissionPayload.Read(found.PayloadJson);
+
+                // The columns closed then are translated in the same reading, those without a number as well: that there was none is not told either.
+                var closed = then is null ? [] : ClosedThen.ColumnsOf(source, found.SheetDefId, then);
+                var translated = await SubmissionSnapshotTranslation
+                    .CellsAsync([.. cells, .. closed], source, current, columnPaths, documentId, ct).ConfigureAwait(false);
                 return new LoadedVersion(
-                    found.PeriodKey,
-                    await SubmissionSnapshotTranslation
-                        .CellsAsync(SubmissionPayload.Read(found.PayloadJson), source, current, columnPaths, documentId, ct)
-                        .ConfigureAwait(false),
-                    SubmissionPayload.ReadHeader(found.PayloadJson));
+                    found.PeriodKey, [.. translated.Take(cells.Count)], SubmissionPayload.ReadHeader(found.PayloadJson),
+                    then is null ? ClosedThen.Nothing : ClosedThen.Of(closed, [.. translated.Skip(cells.Count)], then));
             }
         }
 
@@ -428,7 +438,39 @@ public sealed class CompareDocumentVersionsHandler(
     private sealed record LoadedVersion(
         int PeriodKey,
         IReadOnlyList<SubmissionPayloadCell> Cells,
-        IReadOnlyDictionary<string, SubmissionPayloadHeaderValue> Header);
+        IReadOnlyDictionary<string, SubmissionPayloadHeaderValue> Header,
+        ClosedThen Closed);
+
+    /// <summary>
+    /// What the reader may not see in the version a snapshot was taken in, under the columns it is compared by: readable now is not enough for a number of
+    /// then.
+    /// </summary>
+    /// <param name="Columns">Columns whose numbers are left out.</param>
+    /// <param name="Tables">Those of them whose whole table was closed: a row of it is not told either.</param>
+    private sealed record ClosedThen(IReadOnlySet<int> Columns, IReadOnlySet<int> Tables)
+    {
+        public static ClosedThen Nothing { get; } = new(new HashSet<int>(), new HashSet<int>());
+
+        /// <summary>The columns of a sheet that are closed then, as cells to translate.</summary>
+        /// <param name="source">Version of the snapshot.</param>
+        /// <param name="sheetDefId">Its sheet.</param>
+        /// <param name="then">The limits of the month over that version.</param>
+        public static List<SubmissionPayloadCell> ColumnsOf(TemplateVersionSnapshot source, int sheetDefId, Security.DocumentReadScope then)
+            => [.. source.Sheets.Where(s => s.Id == sheetDefId).SelectMany(s => s.Tables).SelectMany(t => t.Columns)
+                .Where(c => !then.CanReadColumn(c.Id)).Select(c => new SubmissionPayloadCell(0, c.Id, null, null))];
+
+        /// <param name="closed">What <see cref="ColumnsOf"/> gave.</param>
+        /// <param name="translated">The same, in the same order, under the columns of the month.</param>
+        /// <param name="then">The limits of the month over the version of the snapshot.</param>
+        public static ClosedThen Of(
+            IReadOnlyList<SubmissionPayloadCell> closed, IReadOnlyList<SubmissionPayloadCell> translated, Security.DocumentReadScope then)
+            => new(
+                translated.Select(c => c.Column).ToHashSet(),
+                closed.Zip(translated).Where(p => !then.CanReadTableOf(p.First.Column)).Select(p => p.Second.Column).ToHashSet());
+
+        public ClosedThen And(ClosedThen other)
+            => new(Columns.Union(other.Columns).ToHashSet(), Tables.Union(other.Tables).ToHashSet());
+    }
 
     private static BusinessRuleException Invalid(string messageKey, string message)
         => new("ECR-DOC-0422", message, new Dictionary<string, object?>(StringComparer.Ordinal) { ["messageKey"] = messageKey });

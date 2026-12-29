@@ -357,6 +357,13 @@ public sealed class DocumentReadScope
         return scope;
     }
 
+    /// <summary>
+    /// The same limits over the structure of one version alone. For what was kept in a version that the project may have left: these limits need not know its
+    /// parts, but the parts have limits of their own.
+    /// </summary>
+    /// <param name="version">Snapshot of that version.</param>
+    public DocumentReadScope Of(TemplateVersionSnapshot version) => new(_profile, _projectId, version, _period, _grants, _ownerUserId);
+
     private readonly Dictionary<int, DocumentReadScope> _inPeriod = [];
 
     /// <summary>
