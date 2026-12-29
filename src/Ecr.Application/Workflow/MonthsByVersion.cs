@@ -2,6 +2,7 @@ using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.ValueObjects;
+using NamedMonths = Ecr.Application.Documents.NamedMonths;
 
 namespace Ecr.Application.Workflow;
 
