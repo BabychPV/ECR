@@ -36,6 +36,11 @@ public sealed partial class DocumentPermitHistoryTests
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         try
         {
+            // The scenario gives the person the level Write; a submission needs Submit.
+            Assert.Equal(1, await db.ResourceGrants
+                .Where(g => g.ResourceKind == ResourceKind.Project
+                            && db.RoleAssignments.Any(a => a.RoleId == g.RoleId && db.Users.Any(u => u.Id == a.UserId && u.UserName == s.UserName)))
+                .ExecuteUpdateAsync(u => u.SetProperty(g => g.Level, GrantLevel.Submit)).ConfigureAwait(true));
             if (where == "rowOfSeptember")
             {
                 await KeepOnceAYearAsync(s, rowMonth: 9).ConfigureAwait(true);
