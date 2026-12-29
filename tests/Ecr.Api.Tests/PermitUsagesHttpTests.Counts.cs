@@ -40,6 +40,43 @@ public sealed partial class PermitUsagesHttpTests
         Assert.Equal(Numbers(s, 1, thisMonth, monthBefore), await NumbersAsync(limited, app, s).ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// The numbers above "Where used": every document of the list, and those with a record of the history, for all months and for one, whether the list
+    /// is whole or cut. The first permit stands in the cells of both months and in the history of a row since the month before; the second in a cell of
+    /// this month and in the history of the header since this month; the third in the header and in a cell of the month before.
+    /// </summary>
+    [Theory]
+    [InlineData("sheet", 0, 0, 0)]
+    [InlineData("table", 0, 0, 0)]
+    [InlineData("column", 0, 0, 0)]
+    [InlineData("period", 1, 1, 0)]
+    [InlineData("elsewhere", 1, 1, 1)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F300")]
+    public async Task The_numbers_above_the_places_are_those_of_the_shown_documents(string limits, int allMonths, int thisMonth, int monthBefore)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await UseInMonthBeforeAsync(s).ConfigureAwait(true);
+        await UseInHistoryAsync(s).ConfigureAwait(true);
+        var reader = await RestrictedReaderAsync(s, limits).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var writer = await SignedInAsync(app, s.Writer).ConfigureAwait(true);
+        using var limited = await SignedInAsync(app, reader).ConfigureAwait(true);
+
+        // All months, this one, the one before, and one the document has no tables in.
+        (long Permit, (int, int)[] Writer, (int, int)[] Limited)[] expected =
+        [
+            (s.Active, [(1, 1), (1, 1), (1, 1), (0, 0)], [(allMonths, allMonths), (thisMonth, thisMonth), (monthBefore, monthBefore), (0, 0)]),
+            (s.Expired, [(1, 1), (1, 1), (0, 0), (0, 0)], [(1, 1), (1, 1), (0, 0), (0, 0)]),
+            (s.Unused, [(1, 0), (1, 0), (1, 0), (0, 0)], [(1, 0), (1, 0), (1, 0), (0, 0)]),
+        ];
+        foreach (var (permit, ofWriter, ofLimited) in expected)
+        {
+            Assert.Equal(ofWriter, await AboveAsync(writer, app, s, permit).ConfigureAwait(true));
+            Assert.Equal(ofLimited, await AboveAsync(limited, app, s, permit).ConfigureAwait(true));
+        }
+    }
+
     /// <summary>The same for a type, in the list of the types and beside one type: its permits stand only in the cells of the month before.</summary>
     [Theory]
     [InlineData("sheet", 0)]
@@ -150,6 +187,45 @@ public sealed partial class PermitUsagesHttpTests
         }
 
         return shown;
+    }
+
+    /// <summary>The numbers above "Where used" for each month; they are those of the list, also when only one place of it is asked for.</summary>
+    private static async Task<(int Documents, int WithHistory)[]> AboveAsync(HttpClient client, EcrApiFactory app, Scenario s, long permit)
+    {
+        var numbers = new List<(int, int)>();
+        foreach (var month in new[] { "", $"&periodKey={s.Period}", $"&periodKey={s.PreviousPeriod}", "&periodKey=202001" })
+        {
+            var whole = await GetAsync(client, app, $"/api/v1/permits/{permit}/usages?limit=200{month}").ConfigureAwait(false);
+            var cut = await GetAsync(client, app, $"/api/v1/permits/{permit}/usages?limit=1{month}").ConfigureAwait(false);
+            var items = whole.GetProperty("items").EnumerateArray().ToList();
+            Assert.False(whole.GetProperty("truncated").GetBoolean());
+            var shown = (
+                items.Select(i => i.GetProperty("documentId").GetInt64()).Distinct().Count(),
+                items.Where(i => i.GetProperty("kind").GetString() == "history").Select(i => i.GetProperty("documentId").GetInt64()).Distinct().Count());
+            Assert.Equal((month, shown), (month, Above(whole)));
+            Assert.Equal((month, shown), (month, Above(cut)));
+            numbers.Add(shown);
+        }
+
+        return [.. numbers];
+    }
+
+    private static (int Documents, int WithHistory) Above(JsonElement usages)
+        => (usages.GetProperty("documentCount").GetInt32(), usages.GetProperty("historyDocumentCount").GetInt32());
+
+    /// <summary>The first permit in the history of a row since the month before, the second in that of the header since this month, the third in the header.</summary>
+    private async Task UseInHistoryAsync(Scenario s)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var since = new DateOnly(s.PreviousPeriod / 100, s.PreviousPeriod % 100, 5);
+        var thisMonth = new DateOnly(s.Period / 100, s.Period % 100, 1);
+        db.PermitSegments.AddRange(
+            PermitSegment.ForRow(
+                s.Document.DocumentId, s.Document.TableDefId, null, s.FirstRowKey, s.PermitColumnId, since, s.Active, s.WriterId, DateTime.UtcNow),
+            PermitSegment.ForHeader(s.Document.DocumentId, s.HeaderFieldId, thisMonth, s.Expired, s.WriterId, DateTime.UtcNow));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        Assert.Equal(1, await db.Database.ExecuteSqlAsync(
+            $"UPDATE doc.DocumentHeaderValue SET ValueRegistryEntryId = {s.Unused} WHERE DocumentId = {s.Document.DocumentId}").ConfigureAwait(false));
     }
 
     private static async Task<(int InList, int OfOne)> NumbersOfTypeAsync(HttpClient client, EcrApiFactory app, Scenario s)
