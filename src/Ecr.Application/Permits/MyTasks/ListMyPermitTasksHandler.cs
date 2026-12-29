@@ -140,19 +140,31 @@ public sealed class ListMyPermitTasksHandler(
 
         // A permit is named by any of its places that the reader sees; the header is seen by everybody who sees the document. The column is asked by
         // its id: a code that a later version renamed is not known any more, and the place would be hidden from everybody.
+        // One document of a permit is asked first, the others only when that one does not answer: a permit may have hundreds.
         async Task AddSeenAsync(IReadOnlyList<PermitTaskPlace> found)
         {
-            var places = found.Where(p => !RegistryAccess.IsDeniedIn(profile, p.RegistryDefId, p.ProjectId)).ToList();
-            var cells = places.Where(p => p.ColumnDefId is not null).Select(p => p.DocumentId).Distinct().ToList();
-            var scopes = cells.Count == 0
-                ? new Dictionary<long, DocumentReadScope>()
-                : await access.ReadScopesAsync(profile, cells, ct).ConfigureAwait(false);
-            foreach (var place in places)
+            var places = found.Where(p => !RegistryAccess.IsDeniedIn(profile, p.RegistryDefId, p.ProjectId)).ToLookup(p => p.PermitId);
+            foreach (var place in places.SelectMany(p => p).Where(p => p.ColumnDefId is null || p.PeriodKey is null))
             {
-                if (place is not { ColumnDefId: { } column, PeriodKey: { } period }
-                    || (scopes.TryGetValue(place.DocumentId, out var scope) && scope.InPeriod(new PeriodKey(period)).CanReadColumn(column)))
+                seen.TryAdd(place.PermitId, place);
+            }
+
+            foreach (var most in new[] { 1, int.MaxValue })
+            {
+                var asked = Missing(places.Select(p => p.Key)).SelectMany(p => places[p].Take(most)).ToList();
+                if (asked.Count == 0)
                 {
-                    seen.TryAdd(place.PermitId, place);
+                    return;
+                }
+
+                var scopes = await access.ReadScopesAsync(profile, [.. asked.Select(p => p.DocumentId).Distinct()], ct).ConfigureAwait(false);
+                foreach (var place in asked)
+                {
+                    if (scopes.TryGetValue(place.DocumentId, out var scope)
+                        && scope.InPeriod(new PeriodKey(place.PeriodKey!.Value)).CanReadColumn(place.ColumnDefId!.Value))
+                    {
+                        seen.TryAdd(place.PermitId, place);
+                    }
                 }
             }
         }
