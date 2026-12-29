@@ -4961,6 +4961,17 @@ takes it first and calls `FindAsync` after it, in the same transaction: of two p
 `SharedOfSourceAsync(sourceEntityId)`: the cells one source fills together with something else, one command. `CollectionJob` asks it once per
 run and writes one warning with the count and the first few cells.
 
+`FindCellsAsync(cells)`: `FindAsync` for many single cells (column and row key), one command however many they are.
+
+#### `ICellBindingCarryStore` - bindings of cells to PI when a project moves (F342)
+
+A binding (`ext.CellSourceBinding`) belongs to one version of the template and acts in every project on it. The move of a project copies it to the
+column its owner names; the former one stays for the months on the old version. `ListAsync(source, target)`: the active bindings of the source version and
+all of the target. `OthersOnVersionAsync(projectId, versionId)`: does another project stand on the version, now or in any step of its timeline - then nothing is
+copied. `CopyAsync(cells)`: copies as they are, only to cells without any binding; no field mapping is made. What does not go along the preview of
+`POST documents/{id}/migrate-version` names: `items[].kind` `PiSourceRemoved`, `PiSourceTaken`, `PiSourceNotFitting`, `PiSourceSharedVersion`, and the
+warning `piSourcesLost`. The address of the source stands there only for those who may see the sources (`Integration.View`/`Manage`).
+
 #### `ICellSourceBindingStore` — прив'язки комірки місячної колонки до PI (D-603, крок 3)
 
 Налаштування «тег PI → комірка (колонка місяця, рядок) шаблону з власним вікном» (`ext.CellSourceBinding`). Один

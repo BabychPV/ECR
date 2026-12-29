@@ -68,11 +68,13 @@ told|src/Ecr.Application/Documents/RowLocks/RowLockHandlers.cs|Take(10)|2|the nu
 told|src/Ecr.Application/Documents/RowsLeftOut.cs|Take(MaxNamed)|1|the answer has the number of all rows; the message says how many more there are
 told|src/Ecr.Application/Documents/StepApproversResolver.cs|LoadAsync(MaxCandidates)|1|the answer has a mark or the total
 told|src/Ecr.Application/Documents/StepApproversResolver.cs|Take(MaxNames)|1|the answer has a mark or the total
+told|src/Ecr.Application/Documents/VersionMigration/CellBindingCarryPlan.cs|Take(MaxAddresses)|1|examples of addresses of a removed column, with an ellipsis after them; the number of cells is whole
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|ListForeignMethodologyKeysAsync(MaxMethodologyKeysListed)|1|examples in a refusal; the whole step is refused
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|ListHeaderLookupValuesAsync(VersionMigrationLookupRemaps.MaxHeaderValues)|1|the store reads one more and the handler refuses
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|ReadAnchorFillAsync(MaxItems)|1|examples of conflicts; the count refuses the move
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxGuardedOverwriteItems)|1|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxItems)|2|the answer has the total or a sign that it is cut
+told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxPiCellsKept)|1|the journal line has the number of all cells beside the first paths
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxLockedItems)|5|the answer has the total or a sign that it is cut
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(NamedColumns)|1|the text says how many more; the preview lists them all
 told|src/Ecr.Application/Documents/VersionMigration/MigrateDocumentVersionHandler.cs|Take(MaxMappingKeysListed)|1|the answer has the total or a sign that it is cut

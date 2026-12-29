@@ -75,6 +75,9 @@ public sealed partial class ProjectTemplateVersionB74GuardTests
 
         // The same question about the document of a job (RecalculationJob.SwitchedMonth.cs, DocumentExistsAsync): its template only, never a version.
         ["Ecr.Infrastructure.Jobs.RecalculationJob"] = 1,
+
+        // F342: which PROJECTS stand on the target version: the main one, the current one of a pair and every step of the timeline together.
+        ["Ecr.Infrastructure.Persistence.CellBindingCarryStore"] = 1,
     };
 
     /// <summary>Сирий SQL: файл → кількість читань/записів <c>doc.Project.TemplateVersionId</c>.</summary>
