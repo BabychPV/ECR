@@ -80,6 +80,12 @@ public sealed record TemplateVersionSnapshot(
     /// </summary>
     public IReadOnlyList<ValueObjects.TimelineEntry> VersionsByMonth { get; init; } = [];
 
+    /// <summary>
+    /// Beside <see cref="VersionsByMonth"/>: the tables that a move of the project renamed, by each of their ids - the ids of the same table in the versions
+    /// joined here, those in doubt too. A table not named here is known in the other versions by its codes.
+    /// </summary>
+    public IReadOnlyDictionary<int, IReadOnlyList<int>> RenamedTables { get; init; } = new Dictionary<int, IReadOnlyList<int>>();
+
     /// <summary>Псевдоніми таблиці для місяця <paramref name="monthNumber"/>; порожньо — немає.</summary>
     /// <param name="tableDefId">Таблиця.</param>
     /// <param name="monthNumber">Місяць 1..12.</param>
