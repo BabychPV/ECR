@@ -740,6 +740,74 @@ public sealed partial class RowWindowFetchJobTests
     }
 
     /// <summary>
+    /// The same to the end: the project moved from February on with the target renamed, a person empties the cell in January, and the load brings the
+    /// number again.
+    /// </summary>
+    /// <remarks>Mutation: the load doesn't tell the look what the columns of the mapping are in its table - the cell stays empty.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F340")]
+    public async Task An_emptied_cell_of_a_month_the_move_left_on_the_old_version_gets_its_number_again()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        var source = new FakeWindowSource(Result(5m));
+        await RunAsync(stand, source);
+        Assert.Equal(5m, await NumberAsync(stand));
+
+        await using (var db = sql.CreateContext())
+        {
+            var old = await (
+                    from c in db.ColumnDefs.AsNoTracking()
+                    where c.Id == stand.VolumeColumn
+                    join t in db.TableDefs.AsNoTracking() on c.TableDefId equals t.Id
+                    join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
+                    join v in db.TemplateVersions.AsNoTracking() on s.TemplateVersionId equals v.Id
+                    select new { v.TemplateId, VersionId = v.Id, c.TableDefId })
+                .SingleAsync();
+            var version = await new TemplateVersionStore(db).CloneAsync(old.VersionId, "2.0.0", stand.HumanId, Now, CancellationToken.None);
+            var table = await db.TableDefs.Where(t => db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == version)).Select(t => t.Id).SingleAsync();
+            var anew = new ColumnDef(table, EcrCode.Create("NAMED_ANEW"), Name("Anew"), 90, CellDataType.Decimal);
+            db.ColumnDefs.Add(anew);
+            await db.SaveChangesAsync();
+            db.ColumnRenames.Add(new ColumnRename(stand.VolumeColumn, anew.Id));
+            db.ColumnRenameProjects.Add(new ColumnRenameProject(stand.VolumeColumn, anew.Id, stand.ProjectId));
+            db.ProjectTemplateVersions.AddRange(
+                new ProjectTemplateVersion(stand.ProjectId, old.TemplateId, 202601, old.VersionId),
+                new ProjectTemplateVersion(stand.ProjectId, old.TemplateId, 202602, version));
+            await db.SaveChangesAsync();
+
+            var pairs = new Dictionary<int, int> { [stand.VolumeColumn] = anew.Id };
+            foreach (var id in new[] { stand.StartColumn, stand.EndColumn })
+            {
+                pairs[id] = await (
+                        from c in db.ColumnDefs.AsNoTracking()
+                        where c.Id == id
+                        join n in db.ColumnDefs.AsNoTracking() on c.Code equals n.Code
+                        where n.TableDefId == table
+                        select n.Id)
+                    .SingleAsync();
+            }
+
+            var map = await db.RowWindowMaps.Where(m => m.TargetColumnDefId == stand.VolumeColumn).Select(m => m.Id).SingleAsync();
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await new DocumentVersionMigrationStore(db).RemapEventAndWindowMapsAsync(
+                stand.ProjectId,
+                new ExtendedMappingRemap([], [new WindowMapRemap(map, table, anew.Id, pairs[stand.StartColumn], pairs[stand.EndColumn], null)]),
+                pairs, CancellationToken.None);
+            await transaction.CommitAsync();
+        }
+
+        await HumanWriteAsync(stand, "R1", Emptied(stand, seen: 5m));
+        Assert.Null(await NumberAsync(stand));
+
+        await RunAsync(stand, source, now: Now.AddHours(1));
+
+        Assert.Equal(5m, await NumberAsync(stand));
+    }
+
+    /// <summary>
     /// The template has one version, so no project can have moved: an emptied cell must not make every load read the log of events since its window, which
     /// holds each sign-in.
     /// </summary>
