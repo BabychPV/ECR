@@ -420,6 +420,72 @@ public sealed class MonthColumnRoleLeakApiTests(SqlServerFixture sql)
         Assert.DoesNotContain(Digits(NovSecret), novemberBody, StringComparison.Ordinal);
     }
 
+    /// <summary>F334: a rule over November alone stops November. The stored check and the submission of October say nothing of it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "Q-17")]
+    public async Task A_rule_over_another_month_is_told_in_that_month_by_the_stored_check_and_the_submission()
+    {
+        const int nov = 202611;
+        const string ruleCode = "Q17NOVSTORED";
+        var s = await ArrangeAsync(from: Oct, to: Oct).ConfigureAwait(true);
+        await PutAsync(s, nov, "M11", NovSecret).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            db.ValidationRules.Add(new ValidationRule(
+                s.Doc.TableDefId, EcrCode.Create(ruleCode), ValidationSeverity.Error, scope: 1, $"[{s.ColumnCodes["M11"]}] <= 1000",
+                new LocalizedText(new Dictionary<string, string> { ["en"] = $"{ruleCode} exceeded" })));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        var (app2, admin) = await BootAsync(s, s.AdminName, flag: true).ConfigureAwait(true);
+        using var _c = app2;
+        using var _d = admin;
+        var (app, scoped) = await BootAsync(s, s.UserName, flag: true).ConfigureAwait(true);
+        using var _a = app;
+        using var _b = scoped;
+
+        // Both months are checked by a reader of both, so the stored checks hold all there is.
+        await ValidateAsync(admin, s).ConfigureAwait(true);
+        await ValidateAsync(admin, s, nov).ConfigureAwait(true);
+        var owner = await StoredAsync(admin, nov).ConfigureAwait(true);
+        Assert.True(owner.Body.Contains(ruleCode, StringComparison.Ordinal), $"{(int)owner.Status} {owner.Body}");
+        var october = await StoredAsync(scoped, Oct).ConfigureAwait(true);
+        Assert.True(october.Status == HttpStatusCode.OK, $"{(int)october.Status} {october.Body}");
+        Silent(october.Body);
+        Silent((await StoredAsync(scoped, nov).ConfigureAwait(true)).Body);
+
+        Silent((await SubmitAsync(scoped, nov).ConfigureAwait(true)).Body);
+        var submitted = await SubmitAsync(scoped, Oct).ConfigureAwait(true);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, $"{(int)submitted.Status} {submitted.Body}");
+        var refused = await SubmitAsync(admin, nov).ConfigureAwait(true);
+        Assert.True(
+            refused.Status == HttpStatusCode.UnprocessableEntity && refused.Body.Contains(ruleCode, StringComparison.Ordinal),
+            $"{(int)refused.Status} {refused.Body}");
+
+        static void Silent(string body)
+        {
+            Assert.DoesNotContain(ruleCode, body, StringComparison.Ordinal);
+            Assert.DoesNotContain(Digits(NovSecret), body, StringComparison.Ordinal);
+        }
+
+        async Task<(HttpStatusCode Status, string Body)> StoredAsync(HttpClient client, int periodKey)
+        {
+            using var response = await client.GetAsync(new Uri(
+                $"/api/v1/documents/{s.Doc.DocumentId}/validation?periodKey={periodKey}", UriKind.Relative)).ConfigureAwait(false);
+            return (response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+        }
+
+        async Task<(HttpStatusCode Status, string Body)> SubmitAsync(HttpClient client, int periodKey)
+        {
+            using var response = await client.PostAsJsonAsync(
+                new Uri($"/api/v1/documents/{s.Doc.DocumentId}/submit", UriKind.Relative),
+                new { sheetDefId = s.Doc.SheetDefId, periodKey, acknowledgeWarnings = true }).ConfigureAwait(false);
+            return (response.StatusCode, await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+        }
+    }
+
     private static async Task<string> ValidateAsync(HttpClient client, Scenario s, int periodKey = Oct)
     {
         using var response = await client.PostAsJsonAsync(
