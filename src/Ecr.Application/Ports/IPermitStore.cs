@@ -52,7 +52,12 @@ public interface IPermitStore
     /// <param name="take">Скільки місць повернути в переліку (рахуються всі).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="withPlaces">
-    /// The reader may not see all of a document: when the list is cut, <see cref="PermitUsagePage.AllPlaces"/> comes with it, for the numbers above it.
+    /// The reader may not see all of a document: a list longer than <paramref name="take"/> comes without its items, with
+    /// <see cref="PermitUsagePage.AllPlaces"/> instead. The caller chooses from them what the reader sees and asks again with <paramref name="only"/>.
+    /// </param>
+    /// <param name="only">
+    /// The items come only from these places of the table cells, the history of rows and the archive, and from every header field; the numbers are not
+    /// counted. <c>null</c> - from all places.
     /// </param>
     /// <returns>
     /// Відповідь і, для кожного рядка переліку (той самий порядок), періоди даних, за якими обробник перевіряє межі читання
@@ -60,7 +65,8 @@ public interface IPermitStore
     /// чинний (з фільтром — лише період фільтра); для шапки й сегмента поля шапки — <c>null</c>.
     /// </returns>
     public Task<PermitUsagePage> FindUsagesAsync(
-        long permitId, IReadOnlyCollection<int>? projectIds, int? periodKey, int take, CancellationToken ct, bool withPlaces = false);
+        long permitId, IReadOnlyCollection<int>? projectIds, int? periodKey, int take, CancellationToken ct, bool withPlaces = false,
+        IReadOnlyCollection<PermitPlace>? only = null);
 
     /// <summary>У скількох різних документах кожен із дозволів обраний значенням (шапка або комірка); одним запитом.</summary>
     /// <param name="permitIds">Дозволи.</param>
@@ -143,7 +149,7 @@ public sealed record PermitRowStat(int Count, decimal? Total);
 /// For the records of the history of rows: the document, a month of <c>ItemPeriods</c> and the column of the record to the same column in the version
 /// that month is on. A month without a line has the column of the record.
 /// </param>
-/// <param name="AllPlaces">The places of the whole list, asked for by <c>withPlaces</c>; <c>null</c> - not asked for, or the list is not cut.</param>
+/// <param name="AllPlaces">The places of the whole list instead of its items, asked for by <c>withPlaces</c>; <c>null</c> - not asked for, or the list is not cut.</param>
 public sealed record PermitUsagePage(
     Permits.Dto.PermitUsageDto Usage, IReadOnlyList<IReadOnlyList<int>?> ItemPeriods, IReadOnlyList<int?> ItemColumns,
     IReadOnlyList<PermitMonthColumn> MonthColumns, PermitPlaces? AllPlaces = null);

@@ -43,7 +43,7 @@ internal static class PermitDocumentCounts
         IPermitStore store, IAccessDecisionService access, AccessProfile profile, IReadOnlyCollection<long> permitIds,
         IReadOnlyCollection<int> projectIds, CancellationToken ct)
         => DocumentSheetVisibility.HasRestrictions(profile)
-            ? await SeenAsync(access, profile, await store.FindPlacesAsync(permitIds, projectIds, ct).ConfigureAwait(false), ct).ConfigureAwait(false)
+            ? await CountSeenAsync(access, profile, await store.FindPlacesAsync(permitIds, projectIds, ct).ConfigureAwait(false), ct).ConfigureAwait(false)
             : await store.CountUsedInDocumentsAsync(permitIds, projectIds, ct).ConfigureAwait(false);
 
     /// <summary>For types, by the header registry.</summary>
@@ -58,28 +58,51 @@ internal static class PermitDocumentCounts
         IPermitStore store, IAccessDecisionService access, AccessProfile profile, IReadOnlyCollection<int> headerRegistryDefIds,
         IReadOnlyCollection<int> projectIds, CancellationToken ct)
         => DocumentSheetVisibility.HasRestrictions(profile)
-            ? (await SeenAsync(access, profile, await store.FindTypePlacesAsync(headerRegistryDefIds, projectIds, ct).ConfigureAwait(false), ct)
+            ? (await CountSeenAsync(access, profile, await store.FindTypePlacesAsync(headerRegistryDefIds, projectIds, ct).ConfigureAwait(false), ct)
                 .ConfigureAwait(false)).ToDictionary(n => (int)n.Key, n => n.Value)
             : await store.CountTypeUsedInDocumentsAsync(headerRegistryDefIds, projectIds, ct).ConfigureAwait(false);
 
-    /// <summary>
-    /// For the list "Where used" of one permit: all documents and those with a record of the history, the places and the records of the history. A later
-    /// permit of a row is seen when its column is in one of its months, and counts once, as in the list.
-    /// </summary>
+    /// <summary>For the list "Where used" of one permit: those of its places the reader sees.</summary>
     /// <param name="access">Limits of the reader.</param>
     /// <param name="profile">Reader.</param>
     /// <param name="found">The places of the list.</param>
     /// <param name="ct">Cancellation token.</param>
-    public static async Task<(int Documents, int WithHistory, int Links, int HistoryLinks)> OfPlacesAsync(
+    public static Task<List<PermitPlace>> SeenAsync(
         IAccessDecisionService access, AccessProfile profile, PermitPlaces found, CancellationToken ct)
+        => SeenPlacesAsync(access, profile, found, every: true, ct);
+
+    /// <summary>How many lines of the list the places are. A later permit of a row is one, in however many of its months it is seen.</summary>
+    /// <param name="places">Places.</param>
+    public static int UsesOf(IEnumerable<PermitPlace> places)
     {
-        var seen = await SeenPlacesAsync(access, profile, found, every: true, ct).ConfigureAwait(false);
-        var history = seen.FindAll(p => p.IsHistory);
-        return (
-            seen.Select(p => p.DocumentId).Distinct().Count(),
-            history.Select(p => p.DocumentId).Distinct().Count(),
-            seen.Where(p => !p.IsHistory).Sum(p => p.Uses),
-            history.Where(p => p.SegmentId is null).Sum(p => p.Uses) + history.Select(p => p.SegmentId).OfType<int>().Distinct().Count());
+        var all = places.ToList();
+        return all.Where(p => p.SegmentId is null).Sum(p => p.Uses) + all.Select(p => p.SegmentId).OfType<int>().Distinct().Count();
+    }
+
+    /// <summary>
+    /// The places the first <paramref name="take"/> lines of the list are in, so that not every place of a much used permit is sent back to the database.
+    /// The order is that of <see cref="IPermitStore.FindUsagesAsync"/>: the document; the header, the cells, the history; the month, none for a later permit.
+    /// </summary>
+    /// <param name="places">Places the reader sees.</param>
+    /// <param name="take">Lines of the list.</param>
+    public static IReadOnlyCollection<PermitPlace> First(IEnumerable<PermitPlace> places, int take)
+    {
+        var first = new List<PermitPlace>();
+        var lines = 0;
+        foreach (var next in places
+            .GroupBy(p => (p.DocumentId, Kind: p.IsHistory ? 2 : p.ColumnDefId is null ? 0 : 1, Month: p.SegmentId is null ? p.PeriodKey ?? 0 : 0))
+            .OrderBy(g => g.Key))
+        {
+            if (lines >= take)
+            {
+                break;
+            }
+
+            first.AddRange(next);
+            lines += UsesOf(next);
+        }
+
+        return first;
     }
 
     /// <summary>For an entry of any registry: the documents in which the reader finds it. A permit is such an entry, and the questions are the same.</summary>
@@ -102,7 +125,7 @@ internal static class PermitDocumentCounts
         return [.. (await SeenDocumentsAsync(access, profile, found, ct).ConfigureAwait(false)).Select(p => p.DocumentId)];
     }
 
-    private static async Task<Dictionary<long, int>> SeenAsync(
+    private static async Task<Dictionary<long, int>> CountSeenAsync(
         IAccessDecisionService access, AccessProfile profile, PermitPlaces found, CancellationToken ct)
         => (await SeenDocumentsAsync(access, profile, found, ct).ConfigureAwait(false)).GroupBy(p => p.OwnerId).ToDictionary(g => g.Key, g => g.Count());
 

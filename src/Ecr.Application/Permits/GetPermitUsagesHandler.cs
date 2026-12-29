@@ -80,9 +80,36 @@ public sealed class GetPermitUsagesHandler(
             return new PermitUsageDto(permitId, 0, 0, false, []);
         }
 
+        var take = limit ?? DefaultLimit;
         var page = await permits.FindUsagesAsync(
-            permitId, projects, periodKey, limit ?? DefaultLimit, ct, withPlaces: DocumentSheetVisibility.HasRestrictions(profile)).ConfigureAwait(false);
-        return await WithoutHiddenCellsAsync(profile, page, ct).ConfigureAwait(false);
+            permitId, projects, periodKey, take, ct, withPlaces: DocumentSheetVisibility.HasRestrictions(profile)).ConfigureAwait(false);
+        if (page.AllPlaces is not { } all)
+        {
+            return await WithoutHiddenCellsAsync(profile, page, ct).ConfigureAwait(false);
+        }
+
+        // F300: the list is cut among the places this reader sees. Cut before that, it could be empty while the numbers above it are not.
+        var seen = await PermitDocumentCounts.SeenAsync(access, profile, all, ct).ConfigureAwait(false);
+        IReadOnlyList<PermitUsageItemDto> items = [];
+        if (seen.Count > 0)
+        {
+            var shown = await permits.FindUsagesAsync(
+                permitId, projects, periodKey, take, ct, only: PermitDocumentCounts.First(seen, take)).ConfigureAwait(false);
+            items = (await WithoutHiddenCellsAsync(profile, shown, ct).ConfigureAwait(false)).Items;
+        }
+
+        var history = seen.FindAll(p => p.IsHistory);
+        var links = PermitDocumentCounts.UsesOf(seen.Where(p => !p.IsHistory));
+        var historyLinks = PermitDocumentCounts.UsesOf(history);
+        return page.Usage with
+        {
+            DocumentCount = seen.Select(p => p.DocumentId).Distinct().Count(),
+            HistoryDocumentCount = history.Select(p => p.DocumentId).Distinct().Count(),
+            LinkCount = links,
+            HistoryLinkCount = historyLinks,
+            Truncated = links + historyLinks > items.Count,
+            Items = items,
+        };
     }
 
     /// <summary>
@@ -98,8 +125,7 @@ public sealed class GetPermitUsagesHandler(
     /// видно цьому читачу (ті самі дані сторінки, без нових запитів).
     /// F327: the column is asked for by its id, as on the page of the document. By code only the version of today is known, and a month before
     /// a move that renamed the column has the old code: its places were left out.
-    /// F300: the numbers are those of the places that stay, as in the list of permits; of a list that is cut, those of all its places, and it is cut only
-    /// when this reader has more of them than it shows.
+    /// F300: the numbers are those of the places that stay, as in the list of permits.
     /// </summary>
     private async Task<PermitUsageDto> WithoutHiddenCellsAsync(
         Security.AccessProfile profile, PermitUsagePage page, CancellationToken ct)
@@ -144,14 +170,7 @@ public sealed class GetPermitUsagesHandler(
 
         var removed = usage.Items.Count - kept.Count;
         var (documents, withHistory) = (usage.DocumentCount, usage.HistoryDocumentCount);
-        var (links, historyLinks) = (usage.LinkCount - (removed - removedHistory), usage.HistoryLinkCount - removedHistory);
-        var truncated = usage.Truncated;
-        if (page.AllPlaces is { } all)
-        {
-            (documents, withHistory, links, historyLinks) = await PermitDocumentCounts.OfPlacesAsync(access, profile, all, ct).ConfigureAwait(false);
-            truncated = links + historyLinks > kept.Count;
-        }
-        else if (removed > 0)
+        if (removed > 0)
         {
             documents = kept.Select(i => i.DocumentId).Distinct().Count();
             withHistory = kept.Where(i => string.Equals(i.Kind, PermitUsageKinds.History, StringComparison.Ordinal))
@@ -163,9 +182,8 @@ public sealed class GetPermitUsagesHandler(
         {
             DocumentCount = documents,
             HistoryDocumentCount = withHistory,
-            LinkCount = links,
-            HistoryLinkCount = historyLinks,
-            Truncated = truncated,
+            LinkCount = usage.LinkCount - (removed - removedHistory),
+            HistoryLinkCount = usage.HistoryLinkCount - removedHistory,
             Items = kept,
         };
     }
