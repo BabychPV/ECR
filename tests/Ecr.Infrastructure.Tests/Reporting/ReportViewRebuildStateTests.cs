@@ -8,7 +8,6 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Reporting;
 using Ecr.TestKit;
-using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 using Xunit.Abstractions;
@@ -23,9 +22,6 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 [Trait("Requirement", "F336")]
 public sealed class ReportViewRebuildStateTests(ITestOutputHelper output) : IAsyncLifetime
 {
-    /// <summary>The number of a <see cref="SqlException"/> when the client has waited long enough.</summary>
-    private const int TimedOut = -2;
-
     private const string Older = "{\"k\":\"jobs.reportViews.older\"}";
 
     private readonly SqlServerFixture _sql = SqlServerFixture.WithOwnDatabase("_rvb");
@@ -182,34 +178,14 @@ public sealed class ReportViewRebuildStateTests(ITestOutputHelper output) : IAsy
 
     private async Task AssertStateAsync(string expected)
     {
-        Assert.Equal(expected, Assert.Single(await ViewStatesAsync()).State);
         await using var db = _sql.CreateContext();
+        Assert.Equal(expected, Assert.Single(await DatasetViewStates.ReadAsync(db, output)).State);
 
         // The list asks the same question.
         var item = Assert.Single(await new ReportDatasetStore(db).ListAsync(null, false, default));
         Assert.Equal(expected == "Rebuilding", item.ViewsRebuildingSince is not null);
         Assert.Equal(expected == "RebuildFailed", item.ViewsRebuildFailedAt is not null);
         Assert.Equal(DateTimeKind.Utc, (item.ViewsRebuildingSince ?? item.ViewsRebuildFailedAt ?? DateTime.UtcNow).Kind);
-    }
-
-    /// <summary>
-    /// The state of the views. The product gives the question two seconds (<see cref="ReportDatasetViewGenerator.ViewStateTimeoutSeconds"/>) and is asked again
-    /// later; on a busy server the test asks again too. ⛔ Five times at most: a question that is always too slow stays red.
-    /// </summary>
-    private async Task<IReadOnlyList<DatasetViewState>> ViewStatesAsync()
-    {
-        for (var attempt = 1; ; attempt++)
-        {
-            await using var db = _sql.CreateContext();
-            try
-            {
-                return await new ReportDatasetViewGenerator(db).ViewStatesAsync(default);
-            }
-            catch (SqlException e) when (e.Number == TimedOut && attempt < 5)
-            {
-                output.WriteLine(FormattableString.Invariant($"VIEW-STATE attempt {attempt} timed out"));
-            }
-        }
     }
 
     private async Task AddAsync(string run)
