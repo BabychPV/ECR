@@ -16,7 +16,8 @@ namespace Ecr.Scripting.Tests;
 /// </remarks>
 public sealed class ScriptOptimizerTests
 {
-    private const string Generated = """
+    // F349: the line ends of this file depend on the checkout (CRLF or LF), so the text does not take them from it.
+    private static readonly string Generated = """
         rows from T1
             where (row.S == "RUN" && row.F == "LPG")
                || (row.S == "RUN" && row.F == "DIESEL")
@@ -32,7 +33,7 @@ public sealed class ScriptOptimizerTests
         output A : t = EF_[Category] * row.V / k2_Factor_ + k3_Shift_;
         output B : t = CONTAINS(row.Name, "x") ? EF_[Category] : 0;
         output C : t = CONTAINS(row.Name, "x") ? 1 : k5_Unit_;
-        """;
+        """.ReplaceLineEndings("\n");
 
     private static readonly string[] Columns = ["A", "B", "C"];
 

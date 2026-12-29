@@ -58,8 +58,8 @@ public static class DependencyInjection
             // падало б аж у SqlConnection із «ConnectionString property has
             // not been initialized» — без натяку, де саме шукати.
             throw new InvalidOperationException(
-                "Рядок підключення 'Ecr' не заданий. Він береться зі змінної оточення " +
-                "ECR_ConnectionStrings__Ecr і НЕ зберігається в appsettings.json (D-11).");
+                "The connection string 'Ecr' is not set. It is read from the environment variable " +
+                "ECR_ConnectionStrings__Ecr and is NOT kept in appsettings.json (D-11).");
         }
 
         // ⛔ AN-106 (P1-01, аудит 2026-10-09b): `Max Pool Size` ніде не задавався — діяв дефолт

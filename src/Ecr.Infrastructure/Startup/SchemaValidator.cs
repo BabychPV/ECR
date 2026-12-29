@@ -330,9 +330,9 @@ public sealed class SchemaValidator(
         if (stamps.Count > 0 && stamps[0].StartsWith(SchemaReleaseIncompletePrefix, StringComparison.Ordinal))
         {
             return Incompatible(
-                $"Оновлення схеми бази до {stamps[0][SchemaReleaseIncompletePrefix.Length..]} почато і не завершено " +
-                "(крок 2 deploy-ecr.ps1 упав посередині, частину скриптів каталогу Sql не накочено). Старт зупинено — " +
-                "повторіть deploy-ecr.ps1 зі схемою, без -SkipSchema (runbook §8).").Message;
+                $"The update of the database schema to {stamps[0][SchemaReleaseIncompletePrefix.Length..]} was started and not finished " +
+                "(step 2 of deploy-ecr.ps1 failed midway, a part of the scripts of the folder Sql has not run). The start is stopped - " +
+                "run deploy-ecr.ps1 again with the schema, without -SkipSchema (runbook, section 8).").Message;
         }
 
         if (stamps.Count == 0 || !Version.TryParse(stamps[0], out var stamped))
@@ -344,23 +344,23 @@ public sealed class SchemaValidator(
         var build = new Version(code.Major, code.Minor, Math.Max(code.Build, 0));
         return schema > build
             ? Incompatible(
-                $"Схему бази накочено пакетом {schema}, а ця збірка — {build}: старий код на новішій схемі " +
-                $"(скрипти каталогу Sql поза міграціями EF). Старт зупинено — оновіть цей вузол пакетом {schema} " +
-                "(deploy-ecr.ps1 -SkipSchema, runbook §8).").Message
+                $"The database schema comes from package {schema}, and this build is {build}: old code on a newer schema " +
+                $"(scripts of the folder Sql outside the EF migrations). The start is stopped - update this node with package {schema} " +
+                "(deploy-ecr.ps1 -SkipSchema, runbook, section 8).").Message
             : null;
     }
 
     private static string UnknownMigrationsText(List<string> unknown)
-        => $"У базі є міграції, яких немає у збірці: {string.Join(", ", unknown)}. " +
-           "Схоже на відкат версії застосунку на новішу базу. Старт зупинено.";
+        => $"The database has migrations that this build does not have: {string.Join(", ", unknown)}. " +
+           "It looks like an older version of the application on a newer database. The start is stopped.";
 
-    // ⚠ Початок речення «Схема БД застаріла» — той самий, що давав
+    // ⚠ Початок речення «The database schema is out of date» — той самий, що давав
     // старий крок `StartupSequence.ApplySchemaModeAsync`: на нього
     // спирається тест реального старту (`StartupSchemaCheckTests`).
     private static string PendingMigrationsText(List<string> pending)
-        => $"Схема БД застаріла: не застосовано міграцій — {pending.Count} ({string.Join(", ", pending)}). " +
-           "У режимі Validate застосунок не стартує: працювати на невідповідній схемі " +
-           "гірше, ніж не працювати (D-66).";
+        => $"The database schema is out of date: migrations not applied - {pending.Count} ({string.Join(", ", pending)}). " +
+           "In the mode Validate the application does not start: to work on a schema that does not fit " +
+           "is worse than not to work (D-66).";
 
     /// <summary>Стан міграцій.</summary>
     private async Task ValidateMigrationsAsync(string startupMode, CancellationToken ct)

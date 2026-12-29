@@ -13,7 +13,7 @@ namespace Ecr.Infrastructure.Jobs;
 /// <para>
 /// ⚠ Життєвий цикл рядка: <see cref="SaveAsync"/> — ДО планування триґера; <see cref="UpdateAsync"/> — на кожному злитті
 /// (тіло, ранній старт); <see cref="DeleteAsync"/> — коли задача стартує (<see cref="QuartzJobAdapter"/>) чи її знято
-/// (скасування, витіснення). Що лишилось — <see cref="ClaimOrphansAsync"/> на старті процесу.
+/// (скасування, витіснення). Що лишилось — <see cref="OrphansAsync"/> на старті процесу.
 /// </para>
 /// <para>
 /// ⚠ Запити до бази — лише для задач, які цей процес справді записав (<see cref="Tracked"/>): звичайні постановки (формули
@@ -101,10 +101,10 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
     }
 
     /// <summary>
-    /// Забирає (видаляє й повертає) постановки, чий процес-власник зник, не стартувавши задачі.
+    /// Постановки, чий процес-власник зник, не стартувавши задачі; кожну забирає <see cref="ClaimAsync"/>.
     /// </summary>
     /// <param name="ct">Скасування.</param>
-    /// <returns>Постановки, які треба поставити знову.</returns>
+    /// <returns>Задачі, які треба поставити знову.</returns>
     /// <remarks>
     /// <para>
     /// ⚠ Власника видно з <c>itg.JobProgress</c> тієї самої задачі (рядок-дзеркало пишеться ДО цього рядка):
@@ -116,9 +116,12 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
     /// лишився (збій видалення) — видаляється БЕЗ повтору: виконана чи злита робота не повторюється.</item>
     /// </list>
     /// </para>
-    /// <para>⚠ <c>DELETE … OUTPUT</c> — атомарне взяття: два інстанси, що стартують разом, не поставлять одне двічі.</para>
+    /// <para>
+    /// F347: only the keys, and each row is taken right before its job is queued. All rows used to be taken at once, so when the database went away
+    /// in the middle, the rest was in no table and in no queue.
+    /// </para>
     /// </remarks>
-    public async Task<IReadOnlyList<PendingDelayedJobRow>> ClaimOrphansAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<string>> OrphansAsync(CancellationToken ct)
     {
         await db.Database.ExecuteSqlAsync(
                 $"""
@@ -130,20 +133,38 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
                 ct)
             .ConfigureAwait(false);
 
+        return await db.Database
+            .SqlQuery<string>(
+                $"""
+                SELECT p.JobId AS [Value] FROM itg.PendingDelayedJob AS p
+                WHERE NOT EXISTS (SELECT 1 FROM itg.JobProgress AS j
+                                  WHERE j.JobId = p.JobId AND j.[State] IN (N'Queued', N'Running'))
+                """)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>Takes one orphan (deletes and returns it).</summary>
+    /// <param name="jobId">The job, from <see cref="OrphansAsync"/>.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>The row; <c>null</c> - another instance that starts at the same time has taken it (<c>DELETE … OUTPUT</c> is atomic).</returns>
+    public async Task<PendingDelayedJobRow?> ClaimAsync(string jobId, CancellationToken ct)
+    {
         var claimed = await db.Database
             .SqlQuery<PendingDelayedJobRow>(
                 $"""
                 DELETE p
                 OUTPUT deleted.JobId, deleted.JobCode, deleted.Payload, deleted.DueAt, deleted.CreatedByUserId
                 FROM itg.PendingDelayedJob AS p
-                WHERE NOT EXISTS (SELECT 1 FROM itg.JobProgress AS j
+                WHERE p.JobId = {jobId}
+                  AND NOT EXISTS (SELECT 1 FROM itg.JobProgress AS j
                                   WHERE j.JobId = p.JobId AND j.[State] IN (N'Queued', N'Running'));
                 """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         // ⚠ L3-01: SqlQuery в ad-hoc тип оминає конвертер UTC — строк приходить Unspecified.
-        return [.. claimed.Select(r => r with { DueAt = DateTime.SpecifyKind(r.DueAt, DateTimeKind.Utc) })];
+        return claimed.Count == 0 ? null : claimed[0] with { DueAt = DateTime.SpecifyKind(claimed[0].DueAt, DateTimeKind.Utc) };
     }
 
     /// <summary>Повертає рядок, який не вдалося поставити знову (наступний старт спробує ще раз).</summary>
@@ -164,7 +185,7 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
     }
 }
 
-/// <summary>Забрана відкладена постановка (<see cref="QuartzDelayedJobStore.ClaimOrphansAsync"/>).</summary>
+/// <summary>Забрана відкладена постановка (<see cref="QuartzDelayedJobStore.ClaimAsync"/>).</summary>
 /// <param name="JobId">Задача процесу, що зник.</param>
 /// <param name="JobCode">Код задачі.</param>
 /// <param name="Payload">Злите тіло.</param>

@@ -59,7 +59,7 @@ public sealed class StartupSchemaCheckTests(SqlServerFixture sql)
             Assert.NotNull(failure);
 
             var reason = Flatten(failure).OfType<InvalidOperationException>()
-                .FirstOrDefault(e => e.Message.Contains("Схема БД застаріла", StringComparison.Ordinal));
+                .FirstOrDefault(e => e.Message.Contains("The database schema is out of date", StringComparison.Ordinal));
 
             Assert.True(reason is not null, $"Старт не зупинено перевіркою схеми; отримано: {failure}");
 

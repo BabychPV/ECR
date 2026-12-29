@@ -178,7 +178,7 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
 
         // Новий текст FG (DOCVALUE за назвами показників) — у каталозі; спершу НЕ звірений.
         var path = Path.Combine(_catalog, "scripts", fg.Name + ".ecrs");
-        var newText = "// fx-flert-fg-new-version: DOCVALUE by indicator names\n" + await File.ReadAllTextAsync(path);
+        var newText = "// fx-flert-fg-new-version: DOCVALUE by indicator names\n" + (await File.ReadAllTextAsync(path)).ReplaceLineEndings("\n"); // F349: CRLF in some checkouts
         await File.WriteAllTextAsync(path, newText);
 
         var refused = await CliAsync([.. common, "--apply"]);
@@ -246,7 +246,7 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
         var code = $"{sg.Code}_{_tag}";
         var (oldId, oldNumber, _) = await PublishedOnAsync(code, sg.EffectiveFrom);
         var path = Path.Combine(_catalog, "scripts", sg.Name + ".ecrs");
-        var newText = "// another SG text\n" + await File.ReadAllTextAsync(path);
+        var newText = "// another SG text\n" + (await File.ReadAllTextAsync(path)).ReplaceLineEndings("\n"); // F349: CRLF in some checkouts
         await File.WriteAllTextAsync(path, newText);
         var manifest = Path.Combine(_catalog, FlertCatalog.ManifestFile);
         await File.WriteAllTextAsync(manifest, (await File.ReadAllTextAsync(manifest)).Replace(
