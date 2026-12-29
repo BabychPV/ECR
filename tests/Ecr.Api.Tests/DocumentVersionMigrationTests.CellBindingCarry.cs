@@ -245,16 +245,25 @@ public sealed partial class DocumentVersionMigrationTests
     /// While the move runs a person connects its cell of the new version to another source, and saves only when the move has come to the bindings. The move
     /// waits for the save, leaves that source alone and names the one that is lost, although the preview had nothing to tell.
     /// </summary>
-    /// <remarks>Mutation: do not hold the tables - the move plans without the open save, and then its insert breaks the unique index or copies nothing and says nothing.</remarks>
-    [Fact]
+    /// <param name="writesMapping">
+    /// The person also writes to a mapping that the move takes along, after the lock, as every save of a cell source does. Two seconds are enough for that:
+    /// the move must not hold the mapping while it waits for the lock.
+    /// </param>
+    /// <remarks>
+    /// Mutations: do not hold the tables - the move plans without the open save, and then its insert breaks the unique index or copies nothing and says nothing;
+    /// hold them only after the mappings are written - the person and the move wait for each other.
+    /// </remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F342")]
-    public async Task A_source_connected_by_a_person_during_the_move_stays_and_the_loss_is_named()
+    public async Task A_source_connected_by_a_person_during_the_move_stays_and_the_loss_is_named(bool writesMapping)
     {
         var s = await ArrangeAsync(Target.ColumnRenamed, extraPermission: "Document.View", periodKey: 209909).ConfigureAwait(true);
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
-        await BindAsync(db, s, s.Doc.TableDefId, s.Doc.ColumnDefIds[1], "R1").ConfigureAwait(true);
+        var mapping = await BindAsync(db, s, s.Doc.TableDefId, s.Doc.ColumnDefIds[1], "R1").ConfigureAwait(true);
         var there = s.TargetColumns["C2"];
 
         var watch = new CarryWatch();
@@ -275,10 +284,19 @@ public sealed partial class DocumentVersionMigrationTests
 
         var move = ReportAsync(client, s, dryRun: false, renames);
         await Task.WhenAny(watch.Reached, move).WaitAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(true);
+        if (writesMapping)
+        {
+            Assert.Equal(1, await person.Database
+                .ExecuteSqlAsync($"SET LOCK_TIMEOUT 2000; UPDATE ext.EntityFieldMap SET SourceField = SourceField WHERE Id = {mapping};").ConfigureAwait(true));
+        }
+
         await save.CommitAsync().ConfigureAwait(true);
         var report = await move.ConfigureAwait(true);
 
         Assert.True(watch.Reached.IsCompleted);
+        Assert.Equal(
+            s.TargetColumns["C1"],
+            await db.EntityFieldMaps.AsNoTracking().Where(m => m.Id == mapping).Select(m => m.TargetColumnDefId).SingleAsync().ConfigureAwait(true));
         Assert.Equal("PiSourceTaken", Assert.Single(LostSources(report)).GetProperty("kind").GetString());
         Assert.Contains(report.GetProperty("warnings").EnumerateArray(), w => w.GetProperty("code").GetString() == "piSourcesLost");
         Assert.Equal(other, Assert.Single(await BindingsAsync(db, there).ConfigureAwait(true)).EntityFieldMapId);
