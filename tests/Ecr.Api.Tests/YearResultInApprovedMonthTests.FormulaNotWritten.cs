@@ -35,23 +35,9 @@ public sealed partial class YearResultInApprovedMonthTests
         var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
         await AddDoubledColumnAsync(w);
         var ownRow = read == "own row";
-        var reader = read switch
-        {
-            "table" => await AddReaderSheetAsync(w, "DBL"),
-            "other table" => await AddReaderSheetAsync(w, "XT2", await AddOtherTableAsync(w)),
-            _ => await ReadDoubledInOwnRowAsync(w),
-        };
+        var reader = await AddReaderOfFormulaAsync(w, read);
         var gate = new FormulaGate();
-        using var app = new EcrApiFactory(sql)
-        {
-            Settings = new Dictionary<string, string> { [EditAutoRecalculation.EnabledKey] = "false" },
-            ExtraServices = services =>
-            {
-                services.AddSingleton(gate);
-                services.AddScoped<FormulaRecalculationJob>();
-                services.AddScoped<IFormulaRecalculationJob, GatedFormulaJob>();
-            },
-        };
+        using var app = AppWith(gate);
         using var worker = await SignInAsync(app, await RecalculatorAsync(w));
         await PatchCommonAsync(app, worker, w, "TYPED", 1m);
         await RecalculateSheetAsync(app, worker, w, null);
@@ -80,13 +66,68 @@ public sealed partial class YearResultInApprovedMonthTests
         var submitted = await SubmitMayAsync(worker, w, reader);
         Assert.True(submitted.Status == HttpStatusCode.NoContent, $"{(int)submitted.Status} {submitted.Body}");
 
-        static void AssertRefused((HttpStatusCode Status, string Body) answer, string key)
-            => Assert.True(
-                answer.Status == HttpStatusCode.UnprocessableEntity && answer.Body.Contains(key, StringComparison.Ordinal),
-                $"expected 422 {key}: {(int)answer.Status} {answer.Body}");
-
         async Task<decimal?> ReadAsync() => ownRow ? (await NumbersOfMayAsync(w)).First : (await NumbersOfMayAsync(w)).Second;
     }
+
+    /// <summary>
+    /// The same edit, but the job of the formula fails for good: nothing holds the year any more, the formula keeps its old number, and the edit itself has
+    /// marked nothing. Then the failed job marks May (<c>FailedFormulaJobMarks</c>), and the submission is refused until the document is calculated again.
+    /// Mutation: <c>ReaderMonthMarks.SpoilAsync</c> without the common columns that formulas write - May is submitted with the old number.
+    /// </summary>
+    /// <param name="read">As in <see cref="A_month_that_reads_a_formula_is_not_submitted_before_the_formula_is_written"/>.</param>
+    [Theory]
+    [Trait("Finding", "F338")]
+    [InlineData("table")]
+    [InlineData("other table")]
+    [InlineData("own row")]
+    public async Task A_month_that_reads_a_formula_is_not_submitted_after_the_job_of_the_formula_failed(string read)
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        await AddDoubledColumnAsync(w);
+        var reader = await AddReaderOfFormulaAsync(w, read);
+        var gate = new FormulaGate();
+        using var app = AppWith(gate);
+        using var worker = await SignInAsync(app, await RecalculatorAsync(w));
+        await PatchCommonAsync(app, worker, w, "TYPED", 1m);
+        await RecalculateSheetAsync(app, worker, w, null);
+
+        gate.Fails = true;
+        await PatchCommonAsync(app, worker, w, "TYPED", 5m);
+        gate.Fails = false;
+
+        Assert.True(gate.Failed > 0, "The job of the formula did not run.");
+        Assert.Equal(2m, await DoubledAsync(worker, w));
+        AssertRefused(await SubmitMayAsync(worker, w, reader), "err.ECR-SUB-4221.stale");
+
+        await RecalculateSheetAsync(app, worker, w, null);
+        Assert.Equal(10m, await DoubledAsync(worker, w));
+        var submitted = await SubmitMayAsync(worker, w, reader);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, $"{(int)submitted.Status} {submitted.Body}");
+    }
+
+    private static void AssertRefused((HttpStatusCode Status, string Body) answer, string key)
+        => Assert.True(
+            answer.Status == HttpStatusCode.UnprocessableEntity && answer.Body.Contains(key, StringComparison.Ordinal),
+            $"expected 422 {key}: {(int)answer.Status} {answer.Body}");
+
+    /// <summary>The sheet whose result of May takes a formula of TYPED.</summary>
+    private static async Task<int> AddReaderOfFormulaAsync(World w, string read) => read switch
+    {
+        "table" => await AddReaderSheetAsync(w, "DBL"),
+        "other table" => await AddReaderSheetAsync(w, "XT2", await AddOtherTableAsync(w)),
+        _ => await ReadDoubledInOwnRowAsync(w),
+    };
+
+    private EcrApiFactory AppWith(FormulaGate gate) => new(sql)
+    {
+        Settings = new Dictionary<string, string> { [EditAutoRecalculation.EnabledKey] = "false" },
+        ExtraServices = services =>
+        {
+            services.AddSingleton(gate);
+            services.AddScoped<FormulaRecalculationJob>();
+            services.AddScoped<IFormulaRecalculationJob, GatedFormulaJob>();
+        },
+    };
 
     /// <summary>A result of May in the first sheet: DBL of its own row, plus one.</summary>
     private static async Task<int> ReadDoubledInOwnRowAsync(World w)
@@ -155,10 +196,24 @@ public sealed partial class YearResultInApprovedMonthTests
         await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Status = {(int)status} WHERE Id = {w.Doc.TemplateVersionId}");
     }
 
-    /// <summary>Holds the job of the formulas while <see cref="Open"/> has not ended.</summary>
+    /// <summary>Holds the job of the formulas while <see cref="Open"/> has not ended, or lets it fail.</summary>
     private sealed class FormulaGate
     {
+        private int _failed;
+
         public TaskCompletionSource? Open { get; set; }
+
+        /// <summary>Every job fails, with an error that is not tried again.</summary>
+        public bool Fails { get; set; }
+
+        /// <summary>How many have failed.</summary>
+        public int Failed => _failed;
+
+        public void Fail()
+        {
+            Interlocked.Increment(ref _failed);
+            throw new InsufficientExecutionStackException("The job of the formulas fails for good.");
+        }
     }
 
     private sealed class GatedFormulaJob(FormulaRecalculationJob job, FormulaGate gate) : IFormulaRecalculationJob
@@ -169,6 +224,11 @@ public sealed partial class YearResultInApprovedMonthTests
             if (gate.Open is { } open)
             {
                 await open.Task.WaitAsync(ct);
+            }
+
+            if (gate.Fails)
+            {
+                gate.Fail();
             }
 
             await job.ExecuteAsync(payload, progress, ct);
