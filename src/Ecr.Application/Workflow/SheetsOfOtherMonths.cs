@@ -45,21 +45,74 @@ public static class SheetsOfOtherMonths
             return (sheet, _) => [sheet];
         }
 
-        var templateId = await documents.FindTemplateIdAsync(documentId, ct).ConfigureAwait(false);
-        var versions = new Dictionary<int, int>();
-        foreach (var month in asked.Select(c => c.PeriodKey).OfType<int>().Distinct())
+        return await FindAsync(
+            [.. today.Sheets, .. others], new() { [periodKey] = today.TemplateVersionId }, asked, scope.ProjectId, documentId, documents, timeline, columnPaths, ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// The same for sheets that a kept text names: each of them stands on the version it was written down in, which may not be the one its month is on today. A
+    /// sheet of a version that the project uses no more is found by its code.
+    /// </summary>
+    /// <param name="profile">Rights of the person.</param>
+    /// <param name="scope">Limits of the person in the document, for no month.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="named">Sheets of the text with the months they are asked for; <c>null</c> - not known which.</param>
+    /// <param name="documents">Documents.</param>
+    /// <param name="timeline">Versions by month.</param>
+    /// <param name="columnPaths">Lineage of the tables.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>As <see cref="LoadAsync"/>.</returns>
+    public static async Task<Func<int, int?, IReadOnlyList<int>?>> OfTextAsync(
+        AccessProfile profile, DocumentReadScope scope, long documentId, IReadOnlyCollection<(int SheetDefId, string Code, int? PeriodKey)> named,
+        IDocumentStore documents, IProjectVersionTimeline timeline, IColumnPathMapper columnPaths, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(scope);
+        ArgumentNullException.ThrowIfNull(named);
+        ArgumentNullException.ThrowIfNull(documents);
+        ArgumentNullException.ThrowIfNull(timeline);
+        ArgumentNullException.ThrowIfNull(columnPaths);
+        var sheets = scope.Snapshot.Sheets;
+        var known = sheets.Select(s => s.Id).ToHashSet();
+        if (!DocumentSheetVisibility.HasRestrictions(profile)
+            || (named.All(n => known.Contains(n.SheetDefId)) && sheets.Select(s => s.TemplateVersionId).Distinct().Count() < 2))
         {
-            versions[month] = await timeline.VersionOfAsync(scope.ProjectId, templateId, month, ct).ConfigureAwait(false);
+            return (sheet, _) => [sheet];
         }
 
-        var tables = today.Sheets.Where(s => asked.Exists(c => c.SheetDefId == s.Id)).ToDictionary(s => s.Id, s => s.Tables.Select(t => t.Id).ToList());
-        var lineage = versions.Values.Any(v => v != today.TemplateVersionId) || asked.Exists(c => c.PeriodKey is null)
+        var codes = named.Where(n => !known.Contains(n.SheetDefId)).DistinctBy(n => n.SheetDefId).ToDictionary(n => n.SheetDefId, n => n.Code);
+        return await FindAsync(sheets, [], [.. named.Select(n => (n.SheetDefId, n.PeriodKey))], scope.ProjectId, documentId, documents, timeline, columnPaths, ct, codes)
+            .ConfigureAwait(false);
+    }
+
+    private static async Task<Func<int, int?, IReadOnlyList<int>?>> FindAsync(
+        IReadOnlyList<SheetDef> sheets, Dictionary<int, int> versionOfMonth, IReadOnlyCollection<(int SheetDefId, int? PeriodKey)> asked, int projectId,
+        long documentId, IDocumentStore documents, IProjectVersionTimeline timeline, IColumnPathMapper columnPaths, CancellationToken ct,
+        Dictionary<int, string>? codes = null)
+    {
+        var templateId = await documents.FindTemplateIdAsync(documentId, ct).ConfigureAwait(false);
+        foreach (var month in asked.Select(c => c.PeriodKey).OfType<int>().Distinct().Where(m => !versionOfMonth.ContainsKey(m)).ToList())
+        {
+            versionOfMonth[month] = await timeline.VersionOfAsync(projectId, templateId, month, ct).ConfigureAwait(false);
+        }
+
+        var byId = sheets.ToDictionary(s => s.Id);
+        int? VersionOf(int? month) => month is { } m ? versionOfMonth.GetValueOrDefault(m) : null;
+        var tables = asked.Where(c => byId.TryGetValue(c.SheetDefId, out var s) && VersionOf(c.PeriodKey) != s.TemplateVersionId).Select(c => c.SheetDefId).Distinct()
+            .ToDictionary(id => id, id => byId[id].Tables.Select(t => t.Id).ToList());
+        var lineage = tables.Count > 0
             ? await columnPaths.TableLineageAsync([.. tables.Values.SelectMany(t => t)], documentId, ct).ConfigureAwait(false)
             : new Dictionary<int, IReadOnlyList<int>>();
         return (sheet, month) =>
         {
-            int? version = month is { } m ? (m == periodKey ? today.TemplateVersionId : versions.GetValueOrDefault(m)) : null;
-            if (version == today.TemplateVersionId)
+            var version = VersionOf(month);
+            if (!byId.TryGetValue(sheet, out var self))
+            {
+                List<int> same = [.. sheets.Where(s => (version is null || s.TemplateVersionId == version) && s.Code == codes?.GetValueOrDefault(sheet)).Select(s => s.Id)];
+                return same.Count == 0 ? null : same;
+            }
+
+            if (version == self.TemplateVersionId)
             {
                 return [sheet];
             }
@@ -67,7 +120,8 @@ public static class SheetsOfOtherMonths
             var linked = tables.GetValueOrDefault(sheet, []).SelectMany(t => lineage.GetValueOrDefault(t, [])).ToHashSet();
             List<int> there =
             [
-                .. others.Where(s => (version is null || s.TemplateVersionId == version) && s.Tables.Any(t => linked.Contains(t.Id))).Select(s => s.Id),
+                .. sheets.Where(s => s.TemplateVersionId != self.TemplateVersionId && (version is null || s.TemplateVersionId == version)
+                                     && s.Tables.Any(t => linked.Contains(t.Id))).Select(s => s.Id),
             ];
             return there.Count == 0 ? null : [.. there, sheet];
         };

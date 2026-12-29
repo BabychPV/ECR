@@ -186,6 +186,8 @@ public sealed class GetWorkflowHistoryHandlerTests
                   : EditDecision.Deny(EditDenyReason.NoGrant));
         access.DocumentProjectIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns((int?)AccessBuilder.ProjectId);
 
-        return new GetWorkflowHistoryHandler(workflow, access, user, router);
+        return new GetWorkflowHistoryHandler(
+            workflow, access, user,
+            new OutOfDateReasons(Substitute.For<IDocumentStore>(), Substitute.For<IProjectVersionTimeline>(), Substitute.For<IColumnPathMapper>()), router);
     }
 }
