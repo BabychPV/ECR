@@ -18,25 +18,17 @@ public sealed class ChangedNamesTests
     /// </summary>
     /// <param name="first">Month of the version that is added first.</param>
     /// <param name="second">Month of the other one.</param>
-    /// <param name="together">Both added to one object, or two objects put together.</param>
     [Theory]
     [Trait("Finding", "table-month-reads")]
-    [InlineData(1, 2, false)]
-    [InlineData(2, 1, false)]
-    [InlineData(1, 2, true)]
-    [InlineData(2, 1, true)]
-    public void A_code_that_is_another_month_in_another_version_keeps_both_months(int first, int second, bool together)
+    [InlineData(1, 2)]
+    [InlineData(2, 1)]
+    public void A_code_that_is_another_month_in_another_version_keeps_both_months(int first, int second)
     {
         var changed = new ChangedNames();
         foreach (var month in new[] { first, second })
         {
-            var to = together ? changed : new ChangedNames();
             var (snapshot, column) = Version((byte)month);
-            to.AddMonth(snapshot, column, byTable: false);
-            if (!together)
-            {
-                changed.Add(to);
-            }
+            changed.AddMonth(snapshot, column, byTable: false);
         }
 
         Assert.True(IsRead(changed, taken: 1));
@@ -44,11 +36,39 @@ public sealed class ChangedNamesTests
         Assert.False(IsRead(changed, taken: 3));
     }
 
+    /// <summary>
+    /// The text is not known to name all it takes. A row that was there before is asked by the names and their months; a new row, and a text that cannot be
+    /// read, stand for any column. Mutation: <c>named</c> not asked - the first case is red; <c>newRow</c> not asked - the third.
+    /// </summary>
+    /// <param name="named">Name in the text; <c>null</c> - the text cannot be read.</param>
+    /// <param name="taken">Month it is taken for; January changed.</param>
+    /// <param name="newRow">The table got a row.</param>
+    /// <param name="expected">The month is out of date.</param>
+    [Theory]
+    [Trait("Finding", "table-month-reads")]
+    [InlineData("QTY", 3, false, false)]
+    [InlineData("QTY", 1, false, true)]
+    [InlineData("QTY", 3, true, true)]
+    [InlineData("OTHER", 1, false, false)]
+    [InlineData(null, 3, false, true)]
+    public void A_table_read_whole_is_asked_by_the_names_of_the_text(string? named, int taken, bool newRow, bool expected)
+    {
+        var changed = new ChangedNames();
+        var (snapshot, column) = Version(1);
+        changed.AddMonth(snapshot, column, byTable: false);
+
+        Assert.Equal(
+            expected,
+            changed.IsReadFromIn(
+                "T", read: null, named is null ? null : new HashSet<string>(StringComparer.OrdinalIgnoreCase) { named },
+                _ => new MonthIndexes(new HashSet<int> { taken }, new HashSet<int>(), Unknown: false), month: 3, newRow));
+    }
+
     /// <summary>Whether March is out of date for a script that takes <c>T.QTY[taken]</c>.</summary>
     private static bool IsRead(ChangedNames changed, int taken)
         => changed.IsReadFromIn(
-            "T", new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "QTY" },
-            _ => new MonthIndexes(new HashSet<int> { taken }, new HashSet<int>(), Unknown: false), month: 3);
+            "T", new HashSet<string>(StringComparer.OrdinalIgnoreCase) { "QTY" }, named: null,
+            _ => new MonthIndexes(new HashSet<int> { taken }, new HashSet<int>(), Unknown: false), month: 3, newRow: false);
 
     /// <summary>A version whose column <c>V</c> is the given month of <c>QTY</c>.</summary>
     private static (TemplateVersionSnapshot Snapshot, ColumnDef Column) Version(byte month)

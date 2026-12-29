@@ -36,11 +36,11 @@ public static class FlareEventArguments
     public const decimal DurationSeconds = 86400m;
 
     // Атрибути події факела, за наявності яких рядок вважається рядком події.
-    private const string PressureType = "Pr_Type";
-    private const string PurgePilotType = "PurgePilot_Type";
-    private const string FlareName = "FlareName";
-    private const string FlareUnit = "FlareUnit";
-    private const string EventValue = "Value";
+    private const string PressureType = DerivedArgumentNames.PressureType;
+    private const string PurgePilotType = DerivedArgumentNames.PurgePilotType;
+    private const string FlareName = DerivedArgumentNames.FlareName;
+    private const string FlareUnit = DerivedArgumentNames.FlareUnit;
+    private const string EventValue = DerivedArgumentNames.EventValue;
 
     /// <summary>Будує аргументи з атрибутів події факела (безперервна подія).</summary>
     /// <param name="total">Значення події (<c>flare.Value</c>); <c>null</c> — порожній <c>@Total</c>.</param>

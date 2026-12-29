@@ -192,8 +192,17 @@ public sealed class ChangedInputStore(EcrDbContext db) : IChangedInputStore
         }
 
         var readers = await MethodologyReaders.LoadAsync(db, documentId, periodKey / 100, ct).ConfigureAwait(false);
+        var names = edits.Select(e => e.ColumnDefId).Distinct()
+            .Select(id => (Id: id, Names: NamesOf(id)))
+            .Where(c => c.Names is not null)
+            .ToDictionary(c => c.Id, c => c.Names!);
+        var added = await AddedRows.ReadAsync(db, readers, names.Values, documentId, periodKey / 100, rows: null, ct).ConfigureAwait(false);
+        var read = names
+            .Where(c => readers.Of(c.Value).Overlaps(methodologyIds) || readers.OfTablesIn(c.Value, periodKey % 100, added).Overlaps(methodologyIds))
+            .Select(c => c.Key)
+            .ToHashSet();
         var found = edits
-            .Where(e => IsRead(e.ColumnDefId))
+            .Where(e => read.Contains(e.ColumnDefId))
             .GroupBy(e => (Sheet: sheetOf[snapshot.ColumnsById[e.ColumnDefId].TableDefId], e.PeriodKey))
             .Select(g => (g.Key, Last: g.OrderByDescending(e => e.ChangedAt).ThenBy(e => e.ByUserId).First()))
             .Select(g => new ChangedInput(
@@ -202,31 +211,31 @@ public sealed class ChangedInputStore(EcrDbContext db) : IChangedInputStore
 
         // A later edit does not explain the mark, only one that was there when it was written.
         var newest = marks.MaxBy(m => m.ChangedAt)!;
-        if (!edits.Exists(e => e.FirstAt <= newest.ChangedAt && IsRead(e.ColumnDefId)))
+        if (!edits.Exists(e => e.FirstAt <= newest.ChangedAt && read.Contains(e.ColumnDefId)))
         {
             found.Add(new ChangedInput(newest.SheetDefId, null, DateTime.SpecifyKind(newest.ChangedAt, DateTimeKind.Utc), null, null, CellChangeOrigins.ReadByOtherMonth));
         }
 
         return found;
 
-        bool IsRead(int columnDefId)
+        ChangedNames? NamesOf(int columnDefId)
         {
             if (!snapshot.ColumnsById.TryGetValue(columnDefId, out var column) || !sheetOf.ContainsKey(column.TableDefId))
             {
-                return false;
+                return null;
             }
 
-            var names = new ChangedNames();
+            var ofColumn = new ChangedNames();
             if (column.IsMonthColumn)
             {
-                names.AddMonth(snapshot, column, byTable: false);
+                ofColumn.AddMonth(snapshot, column, byTable: false);
             }
             else
             {
-                names.AddCode(snapshot, column);
+                ofColumn.AddCode(snapshot, column);
             }
 
-            return readers.Of(names).Overlaps(methodologyIds) || readers.OfTablesIn(names, periodKey % 100).Overlaps(methodologyIds);
+            return ofColumn;
         }
     }
 
