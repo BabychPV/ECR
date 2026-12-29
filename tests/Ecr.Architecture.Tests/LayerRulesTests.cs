@@ -249,6 +249,9 @@ public sealed class LayerRulesTests
 
         // The same question with the months and columns, each once: from these places the documents a reader sees are counted (F300).
         ("src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs", "SqlQuery<ArchivedEntryUsage.EntryPlace>", 1),
+
+        // One permit, each record by itself: above a list that is cut stands how many of them a reader sees (F300).
+        ("src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs", "SqlQuery<RowRecord>", 1),
     ];
 
     /// <summary>

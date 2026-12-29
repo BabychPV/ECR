@@ -301,6 +301,12 @@ public sealed partial class PermitUsageAfterMoveTests
         {
             var page = await new PermitStore(db).FindUsagesAsync(w.Before, projects, null, 1, none, withPlaces: true);
             Assert.Equal((1, documents), (page.Usage.Items.Count, DocumentsOf(page.AllPlaces!.Places, w.Before)));
+
+            // One segment and one part for each document, as in the whole list.
+            var history = page.AllPlaces.Places.Where(p => p.IsHistory).ToList();
+            Assert.Equal(
+                (documents, documents),
+                (history.Select(p => p.SegmentId).OfType<int>().Distinct().Count(), history.Where(p => p.SegmentId is null).Sum(p => p.Uses)));
         });
         yield return ("documents of permits", 6, async db =>
             Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.Before, w.After, .. w.Unused], projects, none))[w.Before]));

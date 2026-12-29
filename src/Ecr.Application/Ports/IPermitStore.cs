@@ -52,7 +52,7 @@ public interface IPermitStore
     /// <param name="take">Скільки місць повернути в переліку (рахуються всі).</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="withPlaces">
-    /// The reader may not see all of a document: when the list is cut, <see cref="PermitUsagePage.AllPlaces"/> comes with it, for the numbers of documents.
+    /// The reader may not see all of a document: when the list is cut, <see cref="PermitUsagePage.AllPlaces"/> comes with it, for the numbers above it.
     /// </param>
     /// <returns>
     /// Відповідь і, для кожного рядка переліку (той самий порядок), періоди даних, за якими обробник перевіряє межі читання
@@ -100,7 +100,7 @@ public interface IPermitStore
         IReadOnlyCollection<int> headerRegistryDefIds, IReadOnlyCollection<int>? projectIds, CancellationToken ct);
 }
 
-/// <summary>Where permits stand, without the rows: each document, month and column once.</summary>
+/// <summary>Where permits stand, without the rows: each document, month and column once (in <see cref="PermitUsagePage.AllPlaces"/> also by the kind of use).</summary>
 /// <param name="Places">The places.</param>
 /// <param name="Columns">The codes of the columns of the places.</param>
 /// <param name="MonthColumns">As in <see cref="PermitUsagePage"/>.</param>
@@ -116,8 +116,11 @@ public sealed record PermitPlaces(
 /// <param name="DocumentId">Document.</param>
 /// <param name="PeriodKey">Month of the cell or of the record of the history; <c>null</c> - a header field.</param>
 /// <param name="ColumnDefId">Column; <c>null</c> - a header field.</param>
-/// <param name="IsHistory">A record of the history; told apart only in <see cref="PermitUsagePage.AllPlaces"/>.</param>
-public sealed record PermitPlace(long OwnerId, long DocumentId, int? PeriodKey, int? ColumnDefId, bool IsHistory = false);
+/// <param name="IsHistory">A record of the history; this and what follows is told only in <see cref="PermitUsagePage.AllPlaces"/>.</param>
+/// <param name="Uses">How many fields, rows or parts of a month it stands for.</param>
+/// <param name="SegmentId">The later permit of a row, one place for each month it is in force in; all of them are one use.</param>
+public sealed record PermitPlace(
+    long OwnerId, long DocumentId, int? PeriodKey, int? ColumnDefId, bool IsHistory = false, int Uses = 1, int? SegmentId = null);
 
 /// <summary>The codes of a column of a place.</summary>
 /// <param name="TableCode">Code of its table.</param>

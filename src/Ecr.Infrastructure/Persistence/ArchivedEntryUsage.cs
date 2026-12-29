@@ -21,32 +21,36 @@ internal static class ArchivedEntryUsage
     /// <summary>An entry and a document that uses it.</summary>
     internal sealed record EntryDocument(long EntryId, long DocumentId);
 
-    /// <summary>
-    /// An entry and a document, month and column that use it; a header field has neither month nor column. <c>IsHistory</c>: a record of the history or a
-    /// part of a month, not the value of a cell.
-    /// </summary>
-    internal sealed record EntryPlace(long EntryId, long DocumentId, int? PeriodKey, int? ColumnDefId, bool IsHistory);
+    /// <summary>An entry and a document, month and column that use it; a header field has neither month nor column.</summary>
+    internal sealed record EntryPlace(long EntryId, long DocumentId, int? PeriodKey, int? ColumnDefId);
 
     /// <summary>How many cells (<c>IsPart</c> false) or parts of a month of a document name the entry.</summary>
     internal sealed record DocumentPlaces(bool IsPart, long DocumentId, int Places);
 
     /// <summary>
     /// A cell or a part of a month with the entry; <c>ValidFrom</c> is the first day of the part. <c>Number</c> is its place in the page of its
-    /// kind, <c>InDocument</c> among those of its document, <c>Places</c> how many the document has.
+    /// kind, <c>InDocument</c> among those of its document, <c>Places</c> how many the document has; <c>InColumn</c> and <c>OfColumn</c> the same for its month
+    /// and column, 0 when not asked for.
     /// </summary>
     internal sealed record Place(
         bool IsPart, long Id, long DocumentId, string DocumentKey, int ProjectId, string ProjectCode, int PeriodKey, int TableDefId,
         string SheetCode, string TableCode, string RowKey, int Ordinal, int ColumnDefId, string FieldCode, DateOnly? ValidFrom,
-        long Number, long InDocument, int Places);
+        long Number, long InDocument, int Places, long InColumn, int OfColumn);
 
-    /// <summary>Where the archive uses an entry: the numbers by document, and the first places of each kind in the order of the page of a permit.</summary>
-    internal sealed record EntryPlaces(IReadOnlyList<DocumentPlaces> Documents, IReadOnlyList<Place> First);
+    /// <summary>How many cells or parts of a month a document has with the entry in one month and column.</summary>
+    internal sealed record ColumnPlaces(bool IsPart, long DocumentId, int PeriodKey, int ColumnDefId, int Places);
+
+    /// <summary>
+    /// Where the archive uses an entry: the numbers by document, the first places of each kind in the order of the page of a permit, and the numbers by
+    /// month and column when they were asked for.
+    /// </summary>
+    internal sealed record EntryPlaces(IReadOnlyList<DocumentPlaces> Documents, IReadOnlyList<Place> First, IReadOnlyList<ColumnPlaces> Columns);
 
     /// <summary>An entry and how many values of the archive name it.</summary>
     internal sealed record EntryCount(long EntryId, int Places);
 
     /// <summary>A permit of the history of a row in an archived month in which it is in force and the row stands.</summary>
-    internal sealed record SegmentMonth(int SegmentId, int PeriodKey);
+    internal sealed record SegmentMonth(int SegmentId, int PeriodKey, long DocumentId, int ColumnDefId);
 
     /// <summary>
     /// Values in the archive that name each of the entries, deleted rows included: they hold the entry as a live cell does. An entry that nothing
@@ -93,14 +97,12 @@ internal static class ArchivedEntryUsage
         EcrDbContext db, IReadOnlyCollection<long> entryIds, string tables, CancellationToken ct)
         => OfEntriesAsync<EntryDocument>(db, entryIds, tables, string.Empty, string.Empty, string.Empty, ct);
 
-    /// <summary>The places in the archived months that use the entries, each document, month and column once for the values and once for the history.</summary>
+    /// <summary>The places in the archived months that use the entries, each document, month and column once.</summary>
     public static Task<List<EntryPlace>> PlacesOfEntriesAsync(
         EcrDbContext db, IReadOnlyCollection<long> entryIds, string tables, CancellationToken ct)
         => OfEntriesAsync<EntryPlace>(
             db, entryIds, tables,
-            ", i.PeriodKey AS PeriodKey, c.ColumnDefId AS ColumnDefId, CAST(0 AS bit) AS IsHistory",
-            ", h.PeriodKey, p.ColumnDefId, CAST(1 AS bit)",
-            ", pe.PeriodKey, s.ColumnDefId, CAST(1 AS bit)", ct);
+            ", i.PeriodKey AS PeriodKey, c.ColumnDefId AS ColumnDefId", ", h.PeriodKey, p.ColumnDefId", ", pe.PeriodKey, s.ColumnDefId", ct);
 
     /// <summary>What uses the entries; the texts are the columns asked for beside the entry and the document, by the kind of the use.</summary>
     private static Task<List<T>> OfEntriesAsync<T>(
@@ -194,11 +196,16 @@ internal static class ArchivedEntryUsage
 
     /// <summary>
     /// The places of an entry, all from one question: the scan of the compressed cells is the price, so the numbers and the first places are not
-    /// asked for separately. The answer has the first <paramref name="take"/> places of each kind and one row for each document.
+    /// asked for separately. The answer has the first <paramref name="take"/> places of each kind and one row for each document,
+    /// with <paramref name="byColumn"/> also one for each of its months and columns.
     /// </summary>
     public static async Task<EntryPlaces> PlacesAsync(
-        EcrDbContext db, long entryId, IReadOnlyCollection<int>? projects, int? periodKey, string tables, int take, CancellationToken ct)
+        EcrDbContext db, long entryId, IReadOnlyCollection<int>? projects, int? periodKey, string tables, int take, bool byColumn, CancellationToken ct)
     {
+        const string column = "OVER (PARTITION BY u.IsPart, u.DocumentId, u.PeriodKey, u.ColumnDefId";
+        var ofColumn = byColumn
+            ? $"ROW_NUMBER() {column} ORDER BY u.Id) AS InColumn, COUNT(*) {column}) AS OfColumn"
+            : "CAST(0 AS bigint) AS InColumn, 0 AS OfColumn";
         var rows = await db.Database
             .SqlQuery<Place>(FormattableStringFactory.Create(
                 $$"""
@@ -208,13 +215,14 @@ internal static class ArchivedEntryUsage
                                sd.Code AS SheetCode, td.Code AS TableCode, u.RowKey, u.Ordinal, u.ColumnDefId, cd.Code AS FieldCode, u.ValidFrom,
                                ROW_NUMBER() OVER (PARTITION BY u.IsPart ORDER BY u.DocumentId, {{InDocumentOrder}}) AS Number,
                                ROW_NUMBER() OVER (PARTITION BY u.IsPart, u.DocumentId ORDER BY {{InDocumentOrder}}) AS InDocument,
-                               COUNT(*) OVER (PARTITION BY u.IsPart, u.DocumentId) AS Places
+                               COUNT(*) OVER (PARTITION BY u.IsPart, u.DocumentId) AS Places,
+                               {{ofColumn}}
                           FROM {{Places}}
                           JOIN doc.Project AS pr ON pr.Id = d.ProjectId
                           JOIN cfg.TableDef AS td ON td.Id = u.TableDefId
                           JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
                           JOIN cfg.ColumnDef AS cd ON cd.Id = u.ColumnDefId) AS p
-                 WHERE p.Number <= {4} OR p.InDocument = 1
+                 WHERE p.Number <= {4} OR p.InDocument = 1 OR p.InColumn = 1
                 OPTION (RECOMPILE)
                 """,
                 tables, entryId, Json(projects), periodKey, take))
@@ -223,7 +231,8 @@ internal static class ArchivedEntryUsage
 
         return new EntryPlaces(
             [.. rows.Where(p => p.InDocument == 1).Select(p => new DocumentPlaces(p.IsPart, p.DocumentId, p.Places))],
-            [.. rows.Where(p => p.Number <= take).OrderBy(p => p.Number)]);
+            [.. rows.Where(p => p.Number <= take).OrderBy(p => p.Number)],
+            [.. rows.Where(p => p.InColumn == 1).Select(p => new ColumnPlaces(p.IsPart, p.DocumentId, p.PeriodKey, p.ColumnDefId, p.OfColumn))]);
     }
 
     /// <summary>The archived months of the permits of the history of rows.</summary>
@@ -232,7 +241,7 @@ internal static class ArchivedEntryUsage
         => db.Database
             .SqlQuery<SegmentMonth>(FormattableStringFactory.Create(
                 $$"""
-                SELECT DISTINCT s.Id AS SegmentId, pe.PeriodKey AS PeriodKey
+                SELECT DISTINCT s.Id AS SegmentId, pe.PeriodKey AS PeriodKey, s.DocumentId AS DocumentId, s.ColumnDefId AS ColumnDefId
                   FROM doc.PermitSegment AS s
                   JOIN doc.Document AS d ON d.Id = s.DocumentId
                   JOIN doc.Period AS pe ON pe.ProjectId = d.ProjectId AND s.ValidFrom <= pe.PeriodEnd

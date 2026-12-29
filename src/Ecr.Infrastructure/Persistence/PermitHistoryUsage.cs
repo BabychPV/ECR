@@ -207,6 +207,19 @@ internal static class PermitHistoryUsage
             .SqlQuery<ArchivedEntryUsage.EntryPlace>(FormattableStringFactory.Create(PlacesSql, tables, Entries(entryIds)))
             .ToListAsync(ct);
 
+    /// <summary>
+    /// The live records of the history of rows with the entries, each by itself: a segment with every month of <see cref="PlacesAsync"/>, a part with its own.
+    /// The rules and the way of reading are the same.
+    /// </summary>
+    /// <param name="db">Context.</param>
+    /// <param name="entryIds">Entries.</param>
+    /// <param name="tables">The pairs of <see cref="TablesOfEntriesAsync"/>.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static Task<List<RowRecord>> RowRecordsAsync(EcrDbContext db, IEnumerable<long> entryIds, string tables, CancellationToken ct)
+        => db.Database
+            .SqlQuery<RowRecord>(FormattableStringFactory.Create(RowRecordsSql, tables, Entries(entryIds)))
+            .ToListAsync(ct);
+
     private const string PairsOfParameter = "OPENJSON({0}) WITH (ColumnDefId int, TableDefId int)";
 
     /// <summary>Whether a segment <c>s</c> of a row is alive in a month in which it is in force.</summary>
@@ -250,17 +263,17 @@ internal static class PermitHistoryUsage
     private const string HistoryOfEntries = $$"""
         SET NOCOUNT ON;
         DECLARE @pair TABLE (ColumnDefId int NOT NULL, TableDefId int NOT NULL);
-        DECLARE @segment TABLE (RegistryEntryId int NOT NULL, DocumentId bigint NOT NULL, HeaderFieldDefId int NULL, TableDefId int NULL, SheetCopyId bigint NULL,
+        DECLARE @segment TABLE (Id int NOT NULL, RegistryEntryId int NOT NULL, DocumentId bigint NOT NULL, HeaderFieldDefId int NULL, TableDefId int NULL, SheetCopyId bigint NULL,
                                 RowKey nvarchar(100) NULL, ColumnDefId int NULL, ValidFrom date NOT NULL);
-        DECLARE @part TABLE (RegistryEntryId int NOT NULL, PeriodKey int NOT NULL, DocumentId bigint NOT NULL, SheetCopyId bigint NULL,
+        DECLARE @part TABLE (Id bigint NOT NULL, RegistryEntryId int NOT NULL, PeriodKey int NOT NULL, DocumentId bigint NOT NULL, SheetCopyId bigint NULL,
                              RowKey nvarchar(100) NOT NULL, ColumnDefId int NOT NULL);
         INSERT @pair (ColumnDefId, TableDefId) SELECT DISTINCT t.ColumnDefId, t.TableDefId FROM {{PairsOfParameter}} AS t;
-        INSERT @segment (RegistryEntryId, DocumentId, HeaderFieldDefId, TableDefId, SheetCopyId, RowKey, ColumnDefId, ValidFrom)
-        SELECT s.RegistryEntryId, s.DocumentId, s.HeaderFieldDefId, s.TableDefId, s.SheetCopyId, s.RowKey, s.ColumnDefId, s.ValidFrom
+        INSERT @segment (Id, RegistryEntryId, DocumentId, HeaderFieldDefId, TableDefId, SheetCopyId, RowKey, ColumnDefId, ValidFrom)
+        SELECT s.Id, s.RegistryEntryId, s.DocumentId, s.HeaderFieldDefId, s.TableDefId, s.SheetCopyId, s.RowKey, s.ColumnDefId, s.ValidFrom
           FROM (SELECT DISTINCT j.Id FROM OPENJSON({1}) WITH (Id int '$') AS j) AS e JOIN doc.PermitSegment AS s ON s.RegistryEntryId = e.Id
         OPTION (HASH JOIN, FORCE ORDER);
-        INSERT @part (RegistryEntryId, PeriodKey, DocumentId, SheetCopyId, RowKey, ColumnDefId)
-        SELECT p.RegistryEntryId, p.PeriodKey, p.DocumentId, p.SheetCopyId, p.RowKey, p.ColumnDefId
+        INSERT @part (Id, RegistryEntryId, PeriodKey, DocumentId, SheetCopyId, RowKey, ColumnDefId)
+        SELECT p.Id, p.RegistryEntryId, p.PeriodKey, p.DocumentId, p.SheetCopyId, p.RowKey, p.ColumnDefId
           FROM (SELECT DISTINCT j.Id FROM OPENJSON({1}) WITH (Id int '$') AS j) AS e JOIN doc.CellPermitPart AS p ON p.RegistryEntryId = e.Id
         OPTION (HASH JOIN, FORCE ORDER);
         """;
@@ -280,16 +293,29 @@ internal static class PermitHistoryUsage
 
     private static readonly string PlacesSql = $$"""
         {{HistoryOfEntries}}
-        SELECT CAST(s.RegistryEntryId AS bigint) AS EntryId, s.DocumentId AS DocumentId, CAST(NULL AS int) AS PeriodKey, CAST(NULL AS int) AS ColumnDefId,
-               CAST(1 AS bit) AS IsHistory
+        SELECT CAST(s.RegistryEntryId AS bigint) AS EntryId, s.DocumentId AS DocumentId, CAST(NULL AS int) AS PeriodKey, CAST(NULL AS int) AS ColumnDefId
           FROM @segment AS s WHERE s.HeaderFieldDefId IS NOT NULL
          UNION
-        SELECT CAST(s.RegistryEntryId AS bigint), s.DocumentId, m.PeriodKey, s.ColumnDefId, CAST(1 AS bit)
+        SELECT CAST(s.RegistryEntryId AS bigint), s.DocumentId, m.PeriodKey, s.ColumnDefId
           FROM @segment AS s
          CROSS APPLY (SELECT p.PeriodKey {{MonthsOfSegment("@pair")}}) AS m
          WHERE s.HeaderFieldDefId IS NULL
          UNION
-        SELECT CAST(p.RegistryEntryId AS bigint), p.DocumentId, h.PeriodKey, p.ColumnDefId, CAST(1 AS bit)
+        SELECT CAST(p.RegistryEntryId AS bigint), p.DocumentId, h.PeriodKey, p.ColumnDefId
+          FROM @part AS p
+         CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
+         WHERE {{PartIsLive("@pair")}}
+        OPTION (LOOP JOIN, FORCE ORDER, NO_PERFORMANCE_SPOOL);
+        """;
+
+    private static readonly string RowRecordsSql = $$"""
+        {{HistoryOfEntries}}
+        SELECT s.DocumentId AS DocumentId, m.PeriodKey AS PeriodKey, s.ColumnDefId AS ColumnDefId, s.Id AS SegmentId, CAST(NULL AS bigint) AS PartId
+          FROM @segment AS s
+         CROSS APPLY (SELECT p.PeriodKey {{MonthsOfSegment("@pair")}}) AS m
+         WHERE s.HeaderFieldDefId IS NULL
+         UNION
+        SELECT p.DocumentId, h.PeriodKey, p.ColumnDefId, CAST(NULL AS int), p.Id
           FROM @part AS p
          CROSS APPLY rpt.fn_PeriodOfParts(p.PeriodKey, p.DocumentId, p.SheetCopyId, p.ColumnDefId) AS h
          WHERE {{PartIsLive("@pair")}}
@@ -299,6 +325,9 @@ internal static class PermitHistoryUsage
     /// <summary>Whether a column of the history is held by tables of more than one version: only then a month can have another column.</summary>
     public static bool HasOtherVersions(string tables)
         => JsonSerializer.Deserialize<List<ColumnTable>>(tables)!.Exists(p => p.HeldColumnId != p.ColumnDefId);
+
+    /// <summary>A later permit of a row in a month it is in force in, or a part of a month: one of the two ids is there.</summary>
+    internal sealed record RowRecord(long DocumentId, int? PeriodKey, int? ColumnDefId, int? SegmentId, long? PartId);
 
     /// <summary>A column of the permit history and a table that holds it in one of the template versions, as the column <c>HeldColumnId</c>.</summary>
     internal sealed record ColumnTable(int ColumnDefId, int TableDefId, int HeldColumnId);

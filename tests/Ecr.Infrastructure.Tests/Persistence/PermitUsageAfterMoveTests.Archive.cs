@@ -129,7 +129,7 @@ public sealed partial class PermitUsageAfterMoveTests
         return answers;
     }
 
-    /// <summary>The places that come with a cut list are in as many documents as the list says, live and archived.</summary>
+    /// <summary>The places that come with a cut list are as many, and in as many documents, as the list says, live and archived.</summary>
     private static async Task AssertPlacesOfCutListAsync(PermitStore store, long permit, int[] projects, int? month)
     {
         var cut = await store.FindUsagesAsync(permit, projects, month, 1, CancellationToken.None, withPlaces: true);
@@ -140,6 +140,11 @@ public sealed partial class PermitUsageAfterMoveTests
             Assert.Equal(
                 (cut.Usage.DocumentCount, cut.Usage.HistoryDocumentCount),
                 (all.Places.Select(p => p.DocumentId).Distinct().Count(), all.Places.Where(p => p.IsHistory).Select(p => p.DocumentId).Distinct().Count()));
+            Assert.Equal(
+                (cut.Usage.LinkCount, cut.Usage.HistoryLinkCount),
+                (all.Places.Where(p => !p.IsHistory).Sum(p => p.Uses),
+                    all.Places.Where(p => p.IsHistory && p.SegmentId is null).Sum(p => p.Uses)
+                    + all.Places.Select(p => p.SegmentId).OfType<int>().Distinct().Count()));
         }
     }
 

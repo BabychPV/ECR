@@ -62,16 +62,24 @@ internal static class PermitDocumentCounts
                 .ConfigureAwait(false)).ToDictionary(n => (int)n.Key, n => n.Value)
             : await store.CountTypeUsedInDocumentsAsync(headerRegistryDefIds, projectIds, ct).ConfigureAwait(false);
 
-    /// <summary>For the list "Where used" of one permit: all documents, and those with a record of the history.</summary>
+    /// <summary>
+    /// For the list "Where used" of one permit: all documents and those with a record of the history, the places and the records of the history. A later
+    /// permit of a row is seen when its column is in one of its months, and counts once, as in the list.
+    /// </summary>
     /// <param name="access">Limits of the reader.</param>
     /// <param name="profile">Reader.</param>
     /// <param name="found">The places of the list.</param>
     /// <param name="ct">Cancellation token.</param>
-    public static async Task<(int Documents, int WithHistory)> OfPlacesAsync(
+    public static async Task<(int Documents, int WithHistory, int Links, int HistoryLinks)> OfPlacesAsync(
         IAccessDecisionService access, AccessProfile profile, PermitPlaces found, CancellationToken ct)
     {
-        var seen = await SeenDocumentsAsync(access, profile, found, ct).ConfigureAwait(false);
-        return (seen.Select(p => p.DocumentId).Distinct().Count(), seen.Count(p => p.IsHistory));
+        var seen = await SeenPlacesAsync(access, profile, found, every: true, ct).ConfigureAwait(false);
+        var history = seen.FindAll(p => p.IsHistory);
+        return (
+            seen.Select(p => p.DocumentId).Distinct().Count(),
+            history.Select(p => p.DocumentId).Distinct().Count(),
+            seen.Where(p => !p.IsHistory).Sum(p => p.Uses),
+            history.Where(p => p.SegmentId is null).Sum(p => p.Uses) + history.Select(p => p.SegmentId).OfType<int>().Distinct().Count());
     }
 
     /// <summary>For an entry of any registry: the documents in which the reader finds it. A permit is such an entry, and the questions are the same.</summary>
@@ -91,19 +99,29 @@ internal static class PermitDocumentCounts
         }
 
         var found = await store.FindPlacesAsync([entryId], projectIds, ct).ConfigureAwait(false);
-        return [.. (await SeenDocumentsAsync(access, profile, found, ct).ConfigureAwait(false)).Select(p => p.DocumentId).Distinct()];
+        return [.. (await SeenDocumentsAsync(access, profile, found, ct).ConfigureAwait(false)).Select(p => p.DocumentId)];
     }
 
     private static async Task<Dictionary<long, int>> SeenAsync(
         IAccessDecisionService access, AccessProfile profile, PermitPlaces found, CancellationToken ct)
         => (await SeenDocumentsAsync(access, profile, found, ct).ConfigureAwait(false)).GroupBy(p => p.OwnerId).ToDictionary(g => g.Key, g => g.Count());
 
-    /// <summary>A header field is seen by everybody who sees the document; for the other places the limits of their documents are asked, all at once.</summary>
-    private static async Task<HashSet<(long OwnerId, long DocumentId, bool IsHistory)>> SeenDocumentsAsync(
+    private static async Task<HashSet<(long OwnerId, long DocumentId)>> SeenDocumentsAsync(
         IAccessDecisionService access, AccessProfile profile, PermitPlaces found, CancellationToken ct)
+        => (await SeenPlacesAsync(access, profile, found, every: false, ct).ConfigureAwait(false)).Select(p => (p.OwnerId, p.DocumentId)).ToHashSet();
+
+    /// <summary>A header field is seen by everybody who sees the document; for the other places the limits of their documents are asked, all at once.</summary>
+    /// <param name="access">Limits of the reader.</param>
+    /// <param name="profile">Reader.</param>
+    /// <param name="found">All places.</param>
+    /// <param name="every"><c>false</c> - only the documents matter: a document the header names already is not asked about.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private static async Task<List<PermitPlace>> SeenPlacesAsync(
+        IAccessDecisionService access, AccessProfile profile, PermitPlaces found, bool every, CancellationToken ct)
     {
-        var seen = found.Places.Where(p => p.ColumnDefId is null).Select(p => (p.OwnerId, p.DocumentId, p.IsHistory)).ToHashSet();
-        var open = found.Places.Where(p => p.ColumnDefId is not null && !seen.Contains((p.OwnerId, p.DocumentId, p.IsHistory))).ToList();
+        var seen = found.Places.Where(p => p.ColumnDefId is null).ToList();
+        var known = every ? [] : seen.Select(p => (p.OwnerId, p.DocumentId)).ToHashSet();
+        var open = found.Places.Where(p => p.ColumnDefId is not null && !known.Contains((p.OwnerId, p.DocumentId))).ToList();
         if (open.Count > 0)
         {
             var scopes = await access.ReadScopesAsync(profile, [.. open.Select(p => p.DocumentId).Distinct()], ct).ConfigureAwait(false);
@@ -114,7 +132,7 @@ internal static class PermitDocumentCounts
                     && found.Columns.TryGetValue(place.ColumnDefId!.Value, out var column)
                     && rule.Sees(scope, place.DocumentId, place.PeriodKey!.Value, place.ColumnDefId, column.TableCode, column.Code))
                 {
-                    seen.Add((place.OwnerId, place.DocumentId, place.IsHistory));
+                    seen.Add(place);
                 }
             }
         }
