@@ -370,8 +370,14 @@ public sealed partial class PermitUsagesHttpTests
             new CellAddress(new PeriodKey(period), row, s.PermitColumnId), s.Document.TableDefId,
             new CellValueData { ValueRegistryEntryId = permit });
 
-    /// <summary>The second answer to the same question, and how many commands it took.</summary>
     private static async Task<(Dictionary<long, int> Numbers, int Commands)> CountedAsync(EcrApiFactory app, HttpClient client, string url)
+    {
+        var (list, commands) = await CommandsAsync(app, client, url).ConfigureAwait(false);
+        return (NumbersIn(list), commands);
+    }
+
+    /// <summary>The second answer to the same question, and how many commands it took.</summary>
+    private static async Task<(JsonElement Answer, int Commands)> CommandsAsync(EcrApiFactory app, HttpClient client, string url)
     {
         await GetAsync(client, app, url).ConfigureAwait(false);
         var commands = 0;
@@ -388,9 +394,9 @@ public sealed partial class PermitUsagesHttpTests
         PagedOpenLoadKit.Measuring.Value = new StrongBox<bool>(true);
         try
         {
-            var list = await GetAsync(client, app, url).ConfigureAwait(false);
+            var answer = await GetAsync(client, app, url).ConfigureAwait(false);
             counter.AssertObserved();
-            return (NumbersIn(list), commands);
+            return (answer, commands);
         }
         finally
         {

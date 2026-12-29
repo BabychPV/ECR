@@ -54,6 +54,72 @@ public sealed partial class PermitUsageAfterMoveTests
     }
 
     /// <summary>
+    /// A later permit of a row is told once for each month it is in force in, as the limits of a reader differ by month. Six more months cost the pages of
+    /// those months and no command more.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_places_of_a_later_permit_cost_as_many_pages_for_a_month_as_the_others()
+    {
+        const int documents = 40;
+        int[] more = [202607, 202608, 202609, 202610, 202611, 202612];
+        var world = await CostWorldAsync(documents, oldVersions: 3);
+        try
+        {
+            var one = await PlacesOfLaterPermitAsync(world, documents);
+            await AddMonthsAsync(world, more);
+            var seven = await PlacesOfLaterPermitAsync(world, documents * (1 + more.Length));
+
+            output.WriteLine($"One month: {one.Pages} pages, seven months: {seven.Pages}; {one.Commands} commands");
+            Assert.Equal(one.Commands, seven.Commands);
+            Assert.True(
+                seven.Pages <= one.Pages + FixedPages + (documents * more.Length * PagesOfDocument),
+                $"{one.Pages} pages for one month, {seven.Pages} for seven");
+        }
+        finally
+        {
+            await RemoveArchivedAsync(world);
+        }
+    }
+
+    private async Task<(int Commands, long Pages)> PlacesOfLaterPermitAsync(CostWorld world, int expected)
+    {
+        async Task Ask(EcrDbContext db)
+            => Assert.Equal(expected, (await new PermitStore(db).FindPlacesAsync([world.After], [world.ProjectId], CancellationToken.None)).Places.Count);
+
+        await using var first = new CommandCosts(sql.ConnectionString);
+        await first.RunAsync(Ask);
+        await using var second = new CommandCosts(sql.ConnectionString);
+        await second.RunAsync(Ask);
+        return (second.All.Count, second.All.Sum(c => c.Reads));
+    }
+
+    /// <summary>The tables of the last month, with their rows, in more months.</summary>
+    private async Task AddMonthsAsync(CostWorld world, int[] months)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        foreach (var month in months)
+        {
+            await builder.AddPeriodAsync(world.Seed, new PeriodKey(month));
+        }
+
+        await using var db = sql.CreateContext();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            SELECT m.PeriodKey, NEXT VALUE FOR doc.TableInstanceSeq, i.DocumentId, i.TableDefId, i.CreatedAt, i.ModifiedAt
+              FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId
+             CROSS JOIN (SELECT CAST(j.[value] AS int) AS PeriodKey FROM OPENJSON({JsonSerializer.Serialize(months)}) AS j) AS m
+             WHERE d.ProjectId = {world.ProjectId} AND d.Id <> {world.Seed.DocumentId} AND i.PeriodKey = {Months[^1]};
+            INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
+            SELECT i.PeriodKey, NEXT VALUE FOR doc.TableRowSeq, i.Id, CONCAT('R', n.n), n.n, i.ModifiedAt
+              FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId
+             CROSS JOIN (VALUES (1), (2), (3), (4), (5)) AS n(n)
+             WHERE d.ProjectId = {world.ProjectId} AND d.Id <> {world.Seed.DocumentId} AND i.PeriodKey > {Months[^1]};
+            """);
+    }
+
+    /// <summary>
     /// The archive of parts is read a fixed number of times, not once for each live part of the permit: the permit is newer than the statistics, and the
     /// server took it for one part. 40 documents beside 20 000 archived parts of others read 800 000 of their rows.
     /// </summary>
@@ -416,7 +482,7 @@ public sealed partial class PermitUsageAfterMoveTests
             """);
         var first = await db.PermitSegments.Where(s => s.DocumentId == documents[0].Id && s.RegistryEntryId == permits.Ids[0]).Select(s => s.Id).SingleAsync();
         return new CostWorld(
-            seed.ProjectId, [.. documents.Select(d => d.Id)], newTable, permits.RegistryId, permits.Ids[0], permits.Ids[1], column, first);
+            seed.ProjectId, [.. documents.Select(d => d.Id)], newTable, permits.RegistryId, permits.Ids[0], permits.Ids[1], column, first, seed);
     }
 
     private sealed record Measured(string Name, int Documents, int Commands, int MaxCommands, long Sum, long Worst, long Look)
@@ -424,7 +490,7 @@ public sealed partial class PermitUsageAfterMoveTests
         public bool IsTooMuch => Commands > MaxCommands || Worst > FixedPages + (LooksOfStatement * Look) || Sum > FixedPages + (LooksOfQuestion * Look);
     }
 
-    private sealed record CostWorld(int ProjectId, IReadOnlyList<long> Documents, int NewTableId, int RegistryId, long Before, long After, int ColumnId, int FirstSegmentId)
+    private sealed record CostWorld(int ProjectId, IReadOnlyList<long> Documents, int NewTableId, int RegistryId, long Before, long After, int ColumnId, int FirstSegmentId, TestDocument Seed)
     {
         public IReadOnlyList<long> Unused { get; init; } = [];
     }

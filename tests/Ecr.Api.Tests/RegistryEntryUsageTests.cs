@@ -128,19 +128,27 @@ public sealed class RegistryEntryUsageTests(SqlServerFixture sql)
     /// Причина — форма запиту: <c>Documents WHERE ProjectId IN … AND (Id IN (SELECT … CellValue …) OR Id IN (SELECT …
     /// шапка))</c> — корельований IN з OR над з'єднанням у мільйони рядків, і так двічі (лічильник + сторінка).
     /// Храповик: важкий прохід по комірках — РІВНО один, без OR перед підзапитом; сторінка — окремим дешевим запитом.
+    /// The same for a reader with limits, whose documents come from the places of the entry; <c>doc.Document</c> stays out of the question for the cells.
     /// </summary>
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-8.14")]
-    public async Task Комірки_проходяться_одним_запитом_без_корельованого_OR_IN_а_Total_повний_при_обрізаній_сторінці()
+    public async Task Комірки_проходяться_одним_запитом_без_корельованого_OR_IN_а_Total_повний_при_обрізаній_сторінці(bool withLimits)
     {
         var s = await ArrangeAsync().ConfigureAwait(true);
         var recorder = new SqlTextRecorder();
         await using var db = sql.CreateContext(recorder);
 
+        // As the handler does it for a reader with limits: the places first, then the documents they are in.
+        List<long>? seen = withLimits
+            ? [.. (await new Ecr.Infrastructure.Persistence.PermitStore(db)
+                .FindPlacesAsync([s.Used], s.VisibleProjects, CancellationToken.None).ConfigureAwait(true)).Places.Select(p => p.DocumentId).Distinct()]
+            : null;
         var usage = await new Ecr.Infrastructure.Persistence.RegistryStore(db)
-            .FindEntryDocumentsAsync(s.Used, s.VisibleProjects, take: 1, CancellationToken.None).ConfigureAwait(true);
+            .FindEntryDocumentsAsync(s.Used, s.VisibleProjects, take: 1, CancellationToken.None, seen).ConfigureAwait(true);
 
         // Семантика: лічильник повний (2), сторінка обрізана до 1 і впорядкована за Id.
         Assert.Equal(2, usage.Total);
@@ -148,11 +156,13 @@ public sealed class RegistryEntryUsageTests(SqlServerFixture sql)
 
         var commands = recorder.Commands.ToList();
         var dump = string.Join("\n----\n", commands);
-        // The tables of the permit history, the archived years, the live tables, the page: four, whatever the number of documents.
-        Assert.True(commands.Count <= 4, $"Звернень {commands.Count} (стеля 4):\n{dump}");
-        Assert.True(
-            commands.Count(c => c.Contains("[CellValue]", StringComparison.Ordinal)) == 1,
-            $"Прохід по doc.CellValue має бути рівно один:\n{dump}");
+        // The tables of the permit history, the archived years, the live tables, the page: four, whatever the number of documents. The places take the
+        // header, the cells and the history one by one, then the projects, the columns and, after a move, the columns of the months.
+        var most = withLimits ? 9 : 4;
+        Assert.True(commands.Count <= most, $"{commands.Count} commands, not more than {most} are allowed:\n{dump}");
+        var ofCells = commands.FindAll(c => c.Contains("[CellValue]", StringComparison.Ordinal));
+        Assert.True(ofCells.Count == 1, $"doc.CellValue has to be read by one command:\n{dump}");
+        Assert.DoesNotContain("[Document]", ofCells[0], StringComparison.Ordinal);
         Assert.DoesNotMatch(
             new System.Text.RegularExpressions.Regex(@"\bOR\b\s+(?:\w+\s+)?(?:\[[^\]]+\]\.\[[^\]]+\]\s+)?(?:IN|EXISTS)\s*\(\s*SELECT", System.Text.RegularExpressions.RegexOptions.IgnoreCase),
             dump);
