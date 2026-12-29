@@ -697,6 +697,17 @@ public sealed class DocumentReadScope
                ? InPeriod(new PeriodKey(month)).SeesWholeSheet(sheetDefId)
                : _period is { } own && Enumerable.Range(1, 12).All(m => InPeriod(PeriodKey.Create(own.Year, m)).SeesWholeSheet(sheetDefId)));
 
+    /// <summary>
+    /// What this sheet may be in the other versions of the template that the project uses: the sheets with its code and, when the codes of its version are
+    /// given, those with a code that is not among them (a renamed sheet has the former one there).
+    /// </summary>
+    /// <param name="sheetDefId">Sheet.</param>
+    /// <param name="codesOfVersion">The codes of the sheets of its version; <c>null</c> - only the same code counts.</param>
+    public IEnumerable<int> InOtherVersions(int sheetDefId, IReadOnlySet<string>? codesOfVersion = null)
+        => _sheetCodes.TryGetValue(sheetDefId, out var code)
+            ? _sheetCodes.Where(s => s.Key != sheetDefId && (s.Value == code || codesOfVersion?.Contains(s.Value) == false)).Select(s => s.Key)
+            : [];
+
     /// <summary>Те саме за кодом аркуша (журнал погоджень знає код, а не ідентифікатор).</summary>
     /// <param name="sheetCode">Код аркуша.</param>
     /// <remarks>Код, якого знімок не знає, — невидимий (закрито за замовчуванням).</remarks>

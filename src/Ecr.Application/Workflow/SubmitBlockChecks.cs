@@ -480,7 +480,7 @@ public static class SubmitBlockChecks
     {
         const string message = "The sheet cannot be submitted: it reads numbers of other months that are out of date.";
         // Which month is behind is not told to a person whose role does not reach it.
-        if (await Documents.NamedMonths.TextAsync(documentId, months, Documents.NamedMonths.For(access, profile, documents), ct, names)
+        if (await Documents.NamedMonths.TextAsync(documentId, months, Documents.NamedMonths.For(access, profile, documents, inEveryVersion: true), ct, names)
                 .ConfigureAwait(false)
             is not { } named)
         {
