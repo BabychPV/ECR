@@ -226,7 +226,7 @@ public sealed class ChangedInputStore(EcrDbContext db) : IChangedInputStore
                 names.AddCode(snapshot, column);
             }
 
-            return readers.Of(names).Overlaps(methodologyIds);
+            return readers.Of(names).Overlaps(methodologyIds) || readers.OfTablesIn(names, periodKey % 100).Overlaps(methodologyIds);
         }
     }
 

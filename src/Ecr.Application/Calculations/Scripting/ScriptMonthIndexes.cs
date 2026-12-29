@@ -35,11 +35,17 @@ public static partial class ScriptMonthIndexes
 
     /// <summary>The same from the printed tree.</summary>
     /// <param name="text">Printed expressions of the script.</param>
-    internal static Dictionary<string, MonthIndexes> OfPrinted(string text)
+    /// <param name="aliases">Only reads of the tables with these names in the script; <c>null</c> - every read.</param>
+    internal static Dictionary<string, MonthIndexes> OfPrinted(string text, IReadOnlySet<string>? aliases = null)
     {
         var found = new Dictionary<string, (HashSet<int> Months, HashSet<int> Offsets, bool Unknown)>(StringComparer.OrdinalIgnoreCase);
         foreach (Match call in Call().Matches(text))
         {
+            if (aliases?.Contains(call.Groups["table"].Value) == false)
+            {
+                continue;
+            }
+
             var column = call.Groups["column"].Value;
             var (months, offsets, unknown) = found.TryGetValue(column, out var before) ? before : ([], [], false);
             var at = call.Index + call.Length;
@@ -69,7 +75,7 @@ public static partial class ScriptMonthIndexes
     }
 
     // The tree prints row.X[m] as $month('X', m, …) and table.X[m] as $cellMonth('table', 'X', m).
-    [GeneratedRegex(@"\$(?:month\(|cellMonth\('[^']*', )'(?<column>[^']*)', ")]
+    [GeneratedRegex(@"\$(?:month\(|cellMonth\('(?<table>[^']*)', )'(?<column>[^']*)', ")]
     private static partial Regex Call();
 
     [GeneratedRegex(@"^\[Period\]\.Sequence[,)]")]

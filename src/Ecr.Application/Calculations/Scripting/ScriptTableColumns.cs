@@ -1,10 +1,19 @@
 // src/Ecr.Application/Calculations/Scripting/ScriptTableColumns.cs
 using System.Runtime.CompilerServices;
+using System.Text.RegularExpressions;
 using Ecr.Domain.Enums;
 using Ecr.Expressions.Ast;
 using Ecr.Scripting;
 
 namespace Ecr.Application.Calculations.Scripting;
+
+/// <summary>What a script takes from the tables it reads by name.</summary>
+/// <param name="Columns">The columns by the code of the table (<see cref="ScriptTableColumns.Of"/>).</param>
+/// <param name="Months">
+/// For which months it takes the month columns, by the code of the table and the name in the text. A name that is not here is taken without a month.
+/// </param>
+public sealed record ScriptTableTakes(
+    IReadOnlyDictionary<string, IReadOnlySet<string>?> Columns, IReadOnlyDictionary<string, IReadOnlyDictionary<string, MonthIndexes>> Months);
 
 /// <summary>
 /// F338.1: the columns a script takes from the tables it reads by name (<c>table T = CODE;</c>). <c>calc.MethodologyReadTable</c> only says "reads
@@ -13,7 +22,7 @@ namespace Ecr.Application.Calculations.Scripting;
 /// <remarks>
 /// "Not known" stands for the whole table. A mistake is possible on the side of "reads it" only: a missed read leaves an old number that looks right.
 /// </remarks>
-public static class ScriptTableColumns
+public static partial class ScriptTableColumns
 {
     /// <summary>The columns by the code of the table: codes of columns, and names of month columns.</summary>
     /// <param name="text">Text of the script.</param>
@@ -23,6 +32,14 @@ public static class ScriptTableColumns
     /// A table with <c>null</c> - any of its columns may matter. A table that is not here is not declared in the text. <c>null</c> - the text cannot be read.
     /// </returns>
     public static IReadOnlyDictionary<string, IReadOnlySet<string>?>? Of(string? text, NumericMode mode, bool isLibrary)
+        => TakenBy(text, mode, isLibrary)?.Columns;
+
+    /// <summary>The columns, and for which months.</summary>
+    /// <param name="text">Text of the script.</param>
+    /// <param name="mode">Numeric mode of the version.</param>
+    /// <param name="isLibrary">The methodology is a library.</param>
+    /// <returns><c>null</c> - the text cannot be read.</returns>
+    public static ScriptTableTakes? TakenBy(string? text, NumericMode mode, bool isLibrary)
     {
         if (string.IsNullOrWhiteSpace(text))
         {
@@ -34,12 +51,19 @@ public static class ScriptTableColumns
         var compiled = ScriptCompiler.Compile(text, new ScriptCompileOptions(mode, isLibrary));
         try
         {
-            return compiled.Script is { } script
-                   && compiled.Diagnostics.All(d => d.Code is ScriptDiagnosticCodes.UnknownImport or ScriptDiagnosticCodes.MissingRows)
-                ? script.Tables
-                    .GroupBy(t => t.Value.TableCode, t => t.Key, StringComparer.OrdinalIgnoreCase)
-                    .ToDictionary(g => g.Key, g => (IReadOnlySet<string>?)ColumnsOf(script, [.. g]), StringComparer.OrdinalIgnoreCase)
-                : null;
+            if (compiled.Script is not { } script
+                || !compiled.Diagnostics.All(d => d.Code is ScriptDiagnosticCodes.UnknownImport or ScriptDiagnosticCodes.MissingRows))
+            {
+                return null;
+            }
+
+            var aliases = script.Tables.GroupBy(t => t.Value.TableCode, t => t.Key, StringComparer.OrdinalIgnoreCase).ToList();
+            var (printed, complete) = script.Tables.Count > 0 ? ScriptReadFields.Print(script) : (string.Empty, false);
+            return new ScriptTableTakes(
+                aliases.ToDictionary(g => g.Key, g => (IReadOnlySet<string>?)ColumnsOf(script, [.. g]), StringComparer.OrdinalIgnoreCase),
+                complete
+                    ? aliases.ToDictionary(g => g.Key, g => (IReadOnlyDictionary<string, MonthIndexes>)MonthsOf(printed, [.. g]), StringComparer.OrdinalIgnoreCase)
+                    : new Dictionary<string, IReadOnlyDictionary<string, MonthIndexes>>());
         }
         catch (InsufficientExecutionStackException)
         {
@@ -47,6 +71,25 @@ public static class ScriptTableColumns
             return null;
         }
     }
+
+    /// <summary>A column that is also taken without a month is left out: then nothing is known of its months.</summary>
+    private static Dictionary<string, MonthIndexes> MonthsOf(string printed, HashSet<string> aliases)
+    {
+        var months = ScriptMonthIndexes.OfPrinted(printed, aliases);
+        foreach (Match plain in Plain().Matches(printed))
+        {
+            if (aliases.Contains(plain.Groups["table"].Value))
+            {
+                months.Remove(plain.Groups["column"].Value);
+            }
+        }
+
+        return months;
+    }
+
+    // The tree prints table.X as $cell('table', 'X').
+    [GeneratedRegex(@"\$cell\('(?<table>[^']*)', '(?<column>[^']*)'")]
+    private static partial Regex Plain();
 
     private static HashSet<string>? ColumnsOf(CompiledScript script, string[] aliases)
     {

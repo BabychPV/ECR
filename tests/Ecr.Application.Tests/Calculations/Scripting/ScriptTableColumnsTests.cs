@@ -70,6 +70,24 @@ public sealed class ScriptTableColumnsTests
         Assert.Equal("V,W", string.Join(',', tables!["T2"]!.Order(StringComparer.Ordinal)));
     }
 
+    /// <summary>Months are kept by table: a read of the same name in another table says nothing about this one. A name taken without a month is not known.</summary>
+    [Theory]
+    [InlineData("Sum(G.V[1]) + Sum(H.V[period.Month])", 1, "1,2,3")]
+    [InlineData("Sum(G.V[period.Month]) + Sum(H.V[1])", 1, "1")]
+    [InlineData("Sum(G.V[period.Month - 1])", 1, "2")]
+    [InlineData("Sum(G.V) + Sum(G.V[period.Month])", 1, "any")]
+    public void The_months_a_column_is_taken_for_are_known(string expression, int changed, string calculated)
+    {
+        var taken = ScriptTableColumns.TakenBy($"{Head}output O1 : t = {expression};", NumericMode.Strict, isLibrary: false);
+
+        Assert.NotNull(taken);
+        Assert.Equal(
+            calculated,
+            taken.Months["T2"].TryGetValue("V", out var months)
+                ? string.Join(',', Enumerable.Range(1, 3).Where(m => months.MayRead(changed, m)))
+                : "any");
+    }
+
     private static string ColumnsOf(string expression)
     {
         var tables = ScriptTableColumns.Of($"{Head}output O1 : t = {expression};", NumericMode.Strict, isLibrary: false);

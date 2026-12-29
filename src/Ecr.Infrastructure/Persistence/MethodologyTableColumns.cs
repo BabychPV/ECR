@@ -15,7 +15,7 @@ internal static class MethodologyTableColumns
     /// <summary>
     /// The columns by version and hash of its text. The text of a published version does not change; with the hash another text is another entry anyway.
     /// </summary>
-    private static readonly ConcurrentDictionary<(int VersionId, string Hash), IReadOnlyDictionary<string, IReadOnlySet<string>?>?> Known = new();
+    private static readonly ConcurrentDictionary<(int VersionId, string Hash), ScriptTableTakes?> Known = new();
 
     /// <summary>Texts remembered at most; then it starts anew, and a text is compiled once more.</summary>
     private const int MaxKnown = 2_000;
@@ -25,10 +25,10 @@ internal static class MethodologyTableColumns
     /// <param name="versions">Versions with the hash of their text, <see cref="Convert.ToHexString(byte[])"/>.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <remarks>No command when every text is known.</remarks>
-    public static async Task<Dictionary<int, IReadOnlyDictionary<string, IReadOnlySet<string>?>?>> OfVersionsAsync(
+    public static async Task<Dictionary<int, ScriptTableTakes?>> OfVersionsAsync(
         EcrDbContext db, IEnumerable<(int VersionId, string Hash)> versions, CancellationToken ct)
     {
-        var found = new Dictionary<int, IReadOnlyDictionary<string, IReadOnlySet<string>?>?>();
+        var found = new Dictionary<int, ScriptTableTakes?>();
         var missing = new Dictionary<int, string>();
         foreach (var version in versions)
         {
@@ -64,7 +64,7 @@ internal static class MethodologyTableColumns
 
         foreach (var text in texts)
         {
-            found[text.Id] = Known[(text.Id, missing[text.Id])] = ScriptTableColumns.Of(text.ScriptText, text.NumericMode, text.IsLibrary);
+            found[text.Id] = Known[(text.Id, missing[text.Id])] = ScriptTableColumns.TakenBy(text.ScriptText, text.NumericMode, text.IsLibrary);
         }
 
         return found;
@@ -108,7 +108,15 @@ internal static class MethodologyTableColumns
     /// <param name="columns">Answer of <see cref="OfVersionsAsync"/>.</param>
     /// <param name="versionId">Version.</param>
     /// <param name="tableCode">Code of the table.</param>
-    public static IReadOnlySet<string>? Of(
-        IReadOnlyDictionary<int, IReadOnlyDictionary<string, IReadOnlySet<string>?>?> columns, int versionId, string tableCode)
-        => columns.TryGetValue(versionId, out var tables) ? tables?.GetValueOrDefault(tableCode) : null;
+    public static IReadOnlySet<string>? Of(IReadOnlyDictionary<int, ScriptTableTakes?> columns, int versionId, string tableCode)
+        => columns.GetValueOrDefault(versionId)?.Columns.GetValueOrDefault(tableCode);
+
+    /// <summary>For which months the version takes a month column of the table; <c>null</c> - not known: any.</summary>
+    /// <param name="columns">Answer of <see cref="OfVersionsAsync"/>.</param>
+    /// <param name="versionId">Version.</param>
+    /// <param name="tableCode">Code of the table.</param>
+    /// <param name="name">Name of the column in the text.</param>
+    public static MonthIndexes? MonthsOf(
+        IReadOnlyDictionary<int, ScriptTableTakes?> columns, int versionId, string tableCode, string name)
+        => columns.GetValueOrDefault(versionId)?.Months.GetValueOrDefault(tableCode)?.GetValueOrDefault(name);
 }

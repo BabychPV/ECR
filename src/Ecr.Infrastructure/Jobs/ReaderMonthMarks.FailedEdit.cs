@@ -112,6 +112,7 @@ public sealed partial class ReaderMonthMarks
             var marked = new HashSet<(int, int)>();
             var last = (year * 100) + 99;
             await MarkAsync(documentId, (year * 100) + 1, last, readers, spoiled.AnyMonth, pass.Months, ct, marked).ConfigureAwait(false);
+            await MarkByTablesAsync(documentId, year, readers, [new ColumnChange(spoiled.AnyMonth, [])], pass.Months, marked, ct).ConfigureAwait(false);
             foreach (var (month, names) in spoiled.LaterThan)
             {
                 await MarkAsync(documentId, month + 1, last, readers, names, pass.Months, ct, marked).ConfigureAwait(false);
