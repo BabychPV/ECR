@@ -1,5 +1,6 @@
 // tests/Ecr.Api.Tests/YearResultInApprovedMonthTests.MonthByTable.cs
 using System.Net;
+using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
@@ -76,5 +77,84 @@ public sealed partial class YearResultInApprovedMonthTests
         Assert.Equal(right, (await NumbersOfMayAsync(w)).Second);
         var submitted = await SubmitMayAsync(worker, w, reader);
         Assert.True(submitted.Status == HttpStatusCode.NoContent, $"{(int)submitted.Status} {submitted.Body}");
+    }
+
+    /// <summary>
+    /// May is approved, then January changes. The number of May stays, no recalculation touches it, and its sheet is marked. Mutation:
+    /// <c>ReaderMonthMarks.MarkByTablesAsync</c> that does nothing - red.
+    /// </summary>
+    /// <param name="auto">The recalculation after an edit is on, as the product has it.</param>
+    [Theory]
+    [Trait("Finding", "table-month-reads")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task An_approved_May_that_takes_January_from_a_table_read_by_name_keeps_its_number_and_is_marked(bool auto)
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        await AddTypedOfJanuaryAsync(w);
+        var reader = await AddReaderSheetAsync(w, "T[1]");
+        using var app = new EcrApiFactory(sql) { Settings = new Dictionary<string, string> { [EditAutoRecalculation.EnabledKey] = auto ? "true" : "false" } };
+        using var worker = await SignInAsync(app, await RecalculatorAsync(w));
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchCommonAsync(app, worker, w, "T_M01", 1m);
+        await RecalculateSheetAsync(app, worker, w, null);
+        var submitted = await SubmitMayAsync(worker, w, reader);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, $"{(int)submitted.Status} {submitted.Body}");
+        var approved = await ApproveMayAsync(approver, w, reader, null);
+        Assert.True(approved.Status == HttpStatusCode.NoContent, $"{(int)approved.Status} {approved.Body}");
+        Assert.Equal((2m, 0), ((await NumbersOfMayAsync(w)).Second, await MarksOfMayAsync(w, reader)));
+
+        await PatchCommonAsync(app, worker, w, "T_M01", 5m);
+
+        Assert.Equal((2m, 1), ((await NumbersOfMayAsync(w)).Second, await MarksOfMayAsync(w, reader)));
+    }
+
+    /// <summary>
+    /// May is submitted, then January changes: whoever approves May is told that the first sheet changed, in January. Mutation:
+    /// <c>ChangedInputStore.IsRead</c> without the months of tables - the month is not named, red.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "table-month-reads")]
+    public async Task Who_approves_May_is_told_that_the_January_of_the_table_changed()
+    {
+        var w = await ArrangeAsync(SharedColumn.BesideMonthColumns);
+        await AddTypedOfJanuaryAsync(w);
+        var reader = await AddReaderSheetAsync(w, "T[1]");
+        using var app = WithoutAutoRecalculation();
+        using var worker = await SignInAsync(app, await RecalculatorAsync(w));
+        using var approver = await SignInAsync(app, w.Approver);
+        await PatchCommonAsync(app, worker, w, "T_M01", 1m);
+        await RecalculateSheetAsync(app, worker, w, null);
+        var submitted = await SubmitMayAsync(worker, w, reader);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, $"{(int)submitted.Status} {submitted.Body}");
+
+        await PatchCommonAsync(app, worker, w, "T_M01", 5m);
+
+        var change = Assert.Single((await FactsOfMayAsync(approver, w, reader)).GetProperty("changes").EnumerateArray());
+        Assert.Equal((w.Doc.SheetDefId, Period(1)), (change.GetProperty("sheetDefId").GetInt32(), change.GetProperty("periodKey").GetInt32()));
+    }
+
+    private static async Task AddTypedOfJanuaryAsync(World w)
+    {
+        await using var db = w.Builder.CreateContext();
+        var typed = new ColumnDef(w.Doc.TableDefId, EcrCode.Create("T_M01"), Name("T"), 10, CellDataType.Decimal);
+        typed.SetMonth(true, 1);
+        db.ColumnDefs.Add(typed);
+        await db.SaveChangesAsync();
+    }
+
+    /// <summary>Entries of the journal that say: a value of another month that this sheet of May reads has changed.</summary>
+    private static async Task<int> MarksOfMayAsync(World w, int sheetDefId)
+    {
+        await using var db = w.Builder.CreateContext();
+        return await db.Database.SqlQuery<int>(
+                $"""
+                 SELECT COUNT(*) AS Value
+                   FROM aud.RowChange AS rc
+                   JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId
+                  WHERE rc.DocumentId = {w.Doc.DocumentId} AND rc.PeriodKey = {Period(5)} AND rc.Origin = {CellChangeOrigins.ReadByOtherMonth}
+                    AND t.SheetDefId = {sheetDefId}
+                 """)
+            .SingleAsync();
     }
 }
