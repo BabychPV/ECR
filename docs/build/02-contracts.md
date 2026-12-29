@@ -2713,8 +2713,10 @@ public interface IRowMonthAnchors
 
 Source events are written into the month they happened in, while a year document keeps a table filled in by hand in its first month only. The port
 names the tables of the version on screen that an event map writes into (a paused map too, and the map of an earlier or later version of the same
-table) and their instances in the months of the year. The list of tables of a document and the export of its data ask it. Only a project of months
-with the year layout has such tables; a sheet copy has none. The caller leaves out the tables and months the reader may not see.
+table) and their instances in the months of the year. The list of tables of a document, the export of its data and the months of a sheet to submit
+(`GetSubmissionTargetHandler`) ask it. Only a project of months with the year layout has such tables; a sheet copy has none. The caller leaves out
+the tables and months the reader may not see. A month may stand on another version of the template, and the limits belong to one version, so a caller
+that gives out a month asks about the table of its instance (`InstanceTableDefId`) as well as about the table of the version on screen.
 
 ```csharp
 public interface IMonthlyEventTables

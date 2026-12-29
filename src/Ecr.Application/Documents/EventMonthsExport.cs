@@ -24,8 +24,8 @@ public sealed record EventTableMonthContent(
 /// <param name="DocumentId">Document.</param>
 /// <param name="PeriodKey">Period of the file.</param>
 /// <param name="Snapshot">Version of that period.</param>
-/// <param name="HiddenTables">Tables the reader does not see.</param>
-/// <param name="HiddenColumns">Columns the reader does not see.</param>
+/// <param name="HiddenTables">Tables the reader does not see, those of every version of the project.</param>
+/// <param name="HiddenColumns">Columns the reader does not see, those of every version of the project.</param>
 /// <param name="Months">Months the reader may see a table in.</param>
 /// <param name="TellsOutOfDate"><see cref="ExcelExportOptions.TellsOutOfDate"/>.</param>
 /// <param name="Language">Language of the marks.</param>
@@ -60,7 +60,7 @@ public sealed class EventMonthsExport(
         var tables = found.TableDefIds.Where(t => !request.HiddenTables.Contains(t)).ToHashSet();
         var result = new List<EventTableMonthContent>();
         var months = found.Months
-            .Where(m => tables.Contains(m.TableDefId) && (m.PeriodKey == request.PeriodKey || request.Months.MayName(m.TableDefId, m.PeriodKey)))
+            .Where(m => tables.Contains(m.TableDefId) && MaySee(request, m))
             .GroupBy(m => m.PeriodKey)
             .OrderBy(g => g.Key);
         foreach (var month in months)
@@ -70,6 +70,12 @@ public sealed class EventMonthsExport(
 
         return (tables, result);
     }
+
+    /// <summary>The limits belong to one version, so a month goes by its own table as well as by that of the file.</summary>
+    private static bool MaySee(EventMonthsRequest request, EventTableMonth month)
+        => !request.HiddenTables.Contains(month.InstanceTableDefId)
+           && (month.PeriodKey == request.PeriodKey
+               || (request.Months.MayName(month.TableDefId, month.PeriodKey) && request.Months.MayName(month.InstanceTableDefId, month.PeriodKey)));
 
     private async Task ReadMonthAsync(
         EventMonthsRequest request, int month, IReadOnlyList<EventTableMonth> tables, List<EventTableMonthContent> result, CancellationToken ct)
@@ -124,8 +130,8 @@ public sealed class EventMonthsExport(
     }
 
     /// <summary>
-    /// The limits of the reader are counted for the version of the file. In a month on another version a column is left out when the table of
-    /// the file has none with this code that the reader sees; without limits nothing is left out.
+    /// The limits of the reader name the columns of every version. In a month on another version a column is left out when it is closed itself,
+    /// and also when the table of the file has none with this code that the reader sees; without limits nothing is left out.
     /// </summary>
     private static IReadOnlyCollection<int> HiddenIn(EventMonthsRequest request, TemplateVersionSnapshot snapshot, EventTableMonth table)
     {
@@ -136,7 +142,7 @@ public sealed class EventMonthsExport(
 
         var seen = ColumnsOf(request.Snapshot, table.TableDefId)
             .Where(c => !request.HiddenColumns.Contains(c.Id)).Select(c => c.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        return [.. ColumnsOf(snapshot, table.InstanceTableDefId).Where(c => !seen.Contains(c.Code)).Select(c => c.Id)];
+        return [.. ColumnsOf(snapshot, table.InstanceTableDefId).Where(c => !seen.Contains(c.Code)).Select(c => c.Id).Union(request.HiddenColumns)];
     }
 
     private static IEnumerable<ColumnDef> ColumnsOf(TemplateVersionSnapshot snapshot, int tableDefId)
