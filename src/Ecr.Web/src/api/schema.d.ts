@@ -63313,6 +63313,11 @@ export interface components {
              */
             readElsewhereAt?: null | string;
             /**
+             * @description F369: `ReadElsewhereAt` is the moment of a try that failed: a calculation stream keeps one time only, that of its last try.
+             * @default false
+             */
+            readElsewhereFailed: boolean;
+            /**
              * Format: int32
              * @description Довідник, до якого прив'язана сутність; `null` — не прив'язана.
              */

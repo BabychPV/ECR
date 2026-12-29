@@ -43852,6 +43852,11 @@
               "string"
             ]
           },
+          "readElsewhereFailed": {
+            "default": false,
+            "description": "F369: `ReadElsewhereAt` is the moment of a try that failed: a calculation stream keeps one time only, that of its last try.",
+            "type": "boolean"
+          },
           "registryDefId": {
             "description": "Довідник, до якого прив'язана сутність; `null` — не прив'язана.",
             "format": "int32",

@@ -51,8 +51,16 @@ export function LastReadText({ entity }: { readonly entity: SourceEntityStatus }
     // F359: read by the synchronisation of events, of a registry or of a stream: it has a moment and no run with a state.
     if (entity.readElsewhereAt != null) {
       return (
-        <span className="ecr-src-nowrap" data-last-read="elsewhere">
-          <Timestamp value={entity.readElsewhereAt} />
+        <span data-last-read={entity.readElsewhereFailed === true ? 'elsewhere-failed' : 'elsewhere'}>
+          <span className="ecr-src-nowrap">
+            <Timestamp value={entity.readElsewhereAt} />
+          </span>
+          {entity.readElsewhereFailed === true && (
+            // F369: this is the time of a try, not of a read.
+            <span className="ecr-src-two">
+              <span className="ecr-src-danger">{t('sources.page.lastFailed')}</span>
+            </span>
+          )}
         </span>
       );
     }

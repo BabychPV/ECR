@@ -163,7 +163,10 @@ export function CollectionRunsPanel({ scope = Everything }: { readonly scope?: R
   // F359: the log knows only collection runs; events, registries and streams are read past it.
   const elsewhere = (entities.data ?? [])
     .filter((candidate) => (entity !== null ? candidate.id === entity : dataSource === null || candidate.dataSourceId === dataSource))
-    .reduce<string | null>((last, { readElsewhereAt: at }) => (at != null && (last === null || at > last) ? at : last), null);
+    .reduce<{ readonly at: string; readonly failed: boolean } | null>(
+      (last, { readElsewhereAt: at, readElsewhereFailed: failed }) => (at != null && (last === null || at > last.at) ? { at, failed: failed === true } : last),
+      null,
+    );
   const stateOptions = CollectionRunStates.map((value) => ({ value, label: stateFilterLabel(value) }));
 
   const openId = panel?.startsWith(RunPanelPrefix) === true ? Number(panel.slice(RunPanelPrefix.length)) : null;
@@ -329,7 +332,11 @@ export function CollectionRunsPanel({ scope = Everything }: { readonly scope?: R
         error={runs.error}
         onRetry={() => void runs.refetch()}
         emptyTitle={elsewhere === null ? t('collectionRuns.empty') : t('collectionRuns.emptyElsewhere')}
-        emptyHint={elsewhere === null ? t('collectionRuns.emptyHint') : t('collectionRuns.emptyElsewhereHint', { time: formatDateTime(elsewhere) })}
+        emptyHint={
+          elsewhere === null
+            ? t('collectionRuns.emptyHint')
+            : t(elsewhere.failed ? 'collectionRuns.emptyElsewhereFailedHint' : 'collectionRuns.emptyElsewhereHint', { time: formatDateTime(elsewhere.at) })
+        }
         filtered={filtered}
         noMatchTitle={t('sources.page.nothingMatches')}
         noMatchHint={t('sources.page.nothingMatchesHint')}

@@ -25,6 +25,7 @@ import {
   connectionNameOf,
   daysSince,
   gapReadFrom,
+  lastReadFailed,
   LongReadDays,
   scheduleText,
   writesTo,
@@ -325,7 +326,7 @@ function Problem({
   readonly onCollect: (id: number, from?: string) => void;
 }): JSX.Element | null {
   const [asking, setAsking] = useState(false);
-  const failed = entity.isActive && entity.lastRun?.status === 'Failed';
+  const failed = entity.isActive && lastReadFailed(entity);
   const gap = entity.isActive ? entity.oldestGap : null;
   if (!failed && gap === null) return null;
 

@@ -24,6 +24,8 @@ const entity = (over: Record<string, unknown> = {}): SourceEntityStatus =>
     isActive: true, kind: 'EventTemplate', lastRun: null, oldestGap: null, registryDefId: null, target: null, transport: 'PiSqlClient', ...over,
   }) as unknown as SourceEntityStatus;
 const Synced = entity({ readElsewhereAt: ReadAt });
+/** F369: its synchronisation keeps one time only, that of the last try, and this try failed. */
+const Refused = entity({ readElsewhereAt: ReadAt, readElsewhereFailed: true });
 
 const wrap = (node: React.ReactNode): void => {
   render(
@@ -58,17 +60,34 @@ describe('an item read past the log of runs', () => {
   });
 });
 
+describe('F369: an item whose last try failed', () => {
+  it('counts as failed, not as read and not as never read', () => {
+    expect([inState(Refused, 'failed'), inState(Refused, 'never'), needsAttention(Refused), isDraft(Refused, undefined)]).toEqual([true, false, true, false]);
+    expect([inState(Synced, 'failed'), inState({ ...Refused, isActive: false }, 'failed')]).toEqual([false, false]);
+  });
+
+  it('says beside the time that the read failed; a good one does not', () => {
+    wrap(<LastReadText entity={Refused} />);
+    expect(document.body.textContent).toContain(formatDateTime(ReadAt));
+    expect(document.body.textContent).toContain('sources.page.lastFailed');
+    cleanup();
+
+    wrap(<LastReadText entity={Synced} />);
+    expect(document.body.textContent).not.toContain('sources.page.lastFailed');
+  });
+});
+
 describe('an empty log of runs', () => {
   const Other = entity({ id: 22, code: 'Points', dataSourceId: 2, dataSourceCode: 'PI_B' });
   const json = (body: unknown): Response => new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
-  const show = (scope?: ReadScope): void => {
+  const show = (scope?: ReadScope, of: SourceEntityStatus = Synced): void => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async (input: RequestInfo | URL) => {
         const path = new URL(String(input), 'http://localhost').pathname;
         if (path === '/api/v1/collection-runs') return json({ items: [], nextCursor: null, totalCount: null });
 
-        return json(path === '/api/v1/sources' ? [Synced, Other] : []);
+        return json(path === '/api/v1/sources' ? [of, Other] : []);
       }),
     );
     wrap(scope === undefined ? <CollectionRunsPanel /> : <CollectionRunsPanel scope={scope} />);
@@ -84,6 +103,14 @@ describe('an empty log of runs', () => {
     expect(await screen.findByText('⟦collectionRuns.emptyElsewhere⟧')).toBeTruthy();
     expect(document.body.textContent).toContain(`collectionRuns.emptyElsewhereHint (time=${formatDateTime(ReadAt)})`);
     expect(screen.queryByText('⟦collectionRuns.empty⟧')).toBeNull();
+  });
+
+  it('of a failed try says so and does not call it the last read (F369)', async () => {
+    show(undefined, Refused);
+
+    expect(await screen.findByText('⟦collectionRuns.emptyElsewhere⟧')).toBeTruthy();
+    expect(document.body.textContent).toContain(`collectionRuns.emptyElsewhereFailedHint (time=${formatDateTime(ReadAt)})`);
+    expect(document.body.textContent).not.toContain('collectionRuns.emptyElsewhereHint');
   });
 
   it('of what nobody read says that nothing has been read', async () => {

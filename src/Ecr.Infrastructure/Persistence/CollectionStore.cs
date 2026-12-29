@@ -1117,16 +1117,18 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 first == gapWindowFrom ? GapLookbackDays : null,
                 RemovalBlocked: first is null && blockedAt is not null,
                 ScheduleOff: off && (first ?? blockedAt) is not null,
-                ReadElsewhereAt: readElsewhere.TryGetValue(entity.Id, out var readAt) ? readAt : null);
+                ReadElsewhereAt: readElsewhere.TryGetValue(entity.Id, out var read) ? read.At : null,
+                ReadElsewhereFailed: read.Failed);
         });
     }
 
     /// <summary>
     /// F359: when entities without a collection run were read by a synchronisation that writes none; one query for the whole list. Of the
     /// events of a mapping the newest one answers (a seek per mapping, not the maximum over years of events), and beside it the mark the
-    /// event synchronisation puts on the schedule after a successful read: a delta does not touch events that did not change.
+    /// event synchronisation puts on the schedule after a successful read: a delta does not touch events that did not change. A stream keeps the
+    /// time of its last try only, also of a failed one, so the answer says which it was (F369).
     /// </summary>
-    private async Task<Dictionary<int, DateTime>> ReadElsewhereAsync(List<int> ids, CancellationToken ct)
+    private async Task<Dictionary<int, (DateTime At, bool Failed)>> ReadElsewhereAsync(List<int> ids, CancellationToken ct)
     {
         if (ids.Count == 0)
         {
@@ -1155,18 +1157,22 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                                 && db.RegistryEntries.Any(r => r.Id == k.RegistryEntryId && r.RegistryDefId == e.RegistryDefId))
                     .Max(k => k.LastSyncedAt),
 
-                // A failed synchronisation moves LastSyncAt too; without a range there was no successful one yet.
                 Stream = db.CalcSubjectSyncStates
-                    .Where(s => s.RangeSignature != null && db.CalcSubjects.Any(c => c.Id == s.CalcSubjectId && c.SourceEntityId == e.Id))
+                    .Where(s => s.LastStatus != "Failed" && db.CalcSubjects.Any(c => c.Id == s.CalcSubjectId && c.SourceEntityId == e.Id))
+                    .Max(s => s.LastSyncAt),
+                FailedStream = db.CalcSubjectSyncStates
+                    .Where(s => s.LastStatus == "Failed" && db.CalcSubjects.Any(c => c.Id == s.CalcSubjectId && c.SourceEntityId == e.Id))
                     .Max(s => s.LastSyncAt),
             })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         return reads
-            .Select(read => (read.Id, At: new[] { read.Events, read.Mark, read.Registry, read.Stream }.Max()))
-            .Where(read => read.At is not null)
-            .ToDictionary(read => read.Id, read => read.At!.Value);
+            .Select(read => (read.Id, Good: new[] { read.Events, read.Mark, read.Registry, read.Stream }.Max(), read.FailedStream))
+            .Where(read => read.Good is not null || read.FailedStream is not null)
+            .ToDictionary(
+                read => read.Id,
+                read => read.FailedStream is { } failed && (read.Good is null || failed > read.Good) ? (failed, true) : (read.Good!.Value, false));
     }
 
     /// <summary>
