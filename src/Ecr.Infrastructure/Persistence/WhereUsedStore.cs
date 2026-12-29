@@ -181,7 +181,10 @@ public sealed class WhereUsedStore(EcrDbContext db) : IWhereUsedStore
             r.ColumnCode))];
     }
 
-    /// <summary>Сама колонка і її відповідники за шляхом «аркуш → таблиця → колонка» в інших версіях її шаблону.</summary>
+    /// <summary>
+    /// The column itself and what it is in the other versions of its template: under the same codes, and where a move of some project has renamed it or its
+    /// table. A column that is only possibly the same is named too: rather a use too many than a use nobody is told of.
+    /// </summary>
     private async Task<List<int>> ColumnFamilyAsync(int columnDefId, CancellationToken ct)
     {
         var path = await (
@@ -211,7 +214,8 @@ public sealed class WhereUsedStore(EcrDbContext db) : IWhereUsedStore
                 select column.Id)
             .ToListAsync(ct).ConfigureAwait(false);
         family.AddRange(siblings);
-        return family;
+        var lineage = (await new ColumnPathMapper(db).LineageInDoubtAsync([columnDefId], documentId: null, ct).ConfigureAwait(false)).ByColumn[columnDefId];
+        return [.. family.Union(lineage.Linked).Union(lineage.Doubtful)];
     }
 
     private static UsageItemDto Item(string kind, Hit hit)
