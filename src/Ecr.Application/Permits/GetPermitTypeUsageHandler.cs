@@ -54,7 +54,7 @@ public sealed class GetPermitTypeUsageHandler(
         var readable = Documents.ListDocumentsHandler.ReadableProjects(profile, GetPermitUsagesHandler.DocumentPermission);
         if (stats is not null && readable.Count > 0)
         {
-            used = (await stats.CountTypeUsedInDocumentsAsync([type.HeaderRegistryDefId], readable, ct).ConfigureAwait(false))
+            used = (await PermitDocumentCounts.OfTypesAsync(stats, access, profile, [type.HeaderRegistryDefId], readable, ct).ConfigureAwait(false))
                 .GetValueOrDefault(type.HeaderRegistryDefId);
         }
 

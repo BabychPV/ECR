@@ -51,13 +51,16 @@ public interface IPermitStore
     /// <param name="periodKey">Лише цей період: комірки періоду й шапки документів, що мають у ньому таблиці; <c>null</c> - усі.</param>
     /// <param name="take">Скільки місць повернути в переліку (рахуються всі).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="withPlaces">
+    /// The reader may not see all of a document: when the list is cut, <see cref="PermitUsagePage.AllPlaces"/> comes with it, for the numbers above it.
+    /// </param>
     /// <returns>
     /// Відповідь і, для кожного рядка переліку (той самий порядок), періоди даних, за якими обробник перевіряє межі читання
     /// (B128c, S-4): для комірки й частини місяця — їхній період; для сегмента історії рядка — періоди, де рядок живий І сегмент
     /// чинний (з фільтром — лише період фільтра); для шапки й сегмента поля шапки — <c>null</c>.
     /// </returns>
     public Task<PermitUsagePage> FindUsagesAsync(
-        long permitId, IReadOnlyCollection<int>? projectIds, int? periodKey, int take, CancellationToken ct);
+        long permitId, IReadOnlyCollection<int>? projectIds, int? periodKey, int take, CancellationToken ct, bool withPlaces = false);
 
     /// <summary>У скількох різних документах кожен із дозволів обраний значенням (шапка або комірка); одним запитом.</summary>
     /// <param name="permitIds">Дозволи.</param>
@@ -77,7 +80,52 @@ public interface IPermitStore
     /// <returns>Реєстр шапки → кількість документів; тип без посилань у словнику відсутній.</returns>
     public Task<IReadOnlyDictionary<int, int>> CountTypeUsedInDocumentsAsync(
         IReadOnlyCollection<int> headerRegistryDefIds, IReadOnlyCollection<int>? projectIds, CancellationToken ct);
+
+    /// <summary>
+    /// The places <see cref="CountUsedInDocumentsAsync"/> counts, for a reader who may not see all of a document. The same number of commands for any
+    /// number of permits.
+    /// </summary>
+    /// <param name="permitIds">Permits.</param>
+    /// <param name="projectIds">Only documents of these projects; <c>null</c> - of all.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The places; <see cref="PermitPlace.OwnerId"/> is the permit.</returns>
+    public Task<PermitPlaces> FindPlacesAsync(IReadOnlyCollection<long> permitIds, IReadOnlyCollection<int>? projectIds, CancellationToken ct);
+
+    /// <summary>The places <see cref="CountTypeUsedInDocumentsAsync"/> counts, as <see cref="FindPlacesAsync"/>.</summary>
+    /// <param name="headerRegistryDefIds">Header registries of the types.</param>
+    /// <param name="projectIds">Only documents of these projects; <c>null</c> - of all.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>The places; <see cref="PermitPlace.OwnerId"/> is the header registry.</returns>
+    public Task<PermitPlaces> FindTypePlacesAsync(
+        IReadOnlyCollection<int> headerRegistryDefIds, IReadOnlyCollection<int>? projectIds, CancellationToken ct);
 }
+
+/// <summary>Where permits stand, without the rows: each document, month and column once (in <see cref="PermitUsagePage.AllPlaces"/> also by the kind of use).</summary>
+/// <param name="Places">The places.</param>
+/// <param name="Columns">The codes of the columns of the places.</param>
+/// <param name="MonthColumns">As in <see cref="PermitUsagePage"/>.</param>
+public sealed record PermitPlaces(
+    IReadOnlyList<PermitPlace> Places, IReadOnlyDictionary<int, PermitPlaceColumn> Columns, IReadOnlyList<PermitMonthColumn> MonthColumns)
+{
+    /// <summary>No places.</summary>
+    public static PermitPlaces None { get; } = new([], new Dictionary<int, PermitPlaceColumn>(), []);
+}
+
+/// <summary>A place of a permit.</summary>
+/// <param name="OwnerId">The permit, or the header registry of its type.</param>
+/// <param name="DocumentId">Document.</param>
+/// <param name="PeriodKey">Month of the cell or of the record of the history; <c>null</c> - a header field.</param>
+/// <param name="ColumnDefId">Column; <c>null</c> - a header field.</param>
+/// <param name="IsHistory">A record of the history; this and what follows is told only in <see cref="PermitUsagePage.AllPlaces"/>.</param>
+/// <param name="Uses">How many fields, rows or parts of a month it stands for.</param>
+/// <param name="SegmentId">The later permit of a row, one place for each month it is in force in; all of them are one use.</param>
+public sealed record PermitPlace(
+    long OwnerId, long DocumentId, int? PeriodKey, int? ColumnDefId, bool IsHistory = false, int Uses = 1, int? SegmentId = null);
+
+/// <summary>The codes of a column of a place.</summary>
+/// <param name="TableCode">Code of its table.</param>
+/// <param name="Code">Its code.</param>
+public sealed record PermitPlaceColumn(string TableCode, string Code);
 
 /// <summary>Підсумок рядків однієї таблиці одного дозволу.</summary>
 /// <param name="Count">Живих рядків.</param>
@@ -95,9 +143,10 @@ public sealed record PermitRowStat(int Count, decimal? Total);
 /// For the records of the history of rows: the document, a month of <c>ItemPeriods</c> and the column of the record to the same column in the version
 /// that month is on. A month without a line has the column of the record.
 /// </param>
+/// <param name="AllPlaces">The places of the whole list, asked for by <c>withPlaces</c>; <c>null</c> - not asked for, or the list is not cut.</param>
 public sealed record PermitUsagePage(
     Permits.Dto.PermitUsageDto Usage, IReadOnlyList<IReadOnlyList<int>?> ItemPeriods, IReadOnlyList<int?> ItemColumns,
-    IReadOnlyList<PermitMonthColumn> MonthColumns);
+    IReadOnlyList<PermitMonthColumn> MonthColumns, PermitPlaces? AllPlaces = null);
 
 /// <summary>The column <c>HeldColumnId</c> that holds the column of a record of the history in the version a month of the document is on.</summary>
 /// <param name="DocumentId">Document.</param>

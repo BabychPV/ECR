@@ -1048,7 +1048,7 @@ public sealed class RegistryStore(EcrDbContext db, IClock? clock = null) : IRegi
     /// навмисно разом з оригіналами: будь-яке значення — використання.
     /// </remarks>
     public async Task<UsageResponse> FindEntryDocumentsAsync(
-        long registryEntryId, IReadOnlyCollection<int> projectIds, int take, CancellationToken ct)
+        long registryEntryId, IReadOnlyCollection<int> projectIds, int take, CancellationToken ct, IReadOnlyCollection<long>? seen = null)
     {
         ArgumentNullException.ThrowIfNull(projectIds);
 
@@ -1058,6 +1058,34 @@ public sealed class RegistryStore(EcrDbContext db, IClock? clock = null) : IRegi
             return new UsageResponse(0, []);
         }
 
+        var ids = seen?.ToList() ?? await DocumentsOfEntryAsync(registryEntryId, ct).ConfigureAwait(false);
+        if (ids.Count == 0)
+        {
+            return new UsageResponse(0, []);
+        }
+
+        // Видимість і підписи — по малому набору одним JSON-параметром (OPENJSON): без стелі 2100 параметрів і
+        // без IN-списку з тисяч констант. Лічильник — розмір відібраного, сторінка — його початок.
+        var visible = await (
+                from document in db.Documents.AsNoTracking()
+                where EF.Parameter(ids).Contains(document.Id) && projects.Contains(document.ProjectId)
+                join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
+                orderby document.Id
+                select new { document.Id, document.BusinessKey, project.NameL10n })
+            .ToListAsync(ct).ConfigureAwait(false);
+        var page = visible.Take(take);
+
+        return new UsageResponse(visible.Count, [.. page.Select(d => new UsageItemDto(
+            UsageKinds.Document,
+            d.Id.ToString(CultureInfo.InvariantCulture),
+            d.BusinessKey,
+            "/documents/" + d.Id.ToString(CultureInfo.InvariantCulture),
+            new UsageHit(0, string.Empty, null, d.NameL10n, null).DisplayName()))]);
+    }
+
+    /// <summary>The documents of all projects that use the entry: in a cell, the header, the history or the archive.</summary>
+    private async Task<List<long>> DocumentsOfEntryAsync(long registryEntryId, CancellationToken ct)
+    {
         var fromCells =
             from cell in db.CellValues.AsNoTracking()
             where cell.ValueRegistryEntryId != null && cell.ValueRegistryEntryId == registryEntryId
@@ -1090,30 +1118,8 @@ public sealed class RegistryStore(EcrDbContext db, IClock? clock = null) : IRegi
         // UNION (не Concat) — дедуплікація ще в SQL; документів, а не комірок, тож список малий.
         // An archived year uses the entry too: its cells, parts and rows are not in the live tables any more.
         var archived = await ArchivedEntryUsage.DocumentsAsync(db, [registryEntryId], tables, ct).ConfigureAwait(false);
-        var ids = (await fromCells.Union(fromHeader).Union(fromPermitHistory).ToListAsync(ct).ConfigureAwait(false))
+        return (await fromCells.Union(fromHeader).Union(fromPermitHistory).ToListAsync(ct).ConfigureAwait(false))
             .Union(archived.Select(a => a.DocumentId)).ToList();
-        if (ids.Count == 0)
-        {
-            return new UsageResponse(0, []);
-        }
-
-        // Видимість і підписи — по малому набору одним JSON-параметром (OPENJSON): без стелі 2100 параметрів і
-        // без IN-списку з тисяч констант. Лічильник — розмір відібраного, сторінка — його початок.
-        var visible = await (
-                from document in db.Documents.AsNoTracking()
-                where EF.Parameter(ids).Contains(document.Id) && projects.Contains(document.ProjectId)
-                join project in db.Projects.AsNoTracking() on document.ProjectId equals project.Id
-                orderby document.Id
-                select new { document.Id, document.BusinessKey, project.NameL10n })
-            .ToListAsync(ct).ConfigureAwait(false);
-        var page = visible.Take(take);
-
-        return new UsageResponse(visible.Count, [.. page.Select(d => new UsageItemDto(
-            UsageKinds.Document,
-            d.Id.ToString(CultureInfo.InvariantCulture),
-            d.BusinessKey,
-            "/documents/" + d.Id.ToString(CultureInfo.InvariantCulture),
-            new UsageHit(0, string.Empty, null, d.NameL10n, null).DisplayName()))]);
     }
 
     /// <inheritdoc />

@@ -243,4 +243,14 @@ describe('вкладка «Used in»', () => {
     fireEvent.click(screen.getByRole('tab', { name: 'Overview' }));
     await waitFor(() => expect(url()).toBe('/admin/permits/5'));
   });
+
+  it.each([
+    ['no place', usage([])],
+    ['a place', usage([cellItem()])],
+  ])('says that what is closed to the reader is not counted: %s', async (_, data) => {
+    getUsages.mockResolvedValue(data);
+    open();
+
+    expect(await screen.findByText(/closed to you, if any, are not counted here/)).toBeTruthy();
+  });
 });

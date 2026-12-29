@@ -297,15 +297,33 @@ public sealed partial class PermitUsageAfterMoveTests
         });
         yield return ("where used, a month before the move", 18, async db =>
             Assert.Equal(documents, (await new PermitStore(db).FindUsagesAsync(w.Before, projects, Months[2], 50, none)).Usage.DocumentCount));
+        yield return ("where used, a cut list with all its places", 26, async db =>
+        {
+            var page = await new PermitStore(db).FindUsagesAsync(w.Before, projects, null, 1, none, withPlaces: true);
+            Assert.Equal((1, documents), (page.Usage.Items.Count, DocumentsOf(page.AllPlaces!.Places, w.Before)));
+
+            // One segment and one part for each document, as in the whole list.
+            var history = page.AllPlaces.Places.Where(p => p.IsHistory).ToList();
+            Assert.Equal(
+                (documents, documents),
+                (history.Select(p => p.SegmentId).OfType<int>().Distinct().Count(), history.Where(p => p.SegmentId is null).Sum(p => p.Uses)));
+        });
         yield return ("documents of permits", 6, async db =>
             Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.Before, w.After, .. w.Unused], projects, none))[w.Before]));
         yield return ("documents of a type", 7, async db =>
             Assert.Equal(documents, (await new PermitStore(db).CountTypeUsedInDocumentsAsync([w.RegistryId], projects, none))[w.RegistryId]));
+        yield return ("places of permits", 8, async db =>
+            Assert.Equal(documents, DocumentsOf((await new PermitStore(db).FindPlacesAsync([w.Before, w.After, .. w.Unused], projects, none)).Places, w.Before)));
+        yield return ("places of a type", 9, async db =>
+            Assert.Equal(documents, DocumentsOf((await new PermitStore(db).FindTypePlacesAsync([w.RegistryId], projects, none)).Places, w.RegistryId)));
         yield return ("documents of an entry", 4, async db =>
             Assert.Equal(documents, (await new RegistryStore(db).FindEntryDocumentsAsync(w.Before, projects, 50, none)).Total));
         yield return ("parts of a row", 1, async db =>
             Assert.True(await new PermitHistoryStore(db).RowHasPartsOfAsync(w.Documents[0], w.NewTableId, null, "R1", w.Before, none)));
     }
+
+    private static int DocumentsOf(IEnumerable<Ecr.Application.Ports.PermitPlace> places, long owner)
+        => places.Where(p => p.OwnerId == owner).Select(p => p.DocumentId).Distinct().Count();
 
     /// <summary>
     /// Documents of one project and one template: five tables of thirty columns, six months, the last one on the newest version. The codes

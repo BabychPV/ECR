@@ -60,6 +60,53 @@ public sealed class RegistryEntryUsageTests(SqlServerFixture sql)
         Assert.Equal("ECR-REG-0404", JsonDocument.Parse(body).RootElement.GetProperty("errorCode").GetString());
     }
 
+    /// <summary>The documents of an entry are those in which the reader finds it: in the header, or in a cell they see.</summary>
+    [Theory]
+    [InlineData("table", false)]
+    [InlineData("column", false)]
+    [InlineData("sheet", false)]
+    [InlineData("elsewhere", true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F300")]
+    public async Task The_documents_of_an_entry_are_those_the_reader_finds_it_in(string limits, bool cellsAreSeen)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var role = await db.RoleAssignments
+                .Where(a => db.Users.Any(u => u.Id == a.UserId && u.UserName == s.Reader))
+                .Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
+            var column = await (from cell in db.CellValues
+                                where cell.ValueRegistryEntryId == s.Used
+                                join instance in db.TableInstances on cell.TableDefId equals instance.TableDefId
+                                where instance.DocumentId == s.CellsDocument
+                                select cell.ColumnDefId).Distinct().SingleAsync().ConfigureAwait(true);
+            var table = await db.ColumnDefs.Where(c => c.Id == column).Select(c => c.TableDefId).SingleAsync().ConfigureAwait(true);
+            var (kind, resource) = limits switch
+            {
+                "table" => (ResourceKind.Table, table),
+                "column" => (ResourceKind.Column, column),
+                "sheet" => (ResourceKind.Sheet, await db.TableDefs.Where(t => t.Id == table).Select(t => t.SheetDefId).SingleAsync().ConfigureAwait(true)),
+                _ => (ResourceKind.Table, await db.TableInstances.Where(i => i.DocumentId == s.HeaderDocument).Select(i => i.TableDefId).FirstAsync().ConfigureAwait(true)),
+            };
+            db.ResourceGrants.Add(new ResourceGrant(role, kind, resource, GrantLevel.Read, isDeny: true));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.Reader).ConfigureAwait(true);
+
+        var usage = await GetAsync(client, app, $"/api/v1/registries/{s.Code}/entries/{s.Used}/usage").ConfigureAwait(true);
+
+        long[] expected = cellsAreSeen ? [s.CellsDocument, s.HeaderDocument] : [s.HeaderDocument];
+        Assert.Equal(
+            expected,
+            usage.GetProperty("items").EnumerateArray()
+                .Select(i => long.Parse(i.GetProperty("id").GetString()!, System.Globalization.CultureInfo.InvariantCulture)));
+        Assert.Equal(expected.Length, usage.GetProperty("total").GetInt32());
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

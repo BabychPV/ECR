@@ -80,17 +80,10 @@ public sealed class GetPermitUsagesHandler(
             return new PermitUsageDto(permitId, 0, 0, false, []);
         }
 
-        var page = await permits.FindUsagesAsync(permitId, projects, periodKey, limit ?? DefaultLimit, ct).ConfigureAwait(false);
+        var page = await permits.FindUsagesAsync(
+            permitId, projects, periodKey, limit ?? DefaultLimit, ct, withPlaces: DocumentSheetVisibility.HasRestrictions(profile)).ConfigureAwait(false);
         return await WithoutHiddenCellsAsync(profile, page, ct).ConfigureAwait(false);
     }
-
-    /// <summary>The column of a place in a month: that of the version the month is on, as the page of the document has it.</summary>
-    private static IReadOnlyList<int?> ColumnsIn(
-        PermitUsagePage page, ILookup<(long DocumentId, int PeriodKey, int ColumnDefId), int> monthColumns, int index, int period)
-        => page.ItemColumns[index] is { } column
-           && (page.Usage.Items[index].DocumentId, period, column) is var place && monthColumns.Contains(place)
-            ? [.. monthColumns[place].Select(c => (int?)c)]
-            : [page.ItemColumns[index]];
 
     /// <summary>
     /// ⛔ S-4: місце комірки поза межами читання документа (Deny, D-214, період) не називається — те саме рішення, що й зріз.
@@ -105,6 +98,8 @@ public sealed class GetPermitUsagesHandler(
     /// видно цьому читачу (ті самі дані сторінки, без нових запитів).
     /// F327: the column is asked for by its id, as on the page of the document. By code only the version of today is known, and a month before
     /// a move that renamed the column has the old code: its places were left out.
+    /// F300: the numbers are those of the places that stay, as in the list of permits; of a list that is cut, those of all its places, and it is cut only
+    /// when this reader has more of them than it shows.
     /// </summary>
     private async Task<PermitUsageDto> WithoutHiddenCellsAsync(
         Security.AccessProfile profile, PermitUsagePage page, CancellationToken ct)
@@ -113,7 +108,7 @@ public sealed class GetPermitUsagesHandler(
         var scopes = new Dictionary<long, Security.DocumentReadScope>();
         var kept = new List<PermitUsageItemDto>(usage.Items.Count);
         var removedHistory = 0;
-        var monthColumns = page.MonthColumns.ToLookup(m => (m.DocumentId, m.PeriodKey, m.ColumnDefId), m => m.HeldColumnId);
+        var rule = new PermitPlaceVisibility(page.MonthColumns);
 
         for (var i = 0; i < usage.Items.Count; i++)
         {
@@ -134,7 +129,7 @@ public sealed class GetPermitUsagesHandler(
 
             var periods = page.ItemPeriods[i] ?? [];
             var readable = item.TableCode is { } table
-                ? periods.Where(p => ColumnsIn(page, monthColumns, i, p).All(c => scope.CanReadColumnIn(c, table, item.FieldCode, new PeriodKey(p)))).ToList()
+                ? periods.Where(p => rule.Sees(scope, item.DocumentId, p, page.ItemColumns[i], table, item.FieldCode)).ToList()
                 : [];
             if (readable.Count > 0)
             {
@@ -148,11 +143,29 @@ public sealed class GetPermitUsagesHandler(
         }
 
         var removed = usage.Items.Count - kept.Count;
+        var (documents, withHistory) = (usage.DocumentCount, usage.HistoryDocumentCount);
+        var (links, historyLinks) = (usage.LinkCount - (removed - removedHistory), usage.HistoryLinkCount - removedHistory);
+        var truncated = usage.Truncated;
+        if (page.AllPlaces is { } all)
+        {
+            (documents, withHistory, links, historyLinks) = await PermitDocumentCounts.OfPlacesAsync(access, profile, all, ct).ConfigureAwait(false);
+            truncated = links + historyLinks > kept.Count;
+        }
+        else if (removed > 0)
+        {
+            documents = kept.Select(i => i.DocumentId).Distinct().Count();
+            withHistory = kept.Where(i => string.Equals(i.Kind, PermitUsageKinds.History, StringComparison.Ordinal))
+                .Select(i => i.DocumentId).Distinct().Count();
+        }
+
         // ⚠ Items = kept завжди: навіть без схованих записи історії рядка отримали LinkPeriodKey (B136).
         return usage with
         {
-            LinkCount = Math.Max(0, usage.LinkCount - (removed - removedHistory)),
-            HistoryLinkCount = Math.Max(0, usage.HistoryLinkCount - removedHistory),
+            DocumentCount = documents,
+            HistoryDocumentCount = withHistory,
+            LinkCount = links,
+            HistoryLinkCount = historyLinks,
+            Truncated = truncated,
             Items = kept,
         };
     }

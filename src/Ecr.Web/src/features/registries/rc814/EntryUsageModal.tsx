@@ -113,6 +113,11 @@ export function EntryUsageReportView({
 }): JSX.Element {
   return (
     <Stack gap="md" data-entry-usage="report">
+      {/* Always and to everybody: shown only when something was left out, it would tell the reader that there is something. */}
+      <Text size="sm" data-usage-closed="">
+        {t('usage.closedNotCounted')}
+      </Text>
+
       {!hasNamedReferences(report) && (
         <Text size="sm" fw={600} data-entry-usage="none-named">
           {t('registries.entryUsage.noneNamed')}
