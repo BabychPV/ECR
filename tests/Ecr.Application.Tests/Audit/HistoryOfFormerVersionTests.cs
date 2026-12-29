@@ -180,6 +180,7 @@ public sealed class HistoryOfFormerVersionTests
     [InlineData("journal of a column")]
     [InlineData("summary")]
     [InlineData("columns")]
+    [InlineData("file")]
     public async Task The_history_of_a_cell_and_the_journal_keep_to_the_version_of_each_month(string place)
     {
         await ExpectAsync(place, "none", "now,former,gone", "now,former,gone");
@@ -316,6 +317,10 @@ public sealed class HistoryOfFormerVersionTests
                 break;
             case "columns":
                 await handler.ChangedColumnsAsync(from, to, DocumentId, CancellationToken.None);
+                break;
+            case "file":
+                await new ExportCellChangesHandler(handler, Substitute.For<IAuditWriter>(), new TestClock(At), user)
+                    .PrepareAsync(ofDocument, maxRows: 100, CancellationToken.None);
                 break;
             default:
                 var filter = place switch

@@ -91,8 +91,29 @@ public sealed class ListEditAssignmentsPeriodVersionTests
         Assert.Contains("KEEP", sheets);
     }
 
+    /// <summary>A task of a month follows the version that month stands on, whichever version the document has today.</summary>
+    [Theory]
+    [InlineData("none", "209901, 209903")]
+    [InlineData("older", "209903")]
+    [InlineData("newer", "209901")]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait("Requirement", "RPT-STABLE")]
+    public async Task A_task_of_a_month_follows_the_version_of_that_month(string closed, string expected)
+    {
+        var world = new World { DenyKeepInOld = closed == "older", DenyKeepInCurrent = closed == "newer", Months = [209901, 209903] };
+
+        var list = await world.Handler().HandleAsync(Document, CancellationToken.None);
+
+        Assert.Equal(expected, string.Join(", ", list.Assignments.Select(a => a.Slice.PeriodKey)));
+    }
+
     private sealed class World
     {
+        public bool DenyKeepInOld { get; init; }
+
+        /// <summary>One task for the sheet KEEP in each of these months, instead of those without a month.</summary>
+        public int[] Months { get; init; } = [];
+
         public bool DenyKeepInCurrent { get; init; }
 
         public bool DenyDroppedInOld { get; init; }
@@ -107,7 +128,7 @@ public sealed class ListEditAssignmentsPeriodVersionTests
             var currentSnapshot = current.Build();
 
             var old = new TemplateBuilder { TemplateVersionId = OldVersion, NextId = 1000 };
-            old.Sheet("KEEP");
+            var keepOld = old.Sheet("KEEP");
             var droppedOld = old.Sheet("DROPPED");
             var oldSnapshot = old.Build();
 
@@ -120,6 +141,11 @@ public sealed class ListEditAssignmentsPeriodVersionTests
                 builder.Deny(ResourceKind.Sheet, keepCurrent.Id);
             }
 
+            if (DenyKeepInOld)
+            {
+                builder.Deny(ResourceKind.Sheet, keepOld.Id);
+            }
+
             if (DenyDroppedInOld)
             {
                 builder.Deny(ResourceKind.Sheet, droppedOld.Id);
@@ -127,6 +153,15 @@ public sealed class ListEditAssignmentsPeriodVersionTests
 
             var access = Substitute.For<IAccessDecisionService>();
             access.BuildProfileAsync(Caller, Arg.Any<CancellationToken>()).Returns(builder.Build());
+            var all = SingleVersion
+                ? currentSnapshot
+                : currentSnapshot with
+                {
+                    Sheets = [.. currentSnapshot.Sheets, .. oldSnapshot.Sheets],
+                    VersionsByMonth = [new TimelineEntry(209901, OldVersion), new TimelineEntry(209903, CurrentVersion)],
+                };
+            access.ReadScopeAsync(Arg.Any<AccessProfile>(), Document, Arg.Any<CancellationToken>())
+                .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), AccessBuilder.ProjectId, all, Caller));
 
             var store = Substitute.For<IEditAssignmentManagementStore>();
             store.FindDocumentAsync(Document, Arg.Any<CancellationToken>())
@@ -134,15 +169,12 @@ public sealed class ListEditAssignmentsPeriodVersionTests
             store.GetUsersAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
                 .Returns(new Dictionary<int, EditAssignmentUserRef>());
 
+            List<EditAssignment> given = Months.Length > 0
+                ? [.. Months.Select(m => Assignment("KEEP", m))]
+                : [Assignment("KEEP"), Assignment("DROPPED"), Assignment("GONE"), Assignment(null)];
             var assignments = Substitute.For<IEditAssignmentStore>();
             assignments.ListByDocumentAsync(Document, Arg.Any<CancellationToken>())
-                .Returns(
-                [
-                    Assignment("KEEP"),
-                    Assignment("DROPPED"),
-                    Assignment("GONE"),
-                    Assignment(null),
-                ]);
+                .Returns(given);
 
             var documents = Substitute.For<IDocumentStore>();
             documents.GetTemplateVersionIdAsync(Document, Arg.Any<CancellationToken>()).Returns(CurrentVersion);
@@ -165,11 +197,11 @@ public sealed class ListEditAssignmentsPeriodVersionTests
                 assignments, store, access, documents, metadata, user, new TestClock(Now), timeline);
         }
 
-        private static EditAssignment Assignment(string? sheetCode)
+        private static EditAssignment Assignment(string? sheetCode, int? month = null)
         {
             var assignment = new EditAssignment(
                 Document,
-                EditAssignmentSlice.Create(sheetCode, tableCode: null, monthNumber: null, periodKey: null),
+                EditAssignmentSlice.Create(sheetCode, tableCode: null, monthNumber: null, periodKey: month),
                 isExclusive: false,
                 delegatedByUserId: Caller,
                 handoffId: Guid.NewGuid(),
