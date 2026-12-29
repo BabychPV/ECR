@@ -32,7 +32,8 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
 
         foreach (var command in ten)
         {
-            output.WriteLine(command.ReplaceLineEndings(" ")[..Math.Min(command.Length, 160)]);
+            var text = command.ReplaceLineEndings(" ");
+            output.WriteLine(text[..Math.Min(text.Length, 160)]);
         }
 
         // Its own commands are two: the types of permits, then one batch; the others read the profile of the caller and the limits of the documents.
