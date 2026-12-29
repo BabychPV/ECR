@@ -15,7 +15,12 @@ import { sourceEntityLabel } from '../sourceEntityKind';
 export const ReadStates = ['failed', 'gap', 'never', 'inactive'] as const;
 export type ReadState = (typeof ReadStates)[number];
 
-type StateFields = Pick<SourceEntityStatus, 'isActive' | 'lastRun' | 'oldestGap'>;
+type StateFields = Pick<SourceEntityStatus, 'isActive' | 'lastRun' | 'oldestGap' | 'readElsewhereAt'>;
+
+/** Nobody read it by any route: events, registries and streams are read without a collection run (F359). */
+function neverRead(entity: Pick<SourceEntityStatus, 'lastRun' | 'readElsewhereAt'>): boolean {
+  return entity.lastRun === null && (entity.readElsewhereAt ?? null) === null;
+}
 
 /** An inactive item is counted only as inactive: nothing is collected from it, so nothing is wrong with it (as in Health). */
 export function inState(entity: StateFields, state: ReadState): boolean {
@@ -23,7 +28,7 @@ export function inState(entity: StateFields, state: ReadState): boolean {
   if (!entity.isActive) return false;
   if (state === 'failed') return entity.lastRun?.status === 'Failed';
 
-  return state === 'gap' ? entity.oldestGap !== null : entity.lastRun === null;
+  return state === 'gap' ? entity.oldestGap !== null : neverRead(entity);
 }
 
 /** The rule of Health (`SourcesHealthCheck`): the last read failed, there was none, or there is a gap. */
@@ -95,10 +100,10 @@ export function scheduleText(schedule: Pick<CollectionSchedule, 'isEnabled' | 'c
 
 /** Draft: the item is created (e.g. by the wizard's probe read), but there is no schedule, read or destination yet. */
 export function isDraft(
-  entity: Pick<SourceEntityStatus, 'lastRun' | 'target'>,
+  entity: Pick<SourceEntityStatus, 'lastRun' | 'readElsewhereAt' | 'target'>,
   schedule: CollectionSchedule | undefined,
 ): boolean {
-  return entity.lastRun === null && (entity.target ?? null) === null && schedule === undefined;
+  return neverRead(entity) && (entity.target ?? null) === null && schedule === undefined;
 }
 
 /** What the filters above the list have chosen. */

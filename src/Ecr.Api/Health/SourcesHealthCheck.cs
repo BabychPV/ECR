@@ -84,7 +84,7 @@ public sealed class SourcesHealthCheck(
         // мовчить, і мовчання приймають за спокій.
         // D5: рахуємо УНІКАЛЬНІ сутності (union): та, що має прогалину І ще не
         // запускалась, раніше рахувалась двічі.
-        var gaps = active.Count(e => e.OldestGap is not null || e.LastRun is null);
+        var gaps = active.Count(e => e.OldestGap is not null || NeverRead(e));
         var named = Problems(active);
 
         // Negotiate-джерело без PiWebApi:AllowedHosts: службові облікові дані
@@ -179,7 +179,7 @@ public sealed class SourcesHealthCheck(
     private static ProblemSourcesDto Problems(List<SourceEntityStatus> active)
     {
         var problems = active
-            .Where(e => e.LastRun is null or { Status: "Failed" } || e.OldestGap is not null)
+            .Where(e => NeverRead(e) || e.LastRun?.Status is "Failed" || e.OldestGap is not null)
             .OrderBy(e => e.LastRun?.Status is "Failed" ? 0 : 1)
             .ThenBy(e => e.Code, StringComparer.OrdinalIgnoreCase)
             .ThenBy(e => e.Id)
@@ -187,12 +187,15 @@ public sealed class SourcesHealthCheck(
         return new ProblemSourcesDto(problems.Count, problems.Take(MaxNamed).Select(Problem).ToList());
     }
 
+    /// <summary>F359: events, registries and streams are read without a collection run; those are read all the same.</summary>
+    private static bool NeverRead(SourceEntityStatus entity) => entity.LastRun is null && entity.ReadElsewhereAt is null;
+
     private static ProblemSourceDto Problem(SourceEntityStatus entity)
         => new(
             entity.Id,
             string.IsNullOrWhiteSpace(entity.DisplayName) ? entity.Code : entity.DisplayName,
             entity.DataSourceCode,
-            entity.LastRun switch { null => "NeverCollected", { Status: "Failed" } => "Failed", _ => "Gap" },
+            NeverRead(entity) ? "NeverCollected" : entity.LastRun?.Status is "Failed" ? "Failed" : "Gap",
             entity.OldestGap is { } gap ? DateTime.SpecifyKind(gap, DateTimeKind.Utc) : null);
 
     private static Dictionary<string, object> Data(int active, int failed, int gaps, ProblemSourcesDto? named = null)

@@ -62,7 +62,7 @@ export function StreamInputs({ subject }: { readonly subject: CalcSubject }): JS
   if (stream.data === undefined) return null;
   const input = entities.data?.find((entity) => entity.id === stream.data.sourceEntityId);
   const connection = connections.data?.find((candidate) => candidate.id === stream.data.dataSourceId);
-  const lastRead = input?.lastRun?.finishedAt ?? syncState.data?.lastSyncAt ?? null;
+  const lastRead = input?.lastRun?.finishedAt ?? input?.readElsewhereAt ?? syncState.data?.lastSyncAt ?? null;
 
   return (
     <Paper withBorder radius="md" p="sm" mb="md" data-stream-inputs={subject.code}>
