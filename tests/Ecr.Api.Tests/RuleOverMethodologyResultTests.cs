@@ -209,8 +209,10 @@ public sealed partial class MethodologyScriptEndToEndTests
     private static async Task AddResultComparisonAsync(Stand s, Stand other, int tolerance, bool onOneSheet = true)
     {
         var map = $$"""{"left":"{{s.Calculated[0].Code}}","right":"{{other.ValueColumn}}","tolerance":"{{tolerance}}","severity":"Block"}""";
+
+        // The code of a relation is unique in the whole database, which the tests of the class share.
         var relation = new TableRelationDef(
-            EcrCode.Create(ResultRule), s.Document.TableDefId, other.Document.TableDefId, TableRelationKind.Check, "{}");
+            EcrCode.Create($"{ResultRule}_{s.Document.TableDefId}"), s.Document.TableDefId, other.Document.TableDefId, TableRelationKind.Check, "{}");
         relation.Update(s.Document.TableDefId, other.Document.TableDefId, TableRelationKind.Check, "{}", map, 0, true);
         await using var db = s.Builder.CreateContext();
 
