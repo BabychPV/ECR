@@ -46,7 +46,7 @@ public sealed partial class ColumnCodeLookupSitesTests
 
         // Across versions, without the renames, and right so.
         [Persistence + "SharedReadChangesReader.cs"] =
-            (3, "a column without a namesake makes the answer unknown, and the reader then counts as changed"),
+            (3, "by the codes first, then SharedReadChangesReader.Renames follows what a rename of the project names; without either the answer is unknown"),
         [Persistence + "TemplateVersionDiscardStore.cs"] =
             (1, "a draft against the version it was cloned from: no project has moved to it; a mapping without a match stops the discard"),
         [Persistence + "TemplateVersionStore.CellBindings.cs"] =
