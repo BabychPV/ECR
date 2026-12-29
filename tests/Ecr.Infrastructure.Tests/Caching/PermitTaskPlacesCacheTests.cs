@@ -104,6 +104,29 @@ public sealed class PermitTaskPlacesCacheTests
         Assert.Equal(8, cache.PlacesHeld);
     }
 
+    /// <summary>The key names every project of a person and every permit asked for: an answer without places takes that memory too.</summary>
+    [Theory]
+    [InlineData("the projects")]
+    [InlineData("the permits of a later look")]
+    [InlineData("the order of the permits")]
+    public async Task Empty_answers_with_long_lists_do_not_get_past_the_limit(string what)
+    {
+        using var cache = new PermitTaskPlacesCache(new Clock(), maxPlaces: 1_000);
+        var many = string.Join(',', Enumerable.Range(10_000, 1_000));
+        var found = new PermitTaskPlaces([], [], what == "the order of the permits" ? [.. Enumerable.Range(1, 1_500).Select(i => (long)i)] : []);
+        for (var i = 0; i < 50; i++)
+        {
+            await cache.GetOrAddAsync(
+                what == "the projects" ? $"q{i}|{many}" : $"q{i}",
+                what == "the permits of a later look" ? $"rest:{many}" : "first",
+                _ => Task.FromResult(found),
+                CancellationToken.None);
+        }
+
+        // Each takes some 12,000 bytes, as much as 120 places: eight of them fit.
+        Assert.InRange(cache.PlacesHeld, 900, 1_000);
+    }
+
     private static Task<PermitTaskPlaces> AskAsync(PermitTaskPlacesCache cache, string key, int places)
         => cache.GetOrAddAsync(key, "first", _ => Task.FromResult(Places(places)), CancellationToken.None);
 

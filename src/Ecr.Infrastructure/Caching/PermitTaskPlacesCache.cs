@@ -2,17 +2,23 @@ using Ecr.Application.Ports;
 
 namespace Ecr.Infrastructure.Caching;
 
-/// <summary>Implementation of <see cref="IPermitTaskPlacesCache"/>: for five minutes, bounded by the number of places held.</summary>
+/// <summary>Implementation of <see cref="IPermitTaskPlacesCache"/>: for five minutes, bounded by the memory of what is held, counted in places.</summary>
 /// <remarks>
 /// People who ask the same question wait for one search (<see cref="SingleFlight{T}"/>). Different questions, of people with other projects, are searched for
 /// one after another: the number on a button may be late, the database is needed by everybody.
 /// </remarks>
 /// <param name="time">Clock of the lifetime.</param>
-/// <param name="maxPlaces">Places held at most by all answers together.</param>
+/// <param name="maxPlaces">Places held at most by all answers together, their keys included.</param>
 public sealed class PermitTaskPlacesCache(TimeProvider time, int maxPlaces = PermitTaskPlacesCache.MaxPlaces) : IPermitTaskPlacesCache, IDisposable
 {
     /// <summary>Places held at most: some ten answers of the largest kind. A larger single answer is not kept.</summary>
     public const int MaxPlaces = 200_000;
+
+    /// <summary>
+    /// Bytes counted as one place. The key names every project of the reader and, for a later look, every permit asked for: an empty answer for a thousand
+    /// projects is some ten thousand bytes, not one place.
+    /// </summary>
+    private const int BytesOfPlace = 100;
 
     /// <summary>How old an answer gets.</summary>
     public static readonly TimeSpan Lifetime = TimeSpan.FromMinutes(5);
@@ -26,7 +32,7 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, int maxPlaces = Per
 
     private int _places;
 
-    /// <summary>Places held now, an empty answer counted as one.</summary>
+    /// <summary>Places held now, an empty answer counted as one; long keys and lists of permits count as the places they take the memory of.</summary>
     public int PlacesHeld
     {
         get
@@ -98,7 +104,13 @@ public sealed class PermitTaskPlacesCache(TimeProvider time, int maxPlaces = Per
     }
 
     private static Held NewHeld(string question, string step, PermitTaskPlaces found, DateTimeOffset startedAt)
-        => new(question, step, found, startedAt + Lifetime, Math.Max(1, found.Places.Count + found.Unfinished.Count));
+        => new(question, step, found, startedAt + Lifetime, SizeOf(question, step, found));
+
+    private static int SizeOf(string question, string step, PermitTaskPlaces found)
+    {
+        var bytes = ((question.Length + step.Length) * (long)sizeof(char)) + (found.Order.Count * (long)sizeof(long));
+        return (int)Math.Clamp(found.Places.Count + found.Unfinished.Count + (bytes / BytesOfPlace), 1, int.MaxValue);
+    }
 
     private PermitTaskPlaces? Find(string question, string step)
     {
