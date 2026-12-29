@@ -415,27 +415,11 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             .Distinct().ToListAsync(ct).ConfigureAwait(false);
 
         var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, permits, ct).ConfigureAwait(false);
-        var entries = PermitHistoryUsage.Entries(permits);
 
-        // ⛔ B56: історія дозволів (j) — той самий предикат, що в FindUsagesAsync; пари (дозвіл, документ), не сегменти.
-        var fromHistory = await (
-                from s in PermitHistoryUsage.LiveSegments(db, tables, entries)
-                where permits.Contains(s.RegistryEntryId)
-                join d in db.Documents.AsNoTracking() on s.DocumentId equals d.Id
-                where projects == null || projects.Contains(d.ProjectId)
-                select new { Permit = s.RegistryEntryId, Document = d.Id })
-            .Union(
-                from part in PermitHistoryUsage.LiveParts(db, tables, entries)
-                where permits.Contains(part.RegistryEntryId)
-                join d in db.Documents.AsNoTracking() on part.DocumentId equals d.Id
-                where projects == null || projects.Contains(d.ProjectId)
-                select new { Permit = part.RegistryEntryId, Document = d.Id })
-            .ToListAsync(ct).ConfigureAwait(false);
+        var fromHistory = (await HistoryDocumentsAsync(permits, projects, tables, ct).ConfigureAwait(false))
+            .Select(u => new { Permit = u.EntryId, Document = u.DocumentId });
 
-        var fromArchive = (await ArchivedDocumentsAsync(permits, projects, tables, ct).ConfigureAwait(false))
-            .Select(a => new { Permit = a.EntryId, Document = a.DocumentId });
-
-        return fromHeaders.Concat(fromCells).Concat(fromHistory).Concat(fromArchive)
+        return fromHeaders.Concat(fromCells).Concat(fromHistory)
             .Distinct()
             .GroupBy(x => x.Permit)
             .ToDictionary(g => g.Key, g => g.Count());
@@ -484,29 +468,12 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             .Select(e => new { e.Id, e.RegistryDefId })
             .ToDictionaryAsync(e => e.Id, e => e.RegistryDefId, ct).ConfigureAwait(false);
         var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, typeOf.Keys, ct).ConfigureAwait(false);
-        var entries = PermitHistoryUsage.Entries(typeOf.Keys);
 
-        // ⛔ B56: історія дозволів (j) — як у CountUsedInDocumentsAsync; пари (тип, документ), не сегменти.
-        var fromHistory = await (
-                from s in PermitHistoryUsage.LiveSegments(db, tables, entries)
-                join e in db.RegistryEntries.AsNoTracking() on s.RegistryEntryId equals e.Id
-                where !e.IsDeleted && types.Contains(e.RegistryDefId)
-                join d in db.Documents.AsNoTracking() on s.DocumentId equals d.Id
-                where projects == null || projects.Contains(d.ProjectId)
-                select new { Type = e.RegistryDefId, Document = d.Id })
-            .Union(
-                from part in PermitHistoryUsage.LiveParts(db, tables, entries)
-                join e in db.RegistryEntries.AsNoTracking() on part.RegistryEntryId equals e.Id
-                where !e.IsDeleted && types.Contains(e.RegistryDefId)
-                join d in db.Documents.AsNoTracking() on part.DocumentId equals d.Id
-                where projects == null || projects.Contains(d.ProjectId)
-                select new { Type = e.RegistryDefId, Document = d.Id })
-            .ToListAsync(ct).ConfigureAwait(false);
+        // Asked by the permits, not by the type: the type of each is known already.
+        var fromHistory = (await HistoryDocumentsAsync(typeOf.Keys, projects, tables, ct).ConfigureAwait(false))
+            .Select(u => new { Type = typeOf[u.EntryId], Document = u.DocumentId });
 
-        var fromArchive = (await ArchivedDocumentsAsync(typeOf.Keys, projects, tables, ct).ConfigureAwait(false))
-            .Select(a => new { Type = typeOf[a.EntryId], Document = a.DocumentId });
-
-        return fromHeaders.Concat(fromCells).Concat(fromHistory).Concat(fromArchive)
+        return fromHeaders.Concat(fromCells).Concat(fromHistory)
             .Distinct()
             .GroupBy(x => x.Type)
             .ToDictionary(g => g.Key, g => g.Count());
@@ -521,11 +488,13 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             : count + archived.Count - await live.CountAsync(id => EF.Parameter(archived).Contains(id), ct).ConfigureAwait(false);
     }
 
-    /// <summary>Documents of the visible projects whose archived months use the permits.</summary>
-    private async Task<List<ArchivedEntryUsage.EntryDocument>> ArchivedDocumentsAsync(
+    /// <summary>The visible documents whose history or archive uses the permits (B56), each pair once.</summary>
+    private async Task<List<ArchivedEntryUsage.EntryDocument>> HistoryDocumentsAsync(
         IReadOnlyCollection<long> permits, List<int>? projects, string tables, CancellationToken ct)
     {
-        var used = await ArchivedEntryUsage.DocumentsAsync(db, permits, tables, ct).ConfigureAwait(false);
+        var used = (await PermitHistoryUsage.DocumentsAsync(db, permits, tables, ct).ConfigureAwait(false))
+            .Union(await ArchivedEntryUsage.DocumentsAsync(db, permits, tables, ct).ConfigureAwait(false))
+            .ToList();
         if (projects is null || used.Count == 0)
         {
             return used;

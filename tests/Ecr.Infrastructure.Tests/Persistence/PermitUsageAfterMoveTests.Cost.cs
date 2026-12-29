@@ -3,6 +3,7 @@ using System.Data.Common;
 using System.Globalization;
 using System.Text.Json;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -101,12 +102,23 @@ public sealed partial class PermitUsageAfterMoveTests
     /// Rows and permits of other projects cost a question about this one nothing: ten times as many of them, the same pages. The server used to copy all rows
     /// of the database into a temporary index first, and to ask of every permit in the history whether its row is alive. The history itself is read whole.
     /// </summary>
-    [Fact]
+    [Theory]
+    [InlineData(0)]
+    [InlineData(2_500)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task Rows_of_other_projects_are_not_read()
+    public async Task Rows_of_other_projects_are_not_read(int unusedPermitsOfType)
     {
         var world = await CostWorldAsync(1, oldVersions: 3);
+        await using (var more = sql.CreateContext())
+        {
+            var unused = Enumerable.Range(1, unusedPermitsOfType)
+                .Select(i => new RegistryEntry(world.RegistryId, EcrCode.Create($"U{i}"), Text($"U-{i}"))).ToList();
+            more.RegistryEntries.AddRange(unused);
+            await more.SaveChangesAsync();
+            world = world with { Unused = [.. unused.Select(e => e.Id)] };
+        }
+
         var foreign = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Months[1], columnCount: 1, rowCount: 5);
         var permit = (await PermitsAsync(1)).Ids[0];
         var prefix = $"CR{Guid.NewGuid():N}"[..10];
@@ -117,7 +129,7 @@ public sealed partial class PermitUsageAfterMoveTests
             var history = await HistoryPagesAsync();
             await CrowdAsync(foreign, permit, prefix + "b", 9_000);
             var many = await PagesOfQuestionsAsync(world);
-            var grown = await HistoryPagesAsync() - history;
+            var grown = Math.Max(0, await HistoryPagesAsync() - history); // pages of what another test deleted are given back meanwhile
 
             output.WriteLine(string.Join(Environment.NewLine, few.Zip(many, (f, m) => $"{f.Name}: {f.Pages} pages, with ten times the foreign rows {m.Pages}")));
             output.WriteLine($"The history has {grown} pages more");
@@ -286,7 +298,7 @@ public sealed partial class PermitUsageAfterMoveTests
         yield return ("where used, a month before the move", 18, async db =>
             Assert.Equal(documents, (await new PermitStore(db).FindUsagesAsync(w.Before, projects, Months[2], 50, none)).Usage.DocumentCount));
         yield return ("documents of permits", 6, async db =>
-            Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.Before, w.After], projects, none))[w.Before]));
+            Assert.Equal(documents, (await new PermitStore(db).CountUsedInDocumentsAsync([w.Before, w.After, .. w.Unused], projects, none))[w.Before]));
         yield return ("documents of a type", 7, async db =>
             Assert.Equal(documents, (await new PermitStore(db).CountTypeUsedInDocumentsAsync([w.RegistryId], projects, none))[w.RegistryId]));
         yield return ("documents of an entry", 4, async db =>
@@ -379,7 +391,10 @@ public sealed partial class PermitUsageAfterMoveTests
         public bool IsTooMuch => Commands > MaxCommands || Worst > FixedPages + (LooksOfStatement * Look) || Sum > FixedPages + (LooksOfQuestion * Look);
     }
 
-    private sealed record CostWorld(int ProjectId, IReadOnlyList<long> Documents, int NewTableId, int RegistryId, long Before, long After);
+    private sealed record CostWorld(int ProjectId, IReadOnlyList<long> Documents, int NewTableId, int RegistryId, long Before, long After)
+    {
+        public IReadOnlyList<long> Unused { get; init; } = [];
+    }
 
     /// <summary>Pages and processor time of every command, read from the counters of its session on a second connection.</summary>
     private sealed class CommandCosts(string connectionString) : DbCommandInterceptor, IAsyncDisposable

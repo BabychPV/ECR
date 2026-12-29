@@ -242,6 +242,10 @@ public sealed class LayerRulesTests
 
         // Reads no table: one row for each month the caller put into the parameter.
         ("src/Ecr.Infrastructure/Persistence/MonthTemplateVersions.cs", "FROM OPENJSON({json})", 1),
+
+        // The permits are the parameter, the text of the command stands in a constant: one row for each permit and document that uses it, as the same
+        // question to the cells and the archive gives. They are counted together, so a limit would give a wrong number of documents (F340).
+        ("src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs", "SqlQuery<ArchivedEntryUsage.EntryDocument>", 1),
     ];
 
     /// <summary>
