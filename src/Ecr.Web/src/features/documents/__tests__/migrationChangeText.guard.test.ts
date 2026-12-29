@@ -43,21 +43,25 @@ function wordsOf(argument: string, source: string): string[] {
   return [...argument.matchAll(/"([^"]*)"|nameof\((?:\w+\.)*(\w+)\)/g)].map((m) => m[1] ?? m[2] ?? '');
 }
 
-/** Every item the files make: `new(path, kind, ChangeClass.X, values, field, old, new)` and the three helpers of the planner. */
+/**
+ * Every item the files make: `new(path, kind, ChangeClass.X, values, field, old, new)`, the three helpers of the planner, and a cell that loses its
+ * source, `new LostPiCell(kind, path, address, cells, field, old, new)`, which becomes an item later.
+ */
 function sentFields(): Sent[] {
   const found: Sent[] = [];
   for (const file of readdirSync(sourceDir).filter((name) => name.endsWith('.cs'))) {
     const source = readFileSync(path.join(sourceDir, file), 'utf8').replace(/^\s*\/\/.*$/gm, '');
-    for (const call of source.matchAll(/(\bvoid )?\b(new|new VersionMigrationItem|PresentationDiff|Guarded|Report)\(/g)) {
+    for (const call of source.matchAll(/(\bvoid )?\b(new|new VersionMigrationItem|new LostPiCell|PresentationDiff|Guarded|Report)\(/g)) {
       // The declaration of a helper isn't a call of it.
       if (call[1] !== undefined) continue;
       const args = argumentsAt(source, call.index + call[0].length - 1);
-      const isItem = call[2]?.startsWith('new') === true;
+      const isLostCell = call[2] === 'new LostPiCell';
+      const isItem = !isLostCell && call[2]?.startsWith('new') === true;
       if (isItem && args[2]?.includes('ChangeClass.') !== true) continue;
-      const at = isItem ? 4 : call[2] === 'PresentationDiff' ? 2 : call[2] === 'Guarded' ? 3 : 0;
+      const at = isItem || isLostCell ? 4 : call[2] === 'PresentationDiff' ? 2 : call[2] === 'Guarded' ? 3 : 0;
       const argument = args[at]?.replace(/^Field: /, '');
-      // An item without a property, and the inside of a helper, which passes on what its caller gave.
-      if (argument === undefined || argument === 'field' || /^(Old|New)Value: /.test(argument)) continue;
+      // An item without a property, and the inside of a helper, which passes on what its caller gave (`l`: a cell that loses its source).
+      if (argument === undefined || argument === 'field' || argument === 'l.Field' || /^(Old|New)(Value|Address): /.test(argument)) continue;
       // Two columns of one month: the place of the property holds the name a person gave and the number of the month.
       if (args[1] === 'MonthLinkConflictKind') continue;
       const fields = wordsOf(argument, source);
