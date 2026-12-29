@@ -85,17 +85,17 @@ public sealed class GetPermitUsagesHandler(
             permitId, projects, periodKey, take, ct, withPlaces: DocumentSheetVisibility.HasRestrictions(profile)).ConfigureAwait(false);
         if (page.AllPlaces is not { } all)
         {
-            return await WithoutHiddenCellsAsync(profile, page, ct).ConfigureAwait(false);
+            return await WithoutHiddenCellsAsync(profile, page, known: null, ct).ConfigureAwait(false);
         }
 
         // F300: the list is cut among the places this reader sees. Cut before that, it could be empty while the numbers above it are not.
-        var seen = await PermitDocumentCounts.SeenAsync(access, profile, all, ct).ConfigureAwait(false);
+        var (seen, scopes) = await PermitDocumentCounts.SeenAsync(access, profile, all, ct).ConfigureAwait(false);
         IReadOnlyList<PermitUsageItemDto> items = [];
         if (seen.Count > 0)
         {
             var shown = await permits.FindUsagesAsync(
                 permitId, projects, periodKey, take, ct, only: PermitDocumentCounts.First(seen, take)).ConfigureAwait(false);
-            items = (await WithoutHiddenCellsAsync(profile, shown, ct).ConfigureAwait(false)).Items;
+            items = (await WithoutHiddenCellsAsync(profile, shown, scopes, ct).ConfigureAwait(false)).Items;
         }
 
         var history = seen.FindAll(p => p.IsHistory);
@@ -128,10 +128,13 @@ public sealed class GetPermitUsagesHandler(
     /// F300: the numbers are those of the places that stay, as in the list of permits.
     /// </summary>
     private async Task<PermitUsageDto> WithoutHiddenCellsAsync(
-        Security.AccessProfile profile, PermitUsagePage page, CancellationToken ct)
+        Security.AccessProfile profile, PermitUsagePage page, IReadOnlyDictionary<long, Security.DocumentReadScope>? known, CancellationToken ct)
     {
         var usage = page.Usage;
-        var scopes = new Dictionary<long, Security.DocumentReadScope>();
+
+        // The limits of all documents of the page are asked for at once, unless the caller has them.
+        var scopes = known ?? await access.ReadScopesAsync(
+            profile, [.. usage.Items.Where(i => i.TableCode is not null).Select(i => i.DocumentId).Distinct()], ct).ConfigureAwait(false);
         var kept = new List<PermitUsageItemDto>(usage.Items.Count);
         var removedHistory = 0;
         var rule = new PermitPlaceVisibility(page.MonthColumns);
@@ -147,14 +150,8 @@ public sealed class GetPermitUsagesHandler(
                 continue;
             }
 
-            if (!scopes.TryGetValue(item.DocumentId, out var scope))
-            {
-                scope = await access.ReadScopeAsync(profile, item.DocumentId, ct).ConfigureAwait(false);
-                scopes[item.DocumentId] = scope;
-            }
-
             var periods = page.ItemPeriods[i] ?? [];
-            var readable = item.TableCode is { } table
+            var readable = item.TableCode is { } table && scopes.TryGetValue(item.DocumentId, out var scope)
                 ? periods.Where(p => rule.Sees(scope, item.DocumentId, p, page.ItemColumns[i], table, item.FieldCode)).ToList()
                 : [];
             if (readable.Count > 0)
