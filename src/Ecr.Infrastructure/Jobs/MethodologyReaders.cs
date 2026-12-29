@@ -164,6 +164,20 @@ internal sealed class MethodologyReaders
     private sealed record TableOfDocument(long DocumentId, int Year, int TableDefId, bool HasCopy, bool ByMonths);
 
     /// <summary>
+    /// The documents asked for, each with its year and the kind of its project. ⛔ First, and by their keys: joined later, the server read every document
+    /// there is as soon as it took the documents for few (F351).
+    /// </summary>
+    private const string AskedSql =
+        """
+        DECLARE @asked TABLE (DocumentId bigint, [Year] int, ByMonths bit NOT NULL, PRIMARY KEY (DocumentId, [Year]));
+        INSERT INTO @asked
+        SELECT kd.Id, a.Y, CASE WHEN kp.PeriodKind = 0 THEN 1 ELSE 0 END
+          FROM (SELECT DISTINCT D, Y FROM OPENJSON({0}) WITH (D bigint '$.d', Y int '$.y')) AS a
+         INNER LOOP JOIN doc.Document AS kd WITH (FORCESEEK (PK_Document (Id))) ON kd.Id = a.D
+         INNER LOOP JOIN doc.Project AS kp WITH (FORCESEEK (PK_Project (Id))) ON kp.Id = kd.ProjectId;
+        """;
+
+    /// <summary>
     /// The sheets of which a document has a copy. ⛔ Through the originals, by the two unique indexes: asked for by their document alone, the server
     /// may read the whole table. In the order the joins have to run.
     /// </summary>
@@ -172,26 +186,25 @@ internal sealed class MethodologyReaders
         DECLARE @copied TABLE (DocumentId bigint, SheetDefId int, PRIMARY KEY (DocumentId, SheetDefId));
         INSERT INTO @copied
         SELECT DISTINCT cs.DocumentId, cs.SheetDefId
-          FROM (SELECT DISTINCT D FROM OPENJSON({0}) WITH (D bigint '$.d')) AS a
+          FROM (SELECT DISTINCT DocumentId FROM @asked) AS a
          INNER LOOP JOIN doc.DocumentSheet AS original WITH (FORCESEEK (UQ_DocumentSheet (DocumentId)))
-            ON original.DocumentId = a.D AND original.CopyOfId IS NULL
+            ON original.DocumentId = a.DocumentId AND original.CopyOfId IS NULL
          INNER LOOP JOIN doc.DocumentSheet AS cs WITH (FORCESEEK (UQ_DocumentSheet_Copy (CopyOfId)))
             ON cs.CopyOfId = original.Id AND cs.CopyOfId IS NOT NULL;
         """;
 
     /// <summary>
-    /// Both facts about a table, for a row <c>i</c> with a document and a table, each once. ⛔ The two sheets by their keys: one sought by its code alone
-    /// reads every sheet of every template version.
+    /// Whether the document has a copy of the sheet, for a row <c>i</c> with a document and a table. ⛔ The two sheets by their keys: one sought by its code
+    /// alone reads every sheet of every template version. The seeks are forced, whatever the statistics say.
     /// </summary>
-    private const string FactsSql =
+    private const string HasCopySql =
         """
         CAST(CASE WHEN EXISTS (SELECT 1 FROM @copied AS cs
-                                 JOIN cfg.SheetDef AS named ON named.Id = cs.SheetDefId
-                                 JOIN cfg.TableDef AS ct ON ct.Id = i.TableDefId
-                                 JOIN cfg.SheetDef AS sheet ON sheet.Id = ct.SheetDefId AND sheet.Code = named.Code
+                                 JOIN cfg.SheetDef AS named WITH (FORCESEEK (PK_SheetDef (Id))) ON named.Id = cs.SheetDefId
+                                 JOIN cfg.TableDef AS ct WITH (FORCESEEK (PK_TableDef (Id))) ON ct.Id = i.TableDefId
+                                 JOIN cfg.SheetDef AS sheet WITH (FORCESEEK (PK_SheetDef (Id))) ON sheet.Id = ct.SheetDefId AND sheet.Code = named.Code
                                 WHERE cs.DocumentId = i.DocumentId)
-                  THEN 1 ELSE 0 END AS bit) AS HasCopy,
-        CAST(CASE WHEN kp.PeriodKind = 0 THEN 1 ELSE 0 END AS bit) AS ByMonths
+                  THEN 1 ELSE 0 END AS bit) AS HasCopy
         """;
 
     private readonly record struct Field(int VersionId, string Code, bool OtherMonths);
@@ -281,15 +294,14 @@ internal sealed class MethodologyReaders
         var pairs = JsonSerializer.Serialize(asked.Select(a => new { d = a.DocumentId, y = a.Year }));
         var sequences = JsonSerializer.Serialize(Enumerable.Range(1, 99));
         var sql = $$"""
+            {{AskedSql}}
             {{CopiedSql}}
-            SELECT i.DocumentId, i.[Year], i.TableDefId, {{FactsSql}}
-              FROM (SELECT DISTINCT o.DocumentId, a.Y AS [Year], o.TableDefId
-                      FROM OPENJSON({0}) WITH (D bigint '$.d', Y int '$.y') AS a
+            SELECT i.DocumentId, i.[Year], i.TableDefId, {{HasCopySql}}, i.ByMonths
+              FROM (SELECT DISTINCT o.DocumentId, a.[Year], o.TableDefId, a.ByMonths
+                      FROM @asked AS a
                      CROSS JOIN OPENJSON({1}) AS n
                      INNER LOOP JOIN doc.TableInstance AS o WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
-                        ON o.PeriodKey = a.Y * 100 + CAST(n.[value] AS int) AND o.DocumentId = a.D) AS i
-              JOIN doc.Document AS kd ON kd.Id = i.DocumentId
-              JOIN doc.Project AS kp ON kp.Id = kd.ProjectId
+                        ON o.PeriodKey = a.[Year] * 100 + CAST(n.[value] AS int) AND o.DocumentId = a.DocumentId) AS i
             """;
         var tables = (await db.Database.SqlQueryRaw<TableOfDocument>(sql, pairs, sequences).ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(t => (t.DocumentId, t.Year));
