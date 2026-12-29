@@ -77,13 +77,13 @@ internal sealed class ChangedNames
 
     /// <summary>
     /// The changed month columns by the code of their table, for the scripts that read it by name: only in the months that take the changed one
-    /// (<see cref="MethodologyReaders.OfTablesIn"/>).
+    /// (<see cref="MethodologyReaders.OfTablesIn"/>). By month, not by code: in another version of the template the code may be another month.
     /// </summary>
-    private readonly Dictionary<string, Dictionary<string, TableMonth>> _monthsOfTables = new(StringComparer.OrdinalIgnoreCase);
+    private readonly Dictionary<string, Dictionary<byte, TableMonth>> _monthsOfTables = new(StringComparer.OrdinalIgnoreCase);
 
-    /// <param name="Names">Names a script gives the column with a month.</param>
-    /// <param name="Month">Its month.</param>
-    private sealed record TableMonth(IReadOnlySet<string> Names, byte Month);
+    /// <param name="Codes">Codes of the changed columns of one month.</param>
+    /// <param name="Names">Names a script gives them with the month.</param>
+    private sealed record TableMonth(HashSet<string> Codes, HashSet<string> Names);
 
     /// <summary>A month column changed that a script may read by the name of its table.</summary>
     public bool HasMonthsOfTables => _monthsOfTables.Count > 0;
@@ -96,8 +96,8 @@ internal sealed class ChangedNames
     public bool IsReadFromIn(string tableCode, IReadOnlySet<string>? read, Func<string, MonthIndexes?> monthsOf, int month)
         => _monthsOfTables.TryGetValue(tableCode, out var changed)
            && (read is null
-               || changed.Any(c => read.Contains(c.Key)
-                                   || c.Value.Names.Any(n => read.Contains(n) && monthsOf(n)?.MayRead(c.Value.Month, month) != false)));
+               || changed.Any(c => c.Value.Codes.Any(read.Contains)
+                                   || c.Value.Names.Any(n => read.Contains(n) && monthsOf(n)?.MayRead(c.Key, month) != false)));
 
     /// <summary>
     /// A script whose reads are not recorded counts as reading the month columns of other months too. For results of a run: they change rarely,
@@ -119,11 +119,11 @@ internal sealed class ChangedNames
             AddTable(table, columns);
         }
 
-        foreach (var (table, columns) in other._monthsOfTables)
+        foreach (var (table, months) in other._monthsOfTables)
         {
-            foreach (var (code, column) in columns)
+            foreach (var (month, columns) in months)
             {
-                AddMonthOfTable(table, code, column);
+                AddMonthOfTable(table, month, columns.Codes, columns.Names);
             }
         }
 
@@ -145,14 +145,20 @@ internal sealed class ChangedNames
         AddTableOf(snapshot, column);
     }
 
-    private void AddMonthOfTable(string table, string code, TableMonth column)
+    private void AddMonthOfTable(string table, byte month, IEnumerable<string> codes, IEnumerable<string> names)
     {
-        if (!_monthsOfTables.TryGetValue(table, out var known))
+        if (!_monthsOfTables.TryGetValue(table, out var months))
         {
-            _monthsOfTables[table] = known = new Dictionary<string, TableMonth>(StringComparer.OrdinalIgnoreCase);
+            _monthsOfTables[table] = months = [];
         }
 
-        known[code] = column;
+        if (!months.TryGetValue(month, out var known))
+        {
+            months[month] = known = new TableMonth(new(StringComparer.OrdinalIgnoreCase), new(StringComparer.OrdinalIgnoreCase));
+        }
+
+        known.Codes.UnionWith(codes);
+        known.Names.UnionWith(names);
     }
 
     private void AddTableOf(TemplateVersionSnapshot snapshot, ColumnDef column)
@@ -184,9 +190,7 @@ internal sealed class ChangedNames
         else if (MonthColumnReads.MonthOf(column) is { } number
                  && snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == column.TableDefId) is { } table)
         {
-            AddMonthOfTable(
-                table.Code, column.Code,
-                new TableMonth(MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column).ToHashSet(StringComparer.OrdinalIgnoreCase), number));
+            AddMonthOfTable(table.Code, number, [column.Code], MonthColumnNames.Of(snapshot, column.TableDefId).NamesOf(column));
         }
     }
 }
