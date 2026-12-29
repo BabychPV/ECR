@@ -1,7 +1,8 @@
 import type { JSX } from 'react';
-import { Badge, NavLink } from '@mantine/core';
+import { NavLink } from '@mantine/core';
 import { LazyHint } from './LazyHint';
 import { Link } from 'react-router-dom';
+import { CountBadge } from '@/shared/ui/CountBadge';
 import { NavIcon } from '@/shared/ui/navIcons';
 import type { RouteEntry } from './routes';
 import { useRoutePrefetch } from './useRoutePrefetch';
@@ -65,9 +66,7 @@ export function NavRouteLink({
       active={active}
       rightSection={
         staleLabel === null || collapsed ? undefined : (
-          <Badge size="xs" circle color="statusWarning" title={staleLabel} aria-label={staleLabel} data-nav-stale-count={staleCount}>
-            {formatNumber(staleCount)}
-          </Badge>
+          <CountBadge count={formatNumber(staleCount)} size="xs" color="statusWarning" title={staleLabel} aria-label={staleLabel} data-nav-stale-count={staleCount} />
         )
       }
       styles={collapsed ? IconOnlyNavLinkStyles : {}}

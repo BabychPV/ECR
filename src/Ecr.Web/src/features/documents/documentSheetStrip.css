@@ -86,6 +86,7 @@
   white-space: nowrap;
   border-right: 1px solid var(--mantine-color-default-border);
   border-radius: 0;
+  box-shadow: none;
   color: var(--mantine-color-dimmed);
 }
 

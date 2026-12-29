@@ -188,3 +188,58 @@ ol.mantine-List-root > .mantine-List-item > .mantine-List-itemWrapper {
   outline: 2px solid var(--ecr-focus);
   outline-offset: -2px;
 }
+
+/*
+ * Tabs, every row of them (F362: the names of the inspector ran together, and the open one could not be told). A thin divider stands between
+ * two tabs, and the open one has a background and a weight beside its line, so it is not told by colour alone. A name keeps to its count:
+ * the paddings of two neighbours are always the larger distance (`e2e/inspectorTabs.spec.ts`).
+ */
+.mantine-Tabs-tab {
+  border-radius: 0;
+}
+
+.mantine-Tabs-tab + :where(.mantine-Tabs-tab) {
+  box-shadow: inset 1px 0 0 var(--mantine-color-default-border);
+}
+
+.mantine-Tabs-tab[data-active] {
+  font-weight: 600;
+  background: var(--ecr-select);
+}
+
+/* A row of tabs in a narrow place: one line that scrolls sideways and fades at the side where more is (`useTabStrip`), never closer tabs. */
+.ecr-tab-strip {
+  flex-wrap: nowrap;
+  overflow: auto hidden;
+  scrollbar-width: none;
+  box-shadow: inset 0 -2px 0 var(--mantine-color-default-border);
+}
+
+/* The line of Mantine is as wide as the window of the strip and scrolls away with the tabs. */
+.ecr-tab-strip::before {
+  display: none;
+}
+
+.ecr-tab-strip > .mantine-Tabs-tab {
+  flex: none;
+}
+
+/* The strip cuts what is outside it. */
+.ecr-tab-strip > .mantine-Tabs-tab:focus-visible {
+  outline-offset: -2px;
+}
+
+.ecr-tab-strip[data-edge-right] {
+  -webkit-mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(90deg, #000 calc(100% - 28px), transparent);
+}
+
+.ecr-tab-strip[data-edge-left] {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px);
+  mask-image: linear-gradient(90deg, transparent, #000 28px);
+}
+
+.ecr-tab-strip[data-edge-left][data-edge-right] {
+  -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+  mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent);
+}

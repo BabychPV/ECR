@@ -114,6 +114,17 @@
   min-width: 0;
 }
 
+/* F362: messages of different subjects, and the sentences of one that speak of different things, are items of their own, as in Issues. */
+.ecr-notice-list--full > * + *,
+.ecr-notice-facts > * + * {
+  margin-top: var(--mantine-spacing-sm);
+}
+
+.ecr-notice-facts > .mantine-Text-root {
+  padding-bottom: var(--mantine-spacing-sm);
+  border-bottom: 1px solid var(--mantine-color-default-border);
+}
+
 /*
  * ✎ DOCUX: вкладка Status — ПОВНИЙ текст кожного повідомлення: переноситься, а не обрізається (рядок над сіткою лишається
  * одним рядком з «…» і повним текстом у підказці). Кнопки дій переходять на наступний рядок, якщо не вміщаються.
