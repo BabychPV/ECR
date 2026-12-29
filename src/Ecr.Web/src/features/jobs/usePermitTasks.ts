@@ -61,8 +61,9 @@ export function usePermitTasks(opened: boolean): { readonly mine: boolean; reado
   const mine = mayRenewPermits(session.data);
   const query = useQuery({
     queryKey: ExactKey,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       const exact = await ask();
+      signal.throwIfAborted();
       await tellButton(client, exact);
 
       return exact;
@@ -88,6 +89,7 @@ async function tellButton(client: QueryClient, exact: PermitTasks): Promise<void
  * F354: the same permits for the count on the button. It asks only while the drawer is closed; the open one tells it what it has read.
  *
  * ⛔ After an action on a permit (the key is invalidated) it asks for the exact answer once: the memory of the server may be older than the action.
+ * A request that was on its way is dropped then, but its function runs on: it must neither ask again nor write an older answer (`signal`).
  */
 export function usePermitTaskCount(opened: boolean): UseQueryResult<PermitTasks> {
   const client = useQueryClient();
@@ -96,12 +98,14 @@ export function usePermitTaskCount(opened: boolean): UseQueryResult<PermitTasks>
 
   return useQuery({
     queryKey: CountKey,
-    queryFn: async () => {
+    queryFn: async ({ signal }) => {
       if (!changed()) {
         const remembered = await ask(FromMemory);
+        signal.throwIfAborted();
         if (!changed()) return remembered;
       }
       const exact = await ask();
+      signal.throwIfAborted();
       client.setQueryData(ExactKey, exact);
 
       return exact;
