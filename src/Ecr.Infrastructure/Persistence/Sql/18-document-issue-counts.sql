@@ -157,12 +157,13 @@ BEGIN
         GROUP BY f.d, f.p, ISNULL(t.SheetDefId, 0);
     END;
 
-    -- Sheets that are excluded from their document (copy 0: the original); usually none.
+    -- Sheets that are excluded from their document (copy 0: the original); usually none. Looked up by document (F352): the plan is kept, and one made for a
+    -- thousand documents read the sheets of all for a single one.
     DECLARE @excluded TABLE (d bigint NOT NULL, code nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, copy bigint NOT NULL, PRIMARY KEY (d, code, copy));
     INSERT INTO @excluded (d, code, copy)
     SELECT DISTINCT h.DocumentId, hs.Code, CASE WHEN h.CopyOfId IS NULL THEN 0 ELSE h.Id END
     FROM @docs x
-    JOIN doc.DocumentSheet h ON h.DocumentId = x.d AND h.IsIncluded = 0
+    JOIN doc.DocumentSheet h WITH (FORCESEEK) ON h.DocumentId = x.d AND h.IsIncluded = 0
     JOIN cfg.SheetDef hs ON hs.Id = h.SheetDefId;
 
     DECLARE @problems TABLE (

@@ -58,9 +58,9 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
          OR (k.Mode <> 1 AND (k.Mode <> 3 OR c.MonthNumber = ti.PeriodKey % 100) AND per.IsOpen = 1 AND per.OpenUntil >= u.LastDay))
         """;
 
-    /// <summary>The document shows the sheet of the instance (ti, sh).</summary>
+    /// <summary>The document shows the sheet of the instance (ti, sh). By the hint the sheets of that document are looked up, not all sheets read (F352).</summary>
     private const string ShownSheet = """
-        NOT EXISTS (SELECT 1 FROM doc.DocumentSheet AS h JOIN cfg.SheetDef AS hs ON hs.Id = h.SheetDefId
+        NOT EXISTS (SELECT 1 FROM doc.DocumentSheet AS h WITH (FORCESEEK) JOIN cfg.SheetDef AS hs ON hs.Id = h.SheetDefId
                      WHERE h.DocumentId = ti.DocumentId AND h.IsIncluded = 0
                        AND (h.Id = ti.SheetCopyId OR (ti.SheetCopyId IS NULL AND h.CopyOfId IS NULL AND hs.Code = sh.Code)))
         """;
@@ -137,15 +137,16 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                                  JOIN cfg.HeaderFieldDef AS gf ON gf.Id = g.HeaderFieldDefId AND gf.Code = hf.Code
                                 WHERE g.DocumentId = d.Id AND g.RegistryEntryId <> u.PermitId);
 
-            -- What the histories say of these permits: a header field, or a row.
+            -- What the histories say of these permits: a header field, or a row. From the few permits to their histories, then to the documents of
+            -- these (F352): left to itself the server read every document of the projects.
             DECLARE @history TABLE (Id int NOT NULL PRIMARY KEY, PermitId int NOT NULL, LastDay date NOT NULL, DocumentId bigint NOT NULL,
                                     ProjectId int NOT NULL, ValidFrom date NOT NULL, HeaderFieldDefId int NULL, SheetCopyId bigint NULL,
                                     RowKey nvarchar(100) NULL, ColumnDefId int NULL);
             INSERT @history (Id, PermitId, LastDay, DocumentId, ProjectId, ValidFrom, HeaderFieldDefId, SheetCopyId, RowKey, ColumnDefId)
             SELECT s.Id, u.Id, u.LastDay, d.Id, d.ProjectId, s.ValidFrom, s.HeaderFieldDefId, s.SheetCopyId, s.RowKey, s.ColumnDefId
-              FROM doc.PermitSegment AS s
-              JOIN @due AS u ON u.Id = s.RegistryEntryId
-              JOIN doc.Document AS d ON d.Id = s.DocumentId
+              FROM @due AS u
+             INNER HASH JOIN doc.PermitSegment AS s ON s.RegistryEntryId = u.Id
+             INNER LOOP JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = s.DocumentId
               JOIN @period AS pr ON pr.ProjectId = d.ProjectId AND pr.IsFirst = 1 AND u.LastDay <= pr.OpenUntil;
             INSERT @place (PermitId, DocumentId)
             SELECT s.PermitId, s.DocumentId
@@ -156,7 +157,8 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                                 WHERE g.DocumentId = s.DocumentId AND g.ValidFrom > s.ValidFrom AND g.RegistryEntryId <> s.PermitId);
 
             -- The cells of live rows that hold these permits, in the months that still need them. The hint keeps the order as written, from the few
-            -- permits to their cells: left to itself the server began with all rows of the documents.
+            -- permits to their cells: left to itself the server began with all rows of the documents. The order alone does not say how a document is
+            -- found: every document was read for one cell (F352).
             DECLARE @cell TABLE (PermitId int NOT NULL, DocumentId bigint NOT NULL, ProjectId int NOT NULL, PeriodKey int NOT NULL, SheetCopyId bigint NULL,
                                  RowKey nvarchar(100) NOT NULL, ColumnDefId int NOT NULL, Mode tinyint NOT NULL);
             INSERT @cell (PermitId, DocumentId, ProjectId, PeriodKey, SheetCopyId, RowKey, ColumnDefId, Mode)
@@ -167,7 +169,7 @@ public sealed class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
              INNER LOOP JOIN doc.CellValue AS cv ON cv.PeriodKey = m.PeriodKey AND cv.ValueRegistryEntryId = u.Id
               JOIN doc.TableRow AS r ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
               JOIN doc.TableInstance AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
-              JOIN doc.Document AS d ON d.Id = ti.DocumentId
+              JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = ti.DocumentId
               JOIN @period AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = cv.PeriodKey
               JOIN cfg.ColumnDef AS c ON c.Id = cv.ColumnDefId AND c.IsDeleted = 0
               JOIN cfg.TableDef AS t ON t.Id = ti.TableDefId AND t.IsDeleted = 0
