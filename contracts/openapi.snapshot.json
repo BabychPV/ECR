@@ -13849,7 +13849,7 @@
         "type": "object"
       },
       "DocumentCompareDto": {
-        "description": "Різниця двох версій документа. `ToVersionId = null` — порівняння з поточним станом;\n`Truncated` — хоч один перелік обрізано стелею int CompareDocumentVersionsHandler.MaxItems\n(лише клітинки й рядки — полів шапки завжди мало, окрема стеля для них не потрібна).",
+        "description": "Різниця двох версій документа. `ToVersionId = null` — порівняння з поточним станом;\n`Truncated` — хоч один перелік обрізано стелею int CompareDocumentVersionsHandler.MaxItems\n(лише клітинки й рядки — полів шапки завжди мало, окрема стеля для них не потрібна).\n`MayMissRows` - rows of a table that is shown now may be left out, because of what a version of the template before allowed.\nIt says so whether or not such a row is there.",
         "properties": {
           "addedRows": {
             "items": {
@@ -13876,6 +13876,9 @@
               "$ref": "#/components/schemas/HeaderFieldChangeDto"
             },
             "type": "array"
+          },
+          "mayMissRows": {
+            "type": "boolean"
           },
           "periodKey": {
             "format": "int32",
@@ -13907,7 +13910,8 @@
           "addedRows",
           "removedRows",
           "truncated",
-          "headerChanges"
+          "headerChanges",
+          "mayMissRows"
         ],
         "type": "object"
       },

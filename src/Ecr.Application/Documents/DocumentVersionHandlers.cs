@@ -37,6 +37,8 @@ public sealed record HeaderFieldChangeDto(
 /// Різниця двох версій документа. <c>ToVersionId = null</c> — порівняння з поточним станом;
 /// <c>Truncated</c> — хоч один перелік обрізано стелею <see cref="CompareDocumentVersionsHandler.MaxItems"/>
 /// (лише клітинки й рядки — полів шапки завжди мало, окрема стеля для них не потрібна).
+/// <c>MayMissRows</c> - rows of a table that is shown now may be left out, because of what a version of the template before allowed.
+/// It says so whether or not such a row is there.
 /// </summary>
 public sealed record DocumentCompareDto(
     long DocumentId,
@@ -47,7 +49,8 @@ public sealed record DocumentCompareDto(
     IReadOnlyList<RowChangeDto> AddedRows,
     IReadOnlyList<RowChangeDto> RemovedRows,
     bool Truncated,
-    IReadOnlyList<HeaderFieldChangeDto> HeaderChanges);
+    IReadOnlyList<HeaderFieldChangeDto> HeaderChanges,
+    bool MayMissRows);
 
 /// <summary>Перелік версій документа за період. Право <c>Document.View</c>.</summary>
 /// <remarks>Доступ вирішує <see cref="GetDocumentHandler"/>: чужий документ — той самий 404, що й неіснуючий.</remarks>
@@ -312,7 +315,8 @@ public sealed class CompareDocumentVersionsHandler(
             added.Select(r => new RowChangeDto(r, Label(r).TableCode, Label(r).RowKey)).ToList(),
             removed.Select(r => new RowChangeDto(r, Label(r).TableCode, Label(r).RowKey)).ToList(),
             truncated,
-            headerChanges);
+            headerChanges,
+            closedTables.Any(readable.CanReadTable));
     }
 
     /// <summary>Комірки за адресою (рядок, колонка); повтор адреси — перша комірка.</summary>
@@ -426,7 +430,7 @@ public sealed class CompareDocumentVersionsHandler(
                 return new LoadedVersion(
                     found.PeriodKey, [.. translated.Take(cells.Count)], SubmissionPayload.ReadHeader(found.PayloadJson),
                     then is null ? ClosedThen.Nothing : ClosedThen.Of(
-                        closed, [.. translated.Skip(cells.Count)], then, source.Sheets.Single(s => s.Id == found.SheetDefId), current, readable));
+                        closed, [.. translated.Skip(cells.Count)], then, source.Sheets.SingleOrDefault(s => s.Id == found.SheetDefId), current, readable));
             }
         }
 
@@ -469,14 +473,23 @@ public sealed class CompareDocumentVersionsHandler(
         /// <param name="closed">What <see cref="ColumnsOf"/> gave.</param>
         /// <param name="translated">The same, in the same order, under the columns of the month.</param>
         /// <param name="then">The limits of the month over the version of the snapshot.</param>
-        /// <param name="sheet">The sheet as it was then.</param>
+        /// <param name="sheet">The sheet as it was then; <c>null</c> - it was removed from its version since, and so are its tables: none of their numbers is told.</param>
         /// <param name="current">The version of the month.</param>
         /// <param name="readable">The limits over all versions of the project.</param>
-        /// <remarks>A closed table is known again by its codes, by what a move renamed, and by its columns: any of the three is enough.</remarks>
+        /// <remarks>
+        /// A closed table is known again by its codes, by what a move renamed, and by its columns: any of the three is enough. That is on purpose more than the table
+        /// itself: one renamed column is all there may be to know it by, so a table that took over its code or one of its columns counts too, and the answer
+        /// says that rows may be missing (<see cref="DocumentCompareDto.MayMissRows"/>).
+        /// </remarks>
         public static ClosedThen Of(
             IReadOnlyList<SubmissionPayloadCell> closed, IReadOnlyList<SubmissionPayloadCell> translated, Security.DocumentReadScope then,
-            SheetDef sheet, TemplateVersionSnapshot current, Security.DocumentReadScope readable)
+            SheetDef? sheet, TemplateVersionSnapshot current, Security.DocumentReadScope readable)
         {
+            if (sheet is null)
+            {
+                return Nothing;
+            }
+
             var shut = sheet.Tables.Where(t => !then.CanReadTable(t.Id)).ToList();
             var tables = shut.Select(t => t.Id).ToHashSet();
             tables.UnionWith(shut.SelectMany(t => readable.Snapshot.RenamedTables.GetValueOrDefault(t.Id) ?? []));

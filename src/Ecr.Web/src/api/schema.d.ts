@@ -49019,6 +49019,8 @@ export interface components {
          * @description Різниця двох версій документа. `ToVersionId = null` — порівняння з поточним станом;
          *     `Truncated` — хоч один перелік обрізано стелею int CompareDocumentVersionsHandler.MaxItems
          *     (лише клітинки й рядки — полів шапки завжди мало, окрема стеля для них не потрібна).
+         *     `MayMissRows` - rows of a table that is shown now may be left out, because of what a version of the template before allowed.
+         *     It says so whether or not such a row is there.
          */
         DocumentCompareDto: {
             addedRows: components["schemas"]["RowChangeDto"][];
@@ -49028,6 +49030,7 @@ export interface components {
             /** Format: int64 */
             fromVersionId: number;
             headerChanges: components["schemas"]["HeaderFieldChangeDto"][];
+            mayMissRows: boolean;
             /** Format: int32 */
             periodKey: number;
             removedRows: components["schemas"]["RowChangeDto"][];

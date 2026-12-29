@@ -97,9 +97,19 @@ public sealed class EntryPointsOfTwoVersionsTests
     [InlineData("older", false)]
     [InlineData("newer", false)]
     public async Task The_columns_of_a_move_are_told_when_both_versions_show_them(string closed, bool told)
+        => Assert.Equal((told ? 1 : 0, false), await ColumnsOfMoveAsync(closed, "SHEET.T.V"));
+
+    /// <summary>A column that no version has any more: it is told to who is shown everything, and to others only that there was one that cannot be told.</summary>
+    [Theory]
+    [InlineData("none", true)]
+    [InlineData("newer", false)]
+    public async Task A_column_of_a_move_that_is_gone_is_omitted_where_something_is_closed(string closed, bool told)
+        => Assert.Equal((told ? 1 : 0, !told), await ColumnsOfMoveAsync(closed, "SHEET.T.GONE"));
+
+    private async Task<(int Told, bool Omitted)> ColumnsOfMoveAsync(string closed, string column)
     {
         var (access, user) = Access(Reader(closed, ResourceKind.Column));
-        var record = JsonSerializer.Serialize(new VersionMoveRecord(3, true, "1", "2", Own, ["SHEET.T.V"], 1), JsonSerializerOptions.Web);
+        var record = JsonSerializer.Serialize(new VersionMoveRecord(3, true, "1", "2", Own, [column], 1), JsonSerializerOptions.Web);
         var audit = Substitute.For<IAuditReader>();
         audit.ReadStructureChangesAsync(Arg.Any<IReadOnlyList<string>>(), AccessBuilder.ProjectId, Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns([new StructureChangeView(
@@ -113,7 +123,7 @@ public sealed class EntryPointsOfTwoVersionsTests
             .HandleAsync(DocumentId, Own, year: false, CancellationToken.None);
 
         var move = Assert.Single(answer.Moves);
-        Assert.Equal((told ? 1 : 0, false), (move.TypedColumns.Count, move.TypedColumnsOmitted));
+        return (move.TypedColumns.Count, move.TypedColumnsOmitted);
     }
 
     /// <summary>
@@ -200,6 +210,61 @@ public sealed class EntryPointsOfTwoVersionsTests
         var compared = await Comparing(closed, then, now).HandleAsync(DocumentId, 77, CompareDocumentVersionsHandler.Current, CancellationToken.None);
 
         Assert.Equal(expected, $"{string.Join(", ", compared.Changes.Select(c => c.ColumnCode).Order())}|{string.Join(", ", compared.AddedRows.Select(r => r.RowId))}");
+
+        // Said by the tables alone, not by the rows: only where a table that was closed then is open now.
+        Assert.Equal(closed == "older T", compared.MayMissRows);
+    }
+
+    /// <summary>The row had its only number in a column that the newer version does not have. It is told as removed only where its table was open.</summary>
+    [Theory]
+    [InlineData("none", "2")]
+    [InlineData("older T", "")]
+    public async Task A_removed_row_with_a_number_in_a_dropped_column_follows_its_table(string closed, string expected)
+    {
+        var compared = await Comparing(closed, [new(1, _older.X.Id, "1", null), new(2, _older.Only.Id, "1", null)], [new(1, _newer.X.Id, "1", null)])
+            .HandleAsync(DocumentId, 77, CompareDocumentVersionsHandler.Current, CancellationToken.None);
+
+        Assert.Equal(expected, string.Join(", ", compared.RemovedRows.Select(r => r.RowId)));
+    }
+
+    /// <summary>
+    /// The move renamed the table, and none of its columns leads from one to the other for certain. Its rows of now are still those of the table closed then.
+    /// </summary>
+    [Theory]
+    [InlineData("none", "4, 6")]
+    [InlineData("older T", "6")]
+    public async Task A_renamed_table_closed_then_is_not_told_by_its_new_code(string closed, string expected)
+    {
+        var renamed = new Version(2, 1, "N", "R");
+        IReadOnlyList<int> same = [renamed.T.Id, _older.T.Id];
+        var structure = _all with
+        {
+            Sheets = [.. renamed.Snapshot.Sheets, .. _older.Snapshot.Sheets],
+            RenamedTables = new Dictionary<int, IReadOnlyList<int>> { [renamed.T.Id] = same, [_older.T.Id] = same },
+        };
+
+        var compared = await Comparing(
+                closed, [new(3, _older.X.Id, "1", null)],
+                [new(3, renamed.X.Id, "1", null), new(4, renamed.V.Id, "2", null), new(6, renamed.X.Id, "2", null)],
+                structure: structure, newer: renamed.Snapshot)
+            .HandleAsync(DocumentId, 77, CompareDocumentVersionsHandler.Current, CancellationToken.None);
+
+        Assert.Equal((expected, closed == "older T"), (string.Join(", ", compared.AddedRows.Select(r => r.RowId)), compared.MayMissRows));
+    }
+
+    /// <summary>The sheet was removed from its version after the submission: the numbers of then have no column any more, and those of now are still told.</summary>
+    [Fact]
+    public async Task A_version_whose_sheet_was_removed_since_is_still_compared()
+    {
+        var compared = await Comparing(
+                "none", [new(1, _older.V.Id, "1", null), new(2, _older.V.Id, "1", null)], [new(1, _newer.V.Id, "2", null)],
+                structure: _all with { Sheets = _newer.Snapshot.Sheets }, older: _older.Snapshot with { Sheets = [] })
+            .HandleAsync(DocumentId, 77, CompareDocumentVersionsHandler.Current, CancellationToken.None);
+
+        var change = Assert.Single(compared.Changes);
+        Assert.Equal(("V", null, "2"), (change.ColumnCode, change.OldValue, change.NewValue));
+        Assert.Empty(compared.AddedRows.Concat(compared.RemovedRows));
+        Assert.False(compared.MayMissRows);
     }
 
     /// <summary>Two submitted versions of a month, one from before the move and one from after it, in either order: what either closes is left out.</summary>
@@ -259,9 +324,10 @@ public sealed class EntryPointsOfTwoVersionsTests
 
     /// <summary>Version 77 was submitted on the older version of the template; the newer numbers are both those of today and version 78.</summary>
     private CompareDocumentVersionsHandler Comparing(
-        string closed, IReadOnlyList<SubmissionPayloadCell> then, IReadOnlyList<SubmissionPayloadCell> now, IColumnPathMapper? paths = null)
+        string closed, IReadOnlyList<SubmissionPayloadCell> then, IReadOnlyList<SubmissionPayloadCell> now, IColumnPathMapper? paths = null,
+        TemplateVersionSnapshot? structure = null, TemplateVersionSnapshot? newer = null, TemplateVersionSnapshot? older = null)
     {
-        var (access, user) = Access(Reader(closed), paths is not null);
+        var (access, user) = Access(Reader(closed), structure ?? (paths is null ? _all : Renamed()));
         var documents = Documents();
         var versions = Substitute.For<IDocumentVersionStore>();
         versions.FindAsync(DocumentId, 77, Arg.Any<CancellationToken>())
@@ -275,7 +341,7 @@ public sealed class EntryPointsOfTwoVersionsTests
             [_newer.V.Id] = "V", [_newer.W.Id] = "W", [_newer.X.Id] = "X", [_newer.Only.Id] = "N",
         });
         return new CompareDocumentVersionsHandler(
-            new GetDocumentHandler(documents, access, user), versions, documents, Metadata(), Substitute.For<IDocumentHeaderStore>(), access, user,
+            new GetDocumentHandler(documents, access, user), versions, documents, Metadata(newer, older), Substitute.For<IDocumentHeaderStore>(), access, user,
             columnPaths: paths);
     }
 
@@ -412,10 +478,10 @@ public sealed class EntryPointsOfTwoVersionsTests
         };
     }
 
-    private (IAccessDecisionService Access, ICurrentUser User) Access(AccessBuilder reader, bool renamed = false)
+    private (IAccessDecisionService Access, ICurrentUser User) Access(AccessBuilder reader, TemplateVersionSnapshot? structure = null)
     {
         var profile = reader.Build();
-        var scope = DocumentReadScope.For(profile, AccessBuilder.ProjectId, renamed ? Renamed() : _all);
+        var scope = DocumentReadScope.For(profile, AccessBuilder.ProjectId, structure ?? _all);
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>()).Returns(profile);
         access.DocumentProjectIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns((int?)AccessBuilder.ProjectId);
@@ -437,11 +503,11 @@ public sealed class EntryPointsOfTwoVersionsTests
         return _all with { RenamedColumns = new Dictionary<int, IReadOnlyList<int>> { [_newer.Only.Id] = same, [_older.Only.Id] = same } };
     }
 
-    private IMetadataCache Metadata()
+    private IMetadataCache Metadata(TemplateVersionSnapshot? newer = null, TemplateVersionSnapshot? older = null)
     {
         var metadata = Substitute.For<IMetadataCache>();
-        metadata.GetAsync(1, Arg.Any<CancellationToken>()).Returns(_older.Snapshot);
-        metadata.GetAsync(2, Arg.Any<CancellationToken>()).Returns(_newer.Snapshot);
+        metadata.GetAsync(1, Arg.Any<CancellationToken>()).Returns(older ?? _older.Snapshot);
+        metadata.GetAsync(2, Arg.Any<CancellationToken>()).Returns(newer ?? _newer.Snapshot);
         return metadata;
     }
 
@@ -459,11 +525,11 @@ public sealed class EntryPointsOfTwoVersionsTests
     /// <summary>A version of the template: one sheet with two tables. The first has a column of a code of its own.</summary>
     private sealed class Version
     {
-        public Version(int id, int firstId, string only)
+        public Version(int id, int firstId, string only, string table = "T")
         {
             var template = new TemplateBuilder { TemplateVersionId = id, NextId = firstId };
             Sheet = template.Sheet("SHEET");
-            T = template.Table(Sheet, "T");
+            T = template.Table(Sheet, table);
             V = template.Column(T, "V");
             W = template.Column(T, "W");
             X = template.Column(template.Table(Sheet, "U"), "X");

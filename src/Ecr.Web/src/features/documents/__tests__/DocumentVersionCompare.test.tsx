@@ -79,6 +79,7 @@ function compareBody(patch: Partial<DocumentCompare>): DocumentCompare {
     removedRows: [],
     truncated: false,
     headerChanges: [],
+    mayMissRows: false,
     ...patch,
   };
 }
@@ -277,6 +278,16 @@ describe('Порівняння версій: що показано', () => {
     expect(banner.textContent ?? '').toContain('Not everything is shown');
   }, 60_000);
 
+  it('says that rows may be missing, and does not call the versions identical then', async () => {
+    mockApi(compareBody({ mayMissRows: true }));
+    await show();
+    await runCompare();
+
+    expect(await screen.findByTestId('document-compare-may-miss')).toBeTruthy();
+    expect(screen.queryByTestId('document-compare-identical')).toBeNull();
+    expect(screen.queryByTestId('document-compare-truncated')).toBeNull();
+  }, 60_000);
+
   it('дзеркало: без усічення банера немає ЗОВСІМ', async () => {
     mockApi(
       compareBody({
@@ -293,6 +304,7 @@ describe('Порівняння версій: що показано', () => {
      * малюється ЗАВЖДИ, — тобто попередженням, що нічого не означає.
      */
     expect(screen.queryByTestId('document-compare-truncated')).toBeNull();
+    expect(screen.queryByTestId('document-compare-may-miss')).toBeNull();
   }, 60_000);
 
   it('ФВ-5.22: додані й видалені рядки — окремі блоки з позначкою, а не рядки таблиці змін', async () => {
