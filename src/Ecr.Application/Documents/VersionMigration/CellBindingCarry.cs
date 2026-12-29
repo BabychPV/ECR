@@ -47,8 +47,8 @@ public sealed class CellBindingCarry(
     }
 
     /// <summary>
-    /// Copies the bindings, in the transaction of the move. The tables are held first, by every move of a version with bindings: of two moves at once the
-    /// second one waits, sees the bindings of the first one and leaves them as they are.
+    /// Copies the bindings, in the transaction of the move. The tables are held first: a person who connects a cell of the new version at the same time is
+    /// waited for, and that source stays as it is. Two moves are already kept apart by the lock of the last step of a move.
     /// </summary>
     /// <param name="projectId">The project that moves.</param>
     /// <param name="from">Source version.</param>

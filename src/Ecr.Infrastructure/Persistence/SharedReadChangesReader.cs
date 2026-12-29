@@ -17,8 +17,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// <remarks>
 /// One command. The keys of the records come from the indexes of the journals (document, month, moment) and are counted before a record is
 /// looked up, so a long journal costs index entries and not records. The journal keeps the column ids of the template version of its moment:
-/// after a move to another version they are found again by the codes of sheet, table and column; one that has no namesake (renamed or
-/// removed) makes the answer unknown.
+/// after a move to another version they are found again by the codes of sheet, table and column, or by the rename the move wrote down (F344); one that
+/// has neither makes the answer unknown.
 /// <para>
 /// The records of the calculation are left out before they are counted, unless a calculated column is asked for; then only those of such a column
 /// count: a year with many calculated numbers has thousands of them after some calculations. Those of one calculation have one moment and stand
@@ -28,7 +28,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// Every table variable costs 250 pages for each question, with a key 550: the catalogue of tempdb. So there are few.
 /// </para>
 /// </remarks>
-public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChanges
+public sealed partial class SharedReadChangesReader(EcrDbContext db) : ISharedReadChanges
 {
     /// <summary>The most records of values and rows together that are compared; with more the answer is unknown.</summary>
     internal const int MaxRecords = 2_000;
@@ -109,6 +109,7 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
     private static readonly string Sql = $"""
         SET NOCOUNT ON;
         DECLARE @unknown bit = 0;
+        DECLARE @project int = (SELECT pd.ProjectId FROM doc.Document AS pd WHERE pd.Id = @document);
         DECLARE @known datetime2(3), @calculatedAt datetime2(3), @first datetime2(3) = @from, @written int = 0, @times int = 0;
         DECLARE @c TABLE (Id int NOT NULL PRIMARY KEY, Calculated bit NOT NULL, Since datetime2(3) NOT NULL);
         DECLARE @t TABLE (SheetDefId int NOT NULL, At datetime2(3) NOT NULL, IsRun bit NOT NULL, IsExact bit NOT NULL);
@@ -229,6 +230,7 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                   LEFT JOIN cfg.TableDef AS t2 {TableByCode} ON t2.SheetDefId = s2.Id AND t2.Code = t.Code
                   LEFT JOIN cfg.ColumnDef AS n {ColumnByCode} ON n.TableDefId = t2.Id AND n.Code = d.Code AND n.IsDeleted = 0
                 OPTION (LOOP JOIN);
+                {FollowRenamesOfColumns(2)}
                 IF EXISTS (SELECT 1 FROM @m WHERE IsNow IS NULL) SET @unknown = 1;
                 ELSE IF EXISTS (SELECT 1 FROM @m AS m JOIN @c AS a ON a.Id = m.IsNow AND a.Calculated = 1)
                 BEGIN
@@ -288,6 +290,8 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
               LEFT JOIN cfg.SheetDef AS s2 {SheetByCode} ON s2.TemplateVersionId = @version AND s2.Code = s.Code
               LEFT JOIN cfg.TableDef AS t2 {TableByCode} ON t2.SheetDefId = s2.Id AND t2.Code = t.Code
             OPTION (LOOP JOIN);
+            {FollowRenamesOfColumns(0)}
+            {FollowRenamesOfTables}
             IF EXISTS (SELECT 1 FROM @m WHERE IsNow IS NULL) SET @unknown = 1;
             DELETE FROM @m WHERE Kind = 0 AND IsNow NOT IN (SELECT c.Id FROM @c AS c);
         END
@@ -345,6 +349,7 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
     private const string TotalsSql = $"""
         SET NOCOUNT ON;
         DECLARE @approved datetime2(3);
+        DECLARE @project int = (SELECT pd.ProjectId FROM doc.Document AS pd WHERE pd.Id = @document);
         DECLARE @added TABLE (TableRowId bigint NOT NULL PRIMARY KEY, TableDefId int NOT NULL, At datetime2(3) NULL);
         SELECT @approved = MIN(ISNULL(a.ApprovedAt, '0001-01-01'))
           FROM wf.ApprovalState AS a
@@ -389,7 +394,8 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                        ORDER BY i.ChangedAt DESC, i.Id DESC) AS w
         OPTION (LOOP JOIN);
 
-        -- A move keeps the row and gives the cell the column of the new version; the journal keeps the old one. The same code is the same column.
+        -- A move keeps the row and gives the cell the column of the new version; the journal keeps the old one. The same code is the same column,
+        -- unless a rename of the project names it (F344).
         -- Lost: the present version doesn't have the code. Such a record may be of this total too, then nobody can tell.
         DECLARE @older TABLE (TableRowId bigint NOT NULL, ColumnDefId int NOT NULL, Code nvarchar(200) COLLATE DATABASE_DEFAULT NOT NULL, Lost int NOT NULL,
                               PRIMARY KEY (TableRowId, ColumnDefId));
@@ -408,6 +414,7 @@ public sealed class SharedReadChangesReader(EcrDbContext db) : ISharedReadChange
                         ON c.DocumentId = @document AND c.TableRowId = r.TableRowId AND c.ChangedAt >= r.At) AS q
               JOIN cfg.ColumnDef AS o ON o.Id = q.ColumnDefId
             OPTION (LOOP JOIN);
+        {FollowRenamesOfTotals}
 
         SELECT t.TableRowId, t.ColumnDefId
           FROM @total AS t

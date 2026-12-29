@@ -786,14 +786,14 @@ public sealed partial class SharedReadChangesReaderTests(SqlServerFixture sql, I
 
     /// <summary>The next version of the template with the same codes of sheet, table and columns.</summary>
     /// <returns>The ids of its columns, in the order of the document's.</returns>
-    private async Task<IReadOnlyList<int>> SameStructureAsync(TestDocument doc, int? without = null)
+    private async Task<IReadOnlyList<int>> SameStructureAsync(TestDocument doc, int? without = null, string version = "2.0.0")
     {
         await using var db = _builder.CreateContext();
-        var version = new TemplateVersion(doc.TemplateId, "2.0.0", 1, Approved);
-        db.TemplateVersions.Add(version);
+        var created = new TemplateVersion(doc.TemplateId, version, 1, Approved);
+        db.TemplateVersions.Add(created);
         await db.SaveChangesAsync();
         var sheet = await db.SheetDefs.AsNoTracking().SingleAsync(s => s.Id == doc.SheetDefId);
-        var nextSheet = new SheetDef(version.Id, EcrCode.Create(sheet.Code), sheet.NameL10n, 1);
+        var nextSheet = new SheetDef(created.Id, EcrCode.Create(sheet.Code), sheet.NameL10n, 1);
         db.SheetDefs.Add(nextSheet);
         await db.SaveChangesAsync();
         var table = await db.TableDefs.AsNoTracking().SingleAsync(t => t.Id == doc.TableDefId);
