@@ -202,7 +202,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// </summary>
     /// <param name="atOnce">Both at once.</param>
     /// <remarks>
-    /// This test does not notice a missing lock of the tables: the second move does not come to the bindings while the first is there (seen in 20 of 20 runs).
+    /// This test does not notice a missing lock of the tables: without it all cases stayed green.
     /// <see cref="A_source_connected_by_a_person_during_the_move_stays_and_the_loss_is_named"/> does. Mutation: copy without asking what is there already.
     /// </remarks>
     [Theory]
