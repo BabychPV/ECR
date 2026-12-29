@@ -186,7 +186,7 @@ public sealed partial class ProjectTemplateVersionReadGuardTests
         ["src/Ecr.Application/Documents/DocumentPeriodVersion.cs"] = (1, "запасна гілка: версії періоду немає — чинна"),
         ["src/Ecr.Application/Documents/DocumentHeaderHandlers.cs"] = (2, "шапка документа — без періоду (екран шапки самого документа)"),
         ["src/Ecr.Application/Documents/DocumentVersionHandlers.cs"] = (1, "живий стан шапки (рівень документа) у кодах полів; порівняння зі зрізом — за кодом"),
-        ["src/Ecr.Application/Documents/EditAssignments/EditAssignmentHandlers.cs"] = (2, "перелік передач без періоду (+ знімки інших версій шкали, B2 L4); передача без періоду"),
+        ["src/Ecr.Application/Documents/EditAssignments/EditAssignmentHandlers.cs"] = (1, "передача без періоду"),
         ["src/Ecr.Application/Documents/DocumentSheetCopyHandler.cs"] = (2, "IsCopyableAsync і EnqueueSheetNameRecalculationAsync — аркуш складу документа на чинній версії (звідти код аркуша); версія кожного періоду для SHEETNAME — зі шкали пари"),
         ["src/Ecr.Application/Permits/History/PermitHistoryHandlers.cs"] = (1, "сегменти дозволу лежать на Id чинної версії — джерело перекладу у версію періоду (B2 L2)"),
         ["src/Ecr.Application/Permits/History/PermitHistorySupport.cs"] = (2, "запис історії дозволу шапки — рівень документа; сегменти шапки на Id полів чинної версії; RowSegmentTarget.ResolveAsync — чинна версія як ціль перекладу Id сегментів рядка (сегменти після переносу лежать на чинній версії)"),

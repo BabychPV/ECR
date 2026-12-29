@@ -34,7 +34,7 @@ public sealed class OldMonthsOfTwoVersionsTests
     private const int February = 202602;
     private static readonly DateTime Ran = new(2026, 3, 4, 10, 0, 0, DateTimeKind.Utc);
 
-    private readonly SheetDef _renamed;
+    private readonly SheetDef _sheet;
     private readonly SheetDef _former;
     private readonly SheetDef _removed;
     private readonly TemplateVersionSnapshot _today;
@@ -44,14 +44,14 @@ public sealed class OldMonthsOfTwoVersionsTests
     public OldMonthsOfTwoVersionsTests()
     {
         var newer = new TemplateBuilder { TemplateVersionId = 2 };
-        _renamed = newer.Sheet("NEW_NAME");
-        var table = Table(newer, _renamed);
+        _sheet = newer.Sheet("KEPT");
+        var table = Table(newer, _sheet, "NEW_T");
         table.AddValidationRule(new ValidationRule(
             table.Id, EcrCode.Create("R"), ValidationSeverity.Error, scope: 1, "[F_Total].[M01] + [F_Total].[M02] < 5",
             new LocalizedText(new Dictionary<string, string> { ["en"] = "R" })));
         var older = new TemplateBuilder { TemplateVersionId = 1, NextId = 1000 };
-        _former = older.Sheet("OLD_NAME");
-        var formerTable = Table(older, _former);
+        _former = older.Sheet("KEPT");
+        var formerTable = Table(older, _former, "OLD_T");
         _removed = older.Sheet("REMOVED");
         older.Table(_removed, "X");
         _today = newer.Build() with { YearLayout = true };
@@ -72,7 +72,8 @@ public sealed class OldMonthsOfTwoVersionsTests
     [Theory]
     [InlineData("none", true)]
     [InlineData("REMOVED", true)]
-    [InlineData("OLD_NAME", false)]
+    [InlineData("FORMER SHEET", false)]
+    [InlineData("FORMER TABLE", false)]
     public async Task The_month_is_named_by_the_sheet_it_had(string closed, bool named)
     {
         await using var services = Services(Person(closed));
@@ -87,7 +88,8 @@ public sealed class OldMonthsOfTwoVersionsTests
     /// </summary>
     [Theory]
     [InlineData("REMOVED", true)]
-    [InlineData("OLD_NAME", false)]
+    [InlineData("FORMER SHEET", false)]
+    [InlineData("FORMER TABLE", false)]
     public async Task The_check_names_it_by_the_same_rule(string closed, bool named)
     {
         await using var services = Services(Person(closed));
@@ -99,14 +101,15 @@ public sealed class OldMonthsOfTwoVersionsTests
     /// <summary>And so does the refusal of the submission, with the same case red without the search.</summary>
     [Theory]
     [InlineData("REMOVED", true)]
-    [InlineData("OLD_NAME", false)]
+    [InlineData("FORMER SHEET", false)]
+    [InlineData("FORMER TABLE", false)]
     public async Task The_submission_names_it_by_the_same_rule(string closed, bool named)
     {
         await using var services = Services(Person(closed));
         var handler = ActivatorUtilities.CreateInstance<SubmitSheetHandler>(services);
 
         var refusal = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => handler.HandleAsync(DocumentId, _renamed.Id, February, CancellationToken.None));
+            () => handler.HandleAsync(DocumentId, _sheet.Id, February, CancellationToken.None));
 
         ExpectMonth(named, [HiddenValidationIssues.FromSubmitRefusal(refusal)]);
     }
@@ -119,6 +122,7 @@ public sealed class OldMonthsOfTwoVersionsTests
         {
             "none" => person,
             "REMOVED" => person.Deny(ResourceKind.Sheet, _removed.Id),
+            "FORMER TABLE" => person.Deny(ResourceKind.Table, _former.Tables[0].Id),
             _ => person.Deny(ResourceKind.Sheet, _former.Id),
         }).Build();
     }
@@ -137,15 +141,15 @@ public sealed class OldMonthsOfTwoVersionsTests
             .Returns(new ValidationSummary(DocumentId, February, Ran.AddDays(2), 0, 0, 0, "[]"));
         var documents = Substitute.For<IDocumentStore>();
         documents.FindTemplateIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns(TemplateId);
-        documents.GetIncludedSheetIdsAsync(DocumentId, Arg.Any<CancellationToken>()).Returns([_renamed.Id]);
-        documents.HasSheetAsync(DocumentId, _renamed.Id, Arg.Any<CancellationToken>()).Returns(true);
+        documents.GetIncludedSheetIdsAsync(DocumentId, Arg.Any<CancellationToken>()).Returns([_sheet.Id]);
+        documents.HasSheetAsync(DocumentId, _sheet.Id, Arg.Any<CancellationToken>()).Returns(true);
         documents.GetTemplateVersionIdForPeriodAsync(DocumentId, February, Arg.Any<CancellationToken>()).Returns(2);
         var metadata = Substitute.For<IMetadataCache>();
         metadata.GetAsync(2, Arg.Any<CancellationToken>()).Returns(_today);
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>()).Returns(reader);
         access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
-        access.CanSubmitAsync(Arg.Any<AccessProfile>(), DocumentId, _renamed.Id, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
+        access.CanSubmitAsync(Arg.Any<AccessProfile>(), DocumentId, _sheet.Id, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
         access.DocumentProjectIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns((int?)AccessBuilder.ProjectId);
         access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
             .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), AccessBuilder.ProjectId, _all));
@@ -161,7 +165,7 @@ public sealed class OldMonthsOfTwoVersionsTests
         rows.GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<long, IReadOnlyDictionary<string, long>>());
         rows.GetTableInstancesAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
-            .Returns([new TableInstanceRef(1, DocumentId, _renamed.Tables[0].Id, 2, February)]);
+            .Returns([new TableInstanceRef(1, DocumentId, _sheet.Tables[0].Id, 2, February)]);
         var periods = Substitute.For<IPeriodStore>();
         periods.FindPeriodStatesAsync(DocumentId, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<IReadOnlyCollection<int>>().ToDictionary(m => m, _ => (PeriodState?)PeriodState.Open));
@@ -219,9 +223,9 @@ public sealed class OldMonthsOfTwoVersionsTests
         return methodologies;
     }
 
-    private static TableDef Table(TemplateBuilder builder, SheetDef sheet)
+    private static TableDef Table(TemplateBuilder builder, SheetDef sheet, string code)
     {
-        var table = builder.Table(sheet, "T");
+        var table = builder.Table(sheet, code);
         for (var month = 1; month <= 12; month++)
         {
             builder.Column(table, $"M{month:00}", isMonthColumn: true);

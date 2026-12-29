@@ -48,28 +48,28 @@ public sealed class HistoryOfFormerVersionTests
     public HistoryOfFormerVersionTests()
     {
         var newer = new TemplateBuilder { TemplateVersionId = 2 };
-        _sheet = newer.Sheet("NEW_NAME");
-        _table = newer.Table(_sheet, "T");
+        _sheet = newer.Sheet("KEPT");
+        _table = newer.Table(_sheet, "NEW_T");
         _column = newer.Column(_table, "V");
         var otherTable = newer.Table(_sheet, "U");
-        var otherColumn = newer.Column(otherTable, "W");
+        newer.Column(otherTable, "W");
         var older = new TemplateBuilder { TemplateVersionId = 1, NextId = 100 };
-        _formerSheet = older.Sheet("OLD_NAME");
-        _formerTable = older.Table(_formerSheet, "T");
+        _formerSheet = older.Sheet("KEPT");
+        _formerTable = older.Table(_formerSheet, "OLD_T");
         _formerColumn = older.Column(_formerTable, "V");
         var formerOtherTable = older.Table(_formerSheet, "U");
-        var formerOtherColumn = older.Column(formerOtherTable, "W");
+        older.Column(formerOtherTable, "W");
         _removed = older.Sheet("REMOVED");
         older.Column(older.Table(_removed, "X"), "Y");
         _today = newer.Build();
 
-        // The move renamed the sheet, so it kept a pair for each of its columns.
+        // The move renamed the table T of a sheet that kept its code, so there is a pair for its column; the table U is known by its code.
         _all = _today with
         {
             Sheets = [.. _today.Sheets, .. older.Build().Sheets],
             VersionsByMonth = [new TimelineEntry(202601, 1), new TimelineEntry(Own, 2)],
-            RenamedTables = Pairs((_table.Id, _formerTable.Id), (otherTable.Id, formerOtherTable.Id)),
-            RenamedColumns = Pairs((_column.Id, _formerColumn.Id), (otherColumn.Id, formerOtherColumn.Id)),
+            RenamedTables = Pairs((_table.Id, _formerTable.Id)),
+            RenamedColumns = Pairs((_column.Id, _formerColumn.Id)),
         };
 
         IReadOnlyList<int> tables = [_table.Id, _formerTable.Id];
@@ -81,9 +81,14 @@ public sealed class HistoryOfFormerVersionTests
             [_formerColumn.Id] = [_column.Id, _formerColumn.Id, NoLongerUsed],
         };
         IReadOnlyDictionary<int, IReadOnlyList<int>> inDoubt = new Dictionary<int, IReadOnlyList<int>>();
-        _paths.LineageAsync(Arg.Any<IReadOnlyCollection<int>>(), DocumentId, Arg.Any<CancellationToken>()).Returns(lineage);
+
+        // As the real one: only of the columns asked for.
+        IReadOnlyDictionary<int, IReadOnlyList<int>> Of(IReadOnlyCollection<int> asked)
+            => asked.ToDictionary(id => id, id => lineage.GetValueOrDefault(id) ?? [id]);
+        _paths.LineageAsync(Arg.Any<IReadOnlyCollection<int>>(), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(call => Of(call.Arg<IReadOnlyCollection<int>>()));
         _paths.LineageWithDoubtAsync(Arg.Any<IReadOnlyCollection<int>>(), DocumentId, Arg.Any<CancellationToken>())
-            .Returns((lineage, inDoubt));
+            .Returns(call => (Of(call.Arg<IReadOnlyCollection<int>>()), inDoubt));
 
         _audit.ReadCellChangesAsync(Arg.Do<CellChangeFilter>(_asked.Add), Arg.Any<CursorRequest>(), Arg.Any<CancellationToken>())
             .Returns(new PagedResult<CellChangeView>([], null, null));
@@ -180,6 +185,7 @@ public sealed class HistoryOfFormerVersionTests
     [InlineData("journal of a column")]
     [InlineData("summary")]
     [InlineData("columns")]
+    [InlineData("file")]
     public async Task The_history_of_a_cell_and_the_journal_keep_to_the_version_of_each_month(string place)
     {
         await ExpectAsync(place, "none", "now,former,gone", "now,former,gone");
@@ -229,6 +235,35 @@ public sealed class HistoryOfFormerVersionTests
         await JournalAsync(place, NarrowedReader.ClosedIn(Auditor("none").Build(), Own, $"{ResourceKind.Column}:{_column.Id}"));
 
         Assert.Equal(("now,former,gone", "", "now,former,gone"), (Found(Before), Found(Own), Found(next)));
+    }
+
+    /// <summary>
+    /// A column of a former version may be the one asked for, and nothing proves it: the answer says that something may be missing. It says so only to who might see
+    /// that column. The journal of the whole document lists the changes under that column itself, so nothing is missing there.
+    /// </summary>
+    [Theory]
+    [InlineData("none", true)]
+    [InlineData("REMOVED", false)]
+    public async Task That_something_may_be_missing_is_told_to_who_might_see_it(string closed, bool told)
+    {
+        var inDoubt = _removed.Tables[0].Columns[0].Id;
+        IReadOnlyDictionary<int, IReadOnlyList<int>> certain = new Dictionary<int, IReadOnlyList<int>> { [_column.Id] = [_column.Id, _formerColumn.Id] };
+        IReadOnlyDictionary<int, IReadOnlyList<int>> open = new Dictionary<int, IReadOnlyList<int>> { [_column.Id] = [inDoubt] };
+        _paths.LineageWithDoubtAsync(Arg.Any<IReadOnlyCollection<int>>(), DocumentId, Arg.Any<CancellationToken>()).Returns((certain, open));
+        var (access, user) = Reader(Auditor(closed).Build());
+        var metadata = Substitute.For<IMetadataCache>();
+        metadata.GetAsync(2, Arg.Any<CancellationToken>()).Returns(_today);
+        var handler = new GetCellChangesHandler(_audit, access, user, metadata: metadata, columns: _paths);
+        var ofDocument = new CellChangeFilter(At.AddDays(-20), At, DocumentId);
+
+        async Task<bool> MayMissAsync(CellChangeFilter filter) => (await handler.PageAsync(filter, new CursorRequest(), CancellationToken.None)).MayMissEntries;
+
+        Assert.Equal(told, await MayMissAsync(ofDocument with { RowKey = "R1", ColumnDefId = _column.Id }));
+        Assert.Equal(told, await MayMissAsync(ofDocument with { ColumnDefId = _column.Id }));
+
+        _asked.Clear();
+        Assert.False(await MayMissAsync(ofDocument));
+        Assert.All(_asked, f => Assert.Equal(told, f.VisibleColumnIds!.Contains(inDoubt)));
     }
 
     private static readonly string[] Names = ["now", "former", "gone"];
@@ -317,6 +352,10 @@ public sealed class HistoryOfFormerVersionTests
             case "columns":
                 await handler.ChangedColumnsAsync(from, to, DocumentId, CancellationToken.None);
                 break;
+            case "file":
+                await new ExportCellChangesHandler(handler, Substitute.For<IAuditWriter>(), new TestClock(At), user)
+                    .PrepareAsync(ofDocument, maxRows: 100, CancellationToken.None);
+                break;
             default:
                 var filter = place switch
                 {
@@ -355,7 +394,7 @@ public sealed class HistoryOfFormerVersionTests
         var workflow = Substitute.For<IWorkflowStore>();
         workflow.GetHistoryAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<int>(), Arg.Any<CancellationToken>(), Arg.Any<long?>()).Returns(
         [
-            new ApprovalEventRecord("NEW_NAME", DocumentStatus.Draft, DocumentStatus.Submitted, ApprovalAction.Submit, 5, "Editor", At, null, null),
+            new ApprovalEventRecord("KEPT", DocumentStatus.Draft, DocumentStatus.Submitted, ApprovalAction.Submit, 5, "Editor", At, null, null),
         ]);
         var rowChanges = Substitute.For<IRowChangeAudit>();
         rowChanges.ReadRowChangesAsync(

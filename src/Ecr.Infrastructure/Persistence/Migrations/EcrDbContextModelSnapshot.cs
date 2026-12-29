@@ -2053,6 +2053,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex("ToColumnDefId")
                         .HasDatabaseName("IX_ColumnRename_To");
 
+                    b.HasIndex("FromColumnDefId", "ToColumnDefId")
+                        .HasDatabaseName("IX_ColumnRename_LegacyGlobal")
+                        .HasFilter("[IsLegacyGlobal] = 1");
+
                     b.ToTable("ColumnRename", "cfg");
                 });
 
@@ -2069,6 +2073,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("FromColumnDefId", "ToColumnDefId", "ProjectId")
                         .HasName("PK_ColumnRenameProject");
+
+                    b.HasIndex("ProjectId", "FromColumnDefId", "ToColumnDefId")
+                        .HasDatabaseName("IX_ColumnRenameProject_Project");
 
                     b.ToTable("ColumnRenameProject", "cfg");
                 });
@@ -5653,7 +5660,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsDescending(false, false, false, true)
                         .HasDatabaseName("IX_TableDiscussionMessage_Chat");
 
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "TableDefCode", "SheetCopyKey", "Id"), new[] { "PeriodKey", "AuthorUserId", "CreatedAt", "DeletedAt" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "TableDefCode", "SheetCopyKey", "Id"), new[] { "PeriodKey", "AuthorUserId", "CreatedAt", "DeletedAt", "EditedAt" });
 
                     b.HasIndex("DocumentId", "TableDefCode", "SheetCopyKey", "AuthorUserId", "ClientMessageId")
                         .IsUnique()

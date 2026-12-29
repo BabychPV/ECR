@@ -171,7 +171,10 @@ public sealed class TableDiscussionQueries(
             throw TableDiscussionAccess.BodyInvalid("Недійсні межі сторінки чату.");
         }
 
-        var state = await store.GetStateAsync(documentId, chat.Key, chat.SheetCopyKey, ct).ConfigureAwait(false);
+        // The numbers of a chat seen in a part of its periods are those of that part, here and in the summary.
+        var state = await (chat.AllowedPeriods is { } months
+            ? store.StateOfPeriodsAsync(documentId, chat.Key, chat.SheetCopyKey, months, ct)
+            : store.GetStateAsync(documentId, chat.Key, chat.SheetCopyKey, ct)).ConfigureAwait(false);
         var lastRead = await store.GetLastReadAsync(chat.UserId, documentId, chat.Key, chat.SheetCopyKey, ct).ConfigureAwait(false);
         var canWrite = await TableDiscussionAccess.CanDiscussAsync(access, chat.Profile, documentId, ct).ConfigureAwait(false);
         var canModerate = await TableDiscussionAccess.CanModerateAsync(access, chat.Profile, documentId, ct).ConfigureAwait(false);
@@ -186,7 +189,7 @@ public sealed class TableDiscussionQueries(
         var size = TableDiscussionRules.PageSize(limit);
         var etag = string.Create(
             CultureInfo.InvariantCulture,
-            $"\"tc-{state.Revision}-{lastRead}-{(canWrite ? 'w' : '-')}{(canModerate ? 'm' : '-')}-{before}-{after}-{size}-{periodKey}-{chat.SheetCopyKey}-{chat.Key.StateCode}\"");
+            $"\"tc-{state.Revision}-{lastRead}-{(canWrite ? 'w' : '-')}{(canModerate ? 'm' : '-')}-{before}-{after}-{size}-{periodKey}-{chat.SheetCopyKey}-{chat.Key.StateCode}{PartOf(chat.AllowedPeriods)}\"");
 
         if (IsNotModified(ifNoneMatch, etag))
         {
@@ -210,6 +213,13 @@ public sealed class TableDiscussionQueries(
         return (new TableDiscussionPageDto(
             messages, hasMore, state.Revision, state.LastMessageId, lastRead, canWrite, canModerate), etag);
     }
+
+    /// <summary>The periods in the ETag: with others the page is another one, even when the numbers are equal by chance.</summary>
+    private static string PartOf(IReadOnlyCollection<int>? periods)
+        => periods is null
+            ? string.Empty
+            : "-" + Convert.ToHexString(
+                System.Security.Cryptography.SHA256.HashData(System.Text.Encoding.UTF8.GetBytes(string.Join(',', periods.Order()))), 0, 8);
 
     /// <summary>Кандидати у згадки: лише користувачі, які бачать таблицю (в періоді, якщо заданий).</summary>
     public async Task<TableDiscussionMentionCandidatesDto> MentionCandidatesAsync(

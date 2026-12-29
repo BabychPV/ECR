@@ -32,6 +32,7 @@ public sealed class TableChatOfEachMonthTests
     private readonly TemplateVersionSnapshot _all;
     private readonly ITableDiscussionStore _store = Substitute.For<ITableDiscussionStore>();
     private IReadOnlyCollection<int>? _listed = [];
+    private IReadOnlyCollection<int>? _counted;
     private (IReadOnlyCollection<string> Full, IReadOnlyDictionary<string, IReadOnlyCollection<int>> ByMonth) _summed;
 
     public TableChatOfEachMonthTests()
@@ -51,6 +52,9 @@ public sealed class TableChatOfEachMonthTests
 
         _store.DocumentPeriodsAsync(DocumentId, Arg.Any<CancellationToken>()).Returns([Before, Own]);
         _store.GetStateAsync(DocumentId, Arg.Any<TableChatKey>(), Arg.Any<long>(), Arg.Any<CancellationToken>()).Returns(new TableDiscussionStateRow(1, 1));
+        _store.StateOfPeriodsAsync(
+                DocumentId, Arg.Any<TableChatKey>(), Arg.Any<long>(), Arg.Do<IReadOnlyCollection<int>>(months => _counted = months), Arg.Any<CancellationToken>())
+            .Returns(new TableDiscussionStateRow(1, 1));
         _store.ListAsync(
                 DocumentId, Arg.Any<TableChatKey>(), Arg.Any<long>(), Arg.Any<long?>(), Arg.Any<long?>(), Arg.Any<int?>(),
                 Arg.Do<IReadOnlyCollection<int>?>(months => _listed = months), Arg.Any<int>(), Arg.Any<CancellationToken>())
@@ -79,8 +83,24 @@ public sealed class TableChatOfEachMonthTests
 
         int[]? expected = only is { } month ? [month] : null;
         Assert.Equal(expected, _listed);
+        Assert.Equal(expected, _counted);
         Assert.Equal(only is null, _summed.Full.Contains(Code));
         Assert.Equal(expected, _summed.ByMonth.GetValueOrDefault(Code));
+    }
+
+    /// <summary>The same numbers by chance: the page of other months is another page.</summary>
+    [Fact]
+    public async Task The_page_of_other_months_has_another_tag()
+    {
+        async Task<string> TagAsync(string closed)
+            => (await Chat(closed).ListMessagesAsync(
+                DocumentId, Code, before: null, after: null, limit: null, periodKey: null, ifNoneMatch: null, sheetCopyId: null, sheetCode: null,
+                CancellationToken.None)).ETag;
+
+        string[] tags = [await TagAsync("none"), await TagAsync("older"), await TagAsync("newer")];
+
+        Assert.Equal(3, tags.Distinct().Count());
+        Assert.Equal(tags[1], await TagAsync("older"));
     }
 
     private TableDiscussionQueries Chat(string closed)

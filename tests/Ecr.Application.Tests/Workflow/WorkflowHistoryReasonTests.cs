@@ -29,7 +29,7 @@ public sealed class WorkflowHistoryReasonTests
     private static readonly DateTime At = new(2026, 6, 10, 8, 0, 0, DateTimeKind.Utc);
 
     private readonly SheetDef _report;
-    private readonly SheetDef _renamed;
+    private readonly SheetDef _sheet;
     private readonly SheetDef _former;
     private readonly SheetDef _removed;
     private readonly TemplateVersionSnapshot _all;
@@ -39,12 +39,12 @@ public sealed class WorkflowHistoryReasonTests
         var newer = new TemplateBuilder { TemplateVersionId = 2 };
         _report = newer.Sheet("REPORT");
         newer.Table(_report, "R");
-        _renamed = newer.Sheet("NEW_NAME");
-        var table = newer.Table(_renamed, "T");
+        _sheet = newer.Sheet("KEPT");
+        var table = newer.Table(_sheet, "NEW_T");
         var older = new TemplateBuilder { TemplateVersionId = 1, NextId = 100 };
         older.Table(older.Sheet("REPORT"), "R");
-        _former = older.Sheet("OLD_NAME");
-        var formerTable = older.Table(_former, "T");
+        _former = older.Sheet("KEPT");
+        var formerTable = older.Table(_former, "OLD_T");
         _removed = older.Sheet("REMOVED");
         older.Table(_removed, "X");
         var today = newer.Build();
@@ -75,11 +75,12 @@ public sealed class WorkflowHistoryReasonTests
         Assert.Equal<(int?, bool)>([(Before, true), (Same, true)], open);
         Assert.Equal(open, other);
         Assert.Equal<(int?, bool)>([(null, false), (Same, true)], closed);
+        Assert.Equal(closed, await EntriesAsync(Reader().Deny(ResourceKind.Table, _former.Tables[0].Id), year, ofSheet: ofSheet));
     }
 
     /// <summary>A sheet of a version that the project uses no more is found by its code; without one nothing is told of it.</summary>
     [Theory]
-    [InlineData("NEW_NAME", 1)]
+    [InlineData("KEPT", 1)]
     [InlineData("GONE", 0)]
     public async Task A_sheet_of_a_version_no_longer_used_is_found_by_its_code(string code, int told)
     {
@@ -98,7 +99,7 @@ public sealed class WorkflowHistoryReasonTests
     private async Task<IReadOnlyList<(int? Month, bool Told)>> EntriesAsync(
         AccessBuilder reader, bool year, IReadOnlyList<(int SheetDefId, string Code, int Month)>? changes = null, bool ofSheet = false)
     {
-        changes ??= [(_renamed.Id, "NEW_NAME", Before), (_renamed.Id, "NEW_NAME", Same)];
+        changes ??= [(_sheet.Id, "KEPT", Before), (_sheet.Id, "KEPT", Same)];
         var name = new LocalizedText(new Dictionary<string, string> { ["en"] = "Sheet" });
         var reason = OutOfDateRecord.Write(new OutOfDateFacts("hash", OutOfDateFacts.Changed, At,
             [.. changes.Select(c => new OutOfDateChange(c.SheetDefId, c.Code, name, c.Month, At, "Editor", "UserEdit"))], [], [], 0));

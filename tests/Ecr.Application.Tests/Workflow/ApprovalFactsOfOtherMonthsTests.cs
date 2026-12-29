@@ -21,7 +21,7 @@ public sealed class ApprovalFactsOfOtherMonthsTests
     private const int Same = 202605;
     private const int Own = 202606;
 
-    private readonly SheetDef _renamed;
+    private readonly SheetDef _sheet;
     private readonly SheetDef _added;
     private readonly SheetDef _removed;
     private readonly TemplateVersionSnapshot _today;
@@ -31,14 +31,14 @@ public sealed class ApprovalFactsOfOtherMonthsTests
     public ApprovalFactsOfOtherMonthsTests()
     {
         var newer = new TemplateBuilder { TemplateVersionId = 2 };
-        _renamed = newer.Sheet("NEW_NAME");
-        var table = newer.Table(_renamed, "T");
+        _sheet = newer.Sheet("KEPT");
+        var table = newer.Table(_sheet, "NEW_T");
         _added = newer.Sheet("ADDED");
         newer.Table(_added, "A");
         _today = newer.Build();
         var older = new TemplateBuilder { TemplateVersionId = 1, NextId = 100 };
-        var former = older.Sheet("OLD_NAME");
-        var formerTable = older.Table(former, "T");
+        var former = older.Sheet("KEPT");
+        var formerTable = older.Table(former, "OLD_T");
         _removed = older.Sheet("REMOVED");
         older.Table(_removed, "R");
         int[] one = [table.Id, formerTable.Id];
@@ -65,7 +65,7 @@ public sealed class ApprovalFactsOfOtherMonthsTests
         var changed = Substitute.For<IChangedInputStore>();
         changed.LastBySheetAsync(default, default, default, default, default!, default!, default).ReturnsForAnyArgs(
         [
-            Change(_added, Same, 4), Change(_renamed, Before, 3), Change(_added, Before, 2), Change(_renamed, Same, 1),
+            Change(_added, Same, 4), Change(_sheet, Before, 3), Change(_added, Before, 2), Change(_sheet, Same, 1),
         ]);
         var metadata = Substitute.For<IMetadataCache>();
         metadata.GetAsync(2, Arg.Any<CancellationToken>()).Returns(_today);
@@ -75,13 +75,13 @@ public sealed class ApprovalFactsOfOtherMonthsTests
         var approval = new OutOfDateApproval(
             methodologies, Substitute.For<ITemplateVersionStore>(), metadata, _documents, access, changed);
 
-        var found = await approval.FindAsync(profile, DocumentId, _renamed.Id, new PeriodKey(Own), CancellationToken.None);
+        var found = await approval.FindAsync(profile, DocumentId, _sheet.Id, new PeriodKey(Own), CancellationToken.None);
 
         Assert.NotNull(found.Facts);
         Assert.Equal(
             [
-                (_added.Id, Same, at.AddMinutes(4), "Editor"), (_renamed.Id, Before, at.AddMinutes(3), "Editor"),
-                (_renamed.Id, Same, at.AddMinutes(1), "Editor"), (_added.Id, null, null, null),
+                (_added.Id, Same, at.AddMinutes(4), "Editor"), (_sheet.Id, Before, at.AddMinutes(3), "Editor"),
+                (_sheet.Id, Same, at.AddMinutes(1), "Editor"), (_added.Id, null, null, null),
             ],
             found.Facts.Changes.Select(c => ((int, int?, DateTime?, string?))(c.SheetDefId, c.PeriodKey, c.ChangedAt, c.ChangedBy)));
     }

@@ -63,38 +63,79 @@ public class TableDiscussionStore(EcrDbContext db) : ITableDiscussionStore
 
 #pragma warning disable CA1305 // ToString() транслюється EF у CAST(... AS nvarchar), культура не береться
         var narrowedQuery =
-            from m in db.TableDiscussionMessages.AsNoTracking()
-            where m.DocumentId == documentId && m.DeletedAt == null && codes.Contains(m.TableDefCode)
-                  && pairs.Contains(m.TableDefCode + "|" + m.PeriodKey.ToString())
+            from m in Counted(db.TableDiscussionMessages.AsNoTracking()
+                .Where(m => m.DocumentId == documentId && codes.Contains(m.TableDefCode)
+                            && pairs.Contains(m.TableDefCode + "|" + m.PeriodKey.ToString())))
             join r in db.TableDiscussionReads.Where(r => r.UserId == userId && r.DocumentId == documentId)
                 on new { m.TableDefCode, m.SheetCopyKey } equals new { r.TableDefCode, r.SheetCopyKey } into reads
             from rd in reads.DefaultIfEmpty()
-            group new { m.Id, m.AuthorUserId, m.CreatedAt, Read = rd == null ? 0L : rd.LastReadMessageId }
+            group new { m.Id, m.AuthorUserId, m.CreatedAt, m.IsLive, m.Changes, Read = rd == null ? 0L : rd.LastReadMessageId }
                 by new { m.TableDefCode, m.SheetCopyKey }
             into g
+            where g.Count(x => x.IsLive) > 0
             select new SummaryShape
             {
                 Code = g.Key.TableDefCode,
                 CopyKey = g.Key.SheetCopyKey,
-                Total = g.Count(),
-                Unread = g.Count(x => x.Id > x.Read && x.AuthorUserId != userId),
-                LastAt = g.Max(x => (DateTime?)x.CreatedAt),
+                Total = g.Count(x => x.IsLive),
+                Unread = g.Count(x => x.IsLive && x.Id > x.Read && x.AuthorUserId != userId),
+                LastAt = g.Max(x => x.IsLive ? (DateTime?)x.CreatedAt : null),
                 LastId = g.Max(x => x.Id),
                 Mentioned = db.TableDiscussionMentions.Any(x => x.UserId == userId && x.DocumentId == documentId
                     && x.TableDefCode == g.Key.TableDefCode && x.SheetCopyKey == g.Key.SheetCopyKey
                     && db.TableDiscussionMessages.Any(mm => mm.Id == x.MessageId && mm.DeletedAt == null
                         && pairs.Contains(mm.TableDefCode + "|" + mm.PeriodKey.ToString()))),
 
-                // Та сама ревізія зведення, що в ETag сторінки повідомлень (вона спільна для всіх періодів чату).
-                Revision = db.TableDiscussions
-                    .Where(x => x.DocumentId == documentId && x.TableDefCode == g.Key.TableDefCode
-                                && x.SheetCopyKey == g.Key.SheetCopyKey)
-                    .Select(x => x.Revision).FirstOrDefault(),
+                // That of these periods, the same as the page has (StateOfPeriodsAsync).
+                Revision = g.Sum(x => x.Changes),
             };
 
 #pragma warning restore CA1305
 
         return ToRows(await fullQuery.Concat(narrowedQuery).ToListAsync(ct).ConfigureAwait(false));
+    }
+
+    /// <summary>
+    /// The messages with the number of their changes. The sum of it is the revision of any part of a chat: it grows with every new, edited and deleted
+    /// message of the part, whatever happens in the rest. An edit counts by its moment, so a second edit counts as well.
+    /// </summary>
+    private static IQueryable<CountedMessage> Counted(IQueryable<TableDiscussionMessage> messages)
+        => messages.Select(m => new CountedMessage
+        {
+            Id = m.Id,
+            TableDefCode = m.TableDefCode,
+            SheetCode = m.SheetCode,
+            SheetCopyKey = m.SheetCopyKey,
+            PeriodKey = m.PeriodKey,
+            AuthorUserId = m.AuthorUserId,
+            CreatedAt = m.CreatedAt,
+            IsLive = m.DeletedAt == null,
+
+            // An edit is possible only for some minutes (TableDiscussionMessage.EditWindow), so the milliseconds fit.
+            Changes = 1L + (m.DeletedAt == null ? 0L : 1L)
+                + (m.EditedAt == null ? 0L : 1L + EF.Functions.DateDiffMillisecond(m.CreatedAt, m.EditedAt.Value)),
+        });
+
+    /// <summary>A message as <see cref="Counted"/> gives it.</summary>
+    private sealed class CountedMessage
+    {
+        public long Id { get; init; }
+
+        public string TableDefCode { get; init; } = null!;
+
+        public string? SheetCode { get; init; }
+
+        public long SheetCopyKey { get; init; }
+
+        public int PeriodKey { get; init; }
+
+        public int AuthorUserId { get; init; }
+
+        public DateTime CreatedAt { get; init; }
+
+        public bool IsLive { get; init; }
+
+        public long Changes { get; init; }
     }
 
     /// <summary>Повідомлення чату: код таблиці, копія і — для неоднозначного коду — аркуш.</summary>
@@ -117,9 +158,8 @@ public class TableDiscussionStore(EcrDbContext db) : ITableDiscussionStore
         ArgumentNullException.ThrowIfNull(chats);
 
         var codes = chats.Keys.Select(k => k.TableCode).Distinct(StringComparer.Ordinal).ToArray();
-        var messages = await db.TableDiscussionMessages.AsNoTracking()
-            .Where(m => m.DocumentId == documentId && codes.Contains(m.TableDefCode) && m.SheetCode != null && m.DeletedAt == null)
-            .Select(m => new { m.Id, m.TableDefCode, m.SheetCode, m.SheetCopyKey, m.PeriodKey, m.AuthorUserId, m.CreatedAt })
+        var messages = await Counted(db.TableDiscussionMessages.AsNoTracking()
+                .Where(m => m.DocumentId == documentId && codes.Contains(m.TableDefCode) && m.SheetCode != null))
             .ToListAsync(ct).ConfigureAwait(false);
 
         // Пара за порівнянням коду БЕЗ урахування регістру бази не потрібна: код аркуша в повідомленні — той, що в шаблоні.
@@ -146,14 +186,15 @@ public class TableDiscussionStore(EcrDbContext db) : ITableDiscussionStore
 
         return [.. visible
             .GroupBy(m => (Key: new TableChatKey(m.TableDefCode, m.SheetCode), m.SheetCopyKey))
+            .Where(g => g.Any(m => m.IsLive))
             .Select(g =>
             {
                 var state = (g.Key.Key.StateCode, g.Key.SheetCopyKey);
                 var lastRead = reads.GetValueOrDefault(state);
                 return new TableDiscussionSummaryRow(
-                    g.Key.Key.TableCode, g.Count(), g.Count(m => m.Id > lastRead && m.AuthorUserId != userId),
-                    g.Max(m => m.CreatedAt), g.Max(m => m.Id), g.Any(m => mentioned.Contains(m.Id)),
-                    revisions.GetValueOrDefault(state), g.Key.SheetCopyKey, g.Key.Key.SheetCode);
+                    g.Key.Key.TableCode, g.Count(m => m.IsLive), g.Count(m => m.IsLive && m.Id > lastRead && m.AuthorUserId != userId),
+                    g.Where(m => m.IsLive).Max(m => m.CreatedAt), g.Max(m => m.Id), g.Any(m => m.IsLive && mentioned.Contains(m.Id)),
+                    chats[g.Key.Key] is null ? revisions.GetValueOrDefault(state) : g.Sum(m => m.Changes), g.Key.SheetCopyKey, g.Key.Key.SheetCode);
             })];
     }
 
@@ -205,6 +246,18 @@ public class TableDiscussionStore(EcrDbContext db) : ITableDiscussionStore
         var last = await Messages(documentId, chat, sheetCopyKey)
             .Select(m => (long?)m.Id).MaxAsync(ct).ConfigureAwait(false) ?? 0;
         return new TableDiscussionStateRow(0, last);
+    }
+
+    /// <inheritdoc />
+    public async Task<TableDiscussionStateRow> StateOfPeriodsAsync(
+        long documentId, TableChatKey chat, long sheetCopyKey, IReadOnlyCollection<int> periods, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(periods);
+        var these = periods.ToList();
+        return await Counted(Messages(documentId, chat, sheetCopyKey).Where(m => these.Contains(m.PeriodKey)))
+            .GroupBy(_ => 1)
+            .Select(g => new TableDiscussionStateRow(g.Sum(m => m.Changes), g.Max(m => m.Id)))
+            .SingleOrDefaultAsync(ct).ConfigureAwait(false) ?? new TableDiscussionStateRow(0, 0);
     }
 
     /// <inheritdoc />

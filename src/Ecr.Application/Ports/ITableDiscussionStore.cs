@@ -112,6 +112,17 @@ public interface ITableDiscussionStore
     /// <summary>Ревізія чату (один пошук за ключем); немає — ревізія 0.</summary>
     public Task<TableDiscussionStateRow> GetStateAsync(long documentId, TableChatKey chat, long sheetCopyKey, CancellationToken ct);
 
+    /// <summary>
+    /// The same of the messages of these periods alone: what is written, edited or deleted in another period changes neither number. One command.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="chat">Chat.</param>
+    /// <param name="sheetCopyKey">Copy of the sheet; 0 - the original.</param>
+    /// <param name="periods">Periods.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<TableDiscussionStateRow> StateOfPeriodsAsync(
+        long documentId, TableChatKey chat, long sheetCopyKey, IReadOnlyCollection<int> periods, CancellationToken ct);
+
     /// <summary>Позначка «прочитано до» користувача (0 — не було).</summary>
     public Task<long> GetLastReadAsync(int userId, long documentId, TableChatKey chat, long sheetCopyKey, CancellationToken ct);
 
