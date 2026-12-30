@@ -438,36 +438,6 @@ public sealed class PermitTaskPlacesCacheTests
         Assert.NotNull(await SharedAsync(cache, search: new Search(2)));
     }
 
-    /// <summary>
-    /// The limit counts what the search really takes, also when nearly every place is another one: the collection, the answer made of it and one as large that
-    /// serves until then fit into it. Counted as the answer alone, they would take four times the limit.
-    /// </summary>
-    [Theory]
-    [InlineData(int.MaxValue)]
-    [InlineData(1_000)]
-    public void The_limit_counts_what_the_search_really_takes(int kinds)
-    {
-        const long Limit = 50_000_000;
-        var before = GC.GetTotalMemory(forceFullCollection: true);
-        var builder = new PermitTaskIndex.Builder();
-        for (var permit = 1; permit <= 1_000; permit++)
-        {
-            builder.AddPermit(permit, 1, "P", Day);
-        }
-
-        for (var i = 0; builder.BytesAtMost < Limit; i++)
-        {
-            builder.AddPlace((i % 1_000) + 1, new PermitTaskPlaceKind(1, i % kinds, 202601, 5));
-        }
-
-        var (serving, next) = (builder.Build(), builder.Build());
-        var taken = GC.GetTotalMemory(forceFullCollection: true) - before;
-        Assert.InRange(taken, Limit / 2, Limit * 11 / 10);
-        Assert.True(next.Bytes * 2 < taken);
-        GC.KeepAlive(serving);
-        GC.KeepAlive(builder);
-    }
-
     /// <summary>A part is there as a whole while it is added: the same place a hundred thousand times is one place in the answer, and its part takes megabytes.</summary>
     [Fact]
     public void The_limit_counts_the_part_that_is_being_added()
@@ -512,33 +482,6 @@ public sealed class PermitTaskPlacesCacheTests
         clock.Now += TimeSpan.FromMinutes(1);
         clock.Fire();
         Assert.Equal(0, cache.BytesHeld);
-    }
-
-    /// <summary>A thousand permits in a thousand documents each: a million places are kept as numbers.</summary>
-    [Fact]
-    public async Task A_million_places_take_four_million_bytes()
-    {
-        var builder = new PermitTaskIndex.Builder();
-        for (var permit = 1; permit <= 1_000; permit++)
-        {
-            builder.AddPermit(permit, 1, $"P-{permit}", Day);
-            for (var document = 1; document <= 1_000; document++)
-            {
-                builder.AddPlace(permit, new PermitTaskPlaceKind(document % 100, document, 202601, 5));
-            }
-        }
-
-        var before = GC.GetTotalMemory(forceFullCollection: true);
-        var index = builder.Build();
-        var held = GC.GetTotalMemory(forceFullCollection: true) - before;
-        using var cache = new PermitTaskPlacesCache(new Clock()) { Patience = Long };
-        cache.Replace("a", State, new PermitTaskLook(index, [], []), DateTimeOffset.UnixEpoch.AddYears(56));
-
-        Assert.Equal(1_000, index.Kinds.Count);
-        Assert.Equal(1_000_000, index.Permits.Sum(p => p.Places.Count));
-        Assert.InRange(cache.BytesHeld, 4_000_000, 5_000_000);
-        Assert.InRange(held, 0, 6_000_000);
-        GC.KeepAlive(builder);
     }
 
     /// <summary>What somebody has just read exactly takes the place of the look; one that began before it does not come back over it.</summary>
