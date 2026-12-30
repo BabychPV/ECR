@@ -146,7 +146,7 @@ public sealed partial class SourceCascadePendingGate(
            AND (q.JobCode IN (@recalcCode, @formulaCode) OR e.Tk LIKE @recalcLike OR e.Tk LIKE @formulaLike
                 OR (e.Tk LIKE @refreshLike AND q.CreatedAt > DATEADD(MINUTE, -@refreshMinutes, SYSUTCDATETIME())))
         """ + (inMemory
-            ? "\nUNION ALL\nSELECT N'R', e.Tk, q.[State], q.Payload, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL\n  FROM " + LostJobsSql("w.JobId LIKE @recalcLike") + " AS q\n"
+            ? "\nUNION ALL\nSELECT N'R', e.Tk, q.[State], q.Payload, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL\n  FROM " + LostJobsSql("(w.JobId LIKE @recalcLike OR " + NamesNoDocumentSql + ")") + " AS q\n"
                 + EffectiveTarget + "\n WHERE q.DocumentId = @doc"
             : "") + "\n" + """
         UNION ALL
@@ -208,6 +208,11 @@ public sealed partial class SourceCascadePendingGate(
         + $" WHERE o.DispatchedAt IS NULL AND o.ClaimedUntil IS NOT NULL AND o.Kind IN (@partKind, @publishKind, @markKind, {ProjectRecalcIntents.Kinds}"
         + (withSources ? $", {SourceApprovalIntents.Kinds}) AND (o.Kind NOT IN ({ProjectRecalcIntents.Kinds}) OR {ProjectRecalcIntents.OfProjects})" : ")");
 
+    private static readonly string AnyRecalcLike = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>("doc") + "%";
+
+    // A stored recalculation whose name has no document: any row may be the one, only its job says of which document it is. A range, so the index finds it.
+    private static readonly string NamesNoDocumentSql = $"w.JobId < N'{AnyRecalcLike[..^1]}' OR w.JobId >= N'{AnyRecalcLike[..^1]}a'";
+
     private static readonly string CascadeSql = Cascade(inMemory: false);
 
     private static readonly string InMemoryCascadeSql = Cascade(inMemory: true);
@@ -231,7 +236,6 @@ public sealed partial class SourceCascadePendingGate(
         """;
 
     // ⛔ Огляд b9: ціль у черзі в базі — `{тип задачі}~{ціль}` (DbBackgroundJobScheduler.TargetKeyOf).
-    private static readonly string AnyRecalcLike = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>("doc") + "%";
     private static readonly string AnyFormulaLike = DbBackgroundJobScheduler.TargetKeyOf<IFormulaRecalculationJob>("doc") + "%-formula%";
     private static readonly string SourceChangeLike =
         DbBackgroundJobScheduler.TargetKeyOf<IRegistryImpactRecalculationJob>("source-change-b") + "%";
@@ -290,7 +294,7 @@ public sealed partial class SourceCascadePendingGate(
             "{lost}",
             inMemory
                 ? " UNION ALL SELECT l.JobId, l.JobCode, l.TargetKey, l.Lane, l.[State], l.Payload, l.DocumentId FROM "
-                    + LostJobsSql("w.JobId LIKE CONCAT(N'{recalcOf}', sd.Id, N'-%')") + " AS l WHERE l.DocumentId = sd.Id"
+                    + LostJobsSql("(w.JobId LIKE CONCAT(N'{recalcOf}', sd.Id, N'-%') OR " + NamesNoDocumentSql + ")") + " AS l WHERE l.DocumentId = sd.Id"
                 : "",
             StringComparison.Ordinal)
         .Replace("{effective}", EffectiveTarget, StringComparison.Ordinal)

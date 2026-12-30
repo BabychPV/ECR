@@ -85,6 +85,13 @@ public static partial class QuartzDelayedJobRecovery
                 continue; // its row was closed while the database was away, and this process has it still
             }
 
+            if (QuartzDelayedJobStore.HasFailedHere(row.JobId))
+            {
+                // No process has ended: it has used up its attempts here, and only that could not be written. A person may start it again.
+                await store.DeleteAsync(row.JobId, ct).ConfigureAwait(false);
+                continue;
+            }
+
             var ends = ProcessEndsOf(row.Payload) + (row.Started ? 1 : 0);
             var target = TargetOf(row.JobId);
             var type = JobTypeOf(row.JobCode);

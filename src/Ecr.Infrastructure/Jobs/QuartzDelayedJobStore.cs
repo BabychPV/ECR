@@ -42,6 +42,13 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
     /// </summary>
     internal const string ProcessEndsProperty = "processEnds";
 
+    /// <summary>Jobs that have failed for good here, but neither their state nor the end of their stored row could be written.</summary>
+    private static readonly ConcurrentDictionary<string, byte> FailedUnwritten = new(StringComparer.Ordinal);
+
+    /// <summary>Whether the job has failed for good in this process, and the database does not know it (F372): then it is not one whose process has ended.</summary>
+    /// <param name="jobId">The job.</param>
+    internal static bool HasFailedHere(string jobId) => FailedUnwritten.ContainsKey(jobId);
+
     /// <summary>Jobs of another server that <see cref="OrphansAsync"/> has left, because that server may still come back.</summary>
     public int LeftForLater { get; private set; }
 
@@ -191,15 +198,7 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
     /// <returns>Whether the row was open, is open again, or belongs to the job another server has queued instead.</returns>
     internal async Task<StoredJobHold> KeepAsync(string jobId, string instanceId, DateTime utcNow, CancellationToken ct)
     {
-        if (await db.Database.ExecuteSqlAsync(
-                $"""
-                UPDATE j SET [State] = N'Running', Error = NULL, ErrorCode = NULL, HeartbeatAt = {utcNow}, UpdatedAt = {utcNow}
-                FROM itg.JobProgress AS j
-                WHERE j.JobId = {jobId} AND j.[State] = N'Failed' AND j.InstanceId = {instanceId}
-                  AND EXISTS (SELECT 1 FROM itg.PendingDelayedJob AS p WHERE p.JobId = j.JobId);
-                """,
-                ct)
-            .ConfigureAwait(false) > 0)
+        if (await ReopenAsync([jobId], instanceId, utcNow, ct).ConfigureAwait(false) > 0)
         {
             return StoredJobHold.OpenedAgain;
         }
@@ -209,6 +208,26 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
             ? StoredJobHold.Taken
             : StoredJobHold.Open;
     }
+
+    /// <summary>
+    /// The same for the jobs that only wait here: they have no heartbeat of their own, and after a longer silence another server would queue them too.
+    /// One that has run and waits for its next attempt is running, as before.
+    /// </summary>
+    /// <param name="jobIds">Jobs of this process that have a trigger or run now, a few hundred at most.</param>
+    /// <param name="instanceId">This process.</param>
+    /// <param name="utcNow">Now, UTC.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>How many rows are open again.</returns>
+    internal Task<int> ReopenAsync(IReadOnlyCollection<string> jobIds, string instanceId, DateTime utcNow, CancellationToken ct)
+        => db.JobProgresses
+            .Where(j => jobIds.Contains(j.JobId) && j.State == "Failed" && j.InstanceId == instanceId && db.PendingDelayedJobs.Any(p => p.JobId == j.JobId))
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(j => j.State, j => j.Attempt == null ? "Queued" : "Running")
+                    .SetProperty(j => j.Error, (string?)null)
+                    .SetProperty(j => j.ErrorCode, (string?)null)
+                    .SetProperty(j => j.HeartbeatAt, utcNow)
+                    .SetProperty(j => j.UpdatedAt, utcNow),
+                ct);
 
     /// <summary>
     /// F372: a job has failed for good. Its state and the end of its stored row are one transaction: with the state alone it would look like a job whose
@@ -226,6 +245,7 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
             return;
         }
 
+        FailedUnwritten[jobId] = 0;
         await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
             {
                 db.ChangeTracker.Clear();
@@ -236,6 +256,7 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
             })
             .ConfigureAwait(false);
         Tracked.TryRemove(jobId, out _);
+        FailedUnwritten.TryRemove(jobId, out _);
     }
 
     /// <summary>F372: from now on this process has the stored job.</summary>
@@ -256,6 +277,7 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
         {
             await db.Database.ExecuteSqlAsync($"DELETE FROM itg.PendingDelayedJob WHERE JobId = {jobId};", ct)
                 .ConfigureAwait(false);
+            FailedUnwritten.TryRemove(jobId, out _);
         }
         catch
         {

@@ -150,16 +150,20 @@ public sealed class SourceCascadePendingGateQuartzTests(SqlServerFixture sql)
     /// month waits all the time, also the month of a document that reads the recalculated one.
     /// </summary>
     /// <param name="ofSource">The job is for the source document.</param>
-    /// <remarks>Mutation: the gate reads the live rows only - red; a part without the source documents - its case is red.</remarks>
+    /// <param name="named">Its name says which document; otherwise only its row does.</param>
+    /// <remarks>Mutation: the gate reads the live rows only - red; a part without the source documents - its case is red; only the names with the document are looked at - the
+    /// cases without it are red.</remarks>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
     [Trait("Finding", "F374")]
-    public async Task A_recalculation_closed_with_its_process_holds_the_month_until_it_is_queued_again(bool ofSource)
+    public async Task A_recalculation_closed_with_its_process_holds_the_month_until_it_is_queued_again(bool ofSource, bool named)
     {
         var w = await ArrangeAsync();
         var document = ofSource ? w.Source : w.Consumer;
-        var target = CalculationTrigger.AutoTargetOf(document.DocumentId, document.PeriodKey);
+        var target = named ? CalculationTrigger.AutoTargetOf(document.DocumentId, document.PeriodKey) : "unnamed";
         var id = $"{nameof(IRecalculationJob)}~{target}~{Guid.NewGuid():N}";
         var now = new DateTime(2026, 12, 30, 8, 0, 0, DateTimeKind.Utc);
         await using var db = Context();

@@ -29,7 +29,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// Mutations, each red: the row is deleted at the start; a failure before the start is not caught; no limit; no growing delay; the payload that is queued
 /// again has the number; a merge drops the number; the purge takes the job away; a stop leaves the attempt; a job this process has is queued twice.
 /// A job of another server is queued at once; a closed row of a running job stays closed; "Succeeded" is written over a job another server has; a job that
-/// another server has is tried again; the state and the stored row of a failed job are two writes; a job that waits for a person cannot be cancelled; the
+/// another server has is tried again, or waits again; it is not asked before the start; a waiting job stays closed; a job that is over is confirmed; a job
+/// that has failed here is queued as one whose process has ended; the heart beats while the end is written; the state and the stored row of a failed job are two writes; a job that waits for a person cannot be cancelled; the
 /// failure before the start is not counted.
 /// </remarks>
 [Collection("SqlServer")]
@@ -324,7 +325,6 @@ public sealed partial class QuartzJobProcessEndTests(SqlServerFixture sql) : IAs
             services.AddSingleton(new JobHeartbeatSettings(TimeSpan.FromMilliseconds(50)));
         }
 
-
         var factory = new StdSchedulerFactory(new NameValueCollection
         {
             ["quartz.scheduler.instanceName"] = $"ecr-f372-{Guid.NewGuid():N}",
@@ -390,25 +390,55 @@ public sealed partial class QuartzJobProcessEndTests(SqlServerFixture sql) : IAs
         }
     }
 
-    /// <summary>A write of the jobs fails: that of the start of a job, or the end of its stored row.</summary>
+    /// <summary>A write of the jobs fails: that of the start of a job, or the end of its stored row; or that end takes long.</summary>
     private sealed class Commands : SaveChangesInterceptor, IDbCommandInterceptor
     {
+        private volatile bool ending;
+
         public bool CannotDelete { get; set; }
+
+        /// <summary>So long the end of a stored row takes.</summary>
+        public TimeSpan DeleteTakes { get; set; }
+
+        /// <summary>Heartbeats that were sent between the writing of a failure and the end of its stored row.</summary>
+        public int BeatsMeanwhile { get; private set; }
 
         public Exception? CannotStart { get; set; }
 
-        public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
-            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-            => CannotStart is { } ex
-               && eventData.Context!.ChangeTracker.Entries<JobProgress>().Any(e => e.Entity.State == "Running")
-                ? throw ex
-                : base.SavingChangesAsync(eventData, result, cancellationToken);
+        /// <summary>What happens just before the start fails.</summary>
+        public Func<Task>? BeforeItFails { get; set; }
 
-        public ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+        public override async ValueTask<InterceptionResult<int>> SavingChangesAsync(
+            DbContextEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            if (CannotStart is { } ex && eventData.Context!.ChangeTracker.Entries<JobProgress>().Any(e => e.Entity.State == "Running"))
+            {
+                await (BeforeItFails?.Invoke() ?? Task.CompletedTask);
+                throw ex;
+            }
+
+            ending |= eventData.Context!.ChangeTracker.Entries<JobProgress>().Any(e => e.Entity.State == "Failed" && e.State == EntityState.Modified);
+            return result;
+        }
+
+        public async ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
             DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
-            => CannotDelete && command.CommandText.StartsWith("DELETE FROM itg.PendingDelayedJob", StringComparison.Ordinal)
-                ? throw new InvalidOperationException("refused")
-                : ValueTask.FromResult(result);
+        {
+            if (!command.CommandText.StartsWith("DELETE FROM itg.PendingDelayedJob", StringComparison.Ordinal))
+            {
+                BeatsMeanwhile += ending ? 1 : 0;
+                return result;
+            }
+
+            if (CannotDelete)
+            {
+                throw new InvalidOperationException("refused");
+            }
+
+            await Task.Delay(DeleteTakes, cancellationToken);
+            ending = false;
+            return result;
+        }
     }
 
     private sealed class AdapterFactory(IServiceProvider provider) : IJobFactory

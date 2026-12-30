@@ -2,7 +2,7 @@
 
 **A job that was running comes back.** When the service ends while a job runs, the next start queues the job again. The pause before it grows each time. When the service has ended five times while the same job ran, the job is no longer started by itself: it stays in the list of jobs as failed, with the reason, until a person starts it again or cancels it. An ordinary stop, or a database that does not answer, is not counted.
 
-**Several servers.** A job of another server is queued here only when that server has not been heard of for 30 minutes. If that server had only lost the database, it carries on with its job, and the list says so again. If its job was queued elsewhere in the meantime, it does not write its result into the list. The numbers are the same either way: such a job may run twice.
+**Several servers.** A job of another server is queued here only when that server has not been heard of for 30 minutes. If that server had only lost the database, it carries on with its jobs, the running and the waiting ones, and the list says so again within a minute. If its job was queued elsewhere in the meantime, it does not write its result into the list. The numbers are the same either way: such a job may run twice.
 
 **Removing events that are missing in the source.** A confirmation now names exactly the events that were shown. If others are missing when the job runs, it asks again and says why.
 

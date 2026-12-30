@@ -177,7 +177,7 @@ public sealed partial class QuartzJobAdapter
     private static partial void LogOpenedAgain(ILogger logger, string jobId, string typeName);
 
     [LoggerMessage(Level = LogLevel.Warning,
-        Message = "Job {JobId} ({TypeName}): the database was away here for so long that another server has queued the job again. This run is over, and its result is not written into the list of jobs.")]
+        Message = "Job {JobId} ({TypeName}): the database was away here for so long that another server has queued the job again. It is over here, and the list of jobs shows the other one.")]
     private static partial void LogTaken(ILogger logger, string jobId, string typeName);
 
     [LoggerMessage(Level = LogLevel.Warning,

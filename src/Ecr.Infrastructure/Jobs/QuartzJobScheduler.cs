@@ -1425,6 +1425,11 @@ public sealed partial class QuartzJobScheduler(
     /// ⛔ Без цього періодичне прибирання позначало б <c>Failed</c> задачі, які
     /// просто довго чекають вільного потоку чи ретраю: у черзі биття не б'є
     /// ніхто. Розклади сюди не входять — їхній рядок б'є лише прогін, що йде.
+    /// <para>
+    /// F372: a job without a trigger that does not run is over, also when its end could not be written: nobody confirms it, so its row is closed like any
+    /// abandoned one and a person can start it again. The pause before the next attempt and a manual start have a trigger. A waiting job whose row another
+    /// server has closed meanwhile gets it back.
+    /// </para>
     /// </remarks>
     public async Task<int> KeepAliveLocalJobsAsync(CancellationToken ct)
     {
@@ -1440,19 +1445,56 @@ public sealed partial class QuartzJobScheduler(
         }
 
         var held = new List<string>();
+        var idle = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var key in await instance.GetJobKeys(GroupMatcher<JobKey>.AnyGroup(), ct).ConfigureAwait(false))
         {
-            if (!IsRecurring(await instance.GetJobDetail(key, ct).ConfigureAwait(false)))
+            if (IsRecurring(await instance.GetJobDetail(key, ct).ConfigureAwait(false)))
+            {
+                continue;
+            }
+
+            if ((await instance.GetTriggersOfJob(key, ct).ConfigureAwait(false)).Count > 0)
             {
                 held.Add(key.Name);
             }
+            else
+            {
+                idle.Add(key.Name);
+            }
         }
 
-        return held.Count == 0
-            ? 0
-            : await progress.KeepAliveAsync(held, clock.UtcNow, ct).ConfigureAwait(false);
+        // After the triggers: one that has fired in between is seen here.
+        held.AddRange((await instance.GetCurrentlyExecutingJobs(ct).ConfigureAwait(false)).Select(e => e.JobDetail.Key.Name).Where(idle.Contains));
+        if (held.Count == 0)
+        {
+            return 0;
+        }
+
+        var reopened = 0;
+        if (delayed is not null)
+        {
+            foreach (var stored in held.Where(QuartzDelayedJobStore.IsTracked).Chunk(ReopenChunk))
+            {
+                reopened += await delayed.ReopenAsync(stored, Persistence.JobProgressStore.CurrentInstanceId, clock.UtcNow, ct).ConfigureAwait(false);
+            }
+
+            if (reopened > 0 && logger is not null)
+            {
+                LogReopened(logger, reopened);
+            }
+        }
+
+        return await progress.KeepAliveAsync(held, clock.UtcNow, ct).ConfigureAwait(false);
     }
+
+    /// <summary>So many jobs in one statement (<see cref="QuartzDelayedJobStore.ReopenAsync"/>).</summary>
+    private const int ReopenChunk = 500;
+
+    [Microsoft.Extensions.Logging.LoggerMessage(
+        Level = Microsoft.Extensions.Logging.LogLevel.Warning,
+        Message = "{Count} waiting jobs were closed as those of a process that is gone, but they wait here. Their rows are open again.")]
+    private static partial void LogReopened(Microsoft.Extensions.Logging.ILogger logger, int count);
 
     /// <summary>Whether the service stops (<see cref="StandbyAsync"/>). A scheduler that is paused or not started for another reason is not meant.</summary>
     /// <param name="scheduler">The scheduler of the job.</param>

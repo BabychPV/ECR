@@ -249,6 +249,14 @@ public sealed partial class QuartzJobAdapter(
             return;
         }
 
+        // F372: another server has queued the job while the database was away here. What was asked of the job here since then is only here: then it runs.
+        if (!isRecurring
+            && string.Equals(payload, context.JobDetail.JobDataMap.GetString(QuartzJobScheduler.PayloadKey), StringComparison.Ordinal)
+            && await IsLeftToAnotherAsync(context, jobId, typeName).ConfigureAwait(false))
+        {
+            return;
+        }
+
         // ✎ D-582: the next process repeats a recalculation by its open row (LostRecalculations). F372: nothing else repeats any other job, so its
         // stored row stays until the run is over.
         if (LostRecalculations.IsRecalculation(typeName))
