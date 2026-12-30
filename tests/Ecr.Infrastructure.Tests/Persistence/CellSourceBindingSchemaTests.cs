@@ -363,6 +363,154 @@ public sealed class CellSourceBindingSchemaTests(SqlServerFixture sql)
         Assert.True(await check.EntityFieldMaps.AnyAsync(m => m.Id == mapId));
     }
 
+    /// <summary>
+    /// A number from PI that was written while its document was being deleted does not keep the mapping of a switched-off binding. The number of a table
+    /// that is there, or in the archive, does, and it stays.
+    /// </summary>
+    /// <remarks>MUTATIONS: drop the call - the first mapping is refused, red; drop the condition on <c>arc.TableInstance</c> - the archived number goes, red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_number_without_its_table_does_not_keep_the_mapping()
+    {
+        var gone = await SwitchedOffBindingAsync(deleteDocument: true);
+        var live = await SwitchedOffBindingAsync(deleteDocument: false);
+        var archived = await SwitchedOffBindingAsync(deleteDocument: true);
+        try
+        {
+            await ExecuteAsync(ToArchive(archived));
+
+            Assert.Null(await RemoveMappingAsync(gone.MapId));
+            foreach (var kept in new[] { live, archived })
+            {
+                Assert.IsType<Ecr.Application.Errors.BusinessRuleException>(await RemoveMappingAsync(kept.MapId));
+                Assert.Equal(1, await NumbersAsync(kept.BindingId));
+            }
+
+            Assert.Equal(0, await NumbersAsync(gone.BindingId));
+            Assert.Equal(0, await ScalarAsync<int>($"SELECT COUNT(*) FROM ext.EntityFieldMap WHERE Id = {gone.MapId}"));
+        }
+        finally
+        {
+            await ExecuteAsync($"DELETE FROM arc.TableInstance WHERE Id = {archived.InstanceId};");
+        }
+    }
+
+    /// <summary>
+    /// While a year goes to the archive or comes back a query can find its table in neither place. The mapping is refused then, and the number is
+    /// there when the transfer has ended.
+    /// </summary>
+    /// <remarks>MUTATION: do not look at the result of <c>sp_getapplock</c> - the number of the moved year goes, red.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task No_number_goes_while_a_year_is_being_moved(bool returned)
+    {
+        Assert.Equal(3, await ScalarAsync<int>("""
+            SELECT COUNT(*) FROM sys.sql_modules
+            WHERE object_id IN (OBJECT_ID(N'arc.usp_ArchiveYear'), OBJECT_ID(N'arc.usp_RestoreYear'), OBJECT_ID(N'arc.usp_PurgeArchivedCalcResults'))
+              AND definition LIKE N'%sp_getapplock @Resource = N''arc.transfer'', @LockMode = ''Exclusive'', @LockOwner = ''Session''%';
+            """));
+        var moving = await SwitchedOffBindingAsync(deleteDocument: true);
+        var other = await SwitchedOffBindingAsync(deleteDocument: false);
+        var arrives = returned
+            ? ToArchive(moving with { DocumentId = other.DocumentId }).Replace("arc.", "doc.", StringComparison.Ordinal)
+            : ToArchive(moving);
+        try
+        {
+            await using (var archiving = new SqlConnection(sql.ConnectionString))
+            {
+                await archiving.OpenAsync();
+                await using var transfer = archiving.CreateCommand();
+                transfer.CommandText = "EXEC sp_getapplock @Resource = N'arc.transfer', @LockMode = 'Exclusive', @LockOwner = 'Session', @LockTimeout = 15000;";
+                await transfer.ExecuteNonQueryAsync();
+
+                Assert.IsType<Ecr.Application.Errors.BusinessRuleException>(await RemoveMappingAsync(moving.MapId));
+                Assert.Equal(1, await NumbersAsync(moving.BindingId));
+
+                transfer.CommandText = arrives + " EXEC sp_releaseapplock @Resource = N'arc.transfer', @LockOwner = 'Session';";
+                await transfer.ExecuteNonQueryAsync();
+            }
+
+            Assert.IsType<Ecr.Application.Errors.BusinessRuleException>(await RemoveMappingAsync(moving.MapId));
+            Assert.Equal(1, await NumbersAsync(moving.BindingId));
+        }
+        finally
+        {
+            await ExecuteAsync($"DELETE FROM arc.TableInstance WHERE Id = {moving.InstanceId}; DELETE FROM doc.TableInstance WHERE Id = {moving.InstanceId};");
+        }
+    }
+
+    /// <summary>The archive waits for nobody, so a press removes at most 2,000 numbers: with more the mapping is refused as before and all stay.</summary>
+    /// <remarks>MUTATION: drop the limit - the numbers go and the mapping with them, red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task More_numbers_without_a_table_than_one_press_removes_all_stay()
+    {
+        var many = await SwitchedOffBindingAsync(deleteDocument: true);
+        await ExecuteAsync($"""
+            INSERT INTO ext.CellSourceValue
+                (BindingId, TableInstanceId, PeriodKey, Value, PercentGood, PointCount, WindowStartUtc, WindowEndUtc, FoldedAt)
+            SELECT TOP (2000) {many.BindingId}, 8000000000000 + ROW_NUMBER() OVER (ORDER BY (SELECT 1)), {many.Period}, 1, 50, 1, '2026-01-01', '2026-02-01', '2026-02-01'
+            FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b;
+            """);
+
+        Assert.IsType<Ecr.Application.Errors.BusinessRuleException>(await RemoveMappingAsync(many.MapId));
+        Assert.Equal(2001, await NumbersAsync(many.BindingId));
+
+        await ExecuteAsync($"DELETE FROM ext.CellSourceValue WHERE BindingId = {many.BindingId} AND TableInstanceId = {many.InstanceId};");
+        Assert.Null(await RemoveMappingAsync(many.MapId));
+    }
+
+    private sealed record SwitchedOff(int MapId, int BindingId, long InstanceId, int Period, long DocumentId, int TableDefId);
+
+    /// <summary>A switched-off binding with one number from PI; the document of the number is deleted before the number is written.</summary>
+    private async Task<SwitchedOff> SwitchedOffBindingAsync(bool deleteDocument)
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(columnCount: 2, rowCount: 1);
+        await using var db = builder.CreateContext();
+        var binding = await CellSourceBindingTestKit.BindAsync(db, doc, doc.ColumnDefIds[1], await CellSourceBindingTestKit.RowKeyAsync(db, doc, 0));
+        binding.Deactivate(At);
+        await db.SaveChangesAsync();
+        if (deleteDocument)
+        {
+            await new DocumentDeletionStore(db).DeleteAsync(doc.DocumentId, CancellationToken.None);
+        }
+
+        await ExecuteAsync($"""
+            INSERT INTO ext.CellSourceValue
+                (BindingId, TableInstanceId, PeriodKey, Value, PercentGood, PointCount, WindowStartUtc, WindowEndUtc, FoldedAt)
+            VALUES ({binding.Id}, {doc.TableInstanceId}, {doc.PeriodKey.Value}, 1, 50, 1, '2026-01-01', '2026-02-01', '2026-02-01');
+            """);
+        return new SwitchedOff(binding.EntityFieldMapId, binding.Id, doc.TableInstanceId, doc.PeriodKey.Value, doc.DocumentId, doc.TableDefId);
+    }
+
+    private static string ToArchive(SwitchedOff of) => $"""
+        INSERT INTO arc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+        VALUES ({of.Period}, {of.InstanceId}, {of.DocumentId}, {of.TableDefId}, '2026-01-01', '2026-01-01');
+        """;
+
+    private Task<int> NumbersAsync(int bindingId)
+        => ScalarAsync<int>($"SELECT COUNT(*) FROM ext.CellSourceValue WHERE BindingId = {bindingId}");
+
+    private async Task<Exception?> RemoveMappingAsync(int mapId)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var map = await db.EntityFieldMaps.SingleAsync(m => m.Id == mapId);
+        var refused = await Record.ExceptionAsync(() => new CollectionStore(db, new TestClock(At)).RemoveFieldMapAsync(map, CancellationToken.None));
+        if (refused is null)
+        {
+            await transaction.CommitAsync();
+        }
+
+        return refused;
+    }
+
     private async Task ExecuteAsync(string sqlText)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
