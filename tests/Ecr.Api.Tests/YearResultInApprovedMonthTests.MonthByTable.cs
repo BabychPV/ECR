@@ -174,16 +174,12 @@ public sealed partial class YearResultInApprovedMonthTests
         }
 
         async Task<(decimal? Number, int Marks, bool OutOfDate)> MayAsync()
-        {
-            var card = await worker.GetFromJsonAsync<JsonElement>(
-                new Uri($"/api/v1/documents/{w.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}?periodKey={Period(5).ToString(CultureInfo.InvariantCulture)}", UriKind.Relative));
-            return ((await NumbersOfMayAsync(w)).Second, await MarksOfMayAsync(w, reader), card.GetProperty("resultsStale").GetBoolean());
-        }
+            => ((await NumbersOfMayAsync(w)).Second, await MarksOfMayAsync(w, reader), (await OutOfDateMonthsAsync(worker, w)).Contains(5));
     }
 
     /// <summary>
     /// A static table of a year layout: a script of May counts the rows of May's own instance. A row that January had when May was calculated is not in the
-    /// number of May, so one that January gets or loses later leaves May as it is. Mutation: <c>CreateRowHandler</c> or <c>DeleteRowHandler</c> tells the other
+    /// number of May, so one that January gets or loses later leaves May as it is; January itself is out of date. Mutation: <c>CreateRowHandler</c> or <c>DeleteRowHandler</c> tells the other
     /// months whatever the layout of the table - May is out of date, red.
     /// </summary>
     [Fact]
@@ -210,17 +206,17 @@ public sealed partial class YearResultInApprovedMonthTests
         Assert.True(submitted.Status == HttpStatusCode.NoContent, $"{(int)submitted.Status} {submitted.Body}");
         var approved = await ApproveMayAsync(approver, w, reader, null);
         Assert.True(approved.Status == HttpStatusCode.NoContent, $"{(int)approved.Status} {approved.Body}");
-        Assert.Equal((2m, false), await MayAsync());
+        Assert.Equal((2m, false, false), await MonthsAsync());
 
         await AddRowAsync("AFTER");
 
-        Assert.Equal((2m, false), await MayAsync());
+        Assert.Equal((2m, false, true), await MonthsAsync());
 
         using var gone = await worker.DeleteAsync(Uri(w, $"tables/{january.ToString(CultureInfo.InvariantCulture)}/rows/BEFORE"));
         await AssertOkAsync(app, "delete row", gone);
         await DrainAsync(app, w);
 
-        Assert.Equal((2m, false), await MayAsync());
+        Assert.Equal((2m, false, true), await MonthsAsync());
 
         async Task AddRowAsync(string key)
         {
@@ -229,12 +225,22 @@ public sealed partial class YearResultInApprovedMonthTests
             await DrainAsync(app, w);
         }
 
-        async Task<(decimal? Number, bool OutOfDate)> MayAsync()
+        async Task<(decimal? Number, bool May, bool January)> MonthsAsync()
         {
-            var card = await worker.GetFromJsonAsync<JsonElement>(
-                new Uri($"/api/v1/documents/{w.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}?periodKey={Period(5).ToString(CultureInfo.InvariantCulture)}", UriKind.Relative));
-            return ((await NumbersOfMayAsync(w)).Second, card.GetProperty("resultsStale").GetBoolean());
+            var outOfDate = await OutOfDateMonthsAsync(worker, w);
+            return ((await NumbersOfMayAsync(w)).Second, outOfDate.Contains(5), outOfDate.Contains(1));
         }
+    }
+
+    /// <summary>
+    /// The months whose results are out of date, one by one. The card of the document has one answer for the whole year: an open January that lost a row of its
+    /// own makes it "out of date" whichever month is on the screen.
+    /// </summary>
+    private static async Task<int[]> OutOfDateMonthsAsync(HttpClient client, World w)
+    {
+        var status = await client.GetFromJsonAsync<JsonElement>(
+            new Uri($"/api/v1/documents/{w.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/calc-status?periodKey={Period(5).ToString(CultureInfo.InvariantCulture)}", UriKind.Relative));
+        return [.. status.GetProperty("staleMonths").EnumerateArray().Select(m => m.GetProperty("periodKey").GetInt32() % 100)];
     }
 
     /// <summary>
