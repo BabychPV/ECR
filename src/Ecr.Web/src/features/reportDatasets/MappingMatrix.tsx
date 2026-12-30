@@ -418,6 +418,9 @@ function useDrawnRows(total: number): number {
  * despite the row `memo` (measured: moving one column out of 532 — ~2 s). While the description came as a table prop, any
  * change of it redrew the table itself. Now the table (the shell) stays in place, and only the body picks up a description change.
  */
+/** The bar, the table and the head of the application fit into one window; the pinned heading does not cover a cell that gets the focus. */
+const MatrixScrollStyle = { maxHeight: 'max(320px, calc(100dvh - 260px))', overflowY: 'auto', position: 'relative', scrollPaddingTop: 48 } as const;
+
 const MatrixBody = memo(function MatrixBody({
   store,
   titles,
@@ -702,8 +705,9 @@ export const MappingMatrix = memo(function MappingMatrix({
   // (columns, mappings) does not touch it, hence does not change the `Table` context and does not redraw the cells.
   const table = useMemo(
     () => (
-      <Table.ScrollContainer minWidth={480}>
-        <Table withTableBorder withColumnBorders verticalSpacing={4} data-dataset-matrix="">
+      // F392: the table scrolls in itself, under the bar and with its heading in view: a bar pinned to the page lay on the rows.
+      <Table.ScrollContainer minWidth={480} type="native" style={MatrixScrollStyle} data-matrix-scroll="">
+        <Table stickyHeader withTableBorder withColumnBorders verticalSpacing={4} data-dataset-matrix="">
           <Table.Thead>
             <Table.Tr>
               {bulk && (
@@ -774,7 +778,7 @@ export const MappingMatrix = memo(function MappingMatrix({
       }}
     >
       {bulk && (
-        <Box pos="sticky" top={72} bg="var(--mantine-color-body)" py="xs">
+        <Box py="xs">
           <Suspense fallback={null}>
             <ColumnBulkBar checks={checks} spec={specStore} onRemove={onRemoveColumns} onMove={onMoveColumns} removed={removedNotice ?? null} />
           </Suspense>

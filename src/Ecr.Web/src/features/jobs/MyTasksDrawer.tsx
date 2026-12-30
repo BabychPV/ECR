@@ -17,6 +17,7 @@ import { MyTasksLimit } from './api';
 import { queueText } from './queueEta';
 import { isActiveJob, isShownInMyTasks, myTaskIssuesHref, myTaskMessage } from './myTasks';
 import { MyTasksSection } from './MyTasksSection';
+import './myTasksCards.css';
 
 /**
  * The "My tasks" drawer — a list of the user's OWN background tasks from the header (`UI-07`).
@@ -93,6 +94,7 @@ export function MyTasksDrawer({
 
   return (
     <Drawer
+      className="ecr-my-tasks"
       opened={opened}
       onClose={onClose}
       {...(onExited === undefined ? {} : { onExitTransitionEnd: onExited })}

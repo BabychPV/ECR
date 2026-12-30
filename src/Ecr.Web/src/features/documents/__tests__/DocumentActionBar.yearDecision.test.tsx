@@ -1417,7 +1417,8 @@ describe('шапка документа за макетом A″ (doc-head-a2)',
   });
   const allMonths: Months = { 1: 'Approved', 2: 'Submitted', 3: 'Rejected', 4: 'Draft', 5: 'Draft', 6: 'Draft' };
 
-  afterEach(() => publishRequiredHeader(null));
+  const Panel = {};
+  afterEach(() => publishRequiredHeader(null, Panel));
 
   it('AC-1: смуга місяців без легенди і без «Next step»; чип і клітинка вибраного місяця — одна палітра; блок дій сталий', async () => {
     show(allMonths, { submit: draftOpen([Mar, Apr, May, Jun]) });
@@ -1588,7 +1589,7 @@ describe('шапка документа за макетом A″ (doc-head-a2)',
   it('вада 2: порожні обов\'язкові поля шапки — «Submit» недоступна, поруч «Fill required fields (2)», клік відкриває шапку', async () => {
     const reveal = vi.fn();
     show({}, { user: Owner, yearLayout: false, submit: draftOpen([Jan]) });
-    act(() => publishRequiredHeader({ missing: 2, reveal }));
+    act(() => publishRequiredHeader({ missing: 2, reveal }, Panel));
 
     const submit = await actionButton('document-submit', 'January 2026');
     await waitFor(() => expect(submit.getAttribute('data-blocked-by')).toBe('requiredHeader'));
@@ -1603,7 +1604,7 @@ describe('шапка документа за макетом A″ (doc-head-a2)',
     expect(reveal).toHaveBeenCalledTimes(1);
 
     // Поля заповнено (сигнал знято) — кнопка знову доступна, посилання немає.
-    act(() => publishRequiredHeader(null));
+    act(() => publishRequiredHeader(null, Panel));
     await waitFor(() => expect(submit.getAttribute('aria-disabled')).toBeNull());
     expect(screen.queryByTestId('document-head-fill-required')).toBeNull();
   });

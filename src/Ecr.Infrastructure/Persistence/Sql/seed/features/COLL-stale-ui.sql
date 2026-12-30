@@ -9,9 +9,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'documents.filterStale', N'ru', N'Требуют пересчёта ({count})'),
     (N'documents.filterStale', N'kz', N'Қайта есептеуді қажет етеді ({count})'),
     (N'documents.filterStaleNoCount', N'ru', N'Требуют пересчёта'),
-    (N'documents.filterStaleNoCount', N'kz', N'Қайта есептеуді қажет етеді'),
-    (N'nav.documents.staleCount', N'ru', N'{count} требуют пересчёта'),
-    (N'nav.documents.staleCount', N'kz', N'{count} қайта есептеуді қажет етеді')
+    (N'documents.filterStaleNoCount', N'kz', N'Қайта есептеуді қажет етеді')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO

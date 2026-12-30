@@ -12,7 +12,7 @@ import { notifications } from '@mantine/notifications';
  *  - `<Notifications />` (контейнер тостів із `react-transition-group`) — ледачим чанком через alias
  *    `@ecr/notifications-container` (`vite.config.ts`): пакет експортує лише `index`, який статично бере
  *    `notifications.show`, тож `import('@mantine/notifications')` лишив би контейнер у вхідному чанку;
- *  - бейдж меню бере `./listSummary`, а не весь `features/documents/api`;
+ *  - F389: the menu has no number beside "Documents", so the shell does not load the summary of the list;
  *  - `app/queryClient` бере `./sliceCachePolicy`, а не весь `features/grid/sliceCache`.
  *
  * Мутаційний доказ (не в коміті): повернути статичний `import { Notifications } from '@mantine/notifications'` в
@@ -62,8 +62,8 @@ describe('D-132: вхідний чанк не тягне того, що обол
     expect(app).toContain("import('@ecr/notifications-container')");
   });
 
-  it('бейдж меню й політика кешу зрізів — з легких модулів', () => {
-    expect(read('app/useStaleResultsNavCount.ts')).toContain("from '@/features/documents/listSummary'");
+  it('F389: the menu asks for no summary of the list, and the cache policy of slices comes from a light module', () => {
+    for (const file of ['app/NavRouteLink.tsx', 'app/AppLayout.tsx']) expect(read(file)).not.toMatch(/listSummary|CountBadge/);
     expect(read('app/queryClient.ts')).toContain("from '@/features/grid/sliceCachePolicy'");
   });
 

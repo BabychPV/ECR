@@ -7,7 +7,6 @@ import { QueryClientProvider } from '@tanstack/react-query';
 import type { TableSliceDto } from '@/api/types';
 import { compactSlice } from '@/features/grid/sliceFetch';
 import { createQueryClient } from '@/app/queryClient';
-import { useStaleResultsNavCount } from '@/app/useStaleResultsNavCount';
 import { DocumentPage } from '@/pages/DocumentPage';
 import { testTheme } from '@/test/render';
 
@@ -16,7 +15,7 @@ import { testTheme } from '@/test/render';
  * month completely (card, tables, slice, panels) and then the year anchor again; the check result was read twice (month and year).
  *
  * Mutations: `anchorPending = false` in `DocumentPage` — "nothing but the card and the table list" is red;
- * `enabled: panelsReady` of the check removed — "once" is red; the menu badge not waiting for the slice — the first test is red;
+ * `enabled: panelsReady` of the check removed — "once" is red; the summary of the list asked for on the page of a document — the first test is red;
  * one part of the opening not put into the cache — the test of a link without a month is red; put without a look at the time of what is
  * there — the test of a late answer is red.
  */
@@ -112,10 +111,6 @@ function answer(url: string, layout: string, tableCount: number): Response {
   return json(null);
 }
 
-function Badge(): JSX.Element {
-  return <i>{useStaleResultsNavCount(true)}</i>;
-}
-
 /** Opens the document as a person does and waits until it asks for nothing more. */
 async function open(search: string, layout: string, tableCount = 5): Promise<readonly string[]> {
   requested.length = 0;
@@ -140,7 +135,6 @@ async function open(search: string, layout: string, tableCount = 5): Promise<rea
     <MantineProvider theme={testTheme}>
       <MemoryRouter initialEntries={[`/documents/1${search}`]}>
         <QueryClientProvider client={client}>
-          <Badge />
           <Routes>
             <Route path="/documents/:id" element={<DocumentPage />} />
           </Routes>
@@ -180,6 +174,8 @@ describe('opening a document: which requests go', () => {
 
     const ofMonth = urls.filter((url) => url.includes(`periodKey=${String(Month)}`) || url.includes(`/tables/${String(Month)}`));
     expect(ofMonth.sort()).toEqual([`documents/1/tables?periodKey=${String(Month)}`, `documents/1?periodKey=${String(Month)}`]);
+    // F389: the summary of the whole list is the dearest question of the list; the page of a document has nothing to ask it for.
+    expect(urls.filter((url) => url.startsWith('documents/summary'))).toEqual([]);
     // The anchor itself is loaded completely, as when it is opened directly.
     const ofAnchor = (all: readonly string[]): string[] => all.filter((url) => !ofMonth.includes(url)).map((url) => url.replace(/submission-targets?.*/, 'targets'));
     cleanup();

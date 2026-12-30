@@ -5,7 +5,7 @@ import { t } from '@/shared/i18n';
 import { statusKey } from '@/shared/ui/StatusBadge';
 import { useFieldDraft } from '@/shared/ui/useFieldDraft';
 import type { DocumentStateFilter } from './documentListApi';
-import { useDocumentListSummary } from './api';
+import { useStaleCount } from './useStaleCount';
 import { DocumentStateFilters, parseStateFilter, type DocumentListFilters } from './documentListFilters';
 import { InlineNotLoaded, lazyPart } from '@/shared/ui/lazyPart';
 
@@ -87,7 +87,7 @@ export function DocumentListFilterBar({
   // ✎ g4 (coordinator 08.11): the same for the "Needs recalculation" chip — by year it counts and filters the year.
   const noStateScope = periodKey === null && year === null;
   // The same query as in the counter strip (`DocumentListSummaryStrip`): one key — one network call.
-  const summaryStale = useDocumentListSummary(periodKey, undefined, filters.projectId, year).data?.staleResultsCount;
+  const summaryStale = useStaleCount(periodKey, year, filters.projectId, staleOnPage);
   const staleCount = summaryStale === undefined ? undefined : Math.max(summaryStale, staleOnPage);
   // ⛔ The field shows its OWN value, not the address (`useFieldDraft`), like `FilterBar`: driven by the address
   // it lost letters, because the address updates by navigation and lags.
