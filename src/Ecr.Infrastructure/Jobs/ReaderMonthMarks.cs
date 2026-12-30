@@ -475,6 +475,10 @@ public sealed partial class ReaderMonthMarks(
     /// while one that names the project and no document waits or runs, every edit marks again. So it does if the lock was refused.
     /// </para>
     /// <para>
+    /// ⛔ The list of jobs may call a job closed that still runs in its process (F372: a server that was silent for a while). No mark is lost, because there all
+    /// months of a year share ONE start and a project is not calculated as one piece. A start for each month, or a project as one piece, would lose marks.
+    /// </para>
+    /// <para>
     /// The numbers of a run (<see cref="OfRun"/>) are written without the lock. There a mark counts only while no other calculation that may write a run of
     /// THIS document waits or runs, in whatever lane: one that names the document, or its project. Every recalculation that calculates names one of them (in
     /// its row, its payload or its target). The run that asks is known and doesn't count as one of them.
