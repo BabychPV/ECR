@@ -172,10 +172,24 @@ public sealed record RegistryRowValue(
 /// жетон конкуренції рядка (<c>D-166</c>).
 /// </param>
 /// <param name="Referenced">Записи, на які посилаються <c>Lookup</c>-значення сторінки.</param>
+/// <param name="Entries">
+/// The entries as they were read with their versions, not tracked. ⛔ Whoever gives out a version shows the name, parent and dates from here: an entry
+/// read earlier may be older than the version, and the next save would replace a change nobody has seen. <c>null</c> - only in tests.
+/// </param>
 public sealed record RegistryRowsSlice(
     IReadOnlyList<RegistryRowValue> Values,
     IReadOnlyDictionary<long, DateTime> Versions,
-    IReadOnlyList<RegistryEntry> Referenced);
+    IReadOnlyList<RegistryEntry> Referenced,
+    IReadOnlyDictionary<long, RegistryEntry>? Entries = null)
+{
+    /// <summary>The entry that belongs to the version.</summary>
+    /// <param name="entry">The entry as it was read before.</param>
+    public RegistryEntry OfVersion(RegistryEntry entry)
+    {
+        ArgumentNullException.ThrowIfNull(entry);
+        return Entries?.GetValueOrDefault(entry.Id) ?? entry;
+    }
+}
 
 /// <summary>Системна версія рядка запису (<c>dic.RegistryEntry</c> + <c>dic.RegistryEntryHistory</c>).</summary>
 /// <param name="FromUtc">Початок версії (<c>PeriodStart</c>) — момент зміни.</param>

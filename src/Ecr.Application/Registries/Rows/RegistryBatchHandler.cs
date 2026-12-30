@@ -110,6 +110,7 @@ public sealed partial class RegistryBatchHandler(
         await CheckPermitNaeSourceAsync(definition, states, ct).ConfigureAwait(false);
 
         IReadOnlyList<RegistryEntryWriteRow> written = [];
+        IReadOnlyDictionary<long, DateTime> versions = new Dictionary<long, DateTime>();
         var ruleCheck = Rules.RegistryRuleCheck.None;
         try
         {
@@ -170,6 +171,9 @@ public sealed partial class RegistryBatchHandler(
                     {
                         throw new RollbackBatch();
                     }
+
+                    // ⛔ F403: while the entries are still locked. After the commit it could be the version of the next save, which this person has not seen.
+                    versions = await VersionsOfAsync(written, token).ConfigureAwait(false);
                 },
                 ct).ConfigureAwait(false);
         }
@@ -179,7 +183,7 @@ public sealed partial class RegistryBatchHandler(
         }
 
         var applied = !dryRun && states.TrueForAll(s => s.Errors.Count == 0);
-        var report = await ReportAsync(states, written, applied, dryRun, ct).ConfigureAwait(false);
+        var report = Report(states, written, versions, applied, dryRun);
         return report with { Rules = ruleCheck.Violations };
     }
 
@@ -564,24 +568,26 @@ public sealed partial class RegistryBatchHandler(
         return [.. result.Rows.Select(r => r with { Row = states.IndexOf(upserts[r.Row - 1]) })];
     }
 
-    /// <summary>Звіт: рядки в порядку пакета, версії — після запису.</summary>
-    private async Task<RegistryBatchResult> ReportAsync(
-        List<RowState> states, IReadOnlyList<RegistryEntryWriteRow> written, bool applied, bool dryRun, CancellationToken ct)
+    /// <summary>Versions of the written entries.</summary>
+    private async Task<IReadOnlyDictionary<long, DateTime>> VersionsOfAsync(IReadOnlyList<RegistryEntryWriteRow> written, CancellationToken ct)
     {
-        var byIndex = written.ToDictionary(w => w.Row);
         var versions = new Dictionary<long, DateTime>();
-        if (applied)
+        foreach (var chunk in written.Select(w => w.Entry.Id).Chunk(VersionChunk))
         {
-            var ids = written.Select(w => w.Entry.Id).ToList();
-            foreach (var chunk in ids.Chunk(VersionChunk))
+            foreach (var (id, version) in (await rows.ReadRowsAsync(chunk, asOfUtc: null, ct).ConfigureAwait(false)).Versions)
             {
-                foreach (var (id, version) in (await rows.ReadRowsAsync(chunk, asOfUtc: null, ct).ConfigureAwait(false)).Versions)
-                {
-                    versions[id] = version;
-                }
+                versions[id] = version;
             }
         }
 
+        return versions;
+    }
+
+    /// <summary>Звіт: рядки в порядку пакета, версії — після запису.</summary>
+    private static RegistryBatchResult Report(
+        List<RowState> states, IReadOnlyList<RegistryEntryWriteRow> written, IReadOnlyDictionary<long, DateTime> versions, bool applied, bool dryRun)
+    {
+        var byIndex = written.ToDictionary(w => w.Row);
         var result = new List<RegistryBatchRowResult>(states.Count);
         for (var i = 0; i < states.Count; i++)
         {

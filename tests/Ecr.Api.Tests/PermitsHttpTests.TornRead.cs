@@ -68,6 +68,9 @@ public sealed partial class PermitsHttpTests
         var type = await PublishTypeAsync(client, app);
         var created = await Json(await client.PostAsJsonAsync(new Uri("/api/v1/permits", UriKind.Relative), Create(type, "TR-R", "2026-01-01", "2027-01-01")));
         var permit = created.GetProperty("id").GetInt64().ToString(CultureInfo.InvariantCulture);
+        var activated = await client.PostAsJsonAsync(
+            new Uri($"/api/v1/permits/{permit}/activate", UriKind.Relative), new { rowVersion = created.GetProperty("rowVersion").GetString() });
+        Assert.True(activated.IsSuccessStatusCode, await activated.Content.ReadAsStringAsync()); // the rows of a draft are not listed
         var lost = new List<string>();
         var question = 1;
         for (; ; question++)
@@ -77,7 +80,7 @@ public sealed partial class PermitsHttpTests
             await Task.Delay(20);
             between.Before(question, async () => Assert.True((await SaveAsync(id, null, $"Theirs {question}")).GetProperty("applied").GetBoolean()));
 
-            var page = await Json(await client.GetAsync(new Uri($"/api/v1/registries/PRM_{type}_Rows/rows?limit=50", UriKind.Relative)));
+            var page = await Json(await client.GetAsync(new Uri($"/api/v1/registries/PRM_{type}_Rows/rows?limit=50&asOf=2026-06-01", UriKind.Relative)));
             if (!between.Saved())
             {
                 break;
