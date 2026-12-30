@@ -140,6 +140,46 @@ public sealed partial class ArchivedYearOwnerMonthApiTests
             }).ConfigureAwait(true);
     }
 
+    /// <summary>
+    /// The index of the permits in headers is filtered: a procedure created with <c>QUOTED_IDENTIFIER OFF</c> could not write there (error 1934). There is none,
+    /// and a document under a permit goes to the archive and comes back with its header.
+    /// </summary>
+    [Fact]
+    public async Task A_document_under_a_permit_goes_to_the_archive_and_back_with_its_header()
+    {
+        await PartitionBounds.EnsureAsync(sql.ConnectionString, January, Last).ConfigureAwait(true);
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var doc = await builder.BuildAsync(
+            January, columnCount: 2, rowCount: 1, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12).ConfigureAwait(true);
+        await UnderPermitAsync(doc).ConfigureAwait(true);
+        await ExecuteAsync($"""
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+            VALUES ({January}, {doc.RowIds[0]}, {doc.ColumnDefIds[1]}, {doc.TableDefId}, 1111.25, 0, 0);
+            """).ConfigureAwait(true);
+        var before = await StateAsync().ConfigureAwait(true);
+        Assert.Equal((1, 1), (before.Permits.Count, before.Cells));
+
+        await ArchiveAsync(doc).ConfigureAwait(true);
+        var archived = await StateAsync().ConfigureAwait(true);
+        await RestoreAsync(doc).ConfigureAwait(true);
+        var after = await StateAsync().ConfigureAwait(true);
+
+        Assert.Equal((0, 1), (archived.Cells, after.Cells));
+        Assert.Equal(before.Permits, archived.Permits);
+        Assert.Equal(before.Permits, after.Permits);
+        await using var db = sql.CreateContext();
+        Assert.Empty(await db.Database.SqlQueryRaw<string>(
+            "SELECT OBJECT_NAME(m.object_id) AS Value FROM sys.sql_modules AS m WHERE m.uses_quoted_identifier = 0 OR m.uses_ansi_nulls = 0").ToListAsync().ConfigureAwait(true));
+
+        async Task<(List<long?> Permits, int Cells)> StateAsync()
+        {
+            await using var read = sql.CreateContext();
+            return (
+                await read.DocumentHeaderValues.Where(v => v.DocumentId == doc.DocumentId).Select(v => v.ValueRegistryEntryId).ToListAsync().ConfigureAwait(false),
+                await read.CellValues.CountAsync(c => c.TableRowId == doc.RowIds[0]).ConfigureAwait(false));
+        }
+    }
+
     /// <summary>Puts the document under a permit, in a field of its header: without one the view of the cells by permit is empty.</summary>
     private async Task UnderPermitAsync(TestDocument doc)
     {

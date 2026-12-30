@@ -259,8 +259,10 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                      INNER HASH JOIN doc.Period AS per ON per.ProjectId = pr.Id) AS x
              WHERE x.OpenUntil IS NOT NULL;
 
-            -- The header values between the first and the last of these documents, in one read: no index leads from a permit to them, and a look
-            -- for every document costs forty times as much. The documents are found from their projects: the other way each document asks for its project.
+            -- From each permit to the header values that hold it, between the first and the last of these documents: a range of
+            -- IX_DocumentHeaderValue_Entry, which FORCESEEK asks for. The values of other documents cost nothing; read as one range of the table
+            -- they cost 6,500 pages with 80,000 foreign documents in between. The documents are found from their projects: the other way each
+            -- document asks for its project.
             DECLARE @from bigint, @to bigint;
             SELECT @from = MIN(d.Id), @to = MAX(d.Id) FROM @period AS pr INNER {(ownToo ? "HASH" : "LOOP")} JOIN doc.Document AS d ON d.ProjectId = pr.ProjectId{(ownToo ? OfOwner("pr", "d") : "")} WHERE pr.IsFirst = 1;
             DECLARE @header TABLE (DocumentId bigint NOT NULL, HeaderFieldDefId int NOT NULL, PermitId int NOT NULL, LastDay date NOT NULL,
@@ -269,7 +271,7 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
             SELECT x.DocumentId, x.HeaderFieldDefId, x.Id, x.LastDay
               FROM (SELECT hv.DocumentId, hv.HeaderFieldDefId, u.Id, u.LastDay, ROW_NUMBER() OVER (PARTITION BY u.Id ORDER BY hv.DocumentId DESC) AS N
                       FROM @due AS u
-                     INNER HASH JOIN doc.DocumentHeaderValue AS hv ON hv.ValueRegistryEntryId = u.Id
+                     INNER LOOP JOIN doc.DocumentHeaderValue AS hv WITH (FORCESEEK) ON hv.ValueRegistryEntryId = u.Id
                      WHERE hv.DocumentId BETWEEN @from AND @to{(ownToo ? HeaderOfOwner : "")}) AS x
              WHERE x.N <= @most;
 

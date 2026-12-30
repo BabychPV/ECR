@@ -489,6 +489,49 @@ public sealed partial class MyPermitTasksApiTests
                 DELETE FROM doc.Project WHERE Id IN (SELECT p.Id FROM @p AS p);
                 """);
 
+        /// <summary>
+        /// Documents of another project, each with the permit in its header and three texts, and then one more document of ours: they lie between our first and our last.
+        /// </summary>
+        public async Task AddForeignDocumentsBetweenAsync(int count, long permit)
+        {
+            await using var db = _sql.CreateContext();
+            db.Database.SetCommandTimeout(180);
+            await db.Database.ExecuteSqlAsync($"""
+                DECLARE @code nvarchar(100) = (SELECT CONCAT(LEFT(p.Code, 50), N'-FOREIGN') FROM doc.Project AS p WHERE p.Id = {Document.ProjectId});
+                IF NOT EXISTS (SELECT 1 FROM doc.Project WHERE Code = @code)
+                    INSERT doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, TimeZoneId, TemplateVersionId, PeriodKind, PeriodPolicyId, Status)
+                    SELECT @code, p.NameL10n, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.TemplateVersionId, p.PeriodKind, p.PeriodPolicyId, {(byte)ProjectStatus.Draft}
+                      FROM doc.Project AS p WHERE p.Id = {Document.ProjectId};
+                INSERT cfg.HeaderFieldDef (TemplateVersionId, Code, LabelL10n, Ordinal, DataType, LookupRegistryDefId)
+                SELECT f.TemplateVersionId, CONCAT(N'FOREIGN', n.N), f.LabelL10n, 20 + n.N, f.DataType, f.LookupRegistryDefId
+                  FROM cfg.HeaderFieldDef AS f CROSS JOIN (VALUES (1), (2), (3)) AS n (N)
+                 WHERE f.Id = {_ids.HeaderField} AND NOT EXISTS (SELECT 1 FROM cfg.HeaderFieldDef AS x WHERE x.TemplateVersionId = f.TemplateVersionId AND x.Code = N'FOREIGN1');
+                DECLARE @d TABLE (Id bigint NOT NULL PRIMARY KEY);
+                INSERT doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+                OUTPUT inserted.Id INTO @d (Id)
+                SELECT p.Id, CONCAT(N'FOREIGN-', {count}, N'-', n.N), d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
+                  FROM doc.Document AS d JOIN doc.Project AS p ON p.Code = @code
+                 CROSS JOIN (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+                 WHERE d.Id = {Document.DocumentId};
+                INSERT doc.DocumentHeaderValue (DocumentId, HeaderFieldDefId, ValueRegistryEntryId, ValueString)
+                SELECT d.Id, f.Id, CASE WHEN f.Id = {_ids.HeaderField} THEN {permit} END, CASE WHEN f.Id <> {_ids.HeaderField} THEN N'Value of a header field' END
+                  FROM @d AS d CROSS JOIN cfg.HeaderFieldDef AS f
+                 WHERE f.Id = {_ids.HeaderField} OR (f.TemplateVersionId = {Document.TemplateVersionId} AND f.Code LIKE N'FOREIGN%') ORDER BY d.Id, f.Id;
+                INSERT doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+                SELECT d.ProjectId, CONCAT(N'OURS-AFTER-', {count}), d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
+                  FROM doc.Document AS d WHERE d.Id = {Document.DocumentId};
+                """).ConfigureAwait(false);
+        }
+
+        /// <summary>Removes the foreign documents of <see cref="AddForeignDocumentsBetweenAsync"/> and their project.</summary>
+        public Task RemoveForeignDocumentsAsync()
+            => RunAsync($"""
+                DECLARE @p int = (SELECT o.Id FROM doc.Project AS p JOIN doc.Project AS o ON o.Code = CONCAT(LEFT(p.Code, 50), N'-FOREIGN') WHERE p.Id = {Document.ProjectId});
+                DELETE h FROM doc.DocumentHeaderValue AS h JOIN doc.Document AS d ON d.Id = h.DocumentId WHERE d.ProjectId = @p;
+                DELETE FROM doc.Document WHERE ProjectId = @p;
+                DELETE FROM doc.Project WHERE Id = @p;
+                """);
+
         private Task CloseAsync(int period)
             => RunAsync($"""
                 UPDATE doc.Period SET State = {(byte)PeriodState.Closed}, ComputedGraceAt = '2000-01-02', ComputedCloseAt = '2000-01-03'
