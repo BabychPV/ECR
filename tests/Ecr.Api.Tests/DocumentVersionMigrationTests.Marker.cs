@@ -41,7 +41,7 @@ public sealed partial class DocumentVersionMigrationTests
         using var app = baseApp.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.AddScoped<IDocumentVersionMigrationStore>(sp => new DocumentVersionMigrationStore(sp.GetRequiredService<EcrDbContext>())
             {
-                RangeRows = 1_000,
+                RangeCells = 3 * 1_000,
                 RangeObserver = stat =>
                 {
                     if (stat.Kind == "cells" && stat.Index == 1)
@@ -156,7 +156,7 @@ public sealed partial class DocumentVersionMigrationTests
         using (var app = baseApp.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.AddScoped<IDocumentVersionMigrationStore>(sp => new DocumentVersionMigrationStore(sp.GetRequiredService<EcrDbContext>())
             {
-                RangeRows = 1_000,
+                RangeCells = 3 * 1_000,
                 RangeObserver = stat =>
                 {
                     if (stat is { Kind: "cells", Index: 2 })
@@ -219,7 +219,7 @@ public sealed partial class DocumentVersionMigrationTests
         using (var app = baseApp.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.AddScoped<IDocumentVersionMigrationStore>(sp => new DocumentVersionMigrationStore(sp.GetRequiredService<EcrDbContext>())
             {
-                RangeRows = 1_000,
+                RangeCells = 3 * 1_000,
                 RangeObserver = stat =>
                 {
                     if (stat is { Kind: "cells", Index: 2 })
@@ -246,7 +246,7 @@ public sealed partial class DocumentVersionMigrationTests
         using (var app = baseApp.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
             services.AddScoped<IDocumentVersionMigrationStore>(sp => new DocumentVersionMigrationStore(sp.GetRequiredService<EcrDbContext>())
             {
-                RangeRows = 1_000,
+                RangeCells = 3 * 1_000,
                 RangeObserver = resumed.Enqueue,
             }))))
         using (var client = await SignedInAsync(app, s.UserName, baseApp).ConfigureAwait(true))

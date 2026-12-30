@@ -72,7 +72,7 @@ public sealed partial class DocumentVersionMigrationTests
             .Options))
         {
             // Діапазон 4000 рядків TableRow (≈ 12 тис. комірок) — щоб обсяг тесту дав кілька діапазонів-комітів.
-            var store = new DocumentVersionMigrationStore(db) { RangeRows = volumeRangeRows, RangeObserver = rangeStats.Add };
+            var store = new DocumentVersionMigrationStore(db) { RangeCells = 3 * volumeRangeRows, RangeObserver = rangeStats.Add };
             await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(true);
             var scopeWatch = System.Diagnostics.Stopwatch.StartNew();
             var scope = await store.ReadScopeAsync(s.Doc.ProjectId, CancellationToken.None).ConfigureAwait(true);
@@ -103,7 +103,7 @@ public sealed partial class DocumentVersionMigrationTests
         var cellRanges = rangeStats.Count(r => r.Kind == "cells");
         var minRanges = (int)Math.Ceiling((volumeRows + 2) / (double)volumeRangeRows);
         Assert.True(cellRanges >= minRanges, $"Діапазонів комірок: {cellRanges}, а для {volumeRows} рядків мало бути ≥ {minRanges}.");
-        Assert.All(rangeStats.Where(r => r.Kind == "cells"), r => Assert.True(r.Rows <= volumeRangeRows * 4L, $"Діапазон завеликий: {r.Rows} рядків."));
+        Assert.All(rangeStats.Where(r => r.Kind == "cells"), r => Assert.True(r.Rows <= (volumeRangeRows * 4L) + 2, $"Діапазон завеликий: {r.Rows} рядків."));
         Assert.Equal(expectedValues + 1 + volumeRows, rangeStats.Where(r => r.Kind == "cells").Sum(r => r.Rows));   // комірки (+порожня C3) + рядки з описом
 
         // ⛔ Предмет тесту 3: пачки не порушили результат — усі значення на нових колонках, версія проєкту перемкнута.

@@ -41,7 +41,7 @@ public sealed partial class DocumentVersionMigrationTests
         {
             var store = new DocumentVersionMigrationStore(db)
             {
-                RangeRows = 100,
+                RangeCells = 3 * 100,
                 RangeObserver = stat =>
                 {
                     if (!written && stat.Kind == "cells")
@@ -101,7 +101,7 @@ public sealed partial class DocumentVersionMigrationTests
             await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
             var store = new DocumentVersionMigrationStore(db)
             {
-                RangeRows = 500,
+                RangeCells = 3 * 500,
                 RangeObserver = stat =>
                 {
                     if (stat.Kind == "cells" && stat.Index == 0)
@@ -122,7 +122,7 @@ public sealed partial class DocumentVersionMigrationTests
             await using var db2 = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
             var secondRanges = new List<MigrationRangeStat>();
             var refusedMove = await Assert.ThrowsAsync<ConcurrencyConflictException>(
-                () => new DocumentVersionMigrationStore(db2) { RangeRows = 500, RangeObserver = secondRanges.Add }
+                () => new DocumentVersionMigrationStore(db2) { RangeCells = 3 * 500, RangeObserver = secondRanges.Add }
                     .MoveDataAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None)).ConfigureAwait(true);
             Assert.Equal("ECR-DOC-4091", refusedMove.ErrorCode);
             Assert.Empty(secondRanges);
@@ -167,7 +167,7 @@ public sealed partial class DocumentVersionMigrationTests
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
         var store = new DocumentVersionMigrationStore(db)
         {
-            RangeRows = 500,
+            RangeCells = 3 * 500,
             RangeObserver = stat =>
             {
                 if (!stolen && stat.Kind == "cells" && stat.Index == 0)

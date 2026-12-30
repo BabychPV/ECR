@@ -93,18 +93,18 @@ public sealed partial class DocumentVersionMigrationTests
 
     /// <summary>Two migrations at once over rows that alternate: both end, and neither ever loses a deadlock to the other.</summary>
     /// <remarks>
-    /// The number of victims is asserted, not only the end: the repeat of a range would hide them. The small ranges keep locks of
-    /// keys; one of more than about 400 rows takes the whole table (lock escalation, see <c>DefaultRangeRows</c>), so the size of the product is a case too. The three steps are those of the application: <c>ApplyAsync</c> keeps its
+    /// The number of victims is asserted, not only the end: the repeat of a range would hide them. The three steps are
+    /// those of the application: <c>ApplyAsync</c> keeps its
     /// transaction open over all ranges, and the second migration would wait for it before its first range.
     /// MUTATION: the statements over the bounds of the range again, not over the own ids - victims, red.
     /// </remarks>
     [Theory]
     [InlineData(SmallRange, 2_000, 3)]
-    [InlineData(DocumentVersionMigrationStore.DefaultRangeRows, 11_000, 1)]
+    [InlineData(DocumentVersionMigrationStore.DefaultRangeCells, 11_000, 1)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
-    public async Task Two_migrations_over_alternating_rows_never_meet_in_a_deadlock(int rangeRows, int rowsOfEach, int rounds)
+    public async Task Two_migrations_over_alternating_rows_never_meet_in_a_deadlock(int rangeCells, int rowsOfEach, int rounds)
     {
         using var watch = new SqlDeadlockWatch("DECLARE @removedRows");
         for (var round = 0; round < rounds; round++)
@@ -118,14 +118,14 @@ public sealed partial class DocumentVersionMigrationTests
 
             var before = (await AggregatesAsync(a).ConfigureAwait(true), await AggregatesAsync(b).ConfigureAwait(true));
             await Task.WhenAll(
-                Task.Run(() => MoveInStepsAsync(a, rowsA, rangeRows)), Task.Run(() => MoveInStepsAsync(b, rowsB, rangeRows))).ConfigureAwait(true);
+                Task.Run(() => MoveInStepsAsync(a, rowsA, rangeCells)), Task.Run(() => MoveInStepsAsync(b, rowsB, rangeCells))).ConfigureAwait(true);
 
             Assert.Equal(before, (await AggregatesAsync(a).ConfigureAwait(true), await AggregatesAsync(b).ConfigureAwait(true)));
             Assert.Equal(a.TargetVersionId, await ProjectVersionAsync(a).ConfigureAwait(true));
             Assert.Equal(b.TargetVersionId, await ProjectVersionAsync(b).ConfigureAwait(true));
         }
 
-        Assert.True(watch.Seen >= rounds * 2 * (rowsOfEach / rangeRows), $"The watch saw {watch.Seen} ranges.");
+        Assert.True(watch.Seen >= rounds * 2 * (rowsOfEach / rangeCells), $"The watch saw {watch.Seen} ranges.");
         Assert.Empty(watch.Victims);
     }
 
@@ -234,11 +234,11 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>The three steps of the application; the answer is how long the ranges took, ms.</summary>
-    private async Task<long> MoveInStepsAsync(Scenario s, IReadOnlyList<int> targetRows, int rangeRows)
+    private async Task<long> MoveInStepsAsync(Scenario s, IReadOnlyList<int> targetRows, int rangeCells)
     {
         var plan = OnlyLabelsPlan(s, targetRows, (TurnRows * 3L) + 2);
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
-        var store = new DocumentVersionMigrationStore(db) { RangeRows = rangeRows };
+        var store = new DocumentVersionMigrationStore(db) { RangeCells = rangeCells };
         await using (var begin = await db.Database.BeginTransactionAsync().ConfigureAwait(false))
         {
             await store.BeginMigrationAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None).ConfigureAwait(false);

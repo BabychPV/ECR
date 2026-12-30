@@ -69,7 +69,7 @@ public sealed partial class DocumentVersionMigrationTests
     [Trait("Requirement", "ФВ-7.5")]
     public async Task A_range_that_used_up_its_repeats_leaves_a_migration_that_can_be_started_again()
     {
-        const int size = 20;
+        const int size = 60;
         var (s, targetRows) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
         var before = await AggregatesAsync(s).ConfigureAwait(true);
         var plan = OnlyLabelsPlan(s, targetRows, (TurnRows * 3L) + 2);
@@ -91,7 +91,7 @@ public sealed partial class DocumentVersionMigrationTests
 
         await using (var db = Context())
         {
-            var move = Task.Run(() => new DocumentVersionMigrationStore(db) { RangeRows = size, RangeObserver = AfterRange, RangeRepeatPauses = ShortPauses }
+            var move = Task.Run(() => new DocumentVersionMigrationStore(db) { RangeCells = size, RangeObserver = AfterRange, RangeRepeatPauses = ShortPauses }
                 .MoveDataAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None));
             await held.Task.WaitAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(true);
             for (var i = 0; i <= DocumentVersionMigrationStore.RangeDeadlockRepeats; i++)
@@ -116,7 +116,7 @@ public sealed partial class DocumentVersionMigrationTests
         await BeginAsync(s, plan).ConfigureAwait(true);
         await using (var db = Context())
         {
-            await new DocumentVersionMigrationStore(db) { RangeRows = size, RangeObserver = second.Add }
+            await new DocumentVersionMigrationStore(db) { RangeCells = size, RangeObserver = second.Add }
                 .MoveDataAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None).ConfigureAwait(true);
         }
 

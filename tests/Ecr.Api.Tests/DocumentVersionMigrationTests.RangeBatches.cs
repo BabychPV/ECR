@@ -43,7 +43,7 @@ public sealed partial class DocumentVersionMigrationTests
 
         var store = new DocumentVersionMigrationStore(db)
         {
-            RangeRows = RangeTestRangeRows,
+            RangeCells = 3 * RangeTestRangeRows,
             RangeObserver = stat =>
             {
                 stats.Add(stat);
@@ -119,7 +119,7 @@ public sealed partial class DocumentVersionMigrationTests
         await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options))
         {
             await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(true);
-            await new DocumentVersionMigrationStore(db) { RangeRows = RangeTestRangeRows }
+            await new DocumentVersionMigrationStore(db) { RangeCells = 3 * RangeTestRangeRows }
                 .ApplyAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, null, CancellationToken.None).ConfigureAwait(true);
             await tx.RollbackAsync().ConfigureAwait(true);
         }
@@ -135,7 +135,7 @@ public sealed partial class DocumentVersionMigrationTests
         await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options))
         {
             await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(true);
-            await new DocumentVersionMigrationStore(db) { RangeRows = RangeTestRangeRows, RangeObserver = second.Add }
+            await new DocumentVersionMigrationStore(db) { RangeCells = 3 * RangeTestRangeRows, RangeObserver = second.Add }
                 .ApplyAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, null, CancellationToken.None).ConfigureAwait(true);
             await tx.CommitAsync().ConfigureAwait(true);
         }
@@ -166,7 +166,7 @@ public sealed partial class DocumentVersionMigrationTests
             await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(true);
             var store = new DocumentVersionMigrationStore(db)
             {
-                RangeRows = RangeTestRangeRows,
+                RangeCells = 3 * RangeTestRangeRows,
                 RangeObserver = stat =>
                 {
                     if (stat is { Kind: "cells", Index: 2 })
@@ -197,7 +197,7 @@ public sealed partial class DocumentVersionMigrationTests
         await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options))
         {
             await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(true);
-            var store = new DocumentVersionMigrationStore(db) { RangeRows = RangeTestRangeRows, RangeObserver = resumed.Add };
+            var store = new DocumentVersionMigrationStore(db) { RangeCells = 3 * RangeTestRangeRows, RangeObserver = resumed.Add };
             await store.ApplyAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, null, CancellationToken.None).ConfigureAwait(true);
             await tx.CommitAsync().ConfigureAwait(true);
         }

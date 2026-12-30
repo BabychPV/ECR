@@ -21,11 +21,11 @@ public sealed partial class DocumentVersionMigrationTests
     /// <remarks>MUTATION: any statement of a range over its bounds again - the range waits for the other project, red by the time limit.</remarks>
     [Theory]
     [InlineData(SmallRange)]
-    [InlineData(DocumentVersionMigrationStore.DefaultRangeRows)]
+    [InlineData(DocumentVersionMigrationStore.DefaultRangeCells)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
-    public async Task A_range_does_not_wait_for_what_another_project_holds(int rangeRows)
+    public async Task A_range_does_not_wait_for_what_another_project_holds(int rangeCells)
     {
         var (a, rowsA) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
         var (b, _) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
@@ -55,7 +55,7 @@ public sealed partial class DocumentVersionMigrationTests
         var stats = new List<MigrationRangeStat>();
         await using (var db = Context())
         {
-            await new DocumentVersionMigrationStore(db) { RangeRows = rangeRows, RangeObserver = stats.Add }
+            await new DocumentVersionMigrationStore(db) { RangeCells = rangeCells, RangeObserver = stats.Add }
                 .MoveDataAsync(a.Doc.ProjectId, a.TargetVersionId, plan, null, CancellationToken.None)
                 .WaitAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(true);
         }
@@ -74,11 +74,11 @@ public sealed partial class DocumentVersionMigrationTests
     /// <remarks>MUTATION: the statements over the bounds of the range again - victims, red.</remarks>
     [Theory]
     [InlineData(SmallRange)]
-    [InlineData(DocumentVersionMigrationStore.DefaultRangeRows)]
+    [InlineData(DocumentVersionMigrationStore.DefaultRangeCells)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
-    public async Task An_edit_in_another_project_and_a_range_never_meet_in_a_deadlock(int rangeRows)
+    public async Task An_edit_in_another_project_and_a_range_never_meet_in_a_deadlock(int rangeCells)
     {
         var (a, rowsA) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
         var (b, _) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
@@ -95,7 +95,7 @@ public sealed partial class DocumentVersionMigrationTests
             COMMIT;
             """);
         using var watch = new SqlDeadlockWatch("DECLARE @removedRows");
-        var move = Task.Run(() => MoveInStepsAsync(a, rowsA, rangeRows));
+        var move = Task.Run(() => MoveInStepsAsync(a, rowsA, rangeCells));
         var edits = 0;
         while (!move.IsCompleted)
         {
@@ -139,7 +139,7 @@ public sealed partial class DocumentVersionMigrationTests
         await BeginAsync(a, plan).ConfigureAwait(true);
         using var plans = new RangePlans(sql.ConnectionString, "DECLARE @removedRows", skip: 1); // the second range: own rows of two cells each
         await using var db = Context();
-        await new DocumentVersionMigrationStore(db) { RangeRows = range }
+        await new DocumentVersionMigrationStore(db) { RangeCells = range * 2 }
             .MoveDataAsync(a.Doc.ProjectId, a.TargetVersionId, plan, null, CancellationToken.None).ConfigureAwait(true);
 
         Assert.Contains(plans.Steps, x => x is { Table: "CellValue", Rows: range * 2 });

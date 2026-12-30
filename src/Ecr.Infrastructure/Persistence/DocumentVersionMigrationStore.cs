@@ -42,21 +42,16 @@ public sealed partial class DocumentVersionMigrationStore(
     /// <summary>N-3: скільки рядків змінює одна пачкова команда (нові рядки, результати валідації).</summary>
     public const int BatchRows = 5_000;
 
-    /// <summary>
-    /// Скільки рядків <c>doc.TableRow</c> (≈ ×3 комірок) входить в один діапазон переносу — одну команду й один коміт.
-    /// </summary>
+    /// <summary>How many cells one range of the move holds: one command, one commit. Also the number of index values of an index range.</summary>
     /// <remarks>
-    /// Вибір 5000 — компроміс "час переносу / тривалість табличного блокування" за ВИМІРОМ (1 млн комірок, один прогін,
-    /// <c>index_lock_promotion_count</c> по <c>doc.CellValue</c>): 20000 рядків — 57,9 с (ескалація 17 з 18 діапазонів);
-    /// 5000 — 83,2 с (67/68); 1000 — 173,8 с (325/335); 300 — 400 с (0). Зміна ключової колонки <c>CellValue</c> (delete+insert
-    /// у кластерному + 3 NC-індекси + FK) дає &gt; 5000 локів уже на ~400 рядках, тож ескалація до табличного X-lock
-    /// неминуча, доки не змінено <c>LOCK_ESCALATION</c> (DDL, беклог: AUTO — ескалація до партиції). Діапазон 5000 тримає її
-    /// ~1,2 с; чужі PATCH на цей час чекають (≤ ~1–3 с) або дістають 409 lockTimeout (повтор). Рішення координатора 21.10.
+    /// The column is a part of the key, so a moved cell takes two key locks in each index: the old key and the new one. At 5,000 locks of
+    /// one index the server takes the whole table instead, and everybody who writes a cell of any project waits for the range. 2,000 cells
+    /// stay below that. Cells and not rows: how many cells a row has depends on the template.
     /// </remarks>
-    public const int DefaultRangeRows = 5_000;
+    public const int DefaultRangeCells = 2_000;
 
-    /// <summary>Скільки рядків <c>doc.TableRow</c> у діапазоні (змінюється лише у тестах: малі діапазони на малих обсягах).</summary>
-    public int RangeRows { get; init; } = DefaultRangeRows;
+    /// <summary>The cells of one range; only tests change it.</summary>
+    public int RangeCells { get; init; } = DefaultRangeCells;
 
     /// <summary>
     /// ✎ B135: скільки мс крок 6 переносу чекає глобальний applock кроку 6 (<see cref="FinishLockSql"/>).
@@ -1548,9 +1543,18 @@ public sealed partial class DocumentVersionMigrationStore(
     }
 
     /// <summary>
-    /// Діапазони переносу комірок: для кожного періоду проєкту — послідовні інтервали <c>TableRowId</c>, у кожному
-    /// ≈ <see cref="RangeRows"/> рядків ПРОЄКТУ. Межі рахуються ОДНИМ проходом по ключу <c>(PeriodKey, Id)</c>.
+    /// The ranges of the move of cells: for each period of the project intervals of <c>TableRowId</c> one after another, each with at most
+    /// <see cref="RangeCells"/> cells. A row with more of them is a range of its own.
     /// </summary>
+    /// <remarks>
+    /// A row counts as the largest of its numbers of cells, styles and formula marks: each has a table of its own, and an empty cell may
+    /// have a style without a value. Stored cells are the most a range can lock: a range moves a cell in place or deletes it and adds none.
+    /// A row without cells counts as one. All rows come in one pass, the bounds are cut here.
+    /// <para>
+    /// The bounds may differ from those of a run that was interrupted, after an upgrade or because that run deleted cells: the watermark is
+    /// a row id, not a number of a range. A range that only crosses it runs again and finds the moved part done.
+    /// </para>
+    /// </remarks>
     private async Task<List<KeyRange>> ReadRowRangesAsync(SqlConnection connection, SqlParameter[] commandParameters, CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
@@ -1558,20 +1562,31 @@ public sealed partial class DocumentVersionMigrationStore(
         command.CommandText = Prelude + """
             SELECT PeriodKey FROM @periods ORDER BY PeriodKey;
 
-            SELECT x.PeriodKey, x.Id
-            FROM (
-                SELECT r.PeriodKey, r.Id, ROW_NUMBER() OVER (PARTITION BY r.PeriodKey ORDER BY r.Id) AS rn
-                FROM   doc.TableRow r
-                JOIN   @instances i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-                WHERE  r.PeriodKey IN (SELECT PeriodKey FROM @periods)
-            ) x
-            WHERE x.rn % @rangeRows = 0
-            ORDER BY x.PeriodKey, x.Id
-            OPTION (MAXDOP 1);
+            SELECT r.PeriodKey, r.Id, w.Cells
+            FROM   doc.TableRow r
+            JOIN   @instances i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+            CROSS APPLY (
+                SELECT MAX(n.Cells) AS Cells
+                FROM (
+                    SELECT 1 AS Cells
+                    UNION ALL
+                    SELECT COUNT(*) FROM doc.CellValue cv WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
+                    WHERE  cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id
+                    UNION ALL
+                    SELECT COUNT(*) FROM doc.CellStyle cs WITH (FORCESEEK (PK_CellStyle (PeriodKey, TableRowId)))
+                    WHERE  cs.PeriodKey = r.PeriodKey AND cs.TableRowId = r.Id
+                    UNION ALL
+                    SELECT COUNT(*) FROM doc.CellFormulaOverride fo WITH (FORCESEEK (PK_CellFormulaOverride (PeriodKey, TableRowId)))
+                    WHERE  fo.PeriodKey = r.PeriodKey AND fo.TableRowId = r.Id
+                ) n
+            ) w
+            WHERE  r.PeriodKey IN (SELECT PeriodKey FROM @periods)
+            ORDER BY r.PeriodKey, r.Id
+            OPTION (MAXDOP 1, RECOMPILE);
             """;
         command.Parameters.AddRange(commandParameters);
-        command.Parameters.Add(new SqlParameter("@rangeRows", Math.Max(1, RangeRows)));
 
+        var limit = Math.Max(1, RangeCells);
         var periods = new List<int>();
         var cuts = new Dictionary<int, List<long>>();
         await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
@@ -1582,15 +1597,29 @@ public sealed partial class DocumentVersionMigrationStore(
             }
 
             await reader.NextResultAsync(ct).ConfigureAwait(false);
+            (int Period, long Id) last = default;
+            var cells = 0L;
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
-                var period = reader.GetInt32(0);
-                if (!cuts.TryGetValue(period, out var list))
+                var row = (Period: reader.GetInt32(0), Id: reader.GetInt64(1));
+                var own = reader.GetInt32(2);
+                if (row.Period != last.Period)
                 {
-                    cuts[period] = list = [];
+                    cells = 0;
+                }
+                else if (cells + own > limit)
+                {
+                    if (!cuts.TryGetValue(row.Period, out var list))
+                    {
+                        cuts[row.Period] = list = [];
+                    }
+
+                    list.Add(last.Id);
+                    cells = 0;
                 }
 
-                list.Add(reader.GetInt64(1));
+                cells += own;
+                last = row;
             }
         }
 
@@ -1610,7 +1639,7 @@ public sealed partial class DocumentVersionMigrationStore(
         return ranges;
     }
 
-    /// <summary>Діапазони індексу пошуку за первинним ключем <c>Id</c> (≈ <c>4 × RangeRows</c> рядків документів проєкту).</summary>
+    /// <summary>The ranges of the search index by its key <c>Id</c>: <see cref="RangeCells"/> values of the documents of the project each.</summary>
     private async Task<List<KeyRange>> ReadIndexRangesAsync(SqlConnection connection, SqlParameter[] commandParameters, CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
@@ -1622,12 +1651,12 @@ public sealed partial class DocumentVersionMigrationStore(
                 FROM   doc.DocumentIndexValue v
                 JOIN   @docs d ON d.Id = v.DocumentId
             ) x
-            WHERE x.rn % @rangeRows = 0
+            WHERE x.rn % @rangeCells = 0
             ORDER BY x.Id
             OPTION (MAXDOP 1);
             """;
         command.Parameters.AddRange(commandParameters);
-        command.Parameters.Add(new SqlParameter("@rangeRows", Math.Max(1, RangeRows) * 4L));
+        command.Parameters.Add(new SqlParameter("@rangeCells", Math.Max(1, RangeCells)));
 
         var ranges = new List<KeyRange>();
         var lo = long.MinValue;
@@ -2712,8 +2741,8 @@ public sealed partial class DocumentVersionMigrationStore(
     /// ⛔ A range touches only its own keys. Row ids of the projects alternate, so the bounds <c>@lo</c>..<c>@hi</c> hold rows of the others too: a
     /// statement over the bounds read them all, with locks of pages. It waited for a row that an edit in another project held, while
     /// that edit waited for a page of cells of the range: a deadlock, in which one of the two lost (error 1205). So <c>@own</c> lists the own
-    /// ids first (an ordinary read of row versions, no locks), and every statement seeks by each of them with locks of rows. Many
-    /// of them may still become a lock of the table: others then wait for the range, the range never waits for them.
+    /// ids first (an ordinary read of row versions, no locks), and every statement seeks by each of them with locks of rows. A range is
+    /// small enough not to take the whole table instead (<see cref="DefaultRangeCells"/>).
     /// <para>No own row comes or goes between the list and the change: the marker is committed under the exclusive structure lock of every
     /// document of the project, and every later writer is refused by the marker. If one comes anyway, its cells are found by the
     /// check at the end of the range (it lists the rows anew) or by the one before the version is switched: the range or the switch is rolled back

@@ -76,7 +76,7 @@ public sealed partial class DocumentVersionMigrationTests
 
         var stats = new List<MigrationRangeStat>();
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
-        var store = new DocumentVersionMigrationStore(db) { RangeRows = CostRangeRows, RangeObserver = Observe };
+        var store = new DocumentVersionMigrationStore(db) { RangeCells = 3 * CostRangeRows, RangeObserver = Observe };
         var plan = OnlyLabelsPlan(s, targetRows, (volumeRows * 3L) + 2);
 
         // The three steps of the application, not ApplyAsync: that one keeps its transaction open over all ranges, and an open transaction
