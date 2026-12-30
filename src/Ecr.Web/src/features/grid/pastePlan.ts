@@ -108,6 +108,7 @@ export function planPastedCells(
           value: fixed,
           isEmpty: false,
           baseVersion: versions.get(target.rowKey) ?? null,
+          shownVersion: data.templateVersionId,
           // ⚠ `G1-05`, L8-20: what the person saw in the cache — this is how someone else's edit is recognised.
           before: valueOf(data, target.rowKey, target.columnCode),
           // ⛔ X2-03: as in `captureEdit` — compare a text column verbatim (`G1-06`).
@@ -122,6 +123,7 @@ export function planPastedCells(
       value,
       isEmpty: false,
       baseVersion: versions.get(target.rowKey) ?? null,
+      shownVersion: data.templateVersionId,
       before: valueOf(data, target.rowKey, target.columnCode),
       // ⛔ X2-03: without the mark `0012` and `12` are the same number for the "sent" confirmation.
       ...(isTextColumnType(column?.dataType) ? { text: true } : {}),

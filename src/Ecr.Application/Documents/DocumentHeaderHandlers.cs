@@ -70,7 +70,7 @@ internal static class HeaderVersion
                 f.LookupRegistryDefId))
             .ToList();
 
-        return new DocumentHeaderDto(fields, Of(values));
+        return new DocumentHeaderDto(fields, Of(values), TemplateVersionId: snapshot.TemplateVersionId);
     }
 
     /// <summary>Версія — хеш збережених значень шапки документа.</summary>
@@ -274,6 +274,7 @@ public sealed class PatchDocumentHeaderHandler(
         EnsureEditable(profile, project, DocumentStatus.Draft, document.OwnerUserId);
 
         var templateVersionId = await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
+        DocumentStructure.EnsureShown(request.TemplateVersionId, templateVersionId, documentId);
         var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
         var fieldsByCode = snapshot.HeaderFields.ToDictionary(f => f.Code, StringComparer.Ordinal);
 

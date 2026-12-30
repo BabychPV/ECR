@@ -201,7 +201,7 @@ public sealed partial class DocumentVersionMigrationTests
             .ConfigureAwait(false);
     }
 
-    private static async Task MigrateFromAsync(EcrApiFactory app, Scenario s, int fromPeriodKey, object? renames)
+    internal static async Task MigrateFromAsync(EcrApiFactory app, Scenario s, int fromPeriodKey, object? renames)
     {
         using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(false);
         var moved = await PostRangeAsync(client, s, dryRun: false, "FromMonth", fromPeriodKey, renames: renames).ConfigureAwait(false);

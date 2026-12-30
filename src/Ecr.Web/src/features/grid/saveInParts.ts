@@ -1,5 +1,5 @@
 import type { TableSliceDto } from '@/api/types';
-import type { PendingEdit } from './cellPatchRequest';
+import { byVersion, type PendingEdit } from './cellPatchRequest';
 import { currentDocumentId } from './pendingStore';
 
 /*
@@ -84,20 +84,26 @@ export async function saveInParts(
   send: (part: PendingEdit[]) => Promise<PartResult>,
   options: SaveInPartsOptions,
 ): Promise<PartsOutcome> {
-  const total = edits.length;
+  // F381: numbers typed under different versions of the template do not share a request: the server refuses the former ones, and they stay
+  // typed; the others are saved. Which version is the older one can't be told by its id. ⚠ Normally `computedEditsOf` has held the former ones
+  // already; this is for a table whose columns are not loaded.
+  const typed = byVersion(edits);
+  const mixed = typed.others.length > 0;
 
-  if (total > (options.max ?? PatchCellsMaxCells)) {
+  if (mixed || edits.length > (options.max ?? PatchCellsMaxCells)) {
     const document = currentDocumentId();
     running += 1;
     try {
       const parts = await import('./patchParts').catch(() => null);
-      if (parts !== null) return await parts.sendParts(edits, send, options, document);
+      if (parts !== null) return await (mixed ? parts.sendByVersion : parts.sendParts)(edits, send, options, document);
     } finally {
       running -= 1;
     }
   }
 
-  const result = total === 0 ? 'saved' : await send([...edits]);
+  // ⚠ Without the split a mixed batch is that of one version; the others stay unsaved for the next save.
+  const total = typed.first.length;
+  const result = total === 0 ? 'saved' : await send(typed.first);
 
   return {
     total,

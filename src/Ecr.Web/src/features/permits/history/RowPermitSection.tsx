@@ -12,6 +12,7 @@ import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { AddRowPermitForm } from './AddRowPermitForm';
 import { cellKey, dayMonth, divideNumbers, dottedDate, permitGridMarksOf, splitUnitLabel, wholeTo, wireDecimal, type SplitCellMark } from './splitModel';
+import { shownVersion } from './openedVersions';
 import { rowDisplayName } from './rowName';
 import { requestCellSplit } from './splitRequest';
 import { usePermitHistory } from './usePermitHistory';
@@ -210,6 +211,7 @@ export function RowPermitSection({ documentId, periodKey, tableDefId, sheetCopyI
             target={{ kind: 'row', tableInstanceId: cell.tableInstanceId, rowKey: cell.rowKey, columnCode: cell.columnCode }}
             registryCode={registry.code}
             currentEntryId={Number.isFinite(currentEntryId) ? currentEntryId : null}
+            templateVersionId={slice?.templateVersionId}
             onDone={(date) => {
               setAdding(false);
               setAdded(date);
@@ -229,7 +231,9 @@ export function RowPermitSection({ documentId, periodKey, tableDefId, sheetCopyI
                 data-permit-undo=""
                 onClick={() => {
                   setAdded(null);
-                  undo.mutate({ tableInstanceId: cell.tableInstanceId, rowKey: cell.rowKey, columnCode: cell.columnCode });
+                  undo.mutate({
+                    tableInstanceId: cell.tableInstanceId, rowKey: cell.rowKey, columnCode: cell.columnCode, ...shownVersion(slice?.templateVersionId),
+                  });
                 }}
               >
                 {t('permits.history.undo')}

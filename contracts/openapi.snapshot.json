@@ -245,6 +245,14 @@
             "format": "int64",
             "type": "integer"
           },
+          "templateVersionId": {
+            "description": "Version of the template whose fields the page shows (`templateVersionId` of the header). Another version now — `409 ECR-DOC-4091`\n(`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "validFrom": {
             "description": "First day the new permit is in force for the document.",
             "format": "date",
@@ -279,6 +287,14 @@
             "description": "A table instance of the document (any period of the row).",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`\n(`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "validFrom": {
             "description": "First day the new permit is in force for the row.",
@@ -7633,6 +7649,14 @@
             "description": "A table instance of the document.",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`\n(`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -11695,6 +11719,14 @@
             "description": "Екземпляр таблиці.",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Template version the page shows (`templateVersionId` of the slice). The table is on another one: `409 ECR-DOC-4091`\n(`structureChanged`), no row is added. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -13933,6 +13965,14 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "templateVersionId": {
+            "description": "Template version of these fields; the client sends it back with the next `PATCH`.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "version": {
@@ -26339,6 +26379,14 @@
                 "description": "Оформлення ОБЛАСТЮ «рядки × колонки» одним запитом (фарбувати рядок/таблицю миттєво).\n`null` — лише Items. Обидва можна передати разом: на спільній комірці\nitems сильніші за scope."
               }
             ]
+          },
+          "templateVersionId": {
+            "description": "Template version the page shows (`templateVersionId` of the slice of this table). The data is on another one:\n`409 ECR-DOC-4091` (`structureChanged`), nothing is written. Without the field the version is not compared: after the project\nis moved to another version, the colour may go to a column with the same code and another meaning.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -26419,6 +26467,14 @@
             "description": "Екземпляр таблиці.",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Template version the page shows (`templateVersionId` of the slice of this table). The data is on another one:\n`409 ECR-DOC-4091` (`structureChanged`), nothing is written. Without the field the version is not compared: after the project\nis moved to another version, the number may go to a column with the same code and another meaning.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -26510,6 +26566,14 @@
               "$ref": "#/components/schemas/PatchHeaderField"
             },
             "type": "array"
+          },
+          "templateVersionId": {
+            "description": "Template version whose fields the page shows (`templateVersionId` of `GET …/header`). The document is on another one:\n`409 ECR-DOC-4091` (`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -47545,6 +47609,14 @@
             "description": "Екземпляр таблиці.",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Template version these columns are of (the one of the month of this table). The client sends it back with every change of the table (F381).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -51543,6 +51615,14 @@
           "fieldCode": {
             "description": "Header field code.",
             "type": "string"
+          },
+          "templateVersionId": {
+            "description": "Version of the template whose fields the page shows (`templateVersionId` of the header). Another version now — `409 ECR-DOC-4091`\n(`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -51565,6 +51645,14 @@
             "description": "A table instance of the document.",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`\n(`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -65639,6 +65727,26 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -65760,6 +65868,26 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -65884,6 +66012,26 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -66006,6 +66154,26 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -69076,6 +69244,14 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "templateVersionId",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
             }
           }
         ],

@@ -9,24 +9,42 @@ namespace Ecr.Application.Permits.History;
 /// <param name="ColumnCode">The permit column.</param>
 /// <param name="RegistryEntryId">The new permit.</param>
 /// <param name="ValidFrom">First day the new permit is in force for the row.</param>
-public sealed record AddRowPermitRequest(long TableInstanceId, string RowKey, string ColumnCode, long RegistryEntryId, DateOnly ValidFrom);
+/// <param name="TemplateVersionId">
+/// Version of the template whose columns the page shows (<c>templateVersionId</c> of the slice). Another version now — <c>409 ECR-DOC-4091</c>
+/// (<c>structureChanged</c>), nothing is written. Without the field the version is not compared.
+/// </param>
+public sealed record AddRowPermitRequest(
+    long TableInstanceId, string RowKey, string ColumnCode, long RegistryEntryId, DateOnly ValidFrom, int? TemplateVersionId = null);
 
 /// <summary>Undo the latest permit added to a row's permit cell.</summary>
 /// <param name="TableInstanceId">A table instance of the document.</param>
 /// <param name="RowKey">Row key.</param>
 /// <param name="ColumnCode">The permit column.</param>
-public sealed record UndoRowPermitRequest(long TableInstanceId, string RowKey, string ColumnCode);
+/// <param name="TemplateVersionId">
+/// Version of the template whose columns the page shows (<c>templateVersionId</c> of the slice). Another version now — <c>409 ECR-DOC-4091</c>
+/// (<c>structureChanged</c>), nothing is written. Without the field the version is not compared.
+/// </param>
+public sealed record UndoRowPermitRequest(long TableInstanceId, string RowKey, string ColumnCode, int? TemplateVersionId = null);
 
 /// <summary>jh1: add a permit to a header field, in force from <see cref="ValidFrom"/>.</summary>
 /// <param name="FieldCode">Header field code.</param>
 /// <param name="RegistryEntryId">The new permit.</param>
 /// <param name="ValidFrom">First day the new permit is in force for the document.</param>
 /// <param name="PeriodKey">The period the user is in (<c>YYYYMM</c>) — the reporting window and the rows to name.</param>
-public sealed record AddHeaderPermitRequest(string FieldCode, long RegistryEntryId, DateOnly ValidFrom, int PeriodKey);
+/// <param name="TemplateVersionId">
+/// Version of the template whose fields the page shows (<c>templateVersionId</c> of the header). Another version now — <c>409 ECR-DOC-4091</c>
+/// (<c>structureChanged</c>), nothing is written. Without the field the version is not compared.
+/// </param>
+public sealed record AddHeaderPermitRequest(
+    string FieldCode, long RegistryEntryId, DateOnly ValidFrom, int PeriodKey, int? TemplateVersionId = null);
 
 /// <summary>Undo the latest permit added to a header field.</summary>
 /// <param name="FieldCode">Header field code.</param>
-public sealed record UndoHeaderPermitRequest(string FieldCode);
+/// <param name="TemplateVersionId">
+/// Version of the template whose fields the page shows (<c>templateVersionId</c> of the header). Another version now — <c>409 ECR-DOC-4091</c>
+/// (<c>structureChanged</c>), nothing is written. Without the field the version is not compared.
+/// </param>
+public sealed record UndoHeaderPermitRequest(string FieldCode, int? TemplateVersionId = null);
 
 /// <summary>One permit of a history and the days it is in force.</summary>
 /// <param name="SegmentId">The stored segment; <c>null</c> — the base permit (the cell/header value).</param>
@@ -88,9 +106,13 @@ public sealed record SaveCellSplitsRequest(int PeriodKey, IReadOnlyList<CellSpli
 /// <param name="Expected">The month value the user saw, as in <c>PATCH …/cells</c>: the sum of the parts replaces it.</param>
 /// <param name="ExpectedParts">The part values the user saw (A, B, …; <c>null</c> — not entered). Other stored parts are
 /// <c>409 ECR-CELL-0409</c>, and so is a request without this field, unless the parts are stored already.</param>
+/// <param name="TemplateVersionId">
+/// Version of the template whose columns the page shows (<c>templateVersionId</c> of the slice). Another version now — <c>409 ECR-DOC-4091</c>
+/// (<c>structureChanged</c>), nothing is written. Without the field the version is not compared.
+/// </param>
 public sealed record CellSplitItem(
     long TableInstanceId, string RowKey, string ColumnCode, string BaseVersion, IReadOnlyList<decimal?> Parts,
-    ExpectedCellValue? Expected = null, IReadOnlyList<decimal?>? ExpectedParts = null);
+    ExpectedCellValue? Expected = null, IReadOnlyList<decimal?>? ExpectedParts = null, int? TemplateVersionId = null);
 
 /// <summary>Permit history of one row's permit cell.</summary>
 /// <param name="TableDefId">Table.</param>

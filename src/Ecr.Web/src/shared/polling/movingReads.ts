@@ -20,6 +20,11 @@ function isMoving(error: unknown): error is EcrApiError {
     && error.problem.extensions2?.['messageKey'] === StructureChangingMessageKey;
 }
 
+/** F381: the document is on another version than the page shows; nothing was saved. Asking again does not cure it, reading the page anew does. */
+export function isStructureChanged(error: unknown): boolean {
+  return error instanceof EcrApiError && error.problem.extensions2?.['messageKey'] === 'err.ECR-DOC-4091.structureChanged';
+}
+
 /** The server is ill or unreachable: this is no answer at all, neither about the thing asked nor about a move. */
 export function saysNothing(error: unknown): boolean {
   if (!(error instanceof EcrApiError)) return true;
@@ -69,6 +74,23 @@ export function refuseWhileMoving(documentId: number): void {
   if (refused instanceof EcrApiError) throw new EcrApiError(refused.problem);
 }
 
+/** F381: an edit typed under the titles of another version than the table shows now. (Here, not in the grid: its chunk is at the limit.) */
+export function isTypedBeforeMove(
+  slice: { readonly templateVersionId?: number | null } | undefined,
+  edit: { readonly shownVersion?: number | null | undefined },
+): boolean {
+  const shown = slice?.templateVersionId;
+
+  return shown != null && edit.shownVersion != null && edit.shownVersion !== shown;
+}
+
+let readChanged: () => void = () => {};
+
+/** A refused change that shows the page is of a former version: the page reads itself anew, as at the end of a move it waited for. */
+export function readAnewIfChanged(error: unknown): void {
+  if (isStructureChanged(error)) readChanged();
+}
+
 /** What was refused and what of it still is; the rest of the page is to be read anew. */
 export interface MoveOver {
   /** Refused by a project whose move is over. */
@@ -101,6 +123,14 @@ export function followMovingReads(client: QueryClient, readAnew: (over: MoveOver
     return typeof project === 'string' || typeof project === 'number' ? String(project) : '';
   };
   waitingNow = waiting;
+
+  // Several refusals of one page (tables, header) - one reading.
+  let readingChanged = false;
+  readChanged = (): void => {
+    if (readingChanged) return;
+    readingChanged = true;
+    void readAnew({ released: () => false, held: isWaiting }).finally(() => { readingChanged = false; });
+  };
 
   const goesOn = async (project: string): Promise<boolean> => {
     // A reading by POST has no address to ask again: it is simply repeated.

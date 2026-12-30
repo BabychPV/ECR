@@ -136,7 +136,7 @@ public sealed partial class PatchCellsHandler
 
         foreach (var request in requests)
         {
-            Blamed(request.TableInstanceId, () => EnsurePeriodMatches(request, instances[request.TableInstanceId]));
+            Blamed(request.TableInstanceId, () => EnsureAddressMatches(request, instances[request.TableInstanceId]));
         }
 
         var snapshots = new Dictionary<int, TemplateVersionSnapshot>();

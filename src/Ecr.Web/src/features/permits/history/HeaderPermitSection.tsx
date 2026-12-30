@@ -5,6 +5,7 @@ import { formatDateTime } from '@/shared/format/datetime';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { AddRowPermitForm } from './AddRowPermitForm';
+import { shownVersion } from './openedVersions';
 import { dottedDate } from './splitModel';
 import { usePermitHistory } from './usePermitHistory';
 import { useUndoHeaderPermit } from './usePermitChanges';
@@ -19,6 +20,8 @@ export interface HeaderPermitSectionProps {
   readonly registryCode: string;
   /** The permit the header holds now (registry entry id). */
   readonly currentEntryId: number | null;
+  /** F381: version of the template whose fields the header shows. */
+  readonly templateVersionId?: number | null;
   readonly canEdit: boolean;
 }
 
@@ -82,6 +85,7 @@ export function HeaderPermitSection(props: HeaderPermitSectionProps): JSX.Elemen
               target={{ kind: 'header', fieldCode }}
               registryCode={registryCode}
               currentEntryId={currentEntryId}
+              templateVersionId={props.templateVersionId}
               onDone={(date) => {
                 setAdding(false);
                 setAdded(date);
@@ -104,7 +108,7 @@ export function HeaderPermitSection(props: HeaderPermitSectionProps): JSX.Elemen
                 data-header-permit-undo=""
                 onClick={() => {
                   setAdded(null);
-                  undo.mutate({ fieldCode });
+                  undo.mutate({ fieldCode, ...shownVersion(props.templateVersionId) });
                 }}
               >
                 {t('permits.history.undo')}

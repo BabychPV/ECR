@@ -108,7 +108,7 @@ describe('a change of the document data shows «out of date» in the open docume
       jobId = job;
       const { stale, urls } = await statusAfter((client) => {
         const remove = hook(client, () => useDeleteRow(DocumentId, TableInstanceId, PeriodKey, vi.fn()));
-        return () => remove.mutate('r1');
+        return () => remove.mutate({ rowKey: 'r1' });
       });
 
       expect(stale).toBe(true);

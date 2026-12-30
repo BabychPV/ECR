@@ -42,7 +42,7 @@ export function useCellStyles(documentId: number, tableInstanceId: number, perio
   return useMutation({
     mutationKey: cellStylesMutationKey(tableInstanceId, periodKey),
     mutationFn: async (variables: CellStylesVariables): Promise<PatchCellStylesResponse | null> =>
-      (await loadMutation()).sendCellStyles(path, periodKey, variables),
+      (await loadMutation()).sendCellStyles(path, periodKey, variables, loadedSliceOf(queryClient, at)?.templateVersionId),
     meta: { handled: true },
     onMutate: async ({ cells }) => {
       const { applyStylePatches, isValidPatch } = await loadMutation();

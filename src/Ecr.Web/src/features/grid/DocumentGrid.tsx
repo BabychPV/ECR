@@ -49,7 +49,7 @@ import {
 import { NumericTypes, numericInputProblem, showNumericProblem } from './numericInput';
 import { onSeen, overUnsaved, seenCellOf, type SeenCell } from './seenBasis';
 import { captureRange, isRangeEdit, type RangeEditDetail } from './rangeEdit';
-import { editsOverTheirs, type OpenConflict } from './conflictModel';
+import type { editsOverTheirs, OpenConflict } from './conflictModel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
 import { isMissingColumns, isSliceEmpty } from './emptiness';
 import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, TightTotalClass, totalIsTight, wholeNumberMinWidth, widthsFromEvent } from './columnWidths';
@@ -250,6 +250,7 @@ import {
   pendingSlice,
   putPendingEdit,
   putPendingEdits,
+  editsToSaveAgain,
   markPendingRejected,
   usePendingRejections,
   usePendingSlice,
@@ -845,14 +846,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       // ⛔ Live pass 10.11: an edit of a computed cell (formula, e.g. `SHEETNAME()` of a fresh dynamic row)
       // is NOT sent — the server would reject the whole batch with `403 deniedCells`. It stays unsaved with a reason, and
       // the banner names the column, row and reason (`computedEditsOf`).
-      const { send: guarded, blocked } = computedEditsOf(cached, requested);
+      const { send: guarded, blocked, summary } = computedEditsOf(cached, requested);
       if (blocked.length > 0) {
-        markPendingRejected(
-          tableInstanceId,
-          periodKey,
-          blocked.map(({ edit, message }) => ({ edit, message, scope: 'cell' as const })),
-        );
-        setSaveError(t('grid.deniedCellsSummary', { count: blocked.length }));
+        markPendingRejected(tableInstanceId, periodKey, blocked);
+        setSaveError(summary);
         setSaveErrorReasons(
           blocked.map(({ edit, message }) => ({ rowKey: edit.rowKey, columnCode: edit.columnCode, message })),
         );
@@ -1098,6 +1095,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     [save, queryClient, tableInstanceId, periodKey],
   );
 
+  // The person's own «save again» (`editsToSaveAgain`): Ctrl+S and the retry buttons.
+  const shownVersion = view?.templateVersionId;
+  const saveAgain = useCallback(
+    () => void save(editsToSaveAgain(tableInstanceId, periodKey, shownVersion)),
+    [save, tableInstanceId, periodKey, shownVersion],
+  );
+
   // ⚠ `save` is read from outside the React render (document autosave), so
   // the LATEST incarnation of it is needed, not the one at subscription time.
   const saveRef = useRef(save);
@@ -1218,10 +1222,13 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
   // ⛔ History is reset on moving to another table: a step applied to
   // a foreign slice would write values into cells with the same codes but
-  // of another document.
+  // of another document. The same for another version of the template (F381).
   useEffect(() => {
-    history.current.rescope(`${tableInstanceId}:${periodKey}`);
+    history.current.rescope(`${tableInstanceId}:${periodKey}:${shownVersion}`);
+    touchHistory();
+  }, [tableInstanceId, periodKey, shownVersion, touchHistory]);
 
+  useEffect(() => {
     // ⚠ `pending` is NO LONGER reset here, and this is not an oversight: edits live in
     // the store under the key `tableInstanceId:periodKey`, so a slice change just
     // moves the view to another key. Resetting would mean erasing someone else's thing —
@@ -2473,6 +2480,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       // ⛔ #1473: over a value the person never saw (the table was re-read under the editor) - on the one he did.
       const captured = typed === null ? null : onSeen(data, typed, signal.seen);
       if (typed !== null && captured === null) return null;
+      if (typed === null && signal.untouched !== true) void loadQueryModule().then((module) => module.sayColumnGone(data, signal), showApiError);
       // ⚠ `X2-01`: the unsaved value of a cell is what the person currently sees.
       const held = pendingSlice(tableInstanceId, periodKey).get(pendingCellKey(signal));
       if (captured === null) {
@@ -3164,6 +3172,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           value: historyWriteOf(edit).value,
           isEmpty: false,
           baseVersion: rowsByKey.get(edit.rowKey)?.rowVersion ?? null,
+          shownVersion: data.templateVersionId,
           // ⚠ L8-20: the cache value at the moment of the step — `withKnownVersions` uses it
           // to recognise someone else's edit if the step waits for a retry.
           before: valueOf(data, edit.rowKey, edit.columnCode, rowsByKey),
@@ -3262,7 +3271,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
 
       if (shortcut === 'save') {
         event.preventDefault();
-        void save([...pending.values()]);
+        saveAgain();
         return;
       }
 
@@ -3281,7 +3290,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
     // (`pending` does not change), so the handler was not refreshed: Ctrl+Y took
     // a step from the stack but saved with stale row versions or did not save
     // at all (`data === undefined` of the first render) — while the buttons worked.
-    [pending, save, stepHistory, explainReadOnlyKey],
+    [saveAgain, stepHistory, explainReadOnlyKey],
   );
 
   /**
@@ -3312,10 +3321,10 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
    * the other cells' values of the same row written by someone else were never seen by the cache — without
    * the re-read the grid would show them stale.
    */
-  const keepMine = useCallback(async () => {
+  const keepMine = useCallback(async (overTheirs: typeof editsOverTheirs) => {
     if (shownConflict === null) return;
 
-    const { edits, versions } = editsOverTheirs(pending.values(), shownConflict.conflicts);
+    const { edits, versions } = overTheirs(pending.values(), shownConflict.conflicts);
 
     setOpenConflict(null);
     await save(edits, versions);
@@ -3667,6 +3676,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ⛔ integ-fx-grid-freshness AC-3 (tester A-03: "100" saved as "10"): new slice rows do not reach RevoGrid in the middle of typing.
   const gridContainerOf = useCallback(() => gridContainer.current, []);
   const sourceRows = useHeldWhileEditing(rows, gridContainerOf);
+  // ⛔ F381: the grid finds the edited cell by its place, so columns read anew under an open editor would put the number into a neighbour.
+  const shownColumns = useHeldWhileEditing(gridColumnData, gridContainerOf);
   // The new rows are on the screen (they are held while an editor is open): what stood under the last editor is history.
   useEffect(() => {
     if (!editorOpenIn(gridContainer.current)) openedCell.current = undefined;
@@ -3839,7 +3850,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
               testId="notice-save-error"
               actions={[
                 ...(keptRequired.length > 0 ? [{ label: restoreLabel(keptRequired.length), run: restoreRequired }] : []),
-                ...(pending.size > 0 ? [{ label: t('grid.retrySave', { count: pending.size }), run: () => void save([...pending.values()]) }] : []),
+                ...(pending.size > 0 ? [{ label: t('grid.retrySave', { count: pending.size }), run: saveAgain }] : []),
                 ...(pending.size > 0 ? [{ label: t('grid.discardUnsaved', { count: pending.size }), run: discardUnsaved }] : []),
                 { label: t('document.notices.details'), run: openStatus },
               ]}
@@ -3895,7 +3906,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             return column === undefined ? undefined : { column, labelOf: lookupLabel, units: units.data };
           }}
           busy={isPending}
-          onKeepMine={() => void keepMine()}
+          onKeepMine={(overTheirs) => void keepMine(overTheirs)}
           onDiscardMine={discardMine}
         />
         </Suspense>
@@ -4099,7 +4110,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             data-add-row-denied={addRowDenial?.reason}
             onClick={() => {
               if (addRow.isPending) return;
-              addRow.mutate();
+              addRow.mutate(shownVersion);
             }}
           >
             {t('grid.addRow')}
@@ -4356,7 +4367,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             loading={saveLoading}
             onClick={() => {
               if (isPending) return;
-              void save([...pending.values()]);
+              saveAgain();
             }}
             title={t('grid.retrySave', { count: pending.size })}
             data-testid="grid-retry-save"
@@ -4395,7 +4406,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
                 data-grid-no-rows-add=""
                 onClick={() => {
                   if (addRow.isPending) return;
-                  addRow.mutate();
+                  addRow.mutate(shownVersion);
                 }}
               >
                 {t('grid.addRow')}
@@ -4455,7 +4466,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           rowSize={rowSize}
           range
           resize
-          columns={gridColumnData}
+          columns={shownColumns}
           source={sourceRows}
           pinnedBottomSource={pinnedTotals}
           readonly={readOnly}

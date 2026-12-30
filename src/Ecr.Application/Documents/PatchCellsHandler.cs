@@ -634,7 +634,7 @@ public sealed partial class PatchCellsHandler(
             {
                 // ⛔ D-6: схована від читача таблиця для нього НЕ ІСНУЄ — 404 ДО будь-якої відмови, що називає її.
                 await DocumentVisibility.RequireTableVisibleAsync(access, profile, instance, ct).ConfigureAwait(false);
-                EnsurePeriodMatches(item.Request, instance);
+                EnsureAddressMatches(item.Request, instance);
 
                 if (!snapshots.ContainsKey(instance.TemplateVersionId))
                 {
@@ -1276,7 +1276,7 @@ public sealed partial class PatchCellsHandler(
             .RequireTableVisibleAsync(
                 access, profile, instance, ct)
             .ConfigureAwait(false);
-        EnsurePeriodMatches(request, instance);
+        EnsureAddressMatches(request, instance);
 
         var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
 
@@ -1391,8 +1391,8 @@ public sealed partial class PatchCellsHandler(
             .ConfigureAwait(false);
     }
 
-    /// <summary>Період тіла запиту мусить бути періодом екземпляра.</summary>
-    private static void EnsurePeriodMatches(PatchCellsRequest request, TableInstanceRef instance)
+    /// <summary>The period of the request is the period of the table instance, and the version the page shows is its version (F381).</summary>
+    private static void EnsureAddressMatches(PatchCellsRequest request, TableInstanceRef instance)
     {
         // ⛔ Період із ТІЛА звіряється з періодом екземпляра таблиці
         // (`DIRECTIVE-14-ARCH.md`, `DAT-04`). Не звірявся ніде: розбіжність
@@ -1423,6 +1423,8 @@ public sealed partial class PatchCellsHandler(
                     ["tableInstanceId"] = request.TableInstanceId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 });
         }
+
+        DocumentStructure.EnsureShown(request.TemplateVersionId, instance.TemplateVersionId, instance.DocumentId);
     }
 
     /// <summary>

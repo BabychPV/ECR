@@ -31,7 +31,7 @@ public sealed partial class DocumentVersionMigrationTests
             new { targetVersionId = s.TargetVersionId, mode, dryRun, range, fromPeriodKey, tableRenames = renames });
 
     /// <summary>Три місяці одного документа: 202601 (затверджений) вже є, додає 202602 і 202603 з тими самими значеннями.</summary>
-    private async Task<List<TestPeriodInstance>> AddMonthsAsync(Scenario s, params int[] periods)
+    internal async Task<List<TestPeriodInstance>> AddMonthsAsync(Scenario s, params int[] periods)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var result = new List<TestPeriodInstance>();
@@ -603,9 +603,9 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>Вмикає прапор «з місяця» для фабрик, створених у межах області (типово він вимкнений до B2).</summary>
-    private static FromMonthFlag FromMonthOn() => new("true");
+    internal static FromMonthFlag FromMonthOn() => new("true");
 
-    private sealed class FromMonthFlag : IDisposable
+    internal sealed class FromMonthFlag : IDisposable
     {
         private const string Variable = "ECR_Documents__VersionMigration__FromMonthEnabled";
 

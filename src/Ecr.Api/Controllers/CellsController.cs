@@ -343,7 +343,7 @@ public sealed class CellsController(
             : RowKey.Create(request.RowKey);
 
         var created = await rowHandler
-            .CreateAsync(documentId, request.TableInstanceId, requested, profile, ct)
+            .CreateAsync(documentId, request.TableInstanceId, requested, profile, ct, request.TemplateVersionId)
             .ConfigureAwait(false);
 
         return Created(
@@ -362,12 +362,12 @@ public sealed class CellsController(
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     public async Task<ActionResult<Contracts.DeleteRowResponse>> DeleteRow(
-        long documentId, long tableInstanceId, string rowKey, CancellationToken ct)
+        long documentId, long tableInstanceId, string rowKey, [FromQuery] int? templateVersionId, CancellationToken ct)
     {
         var profile = await ProfileAsync(ct).ConfigureAwait(false);
 
         var result = await deleteRowHandler
-            .HandleAsync(documentId, tableInstanceId, rowKey, profile, ct)
+            .HandleAsync(documentId, tableInstanceId, rowKey, profile, ct, templateVersionId)
             .ConfigureAwait(false);
 
         return new Contracts.DeleteRowResponse(result.RecalculationJobId);
@@ -384,4 +384,8 @@ public sealed class CellsController(
 /// <summary>Запит на створення рядка.</summary>
 /// <param name="TableInstanceId">Екземпляр таблиці.</param>
 /// <param name="RowKey">Бажаний ключ; <c>null</c> — згенерувати GUID.</param>
-public sealed record CreateRowRequest(long TableInstanceId, string? RowKey);
+/// <param name="TemplateVersionId">
+/// Template version the page shows (<c>templateVersionId</c> of the slice). The table is on another one: <c>409 ECR-DOC-4091</c>
+/// (<c>structureChanged</c>), no row is added. Without the field the version is not compared.
+/// </param>
+public sealed record CreateRowRequest(long TableInstanceId, string? RowKey, int? TemplateVersionId = null);

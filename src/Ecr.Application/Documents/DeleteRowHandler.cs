@@ -80,7 +80,10 @@ public sealed class DeleteRowHandler(
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    /// <summary>Видаляє рядок <paramref name="rowKey"/> екземпляра таблиці.</summary>
+    /// <summary>
+    /// Deletes row <paramref name="rowKey"/> of the table instance; <paramref name="shownVersionId"/> - template version the page shows
+    /// (<c>null</c> - not compared, F381).
+    /// </summary>
     /// <exception cref="Errors.NotFoundException">
     /// Рядка немає АБО його вже видалено (однакова відповідь), документ чи таблиця недоступні.
     /// </exception>
@@ -88,7 +91,8 @@ public sealed class DeleteRowHandler(
     /// Рядок із шаблону або від джерела подій: <c>ECR-ROW-0409</c>.
     /// </exception>
     public async Task<DeleteRowResult> HandleAsync(
-        long documentId, long tableInstanceId, string rowKey, AccessProfile profile, CancellationToken ct)
+        long documentId, long tableInstanceId, string rowKey, AccessProfile profile, CancellationToken ct,
+        int? shownVersionId = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
@@ -135,6 +139,7 @@ public sealed class DeleteRowHandler(
             throw DocumentVisibility.DocumentNotFound(documentId);
         }
 
+        DocumentStructure.EnsureShown(shownVersionId, instance.TemplateVersionId, documentId);
         var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
         var table = snapshot.Sheets
             .SelectMany(sh => sh.Tables)

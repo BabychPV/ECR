@@ -687,7 +687,7 @@ public sealed partial class DocumentVersionMigrationTests(SqlServerFixture sql)
             targetTableCode);
     }
 
-    private static LocalizedText Name(string value)
+    internal static LocalizedText Name(string value)
         => new(new Dictionary<string, string> { ["en"] = value });
 
     internal sealed record Scenario(

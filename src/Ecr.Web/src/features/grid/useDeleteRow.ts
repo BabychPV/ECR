@@ -37,9 +37,11 @@ export function useDeleteRow(
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: (rowKey: string) =>
+    // F381: with the version of the columns on the screen at the click - a repeat after «busy» says the same one.
+    mutationFn: ({ rowKey, shownVersion }: { readonly rowKey: string; readonly shownVersion?: number | null | undefined }) =>
       apiFetch<DeleteRowResponse>(
-        `/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/rows/${encodeURIComponent(rowKey)}`,
+        `/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}/rows/${encodeURIComponent(rowKey)}` +
+          (shownVersion == null ? '' : `?templateVersionId=${String(shownVersion)}`),
         { method: 'DELETE' },
       ),
     onSuccess: (response) => {

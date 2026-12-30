@@ -8132,6 +8132,17 @@ export interface paths {
                         "text/plain": components["schemas"]["ProblemDetails"];
                     };
                 };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
                 /** @description Unprocessable Entity */
                 422: {
                     headers: {
@@ -8202,6 +8213,17 @@ export interface paths {
                 };
                 /** @description Not Found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -8296,6 +8318,17 @@ export interface paths {
                         "text/plain": components["schemas"]["ProblemDetails"];
                     };
                 };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
                 /** @description Unprocessable Entity */
                 422: {
                     headers: {
@@ -8369,6 +8402,17 @@ export interface paths {
                 };
                 /** @description Not Found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -10249,7 +10293,9 @@ export interface paths {
          */
         delete: {
             parameters: {
-                query?: never;
+                query?: {
+                    templateVersionId?: number;
+                };
                 header?: never;
                 path: {
                     documentId: number;
@@ -42792,6 +42838,12 @@ export interface components {
              */
             registryEntryId: number;
             /**
+             * Format: int32
+             * @description Version of the template whose fields the page shows (`templateVersionId` of the header). Another version now — `409 ECR-DOC-4091`
+             *     (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
+            /**
              * Format: date
              * @description First day the new permit is in force for the document.
              */
@@ -42813,6 +42865,12 @@ export interface components {
              * @description A table instance of the document (any period of the row).
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`
+             *     (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
             /**
              * Format: date
              * @description First day the new permit is in force for the row.
@@ -46267,6 +46325,12 @@ export interface components {
              * @description A table instance of the document.
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`
+             *     (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
         };
         /** @description One month cell of a shared month. */
         CellSplitValueDto: {
@@ -48083,6 +48147,12 @@ export interface components {
              * @description Екземпляр таблиці.
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Template version the page shows (`templateVersionId` of the slice). The table is on another one: `409 ECR-DOC-4091`
+             *     (`structureChanged`), no row is added. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
         };
         /** @description Створення прив'язки. */
         CreateRowWindowMapCommand: {
@@ -49048,6 +49118,11 @@ export interface components {
              *     нікуди; `null` — відповідь `GET` (читання задач не ставить).
              */
             recalculationJobs?: null | components["schemas"]["HeaderRecalculationJobDto"][];
+            /**
+             * Format: int32
+             * @description Template version of these fields; the client sends it back with the next `PATCH`.
+             */
+            templateVersionId?: null | number;
             /**
              * @description Версія значень шапки — її клієнт повертає в `baseVersion` наступного
              *     `PATCH`. Виводиться зі ЗНАЧЕНЬ (хеш), а не з колонки: у
@@ -55164,6 +55239,13 @@ export interface components {
              */
             reset: boolean;
             scope?: null | components["schemas"]["CellStyleScope"];
+            /**
+             * Format: int32
+             * @description Template version the page shows (`templateVersionId` of the slice of this table). The data is on another one:
+             *     `409 ECR-DOC-4091` (`structureChanged`), nothing is written. Without the field the version is not compared: after the project
+             *     is moved to another version, the colour may go to a column with the same code and another meaning.
+             */
+            templateVersionId?: null | number;
         };
         /** @description Відповідь на `PATCH …/cell-styles`. */
         PatchCellStylesResponse: {
@@ -55227,6 +55309,13 @@ export interface components {
              * @description Екземпляр таблиці.
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Template version the page shows (`templateVersionId` of the slice of this table). The data is on another one:
+             *     `409 ECR-DOC-4091` (`structureChanged`), nothing is written. Without the field the version is not compared: after the project
+             *     is moved to another version, the number may go to a column with the same code and another meaning.
+             */
+            templateVersionId?: null | number;
         };
         /** @description Результат пакетної зміни. */
         PatchCellsResponse: {
@@ -55274,6 +55363,12 @@ export interface components {
             baseVersion: string;
             /** @description Зміни полів; поле, якого немає в списку, не чіпається. */
             fields: components["schemas"]["PatchHeaderField"][];
+            /**
+             * Format: int32
+             * @description Template version whose fields the page shows (`templateVersionId` of `GET …/header`). The document is on another one:
+             *     `409 ECR-DOC-4091` (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
         };
         /**
          * @description Зміна одного поля шапки. Той самий контракт, що `PatchCell` (R-B4):
@@ -65041,6 +65136,11 @@ export interface components {
              * @description Екземпляр таблиці.
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Template version these columns are of (the one of the month of this table). The client sends it back with every change of the table (F381).
+             */
+            templateVersionId?: null | number;
         };
         /**
          * @description Заповненість однієї таблиці документа й кількість зауважень до неї
@@ -66586,6 +66686,12 @@ export interface components {
         UndoHeaderPermitRequest: {
             /** @description Header field code. */
             fieldCode: string;
+            /**
+             * Format: int32
+             * @description Version of the template whose fields the page shows (`templateVersionId` of the header). Another version now — `409 ECR-DOC-4091`
+             *     (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
         };
         /** @description Undo the latest permit added to a row's permit cell. */
         UndoRowPermitRequest: {
@@ -66598,6 +66704,12 @@ export interface components {
              * @description A table instance of the document.
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`
+             *     (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
         };
         /** @description Одиниця для форми редагування — з усім, що форма показує, і версією. */
         UnitDetail: {

@@ -61,7 +61,7 @@ public sealed class AddRowPermitHandler(
         ArgumentNullException.ThrowIfNull(request);
         var row = await PermitHistoryRow.ResolveAsync(
             documentId, request.TableInstanceId, request.RowKey, request.ColumnCode,
-            rows, cells, metadata, access, currentUser, permitTargets, ct, documents, columnMapper).ConfigureAwait(false);
+            rows, cells, metadata, access, currentUser, permitTargets, request.TemplateVersionId, ct, documents, columnMapper).ConfigureAwait(false);
         var target = row.SegmentTarget;
 
         var window = PermitHistoryRules.Window(row.Instance.PeriodKey);
@@ -195,7 +195,7 @@ public sealed class UndoRowPermitHandler(
         ArgumentNullException.ThrowIfNull(request);
         var row = await PermitHistoryRow.ResolveAsync(
             documentId, request.TableInstanceId, request.RowKey, request.ColumnCode,
-            rows, cells, metadata, access, currentUser, permitTargets, ct, documents, columnMapper).ConfigureAwait(false);
+            rows, cells, metadata, access, currentUser, permitTargets, request.TemplateVersionId, ct, documents, columnMapper).ConfigureAwait(false);
         var target = row.SegmentTarget;
 
         // ✎ B2 (L5, дефект 2): сегменти — на Id версії сегментів (див. AddRowPermitHandler).
@@ -309,7 +309,7 @@ public sealed class AddHeaderPermitHandler(
     {
         ArgumentNullException.ThrowIfNull(request);
         var header = await PermitHistoryHeader.ResolveAsync(
-            documentId, request.FieldCode, documents, headers, metadata, periods, access, currentUser, permitTargets, ct)
+            documentId, request.FieldCode, documents, headers, metadata, periods, access, currentUser, permitTargets, request.TemplateVersionId, ct)
             .ConfigureAwait(false);
 
         var window = PermitHistoryRules.Window(request.PeriodKey);
@@ -444,7 +444,7 @@ public sealed class UndoHeaderPermitHandler(
     {
         ArgumentNullException.ThrowIfNull(request);
         var header = await PermitHistoryHeader.ResolveAsync(
-            documentId, request.FieldCode, documents, headers, metadata, periods, access, currentUser, permitTargets, ct)
+            documentId, request.FieldCode, documents, headers, metadata, periods, access, currentUser, permitTargets, request.TemplateVersionId, ct)
             .ConfigureAwait(false);
 
         var segments = await store.HeaderSegmentsAsync(documentId, header.Field.Id, ct).ConfigureAwait(false);
