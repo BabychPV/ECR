@@ -80,6 +80,17 @@ public sealed partial class YearResultInApprovedMonthTests
         /// <summary>A script reads the sum that a relation makes of the rows.</summary>
         ScriptThroughRelation,
 
+        /// <summary>
+        /// As <see cref="Script"/>, and a formula of May reads what the methodology of May alone makes, on another sheet, of a number of the whole year.
+        /// </summary>
+        ScriptAndFormulaOfMonth,
+
+        /// <summary>As <see cref="Script"/>, and a formula of the sheet reads the sum that a relation makes of the rows.</summary>
+        ScriptAndFormulaOfRelation,
+
+        /// <summary>As <see cref="Script"/>, and a second relation takes that sum to the sheet.</summary>
+        ScriptAndTwoRelations,
+
         /// <summary>As <see cref="Script"/>, and the version has a formula of which nothing says what it reads.</summary>
         ScriptBesideUnknownFormula,
 
@@ -169,6 +180,9 @@ public sealed partial class YearResultInApprovedMonthTests
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughJanuaryOfOwnTable, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughFormulaOfYear, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptAndFormulaOfYear, OfJanuary.Added)]
+    [InlineData(TableLayoutKind.Static, Way.ScriptAndFormulaOfMonth, OfJanuary.Added)]
+    [InlineData(TableLayoutKind.Static, Way.ScriptAndFormulaOfRelation, OfJanuary.Added)]
+    [InlineData(TableLayoutKind.Static, Way.ScriptAndTwoRelations, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughRelation, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughRelation, OfJanuary.Typed)]
     [InlineData(TableLayoutKind.Static, Way.ScriptBesideUnknownFormula, OfJanuary.Added)]
@@ -560,18 +574,48 @@ public sealed partial class YearResultInApprovedMonthTests
                 await PublishAsync(
                     context, $"rows from {own};\ntable Src = {code};\ntable First = {first};\noutput Q: kg = Count(Src) + Sum(First.TWICE);", "Q", number);
                 break;
+            case Way.ScriptAndFormulaOfMonth:
+                var other = new ColumnDef(w.Doc.TableDefId, EcrCode.Create("OFMAY"), Name("X"), 65, CellDataType.Calculated);
+                other.SetMonth(true, 5);
+                var ofOther = new ColumnDef(target.TableDefId, EcrCode.Create("Y_M05"), Name("Y"), 70, CellDataType.Formula);
+                ofOther.SetMonth(true, 5);
+                context.ColumnDefs.AddRange(ofYear, other, ofOther);
+                await context.SaveChangesAsync();
+                var year = await PublishAsync(context, $"rows from {first};\ntable Src = {code};\noutput C: kg = {made};", "C", ofYear);
+                var ofMay = await PublishAsync(context, $"rows from {first};\ntable Src = {first};\noutput X: kg = Sum(Src.OFYEAR);", "X", other);
+                context.MethodologyDependencies.Add(new MethodologyDependency(ofMay, year));
+                await context.SaveChangesAsync();
+                await AddFormulaOfRowsAsync(
+                    context, w, ofOther, $"SUM([{sheetCode}].[{first}].[WHERE [OFMAY] >= 0].[OFMAY])", w.Doc.TableDefId, other.Id, kind: 0, month: null);
+                goto default;
             case Way.ScriptThroughRelation:
+            case Way.ScriptAndFormulaOfRelation:
+            case Way.ScriptAndTwoRelations:
                 context.ColumnDefs.Add(ofYear);
                 await context.SaveChangesAsync();
-                var sum = new TableRelationDef(
-                    EcrCode.Create($"RL{Guid.NewGuid():N}"[..12].ToUpperInvariant()), tableDefId, w.Doc.TableDefId, TableRelationKind.Rollup, """{"keys":[]}""");
-                sum.Update(
-                    tableDefId, w.Doc.TableDefId, TableRelationKind.Rollup, sum.MatchJson,
-                    """{"sourceColumn":"AMOUNT","targetColumn":"OFYEAR","aggregate":"sum"}""", TableRelationDef.OnSourceChangeRecalc, isActive: true);
-                await InDraftAsync(context, w, () => context.Add(sum));
-                await PublishAsync(
-                    context, $"rows from {own};\ntable Src = {code};\ntable First = {first};\noutput Q: kg = Count(Src) + Sum(First.OFYEAR);", "Q", number);
-                break;
+                await AddSumAsync(context, w, tableDefId, "AMOUNT", w.Doc.TableDefId, "OFYEAR");
+                if (way == Way.ScriptThroughRelation)
+                {
+                    await PublishAsync(
+                        context, $"rows from {own};\ntable Src = {code};\ntable First = {first};\noutput Q: kg = Count(Src) + Sum(First.OFYEAR);", "Q", number);
+                    break;
+                }
+
+                var ofSum = new ColumnDef(
+                    target.TableDefId, EcrCode.Create("OFSUM"), Name("Of the sum"), 70, way == Way.ScriptAndTwoRelations ? CellDataType.Decimal : CellDataType.Formula);
+                context.ColumnDefs.Add(ofSum);
+                await context.SaveChangesAsync();
+                if (way == Way.ScriptAndTwoRelations)
+                {
+                    await AddSumAsync(context, w, w.Doc.TableDefId, "OFYEAR", target.TableDefId, "OFSUM");
+                }
+                else
+                {
+                    await AddFormulaOfRowsAsync(
+                        context, w, ofSum, $"SUM([{sheetCode}].[{first}].[WHERE [OFYEAR] >= 0].[OFYEAR])", w.Doc.TableDefId, ofYear.Id, kind: 0, month: null);
+                }
+
+                goto default;
             case Way.ScriptBesideUnknownFormula:
                 context.ColumnDefs.Add(ofYear);
                 await context.SaveChangesAsync();
@@ -614,6 +658,17 @@ public sealed partial class YearResultInApprovedMonthTests
         int[] read = alsoColumnDefId is { } also ? [columnDefId, also] : [columnDefId];
         await InDraftAsync(db, w, () => db.FormulaDependencies.AddRange(read.Select((c, i) => FormulaDependency.ForFormula(
             formula.Id, kind, tableDefId, rowKey: null, c, filterJson: null, periodOffset: month, sortOrder: i))));
+    }
+
+    /// <summary>A relation sums the column up into one of another table.</summary>
+    private static async Task AddSumAsync(EcrDbContext db, World w, int fromTableDefId, string fromColumn, int toTableDefId, string toColumn)
+    {
+        var sum = new TableRelationDef(
+            EcrCode.Create($"RL{Guid.NewGuid():N}"[..12].ToUpperInvariant()), fromTableDefId, toTableDefId, TableRelationKind.Rollup, """{"keys":[]}""");
+        sum.Update(
+            fromTableDefId, toTableDefId, TableRelationKind.Rollup, sum.MatchJson,
+            $$"""{"sourceColumn":"{{fromColumn}}","targetColumn":"{{toColumn}}","aggregate":"sum"}""", TableRelationDef.OnSourceChangeRecalc, isActive: true);
+        await InDraftAsync(db, w, () => db.Add(sum));
     }
 
     /// <summary>A published version takes no change of its structure.</summary>

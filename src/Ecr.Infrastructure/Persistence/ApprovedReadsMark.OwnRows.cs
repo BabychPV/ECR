@@ -57,31 +57,25 @@ internal static partial class ApprovedReadsMark
             return true;
         }
 
-        // A number of the approved month itself is made in that month, of its own rows - unless a formula makes it of a number that is not.
+        // A number of the approved month itself is made in that month, of its own rows - unless it comes, step by step, of a number that is not.
         var month = new PeriodKey(target.PeriodKey).Sequence;
-        var byId = outside.ToDictionary(c => c.Id);
-        var made = new List<ColumnDef>();
-        var next = new Queue<ColumnDef>(outside.Where(c => !IsMadeInMonth(version, c, month)));
-        while (next.TryDequeue(out var column))
-        {
-            if (!byId.Remove(column.Id))
-            {
-                continue;
-            }
-
-            made.Add(column);
-            if (!formulas.IsTotalOfYear(column.Id))
-            {
-                foreach (var into in formulas.MadeOf(column).Where(byId.ContainsKey))
-                {
-                    next.Enqueue(byId[into]);
-                }
-            }
-        }
-
+        var made = outside.Where(c => !IsMadeInMonth(version, c, month)).ToList();
         if (made.Count == 0)
         {
             return false;
+        }
+
+        while (true)
+        {
+            var reached = (await ReachAsync(runtime, edges, version, [.. made.Select(c => c.Id)], ct).ConfigureAwait(false))?.Columns ?? made;
+            var ids = reached.Where(c => !formulas.IsTotalOfYear(c.Id)).SelectMany(formulas.MadeOf).Concat(reached.Select(c => c.Id)).ToHashSet();
+            var next = version.Columns.Where(c => ids.Contains(c.Id)).ToList();
+            if (next.Count == made.Count)
+            {
+                break;
+            }
+
+            made = next;
         }
 
         // What the sheet shows of the year itself, or a number of it that is not known to be of one month.
