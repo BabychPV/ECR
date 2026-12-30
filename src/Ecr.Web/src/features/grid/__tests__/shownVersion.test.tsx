@@ -114,7 +114,7 @@ describe('F381: the version an edit was typed under', () => {
     openDocument(1);
     const batch = [edit(Former), edit(Now, 'C2')];
     for (const typed of batch) putPendingEdit(4, 202609, typed);
-    const sent: (number | undefined)[] = [];
+    const sent: (number | null | undefined)[] = [];
     const outcome = await saveInParts(batch, async (part) => {
       sent.push(buildRequest(4, 202609, part).templateVersionId);
       meanwhile();
