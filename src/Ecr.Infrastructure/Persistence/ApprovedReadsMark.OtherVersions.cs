@@ -16,6 +16,12 @@ internal static partial class ApprovedReadsMark
     /// <param name="Own">The id in the version of an approved month, by that version and the common id; only where it is another one.</param>
     private sealed record SameColumns(IReadOnlyDictionary<int, int> Common, IReadOnlyDictionary<(int Version, int Column), int> Own)
     {
+        /// <summary>
+        /// The changed columns, by the common id, that stood in a table with rows of its own in each month in every version that changed them
+        /// (<see cref="KeepsRowsByMonth"/>); what is not known is not in it.
+        /// </summary>
+        public HashSet<int> ByMonth { get; init; } = new HashSet<int>();
+
         /// <summary>All months stand on one version.</summary>
         public static readonly SameColumns None = new(new Dictionary<int, int>(), new Dictionary<(int Version, int Column), int>());
 
@@ -47,6 +53,7 @@ internal static partial class ApprovedReadsMark
         var columns = versions
             .SelectMany(v => v.Value.Columns.Where(c => ids.Contains(c.Id)).Select(c => (c.Id, c.TableDefId, Version: v.Key)))
             .ToList();
+        var layouts = versions.Values.SelectMany(v => v.Tables).DistinctBy(t => t.Id).ToDictionary(t => t.Id, t => t.LayoutKind);
         var others = ids.Except(columns.Select(c => c.Id)).ToList();
         if (others.Count > 0)
         {
@@ -55,16 +62,24 @@ internal static partial class ApprovedReadsMark
                     where others.Contains(c.Id)
                     join t in db.TableDefs.AsNoTracking() on c.TableDefId equals t.Id
                     join s in db.SheetDefs.AsNoTracking() on t.SheetDefId equals s.Id
-                    select new { c.Id, c.TableDefId, s.TemplateVersionId })
+                    select new { c.Id, c.TableDefId, s.TemplateVersionId, t.LayoutKind })
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
             columns.AddRange(found.Select(c => (c.Id, c.TableDefId, c.TemplateVersionId)));
+            foreach (var column in found)
+            {
+                layouts[column.TableDefId] = column.LayoutKind;
+            }
         }
+
+        HashSet<int> ByMonth(IReadOnlyDictionary<int, int> common)
+            => [.. columns.GroupBy(c => common.GetValueOrDefault(c.Id, c.Id))
+                .Where(c => c.All(x => layouts.GetValueOrDefault(x.TableDefId) == Domain.Enums.TableLayoutKind.Static)).Select(c => c.Key)];
 
         var tables = columns.GroupBy(c => (c.Version, c.TableDefId)).ToList();
         if (!tables.Exists(t => versions.Keys.Any(v => v != t.Key.Version)))
         {
-            return SameColumns.None;
+            return SameColumns.None with { ByMonth = ByMonth(SameColumns.None.Common) };
         }
 
         var renames = await VersionCounterpart.RenamesAsync(columnRenames, documentId, ct).ConfigureAwait(false);
@@ -107,6 +122,6 @@ internal static partial class ApprovedReadsMark
             ofVersions[(versionId, common[id])] = id;
         }
 
-        return new SameColumns(common.Where(c => c.Key != c.Value).ToDictionary(c => c.Key, c => c.Value), ofVersions);
+        return new SameColumns(common.Where(c => c.Key != c.Value).ToDictionary(c => c.Key, c => c.Value), ofVersions) { ByMonth = ByMonth(common) };
     }
 }
