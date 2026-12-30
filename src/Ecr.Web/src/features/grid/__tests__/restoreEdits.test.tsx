@@ -572,6 +572,35 @@ describe('fx-e2e-grid-unload-leave: the answer to the last request was seen by n
   );
 
   it(
+    'a value typed anew before "Restore" is not replaced by the old one; the other cell is restored',
+    async () => {
+      stubServer(Owner, true);
+      const { unmount } = renderHook(() => useDocumentPending(DocumentId, Owner), { wrapper });
+      const edit = { rowKey: 'r1', isEmpty: false, baseVersion: BaseVersion, before: null };
+      putPendingEdit(TableInstanceId, PeriodKey, { ...edit, columnCode: 'A', value: '5' });
+      putPendingEdit(TableInstanceId, PeriodKey, { ...edit, columnCode: 'B', value: '7' });
+      window.dispatchEvent(new Event('beforeunload', { cancelable: true }));
+      window.dispatchEvent(new Event('pagehide'));
+      cancelAutosave();
+      unmount();
+      resetPending();
+      cleanup();
+
+      show(`/documents/${String(DocumentId)}`);
+      await documentShown();
+      await screen.findByTestId('notice-restore-edits', {}, { timeout: SettleTimeout });
+      putPendingEdit(TableInstanceId, PeriodKey, { ...edit, columnCode: 'A', value: '8' });
+      fireEvent.click(screen.getByRole('button', { name: '⟦document.restoreEdits.apply⟧' }));
+      await screen.findByTestId('notice-restore-result', {}, { timeout: SettleTimeout });
+
+      // ⛔ Mutation: put the trace over what is in the store - A is '5' again.
+      expect(pendingValues()).toEqual([['A', '8', BaseVersion], ['B', '7', BaseVersion]]);
+      expect(traceKeys(sessionStorage)).toEqual([]);
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
     'someone else changed the cell: both values are shown, the trace waits for the answer, "Keep mine" writes',
     async () => {
       stubServer(Owner, true);
