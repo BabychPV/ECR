@@ -85,7 +85,7 @@ public sealed class DocumentDeletionOwnKeysTests(SqlServerFixture sql)
             var cells = 0;
             var stopped = await Record.ExceptionAsync(
                 async () => cells = await new DocumentDeletionStore(db).DeleteAsync(mine.DocumentId, CancellationToken.None));
-            Assert.False(stopped is SqlException { Number: LockTimeout }, "the deletion waited for a cell of another project");
+            Assert.False(stopped?.GetBaseException() is SqlException { Number: LockTimeout }, "the deletion waited for a cell of another project");
             Assert.Null(stopped);
             Assert.True(cells >= OwnRows * mine.ColumnDefIds.Count, $"{cells} cells deleted");
 
