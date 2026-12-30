@@ -114,6 +114,11 @@ function IssueCount({ errors, warnings, inexact, named }: { readonly errors: num
             {t('documents.issuesLabel')}
           </Text>
           {pill}
+          {inexact !== null && (
+            <Text span size="xs" c="dimmed" aria-hidden="true">
+              ·
+            </Text>
+          )}
         </Group>
         {inexact !== null && (
           <Text span size="xs" c="dimmed" data-issues-inexact="">

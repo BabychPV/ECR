@@ -198,6 +198,14 @@ test.describe('documentsBoardCard F385: the marks stay in the card', () => {
           await page.screenshot({ path: info.outputPath(`board-${language}-${more ? '6' : '5'}-${String(width)}.png`), fullPage: true });
           expect.soft(await marksOutside(page, '[data-board-card]'), `${String(width)} px: marks`).toEqual([]);
           expect.soft(await namesSqueezed(page), `${String(width)} px: the person`).toEqual([]);
+          if (width === 1366 && !more) {
+            const broken = await page.locator('[data-issues-inexact]').evaluateAll((words) => words.filter((word) => {
+              const [own, number] = [word.getBoundingClientRect(), word.parentElement?.querySelector('[data-issue-count]')?.getBoundingClientRect()];
+
+              return number === undefined || own.top > number.bottom || own.height > 1.7 * parseFloat(getComputedStyle(word).lineHeight);
+            }).map((word) => word.textContent));
+            expect.soft(broken, '1366 px: the issues are one line').toEqual([]);
+          }
         }
       });
     }

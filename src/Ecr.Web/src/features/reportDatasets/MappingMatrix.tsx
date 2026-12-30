@@ -341,7 +341,8 @@ const AddColumnRow = memo(function AddColumnRow({
 
   return (
     <Table.Tfoot>
-      <Table.Tr>
+      {/* The last row of a table body has no line under it. */}
+      <Table.Tr style={{ borderTop: '1px solid var(--table-border-color)' }}>
         {bulk && <Table.Td />}
         <Table.Td>
           <TextInput
