@@ -17,13 +17,19 @@ namespace Ecr.Infrastructure.Caching;
 /// </para>
 /// </remarks>
 /// <param name="time">Clock of the lifetime.</param>
-/// <param name="maxBytes">Memory of all answers together, about; the shared one is always kept, the others make room for it.</param>
+/// <param name="maxBytes">Memory of all answers together, about; the shared one is always kept, the others make room for it, down to a tenth.</param>
 /// <param name="logger">Hears of searches and their failures: how many parts, never what was found.</param>
 public sealed partial class PermitTaskPlacesCache(
     TimeProvider time, long maxBytes = PermitTaskPlacesCache.MaxBytes, ILogger<PermitTaskPlacesCache>? logger = null) : IPermitTaskPlacesCache, IDisposable
 {
     /// <summary>Memory held at most, about.</summary>
     public const long MaxBytes = 20_000_000;
+
+    /// <summary>
+    /// The part of the memory that is always left to the looks of single readers. Without it, shared places that fill the memory would send who has handed over a
+    /// document to a new look with every number they ask for.
+    /// </summary>
+    private const int PartOfLooks = 10;
 
     /// <summary>From this number of different questions within <see cref="Lifetime"/> one search over all projects is cheaper: it costs as much as some five looks.</summary>
     public const int SetsForShared = 5;
@@ -396,7 +402,7 @@ public sealed partial class PermitTaskPlacesCache(
         }
 
         DropWhere(h => string.Equals(h.Question, held.Question, StringComparison.Ordinal));
-        if (held.Size > maxBytes)
+        if (held.Size > RoomOfLooks)
         {
             return;
         }
@@ -408,9 +414,12 @@ public sealed partial class PermitTaskPlacesCache(
         MakeRoom();
     }
 
+    /// <summary>Memory for the looks: what the shared places leave, but never less than their part.</summary>
+    private long RoomOfLooks => Math.Max(maxBytes - (_shared?.Size ?? 0), maxBytes / PartOfLooks);
+
     private void MakeRoom()
     {
-        while (_held.First is { } oldest && _bytes + (_shared?.Size ?? 0) > maxBytes)
+        while (_held.First is { } oldest && _bytes > RoomOfLooks)
         {
             Drop(oldest);
         }

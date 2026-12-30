@@ -385,6 +385,29 @@ public sealed class PermitTaskPlacesCacheTests
         Assert.InRange(cache.BytesHeld, 100 * 120, 100 * 200);
     }
 
+    /// <summary>Shared places that are larger than the whole memory leave the looks a tenth of it: an exact answer is kept, the oldest go first.</summary>
+    [Fact]
+    public async Task Shared_places_that_fill_the_memory_leave_room_for_the_exact_answer_of_a_reader()
+    {
+        var one = await SizeAsync(1);
+        var clock = new Clock();
+        using var cache = new PermitTaskPlacesCache(clock, maxBytes: one * 25) { Patience = Long };
+        await SharedAsync(cache, search: new Search(100));
+        var shared = cache.BytesHeld;
+        Assert.True(shared > one * 25);
+
+        var exact = Look(1);
+        cache.Replace("a", State, exact, clock.Now);
+        Assert.Same(exact, await OwnAsync(cache, "a"));
+
+        cache.Replace("huge", State, Look(3), clock.Now);
+        cache.Replace("b", State, Look(1), clock.Now);
+        Assert.Same(exact, await OwnAsync(cache, "a"));
+        cache.Replace("c", State, Look(1), clock.Now);
+        Assert.Null(await OwnAsync(cache, "a"));
+        Assert.Equal(shared + (one * 2), cache.BytesHeld);
+    }
+
     /// <summary>A thousand permits in a thousand documents each: a million places are kept as numbers.</summary>
     [Fact]
     public async Task A_million_places_take_four_million_bytes()
