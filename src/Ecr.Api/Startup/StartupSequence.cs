@@ -148,12 +148,11 @@ public static partial class StartupSequence
         Lap(logger, lap, "4d' виведені правила скриптів");
 
         // 4e) ✎ fx-calc-subject-recalc-triggers (AC-1): ребра cfg.RegistryUse версій-скриптів, опублікованих поза обробником
-        //     публікації (провізія). Ідемпотентно — лише версії без жодного ребра; сам не кидає (збій — у журнал).
-        await new MethodologyRegistryUseBackfill(db, logger).RunAsync(CancellationToken.None).ConfigureAwait(false);
-
+        //     публікації (провізія). Ідемпотентно — лише версії без жодного ребра.
         // 4f) ✎ no-hardcode PR3: таблиця / довідник R у ребрах DOCVALUE (cfg.FormulaDependency) — формулам, записаним до PR3, і
-        //     опублікованим версіям методологій. Ідемпотентно (лише неописані ребра / версії без ребер); сам не кидає.
-        await new SourceReadEdgesBackfill(db, logger).RunAsync(CancellationToken.None).ConfigureAwait(false);
+        //     опублікованим версіям методологій. Ідемпотентно (лише неописані ребра / версії без ребер).
+        //     F374: neither stops the start; what fails is repeated by the sweep of the service.
+        await ReadersStartupStep.AddAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
 
         Lap(logger, lap, "4e ребра довідників скриптів");
 
@@ -270,7 +269,7 @@ public static partial class StartupSequence
 
         // 5c) fx-registry-use-complete: which registries the versions published before this rule read. Too long for the start (42 s for 210
         //     versions): one job, only while something is left. After step 5, so that the new job isn't taken for an abandoned one.
-        await RegistryUseCompletionBackfill.QueueAtStartAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
+        await ReadersStartupStep.QueueCompletionAsync(app.Services, logger, CancellationToken.None).ConfigureAwait(false);
 
         // 5d) fx-month-rows-two-numbers: the months of the rows of year tables, once after the update. Here and not in a job: before the first
         //     request, so that no one saves by the old layout; the worker does the same before its jobs. At most 20 seconds, once a build.

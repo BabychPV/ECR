@@ -71,39 +71,31 @@ public sealed partial class RegistryUseCompletionBackfill(
 
     /// <summary>
     /// The step of the start: one read of the state, and the work goes to a job (<see cref="IRegistryUseCompletionJob"/>) if something is left:
-    /// on 210 versions it takes more than 40 seconds, and nobody has to wait for it. ⛔ No failure stops the start.
+    /// on 210 versions it takes more than 40 seconds, and nobody has to wait for it.
     /// </summary>
     /// <param name="services">Root services.</param>
     /// <param name="logger">Log of the start.</param>
     /// <param name="ct">Cancellation.</param>
-    /// <returns>Whether a job was queued.</returns>
+    /// <returns><c>false</c> - there is nothing to do. A failure is thrown: the caller lets the start go on, and repeats the step (F374).</returns>
     public static async Task<bool> QueueAtStartAsync(IServiceProvider services, ILogger logger, CancellationToken ct)
     {
-        try
+        await using var scope = services.CreateAsyncScope();
+        var state = await RegistryUseCompletionState
+            .ReadAsync(scope.ServiceProvider.GetRequiredService<EcrDbContext>(), RegistryUseCompletionState.Key, ct).ConfigureAwait(false);
+        if (!HasWork(state, CurrentRevision))
         {
-            await using var scope = services.CreateAsyncScope();
-            var state = await RegistryUseCompletionState
-                .ReadAsync(scope.ServiceProvider.GetRequiredService<EcrDbContext>(), RegistryUseCompletionState.Key, ct).ConfigureAwait(false);
-            if (!HasWork(state, CurrentRevision))
+            if (state is { } known && GivenUpNames(known) is { Count: > 0 } names)
             {
-                if (state is { } known && GivenUpNames(known) is { Count: > 0 } names)
-                {
-                    LogGivenUp(logger, names.Count, MaxTries, Names(names), RegistryUseCompletionState.Key);
-                }
-
-                return false;
+                LogGivenUp(logger, names.Count, MaxTries, Names(names), RegistryUseCompletionState.Key);
             }
 
-            await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>()
-                .EnqueueCoalescedAsync<IRegistryUseCompletionJob>(IRegistryUseCompletionJob.Target, payload: null, ct).ConfigureAwait(false);
-            LogQueued(logger);
-            return true;
-        }
-        catch (Exception ex) when (!ct.IsCancellationRequested)
-        {
-            LogStopped(logger, ex.GetType().Name, ex.Message);
             return false;
         }
+
+        await scope.ServiceProvider.GetRequiredService<IBackgroundJobScheduler>()
+            .EnqueueCoalescedAsync<IRegistryUseCompletionJob>(IRegistryUseCompletionJob.Target, payload: null, ct).ConfigureAwait(false);
+        LogQueued(logger);
+        return true;
     }
 
     /// <summary>

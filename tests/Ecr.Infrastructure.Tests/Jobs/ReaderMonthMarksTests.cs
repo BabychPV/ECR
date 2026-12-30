@@ -174,11 +174,12 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
     }
 
     /// <summary>
-    /// The second edit finds the mark of the first. While a calculation waits it writes its own: the run may have started before the edit.
-    /// A run that starts later takes the mark away, and the next edit marks again.
+    /// The second edit finds the mark of the first, also while a calculation of the document waits: it has read nothing yet. While it runs, a month of it may
+    /// have its start already, not its row yet, and the cells of the year from before the edit: the edit marks again. A run that starts later takes the
+    /// mark of its month away, and the next edit marks every month again. Mutation: the running job not asked for - red.
     /// </summary>
     [Fact]
-    public async Task One_mark_is_enough_until_a_calculation_waits_or_has_run()
+    public async Task One_mark_is_enough_until_a_calculation_has_run()
     {
         var s = await ArrangeAsync();
         await EditAsync(s, s.Common);
@@ -187,34 +188,49 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
 
         await QueueAsync(s, "Queued");
         await EditAsync(s, s.Common);
+        Assert.Equal(LaterMonths, await MarkedAsync(s));
+
+        await QueueAsync(s, "Running");
+        await EditAsync(s, s.Common);
         Assert.Equal([Feb, Feb, Mar, Mar], await MarkedAsync(s));
 
         await QueueAsync(s, "Succeeded");
+        await EditAsync(s, s.Common);
+        Assert.Equal([Feb, Feb, Mar, Mar], await MarkedAsync(s));
+
         await CalculateAsync(s, Mar, EditAt.AddDays(1));
         Assert.False(await StaleAsync(s, Mar));
         await EditAsync(s, s.Common, at: EditAt.AddDays(2));
-        Assert.Equal([Feb, Feb, Mar, Mar, Mar], await MarkedAsync(s));
+        Assert.Equal([Feb, Feb, Feb, Mar, Mar, Mar], await MarkedAsync(s)); // February too, once: the last start of the whole year counts.
         Assert.True(await StaleAsync(s, Mar));
     }
 
     /// <summary>
     /// Jobs that never calculate this document wait without naming a document: the recalculation of another project (known by its target, by
     /// its payload, or by the id in the queue in memory) or document, one that names nothing, and a job of another kind. The mark is written
-    /// once however many of them there are. A recalculation of the own project or document may have started before the edit: the mark is
-    /// written again.
+    /// once however many of them there are, and so it is while a recalculation of the document itself waits. One of the own project that names no document may
+    /// be a single piece, which writes its rows late: the mark is written again. The numbers of a run are written without the lock of the journal, so
+    /// for them the recalculation of the document counts too. Mutations: project jobs not asked - "target", "payload" and "memory" of the own project are red;
+    /// the jobs of the document asked for an edit too - its own are; a document 0 taken for one - "zero" is.
     /// </summary>
+    /// <param name="known">How the job tells what it calculates.</param>
+    /// <param name="other">Not 0 - another project or document.</param>
+    /// <param name="again">An edit marks again.</param>
+    /// <param name="ofRun">The numbers of a run mark again.</param>
     [Theory]
-    [InlineData("target", 1, false)]
-    [InlineData("payload", 1, false)]
-    [InlineData("memory", 1, false)]
-    [InlineData("kind", 0, false)]
-    [InlineData("target", 0, true)]
-    [InlineData("payload", 0, true)]
-    [InlineData("memory", 0, true)]
-    [InlineData("document", 1, false)]
-    [InlineData("document", 0, true)]
-    [InlineData("unnamed", 0, false)]
-    public async Task Only_a_waiting_calculation_of_this_document_makes_an_edit_mark_again(string known, int other, bool again)
+    [InlineData("target", 1, false, false)]
+    [InlineData("payload", 1, false, false)]
+    [InlineData("memory", 1, false, false)]
+    [InlineData("kind", 0, false, false)]
+    [InlineData("target", 0, true, true)]
+    [InlineData("payload", 0, true, true)]
+    [InlineData("memory", 0, true, true)]
+    [InlineData("document", 1, false, false)]
+    [InlineData("document", 0, false, true)]
+    [InlineData("payload of document", 0, false, true)]
+    [InlineData("unnamed", 0, false, false)]
+    [InlineData("zero", 0, true, true)]
+    public async Task Only_a_waiting_calculation_that_may_not_be_seen_makes_a_change_mark_again(string known, int other, bool again, bool ofRun)
     {
         var s = await ArrangeAsync();
         await using var db = s.Builder.CreateContext();
@@ -228,19 +244,32 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         var ofDocument = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>($"doc{(other == 0 ? s.Doc.DocumentId : s.Doc.DocumentId * 10)}-p{Feb}");
         var jobId = known switch { "memory" => $"{target}~{id}", "document" => $"{ofDocument}~{id}", _ => $"rm-{id}" };
         var targetKey = known == "target" ? $"{target}-{id}" : null;
-        var payload = known == "payload" ? $$"""{"projectId":{{named}}}""" : null;
+        var payload = known switch
+        {
+            "payload" => $$"""{"projectId":{{named}}}""",
+            "zero" => $$"""{"projectId":{{named}},"documentId":0}""",
+            "payload of document" => $$"""{"projectId":{{named}},"documentId":{{s.Doc.DocumentId}}}""",
+            _ => null,
+        };
+        long? document = known == "zero" ? 0 : null;
         await EditAsync(s, s.Common);
         Assert.Equal(LaterMonths, await MarkedAsync(s));
 
         await db.Database.ExecuteSqlAsync(
             $"""
-            INSERT INTO itg.JobProgress (JobId, JobCode, State, [Percent], TargetKey, Payload, StartedAt, UpdatedAt)
-            VALUES ({jobId}, {code}, N'Queued', 0, {targetKey}, {payload}, SYSUTCDATETIME(), SYSUTCDATETIME())
+            INSERT INTO itg.JobProgress (JobId, JobCode, State, [Percent], DocumentId, TargetKey, Payload, StartedAt, UpdatedAt)
+            VALUES ({jobId}, {code}, N'Queued', 0, {document}, {targetKey}, {payload}, SYSUTCDATETIME(), SYSUTCDATETIME())
             """);
         try
         {
             await EditAsync(s, s.Common);
-            Assert.Equal(again ? [Feb, Feb, Mar, Mar] : LaterMonths, await MarkedAsync(s));
+            var after = await MarkedAsync(s);
+            Assert.Equal(again ? [Feb, Feb, Mar, Mar] : LaterMonths, after);
+
+            await using var ofTheRun = s.Builder.CreateContext();
+            await Marks(ofTheRun, s, metadata: await MetadataAsync(s)).OnRunChangedAsync(
+                s.Doc.DocumentId, Jan, [s.Common], jobId: null, year: null, CancellationToken.None);
+            Assert.Equal(ofRun ? LaterMonths.Length : 0, (await MarkedAsync(s)).Count - after.Count);
         }
         finally
         {
@@ -531,11 +560,16 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         run.MakeCurrent();
         db.CalculationRuns.Add(run);
         await db.SaveChangesAsync();
+        await AddResultAsync(db, s, run);
+    }
+
+    private static async Task AddResultAsync(EcrDbContext db, Scenario s, CalculationRun run)
+    {
         var unit = await db.Units.Select(u => u.Id).FirstAsync();
         await db.Database.ExecuteSqlAsync(
             $"""
              INSERT INTO calc.CalculationResult (Id, CalculationRunId, MethodologyVersionId, PeriodKey, DocumentId, SourceRowKey, OutputCode, Value, UnitId)
-             VALUES (NEXT VALUE FOR calc.CalculationResultSeq, {run.Id}, {s.MethodologyVersionId}, {period}, {s.Doc.DocumentId}, N'row', N'OUT', 1, {unit})
+             VALUES (NEXT VALUE FOR calc.CalculationResultSeq, {run.Id}, {s.MethodologyVersionId}, {run.PeriodKey}, {s.Doc.DocumentId}, N'row', N'OUT', 1, {unit})
              """);
     }
 

@@ -324,6 +324,7 @@ public sealed class GetJobStatusHandler(
                 : null,
             // D-464: блок ліміту видалення синку подій — теж із сирого конверта.
             EventRemovalBlocked = SourceEvents.SourceEventSyncOutcome.RemovalBlockOf(status.State, status.Message),
+            WaitsForPerson = JobGivenUp.Is(status.State, status.Error) ? true : null,
         };
     }
 
@@ -1130,7 +1131,7 @@ public sealed class CancelJobHandler(
         // ⚠ Стан перевіряється ПІСЛЯ права: «задача вже завершилась» — це
         // відомість про чужу задачу, і віддавати її тому, хто не має права її
         // бачити, означало б зробити з 409 оракул існування.
-        if (!Active.Contains(status.State, StringComparer.Ordinal))
+        if (!Active.Contains(status.State, StringComparer.Ordinal) && !JobGivenUp.Is(status.State, status.Error))
         {
             throw new BusinessRuleException(
                 NotActiveErrorCode,

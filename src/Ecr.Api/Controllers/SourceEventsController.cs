@@ -109,9 +109,9 @@ public sealed class SourceEventsController(
     /// <param name="body">
     /// D-464: підтвердити масове видалення зниклих у PI подій, заблоковане лімітом «повної звірки»
     /// (<c>max(10, 20 %)</c>, не більше 200 за мапінг, усі рядки вікна — завжди; <c>JobStatus.eventRemovalBlocked</c>
-    /// попереднього прогону). ✎ Аудит 31.10 (G3): <c>confirmRemovals</c> — мапінги й кандидати з
-    /// <c>eventRemovalBlocked.perMap</c>, тобто саме те, що людина бачила; задача видаляє понад ліміт лише в них і
-    /// лише коли кандидатів не більше. Порожнє тіло — звичайний синк. Право те саме, слід — у журналі структурних змін
+    /// of the previous run). <c>confirmRemovals</c> is <c>eventRemovalBlocked.perMap</c> unchanged, that is what the person has seen: beyond the limit
+    /// the job removes only in these mappings, and only when exactly these rows are missing. Without <c>rows</c> nothing is removed beyond the limit.
+    /// An empty body is an ordinary synchronization. The same permission; the trace is in the journal of structure changes
     /// (<c>SourceEventRemovalConfirmed</c>).
     /// </param>
     /// <param name="ct">Скасування.</param>

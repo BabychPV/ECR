@@ -8,7 +8,14 @@ using Microsoft.Extensions.Logging.Abstractions;
 namespace Ecr.Api.Startup;
 
 /// <summary>Whether <see cref="LeftBehindJobsStartupStep"/> has to be repeated, and when.</summary>
-public sealed class LeftBehindJobsStatus : StartupRetryStatus;
+public sealed class LeftBehindJobsStatus : StartupRetryStatus
+{
+    /// <summary>
+    /// Jobs of another server are closed, but not queued yet: it may still come back (<see cref="QuartzDelayedJobStore.OtherServerSilence"/>). No failure,
+    /// and every sweep looks again: none closes them a second time.
+    /// </summary>
+    public bool OthersWait { get; set; }
+}
 
 /// <summary>
 /// What the previous process of this machine left behind: its jobs are closed (nobody does them any more), and those that were waiting for their time go
@@ -49,9 +56,14 @@ public static partial class LeftBehindJobsStartupStep
     public static Task RetryAsync(IServiceProvider services, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(services);
-        return services.GetService<LeftBehindJobsStatus>() is { } status && status.Due(services.GetRequiredService<IClock>().UtcNow)
+        if (services.GetService<LeftBehindJobsStatus>() is not { } status)
+        {
+            return Task.CompletedTask;
+        }
+
+        return status.Due(services.GetRequiredService<IClock>().UtcNow)
             ? RunAsync(services, services.GetRequiredService<ILoggerFactory>().CreateLogger(typeof(LeftBehindJobsStartupStep)), ct)
-            : Task.CompletedTask;
+            : status is { OthersWait: true, Attempts: 0 } ? QueueClosedAsync(services, ct) : Task.CompletedTask;
     }
 
     /// <summary>
@@ -111,6 +123,11 @@ public static partial class LeftBehindJobsStartupStep
         var recovered = await QuartzDelayedJobRecovery
             .RecoverAsync(store, scheduler, scope.GetRequiredService<IClock>(), logger, ct)
             .ConfigureAwait(false);
+        if (scope.GetService<LeftBehindJobsStatus>() is { } status)
+        {
+            status.OthersWait = store.LeftForLater > 0;
+        }
+
         if (recovered > 0)
         {
             LogRecovered(logger, recovered);

@@ -112,6 +112,18 @@ public sealed partial class SourceCascadePendingGate(
                                    THEN LEFT(q.JobId, LEN(q.JobId) - 33) END) AS Tk) AS e
         """;
 
+    // The delayed recalculations whose process is gone, as rows `q` (F374): their rows are closed first and queued again after it, and in between the
+    // month still waits. Read in the same statement as the live jobs, so none is missed on its way from here to there. The table holds every delayed job of
+    // the queue in memory, hundreds after a big change: `jobs` says which rows are looked at before the row of any job is sought.
+    private static string LostJobsSql(string jobs) => """
+        (SELECT j.JobId, j.JobCode, j.TargetKey, j.Lane, N'Queued' AS [State], w.Payload, j.DocumentId
+           FROM itg.PendingDelayedJob AS w
+          CROSS APPLY (SELECT TOP (1) p.JobId, p.JobCode, p.TargetKey, p.Lane, p.DocumentId
+                         FROM itg.JobProgress AS p WITH (FORCESEEK (PK_JobProgress (JobId)))
+                        WHERE p.JobId = w.JobId AND p.[State] = 'Failed' AND p.Attempt IS NULL) AS j
+          WHERE w.JobCode = @recalcCode AND
+        """ + " " + jobs + ")";
+
     // ✎ Огляд b11-2 (A, урок 498: звужуємо лише БУДІННЯ, ТРИМАННЯ — завжди консервативне): УСІ живі задачі перерахунку й
     // формул документа — будь-яка ціль (каскад, залежні, натискання, -auto, -dependents-approved, прохід читача, задача формул
     // людини -formula-u{id}) і без цілі (постановка без цілі в Quartz): кожна з них переписує обчислені числа і будить читачів
@@ -133,6 +145,10 @@ public sealed partial class SourceCascadePendingGate(
          WHERE q.DocumentId = @doc AND q.DocumentId IS NOT NULL AND q.[State] IN ('Queued', 'Running')
            AND (q.JobCode IN (@recalcCode, @formulaCode) OR e.Tk LIKE @recalcLike OR e.Tk LIKE @formulaLike
                 OR (e.Tk LIKE @refreshLike AND q.CreatedAt > DATEADD(MINUTE, -@refreshMinutes, SYSUTCDATETIME())))
+        """ + (inMemory
+            ? "\nUNION ALL\nSELECT N'R', e.Tk, q.[State], q.Payload, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL\n  FROM " + LostJobsSql("(w.JobId LIKE @recalcLike OR " + NamesNoDocumentSql + ")") + " AS q\n"
+                + EffectiveTarget + "\n WHERE q.DocumentId = @doc"
+            : "") + "\n" + """
         UNION ALL
         SELECT N'M', months.TargetKey, months.[State], NULL, NULL, NULL, NULL, NULL, @doc, months.PeriodKey / 100, NULL, NULL, NULL
           FROM (
@@ -192,6 +208,16 @@ public sealed partial class SourceCascadePendingGate(
         + $" WHERE o.DispatchedAt IS NULL AND o.ClaimedUntil IS NOT NULL AND o.Kind IN (@partKind, @publishKind, @markKind, {ProjectRecalcIntents.Kinds}"
         + (withSources ? $", {SourceApprovalIntents.Kinds}) AND (o.Kind NOT IN ({ProjectRecalcIntents.Kinds}) OR {ProjectRecalcIntents.OfProjects})" : ")");
 
+    private static readonly string AnyRecalcLike = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>("doc") + "%";
+
+    // A stored recalculation whose name has no document (`project{id}-...`, or no target at all): any may be the one, only its job says of which document
+    // it is. Ranges of the names of recalculations, so the index finds them and the stored jobs of other kinds, with their long payloads, are not read.
+    // Between the two ranges are the names `doc{number}`: digits are before letters in every collation. A target that begins with `doc` and a sign
+    // would be there too and not be found; no code makes one.
+    private static readonly string NamesNoDocumentSql =
+        $"((w.JobId >= N'{nameof(IRecalculationJob)}' AND w.JobId < N'{AnyRecalcLike[..^1]}')"
+        + $" OR (w.JobId >= N'{AnyRecalcLike[..^1]}a' AND w.JobId < N'{nameof(IRecalculationJob)[..^1]}c'))";
+
     private static readonly string CascadeSql = Cascade(inMemory: false);
 
     private static readonly string InMemoryCascadeSql = Cascade(inMemory: true);
@@ -215,7 +241,6 @@ public sealed partial class SourceCascadePendingGate(
         """;
 
     // ⛔ Огляд b9: ціль у черзі в базі — `{тип задачі}~{ціль}` (DbBackgroundJobScheduler.TargetKeyOf).
-    private static readonly string AnyRecalcLike = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>("doc") + "%";
     private static readonly string AnyFormulaLike = DbBackgroundJobScheduler.TargetKeyOf<IFormulaRecalculationJob>("doc") + "%-formula%";
     private static readonly string SourceChangeLike =
         DbBackgroundJobScheduler.TargetKeyOf<IRegistryImpactRecalculationJob>("source-change-b") + "%";
@@ -247,7 +272,7 @@ public sealed partial class SourceCascadePendingGate(
     // Only the chosen source documents of the consumer (@sourceDocuments) are asked for, in the second reading: with every document whose
     // template may be a source, the price grew with the documents of the project that wait. TOP inside of APPLY keeps the order: `<> @doc`
     // alone lets the server start from all the live jobs and open the job and the document of each.
-    private static readonly string DocumentLinksSql = """
+    private static string DocumentLinksSql(bool inMemory) => """
         SELECT N'U', e.Tk, q.[State],
                CASE WHEN q.JobCode = @formulaCode OR e.Tk LIKE N'{formula}' THEN q.Payload END,
                @t, CAST(@kind AS int), COALESCE(sd.TemplateId, main.TemplateId),
@@ -258,7 +283,7 @@ public sealed partial class SourceCascadePendingGate(
           JOIN doc.Document AS sd WITH (FORCESEEK) ON sd.Id = chosen.Id
           CROSS APPLY (SELECT TOP (2147483647) j.JobId, j.JobCode, j.TargetKey, j.Lane, j.[State], j.Payload, j.DocumentId
                          FROM itg.JobProgress AS j WITH (INDEX(IX_JobProgress_Document_Active), FORCESEEK)
-                        WHERE j.DocumentId = sd.Id AND j.DocumentId IS NOT NULL AND j.[State] IN ('Queued', 'Running')) AS q
+                        WHERE j.DocumentId = sd.Id AND j.DocumentId IS NOT NULL AND j.[State] IN ('Queued', 'Running'){lost}) AS q
         {effective}
           CROSS APPLY (SELECT CASE WHEN ISJSON(q.Payload) = 1 THEN TRY_CAST(JSON_VALUE(q.Payload, '$.periodKey') AS int) END AS JsonPk,
                               CASE WHEN ISJSON(q.Payload) = 1 THEN TRY_CAST(JSON_VALUE(q.Payload, '$.year') AS int) END AS JsonYear,
@@ -270,19 +295,34 @@ public sealed partial class SourceCascadePendingGate(
          WHERE sd.Id <> @doc AND @t IS NOT NULL
            AND (q.JobCode IN (@recalcCode, @formulaCode) OR e.Tk LIKE N'{recalc}' OR e.Tk LIKE N'{formula}')
         """
+        .Replace(
+            "{lost}",
+            inMemory
+                ? " UNION ALL SELECT l.JobId, l.JobCode, l.TargetKey, l.Lane, l.[State], l.Payload, l.DocumentId FROM "
+                    + LostJobsSql("(w.JobId LIKE CONCAT(N'{recalcOf}', sd.Id, N'-%') OR " + NamesNoDocumentSql + ")") + " AS l WHERE l.DocumentId = sd.Id"
+                : "",
+            StringComparison.Ordinal)
         .Replace("{effective}", EffectiveTarget, StringComparison.Ordinal)
+        .Replace("{recalcOf}", AnyRecalcLike[..^1], StringComparison.Ordinal)
         .Replace("{recalc}", AnyRecalcLike, StringComparison.Ordinal)
         .Replace("{formula}", AnyFormulaLike, StringComparison.Ordinal);
 
     // `V` - some other document between the first and the last possible source has a live job: then the chosen sources are found and asked for
     // (DocumentLinksSql). The range may hold documents that are no source; that costs a second reading, never an answer.
-    private const string AnyDocumentJobSql = """
+    private static string AnyDocumentJobSql(bool inMemory) => """
         SELECT N'V', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
          WHERE @t IS NOT NULL
-           AND EXISTS (SELECT 1 FROM itg.JobProgress AS q WITH (INDEX(IX_JobProgress_Document_Active), FORCESEEK)
+           AND (EXISTS (SELECT 1 FROM itg.JobProgress AS q WITH (INDEX(IX_JobProgress_Document_Active), FORCESEEK)
                         WHERE q.DocumentId BETWEEN @firstSource AND @lastSource AND q.DocumentId IS NOT NULL AND q.DocumentId <> @doc
                           AND q.[State] IN ('Queued', 'Running'))
-        """;
+        """ + (inMemory
+            ? "\n                OR EXISTS (SELECT 1 FROM " + LostJobsSql(MayBeOfASourceSql) + " AS q WHERE q.DocumentId BETWEEN @firstSource AND @lastSource AND q.DocumentId <> @doc)"
+            : "") + ")";
+
+    // The document in the name of the job, `{type}~doc{id}-...`; a name without one is not decided here.
+    private static readonly string MayBeOfASourceSql = string.Create(
+        System.Globalization.CultureInfo.InvariantCulture,
+        $"(w.JobId LIKE N'{nameof(IRecalculationJob)}%' AND (w.JobId NOT LIKE N'{AnyRecalcLike}' OR ISNULL(TRY_CAST(SUBSTRING(w.JobId, {AnyRecalcLike.Length}, NULLIF(CHARINDEX(N'-', w.JobId, {AnyRecalcLike.Length}), 0) - {AnyRecalcLike.Length}) AS bigint), @firstSource) BETWEEN @firstSource AND @lastSource))");
 
     // The possible sources: documents of the project with a template of their own that is a source in the graph, and those without one when
     // the template of the project is. The index of the templates has the project in its key and the document at its end: only the documents asked for are
@@ -343,7 +383,7 @@ public sealed partial class SourceCascadePendingGate(
                 "IX_JobProgress_State_UpdatedAt",
                 "q.[State] IN ('Queued', 'Running') AND q.TargetKey IS NULL AND q.Lane IS NULL AND e.Tk IS NOT NULL", inMemory: true) + "\nUNION ALL\n"
             : "")
-        + AnyDocumentJobSql
+        + AnyDocumentJobSql(inMemory)
 
         // Kind K: keys of live project jobs (JobId in the payload column); their payload is read only when the consumer has sources.
         + "\nUNION ALL\nSELECT N'K', keys.TargetKey, keys.[State], keys.JobId, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL\n  FROM (\n"
@@ -356,9 +396,9 @@ public sealed partial class SourceCascadePendingGate(
         + "\nUNION ALL\n" + AnyPartSql
         + "\nUNION ALL\nSELECT N'T', NULL, NULL, NULL, @t, CAST(@kind AS int), NULL, NULL, NULL, NULL, NULL, NULL, NULL";
 
-    private static readonly string ExtendedWithSourcesSql = ExtendedSql + "\nUNION ALL\n" + SourcePartsSql + "\nUNION ALL\n" + DocumentLinksSql;
+    private static readonly string ExtendedWithSourcesSql = ExtendedSql + "\nUNION ALL\n" + SourcePartsSql + "\nUNION ALL\n" + DocumentLinksSql(inMemory: false);
 
-    private static readonly string InMemoryExtendedWithSourcesSql = InMemoryExtendedSql + "\nUNION ALL\n" + SourcePartsSql + "\nUNION ALL\n" + DocumentLinksSql;
+    private static readonly string InMemoryExtendedWithSourcesSql = InMemoryExtendedSql + "\nUNION ALL\n" + SourcePartsSql + "\nUNION ALL\n" + DocumentLinksSql(inMemory: true);
 
     /// <inheritdoc />
     public async Task<bool> SourceDataChangedAsync(long documentId, int periodKey, int? sheetDefId, long? sheetCopyId, CancellationToken ct)

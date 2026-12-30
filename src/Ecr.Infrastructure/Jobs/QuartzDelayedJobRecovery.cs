@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/QuartzDelayedJobRecovery.cs
 using System.Reflection;
 using System.Runtime.ExceptionServices;
+using System.Globalization;
 using System.Text.Json;
 using System.Text.Json.Nodes;
 using Ecr.Application.Ports;
@@ -36,6 +37,24 @@ public static partial class QuartzDelayedJobRecovery
     private static readonly TimeSpan ShortestDelay = TimeSpan.FromSeconds(3);
 
     /// <summary>
+    /// F372: the catalogue key of the reason of a job that is not started again by itself: the process has ended
+    /// <see cref="QuartzDelayedJobStore.MaxProcessEnds"/> times while it ran.
+    /// </summary>
+    public const string ProcessEndsTooOftenKey = JobGivenUp.Key;
+
+    /// <summary>The reason itself, for the list of jobs.</summary>
+    internal static readonly string ProcessEndsTooOften = JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
+        ProcessEndsTooOftenKey,
+        new Dictionary<string, string> { ["count"] = QuartzDelayedJobStore.MaxProcessEnds.ToString(CultureInfo.InvariantCulture) }));
+
+    /// <summary>
+    /// How long a job waits whose process has ended while it ran, by how often that was: if the job is the reason, the service stays up in between for a
+    /// person to see it.
+    /// </summary>
+    private static readonly TimeSpan[] AfterProcessEnd =
+        [TimeSpan.FromMinutes(1), TimeSpan.FromMinutes(5), TimeSpan.FromMinutes(15), TimeSpan.FromHours(1)];
+
+    /// <summary>
     /// Ставить знову осиротілі постановки. F347: a row goes only when the job it became has a row of its own, which stays until that job starts. Whatever
     /// fails before that, the row is there for the next time: at worst a job runs twice, it is never lost. While the first one waits there is no second:
     /// the target is the same, and the queue merges them.
@@ -59,8 +78,21 @@ public static partial class QuartzDelayedJobRecovery
 
         var recovered = 0;
         Exception? failure = null;
-        foreach (var row in await store.OrphansAsync(ct).ConfigureAwait(false))
+        foreach (var row in await store.OrphansAsync(clock.UtcNow, ct).ConfigureAwait(false))
         {
+            if (scheduler is QuartzJobScheduler quartz && await quartz.HoldsAsync(row.JobId, ct).ConfigureAwait(false))
+            {
+                continue; // its row was closed while the database was away, and this process has it still
+            }
+
+            if (QuartzDelayedJobStore.HasFailedHere(row.JobId))
+            {
+                // No process has ended: it has used up its attempts here, and only that could not be written. A person may start it again.
+                await store.DeleteAsync(row.JobId, ct).ConfigureAwait(false);
+                continue;
+            }
+
+            var ends = ProcessEndsOf(row.Payload) + (row.Started ? 1 : 0);
             var target = TargetOf(row.JobId);
             var type = JobTypeOf(row.JobCode);
             if (target is null || type is null)
@@ -76,8 +108,23 @@ public static partial class QuartzDelayedJobRecovery
             string jobId;
             try
             {
-                var delay = row.DueAt - clock.UtcNow;
-                using var payload = JsonDocument.Parse(type == typeof(ISourceEventSyncJob) ? WithoutConfirmedRemoval(row.Payload) : row.Payload);
+                if (row.Started && ends >= QuartzDelayedJobStore.MaxProcessEnds)
+                {
+                    var now = await store.GiveUpAsync(
+                            row.JobId, WithProcessEnds(row.Payload, QuartzDelayedJobStore.MaxProcessEnds), ProcessEndsTooOften, ct)
+                        .ConfigureAwait(false);
+                    if (now && logger is not null)
+                    {
+                        LogGivenUp(logger, row.JobId, QuartzDelayedJobStore.MaxProcessEnds);
+                    }
+
+                    continue;
+                }
+
+                // A job that has run is due already, whatever its row says: a person may have started it ahead of its time.
+                var delay = row.Started ? AfterProcessEnd[ends - 1] : row.DueAt - clock.UtcNow;
+
+                using var payload = JsonDocument.Parse(WithProcessEnds(row.Payload, 0));
                 var enqueue = EnqueueMethod.MakeGenericMethod(type);
                 var task = (Task<string>)enqueue.Invoke(
                     scheduler,
@@ -108,7 +155,7 @@ public static partial class QuartzDelayedJobRecovery
                 continue;
             }
 
-            if (!await store.ReplaceAsync(row.JobId, jobId, ct).ConfigureAwait(false))
+            if (!await store.ReplaceAsync(row.JobId, jobId, ends, ct).ConfigureAwait(false))
             {
                 // It joined a job that has no row, or one that runs and may have read the data before: neither outlives this process.
                 failure ??= new InvalidOperationException($"The delayed job {row.JobId} joined {jobId}, which is not stored; its row stays until the next attempt.");
@@ -123,21 +170,34 @@ public static partial class QuartzDelayedJobRecovery
         return recovered;
     }
 
-    /// <summary>
-    /// A person has confirmed the removal of the rows seen then. The job may have run already, and by now other rows may be gone from the source: the
-    /// second run asks again.
-    /// </summary>
-    /// <param name="payload">Payload of the stored job.</param>
-    private static string WithoutConfirmedRemoval(string payload)
+    /// <summary>How often a process has ended while this job ran.</summary>
+    /// <param name="payload">The stored payload.</param>
+    internal static int ProcessEndsOf(string payload)
     {
-        if (JsonNode.Parse(payload, new JsonNodeOptions { PropertyNameCaseInsensitive = true }) is not JsonObject request)
+        using var stored = JsonDocument.Parse(payload);
+        return stored.RootElement.ValueKind == JsonValueKind.Object
+               && stored.RootElement.TryGetProperty(QuartzDelayedJobStore.ProcessEndsProperty, out var ends) && ends.TryGetInt32(out var number)
+            ? number
+            : 0;
+    }
+
+    /// <summary>The payload with this number of ends; 0 - without any, as the job gets it.</summary>
+    /// <param name="payload">The stored payload.</param>
+    /// <param name="ends">How often a process has ended while the job ran.</param>
+    internal static string WithProcessEnds(string payload, int ends)
+    {
+        if (JsonNode.Parse(payload) is not JsonObject stored || (ends == 0 && !stored.ContainsKey(QuartzDelayedJobStore.ProcessEndsProperty)))
         {
             return payload;
         }
 
-        request.Remove(nameof(SourceEventSyncRequest.ConfirmRemoval));
-        request.Remove(nameof(SourceEventSyncRequest.ConfirmedRemovals));
-        return request.ToJsonString();
+        stored.Remove(QuartzDelayedJobStore.ProcessEndsProperty);
+        if (ends > 0)
+        {
+            stored[QuartzDelayedJobStore.ProcessEndsProperty] = ends;
+        }
+
+        return stored.ToJsonString();
     }
 
     /// <summary>Ціль із ключа задачі <c>Тип~ціль~GUID</c>; <c>null</c> — ключ без цілі.</summary>
@@ -169,6 +229,9 @@ public static partial class QuartzDelayedJobRecovery
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Delayed enqueue {JobId} ({JobCode}) not recovered: this version does not know the job, or its key has no target. Its row stays.")]
     private static partial void LogUnrecoverable(ILogger logger, string jobId, string jobCode);
+
+    [LoggerMessage(Level = LogLevel.Error, Message = "The process has ended {Count} times while job {JobId} ran. It is not queued again by itself: find out why the process ends, then start the job again on the page of jobs.")]
+    private static partial void LogGivenUp(ILogger logger, string jobId, int count);
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Could not re-enqueue delayed enqueue {JobId}. Its row stays, and the service tries again.")]
     private static partial void LogRecoverFailed(ILogger logger, string jobId, Exception ex);

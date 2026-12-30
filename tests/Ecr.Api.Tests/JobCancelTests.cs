@@ -43,10 +43,13 @@ public sealed class JobCancelTests
     /// <summary>Стан, який повертає підроблений планувальник; <c>CancelAsync</c> його змінює.</summary>
     private string _state = "Running";
 
+    /// <summary>The stored reason of the job.</summary>
+    private string? _error;
+
     public JobCancelTests()
     {
         _jobs.GetStatusAsync(JobId, Arg.Any<CancellationToken>())
-            .Returns(_ => new JobStatus(JobId, _state, 40, null, null));
+            .Returns(_ => new JobStatus(JobId, _state, 40, null, _error));
 
         // ⚠ Підробка ВЕДЕ СЕБЕ як адаптер: `QuartzJobAdapter` закриває прогін
         // станом `Cancelled` (`QuartzJobAdapter.cs:143`). Без цього тест
@@ -82,6 +85,39 @@ public sealed class JobCancelTests
 
         var after = await _jobs.GetStatusAsync(JobId, CancellationToken.None);
         Assert.Equal("Cancelled", after.State);
+    }
+
+    /// <summary>
+    /// F372: a job the service does not start again by itself is kept until a person decides, so it can be cancelled, with the same right. Any other
+    /// failed job is over.
+    /// </summary>
+    /// <param name="key">The catalogue key of the stored reason.</param>
+    /// <param name="encoded">It is stored as a message, not as a text.</param>
+    /// <param name="waits">It waits for a person.</param>
+    [Theory]
+    [Trait("Finding", "F372")]
+    [InlineData(JobGivenUp.Key, true, true)]
+    [InlineData("jobs.applicationRestarted", true, false)]
+    [InlineData(JobGivenUp.Key, false, false)]
+    public async Task A_failed_job_that_waits_for_a_person_can_be_cancelled(string key, bool encoded, bool waits)
+    {
+        (_state, _error) = ("Failed", encoded ? JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(key)) : key);
+        WithoutPermission(Stranger);
+        await Assert.ThrowsAsync<AccessDeniedException>(() => Handler().HandleAsync(JobId, CancellationToken.None));
+
+        WithPermissions(Stranger, CancelJobHandler.ForeignJobPermission + ",System.ViewHealth");
+        var status = await new GetJobStatusHandler(_jobs, _access, _user, new FakeUiStringCatalog()).HandleAsync(JobId, CancellationToken.None);
+        Assert.Equal(waits ? true : null, status!.WaitsForPerson);
+        if (waits)
+        {
+            await Handler().HandleAsync(JobId, CancellationToken.None);
+        }
+        else
+        {
+            await Assert.ThrowsAsync<BusinessRuleException>(() => Handler().HandleAsync(JobId, CancellationToken.None));
+        }
+
+        await _jobs.Received(waits ? 1 : 0).CancelAsync(JobId, Arg.Any<CancellationToken>());
     }
 
     /// <summary>Завершену задачу скасовувати нічого — <c>409</c>, не <c>202</c>.</summary>

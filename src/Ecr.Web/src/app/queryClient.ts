@@ -1,3 +1,4 @@
+import { followMovingReads } from '@/shared/polling/movingReads';
 import { randomJittered } from '@/shared/polling/pollBackoff';
 import { MutationCache, QueryClient } from '@tanstack/react-query';
 import { applySliceCachePolicy } from '@/features/grid/sliceCachePolicy';
@@ -91,6 +92,13 @@ export function createQueryClient(): QueryClient {
    * що з'являться пізніше.
    */
   applySliceCachePolicy(client);
+
+  // F380: the `409` of a project that is being moved passes by itself and is waited out; `retry` above goes on refusing every other 4xx.
+  // ⚠ What reads the page anew knows the grid, so it is no part of the entry chunk; if it does not come (a new release), all is read.
+  followMovingReads(client, async (over) => {
+    const after = await import('@/features/documents/afterMove').catch(() => null);
+    await (after === null ? client.invalidateQueries({ predicate: (query) => !over.held(query) }) : after.readAfterMove(client, over));
+  });
 
   return client;
 }

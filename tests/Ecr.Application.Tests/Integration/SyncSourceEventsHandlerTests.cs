@@ -106,6 +106,8 @@ public sealed class SyncSourceEventsHandlerTests
             () => Sync().HandleAsync(EntityId, default, [new SourceEventRemovalConfirmation(0, 3)]));
         await Assert.ThrowsAsync<BusinessRuleException>(
             () => Sync().HandleAsync(EntityId, default, [new SourceEventRemovalConfirmation(12, 0)]));
+        await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Sync().HandleAsync(EntityId, default, [new SourceEventRemovalConfirmation(12, 3, "longer than any")]));
         await _jobs.DidNotReceiveWithAnyArgs().EnqueueCoalescedAsync<ISourceEventSyncJob>(default!, default, default);
 
         // Звичайна постановка прапора не несе (розклад і збір його не ставлять).
@@ -145,6 +147,7 @@ public sealed class SyncSourceEventsHandlerTests
                 && r.ChangedAt == now
                 && r.CorrelationId == "corr-1"
                 && r.NewJson!.Contains("job-1", StringComparison.Ordinal)
+                && r.NewJson.Contains("Ab3dE9_x", StringComparison.Ordinal)
                 && r.ChangeReason!.Contains("integrationAudit.sourceEventRemovalConfirmed", StringComparison.Ordinal)),
             Arg.Any<CancellationToken>());
 
@@ -155,7 +158,7 @@ public sealed class SyncSourceEventsHandlerTests
     }
 
     /// <summary>Блок, який людина бачила: мапінг 12, 37 кандидатів.</summary>
-    private static readonly SourceEventRemovalConfirmation[] Shown = [new(12, 37)];
+    private static readonly SourceEventRemovalConfirmation[] Shown = [new(12, 37, "Ab3dE9_x")];
 
     private SyncSourceEventsHandler Sync() => new(_sources, _maps, _jobs, _access, _user, _audit, _clock);
 

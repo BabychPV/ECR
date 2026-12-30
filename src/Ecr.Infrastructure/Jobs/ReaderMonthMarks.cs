@@ -460,14 +460,32 @@ public sealed partial class ReaderMonthMarks(
     /// mark (<see cref="ReaderSheet.IsMarked"/>): their months get a pass too.
     /// </summary>
     /// <remarks>
-    /// ⛔ A mark counts only while no calculation waits or runs. A run counts from its start, but its row appears later: a mark older than a run
-    /// that has started and is not seen yet would be taken for a valid one, and the edit after the start of that run would be lost. For the same
-    /// reason this is ONE statement: runs, marks and jobs are seen as of one moment, so a run that ends meanwhile is seen either as waiting or
-    /// as the current one, never as neither. The run that asks (<see cref="OfRun"/>) is known and doesn't count as one of them.
+    /// ⛔ For an edit a mark counts if it is later than the last start of every run of the document in the YEAR, current or going on. A second mark would
+    /// say something new only if a run had started between the two and not read the edit. Such a run is always seen: it writes its row, waits for the lock
+    /// that the edit takes here, and then reads (<see cref="JournalOrder"/>). So a calculation that waits in the queue makes nobody mark again: 500 rows
+    /// typed in while it waited were 5,500 marks. The year and not the month, for a chain in one process reads the
+    /// cells of the year with its first month and gives its start to the later ones, which have no row yet.
     /// <para>
-    /// Only a recalculation that may write a run of THIS document counts, in whatever lane: one that names the document, or its project.
-    /// Every recalculation that calculates names one of them (in its row, its payload or its target).
-    /// Every other waiting job once made each edit write all its marks again.
+    /// ⛔ While a job of the document RUNS, every edit marks again. In the queue of the database the months of one claim share the cells of the year too, but
+    /// each has a start of its own: a month may have taken its start and not stored its row, and what it calculates with was read before the edit. A job
+    /// that waits has read nothing, also one that was put back into the queue: what a claim has read ends with it.
+    /// </para>
+    /// <para>
+    /// The recalculation of a whole project may be one piece, without a job for each document. It does not look at the lock and writes its rows late, so
+    /// while one that names the project and no document waits or runs, every edit marks again. So it does if the lock was refused.
+    /// </para>
+    /// <para>
+    /// ⛔ The list of jobs may call a job closed that still runs in its process (F372: a server that was silent for a while). No mark is lost, because there all
+    /// months of a year share ONE start and a project is not calculated as one piece. A start for each month, or a project as one piece, would lose marks.
+    /// </para>
+    /// <para>
+    /// The numbers of a run (<see cref="OfRun"/>) are written without the lock. There a mark counts only while no other calculation that may write a run of
+    /// THIS document waits or runs, in whatever lane: one that names the document, or its project. Every recalculation that calculates names one of them (in
+    /// its row, its payload or its target). The run that asks is known and doesn't count as one of them.
+    /// </para>
+    /// <para>
+    /// ⛔ Runs, marks and jobs are asked for in ONE statement: they are seen as of one moment, so a run that ends meanwhile is seen either as going on or as the
+    /// current one, never as neither.
     /// </para>
     /// <para>
     /// After a move "from month" the tables are those of two versions, and a month stands on one of them: it is not asked for the sheets of a version it has
@@ -482,6 +500,7 @@ public sealed partial class ReaderMonthMarks(
             .SqlQuery<ReaderSheet>(FormattableStringFactory.Create(
                 """
                 SET NOCOUNT ON;
+                /*lock of the journal*/
                 DECLARE @asked TABLE (TableDefId int NOT NULL PRIMARY KEY, SheetDefId int NOT NULL, VersionId int NOT NULL);
                 INSERT @asked (TableDefId, SheetDefId, VersionId)
                 SELECT t.Id, t.SheetDefId, sd.TemplateVersionId
@@ -513,14 +532,19 @@ public sealed partial class ReaderMonthMarks(
                   FROM (SELECT COUNT(*) AS Waiting
                           FROM itg.JobProgress AS w
                          WHERE w.State IN ('Queued', 'Running') AND w.JobCode = {6} AND w.JobId <> {9}
+                           AND ({10} = CAST(1 AS bit)
+                                OR w.State = 'Running'
+                                OR (ISNULL(w.DocumentId, 0) <= 0 AND COALESCE(w.TargetKey, w.JobId) NOT LIKE CONCAT({8}, N'%')
+                                    AND ISNULL(TRY_CAST(CASE WHEN ISJSON(w.Payload) = 1 THEN JSON_VALUE(w.Payload, '$.documentId') END AS bigint), 0) <= 0))
                            AND (w.DocumentId = {2}
-                                OR (w.DocumentId IS NULL
+                                OR (ISNULL(w.DocumentId, 0) <= 0
                                     AND EXISTS (SELECT 1 FROM doc.Document AS own
                                                  WHERE own.Id = {2}
                                                    AND (COALESCE(w.TargetKey, w.JobId) LIKE CONCAT({7}, own.ProjectId, N'-%')
                                                         OR COALESCE(w.TargetKey, w.JobId) LIKE CONCAT({8}, own.Id, N'-%')
                                                         OR TRY_CAST(CASE WHEN ISJSON(w.Payload) = 1 THEN JSON_VALUE(w.Payload, '$.projectId') END AS int)
                                                            = own.ProjectId))))) AS jobs
+                 CROSS JOIN (SELECT /*last start*/ AS StartedAt FROM doc.Document AS d WHERE d.Id = {2}) AS began
                  CROSS JOIN Months AS m
                  CROSS APPLY (SELECT MIN(o.VersionId) AS Oldest, MAX(o.VersionId) AS Newest
                                 FROM doc.TableInstance AS oi WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
@@ -534,11 +558,14 @@ public sealed partial class ReaderMonthMarks(
                                       SELECT t.SheetDefId, 0, 1
                                         FROM aud.RowChange AS rc
                                         JOIN cfg.TableDef AS t ON t.Id = rc.TableDefId
-                                       WHERE jobs.Waiting = 0 AND rc.DocumentId = {2} AND rc.PeriodKey = m.PeriodKey AND rc.ChangedAt > m.StartedAt
+                                       WHERE jobs.Waiting = 0 AND @joHeld >= 0 AND rc.DocumentId = {2} AND rc.PeriodKey = m.PeriodKey
+                                         AND rc.ChangedAt > m.StartedAt AND ({10} = CAST(1 AS bit) OR rc.ChangedAt > began.StartedAt)
                                          AND rc.Origin = {5}) AS k
                                GROUP BY k.SheetDefId
                               HAVING MAX(k.Asked) = 1 AND (MAX(k.Marked) = 0 OR {10} = CAST(1 AS bit))) AS s
-                """,
+                """
+                    .Replace("/*lock of the journal*/", _pass?.Run is null ? JournalOrder.EnterToAsk("{2}") : "DECLARE @joHeld int = 0;", StringComparison.Ordinal)
+                    .Replace("/*last start*/", _pass?.Run is null ? JournalOrder.LastStart("({0} / 100)", "'20000101'") : "CAST(NULL AS datetime2(3))", StringComparison.Ordinal),
                 from, to, documentId, JsonSerializer.Serialize(except), JsonSerializer.Serialize(tableDefIds),
                 CellChangeOrigins.ReadByOtherMonth, JobListKinds.RecalculationJobCode,
                 ProjectMonthsJobs.ProjectPrefix, DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>("doc"), _pass?.Run?.JobId ?? string.Empty,
