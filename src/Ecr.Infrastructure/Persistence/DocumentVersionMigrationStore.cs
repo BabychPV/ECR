@@ -83,9 +83,18 @@ public sealed partial class DocumentVersionMigrationStore(
     public const int RangeDeadlockRepeats = 5;
 
     /// <summary>
+    /// The pause before each repeat of a range; the last value serves the rest. The range gives way in every deadlock, also to background
+    /// work that goes on for a while, and a migration that stops leaves the project closed until somebody starts it again. So the
+    /// repeats are spread over half a minute, and the last one has the usual priority (<see cref="RangeTurnSql"/>).
+    /// </summary>
+    public IReadOnlyList<TimeSpan> RangeRepeatPauses { get; init; } =
+        [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10)];
+
+    /// <summary>
     /// How long a range waits for its turn (<see cref="RangeTurnSql"/>), ms: far below <see cref="LeaseMinutes"/>, which only a
     /// finished range extends. A range that got no turn goes on without it: the turn prevents deadlocks, it does not protect data.
     /// </summary>
+    /// <remarks>During the wait the person sees only "moving cells, N rows"; one blocked holder makes the others queue up to 120 s per range.</remarks>
     public int RangeTurnTimeoutMilliseconds { get; init; } = 120_000;
 
     /// <summary>
@@ -97,7 +106,7 @@ public sealed partial class DocumentVersionMigrationStore(
 
     [Microsoft.Extensions.Logging.LoggerMessage(
         Level = Microsoft.Extensions.Logging.LogLevel.Information,
-        Message = "Перенос версії: етап {Stage}, пачка {Batch}, перенесено {Rows} рядків, остання пачка {LastMs} мс, найповільніша {MaxMs} мс.")]
+        Message = "Перенос версії: етап {Stage}, пачка {Batch}, перенесено {Rows} рядків, остання пачка {LastMs} мс, найповільніша {MaxMs} мс (з очікуванням черги й повторами).")]
     private static partial void LogBatchProgress(
         Microsoft.Extensions.Logging.ILogger logger, string stage, long batch, long rows, long lastMs, long maxMs);
 
@@ -108,8 +117,14 @@ public sealed partial class DocumentVersionMigrationStore(
         Microsoft.Extensions.Logging.ILogger logger, int projectId, int index, string kind, int attempt, int limit);
 
     [Microsoft.Extensions.Logging.LoggerMessage(
+        Level = Microsoft.Extensions.Logging.LogLevel.Warning,
+        Message = "Version migration of project {ProjectId}: range {Index} ({Kind}) went on without its turn: {Reason} (sp_getapplock {Result}).")]
+    private static partial void LogRangeWithoutTurn(
+        Microsoft.Extensions.Logging.ILogger logger, int projectId, int index, string kind, string reason, int result);
+
+    [Microsoft.Extensions.Logging.LoggerMessage(
         Level = Microsoft.Extensions.Logging.LogLevel.Information,
-        Message = "Перенос версії завершено: проєкт {ProjectId}, пачок {Batches}, рядків {Rows}, {Seconds} с, найповільніша пачка {MaxMs} мс.")]
+        Message = "Перенос версії завершено: проєкт {ProjectId}, пачок {Batches}, рядків {Rows}, {Seconds} с, найповільніша пачка {MaxMs} мс (з очікуванням черги й повторами).")]
     private static partial void LogApplyDone(
         Microsoft.Extensions.Logging.ILogger logger, int projectId, long batches, long rows, double seconds, long maxMs);
 
@@ -1114,6 +1129,7 @@ public sealed partial class DocumentVersionMigrationStore(
             for (var attempt = 0; ; attempt++)
             {
                 var repeat = false;
+                var turnResult = new SqlParameter("@turnResult", System.Data.SqlDbType.Int) { Direction = System.Data.ParameterDirection.Output };
                 await using (var tx = (SqlTransaction)await heavy.BeginTransactionAsync(ct).ConfigureAwait(false))
                 {
                     await using var command = heavy.CreateCommand();
@@ -1126,6 +1142,8 @@ public sealed partial class DocumentVersionMigrationStore(
                     command.Parameters.Add(new SqlParameter("@leaseMinutes", LeaseMinutes));
                     command.Parameters.Add(new SqlParameter("@turn", System.Data.SqlDbType.NVarChar, 255) { Value = turn });
                     command.Parameters.Add(new SqlParameter("@turnTimeout", RangeTurnTimeoutMilliseconds));
+                    command.Parameters.Add(turnResult);
+                    command.Parameters.Add(new SqlParameter("@priority", System.Data.SqlDbType.Int) { Value = attempt < RangeDeadlockRepeats ? LowPriority : UsualPriority });
                     try
                     {
                         await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
@@ -1158,6 +1176,11 @@ public sealed partial class DocumentVersionMigrationStore(
                     if (!repeat)
                     {
                         await tx.CommitAsync(ct).ConfigureAwait(false);
+                        if (logger is not null && turnResult.Value is int result and < 0)
+                        {
+                            LogRangeWithoutTurn(logger, projectId, index, kind, TurnRefusal(result), result);
+                        }
+
                         break;
                     }
                 }
@@ -1170,10 +1193,10 @@ public sealed partial class DocumentVersionMigrationStore(
                 if (leaseOwner is not null)
                 {
                     // Only a finished range extends the lease: several waits for a turn must not add up to more than it.
-                    await ClaimLeaseAsync(heavy, projectId, leaseOwner, ct).ConfigureAwait(false);
+                    await ClaimLeaseAsync(heavy, projectId, targetVersionId, leaseOwner, ct).ConfigureAwait(false);
                 }
 
-                await Task.Delay(Random.Shared.Next(20, 100 * (attempt + 1)), ct).ConfigureAwait(false);
+                await Task.Delay(RangeRepeatPauses[Math.Min(attempt, RangeRepeatPauses.Count - 1)], ct).ConfigureAwait(false);
             }
 
             var elapsed = watch.ElapsedMilliseconds;
@@ -1265,7 +1288,7 @@ public sealed partial class DocumentVersionMigrationStore(
                 if (phase == MigrationPhase.Heavy)
                 {
                     leaseOwner = Guid.NewGuid().ToString("N");
-                    await ClaimLeaseAsync(heavy, projectId, leaseOwner, ct).ConfigureAwait(false);
+                    await ClaimLeaseAsync(heavy, projectId, targetVersionId, leaseOwner, ct).ConfigureAwait(false);
                     leaseGuard = new LeaseGuard(heavy, projectId, leaseOwner);
                 }
 
@@ -1282,7 +1305,7 @@ public sealed partial class DocumentVersionMigrationStore(
                 if (leaseOwner is not null)
                 {
                     // Читання меж - один довгий прохід: оренду подовжуємо ПЕРЕД першим комітом діапазону.
-                    await ClaimLeaseAsync(heavy, projectId, leaseOwner, ct).ConfigureAwait(false);
+                    await ClaimLeaseAsync(heavy, projectId, targetVersionId, leaseOwner, ct).ConfigureAwait(false);
                 }
 
                 var watermark = phase == MigrationPhase.Heavy
@@ -1472,14 +1495,25 @@ public sealed partial class DocumentVersionMigrationStore(
     /// UPDATE takes a U lock on each key that it reads. Two migrations of one period at once each kept own keys and asked for a key of the
     /// other (error 1205). The lock is taken before any key and ends with the transaction of the range, so nobody waits for it while
     /// holding a key of a range. In a deadlock with any other writer (a person's edit) the range is the victim, whatever it has written,
-    /// and is repeated (<see cref="RangeDeadlockRepeats"/>). The priority is set in
+    /// and is repeated (<see cref="RangeDeadlockRepeats"/>); only its last attempt has the usual priority. The priority is set in
     /// the command itself, a parameterised one, so it ends with the command and never reaches the pool.
     /// </remarks>
     private const string RangeTurnSql = """
-        SET DEADLOCK_PRIORITY LOW;
-        EXEC sys.sp_getapplock @Resource = @turn, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = @turnTimeout;
+        SET DEADLOCK_PRIORITY @priority;
+        EXEC @turnResult = sys.sp_getapplock @Resource = @turn, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = @turnTimeout;
 
         """;
+
+    private const int LowPriority = -5; // LOW
+    private const int UsualPriority = 0; // NORMAL
+
+    private static string TurnRefusal(int result) => result switch
+    {
+        -1 => "the wait timed out",
+        -2 => "the wait was cancelled",
+        -3 => "the wait lost a deadlock",
+        _ => "the call failed",
+    };
 
     /// <summary>Номер помилки <c>THROW</c> у діапазоні: розбіжність "очікувано переселене - факт".</summary>
     private const int RangeMismatchError = 51001;
@@ -1487,15 +1521,16 @@ public sealed partial class DocumentVersionMigrationStore(
     /// <summary>✎ B135: номер помилки <c>THROW</c> у <see cref="FinishLockSql"/>: applock кроку 6 не взято вчасно.</summary>
     internal const int FinishLockError = 51300;
 
-    private static async Task ClaimLeaseAsync(SqlConnection connection, int projectId, string owner, CancellationToken ct)
+    private static async Task ClaimLeaseAsync(SqlConnection connection, int projectId, int targetVersionId, string owner, CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
+        command.CommandTimeout = ApplyCommandTimeoutSeconds; // as a range: whoever holds the project's row must not stop the migration
         command.CommandText = """
             UPDATE doc.Project
             SET    ExternalSettingsJson = JSON_MODIFY(JSON_MODIFY(ExternalSettingsJson, '$.owner', @owner),
                        '$.leaseUntil', CONVERT(varchar(30), DATEADD(MINUTE, @minutes, SYSUTCDATETIME()), 126))
             WHERE  Id = @projectId AND ISJSON(ExternalSettingsJson) = 1
-              AND  JSON_VALUE(ExternalSettingsJson, '$.migratingTo') IS NOT NULL
+              AND  TRY_CAST(JSON_VALUE(ExternalSettingsJson, '$.migratingTo') AS int) = @targetVersionId
               AND  (JSON_VALUE(ExternalSettingsJson, '$.leaseUntil') IS NULL
                     OR TRY_CAST(JSON_VALUE(ExternalSettingsJson, '$.leaseUntil') AS datetime2) < SYSUTCDATETIME()
                     OR JSON_VALUE(ExternalSettingsJson, '$.owner') = @owner);
@@ -1503,6 +1538,7 @@ public sealed partial class DocumentVersionMigrationStore(
         command.Parameters.Add(new SqlParameter("@owner", System.Data.SqlDbType.NVarChar, 40) { Value = owner });
         command.Parameters.Add(new SqlParameter("@minutes", LeaseMinutes));
         command.Parameters.Add(new SqlParameter("@projectId", projectId));
+        command.Parameters.Add(new SqlParameter("@targetVersionId", targetVersionId));
         if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
         {
             throw MigrationRunning(projectId);

@@ -13,6 +13,7 @@ public sealed partial class DocumentVersionMigrationTests
 {
     private const int TurnRows = 50; // one range
     private const int SmallRange = 100;
+    private static readonly TimeSpan[] ShortPauses = [TimeSpan.FromMilliseconds(20)];
 
     /// <summary>
     /// A second connection makes the range lose a deadlock a given number of times. The range is repeated as a whole, so every value moves
@@ -22,7 +23,8 @@ public sealed partial class DocumentVersionMigrationTests
     /// The other connection holds a row that the range asks for after the cells, waits until the range stands behind it and then asks for a
     /// cell that the range has moved. It has the usual priority and has written far less, so by cost the victim would be this connection, as a
     /// person's edit would be: the range is the victim only because it gives way. Rolling back to the savepoint gives the
-    /// cell back and keeps the row, so the next attempt comes to the same place.
+    /// cell back and keeps the row, so the next attempt comes to the same place. On the last attempt the range has the usual priority, so
+    /// the other connection takes the high one to win again.
     /// MUTATION: no repeat in <c>RunRangeAsync</c> - the first two cases are red; repeat without a limit - the third is red; no
     /// <c>DEADLOCK_PRIORITY LOW</c> - the person's side gets the error, red.
     /// </remarks>
@@ -50,10 +52,15 @@ public sealed partial class DocumentVersionMigrationTests
 
         var log = new RangeLog();
         var application = "ranges-" + Guid.NewGuid().ToString("N");
-        var move = MoveRangesAsync(s, targetRows, stats, log: log, application: application);
+        var move = MoveRangesAsync(s, targetRows, stats, log: log, application: application, pauses: ShortPauses);
         for (var i = 0; i < times; i++)
         {
             await StandsBehindAsync(other, move).ConfigureAwait(true);
+            if (i == DocumentVersionMigrationStore.RangeDeadlockRepeats)
+            {
+                await RunAsync(other, "SET DEADLOCK_PRIORITY HIGH").ConfigureAwait(true);
+            }
+
             await RunAsync(
                 other,
                 $"SAVE TRANSACTION beforeCell; UPDATE doc.CellValue SET IsEmpty = IsEmpty WHERE {key} TableRowId = {row}; ROLLBACK TRANSACTION beforeCell;")
@@ -141,7 +148,8 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>A turn that does not come stops no migration: the range goes on without it.</summary>
-    /// <remarks>MUTATION: the wait for the turn without <c>@LockTimeout</c> - the migration never ends, red by the time limit.</remarks>
+    /// <remarks>MUTATION: the wait for the turn without <c>@LockTimeout</c> - the migration never ends, red by the time limit;
+    /// no turn at all - nobody waits, red; its answer not read - no warning, red.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -152,53 +160,61 @@ public sealed partial class DocumentVersionMigrationTests
         await using var other = await OpenAsync().ConfigureAwait(true);
         await TakeTurnAsync(other, "cells", s.Doc.PeriodKey.Value).ConfigureAwait(true);
 
-        await MoveRangesAsync(s, targetRows, [], turnTimeout: 200).WaitAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(true);
+        var log = new RangeLog();
+        var move = MoveRangesAsync(s, targetRows, [], turnTimeout: 3_000, log: log);
+        await StandsBehindAsync(other, move).ConfigureAwait(true);
+        await move.WaitAsync(TimeSpan.FromMinutes(1)).ConfigureAwait(true);
 
         Assert.Equal(s.TargetVersionId, await ProjectVersionAsync(s).ConfigureAwait(true));
+        var warning = Assert.Single(log.Lines, l => l.Contains("went on without its turn", StringComparison.Ordinal));
+        Assert.Contains("(cells)", warning, StringComparison.Ordinal);
+        Assert.Contains("the wait timed out (sp_getapplock -1)", warning, StringComparison.Ordinal);
         await RunAsync(other, "ROLLBACK").ConfigureAwait(true);
     }
 
     /// <summary>Two migrations at once over rows that alternate: both end, and neither ever loses a deadlock to the other.</summary>
     /// <remarks>
-    /// The number of victims is asserted, not only the end: the repeat of a range would hide them. The ranges are small on purpose: one of
-    /// more than about 400 rows takes the whole table (lock escalation, see <c>DefaultRangeRows</c>). The three steps are those of the application: <c>ApplyAsync</c> keeps its
+    /// The number of victims is asserted, not only the end: the repeat of a range would hide them. The small ranges keep locks of
+    /// keys; one of more than about 400 rows takes the whole table (lock escalation, see <c>DefaultRangeRows</c>), so the size of the product is a case too. The three steps are those of the application: <c>ApplyAsync</c> keeps its
     /// transaction open over all ranges, and the second migration would wait for it before its first range.
     /// MUTATION: no <c>RangeTurnSql</c> at the start of the command - victims, red.
     /// </remarks>
-    [Fact]
+    [Theory]
+    [InlineData(SmallRange, 2_000, 3)]
+    [InlineData(DocumentVersionMigrationStore.DefaultRangeRows, 11_000, 1)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
-    public async Task Two_migrations_over_alternating_rows_never_meet_in_a_deadlock()
+    public async Task Two_migrations_over_alternating_rows_never_meet_in_a_deadlock(int rangeRows, int rowsOfEach, int rounds)
     {
         using var watch = new SqlDeadlockWatch("DECLARE @removedRows");
-        for (var round = 0; round < 3; round++)
+        for (var round = 0; round < rounds; round++)
         {
             var (a, rowsA) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
             var (b, rowsB) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
             await using (var connection = await OpenAsync().ConfigureAwait(true))
             {
-                await RunAsync(connection, AlternatingRowsSql(a, b)).ConfigureAwait(true);
+                await RunAsync(connection, AlternatingRowsSql(a, b, rowsOfEach)).ConfigureAwait(true);
             }
 
             var before = (await AggregatesAsync(a).ConfigureAwait(true), await AggregatesAsync(b).ConfigureAwait(true));
             await Task.WhenAll(
-                Task.Run(() => MoveInStepsAsync(a, rowsA, SmallRange)), Task.Run(() => MoveInStepsAsync(b, rowsB, SmallRange))).ConfigureAwait(true);
+                Task.Run(() => MoveInStepsAsync(a, rowsA, rangeRows)), Task.Run(() => MoveInStepsAsync(b, rowsB, rangeRows))).ConfigureAwait(true);
 
             Assert.Equal(before, (await AggregatesAsync(a).ConfigureAwait(true), await AggregatesAsync(b).ConfigureAwait(true)));
             Assert.Equal(a.TargetVersionId, await ProjectVersionAsync(a).ConfigureAwait(true));
             Assert.Equal(b.TargetVersionId, await ProjectVersionAsync(b).ConfigureAwait(true));
         }
 
-        Assert.True(watch.Seen >= 100, $"The watch saw {watch.Seen} ranges.");
+        Assert.True(watch.Seen >= rounds * 2 * (rowsOfEach / rangeRows), $"The watch saw {watch.Seen} ranges.");
         Assert.Empty(watch.Victims);
     }
 
-    /// <summary>2000 rows for each of the two documents, their ids one after another in turn, two cells in each row.</summary>
-    private static string AlternatingRowsSql(Scenario a, Scenario b)
+    /// <summary>Rows for each of the two documents, their ids one after another in turn, two cells in each row.</summary>
+    private static string AlternatingRowsSql(Scenario a, Scenario b, int rowsOfEach)
         => string.Create(CultureInfo.InvariantCulture, $"""
             DECLARE @new TABLE (Id bigint NOT NULL PRIMARY KEY, Ti bigint NOT NULL);
-            WITH n AS (SELECT TOP (4000) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS i FROM sys.all_columns x CROSS JOIN sys.all_columns y)
+            WITH n AS (SELECT TOP ({rowsOfEach * 2}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS i FROM sys.all_columns x CROSS JOIN sys.all_columns y)
             INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
             OUTPUT inserted.Id, inserted.TableInstanceId INTO @new (Id, Ti)
             SELECT {a.Doc.PeriodKey.Value}, NEXT VALUE FOR doc.TableRowSeq, IIF(n.i % 2 = 0, {a.Doc.TableInstanceId}, {b.Doc.TableInstanceId}),
@@ -330,14 +346,14 @@ public sealed partial class DocumentVersionMigrationTests
             => Lines.Enqueue(formatter(state, exception));
     }
 
-    private async Task MoveRangesAsync(Scenario s, IReadOnlyList<int> targetRows, List<MigrationRangeStat> stats, int turnTimeout = 60_000, RangeLog? log = null, string? application = null)
+    private async Task MoveRangesAsync(Scenario s, IReadOnlyList<int> targetRows, List<MigrationRangeStat> stats, int turnTimeout = 60_000, RangeLog? log = null, string? application = null, IReadOnlyList<TimeSpan>? pauses = null)
     {
         var connectionString = application is null
             ? sql.ConnectionString
             : new SqlConnectionStringBuilder(sql.ConnectionString) { ApplicationName = application }.ConnectionString;
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(connectionString).Options);
         await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(false);
-        await new DocumentVersionMigrationStore(db, log) { RangeObserver = stats.Add, RangeTurnTimeoutMilliseconds = turnTimeout }
+        await new DocumentVersionMigrationStore(db, log) { RangeObserver = stats.Add, RangeTurnTimeoutMilliseconds = turnTimeout, RangeRepeatPauses = pauses ?? ShortPauses }
             .ApplyAsync(s.Doc.ProjectId, s.TargetVersionId, OnlyLabelsPlan(s, targetRows, (TurnRows * 3L) + 2), null, null, CancellationToken.None)
             .ConfigureAwait(false);
         await tx.CommitAsync().ConfigureAwait(false);
