@@ -80,11 +80,28 @@ public sealed partial class YearResultInApprovedMonthTests
         /// <summary>A script reads the sum that a relation makes of the rows.</summary>
         ScriptThroughRelation,
 
+        /// <summary>
+        /// As <see cref="Script"/>, and a formula of May reads what the methodology of May alone makes, on another sheet, of a number of the whole year.
+        /// </summary>
+        ScriptAndFormulaOfMonth,
+
+        /// <summary>As <see cref="Script"/>, and a formula of the sheet reads the sum that a relation makes of the rows.</summary>
+        ScriptAndFormulaOfRelation,
+
+        /// <summary>As <see cref="Script"/>, and a second relation takes that sum to the sheet.</summary>
+        ScriptAndTwoRelations,
+
         /// <summary>As <see cref="Script"/>, and the version has a formula of which nothing says what it reads.</summary>
         ScriptBesideUnknownFormula,
 
         /// <summary>As <see cref="Script"/>, and formulas make a number of May and the total of the year of what the methodologies of the months show.</summary>
         ScriptUnderTotals,
+
+        /// <summary>
+        /// As <see cref="Script"/>, and a table of the sheet in which each month has rows of its own adds up what methodologies make of the rows for January and
+        /// for May.
+        /// </summary>
+        ScriptAndSumInOwnTable,
     }
 
     /// <summary>
@@ -147,7 +164,7 @@ public sealed partial class YearResultInApprovedMonthTests
     /// <summary>
     /// The other side: the months share the rows, or May comes by them another way. May stays named. Mutation: <c>KeepsRowsByMonth</c> doesn't ask for
     /// the layout, or <c>SeesOtherMonthsAsync</c> doesn't follow what is made of the rows (by methodologies, formulas, relations), or takes a formula of
-    /// which nothing is known for one that reads nothing - red.
+    /// which nothing is known for one that reads nothing, or a sum in a table with rows of each month for a total of the year - red.
     /// </summary>
     /// <remarks>Rows that the months share and a formula of an approved month reads can be neither deleted nor changed over HTTP: nothing to mark.</remarks>
     /// <param name="layout">Layout of the table.</param>
@@ -169,6 +186,10 @@ public sealed partial class YearResultInApprovedMonthTests
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughJanuaryOfOwnTable, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughFormulaOfYear, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptAndFormulaOfYear, OfJanuary.Added)]
+    [InlineData(TableLayoutKind.Static, Way.ScriptAndFormulaOfMonth, OfJanuary.Added)]
+    [InlineData(TableLayoutKind.Static, Way.ScriptAndSumInOwnTable, OfJanuary.Added)]
+    [InlineData(TableLayoutKind.Static, Way.ScriptAndFormulaOfRelation, OfJanuary.Added)]
+    [InlineData(TableLayoutKind.Static, Way.ScriptAndTwoRelations, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughRelation, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughRelation, OfJanuary.Typed)]
     [InlineData(TableLayoutKind.Static, Way.ScriptBesideUnknownFormula, OfJanuary.Added)]
@@ -560,18 +581,69 @@ public sealed partial class YearResultInApprovedMonthTests
                 await PublishAsync(
                     context, $"rows from {own};\ntable Src = {code};\ntable First = {first};\noutput Q: kg = Count(Src) + Sum(First.TWICE);", "Q", number);
                 break;
+            case Way.ScriptAndFormulaOfMonth:
+                var other = new ColumnDef(w.Doc.TableDefId, EcrCode.Create("OFMAY"), Name("X"), 65, CellDataType.Calculated);
+                other.SetMonth(true, 5);
+                var ofOther = new ColumnDef(target.TableDefId, EcrCode.Create("Y_M05"), Name("Y"), 70, CellDataType.Formula);
+                ofOther.SetMonth(true, 5);
+                context.ColumnDefs.AddRange(ofYear, other, ofOther);
+                await context.SaveChangesAsync();
+                var year = await PublishAsync(context, $"rows from {first};\ntable Src = {code};\noutput C: kg = {made};", "C", ofYear);
+                var ofMay = await PublishAsync(context, $"rows from {first};\ntable Src = {first};\noutput X: kg = Sum(Src.OFYEAR);", "X", other);
+                context.MethodologyDependencies.Add(new MethodologyDependency(ofMay, year));
+                await context.SaveChangesAsync();
+                await AddFormulaOfRowsAsync(
+                    context, w, ofOther, $"SUM([{sheetCode}].[{first}].[WHERE [OFMAY] >= 0].[OFMAY])", w.Doc.TableDefId, other.Id, kind: 0, month: null);
+                goto default;
+            case Way.ScriptAndSumInOwnTable:
+                var sums = await w.Builder.AddTableAsync(w.Doc with { SheetDefId = sheetId }, TableLayoutKind.Static, monthColumns: 0, columnCount: 1, rowCount: 1);
+                for (var m = 2; m <= Months; m++)
+                {
+                    await w.Builder.AddPeriodInstanceAsync(sums, new PeriodKey(Period(m)));
+                }
+
+                var (x1, x5) = (new ColumnDef(w.Doc.TableDefId, EcrCode.Create("W_M01"), Name("W"), 65, CellDataType.Calculated),
+                    new ColumnDef(w.Doc.TableDefId, EcrCode.Create("W_M05"), Name("W"), 66, CellDataType.Calculated));
+                x1.SetMonth(true, 1);
+                x5.SetMonth(true, 5);
+                var sumOfBoth = new ColumnDef(sums.TableDefId, EcrCode.Create("BOTH"), Name("Both"), 20, CellDataType.Formula);
+                context.ColumnDefs.AddRange(x1, x5, sumOfBoth);
+                await context.SaveChangesAsync();
+                await PublishAsync(context, $"rows from {first};\ntable Src = {code};\noutput A: kg = {made};", "A", x1);
+                await PublishAsync(context, $"rows from {first};\ntable Src = {code};\noutput B: kg = {made};", "B", x5);
+                var ofFirstTable = $"[{sheetCode}].[{first}].[WHERE";
+                await AddFormulaOfRowsAsync(
+                    context, w, sumOfBoth, $"SUM({ofFirstTable} [W_M01] >= 0].[W_M01]) + SUM({ofFirstTable} [W_M05] >= 0].[W_M05])", w.Doc.TableDefId, x1.Id,
+                    kind: 0, month: null, alsoColumnDefId: x5.Id);
+                goto default;
             case Way.ScriptThroughRelation:
+            case Way.ScriptAndFormulaOfRelation:
+            case Way.ScriptAndTwoRelations:
                 context.ColumnDefs.Add(ofYear);
                 await context.SaveChangesAsync();
-                var sum = new TableRelationDef(
-                    EcrCode.Create($"RL{Guid.NewGuid():N}"[..12].ToUpperInvariant()), tableDefId, w.Doc.TableDefId, TableRelationKind.Rollup, """{"keys":[]}""");
-                sum.Update(
-                    tableDefId, w.Doc.TableDefId, TableRelationKind.Rollup, sum.MatchJson,
-                    """{"sourceColumn":"AMOUNT","targetColumn":"OFYEAR","aggregate":"sum"}""", TableRelationDef.OnSourceChangeRecalc, isActive: true);
-                await InDraftAsync(context, w, () => context.Add(sum));
-                await PublishAsync(
-                    context, $"rows from {own};\ntable Src = {code};\ntable First = {first};\noutput Q: kg = Count(Src) + Sum(First.OFYEAR);", "Q", number);
-                break;
+                await AddSumAsync(context, w, tableDefId, "AMOUNT", w.Doc.TableDefId, "OFYEAR");
+                if (way == Way.ScriptThroughRelation)
+                {
+                    await PublishAsync(
+                        context, $"rows from {own};\ntable Src = {code};\ntable First = {first};\noutput Q: kg = Count(Src) + Sum(First.OFYEAR);", "Q", number);
+                    break;
+                }
+
+                var ofSum = new ColumnDef(
+                    target.TableDefId, EcrCode.Create("OFSUM"), Name("Of the sum"), 70, way == Way.ScriptAndTwoRelations ? CellDataType.Decimal : CellDataType.Formula);
+                context.ColumnDefs.Add(ofSum);
+                await context.SaveChangesAsync();
+                if (way == Way.ScriptAndTwoRelations)
+                {
+                    await AddSumAsync(context, w, w.Doc.TableDefId, "OFYEAR", target.TableDefId, "OFSUM");
+                }
+                else
+                {
+                    await AddFormulaOfRowsAsync(
+                        context, w, ofSum, $"SUM([{sheetCode}].[{first}].[WHERE [OFYEAR] >= 0].[OFYEAR])", w.Doc.TableDefId, ofYear.Id, kind: 0, month: null);
+                }
+
+                goto default;
             case Way.ScriptBesideUnknownFormula:
                 context.ColumnDefs.Add(ofYear);
                 await context.SaveChangesAsync();
@@ -614,6 +686,17 @@ public sealed partial class YearResultInApprovedMonthTests
         int[] read = alsoColumnDefId is { } also ? [columnDefId, also] : [columnDefId];
         await InDraftAsync(db, w, () => db.FormulaDependencies.AddRange(read.Select((c, i) => FormulaDependency.ForFormula(
             formula.Id, kind, tableDefId, rowKey: null, c, filterJson: null, periodOffset: month, sortOrder: i))));
+    }
+
+    /// <summary>A relation sums the column up into one of another table.</summary>
+    private static async Task AddSumAsync(EcrDbContext db, World w, int fromTableDefId, string fromColumn, int toTableDefId, string toColumn)
+    {
+        var sum = new TableRelationDef(
+            EcrCode.Create($"RL{Guid.NewGuid():N}"[..12].ToUpperInvariant()), fromTableDefId, toTableDefId, TableRelationKind.Rollup, """{"keys":[]}""");
+        sum.Update(
+            fromTableDefId, toTableDefId, TableRelationKind.Rollup, sum.MatchJson,
+            $$"""{"sourceColumn":"{{fromColumn}}","targetColumn":"{{toColumn}}","aggregate":"sum"}""", TableRelationDef.OnSourceChangeRecalc, isActive: true);
+        await InDraftAsync(db, w, () => db.Add(sum));
     }
 
     /// <summary>A published version takes no change of its structure.</summary>

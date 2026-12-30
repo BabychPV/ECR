@@ -123,9 +123,12 @@ internal static partial class ApprovedReadsMark
     {
         public static RowApprovals None { get; } = new([], [], []);
 
+        /// <summary>The version of the table keeps one table for the year.</summary>
+        public bool IsOfYear(TableDef table) => YearSheets.Contains(table.SheetDefId);
+
         /// <summary>The approval that the rows of the table are held against; <c>null</c> - every row counts.</summary>
         public SheetMonthApproval? Of(TableDef table, int periodKey)
-            => YearSheets.Contains(table.SheetDefId) || RoutedTables.Contains(table.Id)
+            => IsOfYear(table) || RoutedTables.Contains(table.Id)
                 ? Approvals.GetValueOrDefault((table.SheetDefId, periodKey))
                 : null;
     }
@@ -284,7 +287,7 @@ internal static partial class ApprovedReadsMark
                     .ConfigureAwait(false);
             }
 
-            if (reads && change.ByMonth && change.PeriodKey != target.PeriodKey && KeepsRowsByMonth(table, approvals)
+            if (reads && change.ByMonth && change.PeriodKey != target.PeriodKey && KeepsRowsByMonth(table, approvals.IsOfYear(table))
                 && !await SeesOtherMonthsAsync(
                         runtime, edges, version, formulas, target, table, [.. version.Columns.Where(c => c.TableDefId == table.Id).Select(c => c.Id)], ct)
                     .ConfigureAwait(false))

@@ -294,7 +294,7 @@ internal static partial class ApprovedReadsMark
                 && (change.PeriodKey != target.PeriodKey || table.SheetDefId != target.SheetDefId)
                 && (change.SheetCopyId is not { } copy || copy == (table.SheetDefId == target.SheetDefId ? target.SheetCopyId ?? 0 : 0))
                 && ShowsOtherRows(change, table, target.PeriodKey, approvals)
-                && formulas.ReadsRows(target, table.Id, change.PeriodKey % 100, routed, change.ByMonth && KeepsRowsByMonth(table, approvals)))
+                && formulas.ReadsRows(target, table.Id, change.PeriodKey % 100, routed, change.ByMonth && KeepsRowsByMonth(table, approvals.IsOfYear(table))))
             {
                 first = change.At;
             }
@@ -368,6 +368,11 @@ internal static partial class ApprovedReadsMark
         public int MonthsOf(Target target, bool routed) => _months.GetValueOrDefault((target.SheetDefId, ReaderPage.Of(target, routed))).All;
 
         /// <summary>Those of which a record counts whoever wrote it: more records than were looked at mark the sheet.</summary>
+        /// <remarks>
+        /// Also for a table where each month has rows of its own, although a formula that reads its own month there reads nothing of an earlier one. The records
+        /// that were not looked at don't say which version changed them, and in another version the months may share the rows of that table. So an approved
+        /// month may get a mark too many when an earlier month has more than <see cref="WindowRows"/> records since the approval; it never misses one.
+        /// </remarks>
         public int MonthsOfAnyRecord(Target target, bool routed)
             => _months.GetValueOrDefault((target.SheetDefId, ReaderPage.Of(target, routed))).Calculated;
 
@@ -464,9 +469,10 @@ internal static partial class ApprovedReadsMark
                 }
             }
 
+            var ofMonths = tables.Values.Where(t => KeepsRowsByMonth(t, snapshot.YearLayout)).SelectMany(t => t.Columns).Select(c => c.Id).ToHashSet();
             var elsewhere = new RowsElsewhere(
                 readOutside, made.ToLookup(m => (m.TableDefId, m.ColumnDefId), m => m.Into),
-                [.. made.Select(m => m.Into).Distinct().Where(c => totals.IsRead(c, null))], formulas.Count > 0 && dependencies.Count == 0);
+                [.. made.Select(m => m.Into).Distinct().Where(c => !ofMonths.Contains(c) && totals.IsRead(c, null))], formulas.Count > 0 && dependencies.Count == 0);
             var rows = new Dictionary<HashSet<string>, HashSet<string>>(HashSet<string>.CreateSetComparer());
             foreach (var read in sheets.Values.SelectMany(columns => columns.Values))
             {
@@ -532,18 +538,23 @@ internal static partial class ApprovedReadsMark
             if (!_months.TryGetValue(formula.Id, out var months))
             {
                 var filled = MonthsOfColumns(formula, table).ToList();
-                _months[formula.Id] = months = (Bits(filled), Bits(MonthsOfRows(formula, table)), filled.Contains(0) ? 0 : Bits(filled));
+
+                // Where each month has rows of its own, the page of every month has its own cell, also in the column of a month.
+                _months[formula.Id] = months = KeepsRowsByMonth(table, snapshot.YearLayout)
+                    ? (Bits(Enumerable.Range(1, MonthsOfYear)), 0, 0)
+                    : (Bits(filled), Bits(MonthsOfRows(formula, table)), filled.Contains(0) ? 0 : Bits(filled));
             }
 
             if (!_totals.TryGetValue((column.Id, dependency.RowKey), out var total))
             {
-                var isTotal = totals.IsRead(column.Id, dependency.RowKey);
+                // Where each month has rows of its own, each has a number of its own too: no total of the year, whatever it adds up.
+                var isTotal = !KeepsRowsByMonth(source, snapshot.YearLayout) && totals.IsRead(column.Id, dependency.RowKey);
                 _totals[(column.Id, dependency.RowKey)] = total = (isTotal, isTotal && totals.MayBeTyped(column.Id, dependency.RowKey));
             }
 
             return new Edge(
                 ownRow ? months.OfColumns : months.OfColumns | months.OfRows,
-                OnPage: !totals.IsMadeBy(formula.Id),
+                OnPage: KeepsRowsByMonth(table, snapshot.YearLayout) || !totals.IsMadeBy(formula.Id),
                 dependency.DependsOnKind,
                 dependency.PeriodOffset,
                 dependency.ColumnDefId == column.Id,

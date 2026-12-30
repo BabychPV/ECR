@@ -104,19 +104,51 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         var world = await ArrangeWithoutMethodologyAsync(TemplateLayout.YearWithMonthColumns);
         var other = await AddTableAsync(world, TableLayoutKind.PerPeriodInstance, ownSheet: false, [], "IN_M05");
         await AddNumberAsync(world, "TWICE", month, "1", [other.Columns["IN_M05"]], from: other.TableDefId);
-        var (copy, _) = await AddSheetCopyAsync(world, 3);
-        await using (var db = world.Builder.CreateContext())
-        {
-            var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(3), copy);
-            state.Submit(userId: 5, Now);
-            state.Approve(userId: 6, Now);
-            db.ApprovalStates.Add(state);
-            await db.SaveChangesAsync();
-        }
+        await ApproveCopyOfMarchAsync(world);
 
         await CellAsync(world, 5, other.Columns["IN_M05"], "5", "7", minutes: 1, other.Rows[1][0]);
 
         Assert.Equal(marked ? [Period(3)] : [], await MarkedOverVersionsAsync(world));
+    }
+
+    /// <summary>
+    /// The copy of a sheet in a year layout adds up two months of another sheet. Where the months share the table it is a total of the year and says nothing of
+    /// the approved March of the copy; where each month has rows of its own it is a number of March.
+    /// </summary>
+    /// <param name="layout">How the table with the formula holds its months.</param>
+    /// <param name="marked">Whether March is out of date.</param>
+    [Theory]
+    [InlineData(TableLayoutKind.PerPeriodInstance, false)]
+    [InlineData(TableLayoutKind.Static, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F383")]
+    public async Task A_copy_that_adds_up_months_is_out_of_date_where_each_month_has_rows_of_its_own(TableLayoutKind layout, bool marked)
+    {
+        var world = await ArrangeWithoutMethodologyAsync(TemplateLayout.YearWithMonthColumns);
+        await using (var db = world.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.TableDefs.Where(t => t.Id == world.Doc.TableDefId).ExecuteUpdateAsync(x => x.SetProperty(t => t.LayoutKind, layout)));
+        }
+
+        var other = await AddTableAsync(world, TableLayoutKind.PerPeriodInstance, ownSheet: false, [], "IN_M04", "IN_M05");
+        await AddNumberAsync(world, "ADDSUP", month: null, "[IN_M04] + [IN_M05]", [other.Columns["IN_M04"], other.Columns["IN_M05"]], from: other.TableDefId);
+        await ApproveCopyOfMarchAsync(world);
+
+        await CellAsync(world, 5, other.Columns["IN_M05"], "5", "7", minutes: 1, other.Rows[1][0]);
+
+        Assert.Equal(marked ? [Period(3)] : [], await MarkedOverVersionsAsync(world));
+    }
+
+    private async Task ApproveCopyOfMarchAsync(World world)
+    {
+        var (copy, _) = await AddSheetCopyAsync(world, 3);
+        await using var db = world.Builder.CreateContext();
+        var state = new ApprovalState(world.Doc.DocumentId, world.Doc.SheetDefId, Period(3), copy);
+        state.Submit(userId: 5, Now);
+        state.Approve(userId: 6, Now);
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
     }
 
     /// <summary>

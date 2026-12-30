@@ -19,9 +19,8 @@ internal static partial class ApprovedReadsMark
     /// another month counts (<see cref="YearApprovalsAsync"/>).
     /// </summary>
     /// <param name="table">Table in the version of the approved month.</param>
-    /// <param name="approvals">Which sheets are of a year.</param>
-    private static bool KeepsRowsByMonth(TableDef table, RowApprovals approvals)
-        => table.LayoutKind == TableLayoutKind.Static && approvals.YearSheets.Contains(table.SheetDefId);
+    /// <param name="ofYear">The version keeps one table for the year.</param>
+    private static bool KeepsRowsByMonth(TableDef table, bool ofYear) => ofYear && table.LayoutKind == TableLayoutKind.Static;
 
     /// <summary><see cref="KeepsRowsByMonth"/> for a changed column.</summary>
     /// <param name="version">Version of the approved month.</param>
@@ -31,7 +30,7 @@ internal static partial class ApprovedReadsMark
     /// <returns>Its table; <c>null</c> - the months share the rows, or it is not known.</returns>
     private static TableDef? TableWithRowsByMonth(VersionReads version, int columnDefId, bool sinceChange, RowApprovals approvals)
         => sinceChange && version.Columns.Find(c => c.Id == columnDefId) is { } column
-           && version.Tables.Find(t => t.Id == column.TableDefId) is { } table && KeepsRowsByMonth(table, approvals)
+           && version.Tables.Find(t => t.Id == column.TableDefId) is { } table && KeepsRowsByMonth(table, approvals.IsOfYear(table))
             ? table
             : null;
 
@@ -57,31 +56,25 @@ internal static partial class ApprovedReadsMark
             return true;
         }
 
-        // A number of the approved month itself is made in that month, of its own rows - unless a formula makes it of a number that is not.
+        // A number of the approved month itself is made in that month, of its own rows - unless it comes, step by step, of a number that is not.
         var month = new PeriodKey(target.PeriodKey).Sequence;
-        var byId = outside.ToDictionary(c => c.Id);
-        var made = new List<ColumnDef>();
-        var next = new Queue<ColumnDef>(outside.Where(c => !IsMadeInMonth(version, c, month)));
-        while (next.TryDequeue(out var column))
-        {
-            if (!byId.Remove(column.Id))
-            {
-                continue;
-            }
-
-            made.Add(column);
-            if (!formulas.IsTotalOfYear(column.Id))
-            {
-                foreach (var into in formulas.MadeOf(column).Where(byId.ContainsKey))
-                {
-                    next.Enqueue(byId[into]);
-                }
-            }
-        }
-
+        var made = outside.Where(c => !IsMadeInMonth(version, c, month)).ToList();
         if (made.Count == 0)
         {
             return false;
+        }
+
+        while (true)
+        {
+            var reached = (await ReachAsync(runtime, edges, version, [.. made.Select(c => c.Id)], ct).ConfigureAwait(false))?.Columns ?? made;
+            var ids = reached.Where(c => !formulas.IsTotalOfYear(c.Id)).SelectMany(formulas.MadeOf).Concat(reached.Select(c => c.Id)).ToHashSet();
+            var next = version.Columns.Where(c => ids.Contains(c.Id)).ToList();
+            if (next.Count == made.Count)
+            {
+                break;
+            }
+
+            made = next;
         }
 
         // What the sheet shows of the year itself, or a number of it that is not known to be of one month.
@@ -90,6 +83,19 @@ internal static partial class ApprovedReadsMark
                || await ReadsChangedAsync(
                        runtime, edges, version, target.SheetDefId, version.MonthThatCounts(target.SheetDefId, target.PeriodKey), [.. made.Select(c => c.Id)], ct)
                    .ConfigureAwait(false);
+    }
+
+    /// <summary>Asks for the readers of all tables of the version, and for the columns they take, at once.</summary>
+    /// <remarks>No command when it is known already.</remarks>
+    /// <param name="runtime">Readers of the tables.</param>
+    /// <param name="version">Version of the approved month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private static async Task LoadReadersAsync(ScriptRuntimeStore runtime, VersionReads version, CancellationToken ct)
+    {
+        string[] codes = [.. version.Tables.Select(t => t.Code).Distinct().Order(StringComparer.Ordinal)];
+        var readers = await ReadersOfTablesAsync(runtime, version, codes, ct).ConfigureAwait(false);
+        await ReadersOfAsync(runtime, version, readers, Array.Empty<ColumnDef>().ToLookup(_ => string.Empty, StringComparer.OrdinalIgnoreCase), ct)
+            .ConfigureAwait(false);
     }
 
     /// <summary>
