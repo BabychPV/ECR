@@ -927,15 +927,15 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// whether the job completes, is retried or goes on to its next step.
     /// </summary>
     private const string LockSupersededSql = """
-            DECLARE @superseded nvarchar(100) = NULL;
+            DECLARE @superseded nvarchar(100) = NULL, @runs nvarchar(100) = NULL;
             IF @supersede = 1 AND @target IS NOT NULL
-                SELECT @superseded = p.JobId
+                SELECT @runs = p.JobId
                 FROM itg.JobProgress AS p WITH (READCOMMITTED, INDEX(UX_JobProgress_Target_Running), FORCESEEK)
                 WHERE p.TargetKey = @target AND p.TargetKey IS NOT NULL AND p.[State] = 'Running';
-            IF @superseded IS NOT NULL
+            IF @runs IS NOT NULL
                 SELECT @superseded = f.JobId
                 FROM itg.JobProgress AS f WITH (UPDLOCK, ROWLOCK, INDEX(PK_JobProgress), FORCESEEK)
-                WHERE f.JobId = @superseded AND f.[State] = 'Running';
+                WHERE f.JobId = @runs AND f.[State] = 'Running';
         """;
 
     /// <summary>

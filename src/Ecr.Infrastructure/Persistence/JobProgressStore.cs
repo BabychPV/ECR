@@ -439,6 +439,8 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
     /// <remarks>
     /// One statement in the current transaction of the context. The range lock makes two presses at once wait for each other
     /// instead of failing on the key.
+    /// Known gap: a press joins a waiting job outside a transaction, and before this statement a worker takes the job and another request
+    /// supersedes it. The record stays with the old job, and the person sees it cancelled.
     /// </remarks>
     public Task MarkAskedAsync(string jobId, int userId, CancellationToken ct)
         => db.Database.ExecuteSqlAsync(

@@ -202,7 +202,8 @@ public sealed class JobRequestStoreTests(SqlServerFixture sql, ITestOutputHelper
                 var poll = await CostAsync(db, () => store.ListRecentAsync(drawer, 51, CancellationToken.None));
                 var all = await CostAsync(db, () => store.ListRecentAsync(mine, 51, CancellationToken.None));
                 var count = await CostAsync(db, () => store.CountAsync(drawer, CancellationToken.None));
-                output.WriteLine($"{to} jobs, pages and CPU ms of 20 calls: before {before}; poll {poll}; mine {all}; count {count}");
+                var sum = await CostAsync(db, () => store.SummarizeAsync(Person, new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Utc), CancellationToken.None));
+                output.WriteLine($"{to} jobs, pages and CPU ms of 20 calls: before {before}; poll {poll}; mine {all}; count {count}; summary {sum}");
                 pages.Add((before.Pages, poll.Pages, all.Pages));
 
                 var shown = await store.ListRecentAsync(drawer, 51, CancellationToken.None);
