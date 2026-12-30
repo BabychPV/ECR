@@ -521,6 +521,7 @@ public sealed class CanReadDocumentsBatchTests(SqlServerFixture sql) : IDisposab
 
             // A check names one source: with ten of them around the reader the question about it costs what it costs with one, and a second one nothing.
             var (single, alone) = await ArrangeAsync([Way.Assignment, way], permission);
+            documents.AddRange(alone);   // cleaned with the others
             var other = await service.BuildProfileAsync(single, CancellationToken.None);
             _ = await AskOneAsync(profile, ids[0], times: 1);
             _ = await AskOneAsync(other, alone[1].DocumentId, times: 1);
