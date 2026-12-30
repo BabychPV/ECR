@@ -2,6 +2,12 @@ import { createTheme, mergeThemeOverrides } from '@mantine/core';
 import { testTheme } from '@/test/render';
 
 /**
+ * A kept window that opens stays `display: none` until the next animation frame, while its rows may be in it already: a test that waits for a row and
+ * then looks for a button by role finds none on a busy machine. In the product nothing is in the page before that frame.
+ */
+const AtOnce = { duration: 0 } as const;
+
+/**
  * B145: тема, з якою СПРАВЖНІЙ `Modal` (і все, що на ньому: `ConfirmModal`, `ReasonModal`, `Wizard`, власні
  * діалоги екранів) після `opened = false` лишається в DOM назавжди (`keepMounted`), а не ~200 мс.
  *
@@ -23,8 +29,8 @@ export const keepMountedModalsTheme = mergeThemeOverrides(
   // переходу, і зонд бачив або не бачив кнопку залежно від таймінгу.
   createTheme({
     components: {
-      Modal: { defaultProps: { keepMounted: true } },
-      ModalRoot: { defaultProps: { keepMounted: true } },
+      Modal: { defaultProps: { keepMounted: true, transitionProps: AtOnce } },
+      ModalRoot: { defaultProps: { keepMounted: true, transitionProps: AtOnce } },
     },
   }),
 );
