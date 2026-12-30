@@ -247,7 +247,7 @@ public sealed partial class PermitTaskPlacesCache(
     private static long SizeOf(string question, string state, PermitTaskIndex index)
         => ((question.Length + state.Length) * (long)sizeof(char))
            + index.Permits.Sum(p => 120L + (p.Number.Length * sizeof(char)) + (p.Places.Count * (long)sizeof(int)))
-           + (index.Kinds.Count * 32L);
+           + (index.Kinds.Count * 48L);
 
     /// <summary>The whole search, part by part. Between two parts a look of a reader may take its turn.</summary>
     private async Task SearchAllAsync(string day, PermitTaskQuestion question, string state, IPermitTaskSearch search, CancellationToken stop)

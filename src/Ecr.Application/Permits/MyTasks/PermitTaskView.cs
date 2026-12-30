@@ -27,6 +27,11 @@ internal sealed class PermitTaskView(
     public IEnumerable<PermitTaskPermit> InOrder => _order.Where(_seen.ContainsKey).Select(p => _seen[p]);
 
     /// <summary>
+    /// A document of their own that holds a permit is gone or has another owner now, or it is not known which one does: only a new look says what is left.
+    /// </summary>
+    public bool IsOwnOutdated { get; private set; }
+
+    /// <summary>
     /// Adds the permits of <paramref name="found"/> that this reader sees a place of, until there are more than <paramref name="take"/> of them.
     /// </summary>
     /// <param name="found">The places.</param>
@@ -36,8 +41,8 @@ internal sealed class PermitTaskView(
     /// <returns><c>false</c> - a document that stands for others is gone or has another owner now, so permits may be missing.</returns>
     /// <remarks>
     /// A permit is named by any of its places that the reader sees; the header is seen by everybody who sees the document. In a project where they are told
-    /// of their own documents only, the document is asked for its owner of now, also for a header: it may have been handed over since it was found. The column is asked by its id: a
-    /// code that a later version renamed is not known any more, and the place would be hidden from everybody.
+    /// of their own documents only, the document that holds the permit is asked for its owner of now, also for a header: it may have been handed over since it
+    /// was found. The column is asked by its id: a code that a later version renamed is not known any more, and the place would be hidden from everybody.
     /// ⛔ A document that stands for others is asked without what the reader was given in it alone, and only while its owner is the one of the others: the
     /// answer may be minutes old, and the reader must not be told of permits in documents that are closed to them.
     /// One document of a permit is asked first, the others only when that one does not answer: a permit may have hundreds.
@@ -81,6 +86,7 @@ internal sealed class PermitTaskView(
                 if (!_scopes.TryGetValue(KeyOf(kind), out var scope) || (kind.IsShared && scope.OwnerUserId != kind.OwnerId))
                 {
                     whole = false;
+                    IsOwnOutdated |= owned.Contains(kind.ProjectId);
                     continue;
                 }
 
@@ -123,9 +129,12 @@ internal sealed class PermitTaskView(
         return missing;
     }
 
-    /// <summary>The document, and whether it is asked for others; without any participation that makes no difference, and all are asked at once.</summary>
+    /// <summary>
+    /// The document, and whether it is asked for others; without any participation that makes no difference, and all are asked at once. Of their own documents
+    /// the one that holds the permit; one that is not known has the number 0 and is not found.
+    /// </summary>
     private (long Document, bool ForOthers) KeyOf(PermitTaskPlaceKind kind)
-        => (kind.DocumentId, kind.IsShared && profile.HasDocumentParticipations);
+        => (kind.IsShared && owned.Contains(kind.ProjectId) ? kind.HolderId : kind.DocumentId, kind.IsShared && profile.HasDocumentParticipations);
 
     private static bool IsHeader(PermitTaskPlaceKind kind) => kind.ColumnDefId is null || kind.PeriodKey is null;
 

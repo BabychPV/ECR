@@ -70,18 +70,24 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
 
     /// <summary>
     /// F376: an owner of a hundred documents, each looked at by itself and each with a permit of its own, costs the commands of an owner of one; in the list
-    /// and in the number.
+    /// and in the number, also from the places that everybody shares. After one of the hundred is handed over the number costs one look more, once.
     /// </summary>
     [Theory]
-    [InlineData("")]
-    [InlineData("?counter=true")]
+    [InlineData("", false)]
+    [InlineData("?counter=true", false)]
+    [InlineData("?counter=true", true)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F376")]
-    public async Task An_owner_of_a_hundred_documents_costs_the_commands_of_an_owner_of_one(string query)
+    public async Task An_owner_of_a_hundred_documents_costs_the_commands_of_an_owner_of_one(string query, bool isShared)
     {
         var kit = await MyPermitTasksApiTests.Kit.CreateAsync(sql).ConfigureAwait(true);
         await kit.UseInHeaderAsync(await kit.PermitAsync("P-000", 3).ConfigureAwait(true)).ConfigureAwait(true);
-        var owner = await kit.ParticipantAsync(await kit.OwnerAsync().ConfigureAwait(true)).ConfigureAwait(true);
+        var owner = await kit.OwnerAsync().ConfigureAwait(true);
+        if (!isShared)
+        {
+            await kit.ParticipantAsync(owner).ConfigureAwait(true);
+        }
+
         await kit.GiveDocumentAsync(owner).ConfigureAwait(true);
         await kit.ShowOwnDocumentsOnlyAsync().ConfigureAwait(true);
         var one = await CommandsAsync(1).ConfigureAwait(true);
@@ -95,6 +101,10 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
         {
             using var app = new EcrApiFactory(sql, revisionWindow: TimeSpan.FromMinutes(10));
             using var client = await MyPermitTasksApiTests.Kit.SignInAsync(app, owner).ConfigureAwait(false);
+            if (isShared)
+            {
+                await MyPermitTasksApiTests.Kit.ManyAskAsync(app).ConfigureAwait(false);
+            }
 
             // The first request reads the profile and the template, and keeps the places for the number.
             var url = new Uri($"/api/v1/me/permit-tasks{query}{(query.Length == 0 ? '?' : '&')}limit=200", UriKind.Relative);
@@ -103,6 +113,22 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
                 Assert.True(warm.IsSuccessStatusCode, app.ErrorsText);
             }
 
+            var commands = await CountAsync(app, client, url, expected).ConfigureAwait(false);
+            Assert.InRange(commands, 1, 12);
+            if (isShared && expected > 1)
+            {
+                await kit.HandOverLastAsync().ConfigureAwait(false);
+                var after = await CountAsync(app, client, url, expected - 1).ConfigureAwait(false);
+                output.WriteLine($"the first number after a document was handed over: {after} commands");
+                Assert.InRange(after, commands + 1, commands + 3);
+                Assert.InRange(await CountAsync(app, client, url, expected - 1).ConfigureAwait(false), 1, commands);
+            }
+
+            return commands;
+        }
+
+        static async Task<int> CountAsync(EcrApiFactory app, HttpClient client, Uri url, int expected)
+        {
             var trace = ActivityTraceId.CreateRandom();
             var commands = 0;
             using (new SqlClientCommandCounter(new CommandTally(), _ =>
@@ -123,7 +149,6 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
                 Assert.Equal(expected, body.RootElement.GetProperty("items").GetArrayLength());
             }
 
-            Assert.InRange(commands, 1, 12);
             return commands;
         }
     }

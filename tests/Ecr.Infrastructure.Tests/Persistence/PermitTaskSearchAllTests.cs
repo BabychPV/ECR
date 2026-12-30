@@ -39,6 +39,7 @@ public sealed partial class PermitTaskSearchAllTests(SqlServerFixture sql, ITest
                FROM doc.TableRow AS r JOIN doc.CellValue AS v ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id
               WHERE r.PeriodKey = {Month} AND r.Id < 0 AND r.Id % 19 = 0;
              UPDATE doc.Period SET State = {(byte)PeriodState.Closed} WHERE PeriodKey = {Month} AND ProjectId = {all[3]};
+             UPDATE doc.Project SET DocumentAccessMode = {(byte)DocumentAccessMode.OwnerScoped} WHERE Id = {all[5]};
              """);
         var store = new PermitTaskStore(db);
 
@@ -61,6 +62,15 @@ public sealed partial class PermitTaskSearchAllTests(SqlServerFixture sql, ITest
             each.Where(p => p.DocumentId % 10 == 0).Select(p => (p.PermitId, p.DocumentId, p.PeriodKey, p.ColumnDefId)).ToHashSet(),
             places.Where(p => p.Kind.DocumentId % 10 == 0).Select(p => (p.Permit.Id, p.Kind.DocumentId, p.Kind.PeriodKey, p.Kind.ColumnDefId)).ToHashSet());
         Assert.All(places.Where(p => p.Kind.DocumentId % 10 != 0).GroupBy(p => p.Kind.ProjectId), g => Assert.Single(g.Select(p => p.Kind.DocumentId).Distinct()));
+
+        // Where people work with their own documents, a document that holds the permit is named as well; elsewhere that would only be more places to keep.
+        var holders = places.Where(p => p.Kind.HolderId != 0).ToList();
+        Assert.Equal([all[5]], holders.Select(p => p.Kind.ProjectId).Distinct());
+        Assert.All(places.Where(p => p.Kind.ProjectId == all[5]), p => Assert.NotEqual(0, p.Kind.HolderId));
+        Assert.True(holders.Select(p => p.Kind.HolderId).Distinct().Count() > 1);
+        Assert.Subset(
+            each.Select(p => (p.PermitId, p.DocumentId, p.PeriodKey, p.ColumnDefId)).ToHashSet(),
+            holders.Select(p => (p.Permit.Id, p.Kind.HolderId, p.Kind.PeriodKey, p.Kind.ColumnDefId)).ToHashSet());
         Assert.True(pages * 20 < ownPages * 23, $"The own question reads {ownPages} pages, the one for everybody {pages}.");
 
         // In many parts it is the same answer, the documents that stand for others too: of the same groups, one of each.
@@ -147,6 +157,7 @@ public sealed partial class PermitTaskSearchAllTests(SqlServerFixture sql, ITest
         var asked = Assert.Single(texts, t => t.Contains("@place", StringComparison.Ordinal));
         Assert.DoesNotContain("@owner", asked, StringComparison.Ordinal);
         Assert.DoesNotContain("OwnerId int", asked, StringComparison.Ordinal);
+        Assert.Equal(["g.OwnerId"], System.Text.RegularExpressions.Regex.Matches(asked, @"\w+\.OwnerId").Select(m => m.Value).Distinct());
     }
 
     /// <summary>The size of a part is its cells, not its permits; ten times as many cells are ten times as many parts.</summary>

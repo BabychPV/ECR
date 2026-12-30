@@ -34,7 +34,8 @@ public sealed record PermitTaskItemDto(
 /// </summary>
 /// <remarks>
 /// ⚠ A partial answer ("N+" on the button) may hint that there is a permit the reader does not see: that something may exist, never its number or name.
-/// ⚠ The number may be up to five minutes older than the documents; the list is always exact.
+/// ⚠ The number may be up to five minutes older than the documents; the list is always exact. It never counts what a document that the reader has handed over
+/// needs: then the number is what the list says.
 /// </remarks>
 public sealed class ListMyPermitTasksHandler(
     IPermitTypeStore types,
@@ -112,11 +113,7 @@ public sealed class ListMyPermitTasksHandler(
 
         if (!counter)
         {
-            var exact = await ExactAsync().ConfigureAwait(false);
-
-            // Who has just seen the exact list must not find an older number on the button.
-            kept.Replace(question, state, exact.Look, startedAt);
-            return Answer(exact.Seen);
+            return await AnswerExactlyAsync().ConfigureAwait(false);
         }
 
         // F354: the look at these projects alone, while few ask; then, or when it is not enough for this reader, the places shared by everybody.
@@ -134,7 +131,13 @@ public sealed class ListMyPermitTasksHandler(
         {
             var ofOwn = NewView();
             certain = ofOwn;
-            if (!await ofOwn.AddAsync(look.Index, look.Order, take, ct).ConfigureAwait(false))
+            var isCurrent = await ofOwn.AddAsync(look.Index, look.Order, take, ct).ConfigureAwait(false);
+            if (ofOwn.IsOwnOutdated)
+            {
+                return await AnswerExactlyAsync().ConfigureAwait(false);
+            }
+
+            if (!isCurrent)
             {
                 kept.Forget(look.Index);
             }
@@ -155,6 +158,11 @@ public sealed class ListMyPermitTasksHandler(
 
             var ofShared = NewView();
             var isWhole = await ofShared.AddAsync(shared, [.. shared.Permits.Select(p => p.Id)], take, ct).ConfigureAwait(false);
+            if (ofShared.IsOwnOutdated)
+            {
+                return await AnswerExactlyAsync().ConfigureAwait(false);
+            }
+
             if (isWhole || outdated is not null)
             {
                 return Answer(ofShared, isPartial: !isWhole);
@@ -164,6 +172,15 @@ public sealed class ListMyPermitTasksHandler(
         }
 
         PermitTaskView NewView() => new(profile, access, mine.Keys.ToHashSet(), projects, owned);
+
+        // The list; the number too, when a document of the reader has been handed over since the places were found. That is one look, and it is kept: whoever has
+        // seen the exact answer must not find an older number on the button.
+        async Task<PermitTasksDto> AnswerExactlyAsync()
+        {
+            var exact = await ExactAsync().ConfigureAwait(false);
+            kept.Replace(question, state, exact.Look, startedAt);
+            return Answer(exact.Seen);
+        }
 
         async Task<(PermitTaskView Seen, PermitTaskLook Look)> ExactAsync()
         {

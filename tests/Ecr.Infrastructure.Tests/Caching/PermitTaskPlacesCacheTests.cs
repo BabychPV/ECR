@@ -342,6 +342,21 @@ public sealed class PermitTaskPlacesCacheTests
             [.. places.Select(p => new PermitTaskPartPlace(permit, new PermitTaskPlaceKind(1, p.Document, 202601, 5, p.Owner ?? 0, p.Owner is not null), p.Template))]);
     }
 
+    /// <summary>One document stands for all, but which one holds the permit is kept for each: that one may get another owner alone.</summary>
+    [Fact]
+    public void The_holder_of_a_permit_stays_its_holder_in_all_parts()
+    {
+        var index = new PermitTaskIndex.Builder();
+        foreach (var (permit, document) in new[] { (1L, 10L), (2L, 11L), (3L, 12L) })
+        {
+            index.AddPart(new PermitTaskPart(
+                [new PermitTaskPermit(permit, 1, "P", Day, [])],
+                [new PermitTaskPartPlace(permit, new PermitTaskPlaceKind(1, document, 202601, 5, 7, IsShared: true, document), 1)]));
+        }
+
+        Assert.Equal([(10L, 10L), (10L, 11L), (10L, 12L)], index.Build().Kinds.Select(k => (k.DocumentId, k.HolderId)));
+    }
+
     [Fact]
     public async Task The_oldest_looks_go_when_there_is_no_room_and_a_huge_one_is_not_kept()
     {

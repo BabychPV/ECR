@@ -271,6 +271,15 @@ public sealed partial class MyPermitTasksApiTests
                   JOIN doc.Document AS d ON d.ProjectId = {Document.ProjectId} AND d.BusinessKey LIKE CONCAT(N'%-M', n.N);
                 """);
 
+        /// <summary>The last document of the project belongs to the editor from now on.</summary>
+        public async Task HandOverLastAsync()
+        {
+            var editor = await UserIdAsync(Editor).ConfigureAwait(false);
+            await RunAsync($"""
+                UPDATE doc.Document SET CreatedByUserId = {editor} WHERE Id = (SELECT MAX(Id) FROM doc.Document WHERE ProjectId = {Document.ProjectId})
+                """).ConfigureAwait(false);
+        }
+
         /// <summary>The document of a table.</summary>
         public async Task<long> DocumentOfAsync(long table)
         {

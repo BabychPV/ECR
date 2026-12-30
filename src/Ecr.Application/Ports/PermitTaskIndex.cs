@@ -19,7 +19,8 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
         foreach (var place in places)
         {
             index.AddPermit(place.PermitId, place.RegistryDefId, place.Number, place.EndsOn);
-            index.AddPlace(place.PermitId, new PermitTaskPlaceKind(place.ProjectId, place.DocumentId, place.PeriodKey, place.ColumnDefId, place.OwnerId, place.IsShared));
+            index.AddPlace(place.PermitId, new PermitTaskPlaceKind(
+                place.ProjectId, place.DocumentId, place.PeriodKey, place.ColumnDefId, place.OwnerId, place.IsShared, place.DocumentId));
         }
 
         return index.Build();
@@ -64,7 +65,7 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
 
         /// <summary>
         /// Adds a part of a search, whose permits come after those of the parts before. The document that stands for others in the first part that names one
-        /// stands for them in all: the limits of a reader are asked for as few documents as if it were one search.
+        /// stands for them in all: the limits of a reader are asked for as few documents as if it were one search. The holder of a permit stays its holder.
         /// </summary>
         /// <param name="part">The part, whole.</param>
         public void AddPart(PermitTaskPart part)
@@ -120,7 +121,12 @@ public sealed record PermitTaskPermit(long Id, int RegistryDefId, string Number,
 /// <param name="ColumnDefId">Column of the cell; <c>null</c> - a header field.</param>
 /// <param name="OwnerId">Owner of the document when it was found, and of all that it stands for.</param>
 /// <param name="IsShared">It stands for others too; otherwise for itself alone.</param>
-public readonly record struct PermitTaskPlaceKind(int ProjectId, long DocumentId, int? PeriodKey, int? ColumnDefId, int OwnerId = 0, bool IsShared = false);
+/// <param name="HolderId">
+/// A document that holds the permit itself. ⛔ Who is told of their own documents only is asked by this one: <paramref name="DocumentId"/> may have stayed theirs
+/// when the document with the permit was handed over. 0 - not known: the project did not show own documents only when it was found.
+/// </param>
+public readonly record struct PermitTaskPlaceKind(
+    int ProjectId, long DocumentId, int? PeriodKey, int? ColumnDefId, int OwnerId = 0, bool IsShared = false, long HolderId = 0);
 
 /// <summary>What the look of one reader found, for the number on the button.</summary>
 /// <param name="Index">The places.</param>

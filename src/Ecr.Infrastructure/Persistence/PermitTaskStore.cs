@@ -87,7 +87,8 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
         """;
 
     /// <summary>The cells of each permit by itself, <c>@most</c> of them at most.</summary>
-    private const string CellsOfEach = $"""
+    /// <param name="ofPeriod">One more condition on the month of a project (per).</param>
+    private static string CellsOfEach(string ofPeriod = "") => $"""
         INSERT @cell (PermitId, DocumentId, ProjectId, PeriodKey, SheetCopyId, RowKey, ColumnDefId, Mode)
         SELECT u.Id, x.DocumentId, x.ProjectId, x.PeriodKey, x.SheetCopyId, x.RowKey, x.ColumnDefId, x.Mode
           FROM @due AS u
@@ -99,7 +100,7 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
               JOIN doc.TableRow AS r ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId AND r.IsDeleted = 0
               JOIN doc.TableInstance AS ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
               JOIN doc.Document AS d WITH (FORCESEEK (PK_Document (Id))) ON d.Id = ti.DocumentId
-              JOIN @period AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = cv.PeriodKey
+              JOIN @period AS per ON per.ProjectId = d.ProjectId AND per.PeriodKey = cv.PeriodKey{ofPeriod}
               JOIN cfg.ColumnDef AS c ON c.Id = cv.ColumnDefId AND c.IsDeleted = 0
               JOIN cfg.TableDef AS t ON t.Id = ti.TableDefId AND t.IsDeleted = 0
               JOIN cfg.SheetDef AS sh ON sh.Id = t.SheetDefId AND sh.IsDeleted = 0
@@ -118,7 +119,7 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
     private static readonly string CellsOfOwnerToo = $"""
         IF EXISTS (SELECT 1 FROM @period WHERE OwnerId IS NULL)
         BEGIN
-        {CellsOfEach.Replace("per.PeriodKey = cv.PeriodKey", "per.PeriodKey = cv.PeriodKey AND per.OwnerId IS NULL", StringComparison.Ordinal)}
+        {CellsOfEach(" AND per.OwnerId IS NULL")}
         END;
         INSERT @cell (PermitId, DocumentId, ProjectId, PeriodKey, SheetCopyId, RowKey, ColumnDefId, Mode)
         SELECT x.PermitId, x.DocumentId, x.ProjectId, x.PeriodKey, x.SheetCopyId, x.RowKey, x.ColumnDefId, x.Mode
@@ -310,7 +311,7 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
             -- found: every document was read for one cell (F352).
             DECLARE @cell TABLE (PermitId int NOT NULL, DocumentId bigint NOT NULL, ProjectId int NOT NULL, PeriodKey int NOT NULL, SheetCopyId bigint NULL,
                                  RowKey nvarchar(100) NOT NULL, ColumnDefId int NOT NULL, Mode tinyint NOT NULL);
-        {(ownToo ? CellsOfOwnerToo : CellsOfEach)}
+        {(ownToo ? CellsOfOwnerToo : CellsOfEach())}
             IF @most < 2147483647
                 INSERT @place (PermitId, PeriodKey)
                 SELECT PermitId, 0 FROM @header GROUP BY PermitId HAVING COUNT(*) >= @most
