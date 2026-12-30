@@ -2,6 +2,7 @@ using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Errors;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -323,6 +324,148 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
             """, ct).ConfigureAwait(false);
     }
 
+    /// <summary>The most keys that one statement of the deletion takes.</summary>
+    /// <remarks>
+    /// The server swaps the row locks of a statement for the lock of the whole table at 5,000, and counts the pages too: rows of the projects
+    /// alternate, so each own key may lie on a page of its own. The parts share one transaction: a stop between them brings all of it back.
+    /// </remarks>
+    internal const int PartKeys = 2_000;
+
+    private sealed record OwnKey(int PeriodKey, long Id);
+
+    private sealed record OwnRow(int PeriodKey, long Id, int Cells);
+
+    /// <summary>The rows of the document, each with the largest of its numbers of cells, styles and marks (1 for a row without any).</summary>
+    /// <remarks>
+    /// ⛔ The deletion touches only its own keys. The row ids of all projects alternate, and one statement over the tables let the server scan
+    /// every cell of the period with locks of update to delete the few of a small document: it waited for anybody who edited another
+    /// project and held what it had read. So the own keys are listed first (an ordinary read of row versions, no locks), and each statement
+    /// seeks by them. No own row comes in between: the caller holds the structure of the document exclusively.
+    /// </remarks>
+    private const string OwnRowsSql = """
+        SELECT r.PeriodKey, r.Id, w.Cells
+        FROM   doc.TableInstance i
+        JOIN   doc.TableRow r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId))) ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+        CROSS APPLY (
+            SELECT MAX(n.Cells) AS Cells
+            FROM (
+                SELECT 1 AS Cells
+                UNION ALL
+                SELECT COUNT(*) FROM doc.CellValue c WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
+                WHERE  c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+                UNION ALL
+                SELECT COUNT(*) FROM doc.CellStyle s WITH (FORCESEEK (PK_CellStyle (PeriodKey, TableRowId)))
+                WHERE  s.PeriodKey = r.PeriodKey AND s.TableRowId = r.Id
+                UNION ALL
+                SELECT COUNT(*) FROM doc.CellFormulaOverride f WITH (FORCESEEK (PK_CellFormulaOverride (PeriodKey, TableRowId)))
+                WHERE  f.PeriodKey = r.PeriodKey AND f.TableRowId = r.Id
+            ) n
+        ) w
+        WHERE  i.DocumentId = @documentId
+        ORDER BY r.PeriodKey, r.Id
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+        """;
+
+    /// <summary>The values of the row windows, those that are no longer current too.</summary>
+    /// <remarks>
+    /// No index leads to the old ones by their table, so this reads the values of the period. It takes no locks; the deletion goes by the ids. None is
+    /// added after the list: <c>RowWindowFetchJob</c> records under the shared lock of the structure, which the caller holds exclusively.
+    /// </remarks>
+    private const string OwnWindowValuesSql = """
+        SELECT v.PeriodKey, v.Id
+        FROM   doc.TableInstance i
+        JOIN   ext.RowWindowValue v ON v.PeriodKey = i.PeriodKey AND v.TableInstanceId = i.Id
+        WHERE  i.DocumentId = @documentId
+        ORDER BY v.PeriodKey, v.Id
+        OPTION (MAXDOP 1, RECOMPILE);
+        """;
+
+    private const string OwnSql = """
+        DECLARE @own TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, PRIMARY KEY (PeriodKey, Id));
+        INSERT @own (PeriodKey, Id) SELECT PeriodKey, Id FROM OPENJSON(@keys) WITH (PeriodKey int, Id bigint);
+
+        """;
+
+    private const string DeleteCellsSql = OwnSql + """
+        DELETE c
+        FROM   @own o
+        JOIN   doc.CellValue c WITH (ROWLOCK, FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON c.PeriodKey = o.PeriodKey AND c.TableRowId = o.Id
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+        SET @cells = @@ROWCOUNT;
+
+        DELETE s
+        FROM   @own o
+        JOIN   doc.CellStyle s WITH (ROWLOCK, FORCESEEK (PK_CellStyle (PeriodKey, TableRowId))) ON s.PeriodKey = o.PeriodKey AND s.TableRowId = o.Id
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+
+        DELETE f
+        FROM   @own o
+        JOIN   doc.CellFormulaOverride f WITH (ROWLOCK, FORCESEEK (PK_CellFormulaOverride (PeriodKey, TableRowId))) ON f.PeriodKey = o.PeriodKey AND f.TableRowId = o.Id
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+        """;
+
+    private const string DeleteRowsSql = OwnSql + """
+        DELETE r
+        FROM   @own o
+        JOIN   doc.TableRow r WITH (ROWLOCK, FORCESEEK (PK_TableRow (PeriodKey, Id))) ON r.PeriodKey = o.PeriodKey AND r.Id = o.Id
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+        """;
+
+    private const string DeleteWindowValuesSql = OwnSql + """
+        DELETE v
+        FROM   @own o
+        JOIN   ext.RowWindowValue v WITH (ROWLOCK, FORCESEEK (PK_RowWindowValue (PeriodKey, Id))) ON v.PeriodKey = o.PeriodKey AND v.Id = o.Id
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+        """;
+
+    /// <summary>What hangs on the tables of the document without a foreign key; the marks here are those that have lost their row.</summary>
+    private static readonly string[] DeleteByInstanceSql =
+    [
+        ByInstance("doc.CellFormulaOverride", "IX_CellFormulaOverride_Instance (PeriodKey, TableInstanceId)"),
+        ByInstance("ext.CellSourceValue", "PK_CellSourceValue (TableInstanceId, PeriodKey)"),
+        ByInstance("ext.WaitingCellValue", "PK_WaitingCellValue (PeriodKey, TableInstanceId)"),
+    ];
+
+    private static string ByInstance(string table, string key) => $"""
+        DECLARE @instances TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, PRIMARY KEY (PeriodKey, Id));
+        INSERT @instances (PeriodKey, Id) SELECT i.PeriodKey, i.Id FROM doc.TableInstance i WHERE i.DocumentId = @documentId;
+        DECLARE @part int = @most;
+        WHILE @part = @most
+        BEGIN
+            DELETE TOP (@most) x
+            FROM   @instances i
+            JOIN   {table} x WITH (ROWLOCK, FORCESEEK ({key})) ON x.PeriodKey = i.PeriodKey AND x.TableInstanceId = i.Id
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            SET @part = @@ROWCOUNT;
+        END;
+        """;
+
+    /// <summary>Rows in parts of at most <see cref="PartKeys"/> cells; a row with more is a part of its own.</summary>
+    private static List<List<OwnKey>> InParts(IEnumerable<OwnRow> rows)
+    {
+        var parts = new List<List<OwnKey>>();
+        var cells = 0L;
+        foreach (var row in rows)
+        {
+            if (parts.Count == 0 || cells + row.Cells > PartKeys)
+            {
+                parts.Add([]);
+                cells = 0;
+            }
+
+            parts[^1].Add(new OwnKey(row.PeriodKey, row.Id));
+            cells += row.Cells;
+        }
+
+        return parts;
+    }
+
+    private Task<int> DeletePartAsync(string sql, IEnumerable<OwnKey> keys, CancellationToken ct, params SqlParameter[] more)
+        => db.Database.ExecuteSqlRawAsync(
+            sql,
+            [new SqlParameter("@keys", System.Data.SqlDbType.NVarChar, -1) { Value = System.Text.Json.JsonSerializer.Serialize(keys) }, .. more],
+            ct);
+
     /// <inheritdoc />
     public async Task<int> DeleteAsync(long documentId, CancellationToken ct)
     {
@@ -367,41 +510,37 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
         }
 
         var instances = db.TableInstances.Where(i => i.DocumentId == documentId);
-        var rows = db.TableRows.Where(r => instances.Any(
-            i => i.Id == r.TableInstanceId && i.PeriodKeyValue == r.PeriodKeyValue));
 
-        var cells = await db.CellValues
-            .Where(c => rows.Any(r => r.Id == c.TableRowId && r.PeriodKeyValue == c.PeriodKeyValue))
-            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        // The cells, their styles and the marks "typed instead of the formula". The last two have no foreign key to the row (archiving),
+        // so they go before the rows: without the row nothing finds them.
+        var rows = await db.Database.SqlQueryRaw<OwnRow>(OwnRowsSql, new SqlParameter("@documentId", documentId)).ToListAsync(ct).ConfigureAwait(false);
+        var deletedCells = 0;
+        foreach (var part in InParts(rows))
+        {
+            var cells = new SqlParameter("@cells", System.Data.SqlDbType.Int) { Direction = System.Data.ParameterDirection.Output };
+            await DeletePartAsync(DeleteCellsSql, part, ct, cells).ConfigureAwait(false);
+            deletedCells += (int)cells.Value;
+        }
 
-        // CELL-STYLE L3b: користувацьке оформлення комірок (doc.CellStyle) — без зовнішнього ключа на рядок
-        // (архівація), тож видаляється явно, ДО рядків: після їх видалення по ключу рядка його вже не знайти.
-        await db.CellStyles
-            .Where(s => rows.Any(r => r.Id == s.TableRowId && r.PeriodKeyValue == s.PeriodKeyValue))
-            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        // ⛔ L10-06, D-603: the values from PI (row windows, bound cells) and those that wait for the return of an approved month know only
+        // their table, without a foreign key: once the tables are gone nothing finds them.
+        var windowValues = await db.Database.SqlQueryRaw<OwnKey>(OwnWindowValuesSql, new SqlParameter("@documentId", documentId)).ToListAsync(ct).ConfigureAwait(false);
+        foreach (var part in windowValues.Chunk(PartKeys))
+        {
+            await DeletePartAsync(DeleteWindowValuesSql, part, ct).ConfigureAwait(false);
+        }
 
-        // ✎ D-461: позначки «ручне значення замість формули» — без зовнішнього ключа (як doc.CellStyle), видаляються явно.
-        await db.CellFormulaOverrides
-            .Where(o => instances.Any(i => i.Id == o.TableInstanceId && i.PeriodKeyValue == o.PeriodKeyValue))
-            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        foreach (var sql in DeleteByInstanceSql)
+        {
+            await db.Database.ExecuteSqlRawAsync(
+                sql, [new SqlParameter("@documentId", documentId), new SqlParameter("@most", PartKeys)], ct).ConfigureAwait(false);
+        }
 
-        // ⛔ L10-06: значення PI за вікном рядка ключуються екземпляром таблиці
-        // без зовнішнього ключа — після видалення екземплярів їх уже не знайти.
-        await db.RowWindowValues
-            .Where(v => instances.Any(i => i.Id == v.TableInstanceId && i.PeriodKeyValue == v.PeriodKey))
-            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        foreach (var part in rows.Chunk(PartKeys))
+        {
+            await DeletePartAsync(DeleteRowsSql, part.Select(r => new OwnKey(r.PeriodKey, r.Id)), ct).ConfigureAwait(false);
+        }
 
-        // ✎ D-603: значення PI комірок за прив'язкою — так само ключуються екземпляром без зовнішнього ключа.
-        await db.CellSourceValues
-            .Where(v => instances.Any(i => i.Id == v.TableInstanceId && i.PeriodKeyValue == v.PeriodKey))
-            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
-
-        // Values that wait for the return of an approved month: no foreign key either.
-        await db.WaitingCellValues
-            .Where(v => instances.Any(i => i.Id == v.TableInstanceId && i.PeriodKeyValue == v.PeriodKey))
-            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
-
-        await rows.ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await instances.ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
         // Похідні дані без зовнішнього ключа: лишити їх — означало б сиріт, що
@@ -558,7 +697,7 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
         await db.DocumentSheets.Where(s => s.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.Documents.Where(d => d.Id == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
-        return cells;
+        return deletedCells;
     }
 
     private Task<List<long>> LockDocumentRowAsync(long documentId, CancellationToken ct)

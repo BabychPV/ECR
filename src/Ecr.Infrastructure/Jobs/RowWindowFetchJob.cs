@@ -11,6 +11,7 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Domain.Errors;
 using Ecr.Infrastructure.Persistence;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -1099,21 +1100,34 @@ public sealed partial class RowWindowFetchJob(
         // are taken off by their place, not only the ones this run has seen, and one run at a time: else the later one fails on the unique index.
         // By a query, not by the tracker (L3-03): the patcher may clear the tracker between the reading and here.
         var rowKeys = recorded.Select(i => i.RowKey).ToList();
+        // The structure of the document comes first, shared as for every writer. Whoever deletes the document holds it alone from before the records are
+        // listed until the end, and no foreign key leads from a record to its table: one added meanwhile would stay without a document.
         var resource = string.Create(CultureInfo.InvariantCulture, $"ecr.row-window-record.{instance.Id}");
+        var structure = SheetEditGate.StructureResourceOf(instance.DocumentId);
+        var tableIsThere = false;
         await db.Database.CreateExecutionStrategy()
             .ExecuteAsync(
                 async token =>
                 {
                     await using var transaction = await db.Database.BeginTransactionAsync(token).ConfigureAwait(false);
+                    var isThere = new SqlParameter("@isThere", System.Data.SqlDbType.Bit) { Direction = System.Data.ParameterDirection.Output };
                     await db.Database
                         .ExecuteSqlAsync(
                             $"""
                             DECLARE @granted int;
+                            EXEC @granted = sys.sp_getapplock @Resource = {structure}, @LockMode = N'Shared', @LockOwner = N'Transaction', @LockTimeout = 15000;
+                            IF @granted < 0 THROW 51205, N'The structure of the document is being changed: the row windows were not recorded.', 1;
                             EXEC @granted = sys.sp_getapplock @Resource = {resource}, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 10000;
                             IF @granted < 0 THROW 51205, N'The lock of the row windows of a table was not granted.', 1;
+                            SELECT {isThere} = COUNT(*) FROM doc.TableInstance WHERE PeriodKey = {instance.PeriodKeyValue} AND Id = {instance.Id};
                             """,
                             token)
                         .ConfigureAwait(false);
+                    tableIsThere = isThere.Value is true;
+                    if (!tableIsThere)
+                    {
+                        return;
+                    }
 
                     // Another run has been here since this one looked, for another window, source or way to count, or the source has answered it
                     // differently: it cannot be known whose number the cell has, so the row is read once more. The next run finds this record and
@@ -1143,6 +1157,16 @@ public sealed partial class RowWindowFetchJob(
                 },
                 ct)
             .ConfigureAwait(false);
+        if (!tableIsThere)
+        {
+            foreach (var value in values.Values)
+            {
+                db.Entry(value).State = EntityState.Detached;
+            }
+
+            return;
+        }
+
         db.ChangeTracker.AcceptAllChanges();
 
         // The window was changed after the look before the writing. This look comes after the record is there for everybody: whoever changes the
