@@ -211,7 +211,7 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
     /// once however many of them there are, and so it is while a recalculation of the document itself waits. One of the own project that names no document may
     /// be a single piece, which writes its rows late: the mark is written again. The numbers of a run are written without the lock of the journal, so
     /// for them the recalculation of the document counts too. Mutations: project jobs not asked - "target", "payload" and "memory" of the own project are red;
-    /// the jobs of the document asked for an edit too - its own are.
+    /// the jobs of the document asked for an edit too - its own are; a document 0 taken for one - "zero" is.
     /// </summary>
     /// <param name="known">How the job tells what it calculates.</param>
     /// <param name="other">Not 0 - another project or document.</param>
@@ -229,6 +229,7 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
     [InlineData("document", 0, false, true)]
     [InlineData("payload of document", 0, false, true)]
     [InlineData("unnamed", 0, false, false)]
+    [InlineData("zero", 0, true, true)]
     public async Task Only_a_waiting_calculation_that_may_not_be_seen_makes_a_change_mark_again(string known, int other, bool again, bool ofRun)
     {
         var s = await ArrangeAsync();
@@ -246,16 +247,18 @@ public sealed partial class ReaderMonthMarksTests(SqlServerFixture sql, ITestOut
         var payload = known switch
         {
             "payload" => $$"""{"projectId":{{named}}}""",
+            "zero" => $$"""{"projectId":{{named}},"documentId":0}""",
             "payload of document" => $$"""{"projectId":{{named}},"documentId":{{s.Doc.DocumentId}}}""",
             _ => null,
         };
+        long? document = known == "zero" ? 0 : null;
         await EditAsync(s, s.Common);
         Assert.Equal(LaterMonths, await MarkedAsync(s));
 
         await db.Database.ExecuteSqlAsync(
             $"""
-            INSERT INTO itg.JobProgress (JobId, JobCode, State, [Percent], TargetKey, Payload, StartedAt, UpdatedAt)
-            VALUES ({jobId}, {code}, N'Queued', 0, {targetKey}, {payload}, SYSUTCDATETIME(), SYSUTCDATETIME())
+            INSERT INTO itg.JobProgress (JobId, JobCode, State, [Percent], DocumentId, TargetKey, Payload, StartedAt, UpdatedAt)
+            VALUES ({jobId}, {code}, N'Queued', 0, {document}, {targetKey}, {payload}, SYSUTCDATETIME(), SYSUTCDATETIME())
             """);
         try
         {

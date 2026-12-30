@@ -1,7 +1,9 @@
+using System.Data.Common;
 using Ecr.Application.Documents;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -126,6 +128,41 @@ public sealed partial class ReaderMonthMarksTests
         }
     }
 
+    /// <summary>
+    /// The lock of the journal is refused to the question about the marks, so a run may begin unseen: the mark that stands is not trusted, and the edit marks
+    /// again. Nothing in the product asks for an exclusive lock; the test does, for as long as the question takes. Mutation: the answer of the lock not looked
+    /// at - red.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "F378")]
+    public async Task An_edit_that_is_refused_the_lock_marks_again()
+    {
+        var s = await ArrangeAsync();
+        await EditAsync(s, s.Common);
+        Assert.Equal(LaterMonths, await MarkedAsync(s));
+
+        await using var refused = new RefusedToAsk(sql.ConnectionString, s.Doc.DocumentId);
+        await using (var db = new EcrDbContext(
+                         new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(refused).Options))
+        {
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            var marks = Marks(db, s, metadata: await MetadataAsync(s));
+            using (marks.FollowFormulas([Jan]))
+            {
+                await new AuditWriter(db, readerMonths: marks).WriteCellChangesAsync(
+                    [Change(s, s.Common, CellChangeOrigins.Recalculation, EditAt)], CancellationToken.None);
+            }
+
+            await transaction.CommitAsync();
+        }
+
+        Assert.Equal(1, refused.Times);
+        Assert.Equal([Feb, Feb, Mar, Mar], await MarkedAsync(s));
+
+        await FormulaEditAsync(s, EditAt, NewGate(), goOn: Task.CompletedTask);
+        Assert.Equal([Feb, Feb, Mar, Mar], await MarkedAsync(s)); // The lock is free: the marks are enough.
+    }
+
     private static TaskCompletionSource NewGate() => new(TaskCreationOptions.RunContinuationsAsynchronously);
 
     /// <summary>A formula of an edit of January writes the common column. Its transaction is held a little when <paramref name="goOn"/> is not reached yet.</summary>
@@ -183,5 +220,49 @@ public sealed partial class ReaderMonthMarksTests
         await using var db = s.Builder.CreateContext();
         return await db.Database.SqlQuery<int>(
             $"SELECT COUNT(*) AS Value FROM aud.CellChange WHERE DocumentId = {s.Doc.DocumentId} AND Origin = {CellChangeOrigins.Recalculation}").SingleAsync();
+    }
+
+    /// <summary>Another session holds the lock of the journal alone while the question about the marks runs, and no longer.</summary>
+    private sealed class RefusedToAsk(string connectionString, long documentId) : DbCommandInterceptor, IAsyncDisposable
+    {
+        private EcrDbContext? _other;
+
+        public int Times { get; private set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains(" AS began", StringComparison.Ordinal))
+            {
+                Times++;
+                _other = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(connectionString).Options);
+                await _other.Database.BeginTransactionAsync(cancellationToken);
+                await _other.Database.ExecuteSqlAsync(
+                    $"""
+                     DECLARE @held int;
+                     EXEC @held = sys.sp_getapplock @Resource = {JournalOrder.Resource(documentId)}, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = 0;
+                     IF @held < 0 THROW 50000, N'The test has not got the lock.', 1;
+                     """,
+                    cancellationToken);
+            }
+
+            return result;
+        }
+
+        public override async ValueTask<DbDataReader> ReaderExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, DbDataReader result, CancellationToken cancellationToken = default)
+        {
+            await DisposeAsync();
+            return result;
+        }
+
+        public async ValueTask DisposeAsync()
+        {
+            if (_other is { } other)
+            {
+                _other = null;
+                await other.DisposeAsync();
+            }
+        }
     }
 }
