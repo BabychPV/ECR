@@ -50,6 +50,7 @@ public static partial class EcrConfigurationValidation
         ("Database:MaxPoolSize", 1),
         ("Cache:MetadataSlidingMinutes", 1),
         ("Cache:AccessProfileSlidingMinutes", 1),
+        (Infrastructure.Caching.PermitTaskPlacesCache.MaxSharedMegabytesKey, 1),
         ("Auth:SlidingHours", 1),
         ("Auth:StampCacheSeconds", 0),
 

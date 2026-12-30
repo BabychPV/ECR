@@ -408,6 +408,79 @@ public sealed class PermitTaskPlacesCacheTests
         Assert.Equal(shared + (one * 2), cache.BytesHeld);
     }
 
+    /// <summary>
+    /// The shared places are larger than their limit: the search stops at the part that is one too many, nothing of it is kept, the log says so once, every reader
+    /// has the look of their own however many ask, and there is no new search for five minutes.
+    /// </summary>
+    [Fact]
+    public async Task Shared_places_over_their_limit_are_not_kept_and_not_searched_for_again_for_five_minutes()
+    {
+        var clock = new Clock();
+        var log = new HeardLog();
+        using var cache = new PermitTaskPlacesCache(clock, maxSharedBytes: 1_000, logger: log) { Patience = Long };
+        var search = new Search(100);
+        Assert.Null(await SharedAsync(cache, search: search));
+        Assert.InRange(search.Searched, 2, 20);
+        Assert.Equal(0, cache.BytesHeld);
+        var searched = search.Searched;
+
+        clock.Now += PermitTaskPlacesCache.Lifetime - TimeSpan.FromSeconds(1);
+        for (var i = 0; i < PermitTaskPlacesCache.SetsForShared * 2; i++)
+        {
+            Assert.NotNull(await OwnAsync(cache, $"q{i}"));
+        }
+
+        Assert.Null(await SharedAsync(cache, search: search));
+        Assert.Equal(searched, search.Searched);
+        Assert.Contains("more than", Assert.Single(log.Lines), StringComparison.Ordinal);
+
+        clock.Now += TimeSpan.FromSeconds(1);
+        Assert.NotNull(await SharedAsync(cache, search: new Search(2)));
+    }
+
+    /// <summary>What is counted while the parts are added is what the whole takes; the limit in the program is the one of the settings.</summary>
+    [Fact]
+    public void The_memory_is_counted_while_the_parts_are_added()
+    {
+        var builder = new PermitTaskIndex.Builder();
+        foreach (var permit in new[] { 1L, 2L, 3L })
+        {
+            var kind = new PermitTaskPlaceKind(1, 10 + (permit % 2), 202601, 5);
+            builder.AddPart(new PermitTaskPart(
+                [new PermitTaskPermit(permit, 1, $"P-{permit}", Day, [])], [new PermitTaskPartPlace(permit, kind, 1), new PermitTaskPartPlace(permit, kind, 1)]));
+            Assert.Equal(builder.Build().Bytes, builder.Bytes);
+        }
+
+        var folder = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(folder, "Ecr.sln")))
+        {
+            folder = Path.GetDirectoryName(folder)!;
+        }
+
+        using var settings = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "src", "Ecr.Api", "appsettings.json")));
+        Assert.Equal(
+            PermitTaskPlacesCache.DefaultMaxSharedMegabytes, settings.RootElement.GetProperty("Cache").GetProperty("PermitTaskPlacesMaxMegabytes").GetInt32());
+    }
+
+    /// <summary>Nobody asks any more: what has ended leaves the memory, and what has not stays until its end.</summary>
+    [Fact]
+    public async Task What_has_ended_leaves_the_memory_when_nobody_asks()
+    {
+        var clock = new Clock();
+        using var cache = new PermitTaskPlacesCache(clock) { Patience = Long };
+        await SharedAsync(cache, search: new Search(10));
+        clock.Now += TimeSpan.FromMinutes(1);
+        cache.Replace("a", State, Look(1), clock.Now);
+        var all = cache.BytesHeld;
+
+        clock.Now += PermitTaskPlacesCache.Lifetime - TimeSpan.FromMinutes(1);
+        clock.Fire();
+        Assert.InRange(cache.BytesHeld, 1, all - 1);
+        clock.Now += TimeSpan.FromMinutes(1);
+        clock.Fire();
+        Assert.Equal(0, cache.BytesHeld);
+    }
+
     /// <summary>A thousand permits in a thousand documents each: a million places are kept as numbers.</summary>
     [Fact]
     public async Task A_million_places_take_four_million_bytes()
@@ -539,5 +612,36 @@ public sealed class PermitTaskPlacesCacheTests
         public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
         public override DateTimeOffset GetUtcNow() => Now;
+
+        /// <summary>The timer that was set last is due.</summary>
+        public void Fire() => _due!();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _due = () => callback(state);
+            return new Timer(_ => { }, null, Timeout.Infinite, Timeout.Infinite);
+        }
+
+        private Action? _due;
+    }
+
+    private sealed class HeardLog : Microsoft.Extensions.Logging.ILogger<PermitTaskPlacesCache>
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            lock (Lines)
+            {
+                Lines.Add(formatter(state, exception));
+            }
+        }
     }
 }

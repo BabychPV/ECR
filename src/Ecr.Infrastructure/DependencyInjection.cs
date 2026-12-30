@@ -460,7 +460,11 @@ public static class DependencyInjection
         services.AddSingleton<IRegistryEntryCache>(_ => new Caching.RegistryEntryCache(TimeProvider.System));
         services.AddSingleton<IPermitTaskSearch, PermitTaskSearch>();
         services.AddSingleton<IPermitTaskPlacesCache>(sp => new Caching.PermitTaskPlacesCache(
-            TimeProvider.System, logger: sp.GetService<ILogger<Caching.PermitTaskPlacesCache>>()));
+            TimeProvider.System,
+            maxSharedBytes: Math.Max(1, ReadInt(
+                configuration, Caching.PermitTaskPlacesCache.MaxSharedMegabytesKey, Caching.PermitTaskPlacesCache.DefaultMaxSharedMegabytes))
+                * Caching.PermitTaskPlacesCache.Megabyte,
+            logger: sp.GetService<ILogger<Caching.PermitTaskPlacesCache>>()));
         // ⛔ V-06: назовні — обгортка, що підставляє профіль суб'єкта під час
         // симуляції. `SimulationService` отримує САМУ службу: обгортці він
         // потрібен, і через обгортку утворилося б коло залежностей.

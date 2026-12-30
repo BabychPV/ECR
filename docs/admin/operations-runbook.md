@@ -129,6 +129,7 @@ Api й воркер на **одному** хості — різні ролі й 
 | `Cache:SchemaName` / `Cache:TableName` | `dbo` / `Cache` | таблиця розподіленого кешу |
 | `Cache:MetadataSlidingMinutes` | 240 | кеш метаданих, хв |
 | `Cache:AccessProfileSlidingMinutes` | 60 | кеш профілю доступу, хв |
+| `Cache:PermitTaskPlacesMaxMegabytes` | 100 | найбільша пам'ять спільних місць для числа «Дозволи до поновлення», МБ; понад неї кожного рахують окремо |
 | `Auth:CookieName` | `ecr.auth` | ім'я cookie сесії. Зміна розлогінює всіх відкритих користувачів |
 | `Auth:SlidingHours` | 8 | ковзний строк сесії, год |
 | `Auth:RequireHttps` | `true` | cookie лише через HTTPS (`Secure`). `false` пише лише `deploy-ecr.ps1 -AllowHttp` (стенд): у Production `transport` на `/health/ready` — Degraded (п. 11) |
@@ -407,6 +408,7 @@ IF @@ROWCOUNT = 0
 | `Auth:StampCacheSeconds` | ні | `5` | Ціле число, не менше 0. |
 | `Auth:Windows:SyncEmailFromDirectory` | ні | — | `true` або `false`. |
 | `Cache:AccessProfileSlidingMinutes` | ні | `60` | Ціле число, не менше 1. |
+| `Cache:PermitTaskPlacesMaxMegabytes` | ні | `100` | Ціле число, не менше 1. |
 | `Cache:MetadataSlidingMinutes` | ні | `240` | Ціле число, не менше 1. |
 | `Cache:SchemaName` | ні | `dbo` | Значення на старті не перевіряється. |
 | `Cache:TableName` | ні | `Cache` | Значення на старті не перевіряється. |

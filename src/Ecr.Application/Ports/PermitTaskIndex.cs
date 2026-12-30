@@ -10,6 +10,14 @@ namespace Ecr.Application.Ports;
 /// <param name="Kinds">The different places, each once.</param>
 public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IReadOnlyList<PermitTaskPlaceKind> Kinds)
 {
+    private const long BytesOfPlace = sizeof(int);
+    private const long BytesOfKind = 48;
+
+    /// <summary>Memory of it, about: a permit is an object with a number and a list, a kind is a value, a place is one number.</summary>
+    public long Bytes => Permits.Sum(p => BytesOfPermit(p.Number) + (p.Places.Count * BytesOfPlace)) + (Kinds.Count * BytesOfKind);
+
+    private static long BytesOfPermit(string number) => 120L + (number.Length * sizeof(char));
+
     /// <summary>The same of the places of a look.</summary>
     /// <param name="places">Places in the order of their permits.</param>
     public static PermitTaskIndex Of(IEnumerable<PermitTaskPlace> places)
@@ -35,6 +43,9 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
         private readonly List<PermitTaskPermit> _permits = [];
         private readonly Dictionary<(int Project, int? Template, int Owner), long> _standing = [];
 
+        /// <summary>Memory of what is collected so far, about, as <see cref="PermitTaskIndex.Bytes"/> will be. While it is collected it takes some times as much.</summary>
+        public long Bytes { get; private set; }
+
         /// <summary>Adds a permit; one that is there already stays as it is.</summary>
         /// <param name="id">The record of the permit.</param>
         /// <param name="registryDefId">The header registry of its type.</param>
@@ -45,6 +56,7 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
             if (_places.TryAdd(id, []))
             {
                 _permits.Add(new PermitTaskPermit(id, registryDefId, number, endsOn, []));
+                Bytes += BytesOfPermit(number);
             }
         }
 
@@ -58,9 +70,11 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
             {
                 number = _kinds.Count;
                 _kinds.Add(kind);
+                Bytes += BytesOfKind;
             }
 
             _places[permit].Add(number);
+            Bytes += BytesOfPlace;
         }
 
         /// <summary>

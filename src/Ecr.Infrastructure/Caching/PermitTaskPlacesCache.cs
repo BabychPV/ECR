@@ -13,15 +13,30 @@ namespace Ecr.Infrastructure.Caching;
 /// The shared search runs in the background, part by part, and its answer takes the place of the old one only when it is whole. A reader who finds none
 /// waits for <see cref="Patience"/>; then they are told that the number is not known yet. A look waits as long for its turn and no longer. A part that fails is
 /// repeated by itself; when that doesn't help either, the next search begins after <see cref="Grace"/>, and until then every reader is looked at alone: one
-/// permit that is too big for a part must not take the number from everybody.
+/// permit that is too big for a part must not take the number from everybody. The same when the places of all projects get larger than their own limit: the
+/// search stops, what it has found is dropped, and the next one begins after <see cref="Lifetime"/>.
 /// </para>
+/// <para>What has ended leaves the memory within <see cref="Lifetime"/>, also when nobody asks any more.</para>
 /// </remarks>
 /// <param name="time">Clock of the lifetime.</param>
 /// <param name="maxBytes">Memory of all answers together, about; the shared one is always kept, the others make room for it, down to a tenth.</param>
+/// <param name="maxSharedBytes">Memory of the shared places at most, about (<see cref="MaxSharedMegabytesKey"/>); larger ones are not kept at all.</param>
 /// <param name="logger">Hears of searches and their failures: how many parts, never what was found.</param>
 public sealed partial class PermitTaskPlacesCache(
-    TimeProvider time, long maxBytes = PermitTaskPlacesCache.MaxBytes, ILogger<PermitTaskPlacesCache>? logger = null) : IPermitTaskPlacesCache, IDisposable
+    TimeProvider time,
+    long maxBytes = PermitTaskPlacesCache.MaxBytes,
+    long maxSharedBytes = PermitTaskPlacesCache.DefaultMaxSharedMegabytes * PermitTaskPlacesCache.Megabyte,
+    ILogger<PermitTaskPlacesCache>? logger = null) : IPermitTaskPlacesCache, IDisposable
 {
+    /// <summary>Configuration key of the limit of the shared places, megabytes.</summary>
+    public const string MaxSharedMegabytesKey = "Cache:PermitTaskPlacesMaxMegabytes";
+
+    /// <summary>The limit when the configuration does not say, as in appsettings.json.</summary>
+    public const int DefaultMaxSharedMegabytes = 100;
+
+    /// <summary>A megabyte in bytes.</summary>
+    public const long Megabyte = 1_000_000;
+
     /// <summary>Memory held at most, about.</summary>
     public const long MaxBytes = 20_000_000;
 
@@ -73,6 +88,11 @@ public sealed partial class PermitTaskPlacesCache(
     private DateTimeOffset _looksRestUntil;
 
     private long _bytes;
+
+    /// <summary>Takes away what has ended while nobody asks.</summary>
+    private ITimer? _sweep;
+
+    private bool _isSweepDue;
 
     /// <summary>How long a reader waits for the shared search, a small one is ready by then, and for the turn of their own look.</summary>
     internal TimeSpan Patience { get; set; } = TimeSpan.FromSeconds(5);
@@ -210,9 +230,8 @@ public sealed partial class PermitTaskPlacesCache(
                 return;
             }
 
-            // Nothing of the request that happens to start it: neither its user nor its trace.
             var stop = _stop.Token;
-            using var flow = ExecutionContext.IsFlowSuppressed() ? default(AsyncFlowControl?) : ExecutionContext.SuppressFlow();
+            using var flow = WithoutRequest();
             _search = Task.Run(() => SearchAllAsync(day, question, state, search, stop), CancellationToken.None);
         }
     }
@@ -242,6 +261,12 @@ public sealed partial class PermitTaskPlacesCache(
     public void Dispose()
     {
         _stop.Cancel();
+        lock (_gate)
+        {
+            _sweep?.Dispose();
+            _sweep = null;
+        }
+
         _stop.Dispose();
         _one.Dispose();
     }
@@ -249,11 +274,10 @@ public sealed partial class PermitTaskPlacesCache(
     private static long SizeOf(string question, string state, PermitTaskLook look)
         => SizeOf(question, state, look.Index) + ((look.Unfinished.Count + look.Order.Count) * (long)sizeof(long));
 
-    /// <summary>A permit is an object with a number and a list; a kind is a value; a place is one number.</summary>
-    private static long SizeOf(string question, string state, PermitTaskIndex index)
-        => ((question.Length + state.Length) * (long)sizeof(char))
-           + index.Permits.Sum(p => 120L + (p.Number.Length * sizeof(char)) + (p.Places.Count * (long)sizeof(int)))
-           + (index.Kinds.Count * 48L);
+    private static long SizeOf(string question, string state, PermitTaskIndex index) => ((question.Length + state.Length) * (long)sizeof(char)) + index.Bytes;
+
+    /// <summary>Nothing of the request that happens to start it goes along: neither its user nor its trace.</summary>
+    private static AsyncFlowControl? WithoutRequest() => ExecutionContext.IsFlowSuppressed() ? null : ExecutionContext.SuppressFlow();
 
     /// <summary>The whole search, part by part. Between two parts a look of a reader may take its turn.</summary>
     private async Task SearchAllAsync(string day, PermitTaskQuestion question, string state, IPermitTaskSearch search, CancellationToken stop)
@@ -267,6 +291,16 @@ public sealed partial class PermitTaskPlacesCache(
             foreach (var part in parts)
             {
                 index.AddPart(await StepAsync(() => search.SearchAsync(question, part, stop), stop).ConfigureAwait(false));
+                if (index.Bytes > maxSharedBytes)
+                {
+                    LogTooLarge(_log, maxSharedBytes / Megabyte, MaxSharedMegabytesKey);
+                    lock (_gate)
+                    {
+                        _restsUntil = time.GetUtcNow() + Lifetime;
+                    }
+
+                    return;
+                }
             }
 
             var found = index.Build();
@@ -275,6 +309,7 @@ public sealed partial class PermitTaskPlacesCache(
             {
                 _shared = new(day, state, found, startedAt, took, startedAt + Lifetime, SizeOf(day, state, found));
                 MakeRoom();
+                SweepLater();
             }
 
             LogSearched(_log, parts.Count, (long)took.TotalMilliseconds);
@@ -412,6 +447,40 @@ public sealed partial class PermitTaskPlacesCache(
         var now = time.GetUtcNow();
         DropWhere(h => h.Until <= now);
         MakeRoom();
+        SweepLater();
+    }
+
+    /// <summary>One timer for all that is kept, only while something is.</summary>
+    private void SweepLater()
+    {
+        if (_isSweepDue || _stop.IsCancellationRequested)
+        {
+            return;
+        }
+
+        _isSweepDue = true;
+        using var flow = WithoutRequest();
+        _sweep?.Dispose();
+        _sweep = time.CreateTimer(static cache => ((PermitTaskPlacesCache)cache!).Sweep(), this, Lifetime, Timeout.InfiniteTimeSpan);
+    }
+
+    private void Sweep()
+    {
+        lock (_gate)
+        {
+            _isSweepDue = false;
+            var now = time.GetUtcNow();
+            DropWhere(h => h.Until <= now);
+            if (_shared is { } shared && shared.Until <= now)
+            {
+                _shared = null;
+            }
+
+            if (_shared is not null || _held.Count > 0)
+            {
+                SweepLater();
+            }
+        }
     }
 
     /// <summary>Memory for the looks: what the shared places leave, but never less than their part.</summary>
@@ -455,6 +524,9 @@ public sealed partial class PermitTaskPlacesCache(
 
     [LoggerMessage(Level = LogLevel.Error, Message = "Permits of all projects for the number of tasks: the search failed. If a part times out each time: one permit with more than about 600,000 cells in open months does not fit into a part.")]
     private static partial void LogSearchFailed(ILogger logger, Exception error);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Permits of all projects for the number of tasks: more than {MaxMegabytes} MB, nothing is kept. For five minutes each reader is looked at alone. The limit is {Key}.")]
+    private static partial void LogTooLarge(ILogger logger, long maxMegabytes, string key);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Permits of one reader for the number of tasks: the look failed after a long time.")]
     private static partial void LogLookFailed(ILogger logger, Exception error);
