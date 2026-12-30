@@ -125,7 +125,7 @@ describe('F380: readings of a project that is being moved', () => {
 
     expect(asked).toHaveLength(read);
     expect(screen.queryByTestId('project-moving')).toBeNull();
-    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeTruthy();
   });
 
   it('stops when the page is closed', async () => {
@@ -151,7 +151,7 @@ describe('F380: readings of a project that is being moved', () => {
     // Only `document`: the window event would also wake the queries themselves.
     act(() => { document.dispatchEvent(new Event('visibilitychange')); });
     await after(100);
-    expect(screen.getByText('read')).toBeInTheDocument();
+    expect(screen.getByText('read')).toBeTruthy();
   });
 
   it('an ill server says nothing about the move: it goes on waiting', async () => {
@@ -159,11 +159,11 @@ describe('F380: readings of a project that is being moved', () => {
     await show(<Part name="card" />);
     answers = { card: refused(503, 'ECR-SYS-0503', 'err.ECR-SYS-0503.databaseBusy') };
     await after(2_100);
-    expect(screen.getByTestId('project-moving')).toBeInTheDocument();
+    expect(screen.getByTestId('project-moving')).toBeTruthy();
     answers = {};
     await after(4_100);
 
-    expect(screen.getByText('read')).toBeInTheDocument();
+    expect(screen.getByText('read')).toBeTruthy();
   });
 
   it('what was read before stays with what was typed into it', async () => {
@@ -176,7 +176,7 @@ describe('F380: readings of a project that is being moved', () => {
     await after(2_100);
 
     expect(document.querySelector('[data-not-read-again]')).toBeNull();
-    expect(screen.getByRole('textbox')).toHaveValue('typed');
+    expect(screen.getByRole<HTMLInputElement>('textbox').value).toBe('typed');
   });
 
   it('a refused saving is not repeated and is told as before', async () => {
@@ -186,7 +186,7 @@ describe('F380: readings of a project that is being moved', () => {
     await after(120_000);
 
     expect(asked).toEqual(['save']);
-    expect(screen.getByRole('alert')).toBeInTheDocument();
+    expect(screen.getByRole('alert')).toBeTruthy();
     expect(screen.queryByTestId('project-moving')).toBeNull();
   });
 });
