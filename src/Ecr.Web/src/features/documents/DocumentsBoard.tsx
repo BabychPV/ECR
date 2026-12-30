@@ -38,7 +38,7 @@ interface DocumentsBoardProps {
  *
  * ⚠ No drag and drop: the mockup does not draw it, and the sheet state is changed only by workflow actions.
  * ⚠ A column is a `<section>` with a `<ul>` list: the reader announces «list, N items» (a11y from the task).
- * ⛔ P1 hidden sheets: everything on the card — only from the server response; `null` errors → «—».
+ * ⛔ P1 hidden sheets: everything on the card — only from the server response; `null` errors → words why there is no number.
  */
 export function DocumentsBoard({ documents, documentHref, projectCode, onQuickLook, startedOf }: DocumentsBoardProps): JSX.Element {
   const navigate = useNavigate();
@@ -135,7 +135,7 @@ export function DocumentsBoard({ documents, documentHref, projectCode, onQuickLo
                         {document.resultsStale === true && <StaleResultsMark since={document.resultsStaleSince} />}
                         {/* ✎ D-446: staleness is not determined — part of the document is closed to the reader. */}
                         {document.resultsStaleUndetermined === 'PartiallyHidden' && <StaleResultsUndeterminedMark />}
-                        <DocumentIssues document={document} hideZero />
+                        <DocumentIssues document={document} card />
                       </span>
                     </div>
                   </li>
