@@ -21,18 +21,27 @@ function setSlot(name: HeadSlotName, element: HTMLElement | null): void {
   for (const listener of listeners) listener();
 }
 
+/** Registers a place; the cleanup takes back only its own element (F387: another page may have registered its own meanwhile). */
+const slotRef = (name: HeadSlotName) => (element: HTMLElement | null): (() => void) => {
+  setSlot(name, element);
+
+  return () => {
+    if (slots[name] === element) setSlot(name, null);
+  };
+};
+
 /** Ref callbacks of the places (stable: the same function between renders). */
 export const headSlotRef = {
-  changes: (element: HTMLElement | null): void => setSlot('changes', element),
-  changesFull: (element: HTMLElement | null): void => setSlot('changesFull', element),
-  header: (element: HTMLElement | null): void => setSlot('header', element),
-  inspector: (element: HTMLElement | null): void => setSlot('inspector', element),
+  changes: slotRef('changes'),
+  changesFull: slotRef('changesFull'),
+  header: slotRef('header'),
+  inspector: slotRef('inspector'),
   /**
    * ✎ fx-doc-discussion-history-placement (owner 21.12, 22.12; replaces 19.12 "under the Approve buttons"): "Discussion · History" at
    * the right end of the "Document header" row. A document without that row has them next to Issues (`useHeaderRow`).
    */
-  headerTools: (element: HTMLElement | null): void => setSlot('headerTools', element),
-  strip: (element: HTMLElement | null): void => setSlot('strip', element),
+  headerTools: slotRef('headerTools'),
+  strip: slotRef('strip'),
 } as const;
 
 function subscribe(listener: () => void): () => void {
@@ -59,8 +68,12 @@ export function useHeadSlot(name: HeadSlotName): HTMLElement | null {
 export type HeaderRowState = 'pending' | 'present' | 'absent';
 
 let headerRow: HeaderRowState | null = null;
+let headerRowOwner: object | null = null;
 
-export function publishHeaderRow(state: HeaderRowState | null): void {
+/** `owner` is the instance that says it; `null` takes back only what this instance has said (F387). */
+export function publishHeaderRow(state: HeaderRowState | null, owner: object): void {
+  if (state === null && headerRowOwner !== owner) return;
+  headerRowOwner = state === null ? null : owner;
   if (headerRow === state) return;
   headerRow = state;
   for (const listener of listeners) listener();
@@ -77,12 +90,11 @@ export function useHeaderRow(): HeaderRowState | null {
 /** Suspense fallback of `DocumentHeaderPanel`: the row is not known yet, and nothing is drawn. */
 export function HeaderRowPending(): null {
   useLayoutEffect(() => {
-    publishHeaderRow('pending');
+    const owner = {};
+    publishHeaderRow('pending', owner);
 
     // The panel's chunk did not arrive: nobody else will answer, so the buttons must not wait for ever.
-    return () => {
-      if (headerRow === 'pending') publishHeaderRow(null);
-    };
+    return () => publishHeaderRow(null, owner);
   }, []);
 
   return null;

@@ -14,10 +14,16 @@ export interface RequiredHeaderSignal {
 }
 
 let required: RequiredHeaderSignal | null = null;
+let requiredOwner: object | null = null;
 const requiredListeners = new Set<() => void>();
 
-/** `null` — no panel (chunk still loading, document without a header, unmounted). */
-export function publishRequiredHeader(next: RequiredHeaderSignal | null): void {
+/**
+ * `null` — no panel (chunk still loading, document without a header, unmounted). `owner` is the panel that says it: `null` takes back
+ * only its own word, not that of the panel that has taken its place (F387).
+ */
+export function publishRequiredHeader(next: RequiredHeaderSignal | null, owner: object): void {
+  if (next === null && requiredOwner !== owner) return;
+  requiredOwner = next === null ? null : owner;
   if (required === next) return;
   if (required !== null && next !== null && required.missing === next.missing && required.reveal === next.reveal) return;
   required = next;
