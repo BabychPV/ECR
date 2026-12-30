@@ -43,7 +43,7 @@ public sealed partial class DocumentVersionMigrationTests
         {
             var store = new DocumentVersionMigrationStore(db)
             {
-                RangeRows = RangeTestRangeRows,
+                RangeCells = 3 * RangeTestRangeRows,
                 RangeObserver = stat =>
                 {
                     if (stat is { Kind: "cells", Index: 2 })
@@ -65,7 +65,7 @@ public sealed partial class DocumentVersionMigrationTests
         var resumed = new List<MigrationRangeStat>();
         await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options))
         {
-            var store = new DocumentVersionMigrationStore(db) { RangeRows = RangeTestRangeRows, RangeObserver = resumed.Add };
+            var store = new DocumentVersionMigrationStore(db) { RangeCells = 3 * RangeTestRangeRows, RangeObserver = resumed.Add };
             await BeginAsync(s, plan).ConfigureAwait(true);   // повторний Begin з тією самою мапою - дозволений і нічого не стирає
             await store.MoveDataAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None).ConfigureAwait(true);
         }

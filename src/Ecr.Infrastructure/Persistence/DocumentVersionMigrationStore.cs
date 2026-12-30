@@ -42,21 +42,16 @@ public sealed partial class DocumentVersionMigrationStore(
     /// <summary>N-3: скільки рядків змінює одна пачкова команда (нові рядки, результати валідації).</summary>
     public const int BatchRows = 5_000;
 
-    /// <summary>
-    /// Скільки рядків <c>doc.TableRow</c> (≈ ×3 комірок) входить в один діапазон переносу — одну команду й один коміт.
-    /// </summary>
+    /// <summary>How many cells one range of the move holds: one command, one commit. Also the number of index values of an index range.</summary>
     /// <remarks>
-    /// Вибір 5000 — компроміс "час переносу / тривалість табличного блокування" за ВИМІРОМ (1 млн комірок, один прогін,
-    /// <c>index_lock_promotion_count</c> по <c>doc.CellValue</c>): 20000 рядків — 57,9 с (ескалація 17 з 18 діапазонів);
-    /// 5000 — 83,2 с (67/68); 1000 — 173,8 с (325/335); 300 — 400 с (0). Зміна ключової колонки <c>CellValue</c> (delete+insert
-    /// у кластерному + 3 NC-індекси + FK) дає &gt; 5000 локів уже на ~400 рядках, тож ескалація до табличного X-lock
-    /// неминуча, доки не змінено <c>LOCK_ESCALATION</c> (DDL, беклог: AUTO — ескалація до партиції). Діапазон 5000 тримає її
-    /// ~1,2 с; чужі PATCH на цей час чекають (≤ ~1–3 с) або дістають 409 lockTimeout (повтор). Рішення координатора 21.10.
+    /// The column is a part of the key, so a moved cell takes two key locks in each index: the old key and the new one. At 5,000 locks of
+    /// one index the server takes the whole table instead, and everybody who writes a cell of any project waits for the range. 2,000 cells
+    /// stay below that. Cells and not rows: how many cells a row has depends on the template.
     /// </remarks>
-    public const int DefaultRangeRows = 5_000;
+    public const int DefaultRangeCells = 2_000;
 
-    /// <summary>Скільки рядків <c>doc.TableRow</c> у діапазоні (змінюється лише у тестах: малі діапазони на малих обсягах).</summary>
-    public int RangeRows { get; init; } = DefaultRangeRows;
+    /// <summary>The cells of one range; only tests change it.</summary>
+    public int RangeCells { get; init; } = DefaultRangeCells;
 
     /// <summary>
     /// ✎ B135: скільки мс крок 6 переносу чекає глобальний applock кроку 6 (<see cref="FinishLockSql"/>).
@@ -79,6 +74,17 @@ public sealed partial class DocumentVersionMigrationStore(
     /// </summary>
     public Action<MigrationRangeStat>? RangeObserver { get; set; }
 
+    /// <summary>How many times one range is repeated after it lost a deadlock; after that the migration stops as before.</summary>
+    public const int RangeDeadlockRepeats = 5;
+
+    /// <summary>
+    /// The pause before each repeat of a range; the last value serves the rest. A range meets only writers of its own project (see
+    /// <c>RangeCommand</c>), work that was in flight when the migration began and may go on for a while; a migration that
+    /// stops leaves the project closed until somebody starts it again. So the repeats are spread over half a minute.
+    /// </summary>
+    public IReadOnlyList<TimeSpan> RangeRepeatPauses { get; init; } =
+        [TimeSpan.FromSeconds(1), TimeSpan.FromSeconds(2), TimeSpan.FromSeconds(5), TimeSpan.FromSeconds(10)];
+
     /// <summary>
     /// N-3: <c>CommandTimeout</c> кожної команди переносу, с (глобальний — 60). 300 с не вистачило на проєкті
     /// ~4.5 млн комірок (Execution Timeout у фазі комірок) — 3600 с лишає запас на повільний диск/блокування.
@@ -88,13 +94,19 @@ public sealed partial class DocumentVersionMigrationStore(
 
     [Microsoft.Extensions.Logging.LoggerMessage(
         Level = Microsoft.Extensions.Logging.LogLevel.Information,
-        Message = "Перенос версії: етап {Stage}, пачка {Batch}, перенесено {Rows} рядків, остання пачка {LastMs} мс, найповільніша {MaxMs} мс.")]
+        Message = "Перенос версії: етап {Stage}, пачка {Batch}, перенесено {Rows} рядків, остання пачка {LastMs} мс, найповільніша {MaxMs} мс (з очікуванням і повторами).")]
     private static partial void LogBatchProgress(
         Microsoft.Extensions.Logging.ILogger logger, string stage, long batch, long rows, long lastMs, long maxMs);
 
     [Microsoft.Extensions.Logging.LoggerMessage(
+        Level = Microsoft.Extensions.Logging.LogLevel.Warning,
+        Message = "Version migration of project {ProjectId}: range {Index} ({Kind}) lost a deadlock (error 1205) and is repeated, {Attempt} of {Limit}.")]
+    private static partial void LogRangeRepeated(
+        Microsoft.Extensions.Logging.ILogger logger, int projectId, int index, string kind, int attempt, int limit);
+
+    [Microsoft.Extensions.Logging.LoggerMessage(
         Level = Microsoft.Extensions.Logging.LogLevel.Information,
-        Message = "Перенос версії завершено: проєкт {ProjectId}, пачок {Batches}, рядків {Rows}, {Seconds} с, найповільніша пачка {MaxMs} мс.")]
+        Message = "Перенос версії завершено: проєкт {ProjectId}, пачок {Batches}, рядків {Rows}, {Seconds} с, найповільніша пачка {MaxMs} мс (з очікуванням і повторами).")]
     private static partial void LogApplyDone(
         Microsoft.Extensions.Logging.ILogger logger, int projectId, long batches, long rows, double seconds, long maxMs);
 
@@ -1096,40 +1108,78 @@ public sealed partial class DocumentVersionMigrationStore(
             var output = new SqlParameter("@changed", System.Data.SqlDbType.BigInt) { Direction = System.Data.ParameterDirection.Output };
             var readsBefore = RangeObserver is null ? 0 : await SessionReadsAsync(heavy, ct).ConfigureAwait(false);
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            await using (var tx = (SqlTransaction)await heavy.BeginTransactionAsync(ct).ConfigureAwait(false))
+            for (var attempt = 0; ; attempt++)
             {
-                await using var command = heavy.CreateCommand();
-                command.Transaction = tx;
-                command.CommandText = sql;
-                command.CommandTimeout = ApplyCommandTimeoutSeconds;
-                command.Parameters.AddRange(commandParameters);
-                command.Parameters.Add(output);
-                command.Parameters.Add(new SqlParameter("@leaseOwner", System.Data.SqlDbType.NVarChar, 40) { Value = (object?)leaseOwner ?? DBNull.Value });
-                command.Parameters.Add(new SqlParameter("@leaseMinutes", LeaseMinutes));
-                try
+                var repeat = false;
+                await using (var tx = (SqlTransaction)await heavy.BeginTransactionAsync(ct).ConfigureAwait(false))
                 {
-                    await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                }
-                catch (SqlException ex) when (ex.Number == LeaseLostError)
-                {
-                    // Оренду перехопив інший виконавець (наша минула) - діапазон відкотився, далі не йдемо.
-                    throw MigrationRunning(projectId);
-                }
-                catch (SqlException ex) when (ex.Number == RangeMismatchError)
-                {
-                    // P2-3: діапазон не переселив усе, що мав, - відкотився цілим; precedent P2-2 (Lookup шапки): ECR-CELL-0409.
-                    throw new Application.Errors.ConcurrencyConflictException(
-                        Domain.Errors.ErrorCodes.CellConflict,
-                        $"Діапазон {index} ({kind}) переносу не переселив усі значення: {ex.Message} Перенос зупинено, повторіть його.",
-                        new Dictionary<string, object?>
-                        {
-                            ["messageKey"] = "err.ECR-CELL-0409.concurrentChange",
-                            ["expected"] = "0",
-                            ["actual"] = "-1",
-                        });
+                    await using var command = heavy.CreateCommand();
+                    command.Transaction = tx;
+                    command.CommandText = sql;
+                    command.CommandTimeout = ApplyCommandTimeoutSeconds;
+                    command.Parameters.AddRange(commandParameters);
+                    command.Parameters.Add(output);
+                    command.Parameters.Add(new SqlParameter("@leaseOwner", System.Data.SqlDbType.NVarChar, 40) { Value = (object?)leaseOwner ?? DBNull.Value });
+                    command.Parameters.Add(new SqlParameter("@leaseMinutes", LeaseMinutes));
+                    try
+                    {
+                        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                    }
+                    catch (SqlException ex) when (ex.Number == DeadlockVictimError && attempt < RangeDeadlockRepeats)
+                    {
+                        // The server has rolled the whole range back (cells, row journal, watermark, lease), so it starts from the same data.
+                        repeat = true;
+                    }
+                    catch (SqlException ex) when (ex.Number == LeaseLostError)
+                    {
+                        // Оренду перехопив інший виконавець (наша минула) - діапазон відкотився, далі не йдемо.
+                        throw MigrationRunning(projectId);
+                    }
+                    catch (SqlException ex) when (ex.Number == RangeMismatchError)
+                    {
+                        // P2-3: діапазон не переселив усе, що мав, - відкотився цілим; precedent P2-2 (Lookup шапки): ECR-CELL-0409.
+                        throw new Application.Errors.ConcurrencyConflictException(
+                            Domain.Errors.ErrorCodes.CellConflict,
+                            $"Діапазон {index} ({kind}) переносу не переселив усі значення: {ex.Message} Перенос зупинено, повторіть його.",
+                            new Dictionary<string, object?>
+                            {
+                                ["messageKey"] = "err.ECR-CELL-0409.concurrentChange",
+                                ["expected"] = "0",
+                                ["actual"] = "-1",
+                            });
+                    }
+
+                    command.Parameters.Clear(); // the same parameters go into the command of the next attempt
+                    if (!repeat)
+                    {
+                        await tx.CommitAsync(ct).ConfigureAwait(false);
+                        break;
+                    }
                 }
 
-                await tx.CommitAsync(ct).ConfigureAwait(false);
+                if (logger is not null)
+                {
+                    LogRangeRepeated(logger, projectId, index, kind, attempt + 1, RangeDeadlockRepeats);
+                }
+
+                if (leaseOwner is not null)
+                {
+                    // Only a finished range extends the lease: several attempts with their pauses must not add up to more than it.
+                    for (var claim = 0; ; claim++)
+                    {
+                        try
+                        {
+                            await ClaimLeaseAsync(heavy, projectId, targetVersionId, leaseOwner, ct).ConfigureAwait(false);
+                            break;
+                        }
+                        catch (SqlException ex) when (ex.Number == DeadlockVictimError && claim < RangeDeadlockRepeats)
+                        {
+                            await Task.Delay(RangeRepeatPauses[0], ct).ConfigureAwait(false); // the claim lost a deadlock itself: once more
+                        }
+                    }
+                }
+
+                await Task.Delay(RangeRepeatPauses[Math.Min(attempt, RangeRepeatPauses.Count - 1)], ct).ConfigureAwait(false);
             }
 
             var elapsed = watch.ElapsedMilliseconds;
@@ -1221,7 +1271,7 @@ public sealed partial class DocumentVersionMigrationStore(
                 if (phase == MigrationPhase.Heavy)
                 {
                     leaseOwner = Guid.NewGuid().ToString("N");
-                    await ClaimLeaseAsync(heavy, projectId, leaseOwner, ct).ConfigureAwait(false);
+                    await ClaimLeaseAsync(heavy, projectId, targetVersionId, leaseOwner, ct).ConfigureAwait(false);
                     leaseGuard = new LeaseGuard(heavy, projectId, leaseOwner);
                 }
 
@@ -1238,7 +1288,7 @@ public sealed partial class DocumentVersionMigrationStore(
                 if (leaseOwner is not null)
                 {
                     // Читання меж - один довгий прохід: оренду подовжуємо ПЕРЕД першим комітом діапазону.
-                    await ClaimLeaseAsync(heavy, projectId, leaseOwner, ct).ConfigureAwait(false);
+                    await ClaimLeaseAsync(heavy, projectId, targetVersionId, leaseOwner, ct).ConfigureAwait(false);
                 }
 
                 var watermark = phase == MigrationPhase.Heavy
@@ -1411,21 +1461,24 @@ public sealed partial class DocumentVersionMigrationStore(
     /// <summary>Номер помилки <c>THROW</c> у діапазоні: оренду втрачено.</summary>
     private const int LeaseLostError = 51000;
 
+    private const int DeadlockVictimError = 1205;
+
     /// <summary>Номер помилки <c>THROW</c> у діапазоні: розбіжність "очікувано переселене - факт".</summary>
     private const int RangeMismatchError = 51001;
 
     /// <summary>✎ B135: номер помилки <c>THROW</c> у <see cref="FinishLockSql"/>: applock кроку 6 не взято вчасно.</summary>
     internal const int FinishLockError = 51300;
 
-    private static async Task ClaimLeaseAsync(SqlConnection connection, int projectId, string owner, CancellationToken ct)
+    private static async Task ClaimLeaseAsync(SqlConnection connection, int projectId, int targetVersionId, string owner, CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
+        command.CommandTimeout = ApplyCommandTimeoutSeconds; // as a range: whoever holds the project's row must not stop the migration
         command.CommandText = """
             UPDATE doc.Project
             SET    ExternalSettingsJson = JSON_MODIFY(JSON_MODIFY(ExternalSettingsJson, '$.owner', @owner),
                        '$.leaseUntil', CONVERT(varchar(30), DATEADD(MINUTE, @minutes, SYSUTCDATETIME()), 126))
             WHERE  Id = @projectId AND ISJSON(ExternalSettingsJson) = 1
-              AND  JSON_VALUE(ExternalSettingsJson, '$.migratingTo') IS NOT NULL
+              AND  TRY_CAST(JSON_VALUE(ExternalSettingsJson, '$.migratingTo') AS int) = @targetVersionId
               AND  (JSON_VALUE(ExternalSettingsJson, '$.leaseUntil') IS NULL
                     OR TRY_CAST(JSON_VALUE(ExternalSettingsJson, '$.leaseUntil') AS datetime2) < SYSUTCDATETIME()
                     OR JSON_VALUE(ExternalSettingsJson, '$.owner') = @owner);
@@ -1433,6 +1486,7 @@ public sealed partial class DocumentVersionMigrationStore(
         command.Parameters.Add(new SqlParameter("@owner", System.Data.SqlDbType.NVarChar, 40) { Value = owner });
         command.Parameters.Add(new SqlParameter("@minutes", LeaseMinutes));
         command.Parameters.Add(new SqlParameter("@projectId", projectId));
+        command.Parameters.Add(new SqlParameter("@targetVersionId", targetVersionId));
         if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
         {
             throw MigrationRunning(projectId);
@@ -1500,9 +1554,18 @@ public sealed partial class DocumentVersionMigrationStore(
     }
 
     /// <summary>
-    /// Діапазони переносу комірок: для кожного періоду проєкту — послідовні інтервали <c>TableRowId</c>, у кожному
-    /// ≈ <see cref="RangeRows"/> рядків ПРОЄКТУ. Межі рахуються ОДНИМ проходом по ключу <c>(PeriodKey, Id)</c>.
+    /// The ranges of the move of cells: for each period of the project intervals of <c>TableRowId</c> one after another, each with at most
+    /// <see cref="RangeCells"/> cells. A row with more of them is a range of its own.
     /// </summary>
+    /// <remarks>
+    /// A row counts as the largest of its numbers of cells, styles and formula marks: each has a table of its own, and an empty cell may
+    /// have a style without a value. Stored cells are the most a range can lock: a range moves a cell in place or deletes it and adds none.
+    /// A row without cells counts as one. All rows come in one pass, the bounds are cut here.
+    /// <para>
+    /// The bounds may differ from those of a run that was interrupted, after an upgrade or because that run deleted cells: the watermark is
+    /// a row id, not a number of a range. A range that only crosses it runs again and finds the moved part done.
+    /// </para>
+    /// </remarks>
     private async Task<List<KeyRange>> ReadRowRangesAsync(SqlConnection connection, SqlParameter[] commandParameters, CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
@@ -1510,20 +1573,31 @@ public sealed partial class DocumentVersionMigrationStore(
         command.CommandText = Prelude + """
             SELECT PeriodKey FROM @periods ORDER BY PeriodKey;
 
-            SELECT x.PeriodKey, x.Id
-            FROM (
-                SELECT r.PeriodKey, r.Id, ROW_NUMBER() OVER (PARTITION BY r.PeriodKey ORDER BY r.Id) AS rn
-                FROM   doc.TableRow r
-                JOIN   @instances i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-                WHERE  r.PeriodKey IN (SELECT PeriodKey FROM @periods)
-            ) x
-            WHERE x.rn % @rangeRows = 0
-            ORDER BY x.PeriodKey, x.Id
-            OPTION (MAXDOP 1);
+            SELECT r.PeriodKey, r.Id, w.Cells
+            FROM   doc.TableRow r
+            JOIN   @instances i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+            CROSS APPLY (
+                SELECT MAX(n.Cells) AS Cells
+                FROM (
+                    SELECT 1 AS Cells
+                    UNION ALL
+                    SELECT COUNT(*) FROM doc.CellValue cv WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
+                    WHERE  cv.PeriodKey = r.PeriodKey AND cv.TableRowId = r.Id
+                    UNION ALL
+                    SELECT COUNT(*) FROM doc.CellStyle cs WITH (FORCESEEK (PK_CellStyle (PeriodKey, TableRowId)))
+                    WHERE  cs.PeriodKey = r.PeriodKey AND cs.TableRowId = r.Id
+                    UNION ALL
+                    SELECT COUNT(*) FROM doc.CellFormulaOverride fo WITH (FORCESEEK (PK_CellFormulaOverride (PeriodKey, TableRowId)))
+                    WHERE  fo.PeriodKey = r.PeriodKey AND fo.TableRowId = r.Id
+                ) n
+            ) w
+            WHERE  r.PeriodKey IN (SELECT PeriodKey FROM @periods)
+            ORDER BY r.PeriodKey, r.Id
+            OPTION (MAXDOP 1, RECOMPILE);
             """;
         command.Parameters.AddRange(commandParameters);
-        command.Parameters.Add(new SqlParameter("@rangeRows", Math.Max(1, RangeRows)));
 
+        var limit = Math.Max(1, RangeCells);
         var periods = new List<int>();
         var cuts = new Dictionary<int, List<long>>();
         await using (var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false))
@@ -1534,15 +1608,29 @@ public sealed partial class DocumentVersionMigrationStore(
             }
 
             await reader.NextResultAsync(ct).ConfigureAwait(false);
+            (int Period, long Id) last = default;
+            var cells = 0L;
             while (await reader.ReadAsync(ct).ConfigureAwait(false))
             {
-                var period = reader.GetInt32(0);
-                if (!cuts.TryGetValue(period, out var list))
+                var row = (Period: reader.GetInt32(0), Id: reader.GetInt64(1));
+                var own = reader.GetInt32(2);
+                if (row.Period != last.Period)
                 {
-                    cuts[period] = list = [];
+                    cells = 0;
+                }
+                else if (cells + own > limit)
+                {
+                    if (!cuts.TryGetValue(row.Period, out var list))
+                    {
+                        cuts[row.Period] = list = [];
+                    }
+
+                    list.Add(last.Id);
+                    cells = 0;
                 }
 
-                list.Add(reader.GetInt64(1));
+                cells += own;
+                last = row;
             }
         }
 
@@ -1562,24 +1650,24 @@ public sealed partial class DocumentVersionMigrationStore(
         return ranges;
     }
 
-    /// <summary>Діапазони індексу пошуку за первинним ключем <c>Id</c> (≈ <c>4 × RangeRows</c> рядків документів проєкту).</summary>
+    /// <summary>The ranges of the search index by its key <c>Id</c>: <see cref="RangeCells"/> values of the documents of the project each.</summary>
     private async Task<List<KeyRange>> ReadIndexRangesAsync(SqlConnection connection, SqlParameter[] commandParameters, CancellationToken ct)
     {
         await using var command = connection.CreateCommand();
         command.CommandTimeout = ApplyCommandTimeoutSeconds;
-        command.CommandText = Prelude + """
+        command.CommandText = RangePrelude + """
             SELECT x.Id
             FROM (
                 SELECT v.Id, ROW_NUMBER() OVER (ORDER BY v.Id) AS rn
                 FROM   doc.DocumentIndexValue v
                 JOIN   @docs d ON d.Id = v.DocumentId
             ) x
-            WHERE x.rn % @rangeRows = 0
+            WHERE x.rn % @rangeCells = 0
             ORDER BY x.Id
             OPTION (MAXDOP 1);
             """;
         command.Parameters.AddRange(commandParameters);
-        command.Parameters.Add(new SqlParameter("@rangeRows", Math.Max(1, RangeRows) * 4L));
+        command.Parameters.Add(new SqlParameter("@rangeCells", Math.Max(1, RangeCells)));
 
         var ranges = new List<KeyRange>();
         var lo = long.MinValue;
@@ -2319,11 +2407,12 @@ public sealed partial class DocumentVersionMigrationStore(
     // працює як раніше. Читання не блокуються (RCSI): під час важкої частини читач може побачити частину комірок
     // порожніми — доки перенос у черзі задач, клієнт показує прогрес («jobs.migrate*»), і це лишається відомим ризиком.
 
-    /// <summary>
-    /// Прелюдія кожної команди: мапи, документи, періоди й екземпляри таблиць проєкту — у табличних змінних,
-    /// з параметрів. Стану між командами немає (#-таблиці були б DDL, який сторож не пускає).
-    /// </summary>
-    internal const string Prelude = """
+    /// <summary>The first part of <see cref="Prelude"/>: the documents and the maps, all that a range needs.</summary>
+    /// <remarks>
+    /// A range finds the table of a row by the row itself. It lists neither the periods nor the table instances: that list is of the whole move,
+    /// and a move has as many ranges as thousands of cells.
+    /// </remarks>
+    private const string RangePrelude = """
         SET XACT_ABORT ON;
 
         -- ✎ B74 P3 (D-576): лише документи шаблону пари (@templateId; основний — і TemplateId NULL). Кожен оператор
@@ -2332,9 +2421,6 @@ public sealed partial class DocumentVersionMigrationStore(
         INSERT @docs (Id) SELECT Id FROM doc.Document
         WHERE  ProjectId = @projectId
           AND  (@templateId IS NULL OR TemplateId = @templateId OR (TemplateId IS NULL AND @isPrimary = 1));
-
-        DECLARE @periods TABLE (PeriodKey int PRIMARY KEY);
-        INSERT @periods (PeriodKey) SELECT PeriodKey FROM doc.Period WHERE ProjectId = @projectId AND PeriodKey >= @fromPeriod;
 
         DECLARE @sheetMap TABLE (o int PRIMARY KEY, n int NOT NULL);
         INSERT @sheetMap SELECT o, n FROM OPENJSON(@sheets) WITH (o int, n int);
@@ -2354,6 +2440,16 @@ public sealed partial class DocumentVersionMigrationStore(
 
         DECLARE @headerMap TABLE (o int PRIMARY KEY, n int NOT NULL);
         INSERT @headerMap SELECT o, n FROM OPENJSON(@headers) WITH (o int, n int);
+
+        """;
+
+    /// <summary>
+    /// Прелюдія кожної команди: мапи, документи, періоди й екземпляри таблиць проєкту — у табличних змінних,
+    /// з параметрів. Стану між командами немає (#-таблиці були б DDL, який сторож не пускає).
+    /// </summary>
+    internal const string Prelude = RangePrelude + """
+        DECLARE @periods TABLE (PeriodKey int PRIMARY KEY);
+        INSERT @periods (PeriodKey) SELECT PeriodKey FROM doc.Period WHERE ProjectId = @projectId AND PeriodKey >= @fromPeriod;
 
         DECLARE @instances TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableDefId int NOT NULL,
                                   PRIMARY KEY (PeriodKey, Id));
@@ -2380,67 +2476,65 @@ public sealed partial class DocumentVersionMigrationStore(
         DECLARE @removedRows TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableInstanceId bigint NOT NULL,
                                     TableDefId int NOT NULL, RowKey nvarchar(100) NOT NULL, WasDeleted bit NOT NULL);
 
+        -- The own rows of the range. The bounds hold the rows of all projects in between: every statement below seeks by these ids.
+        DECLARE @own TABLE (Id bigint NOT NULL PRIMARY KEY, TableDefId int NOT NULL);
+        INSERT @own (Id, TableDefId)
+        SELECT r.Id, ti.TableDefId
+        FROM   doc.TableRow r
+        JOIN   doc.TableInstance ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
+        JOIN   @docs d         ON d.Id = ti.DocumentId
+        WHERE  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
+        OPTION (MAXDOP 1, RECOMPILE);
+
         -- 0. ✎ LAND-YEAR L3: немісячна колонка «копії на місяць» → місячна колонка МІСЯЦЯ ПЕРІОДУ (m = PeriodKey % 100),
         -- НА МІСЦІ: власник місячної колонки m річної версії — екземпляр періоду (рік, m), тобто саме той, де значення
         -- вже лежить. Перед мапою 1:1; перенесене стоїть на колонці цільової версії (mm.n ніколи не є mm.o) — повтор
         -- діапазону нічого не знаходить. Поза переносом на рік мапа порожня.
-        UPDATE cv
-        SET    cv.ColumnDefId = mm.n, cv.TableDefId = mm.t
-        FROM   doc.CellValue cv
-        JOIN   doc.TableRow r      ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-        JOIN   @monthColumnMap mm ON mm.o = cv.ColumnDefId AND mm.m = cv.PeriodKey % 100
-        WHERE  cv.PeriodKey = @p AND cv.TableRowId BETWEEN @lo AND @hi
-          AND  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-        OPTION (MAXDOP 1, RECOMPILE);
-        SET @c += @@ROWCOUNT;
+        IF EXISTS (SELECT 1 FROM @monthColumnMap)
+        BEGIN
+            UPDATE cv
+            SET    cv.ColumnDefId = mm.n, cv.TableDefId = mm.t
+            FROM   @own o
+            JOIN   doc.CellValue cv WITH (ROWLOCK, FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON cv.PeriodKey = @p AND cv.TableRowId = o.Id
+            JOIN   @monthColumnMap mm ON mm.o = cv.ColumnDefId AND mm.m = cv.PeriodKey % 100
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            SET @c += @@ROWCOUNT;
 
-        UPDATE cs
-        SET    cs.ColumnDefId = mm.n
-        FROM   doc.CellStyle cs
-        JOIN   doc.TableRow r      ON r.PeriodKey = cs.PeriodKey AND r.Id = cs.TableRowId
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-        JOIN   @monthColumnMap mm ON mm.o = cs.ColumnDefId AND mm.m = cs.PeriodKey % 100
-        WHERE  cs.PeriodKey = @p AND cs.TableRowId BETWEEN @lo AND @hi
-          AND  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-        OPTION (MAXDOP 1, RECOMPILE);
-        SET @c += @@ROWCOUNT;
+            UPDATE cs
+            SET    cs.ColumnDefId = mm.n
+            FROM   @own o
+            JOIN   doc.CellStyle cs WITH (ROWLOCK, FORCESEEK (PK_CellStyle (PeriodKey, TableRowId))) ON cs.PeriodKey = @p AND cs.TableRowId = o.Id
+            JOIN   @monthColumnMap mm ON mm.o = cs.ColumnDefId AND mm.m = cs.PeriodKey % 100
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            SET @c += @@ROWCOUNT;
 
-        UPDATE fo
-        SET    fo.ColumnDefId = mm.n
-        FROM   doc.CellFormulaOverride fo
-        JOIN   doc.TableRow r      ON r.PeriodKey = fo.PeriodKey AND r.Id = fo.TableRowId
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-        JOIN   @monthColumnMap mm ON mm.o = fo.ColumnDefId AND mm.m = fo.PeriodKey % 100
-        WHERE  fo.PeriodKey = @p AND fo.TableRowId BETWEEN @lo AND @hi
-          AND  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-        OPTION (MAXDOP 1, RECOMPILE);
-        SET @c += @@ROWCOUNT;
+            UPDATE fo
+            SET    fo.ColumnDefId = mm.n
+            FROM   @own o
+            JOIN   doc.CellFormulaOverride fo WITH (ROWLOCK, FORCESEEK (PK_CellFormulaOverride (PeriodKey, TableRowId))) ON fo.PeriodKey = @p AND fo.TableRowId = o.Id
+            JOIN   @monthColumnMap mm ON mm.o = fo.ColumnDefId AND mm.m = fo.PeriodKey % 100
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            SET @c += @@ROWCOUNT;
+        END
 
         -- 1. Комірки: у колонку-відповідник, разом із таблицею (складений FK). Діапазон за ключем кластерного
         -- індексу (PeriodKey, TableRowId) — seek, а не скан з початку.
         UPDATE cv
         SET    cv.ColumnDefId = m.n, cv.TableDefId = m.t
-        FROM   doc.CellValue cv
-        JOIN   doc.TableRow r      ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+        FROM   @own o
+        JOIN   doc.CellValue cv WITH (ROWLOCK, FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON cv.PeriodKey = @p AND cv.TableRowId = o.Id
         JOIN   @columnMap m    ON m.o = cv.ColumnDefId
-        WHERE  cv.PeriodKey = @p AND cv.TableRowId BETWEEN @lo AND @hi
-          AND  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-          AND  m.o <> m.n
-        OPTION (MAXDOP 1, RECOMPILE);
+        WHERE  m.o <> m.n
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
         SET @c += @@ROWCOUNT;
 
         -- Порожні комірки колонок, яких нова версія не має.
         DELETE cv
-        FROM   doc.CellValue cv
-        JOIN   doc.TableRow r      ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-        WHERE  cv.PeriodKey = @p AND cv.TableRowId BETWEEN @lo AND @hi
-          AND  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-          AND  NOT EXISTS (SELECT 1 FROM @columnMap m WHERE m.n = cv.ColumnDefId)
+        FROM   @own o
+        JOIN   doc.CellValue cv WITH (ROWLOCK, FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON cv.PeriodKey = @p AND cv.TableRowId = o.Id
+        WHERE  NOT EXISTS (SELECT 1 FROM @columnMap m WHERE m.n = cv.ColumnDefId)
           AND  NOT EXISTS (SELECT 1 FROM @monthColumnMap mm WHERE mm.n = cv.ColumnDefId OR mm.o = cv.ColumnDefId)
-        OPTION (MAXDOP 1, RECOMPILE);
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
         SET @c += @@ROWCOUNT;
 
         -- 1б. CELL-STYLE L3b: користувацьке оформлення комірок (doc.CellStyle) їде за колонкою так само, як
@@ -2448,25 +2542,19 @@ public sealed partial class DocumentVersionMigrationStore(
         -- не потрібен). Зовнішніх ключів на колонку немає (див. `CellStyle`), тож порядок тут — лише послідовність.
         UPDATE cs
         SET    cs.ColumnDefId = m.n
-        FROM   doc.CellStyle cs
-        JOIN   doc.TableRow r      ON r.PeriodKey = cs.PeriodKey AND r.Id = cs.TableRowId
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+        FROM   @own o
+        JOIN   doc.CellStyle cs WITH (ROWLOCK, FORCESEEK (PK_CellStyle (PeriodKey, TableRowId))) ON cs.PeriodKey = @p AND cs.TableRowId = o.Id
         JOIN   @columnMap m    ON m.o = cs.ColumnDefId
-        WHERE  cs.PeriodKey = @p AND cs.TableRowId BETWEEN @lo AND @hi
-          AND  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-          AND  m.o <> m.n
-        OPTION (MAXDOP 1, RECOMPILE);
+        WHERE  m.o <> m.n
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
         SET @c += @@ROWCOUNT;
 
         DELETE cs
-        FROM   doc.CellStyle cs
-        JOIN   doc.TableRow r      ON r.PeriodKey = cs.PeriodKey AND r.Id = cs.TableRowId
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-        WHERE  cs.PeriodKey = @p AND cs.TableRowId BETWEEN @lo AND @hi
-          AND  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-          AND  NOT EXISTS (SELECT 1 FROM @columnMap m WHERE m.n = cs.ColumnDefId)
+        FROM   @own o
+        JOIN   doc.CellStyle cs WITH (ROWLOCK, FORCESEEK (PK_CellStyle (PeriodKey, TableRowId))) ON cs.PeriodKey = @p AND cs.TableRowId = o.Id
+        WHERE  NOT EXISTS (SELECT 1 FROM @columnMap m WHERE m.n = cs.ColumnDefId)
           AND  NOT EXISTS (SELECT 1 FROM @monthColumnMap mm WHERE mm.n = cs.ColumnDefId OR mm.o = cs.ColumnDefId)
-        OPTION (MAXDOP 1, RECOMPILE);
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
         SET @c += @@ROWCOUNT;
 
         -- 1в. ✎ D-461: позначки «ручне значення замість формули» (doc.CellFormulaOverride) їдуть за колонкою, як
@@ -2474,93 +2562,75 @@ public sealed partial class DocumentVersionMigrationStore(
         -- (`FormulaOverrideMigration`), бо дозвіл — властивість формули, а не колонки.
         UPDATE fo
         SET    fo.ColumnDefId = m.n
-        FROM   doc.CellFormulaOverride fo
-        JOIN   doc.TableRow r      ON r.PeriodKey = fo.PeriodKey AND r.Id = fo.TableRowId
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+        FROM   @own o
+        JOIN   doc.CellFormulaOverride fo WITH (ROWLOCK, FORCESEEK (PK_CellFormulaOverride (PeriodKey, TableRowId))) ON fo.PeriodKey = @p AND fo.TableRowId = o.Id
         JOIN   @columnMap m    ON m.o = fo.ColumnDefId
-        WHERE  fo.PeriodKey = @p AND fo.TableRowId BETWEEN @lo AND @hi
-          AND  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-          AND  m.o <> m.n
-        OPTION (MAXDOP 1, RECOMPILE);
+        WHERE  m.o <> m.n
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
         SET @c += @@ROWCOUNT;
 
         DELETE fo
-        FROM   doc.CellFormulaOverride fo
-        JOIN   doc.TableRow r      ON r.PeriodKey = fo.PeriodKey AND r.Id = fo.TableRowId
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-        WHERE  fo.PeriodKey = @p AND fo.TableRowId BETWEEN @lo AND @hi
-          AND  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-          AND  NOT EXISTS (SELECT 1 FROM @columnMap m WHERE m.n = fo.ColumnDefId)
+        FROM   @own o
+        JOIN   doc.CellFormulaOverride fo WITH (ROWLOCK, FORCESEEK (PK_CellFormulaOverride (PeriodKey, TableRowId))) ON fo.PeriodKey = @p AND fo.TableRowId = o.Id
+        WHERE  NOT EXISTS (SELECT 1 FROM @columnMap m WHERE m.n = fo.ColumnDefId)
           AND  NOT EXISTS (SELECT 1 FROM @monthColumnMap mm WHERE mm.n = fo.ColumnDefId OR mm.o = fo.ColumnDefId)
-        OPTION (MAXDOP 1, RECOMPILE);
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
         SET @c += @@ROWCOUNT;
 
         -- 2. Рядки: описи рядків — за ключем; рядки без місця в новій версії знімаються.
         UPDATE r
         SET    r.RowDefId = m.n
-        FROM   doc.TableRow r
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+        FROM   @own o
+        JOIN   doc.TableRow r WITH (ROWLOCK, FORCESEEK (PK_TableRow (PeriodKey, Id))) ON r.PeriodKey = @p AND r.Id = o.Id
         JOIN   @rowMap m       ON m.o = r.RowDefId
-        WHERE  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-          AND  m.o <> m.n
-        OPTION (MAXDOP 1, RECOMPILE);
+        WHERE  m.o <> m.n
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
         SET @c += @@ROWCOUNT;
 
         UPDATE r
         SET    r.IsDeleted = 1, r.ModifiedAt = @now
-        OUTPUT inserted.PeriodKey, inserted.Id, inserted.TableInstanceId, i.TableDefId, inserted.RowKey, deleted.IsDeleted
+        OUTPUT inserted.PeriodKey, inserted.Id, inserted.TableInstanceId, o.TableDefId, inserted.RowKey, deleted.IsDeleted
         INTO   @removedRows
-        FROM   doc.TableRow r
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-        WHERE  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-          AND  r.RowDefId IS NOT NULL
+        FROM   @own o
+        JOIN   doc.TableRow r WITH (ROWLOCK, FORCESEEK (PK_TableRow (PeriodKey, Id))) ON r.PeriodKey = @p AND r.Id = o.Id
+        WHERE  r.RowDefId IS NOT NULL
           AND  r.ModifiedAt <> @now
           AND  NOT EXISTS (SELECT 1 FROM @rowMap m WHERE m.n = r.RowDefId)
-          AND  EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = i.TableDefId)
-        OPTION (MAXDOP 1, RECOMPILE);
+          AND  EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = o.TableDefId)
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
         SET @c += @@ROWCOUNT;
 
         -- 3. Екземпляри таблиць, яких нова версія не має: порожні — прибираються повністю.
         DELETE cv
-        FROM   doc.CellValue cv
-        JOIN   doc.TableRow r      ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-        WHERE  cv.PeriodKey = @p AND cv.TableRowId BETWEEN @lo AND @hi
-          AND  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-          AND  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = i.TableDefId)
-        OPTION (MAXDOP 1, RECOMPILE);
+        FROM   @own o
+        JOIN   doc.CellValue cv WITH (ROWLOCK, FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON cv.PeriodKey = @p AND cv.TableRowId = o.Id
+        WHERE  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = o.TableDefId)
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
         SET @c += @@ROWCOUNT;
 
         -- CELL-STYLE L3b: оформлення комірок таблиць, яких немає в новій версії, — до видалення їхніх рядків.
         DELETE cs
-        FROM   doc.CellStyle cs
-        JOIN   doc.TableRow r      ON r.PeriodKey = cs.PeriodKey AND r.Id = cs.TableRowId
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-        WHERE  cs.PeriodKey = @p AND cs.TableRowId BETWEEN @lo AND @hi
-          AND  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-          AND  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = i.TableDefId)
-        OPTION (MAXDOP 1, RECOMPILE);
+        FROM   @own o
+        JOIN   doc.CellStyle cs WITH (ROWLOCK, FORCESEEK (PK_CellStyle (PeriodKey, TableRowId))) ON cs.PeriodKey = @p AND cs.TableRowId = o.Id
+        WHERE  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = o.TableDefId)
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
         SET @c += @@ROWCOUNT;
 
         -- ✎ D-461: позначки ручних значень таблиць, яких немає в новій версії, — до видалення їхніх рядків.
         DELETE fo
-        FROM   doc.CellFormulaOverride fo
-        JOIN   doc.TableRow r      ON r.PeriodKey = fo.PeriodKey AND r.Id = fo.TableRowId
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-        WHERE  fo.PeriodKey = @p AND fo.TableRowId BETWEEN @lo AND @hi
-          AND  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-          AND  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = i.TableDefId)
-        OPTION (MAXDOP 1, RECOMPILE);
+        FROM   @own o
+        JOIN   doc.CellFormulaOverride fo WITH (ROWLOCK, FORCESEEK (PK_CellFormulaOverride (PeriodKey, TableRowId))) ON fo.PeriodKey = @p AND fo.TableRowId = o.Id
+        WHERE  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = o.TableDefId)
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
         SET @c += @@ROWCOUNT;
 
         DELETE r
-        OUTPUT deleted.PeriodKey, deleted.Id, deleted.TableInstanceId, i.TableDefId, deleted.RowKey, deleted.IsDeleted
+        OUTPUT deleted.PeriodKey, deleted.Id, deleted.TableInstanceId, o.TableDefId, deleted.RowKey, deleted.IsDeleted
         INTO   @removedRows
-        FROM   doc.TableRow r
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-        WHERE  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-          AND  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = i.TableDefId)
-        OPTION (MAXDOP 1, RECOMPILE);
+        FROM   @own o
+        JOIN   doc.TableRow r WITH (ROWLOCK, FORCESEEK (PK_TableRow (PeriodKey, Id))) ON r.PeriodKey = @p AND r.Id = o.Id
+        WHERE  NOT EXISTS (SELECT 1 FROM @tableMap t WHERE t.o = o.TableDefId)
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
         SET @c += @@ROWCOUNT;
 
         -- fx-stale-on-row-delete: the rows removed by step 2 and deleted by step 3 go to the row journal in the same
@@ -2598,50 +2668,50 @@ public sealed partial class DocumentVersionMigrationStore(
         -- Рядок проєкту тут не заблоковано (зовнішньої транзакції в важкій частині немає); без маркера - нічого не пише.
         -- Звірка діапазону (P2-3): жодна комірка/оформлення діапазону не лишилась на вихідній колонці, яку мапа переселяє.
         -- Розбіжність - THROW: діапазон відкочується цілим, перенос зупиняється (ECR-CELL-0409), маркер лишається.
+        -- The rows are listed anew: one that came since the first list, against the rule, is checked too.
+        DELETE @own;
+        INSERT @own (Id, TableDefId)
+        SELECT r.Id, ti.TableDefId
+        FROM   doc.TableRow r
+        JOIN   doc.TableInstance ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
+        JOIN   @docs d         ON d.Id = ti.DocumentId
+        WHERE  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
+        OPTION (MAXDOP 1, RECOMPILE);
         DECLARE @bad bigint;
         SELECT @bad = COUNT_BIG(*)
-        FROM   doc.CellValue cv
-        JOIN   doc.TableRow r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+        FROM   @own o
+        JOIN   doc.CellValue cv WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON cv.PeriodKey = @p AND cv.TableRowId = o.Id
         JOIN   @columnMap m    ON m.o = cv.ColumnDefId
-        WHERE  cv.PeriodKey = @p AND cv.TableRowId BETWEEN @lo AND @hi
-          AND  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-          AND  m.o <> m.n
-        OPTION (MAXDOP 1, RECOMPILE);
+        WHERE  m.o <> m.n
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
         IF @bad > 0 THROW 51001, N'Діапазон комірок: частина значень не переселена.', 1;
 
         SELECT @bad = COUNT_BIG(*)
-        FROM   doc.CellStyle cs
-        JOIN   doc.TableRow r  ON r.PeriodKey = cs.PeriodKey AND r.Id = cs.TableRowId
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+        FROM   @own o
+        JOIN   doc.CellStyle cs WITH (FORCESEEK (PK_CellStyle (PeriodKey, TableRowId))) ON cs.PeriodKey = @p AND cs.TableRowId = o.Id
         JOIN   @columnMap m    ON m.o = cs.ColumnDefId
-        WHERE  cs.PeriodKey = @p AND cs.TableRowId BETWEEN @lo AND @hi
-          AND  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-          AND  m.o <> m.n
-        OPTION (MAXDOP 1, RECOMPILE);
+        WHERE  m.o <> m.n
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
         IF @bad > 0 THROW 51001, N'Діапазон оформлення комірок: частина записів не переселена.', 1;
 
         -- ✎ LAND-YEAR L3: жодне значення/оформлення діапазону не лишилось на немісячній колонці, яку мапа місяців
         -- переселяє (DELETE вище їх не чіпає навмисно: розбіжність — відкат діапазону, а не мовчазне видалення).
-        SELECT @bad = COUNT_BIG(*)
-        FROM   doc.CellValue cv
-        JOIN   doc.TableRow r  ON r.PeriodKey = cv.PeriodKey AND r.Id = cv.TableRowId
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-        WHERE  cv.PeriodKey = @p AND cv.TableRowId BETWEEN @lo AND @hi
-          AND  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-          AND  EXISTS (SELECT 1 FROM @monthColumnMap mm WHERE mm.o = cv.ColumnDefId)
-        OPTION (MAXDOP 1, RECOMPILE);
-        IF @bad > 0 THROW 51001, N'Діапазон комірок: частина значень не переселена в місячні колонки.', 1;
+        IF EXISTS (SELECT 1 FROM @monthColumnMap)
+        BEGIN
+            SELECT @bad = COUNT_BIG(*)
+            FROM   @own o
+            JOIN   doc.CellValue cv WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON cv.PeriodKey = @p AND cv.TableRowId = o.Id
+            WHERE  EXISTS (SELECT 1 FROM @monthColumnMap mm WHERE mm.o = cv.ColumnDefId)
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            IF @bad > 0 THROW 51001, N'Діапазон комірок: частина значень не переселена в місячні колонки.', 1;
 
-        SELECT @bad = COUNT_BIG(*)
-        FROM   doc.CellStyle cs
-        JOIN   doc.TableRow r  ON r.PeriodKey = cs.PeriodKey AND r.Id = cs.TableRowId
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-        WHERE  cs.PeriodKey = @p AND cs.TableRowId BETWEEN @lo AND @hi
-          AND  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
-          AND  EXISTS (SELECT 1 FROM @monthColumnMap mm WHERE mm.o = cs.ColumnDefId)
-        OPTION (MAXDOP 1, RECOMPILE);
-        IF @bad > 0 THROW 51001, N'Діапазон оформлення комірок: частина записів не переселена в місячні колонки.', 1;
+            SELECT @bad = COUNT_BIG(*)
+            FROM   @own o
+            JOIN   doc.CellStyle cs WITH (FORCESEEK (PK_CellStyle (PeriodKey, TableRowId))) ON cs.PeriodKey = @p AND cs.TableRowId = o.Id
+            WHERE  EXISTS (SELECT 1 FROM @monthColumnMap mm WHERE mm.o = cs.ColumnDefId)
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            IF @bad > 0 THROW 51001, N'Діапазон оформлення комірок: частина записів не переселена в місячні колонки.', 1;
+        END
 
         IF @leaseOwner IS NOT NULL
         BEGIN
@@ -2683,47 +2753,62 @@ public sealed partial class DocumentVersionMigrationStore(
         """;
 
     /// <summary>
-    /// Команда діапазону комірок/рядків: прелюдія (мапи, документи, екземпляри — ОДИН раз на діапазон, а не на пачку
+    /// Команда діапазону комірок/рядків: прелюдія (мапи, документи — ОДИН раз на діапазон, а не на пачку
     /// по 5 тис.) і дев'ять операторів у порядку «від листків до коренів» над рядками <c>TableRowId ∈ [@lo, @hi]</c> періоду
     /// <c>@p</c>. Усі предикати ідемпотентні (перенесене має колонку/опис ЦІЛЬОВОЇ версії, <c>m.o ≠ m.n</c>; видалене зникло),
     /// тож повтор діапазону після обриву нічого не псує.
     /// </summary>
     /// <remarks>
+    /// ⛔ A range touches only its own keys. Row ids of the projects alternate, so the bounds <c>@lo</c>..<c>@hi</c> hold rows of the others too: a
+    /// statement over the bounds read them all, with locks of pages. It waited for a row that an edit in another project held, while
+    /// that edit waited for a page of cells of the range: a deadlock, in which one of the two lost (error 1205). So <c>@own</c> lists the own
+    /// ids first (an ordinary read of row versions, no locks), and every statement seeks by each of them with locks of rows. A range is
+    /// small enough not to take the whole table instead (<see cref="DefaultRangeCells"/>).
+    /// <para>No own row comes or goes between the list and the change: the marker is committed under the exclusive structure lock of every
+    /// document of the project, and every later writer is refused by the marker. If one comes anyway, its cells are found by the
+    /// check at the end of the range (it lists the rows anew) or by the one before the version is switched: the range or the switch is rolled back
+    /// (ECR-CELL-0409). A row that goes has nothing left to move.</para>
     /// ⚠ Раніше це були дев'ять циклів <c>UPDATE/DELETE TOP (@batch)</c> з предикатом без ключа: кожна пачка
     /// перечитувала кластерний індекс <c>(PeriodKey, TableRowId, ColumnDefId)</c> з початку крізь уже перенесені
     /// («мертві») рядки — квадратичність (≈ 75 тис. комірок/хв на старті → ≈ 15 тис./хв наприкінці на 4,87 млн).
     /// Діапазон за ключем читає лише своє. ⚠ Окремі <c>UPDATE</c>-и комірок і оформлення лишилися окремими: один
     /// оператор не може міняти дві таблиці, а об'єднання через <c>OUTPUT</c> у тимчасову таблицю — DDL.
     /// </remarks>
-    private static readonly string RangeCommand = Prelude + RangeCommandText;
+    private static readonly string RangeCommand = RangePrelude + RangeCommandText;
 
     /// <summary>
     /// Діапазон індексу пошуку (<c>doc.DocumentIndexValue</c>, ключ <c>Id</c>): зниклі колонки видаляються, решта
     /// перейменовується. ⚠ <c>DELETE</c> не чіпає рядки з колонкою ЦІЛЬОВОЇ версії (<c>m.n</c>): повтор діапазону після
     /// обриву не повинен видаляти вже перенесене.
     /// </summary>
-    private static readonly string IndexRangeCommand = Prelude + """
+    private static readonly string IndexRangeCommand = RangePrelude + """
         DECLARE @c bigint = 0;
-
-        DELETE x
+        -- As in the range of the cells: the own ids first, then a seek by each of them.
+        DECLARE @own TABLE (Id bigint NOT NULL PRIMARY KEY);
+        INSERT @own (Id)
+        SELECT x.Id
         FROM   doc.DocumentIndexValue x
         JOIN   @docs d ON d.Id = x.DocumentId
         WHERE  x.Id BETWEEN @lo AND @hi
-          AND  NOT EXISTS (SELECT 1 FROM @columnMap m WHERE m.o = x.ColumnDefId OR m.n = x.ColumnDefId)
+        OPTION (MAXDOP 1, RECOMPILE);
+
+        DELETE x
+        FROM   @own o
+        JOIN   doc.DocumentIndexValue x WITH (ROWLOCK, FORCESEEK (PK_DocumentIndexValue (Id))) ON x.Id = o.Id
+        WHERE  NOT EXISTS (SELECT 1 FROM @columnMap m WHERE m.o = x.ColumnDefId OR m.n = x.ColumnDefId)
           -- ✎ LAND-YEAR L3: індекс без періоду не знає місяця — значення немісячної колонки відходять разом з нею,
           -- а вже перенесене на місячну (mm.n) лишається.
           AND  NOT EXISTS (SELECT 1 FROM @monthColumnMap mm WHERE mm.n = x.ColumnDefId)
-        OPTION (MAXDOP 1, RECOMPILE);
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
         SET @c += @@ROWCOUNT;
 
         UPDATE x
         SET    x.ColumnDefId = m.n
-        FROM   doc.DocumentIndexValue x
-        JOIN   @docs d      ON d.Id = x.DocumentId
+        FROM   @own o
+        JOIN   doc.DocumentIndexValue x WITH (ROWLOCK, FORCESEEK (PK_DocumentIndexValue (Id))) ON x.Id = o.Id
         JOIN   @columnMap m ON m.o = x.ColumnDefId
-        WHERE  x.Id BETWEEN @lo AND @hi
-          AND  m.o <> m.n
-        OPTION (MAXDOP 1, RECOMPILE);
+        WHERE  m.o <> m.n
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
         SET @c += @@ROWCOUNT;
 
         IF @leaseOwner IS NOT NULL
