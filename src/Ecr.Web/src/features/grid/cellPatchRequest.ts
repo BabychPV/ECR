@@ -319,7 +319,7 @@ export function refreshStaleness(
 
   // ⛔ AN-108 / P2-01: "Needs recalculation (N)" changes only on a false → true transition of THIS document. Otherwise -
   // only the "stale" mark without a request: the summary (the list's most expensive aggregate) is re-read when the
-  // list mounts. An unconditional refetch here caused `GET /documents/summary` on EVERY autosave via the menu badge.
+  // list mounts. An unconditional refetch here caused `GET /documents/summary` on EVERY autosave while the menu had its number (F389).
   void queryClient.invalidateQueries({
     queryKey: ['documents', 'summary', periodKey],
     refetchType: becameStale && !settleFollows ? 'active' : 'none',

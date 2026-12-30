@@ -3907,7 +3907,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'document.staleResults.hintSince', N'en', N'Input data, calculation settings or the template version were changed on {date}, after the last calculation. Recalculate to refresh the results.', 1),
     (N'documents.filterStale', N'en', N'Needs recalculation ({count})', 1),
     (N'documents.filterStaleNoCount', N'en', N'Needs recalculation', 1),
-    (N'nav.documents.staleCount', N'en', N'{count} need recalculation', 1),
     -- COLL:stale-ui ── кінець секції ──
     -- MIGRATE-FAST: ключі повідомлень переносу версії (маркер, відновлення, підтвердження бекапу)
     (N'err.ECR-SCHM-0422.migrateResumeMismatch', N'en', N'The previous version migration of this project was interrupted. It can only be continued with the same mapping (columns, rows, header Lookup): the mapping differs from the saved one. Nothing was changed.', 1),

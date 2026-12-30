@@ -119,7 +119,7 @@ describe('refreshStaleness', () => {
   );
 
   /**
-   * AN-108 / P2-01: an active summary observer (the menu badge on the document page) does NOT re-request the summary on
+   * AN-108 / P2-01: an active summary observer (on the document page) does NOT re-request the summary on
    * every autosave — only on the card's false → true transition.
    * ⛔ Mutation proof: bring back the unconditional `invalidateQueries` with the default `refetchType` — the first case
    * goes red.

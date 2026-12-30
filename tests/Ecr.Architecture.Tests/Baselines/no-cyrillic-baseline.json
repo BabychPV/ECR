@@ -2655,7 +2655,6 @@
   "src/Ecr.Web/src/app/staleVersion.tsx|comment": 82,
   "src/Ecr.Web/src/app/useRoutePrefetch.ts|comment": 18,
   "src/Ecr.Web/src/app/useRouteTransitionFocus.ts|comment": 91,
-  "src/Ecr.Web/src/app/useStaleResultsNavCount.ts|comment": 10,
   "src/Ecr.Web/src/app/visibleNavGroups.ts|comment": 6,
   "src/Ecr.Web/src/features/audit/CellChangesTable.tsx|comment": 2,
   "src/Ecr.Web/src/features/audit/api.ts|comment": 1,
