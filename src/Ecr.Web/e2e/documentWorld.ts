@@ -7,6 +7,8 @@ export interface DocumentWorld extends World {
   readonly table: Readonly<Record<Language, string>>;
   /** A document of a year with months in columns; otherwise one of a month. */
   readonly year: boolean;
+  /** Answers of this document alone, asked first; `undefined` - the usual one. */
+  readonly answers?: (at: string) => unknown;
   readonly header?: readonly { readonly code: string; readonly label: string; readonly dataType: string; readonly value: unknown; readonly lookupRegistryDefId?: number }[];
   readonly stale?: boolean;
   /** Every month is submitted by this person and waits for a decision of the one who looks. */
@@ -27,6 +29,8 @@ export async function openDocument(page: Page, world: DocumentWorld, language: L
   const permissions = ['Document.View', 'Document.Edit', 'Document.Submit', 'Document.Approve', 'Document.Export', 'Document.Import', 'Document.Validate', 'Calculation.Recalculate', 'Calculation.View', 'Registry.View', 'Project.View'];
   const status = (key: number): string => ((world.submittedBy !== undefined && (world.year || key === FirstMonth)) || (world.year && key === FirstMonth) ? 'Submitted' : 'Draft');
   const answer = (at: string): unknown => {
+    const special = world.answers?.(at);
+    if (special !== undefined) return special;
     if (at === '/me') return { ...user, permissions };
     if (at === '/projects/1/periods') {
       return {
