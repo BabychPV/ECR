@@ -318,7 +318,7 @@ public sealed class CanReadDocumentsBatchTests(SqlServerFixture sql) : IDisposab
 
         var second = await service.ReadScopeAsync(profile, document.DocumentId, CancellationToken.None);
 
-        Assert.Equal((false, true), (first.CanReadSheet(sheet), second.CanReadSheet(sheet)));
+        Assert.Equal((null, document.SheetCode), (first.SheetCodeOf(sheet), second.SheetCodeOf(sheet)));
         Assert.Equal(first.ProjectId, second.ProjectId);
         Assert.Equal((false, false), (first.HasParticipation, second.HasParticipation));
     }
