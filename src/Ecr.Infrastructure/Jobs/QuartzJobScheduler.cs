@@ -362,17 +362,22 @@ public sealed partial class QuartzJobScheduler(
             .GetJobKeys(GroupMatcher<JobKey>.AnyGroup(), ct)
             .ConfigureAwait(false);
 
-        foreach (var key in superseded)
+        var replaced = superseded.Select(key => key.Name).Where(name => name.StartsWith(prefix, StringComparison.Ordinal)).ToList();
+        foreach (var name in replaced)
         {
-            if (key.Name.StartsWith(prefix, StringComparison.Ordinal))
-            {
-                await CancelAsync(key.Name, ct).ConfigureAwait(false);
-            }
+            await CancelAsync(name, ct).ConfigureAwait(false);
         }
 
-        return await EnqueueCoreAsync<TJob>(
+        var queued = await EnqueueCoreAsync<TJob>(
             instance, prefix + Guid.NewGuid().ToString("N"), payload, ct, createdByUserId)
             .ConfigureAwait(false);
+        if (progress is not null && replaced.Count > 0)
+        {
+            // Who asked for a job that is cancelled here follows the one that does its work.
+            await progress.PassRequestsOnAsync(replaced, queued, CancellationToken.None).ConfigureAwait(false);
+        }
+
+        return queued;
     }
 
     /// <inheritdoc />
@@ -1722,6 +1727,23 @@ public sealed partial class QuartzJobScheduler(
             ? null
             : await progress.GetCreatedByUserIdAsync(jobId, ct).ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public Task MarkAskedAsync(string jobId, int? userId, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
+
+        // The job is queued: a browser that has gone in the meantime must not leave it without its record.
+        return progress is null || userId is not { } person ? Task.CompletedTask : progress.MarkAskedAsync(jobId, person, CancellationToken.None);
+    }
+
+    /// <inheritdoc />
+    public Task PassRequestsOnAsync(string fromJobId, string toJobId, CancellationToken ct)
+        => progress is null ? Task.CompletedTask : progress.PassRequestsOnAsync([fromJobId], toJobId, CancellationToken.None);
+
+    /// <inheritdoc />
+    public Task<bool> WasAskedByAsync(string jobId, int userId, CancellationToken ct)
+        => progress is null ? Task.FromResult(false) : progress.WasAskedByAsync(jobId, userId, ct);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<JobSummary>> ListRecentAsync(

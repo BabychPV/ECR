@@ -3305,7 +3305,7 @@ F159: якщо стару збірку запущено на базі, де вж
 помилка `#N/A` пошуку в довіднику показується без формули і входів — доки документ не перерахують (запис `tableDefId = 0` у
 `calc.FormulaError.InputsJson` стара збірка вважає закритим входом). Даних це не змінює.
 
-### 9.1. Оновлення 12.2026: повернення без відновлення копії (міграції `CT01`, `CT02`, `UL01`, `JD01`, `PP01`, `SP01`, `DS01`, `CR01`)
+### 9.1. Оновлення 12.2026: повернення без відновлення копії (міграції `CT01`, `CT02`, `UL01`, `JD01`, `PP01`, `SP01`, `DS01`, `CR01`, `MT01`)
 
 Звичайний шлях - п. 9: відновити копію. Цей шлях потрібен лише тоді, коли дані, введені після оновлення, треба зберегти.
 Він прибирає з бази лише ті міграції, яких попередня версія не знає, і лишає введені дані.
@@ -3390,6 +3390,7 @@ dotnet ef migrations script $from $back --idempotent `
 
 | Міграція | Що зникає | Що лишається |
 |---|---|---|
+| `MT01JobRequest` | Таблиця `itg.JobRequest`: хто просив про яке завдання, і індекси `IX_JobProgress_Own_Failed` та `IX_JobProgress_Own_Outside` журналу завдань. Попередня версія її не знає й показує «Мої завдання» за автором завдання, як і раніше | Усі дані, також журнал завдань |
 | `CR01ColumnRenameProjectIndex` | Індекси `IX_ColumnRenameProject_Project` на `cfg.ColumnRenameProject` та `IX_ColumnRename_LegacyGlobal` на `cfg.ColumnRename`; індекс чатів `IX_TableDiscussionMessage_Chat` на `doc.TableDiscussionMessage` повертається до попереднього складу (без `EditedAt`). Попередня версія працює без них, як і раніше | Усі дані |
 | `DS01DocumentSheetIndex` | Індекс `IX_DocumentSheet_Document` на `doc.DocumentSheet`. Попередня версія працює без нього, як і раніше | Усі дані |
 | `SP01ReadIndexes` | Шість індексів для читання: `IX_ColumnDef_CascadeFromColumnId`, `IX_ColumnDef_TableLookup`, `IX_RowWindowValue_Map`, `IX_ApprovalState_NotApproved`, `IX_ApprovalState_WithoutBindings`, `IX_CalculationRun_CurrentMonth`; індекси `IX_Document_Template` та `IX_CalculationRun_Running` повертаються до попереднього складу (без проєкту). Попередня версія працює без них, як і раніше | Усі дані. Індекс `IX_SecurityEvent_Document` на `aud.SecurityEvent` і його копія на `arc.AuditSecurityEvent` лишаються: вони не заважають попередній версії. Видаляти їх можна лише обидва разом, інакше перенесення аудиту в архів зупиниться |

@@ -83,6 +83,7 @@ public sealed class SyncSourceEventsHandler(
                     sourceEntityId, ConfirmRemoval: confirmRemoval, ConfirmedRemovals: confirmRemoval ? confirmations : null),
                 ct,
                 currentUser.UserId)
+            .AskedByAsync(jobs, currentUser.UserId, ct)
             .ConfigureAwait(false);
 
         if (confirmRemoval)

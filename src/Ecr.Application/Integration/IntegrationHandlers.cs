@@ -77,7 +77,7 @@ public sealed class CollectFromSourceHandler(
         // неіснуючу сутність, завершилася б помилкою через хвилину, і
         // користувач шукав би причину в джерелі, а не в номері, який щойно
         // ввів.
-        _ = await sources.FindSourceEntityAsync(sourceEntityId, ct).ConfigureAwait(false)
+        var entity = await sources.FindSourceEntityAsync(sourceEntityId, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
                 ErrorCodes.SourceEntityNotFound,
                 $"Сутності джерела {sourceEntityId} немає або вона вимкнена.",
@@ -87,8 +87,22 @@ public sealed class CollectFromSourceHandler(
                     ["id"] = sourceEntityId.ToString(CultureInfo.InvariantCulture),
                 });
 
+        // F391: such a job reads nothing and ends as "Succeeded".
+        if (await sources.CollectsNothingAsync(entity, ct).ConfigureAwait(false))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                $"A collection of source entity {entity.Code} would read nothing.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.sourceEntityNothingToRead",
+                    ["code"] = entity.Code,
+                });
+        }
+
         return await jobs
             .EnqueueAsync<ICollectionJob>(new CollectionTask(sourceEntityId, from, to, Manual: true), ct, profile.UserId)
+            .AskedByAsync(jobs, profile.UserId, ct)
             .ConfigureAwait(false);
     }
 
@@ -252,7 +266,8 @@ public sealed class GetJobStatusHandler(
         {
             createdByUserId ??= await jobs.GetCreatedByUserIdAsync(jobId, ct).ConfigureAwait(false);
 
-            if (createdByUserId != userId)
+            // F390: the job of another person (or of the system) that this one asked for too is theirs to follow; read only where it is refused otherwise.
+            if (createdByUserId != userId && !await jobs.WasAskedByAsync(jobId, userId, ct).ConfigureAwait(false))
             {
                 throw new AccessDeniedException(
                     "ECR-AUTH-0403", $"Permission {Permission} required.",
@@ -264,6 +279,37 @@ public sealed class GetJobStatusHandler(
             }
         }
 
+        // ⛔ Розклад на дочірні задачі (P4): батько `Succeeded` = «розкладено», не «пораховано».
+        // Похідний стан — при читанні, без схеми; для задачі без дочірніх не змінюється.
+        // Розкладає лише проєктна задача (без DocumentId): документна дітей не має, і без цієї відсічки
+        // кожне опитування її статусу скановувало б журнал (вимір 2026-10-01).
+        var fanOut = progressStore is null || status.State is not ("Succeeded" or "Running") || status.DocumentId is > 0
+            ? null
+            : await progressStore.GetFanOutAsync(jobId, ct).ConfigureAwait(false);
+
+        // Of a job whose document or project the person may no longer read only the state is told, as in the list.
+        var content = new JobContentByRight(access, profile);
+        await content.ReadAsync([status.DocumentId], ct).ConfigureAwait(false);
+        var asksProject = status.DocumentId is null && !PermissionCheck.IsGranted(profile, Permission);
+
+        // The whole reason is long and only a failed job may have one: a read of its own, not a column of the polled state. The key of the
+        // target names the project of a job without a document.
+        var (details, targetKey) = progressStore is not null && (asksProject || string.Equals(status.State, "Failed", StringComparison.Ordinal))
+            ? await progressStore.GetErrorDetailsAsync(jobId, ct).ConfigureAwait(false) ?? default
+            : default;
+        var projectId = asksProject ? JobListKinds.ProjectIdOfTarget(targetKey) ?? JobListKinds.ProjectIdOfTarget(jobId) : null;
+        if (content.Hides(status.DocumentId, projectId))
+        {
+            return status with
+            {
+                Message = null, Error = null, ResultUrl = null, FanOut = null, WrittenCount = null, WrittenPeriods = null,
+                EventRemovalBlocked = null, CreatedByUserId = createdByUserId,
+                EffectiveState = JobContentByRight.StateOf(status.State, status.Message, fanOut),
+                WaitsForPerson = JobGivenUp.Is(status.State, status.Error) ? true : null,
+                ErrorDetailsWithheld = details is { Length: > 0 } ? true : null,
+            };
+        }
+
         // Months outside the role are not named; what is computed from the message below still reads it as it is stored.
         var months = new JobMonthsByRight(access, profile, documents);
         var kinds = new JobPeriodKinds(periods);
@@ -273,23 +319,11 @@ public sealed class GetJobStatusHandler(
                 periodKind: await kinds.OfAsync(status.Message, status.DocumentId, ct).ConfigureAwait(false))
             .ConfigureAwait(false);
 
-        // ⛔ Розклад на дочірні задачі (P4): батько `Succeeded` = «розкладено», не «пораховано».
-        // Похідний стан — при читанні, без схеми; для задачі без дочірніх не змінюється.
-        // Розкладає лише проєктна задача (без DocumentId): документна дітей не має, і без цієї відсічки
-        // кожне опитування її статусу скановувало б журнал (вимір 2026-10-01).
-        var fanOut = progressStore is null || status.State is not ("Succeeded" or "Running") || status.DocumentId is > 0
-            ? null
-            : await progressStore.GetFanOutAsync(jobId, ct).ConfigureAwait(false);
-
         // ✎ PERF-10 (D-564c): задача, що чекає в черзі перерахунку, — місце й орієнтовний старт.
         var position = queuePosition is not null && string.Equals(status.State, "Queued", StringComparison.Ordinal)
             ? await queuePosition.GetAsync(jobId, ct).ConfigureAwait(false)
             : null;
 
-        // The whole reason is long and only a failed job may have one: a read of its own, not a column of the polled state.
-        var (details, targetKey) = progressStore is not null && string.Equals(status.State, "Failed", StringComparison.Ordinal)
-            ? await progressStore.GetErrorDetailsAsync(jobId, ct).ConfigureAwait(false) ?? default
-            : default;
         var withheld = details is { Length: > 0 }
             && !await SeesAllOfAsync(profile, targetKey ?? jobId, status.DocumentId, ct).ConfigureAwait(false);
 
@@ -312,8 +346,7 @@ public sealed class GetJobStatusHandler(
                 profile, jobId, null, status.State, status.Message, status.DocumentId),
             CreatedByUserId = createdByUserId,
             FanOut = fanOut,
-            EffectiveState = fanOut?.EffectiveStateOf(status.State)
-                             ?? JobCompletionWarning.EffectiveStateOf(status.State, status.Message),
+            EffectiveState = JobContentByRight.StateOf(status.State, status.Message, fanOut),
             // ⚠ AN-108 / P2-02: з СИРОГО конверта — `Message` вище вже перекладений, `written` із нього не дістати.
             WrittenCount = FormulaRecalcOutcome.WrittenCountOf(status.State, status.Message),
             // L3: періоди, де задача формул документа справді записала; порожньо = невідомо -> null.
@@ -618,6 +651,9 @@ public sealed class ListJobsHandler(
         var items = await jobs.ListRecentAsync(filter with { Before = cursor }, limit ?? MaxLimit, ct).ConfigureAwait(false);
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+        var content = new JobContentByRight(access, profile);
+        await content.ReadAsync(items.Select(i => i.DocumentId), ct).ConfigureAwait(false);
+        items = [.. items.Select(content.Shown)];
 
         // The same rule as in the state of one job; the limits of all documents of the page are read once, together.
         var months = new JobMonthsByRight(access, profile, documents);
@@ -662,8 +698,7 @@ public sealed class ListJobsHandler(
                 EstimatedStartAt = positions.GetValueOrDefault(item.JobId)?.EstimatedStartAt,
 
                 // ⛔ P4: батько розкладу `Succeeded` = «розкладено», не «пораховано» — як у `GetJobStatusHandler`.
-                EffectiveState = item.FanOut?.EffectiveStateOf(item.State)
-                                 ?? JobCompletionWarning.EffectiveStateOf(item.State, item.Message),
+                EffectiveState = item.EffectiveState ?? JobContentByRight.StateOf(item.State, item.Message, item.FanOut),
                 ResultUrl = JobResultUrl.For(
                     profile, item.JobId, item.JobCode, item.State, item.Message, item.DocumentId),
                 CanRepeat = string.Equals(item.State, "Failed", StringComparison.Ordinal) && RestartJobHandler.Offers(profile, userId, item),
@@ -826,6 +861,9 @@ public sealed class RestartJobHandler(
                     ["jobId"] = jobId,
                 });
         }
+
+        // F390: who has repeated it sees how it ends, whoever queued it first.
+        await jobs.MarkAskedAsync(jobId, userId, ct).ConfigureAwait(false);
 
         // ⛔ R9-F3 / F3-02: хто ініціював повтор — доти не писалось ніде (імпорт пише комірки від
         // імені автора з payload). Після успішного перезапуску, як і решта подій безпеки.

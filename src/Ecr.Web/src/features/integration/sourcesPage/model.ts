@@ -88,6 +88,18 @@ export function writesTo(entity: Pick<SourceEntityStatus, 'target'>): WritesTo {
   };
 }
 
+/**
+ * What "Read now" starts (F391): the collection, or the synchronisation of the calculation that reads the item (a view of a stream is not
+ * collected); `null` - nothing reads the item.
+ */
+export function readerOf(
+  entity: Pick<SourceEntityStatus, 'collectsNothing' | 'target'>,
+): { readonly kind: 'Collection' } | { readonly kind: 'Calculation'; readonly id: number | null } | null {
+  if (entity.collectsNothing !== true) return { kind: 'Collection' };
+
+  return entity.target?.kind === 'Calculation' ? { kind: 'Calculation', id: entity.target.id } : null;
+}
+
 /** A calculation card on the "External calculations" page. */
 export function externalCalcHref(id: number): string {
   return `/admin/external-calculations?panel=subject-${String(id)}`;

@@ -85,6 +85,19 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         => db.SourceEntities.FirstOrDefaultAsync(e => e.Id == sourceEntityId && e.DeletedAt == null, ct); // ✎ #1300: from the recycle bin only "Restore"
 
     /// <inheritdoc />
+    public async Task<bool> CollectsNothingAsync(SourceEntity entity, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        return !IsReadAsPoints(entity.Kind, null)
+               && entity.RegistryDefId is null
+               && !await db.SourceEntities
+                   .AnyAsync(e => e.Id == entity.Id
+                                  && (db.EntityFieldMaps.Any(m => m.SourceEntityId == e.Id)
+                                      || db.SourceEventMaps.Any(m => m.SourceEntityId == e.Id && m.IsActive)), ct)
+                   .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<bool> HasSyncedKeysAsync(int sourceEntityId, CancellationToken ct)
     {
         var entity = await db.SourceEntities.AsNoTracking()
@@ -980,6 +993,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 e.Kind,
                 e.OwnerEntityId,
                 e.KeyAttribute,
+                HasMaps = db.EntityFieldMaps.Any(m => m.SourceEntityId == e.Id)
+                          || db.SourceEventMaps.Any(m => m.SourceEntityId == e.Id && m.IsActive),
             })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -1118,7 +1133,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 RemovalBlocked: first is null && blockedAt is not null,
                 ScheduleOff: off && (first ?? blockedAt) is not null,
                 ReadElsewhereAt: readElsewhere.TryGetValue(entity.Id, out var read) ? read.At : null,
-                ReadElsewhereFailed: read.Failed);
+                ReadElsewhereFailed: read.Failed,
+                CollectsNothing: !entity.HasMaps && entity.RegistryDefId is null && !IsReadAsPoints(entity.Kind, null));
         });
     }
 

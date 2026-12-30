@@ -181,6 +181,7 @@ public sealed class RunConsistencyCheckHandler(
         // (Q-156) — тобто отримав би `jobId` і `403` на першому ж опитуванні.
         var jobId = await jobs
             .EnqueueCoalescedAsync<IConsistencyCheckJob>(Target, payload: null, ct, userId)
+            .AskedByAsync(jobs, userId, ct)
             .ConfigureAwait(false);
 
         // ⛔ Журнал пишеться ПІСЛЯ постановки, а не перед нею. `IAuditWriter`

@@ -5,11 +5,12 @@ import type { SourceEntityStatus } from '@/api/types';
 import { catalogKindLabel } from '@/features/mapping/piafCatalogApi';
 import { formatCount, formatDate, formatDateTime, formatTime } from '@/shared/format';
 import { t } from '@/shared/i18n';
+import { can, useSession } from '@/shared/session/useSession';
 import { Hint } from '@/shared/ui/Hint';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { runStateLabel } from '../CollectionRunStateBadge';
 import { sourceEntityKind } from '../sourceEntityKind';
-import { writesTo } from './model';
+import { readerOf, writesTo } from './model';
 import { Tag } from './parts';
 
 /** What one item says about itself: the same words in the list, on its page and in the setup. */
@@ -125,7 +126,10 @@ export function GapText({ entity }: { readonly entity: SourceEntityStatus }): JS
   );
 }
 
-/** "Read now"; an inactive item is not collected - the button stays with the reason. */
+/**
+ * "Read now"; an inactive item is not collected, and a calculation is started only by who may change its data source - the button stays with
+ * the reason. An item that nothing reads has the reason only (F391).
+ */
 export function ReadNowButton({
   entity,
   loading,
@@ -138,16 +142,33 @@ export function ReadNowButton({
   /** On the page of the item it is the main button. */
   readonly primary?: boolean;
 }): JSX.Element {
+  const session = useSession();
+  const reader = readerOf(entity);
+  if (reader === null) {
+    return (
+      <span className="ecr-src-muted ecr-src-wrap" data-entity-reads-nothing={entity.code}>
+        {t('sources.readNow.nothing')}
+      </span>
+    );
+  }
+
+  // The right the server asks for the synchronisation of a stream, besides the one of this page.
+  const forbidden = reader.kind === 'Calculation' && (reader.id === null || !can(session.data, 'Calculation.ManageSourceBinding'));
+  const disabled = !entity.isActive || forbidden;
   const own = {
     loading,
-    disabled: !entity.isActive,
+    disabled,
     onClick: () => onRead(entity.id),
     'data-entity-collect': entity.code,
     children: t('sources.entityPage.readNow'),
   };
 
   return (
-    <Hint label={t('sources.entityActive.collectDisabled')} disabled={entity.isActive} focusable={!entity.isActive}>
+    <Hint
+      label={entity.isActive ? t('sources.readNow.calculationRight') : t('sources.entityActive.collectDisabled')}
+      disabled={!disabled}
+      focusable={disabled}
+    >
       <span>
         {primary ? <Button variant="filled" {...own} /> : <Button size="xs" variant="default" {...own} />}
       </span>

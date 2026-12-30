@@ -116,6 +116,7 @@ export function serve(world: World): Asked[] {
       const method = init?.method ?? 'GET';
       asked.push({ method, path, query: url.search, body: typeof init?.body === 'string' ? JSON.parse(init.body) : null });
 
+      if (path.endsWith('/sync')) return json({ jobId: 'sync-1' }, 202);
       if (path.endsWith('/collect')) return json({ jobId: 'collect-1' }, 202);
       if (path.endsWith('/api/v1/me')) {
         return json({

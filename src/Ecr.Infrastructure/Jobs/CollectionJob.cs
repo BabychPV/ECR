@@ -193,7 +193,8 @@ public sealed partial class CollectionJob(
             var delta = request is { Manual: not true, FromUtc: null, ToUtc: null } && schedule is not null
                 ? schedule.DeltaSince(now)
                 : null;
-            await EnqueueEventSyncAsync(request, ct, delta).ConfigureAwait(false);
+            var sync = await EnqueueEventSyncAsync(request, ct, delta).ConfigureAwait(false);
+            await PassTheRequestOnAsync(request, sync, progress, ct).ConfigureAwait(false);
 
             if (schedule is not null)
             {
@@ -288,7 +289,8 @@ public sealed partial class CollectionJob(
 
         if (hasEventMap)
         {
-            await EnqueueEventSyncAsync(request, ct).ConfigureAwait(false);
+            var sync = await EnqueueEventSyncAsync(request, ct).ConfigureAwait(false);
+            await PassTheRequestOnAsync(request, sync, progress, ct).ConfigureAwait(false);
         }
 
         await ContinueAsync(request, from, to, summary, progress, ct).ConfigureAwait(false);
@@ -369,6 +371,17 @@ public sealed partial class CollectionJob(
             SourceEventSyncTarget.Of(request.SourceEntityId),
             new SourceEventSyncRequest(request.SourceEntityId, request.FromUtc, request.ToUtc, ChangedSinceUtc: changedSinceUtc),
             ct);
+
+    /// <summary>
+    /// "Read now" for an entity of events: the read itself is the synchronization queued here, so who pressed is shown it and its result.
+    /// </summary>
+    private async Task PassTheRequestOnAsync(CollectionJobRequest request, string queuedJobId, IJobProgress progress, CancellationToken ct)
+    {
+        if (request.Manual == true && progress is IJobIdentity identity && !string.IsNullOrEmpty(queuedJobId))
+        {
+            await jobs.PassRequestsOnAsync(identity.JobId, queuedJobId, ct).ConfigureAwait(false);
+        }
+    }
 
     /// <summary>
     /// Ставить у чергу і НЕГАЙНО надсилає алерт про відмову в автентифікації.

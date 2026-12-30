@@ -52,7 +52,6 @@ export function SourcesPage(): JSX.Element {
   const { search } = useLocation();
   const params = useMemo(() => new URLSearchParams(search), [search]);
   const setUrl = useUrlParamsSetter();
-  const { collect, collectingId } = useCollect();
   const [creating, setCreating] = useState(false);
   useEffect(() => forgetPane, []);
 
@@ -68,6 +67,7 @@ export function SourcesPage(): JSX.Element {
     queryKey: SourceEntitiesQueryKey,
     queryFn: () => apiFetch<SourceEntityStatus[]>('/api/v1/sources'),
   });
+  const { collect, collectingId } = useCollect(readsQuery.data);
   const schedules = useQuery({
     queryKey: collectionSchedulesKey(''),
     queryFn: () => listCollectionSchedules(),

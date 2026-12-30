@@ -101,6 +101,7 @@ public sealed class RefreshFromSourceHandler(
         var target = SourceRefreshTarget.Of(documentId, periodKey);
         if (await store.FindLiveAsync(documentId, periodKey, wholeYear: false, ct).ConfigureAwait(false) is { } running)
         {
+            await jobs.MarkAskedAsync(running.JobId, userId, ct).ConfigureAwait(false);
             return new SourceRefreshStartedDto(running.JobId, Joined: true);
         }
 
@@ -120,6 +121,7 @@ public sealed class RefreshFromSourceHandler(
         // Two presses in the same moment: the queue merges them into one job, at the latest at the next step of the one that runs already.
         var jobId = await jobs
             .EnqueueCoalescedAsync<ISourceRefreshJob>(target, new SourceRefreshRequest(documentId, periodKey, now), ct, userId)
+            .AskedByAsync(jobs, userId, ct)
             .ConfigureAwait(false);
         return new SourceRefreshStartedDto(jobId, Joined: false);
     }

@@ -92,6 +92,7 @@ public sealed class ExportCalculationYearHandler(
                 },
                 ct,
                 currentUser.UserId)
+            .AskedByAsync(jobs, currentUser.UserId, ct)
             .ConfigureAwait(false);
 
         await audit.WriteSecurityEventAsync(

@@ -43842,6 +43842,11 @@
             "description": "Код у джерелі.",
             "type": "string"
           },
+          "collectsNothing": {
+            "default": false,
+            "description": "F391: a collection of this entity would read nothing: a template or a view without a registry, events and mapped columns.",
+            "type": "boolean"
+          },
           "dataSourceCode": {
             "description": "Код цього з'єднання.",
             "type": "string"

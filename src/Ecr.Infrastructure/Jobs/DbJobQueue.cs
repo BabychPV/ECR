@@ -927,15 +927,15 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     /// whether the job completes, is retried or goes on to its next step.
     /// </summary>
     private const string LockSupersededSql = """
-            DECLARE @superseded nvarchar(100) = NULL;
+            DECLARE @superseded nvarchar(100) = NULL, @runs nvarchar(100) = NULL;
             IF @supersede = 1 AND @target IS NOT NULL
-                SELECT @superseded = p.JobId
+                SELECT @runs = p.JobId
                 FROM itg.JobProgress AS p WITH (READCOMMITTED, INDEX(UX_JobProgress_Target_Running), FORCESEEK)
                 WHERE p.TargetKey = @target AND p.TargetKey IS NOT NULL AND p.[State] = 'Running';
-            IF @superseded IS NOT NULL
+            IF @runs IS NOT NULL
                 SELECT @superseded = f.JobId
                 FROM itg.JobProgress AS f WITH (UPDLOCK, ROWLOCK, INDEX(PK_JobProgress), FORCESEEK)
-                WHERE f.JobId = @superseded AND f.[State] = 'Running';
+                WHERE f.JobId = @runs AND f.[State] = 'Running';
         """;
 
     /// <summary>
@@ -1012,6 +1012,8 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
             FROM itg.JobProgress AS r WITH (INDEX(UX_JobProgress_Target_Running))
             WHERE r.TargetKey = @target AND r.TargetKey IS NOT NULL AND r.[State] = 'Running'
               AND r.CancelRequestedAt IS NULL;
+        IF @superseded IS NOT NULL
+        """ + "\n" + PassRequestsOnSql("@superseded", "@jobId") + "\n" + """
         COMMIT TRANSACTION;
         SELECT @jobId, @outcome;
         """;
@@ -1131,6 +1133,17 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
     private const string OwnedBy = "WHERE JobId = @id AND ClaimToken = @token AND [State] = 'Running'";
 
     private const string AbsorbedMarker = "@@behind@@";
+
+    /// <summary>
+    /// The persons who asked for a job have asked for the one that takes its work over (joined behind it, or superseding it): they see its
+    /// result, not only that the first one was cancelled. In the transaction of the hand-over, so a chain of them loses nobody.
+    /// </summary>
+    private static string PassRequestsOnSql(string from, string to) => $"""
+        INSERT INTO itg.JobRequest (UserId, JobId, RequestedAt)
+                SELECT r.UserId, {to}, r.RequestedAt FROM itg.JobRequest AS r
+                WHERE r.JobId = {from} AND {from} <> {to}
+                  AND NOT EXISTS (SELECT 1 FROM itg.JobRequest AS b WITH (UPDLOCK, HOLDLOCK) WHERE b.UserId = r.UserId AND b.JobId = {to});
+        """;
 
     // Бази, для яких RCSI уже підтверджено: «сервер|база» → 0. Лише ON (див. EnsureRcsiAsync).
     private static readonly ConcurrentDictionary<string, byte> RcsiConfirmed = new(StringComparer.OrdinalIgnoreCase);
@@ -1692,6 +1705,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 DECLARE @chainOwn nvarchar(max) = CASE WHEN ISJSON(@addPayload) = 1 AND LEFT(LTRIM(@addPayload), 1) = NCHAR(123)
                                                        THEN JSON_MODIFY(@addPayload, '{SincePath}', NULL) END;
                 {AbsorbChainSql("@chainOwn")}
+                {PassRequestsOnSql("@id", "@behind")}
                 UPDATE itg.JobProgress
                 SET AvailableAt = {RevivedAvailableAt("@available")},
                     [Message] = CASE WHEN AvailableAt = {ParkedAt} THEN NULL ELSE [Message] END,
@@ -1793,6 +1807,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                     [Message] = REPLACE(@absorbed, N'{AbsorbedMarker}', STRING_ESCAPE(@behind, 'json'))
                 {OwnedBy};
                 {AbsorbChainSql("@nextPayload")}
+                {PassRequestsOnSql("@id", "@behind")}
                 UPDATE itg.JobProgress
                 SET AvailableAt = {RevivedAvailableAt("SYSUTCDATETIME()")},
                     [Message] = CASE WHEN AvailableAt = {ParkedAt} THEN NULL ELSE [Message] END,

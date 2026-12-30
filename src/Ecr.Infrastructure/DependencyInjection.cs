@@ -893,6 +893,7 @@ public static class DependencyInjection
         services.AddScoped<IUnarchiveProjectJob, Jobs.UnarchiveProjectJob>();
 
         // Сховища Етапу 5.
+        services.AddSingleton<JobStartDelayCache>();
         services.AddScoped<IJobProgressStore, JobProgressStore>();
         services.AddScoped<IJobRunHistoryReader, JobRunHistoryReader>();
         services.AddSingleton<HealthCountCache>(); // кеш sources.failed на 60 с (на хост)

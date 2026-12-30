@@ -141,6 +141,7 @@ public sealed class ExportDocumentHandler(
         var jobId = await jobs
             .EnqueueAsync<IExcelExportJob>(
                 new ExcelExportTask(documentId, options, exportId, normalized, requestedBy, fileBaseName), ct, currentUser.UserId)
+            .AskedByAsync(jobs, currentUser.UserId, ct)
             .ConfigureAwait(false);
 
         // ⚠ ПІСЛЯ постановки: запис «експорт замовлено» без задачі в черзі
@@ -350,6 +351,7 @@ public sealed class ApplyImportHandler(
             var jobId = await jobs
                 .EnqueueAsync<IExcelImportJob>(
                     new ExcelImportTask(documentId, previewToken, actor, overwriteRows), ct, currentUser.UserId)
+                .AskedByAsync(jobs, currentUser.UserId, ct)
                 .ConfigureAwait(false);
 
             return ImportApplyResult.Queued(jobId);

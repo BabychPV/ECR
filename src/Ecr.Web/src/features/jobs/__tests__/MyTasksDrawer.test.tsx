@@ -93,14 +93,12 @@ describe('шухляда «My tasks»', () => {
     expect(document.querySelector('[data-section-count]')?.textContent).toBe(`${String(MyTasksLimit)}+`);
   });
 
-  it('tasks that are not shown here take no place among the twenty', () => {
-    const hidden = Array.from({ length: MyTasksLimit }, (_, i) =>
-      row({ jobId: `h${String(i)}`, jobCode: 'Ecr.Application.Ports.IFormulaRecalculationJob', state: 'Succeeded' }));
-    show([...hidden, row({ jobId: 'seen' })]);
+  // F390: who asked for a job is known to the server only; hidden here by its kind, the result of a button was lost.
+  it('a successful recalculation of formulas that the server names is shown with its result', () => {
+    show([row({ jobId: 'asked', jobCode: 'Ecr.Application.Ports.IFormulaRecalculationJob', state: 'Succeeded', message: 'Recalculated cells: 12.' })]);
 
-    expect(document.querySelectorAll('[data-my-task]')).toHaveLength(1);
-    expect(screen.getByRole('note').textContent).toContain('common.shownSoFar');
-    expect(screen.queryByText('⟦jobs.recentEmpty⟧')).toBeNull();
+    expect(document.querySelector('[data-job-id="asked"]')).not.toBeNull();
+    expect(screen.getByText('Recalculated cells: 12.')).toBeTruthy();
   });
 
   it('exactly twenty tasks are the whole list', () => {
@@ -272,7 +270,7 @@ describe('«Повторити» і посилання на результат (
     expect(document.querySelector('[data-job-result]')).toBeNull();
     expect(screen.queryByRole('link', { name: '⟦jobs.resultDownload⟧' })).toBeNull();
   });
-  it('F-27: експорт — людський текст і посилання, а не hex; успішний перерахунок формул прихований', () => {
+  it('F-27: експорт — людський текст і посилання, а не hex', () => {
     show([
       row({
         jobId: 'exp',
@@ -280,21 +278,11 @@ describe('«Повторити» і посилання на результат (
         message: '3f1c0b0e9a2d4c6e8b7a5f4d3c2b1a09',
         resultUrl: '/api/v1/documents/42/export/3f1c0b0e9a2d4c6e8b7a5f4d3c2b1a09',
       }),
-      row({
-        jobId: 'recalc',
-        jobCode: 'Ecr.Application.Ports.IFormulaRecalculationJob',
-        state: 'Succeeded',
-        message: 'Recalculated cells: 0.',
-      }),
     ]);
 
     expect(screen.getByText('⟦jobs.exportReady⟧')).toBeTruthy();
     expect(screen.queryByText('3f1c0b0e9a2d4c6e8b7a5f4d3c2b1a09')).toBeNull();
     expect(screen.getByRole('link', { name: '⟦jobs.resultDownload⟧' })).toBeTruthy();
-
-    // ⛔ Mutation: remove `filter(isShownInMyTasks)` — the recalculation row will return.
-    expect(document.querySelector('[data-job-id="recalc"]')).toBeNull();
-    expect(screen.queryByText('Recalculated cells: 0.')).toBeNull();
   });
 });
 

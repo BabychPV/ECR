@@ -192,6 +192,7 @@ public sealed partial class CalcSubjectService(
 
         return await CalcSubjectRuns
             .EnqueueAsync(jobs, subjectId, subject.SourceEntityId is not null, periodKey, profile.UserId, ct)
+            .AskedByAsync(jobs, profile.UserId, ct)
             .ConfigureAwait(false);
     }
 

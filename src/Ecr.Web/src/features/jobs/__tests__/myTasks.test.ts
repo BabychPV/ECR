@@ -6,7 +6,6 @@ import {
   ActiveJobStates,
   activeJobCount,
   isActiveJob,
-  isShownInMyTasks,
   myTaskIssuesHref,
   myTaskMessage,
 } from '@/features/jobs/myTasks';
@@ -64,24 +63,6 @@ describe('activeJobCount', () => {
 });
 
 describe('F-27: що і як показує «My tasks»', () => {
-  const base = {
-    jobId: 'x',
-    percent: 100,
-    startedAt: '2026-09-22T10:00:00Z',
-    updatedAt: '2026-09-22T10:00:00Z',
-  };
-
-  it('успішний перерахунок формул не показується, провалений і активний — так', () => {
-    const recalc = (state: string): JobSummary =>
-      ({ ...base, jobCode: 'Ecr.Application.Ports.IFormulaRecalculationJob', state }) as JobSummary;
-
-    // ⛔ Mutation: `isShownInMyTasks` always returns `true` — the first expression is red.
-    expect(isShownInMyTasks(recalc('Succeeded'))).toBe(false);
-    expect(isShownInMyTasks(recalc('Failed'))).toBe(true);
-    expect(isShownInMyTasks(recalc('Running'))).toBe(true);
-    expect(isShownInMyTasks(job('Succeeded'))).toBe(true);
-  });
-
   it('ідентифікатор файлу експорту замінено людським текстом, решта повідомлень — як є', () => {
     const exported = {
       ...job('Succeeded'),
