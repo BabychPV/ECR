@@ -290,10 +290,14 @@ public sealed class GetJobStatusHandler(
         // Of a job whose document or project the person may no longer read only the state is told, as in the list.
         var content = new JobContentByRight(access, profile);
         await content.ReadAsync([status.DocumentId], ct).ConfigureAwait(false);
-        var projectId = status.DocumentId is null && progressStore is not null && !PermissionCheck.IsGranted(profile, Permission)
-            ? JobListKinds.ProjectIdOfTarget((await progressStore.GetErrorDetailsAsync(jobId, ct).ConfigureAwait(false))?.TargetKey)
-              ?? JobListKinds.ProjectIdOfTarget(jobId)
-            : null;
+        var asksProject = status.DocumentId is null && !PermissionCheck.IsGranted(profile, Permission);
+
+        // The whole reason is long and only a failed job may have one: a read of its own, not a column of the polled state. The key of the
+        // target names the project of a job without a document.
+        var (details, targetKey) = progressStore is not null && (asksProject || string.Equals(status.State, "Failed", StringComparison.Ordinal))
+            ? await progressStore.GetErrorDetailsAsync(jobId, ct).ConfigureAwait(false) ?? default
+            : default;
+        var projectId = asksProject ? JobListKinds.ProjectIdOfTarget(targetKey) ?? JobListKinds.ProjectIdOfTarget(jobId) : null;
         if (content.Hides(status.DocumentId, projectId))
         {
             return status with
@@ -302,6 +306,7 @@ public sealed class GetJobStatusHandler(
                 EventRemovalBlocked = null, CreatedByUserId = createdByUserId,
                 EffectiveState = JobContentByRight.StateOf(status.State, status.Message, fanOut),
                 WaitsForPerson = JobGivenUp.Is(status.State, status.Error) ? true : null,
+                ErrorDetailsWithheld = details is { Length: > 0 } ? true : null,
             };
         }
 
@@ -319,10 +324,6 @@ public sealed class GetJobStatusHandler(
             ? await queuePosition.GetAsync(jobId, ct).ConfigureAwait(false)
             : null;
 
-        // The whole reason is long and only a failed job may have one: a read of its own, not a column of the polled state.
-        var (details, targetKey) = progressStore is not null && string.Equals(status.State, "Failed", StringComparison.Ordinal)
-            ? await progressStore.GetErrorDetailsAsync(jobId, ct).ConfigureAwait(false) ?? default
-            : default;
         var withheld = details is { Length: > 0 }
             && !await SeesAllOfAsync(profile, targetKey ?? jobId, status.DocumentId, ct).ConfigureAwait(false);
 
