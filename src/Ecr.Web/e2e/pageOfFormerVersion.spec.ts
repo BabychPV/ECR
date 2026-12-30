@@ -5,12 +5,14 @@ import { firstDataCell } from './gridCells';
  * F381: a page left open while its project was moved to another version of the template. The number typed there is not saved under the column
  * of the new version; the page reads itself anew, keeps the number on the screen, and the person's own Ctrl+S saves it.
  *
- * ⚠ No project of the stand is moved: the browser gives the page an older version number with the slice (`page.route`), as if it was read
+ * ⚠ No project of the stand is moved: the browser gives the page the number of another version with the slice (`page.route`), as if it was read
  * before a move. The refusal and the saving are of the real server.
  */
 const Admin = { userName: 'e2e-admin', password: 'E2E-Adm1n-Work-2026!' };
 const PeriodKey = process.env['ECR_E2E_PERIOD'] ?? '';
 const DocumentId = process.env['ECR_E2E_DOCUMENT'] ?? '';
+/** The stand may have one version only, with id 1: the other one is a number no version has. */
+const Other = 100_000;
 interface Sent { status: number; key: string | null; version: number | null }
 
 test.beforeAll(() => {
@@ -28,7 +30,7 @@ test('F381: a number typed on a page of the former version is refused, stays on 
     const response = await route.fetch();
     const text = await response.text();
     current = Number(/"templateVersionId":(\d+)/.exec(text)?.[1] ?? 0);
-    await route.fulfill({ response, body: text.replace(/"templateVersionId":\d+/g, `"templateVersionId":${String(current - 1)}`) });
+    await route.fulfill({ response, body: text.replace(/"templateVersionId":\d+/g, `"templateVersionId":${String(current + Other)}`) });
   };
   await page.route(slices, former);
 
@@ -44,7 +46,7 @@ test('F381: a number typed on a page of the former version is refused, stays on 
   await page.goto(`/documents/${DocumentId}?periodKey=${PeriodKey}`);
   const cell = firstDataCell(page.locator('revo-grid').first());
   await expect(cell).toBeVisible({ timeout: 30_000 });
-  expect(current, 'the slice says no version').toBeGreaterThan(1);
+  expect(current, 'the slice says no version').toBeGreaterThan(0);
   // From here on the page can read the version of the server: it must do so by itself.
   await page.unroute(slices, former);
   let loads = 0;
@@ -53,7 +55,7 @@ test('F381: a number typed on a page of the former version is refused, stays on 
 
   const value = String(100 + Math.floor(Math.random() * 800));
   await type(page, value);
-  await expect.poll(() => sent, { timeout: 30_000 }).toEqual([{ status: 409, key: 'err.ECR-DOC-4091.structureChanged', version: current - 1 }]);
+  await expect.poll(() => sent, { timeout: 30_000 }).toEqual([{ status: 409, key: 'err.ECR-DOC-4091.structureChanged', version: current + Other }]);
   await readAnew;
   await expect(cell).toContainText(value);
 
