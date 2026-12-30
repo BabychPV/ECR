@@ -808,18 +808,22 @@ export function DocumentHeaderPanel({
     };
   });
   const [stableReveal] = useState(() => () => revealRequired.current());
-  useEffect(() => {
-    publishRequiredHeader(savedMissingRequired > 0 ? { missing: savedMissingRequired, reveal: stableReveal } : null);
+  // `stableReveal` is one per panel, so it is also the panel's name in `publish…`. ⛔ F387: what was said is taken back in a LAYOUT cleanup:
+  // it runs before the panel that takes this one's place speaks; a passive one ran after it and erased the new word.
+  useLayoutEffect(() => {
+    publishRequiredHeader(savedMissingRequired > 0 ? { missing: savedMissingRequired, reveal: stableReveal } : null, stableReveal);
   }, [savedMissingRequired, stableReveal]);
-  useEffect(() => () => publishRequiredHeader(null), []);
 
   // Whether the "Document header" row is there: "Discussion · History" stand on it, or next to Issues when there is none.
   const { lost, notice } = keptRead(header);
   const headerRow = header.isPending ? 'pending' : lost === null && seedFields.length > 0 ? 'present' : 'absent';
   useLayoutEffect(() => {
-    if (collapsible) publishHeaderRow(headerRow);
-  }, [collapsible, headerRow]);
-  useEffect(() => () => publishHeaderRow(null), []);
+    if (collapsible) publishHeaderRow(headerRow, stableReveal);
+  }, [collapsible, headerRow, stableReveal]);
+  useLayoutEffect(() => () => {
+    publishRequiredHeader(null, stableReveal);
+    publishHeaderRow(null, stableReveal);
+  }, [stableReveal]);
 
   // ⚠ While the first request is in progress — nothing: the page already shows several
   // simultaneous loads (`summary`/`tables`/`validation`), and one more
