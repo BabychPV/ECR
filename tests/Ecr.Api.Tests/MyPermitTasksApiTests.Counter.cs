@@ -218,7 +218,7 @@ public sealed partial class MyPermitTasksApiTests
 
     /// <summary>
     /// The document that stands for others changes hands, or somebody begins to take part in it, while the places are kept: the new reader of this one
-    /// document is not told of the permits in the others.
+    /// document is not told of the permits in the others: the number never says more than the list.
     /// </summary>
     [Theory]
     [InlineData("owner")]
@@ -259,8 +259,10 @@ public sealed partial class MyPermitTasksApiTests
         var number = await NumbersAsync(client, "?counter=true&limit=200", kit.TypeCode).ConfigureAwait(true);
         var exact = await NumbersAsync(client, "?limit=200", kit.TypeCode).ConfigureAwait(true);
 
-        Assert.Equal(["MINE"], exact);
-        Assert.DoesNotContain("NOT-MINE", number);
+        // The list does not ask about projects that show only own documents, so their owners are told of nothing.
+        // The number may still lack what the list has: the places were found before the reader was given the document. It never says more.
+        Assert.Equal(how == "owner" ? [] : ["MINE"], exact);
+        Assert.Empty(number.Except(exact));
     }
 
     /// <summary>A right that is taken away while the places are kept closes them at once, whether they were found for this reader or for everybody.</summary>
