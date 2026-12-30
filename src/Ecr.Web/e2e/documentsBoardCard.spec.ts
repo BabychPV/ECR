@@ -268,6 +268,9 @@ test.describe('documentsBoardCard F385: the marks stay in the card', () => {
           return [...card.querySelectorAll('*')].filter((part) => part.getBoundingClientRect().right > edge + 1 || (part instanceof HTMLElement && getComputedStyle(part).overflowX === 'hidden' && part.scrollWidth > part.clientWidth + 1)).map((part) => `${part.tagName} ${(part.textContent ?? '').slice(0, 60)}`);
         }));
         expect.soft(out, `${language} ${String(width)} px`).toEqual([]);
+        // A short word is not broken to make room for a long key.
+        const broken = await drawer.locator('.mantine-Card-root a').evaluateAll((links) => links.filter((link) => /^\S+$/.test(link.textContent ?? '') && (link.textContent ?? '').length < 15 && link.getClientRects().length > 0 && link.getBoundingClientRect().height > 1.7 * parseFloat(getComputedStyle(link).lineHeight)).map((link) => link.textContent));
+        expect.soft(broken, `${language} ${String(width)} px: words of links`).toEqual([]);
       }
     }
   });
