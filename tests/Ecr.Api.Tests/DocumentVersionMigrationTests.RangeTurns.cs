@@ -252,9 +252,11 @@ public sealed partial class DocumentVersionMigrationTests
         await StandsBehindAsync(other, move).ConfigureAwait(true);
 
         await using var read = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
-        var left = await read.Database.SqlQueryRaw<int>(
-            "SELECT DATEDIFF(SECOND, SYSUTCDATETIME(), CAST(JSON_VALUE(ExternalSettingsJson, '$.leaseUntil') AS datetime2)) AS Value "
-            + "FROM doc.Project WHERE Id = " + s.Doc.ProjectId.ToString(CultureInfo.InvariantCulture)).SingleAsync().ConfigureAwait(true);
+        var left = await read.Database.SqlQuery<int>(
+            $"""
+             SELECT DATEDIFF(SECOND, SYSUTCDATETIME(), CAST(JSON_VALUE(ExternalSettingsJson, '$.leaseUntil') AS datetime2)) AS Value
+             FROM doc.Project WHERE Id = {s.Doc.ProjectId}
+             """).SingleAsync().ConfigureAwait(true);
         await RunAsync(other, "ROLLBACK").ConfigureAwait(true);
         await move.ConfigureAwait(true);
         await using (var finish = await db.Database.BeginTransactionAsync().ConfigureAwait(true))
