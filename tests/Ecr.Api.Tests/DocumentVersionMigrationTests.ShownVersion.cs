@@ -4,11 +4,16 @@ using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
 using Ecr.Application.Documents;
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -48,6 +53,229 @@ public sealed partial class DocumentVersionMigrationTests
             $"Saved under the column of the new version: {saved.StatusCode}, stored {stored}.");
         await AssertStructureChangedAsync(saved).ConfigureAwait(true);
         Assert.Equal(5m, stored);
+    }
+
+    /// <summary>
+    /// A row of the template gets a new row version from the move. Without the check of the shown version the answer is the conflict of
+    /// values, and «Keep mine» there writes under the new column.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F381")]
+    public async Task Row_of_the_template_answers_that_the_structure_changed_and_not_that_the_value_did()
+    {
+        // The rows of this scenario have their row definitions, as in a real table of the template.
+        var s = await ArrangeShownAsync(Target.DropsRow2).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        var rowKey = $"R1_{s.Tag}";
+        var before = await RowVersionAsync(client, s, rowKey).ConfigureAwait(true);
+
+        await MoveAsync(client, s).ConfigureAwait(true);
+
+        Assert.NotEqual(before, await RowVersionAsync(client, s, rowKey).ConfigureAwait(true));
+        using var saved = await SaveCellAsync(client, s, rowKey, before, 7m, s.Doc.TemplateVersionId).ConfigureAwait(true);
+        await AssertStructureChangedAsync(saved).ConfigureAwait(true);
+        Assert.Equal(42m, await StoredC2Async(s, s.Doc.RowIds[0]).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// The slice says of which version its columns are, and with that version the same number is saved. A client that says nothing is
+    /// served as before.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F381")]
+    public async Task Page_read_anew_saves_and_so_does_a_client_that_does_not_say_its_version(bool says)
+    {
+        var s = await ArrangeShownAsync(Target.KeepsMixedMode).ConfigureAwait(true);
+        var rowId = await AddUserRowAsync(s, "ADDED", 5m).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        Assert.Equal(s.Doc.TemplateVersionId, await ShownVersionAsync(client, SliceOf(s, "")).ConfigureAwait(true));
+        var row = await RowVersionAsync(client, s, "ADDED").ConfigureAwait(true);
+
+        await MoveAsync(client, s).ConfigureAwait(true);
+
+        var shown = await ShownVersionAsync(client, SliceOf(s, "")).ConfigureAwait(true);
+        Assert.Equal(s.TargetVersionId, shown);
+        using var saved = await SaveCellAsync(client, s, "ADDED", row, 7m, says ? shown : null).ConfigureAwait(true);
+        Assert.True(saved.StatusCode == HttpStatusCode.OK, await saved.Content.ReadAsStringAsync().ConfigureAwait(true));
+        Assert.Equal(7m, await StoredC2Async(s, rowId).ConfigureAwait(true));
+    }
+
+    /// <summary>Everything else the page sends about its tables and its header: refused as a whole from the former version, taken from the new one.</summary>
+    [Theory]
+    [InlineData("new row with a value")]
+    [InlineData("add row")]
+    [InlineData("delete row")]
+    [InlineData("colour")]
+    [InlineData("header")]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F381")]
+    public async Task Other_change_from_a_former_page_is_refused_and_writes_nothing(string change)
+    {
+        var s = await ArrangeShownAsync(Target.KeepsMixedMode).ConfigureAwait(true);
+        await AddUserRowAsync(s, "ADDED", 5m).ConfigureAwait(true);
+        await AddHeaderNoteAsync(s).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        var header = Address(s, "header");
+        var headerVersion = await TextAsync(client, header, "version").ConfigureAwait(true);
+        Assert.Equal(s.Doc.TemplateVersionId, await ShownVersionAsync(client, header).ConfigureAwait(true));
+
+        await MoveAsync(client, s).ConfigureAwait(true);
+
+        // An empty header has the same version of its values before and after: that check says nothing here.
+        Assert.Equal(headerVersion, await TextAsync(client, header, "version").ConfigureAwait(true));
+        Assert.Equal(s.TargetVersionId, await ShownVersionAsync(client, header).ConfigureAwait(true));
+        var untouched = await WrittenAsync(s).ConfigureAwait(true);
+
+        using var refused = await SendAsync(client, s, change, headerVersion, s.Doc.TemplateVersionId).ConfigureAwait(true);
+        await AssertStructureChangedAsync(refused).ConfigureAwait(true);
+        Assert.Equal(untouched, await WrittenAsync(s).ConfigureAwait(true));
+
+        using var taken = await SendAsync(client, s, change, headerVersion, s.TargetVersionId).ConfigureAwait(true);
+        Assert.True(taken.IsSuccessStatusCode, $"{taken.StatusCode}: {await taken.Content.ReadAsStringAsync().ConfigureAwait(true)}");
+        Assert.NotEqual(untouched, await WrittenAsync(s).ConfigureAwait(true));
+    }
+
+    /// <summary>Months of one document may be on different versions: a page on a month the move did not touch goes on saving.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F381")]
+    public async Task Month_before_the_move_saves_with_its_own_version()
+    {
+        var s = await ArrangeShownAsync(Target.KeepsMixedMode).ConfigureAwait(true);
+        await AddUserRowAsync(s, "ADDED", 5m).ConfigureAwait(true);
+        var next = new DateOnly(s.Doc.PeriodKey.Value / 100, s.Doc.PeriodKey.Value % 100, 1).AddMonths(1);
+        var later = Assert.Single(await AddMonthsAsync(s, (next.Year * 100) + next.Month).ConfigureAwait(true));
+        using var flag = FromMonthOn();
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
+        var row = await RowVersionAsync(client, s, "ADDED").ConfigureAwait(true);
+
+        await MigrateFromAsync(app, s, later.PeriodKey.Value, renames: null).ConfigureAwait(true);
+
+        using var kept = await SaveCellAsync(client, s, "ADDED", row, 7m, s.Doc.TemplateVersionId).ConfigureAwait(true);
+        Assert.True(kept.StatusCode == HttpStatusCode.OK, await kept.Content.ReadAsStringAsync().ConfigureAwait(true));
+
+        var moved = s with { Doc = s.Doc with { PeriodKey = later.PeriodKey, TableInstanceId = later.TableInstanceId } };
+        using var refused = await SaveCellAsync(client, moved, "ADDED", row, 7m, s.Doc.TemplateVersionId).ConfigureAwait(true);
+        await AssertStructureChangedAsync(refused).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// The versions are compared at the start, and the move ends after that: the save waits for the lock of the structure, and the check
+    /// under it refuses.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F381")]
+    public async Task Move_that_ends_between_the_first_comparison_and_the_write_is_still_refused()
+    {
+        var s = await ArrangeShownAsync(Target.KeepsMixedMode).ConfigureAwait(true);
+        var rowId = await AddUserRowAsync(s, "ADDED", 5m).ConfigureAwait(true);
+        var pause = new ApplyPause();
+        using var baseApp = new EcrApiFactory(sql);
+        using var app = baseApp.WithWebHostBuilder(builder => builder.ConfigureTestServices(services =>
+            services.AddScoped<IDocumentVersionMigrationStore>(sp => new PausingMigrationStore(
+                new DocumentVersionMigrationStore(sp.GetRequiredService<EcrDbContext>()), pause))));
+        using var migrator = await SignedInAsync(app, s.UserName, baseApp).ConfigureAwait(true);
+        using var editor = await SignedInAsync(app, s.UserName, baseApp).ConfigureAwait(true);
+        var row = await RowVersionAsync(editor, s, "ADDED").ConfigureAwait(true);
+
+        var migration = PostAsync(migrator, s, "Safe", dryRun: false);
+        await pause.Reached.Task.WaitAsync(TimeSpan.FromSeconds(30)).ConfigureAwait(true);
+        var save = SaveCellAsync(editor, s, "ADDED", row, 7m, s.Doc.TemplateVersionId);
+        // It waits for the lock: the first comparison is behind it, and it found the versions equal.
+        var waited = await WaitUntilBlockedOrDoneAsync(save).ConfigureAwait(true);
+        pause.Release.TrySetResult();
+
+        using var moved = await migration.ConfigureAwait(true);
+        Assert.True(moved.StatusCode == HttpStatusCode.OK, await moved.Content.ReadAsStringAsync().ConfigureAwait(true));
+        using var refused = await save.ConfigureAwait(true);
+        await AssertStructureChangedAsync(refused).ConfigureAwait(true);
+        Assert.True(waited, "The save did not wait for the lock of the structure.");
+        Assert.Equal(5m, await StoredC2Async(s, rowId).ConfigureAwait(true));
+    }
+
+    private static Uri Address(Scenario s, string of)
+        => new($"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/{of}", UriKind.Relative);
+
+    private static Uri SliceOf(Scenario s, string part)
+        => Address(s, $"tables/{s.Doc.TableInstanceId.ToString(CultureInfo.InvariantCulture)}{part}");
+
+    private static async Task<int> ShownVersionAsync(HttpClient client, Uri address)
+        => (await client.GetFromJsonAsync<JsonElement>(address).ConfigureAwait(false)).GetProperty("templateVersionId").GetInt32();
+
+    private static async Task<string> TextAsync(HttpClient client, Uri address, string property)
+        => (await client.GetFromJsonAsync<JsonElement>(address).ConfigureAwait(false)).GetProperty(property).GetString()!;
+
+    private static async Task<HttpResponseMessage> SendAsync(HttpClient client, Scenario s, string change, string headerVersion, int shown)
+    {
+        switch (change)
+        {
+            case "new row with a value":
+                return await SaveCellAsync(client, s, "TYPED", null, 7m, shown).ConfigureAwait(false);
+            case "add row":
+                return await client.PostAsJsonAsync(
+                    Address(s, "rows"), new { tableInstanceId = s.Doc.TableInstanceId, rowKey = "BUTTON", templateVersionId = shown }).ConfigureAwait(false);
+            case "delete row":
+                return await client.DeleteAsync(
+                    SliceOf(s, $"/rows/ADDED?templateVersionId={shown.ToString(CultureInfo.InvariantCulture)}")).ConfigureAwait(false);
+            case "colour":
+                return await client.PatchAsJsonAsync(SliceOf(s, "/cell-styles"), new
+                {
+                    periodKey = s.Doc.PeriodKey.Value,
+                    items = new object[] { new { rowKey = "ADDED", columnCode = $"C2_{s.Tag}", backgroundHex = "#ffee00" } },
+                    templateVersionId = shown,
+                }).ConfigureAwait(false);
+            default:
+                return await client.PatchAsJsonAsync(Address(s, "header"), new
+                {
+                    fields = new object[] { new { code = "NOTE", value = "typed" } },
+                    baseVersion = headerVersion,
+                    templateVersionId = shown,
+                }).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>A header field with the same code in both versions, without a value.</summary>
+    private async Task AddHeaderNoteAsync(Scenario s)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        foreach (var version in new[] { s.Doc.TemplateVersionId, s.TargetVersionId })
+        {
+            db.HeaderFieldDefs.Add(new HeaderFieldDef(version, EcrCode.Create("NOTE"), Name("Note"), 0, CellDataType.String));
+        }
+
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>What a refused change must leave as it was: rows, values, colours and the header.</summary>
+    private async Task<string> WrittenAsync(Scenario s)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var (document, instance, period) = (s.Doc.DocumentId, s.Doc.TableInstanceId, s.Doc.PeriodKey.Value);
+        return await db.Database.SqlQuery<string>($"""
+            SELECT CONCAT(
+                (SELECT STRING_AGG(CONCAT(r.RowKey, N':', r.IsDeleted), N',') WITHIN GROUP (ORDER BY r.Id)
+                 FROM doc.TableRow r WHERE r.PeriodKey = {period} AND r.TableInstanceId = {instance}), N'|',
+                (SELECT STRING_AGG(CONCAT(c.TableRowId, N':', c.ColumnDefId, N':', c.ValueNumeric), N',') WITHIN GROUP (ORDER BY c.TableRowId, c.ColumnDefId)
+                 FROM doc.CellValue c JOIN doc.TableRow r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+                 WHERE c.PeriodKey = {period} AND r.TableInstanceId = {instance}), N'|',
+                (SELECT COUNT(*) FROM doc.CellStyle cs JOIN doc.TableRow r ON r.PeriodKey = cs.PeriodKey AND r.Id = cs.TableRowId
+                 WHERE cs.PeriodKey = {period} AND r.TableInstanceId = {instance}), N'|',
+                (SELECT STRING_AGG(h.ValueString, N',') FROM doc.DocumentHeaderValue h WHERE h.DocumentId = {document})) AS Value
+            """).SingleAsync().ConfigureAwait(false);
     }
 
     /// <summary>The month of the site: another one is closed by its date, and the rights would refuse before the version does.</summary>
