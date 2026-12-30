@@ -352,6 +352,118 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
     }
 
     /// <summary>
+    /// A run waits for the very save that changes the registry, and begins as soon as it is committed. It has read the change, so the mark, written while the
+    /// run is going on, ends with it, although the clocks of two servers could not tell which of the two came first: the run lets that time pass.
+    /// </summary>
+    /// <param name="oneSheet">The run is asked for a sheet that does not read the registry.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-registry-change-month-without-run")]
+    public async Task A_run_that_waited_for_the_change_of_a_registry_ends_its_mark(bool oneSheet)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        await AddCalculatedCellOfSecondSheetAsync(arranged);
+        await using var watch = arranged.Builder.CreateContext();
+        var changed = await watch.RegistryDefs.Where(r => r.Code == registry).Select(r => r.Id).SingleAsync();
+        var key = $"registry{changed.ToString(CultureInfo.InvariantCulture)}";
+        var marked = 0;
+        var marking = new BeforeTheStart(
+            async () =>
+            {
+                await using var other = arranged.Builder.CreateContext();
+                marked = await RegistryMonthMarks.WriteAsync(other, changed, CancellationToken.None);
+            },
+            "@joFree");
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+            .UseSqlServer(sql.ConnectionString).AddInterceptors(marking).Options);
+        try
+        {
+            Task run;
+            await using (var writer = arranged.Builder.CreateContext())
+            {
+                await using var save = await writer.Database.BeginTransactionAsync();
+                await writer.Database.ExecuteSqlAsync($"UPDATE cfg.RegistryDef SET DataRevision = DataRevision + 1 WHERE Id = {changed}");
+                var session = await writer.Database.SqlQuery<int>($"SELECT CAST(@@SPID AS int) AS Value").SingleAsync();
+                run = Task.Run(() => RunJobAsync(
+                    arranged, SheetRequest(arranged, oneSheet ? arranged.Document.SheetDefId : null), label: 1_000m, context: db, live: new SystemClock()));
+                var until = DateTime.UtcNow.AddSeconds(60);
+                while (await watch.Database
+                           .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM sys.dm_exec_requests WHERE blocking_session_id = {session}").SingleAsync() == 0)
+                {
+                    Assert.False(run.IsCompleted, "The run did not wait for the save.");
+                    Assert.True(DateTime.UtcNow < until, "Nobody waits for the save.");
+                    await Task.Delay(20);
+                }
+
+                var at = JournalOrder.OfRegistry(DateTime.UtcNow);
+                await writer.Database.ExecuteSqlAsync(
+                    $"""
+                    UPDATE cfg.RegistryDef SET DataChangedAt = {at} WHERE Id = {changed};
+                    INSERT itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
+                    VALUES ({RecalcIntents.RegistryMonthMark}, {key}, N'', {at}, {at}, 0);
+                    """);
+                await save.CommitAsync();
+            }
+
+            await run.WaitAsync(TimeSpan.FromSeconds(60));
+        }
+        finally
+        {
+            await watch.RecalcOutbox.Where(o => o.DedupKey == key).ExecuteDeleteAsync();
+        }
+
+        Assert.Equal(1, marked);
+        Assert.Equal(ModuleProfile.DocumentInputsScope, await ScopeOfRunAsync(arranged));
+        Assert.Empty(await ChangedRegistriesAsync(arranged));
+    }
+
+    /// <summary>
+    /// The sheet that reads the registry is approved before the change, so no run calculates it. What the month says after a run does not depend on
+    /// whether the mark was written before the run or while it was going on.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-registry-change-month-without-run")]
+    public async Task An_approved_sheet_says_the_same_whether_the_month_is_marked_before_or_during_the_run()
+    {
+        var before = await AfterRunAsync(markFirst: true);
+        var during = await AfterRunAsync(markFirst: false);
+        Assert.True(before == during, $"marked before the run: out of date = {before}, during the run: {during}");
+
+        async Task<bool> AfterRunAsync(bool markFirst)
+        {
+            var arranged = await ArrangeAsync(submitSecondSheet: false);
+            var registry = await AddFormulaOfSecondSheetAsync(arranged);
+            await AddCalculatedCellOfSecondSheetAsync(arranged);
+            await SubmitSecondSheetAsync(arranged);
+            await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+            var marked = 0;
+            var marking = new BeforeTheStart(MarkAsync, markFirst ? "WITH (REPEATABLEREAD, FORCESEEK)" : "@joFree");
+            await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+                .UseSqlServer(sql.ConnectionString).AddInterceptors(marking).Options))
+            {
+                await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, at: Now.AddMinutes(2), context: db);
+            }
+
+            Assert.Equal(1, marked);
+            return (await ChangedRegistriesAsync(arranged)).Count > 0;
+
+            async Task MarkAsync()
+            {
+                await using var other = arranged.Builder.CreateContext();
+                var changed = await other.RegistryDefs.Where(r => r.Code == registry).Select(r => r.Id).SingleAsync();
+                marked = await RegistryMonthMarks.WriteAsync(other, changed, CancellationToken.None);
+                Assert.Equal([registry], await ChangedRegistriesAsync(arranged));
+            }
+        }
+    }
+
+    /// <summary>
     /// The last calculation was one of the whole project, from before a project was handed out to its documents. A run of one sheet after it is the first
     /// of the document, and takes over since when the month is calculated from that one.
     /// </summary>

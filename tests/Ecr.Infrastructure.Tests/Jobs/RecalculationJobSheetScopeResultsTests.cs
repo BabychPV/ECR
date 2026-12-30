@@ -4,6 +4,7 @@ using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -1597,10 +1598,10 @@ public sealed partial class RecalculationJobSheetScopeResultsTests(SqlServerFixt
     private static async Task<WritingRunner> RunJobAsync(
         Arranged arranged, RecalculationRequest request, decimal label, Func<Task>? during = null,
         ISheetEditGate? gate = null, IAuditWriter? audit = null, decimal? secondLabel = null, bool stampTables = false,
-        DateTime? at = null, EcrDbContext? context = null)
+        DateTime? at = null, EcrDbContext? context = null, IClock? live = null)
     {
         await using var db = context ?? arranged.Builder.CreateContext();
-        var clock = new TestClock(at ?? Now);
+        var clock = live ?? new TestClock(at ?? Now);
         var runner = new WritingRunner(arranged, label, during, secondLabel, stampTables);
 
         var job = new RecalculationJob(
@@ -1619,7 +1620,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests(SqlServerFixt
         return runner;
     }
 
-    private static RunCalculationHandler RunHandler(EcrDbContext db, TestClock clock)
+    private static RunCalculationHandler RunHandler(EcrDbContext db, IClock clock)
         => new(
             Substitute.For<IPeriodStore>(),
             Substitute.For<IWorkflowStore>(),

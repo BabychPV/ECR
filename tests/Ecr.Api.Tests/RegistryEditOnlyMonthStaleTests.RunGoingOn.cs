@@ -2,7 +2,6 @@
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
 using Ecr.Domain.Entities.Calculations;
-using Ecr.Domain.Entities.Workflow;
 using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -27,6 +26,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
 
         /// <summary>
         /// The run began so soon after the change that the clocks of two machines cannot say which came first: it does not count as later.
+        /// A run that has read the change does not begin here: it lets that time pass first.
         /// </summary>
         RunRightAfterTheChange,
 
@@ -41,9 +41,6 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
 
         /// <summary>The registry changes a second time after the run has begun, and only then the month is marked.</summary>
         ChangedAgain,
-
-        /// <summary>The sheet is approved before the change: no run calculates it.</summary>
-        Approved,
     }
 
     [Theory]
@@ -54,7 +51,6 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
     [InlineData(Around.RunFails, true)]
     [InlineData(Around.RunPutOff, true)]
     [InlineData(Around.ChangedAgain, true)]
-    [InlineData(Around.Approved, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-registry-change-month-without-run")]
@@ -68,16 +64,6 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         await ExpectFormulaAsync(app, client, s, 0, s.FormulaCode, 42m).ConfigureAwait(true);
         await ExpectNoRunAsync(s).ConfigureAwait(true);
         await using var db = s.Builder.CreateContext();
-        if (around == Around.Approved)
-        {
-            var state = new ApprovalState(s.Document.DocumentId, s.Document.SheetDefId, s.PeriodKey);
-            state.Submit(1, DateTime.UtcNow);
-            state.Approve(1, DateTime.UtcNow);
-            db.ApprovalStates.Add(state);
-            await db.SaveChangesAsync().ConfigureAwait(true);
-            await Apart().ConfigureAwait(true);
-        }
-
         CalculationRun? run = null;
         if (around == Around.RunBeganBefore)
         {
