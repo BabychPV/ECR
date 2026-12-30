@@ -99,7 +99,6 @@
       "cellColorScopeLive.spec.ts",
       "gridPasteAfterEditor.spec.ts",
       "permitTypeDialogs.spec.ts",
-      "expressionEditor.spec.ts",
       "submissionTargetLive.spec.ts",
       "documentParticipantsLive.spec.ts",
       "periodNavBounds.spec.ts",
