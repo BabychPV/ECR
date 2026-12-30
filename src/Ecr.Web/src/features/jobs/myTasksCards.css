@@ -1,0 +1,9 @@
+/* F385: a long key breaks inside its card and leaves the mark beside it whole; before that it pushed the mark out of the card or cut it. */
+.ecr-my-tasks .mantine-Card-root {
+  overflow-wrap: anywhere;
+}
+
+.ecr-my-tasks .mantine-Card-root .mantine-Badge-root {
+  flex: none;
+  max-width: 100%;
+}

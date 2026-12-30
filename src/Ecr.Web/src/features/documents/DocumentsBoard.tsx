@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { ActionIcon, Text } from '@mantine/core';
+import { ActionIcon } from '@mantine/core';
 import { Link, useNavigate } from 'react-router-dom';
 import type { DocumentSummary } from '@/api/types';
 import { t } from '@/shared/i18n';
@@ -116,13 +116,8 @@ export function DocumentsBoard({ documents, documentHref, projectCode, onQuickLo
                     )}
 
                     {/* ✎ B147: the server returns Draft for sheets of a document without approval — a «drafts» strip is untrue. */}
-                    {hasSheetStates(document) && state !== NoApprovalState ? (
-                      <SegmentBar segments={sheetLabels(document)} />
-                    ) : (
-                      <Text size="xs" c="dimmed">
-                        —
-                      </Text>
-                    )}
+                    {/* F385: nothing to show - no line: a lone dash said nothing (the list of a year never has the states of sheets). */}
+                    {hasSheetStates(document) && state !== NoApprovalState && <SegmentBar segments={sheetLabels(document)} />}
 
                     <div className="ecr-board-meta">
                       <span className="ecr-board-who">
@@ -131,7 +126,7 @@ export function DocumentsBoard({ documents, documentHref, projectCode, onQuickLo
                         )}
                         <Timestamp value={document.modifiedAt} dateOnly />
                       </span>
-                      <span className="ecr-board-marks">
+                      <span className="ecr-board-marks ecr-doc-marks">
                         {(column.id === 'Rework' || column.id === 'NoState' || column.id === 'NoApproval') && state !== null && (
                           <DocumentStateBadge state={state} quiet />
                         )}

@@ -58,7 +58,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'documents.issues', N'en', N'Issues', 1),
     (N'documents.issuesHint', N'en', N'Errors: {errors}, warnings: {warnings}', 1),
     (N'documents.issuesWithoutSource', N'en', N'A period of the document has not been checked yet, or its source document or results changed after the last check, so the exact number may be different. After a recalculation the document is usually checked again by itself. Open the document to see its issues as they are now; to update this number, press «Validate» there in that period', 1),
-    (N'documents.issuesNeedCheck', N'en', N'needs a new check', 1),
+    (N'documents.issuesNeedCheck', N'en', N'new check needed', 1),
     (N'documents.issuesMoreInDocument', N'en', N'more in the document', 1),
     (N'documents.issuesMoreInDocumentHint', N'en', N'The source document changed after the approval of {months}. The document shows this as an issue too, and the number here leaves it out. Approved periods are not recalculated by themselves: open the document and review these periods', 1),
     (N'documents.summaryWithIssuesHint', N'en', N'Documents whose number of issues in the list is above zero. A number that is not exact is taken as it is shown, so this counter can change after a new check', 1),

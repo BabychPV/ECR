@@ -14,10 +14,9 @@ import { theme } from '@/shared/theme/theme';
  * ⛔ Мутаційний доказ (локально, відновлено): прибрати правило «Draft» або `text-overflow` / `flex-wrap`
  * з `documentsBoard.css` — відповідний тест червоний.
  */
-const css = readFileSync(path.resolve(process.cwd(), 'src/features/documents/documentsBoard.css'), 'utf8').replace(
-  /\/\*[\s\S]*?\*\//g,
-  '',
-);
+const css = ['documentsBoard.css', 'documentsList.css']
+  .map((file) => readFileSync(path.resolve(process.cwd(), 'src/features/documents', file), 'utf8').replace(/\/\*[\s\S]*?\*\//g, ''))
+  .join('\n');
 
 function body(selector: string): string {
   const escaped = selector.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
@@ -28,6 +27,18 @@ function body(selector: string): string {
 }
 
 const Draft = ".ecr-board-card .ecr-segbar__sg[data-state='Draft'][data-tone='neutral']";
+
+describe('F385: the marks of a card stay in it', () => {
+  it('the row and the marks go to the next line, and a long mark breaks its text', () => {
+    expect(body('.ecr-board-meta')).toMatch(/flex-wrap:\s*wrap/);
+    expect(body('.ecr-board-marks')).toMatch(/flex-wrap:\s*wrap/);
+    expect(body('.ecr-board-marks')).not.toMatch(/flex:\s*none/);
+    expect(body('\n.ecr-doc-marks > *')).toMatch(/max-width:\s*100%/);
+    expect(body('\n.ecr-doc-marks .mantine-Badge-root')).toMatch(/min-width:\s*0 !important[\s\S]*height:\s*auto !important/);
+    expect(body('\n.ecr-doc-marks .mantine-Badge-label')).toMatch(/white-space:\s*normal/);
+    expect(body('.ecr-board-marks.ecr-doc-marks .mantine-Badge-label')).toMatch(/overflow-wrap:\s*anywhere/);
+  });
+});
 
 describe('дошка документів: смужка аркушів на картці', () => {
   it('чернетка — суцільна заливка токеном, не пунктир і не порожній фон', () => {

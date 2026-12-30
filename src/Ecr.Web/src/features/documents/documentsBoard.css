@@ -186,9 +186,10 @@
 
 .ecr-board-meta {
   display: flex;
+  flex-wrap: wrap;
   align-items: center;
   justify-content: space-between;
-  gap: 8px;
+  gap: 4px 8px;
   min-width: 0;
   font-size: calc(12px * var(--ecr-fs, 1));
   color: var(--ecr-muted);
@@ -196,16 +197,30 @@
 
 .ecr-board-who {
   min-width: 0;
+  max-width: 100%;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/*
+ * F385: the marks take a line of their own under the author when they do not fit beside, as many lines as they need, and a mark longer
+ * than the card breaks its text. Before that the row could not wrap, and the marks ran out of the card.
+ */
 .ecr-board-marks {
-  display: inline-flex;
+  display: flex;
+  flex-wrap: wrap;
   align-items: center;
   gap: 4px;
-  flex: none;
+  min-width: 0;
+  max-width: 100%;
+}
+
+/* One endless word breaks too: a card does not grow with it, as a column of the list does. */
+.ecr-board-marks.ecr-doc-marks > *,
+.ecr-board-marks.ecr-doc-marks .mantine-Badge-label {
+  min-width: 0;
+  overflow-wrap: anywhere;
 }
 
 /* Макет: `@media (max-width:640px){.work-board{grid-template-columns:1fr}}`. */
