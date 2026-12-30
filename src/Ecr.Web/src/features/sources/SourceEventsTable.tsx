@@ -335,6 +335,9 @@ export function SourceEventsTable({
     syncOutcome === "succeeded" ? (syncJob.data?.eventRemovalBlocked ?? null) : null;
   // ✎ Audit 31.10 (G3): exactly what was shown is confirmed: mappings and candidates; without a list (an old summary), nothing.
   const shownBlocks = removalBlocked?.perMap ?? [];
+  // The summary may have no room for all mappings: the button confirms those it names, the next run asks about the others.
+  const shownCount = shownBlocks.reduce((sum, block) => sum + block.candidates, 0);
+  const moreMaps = shownBlocks.length === 0 ? 0 : (removalBlocked?.maps ?? 0) - shownBlocks.length;
   const [confirming, setConfirming] = useState(false);
   const confirmRemoval = useMutation({
     meta: { handled: true },
@@ -388,20 +391,23 @@ export function SourceEventsTable({
           tone="warning"
           title={t("sourceEvents.removalBlockedTitle")}
           text={[
-            // F373: confirmed before, but for other rows than those that are missing now.
+            // F373: something was confirmed before, and this is why it is asked again.
             ...(removalBlocked.changed === true ? [t("sourceEvents.removalChanged")] : []),
+            ...(removalBlocked.withoutRows === true ? [t("sourceEvents.removalWithoutRows")] : []),
+            ...(removalBlocked.notConfirmed === true ? [t("sourceEvents.removalNotConfirmed")] : []),
             t("sourceEvents.removalBlockedText", {
               count: formatNumber(removalBlocked.candidates),
               limit: formatNumber(removalBlocked.limit),
               linked: formatNumber(removalBlocked.linked),
             }),
+            ...(moreMaps > 0 ? [t("sourceEvents.removalMore", { count: formatNumber(moreMaps) })] : []),
           ].join(" ")}
           actions={
             shownBlocks.length > 0
               ? [
                   {
                     label: t("sourceEvents.removalConfirmAction", {
-                      count: formatNumber(removalBlocked.candidates),
+                      count: formatNumber(shownCount),
                     }),
                     onClick: () => setConfirming(true),
                   },
@@ -418,7 +424,7 @@ export function SourceEventsTable({
         <ConfirmModal
           opened={confirming}
           title={t("sourceEvents.removalConfirmTitle", {
-            count: formatNumber(removalBlocked.candidates),
+            count: formatNumber(shownCount),
           })}
           text={t("sourceEvents.removalConfirmText")}
           verb={t("sourceEvents.removalConfirmVerb")}

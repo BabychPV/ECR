@@ -65,12 +65,16 @@ public sealed class SourceEventMergeDbTests(SqlServerFixture sql) : DbJobQueueTe
         var confirmed = new SourceEventSyncRequest(5, ConfirmRemoval: true, ConfirmedRemovals: [new(3, 40, "seen40__"), new(4, 7, "seen7___")]);
         var other = new SourceEventSyncRequest(5, ConfirmRemoval: true, ConfirmedRemovals: [new(3, 25, "seen25__"), new(9, 1)]);
         var again = new SourceEventSyncRequest(5, ConfirmRemoval: true, ConfirmedRemovals: [new(3, 40, "seen40__")]);
+        // Differs from the first only in the case of its letters: other rows.
+        var otherCase = new SourceEventSyncRequest(5, ConfirmRemoval: true, ConfirmedRemovals: [new(3, 40, "SEEN40__")]);
+        var withoutRows = new SourceEventSyncRequest(5, ConfirmRemoval: true, ConfirmedRemovals: [new(3, 40)]);
         // A list without the confirmation itself opens nothing.
         var unconfirmed = new SourceEventSyncRequest(5, ConfirmedRemovals: [new(8, 1000)]);
 
         foreach (var (one, two, expected) in new[]
                  {
-                     (plain, confirmed, "3:40:seen40__ 4:7:seen7___"), (confirmed, other, "3:25: 4:7:seen7___ 9:1:"),
+                     (plain, confirmed, "3:40:seen40__ 4:7:seen7___"), (confirmed, other, "3:25: 4:7:seen7___ 9:1:-"), (confirmed, otherCase, "3:40: 4:7:seen7___"),
+                     (confirmed, withoutRows, "3:40:- 4:7:seen7___"),
                      (unconfirmed, confirmed, "3:40:seen40__ 4:7:seen7___"), (confirmed, again, "3:40:seen40__ 4:7:seen7___"), (plain, plain, "-"),
                  })
         {
@@ -82,7 +86,7 @@ public sealed class SourceEventMergeDbTests(SqlServerFixture sql) : DbJobQueueTe
 
         static string Confirmed(SourceEventSyncRequest request) => !request.ConfirmRemoval
             ? "-"
-            : string.Join(' ', (request.ConfirmedRemovals ?? []).OrderBy(c => c.MapId).Select(c => $"{c.MapId}:{c.Candidates}:{c.Rows}"));
+            : string.Join(' ', (request.ConfirmedRemovals ?? []).OrderBy(c => c.MapId).Select(c => $"{c.MapId}:{c.Candidates}:{c.Rows ?? "-"}"));
     }
 
     private async Task<string> MergedAsync(string first, string second) => Text(await MergedAsync(Request(first), Request(second)));

@@ -63603,11 +63603,15 @@ export interface components {
              * @description Скільки мапінгів прогону заблоковано.
              */
             maps: number;
+            /** @description A removal was confirmed for this run, but not in all the mappings that need it: it is asked for the others. */
+            notConfirmed?: null | boolean;
             /**
-             * @description ✎ Аудит 31.10 (G3): заблоковані мапінги поіменно — саме їх (і не більше кандидатів) підтверджує людина
-             *     (`POST …/source-events/sync` з `confirmRemovals`); `null` — конверт до цієї правки.
+             * @description The blocked mappings a person can confirm: exactly the rows shown in each. Fewer than `maps` when the summary has no room for all; the next
+             *     run asks about the others (`POST …/source-events/sync` with `confirmRemovals`); `null` - a summary written before they were named.
              */
             perMap?: null | components["schemas"]["SourceEventRemovalConfirmation"][];
+            /** @description A removal was confirmed for this run without `rows`, so nobody can tell which events were meant: it is asked again. */
+            withoutRows?: null | boolean;
         };
         /**
          * @description ✎ Аудит 31.10 (G3): підтвердження масового видалення, прив'язане до того, що людина бачила: мапінг і скільки

@@ -38,25 +38,36 @@ public sealed class SourceEventSyncOutcomeTests
     [Trait("Finding", "F373")]
     public void What_was_shown_comes_back_whole_and_the_message_fits()
     {
-        Assert.Equal(SourceEventSyncOutcome.RowsOf([3, 10, 2]), SourceEventSyncOutcome.RowsOf([10, 2, 3]));
-        Assert.Equal(5, new long[][] { [1, 23], [12, 3], [123], [1, 2, 3], [] }.Select(ids => SourceEventSyncOutcome.RowsOf(ids)).Distinct().Count());
+        Assert.Equal(Rows(3, 10, 2), Rows(10, 2, 3));
+        Assert.Equal(5, new long[][] { [1, 23], [12, 3], [123], [1, 2, 3], [] }.Select(ids => Rows(ids)).Distinct().Count());
 
-        var maps = Enumerable.Range(1, 60).Select(i => new SourceEventRemovalConfirmation(100 + i, 40 + i, SourceEventSyncOutcome.RowsOf([i]))).ToList();
+        // An event that came back in another month and is gone again: the same link, another row.
+        Assert.Equal(
+            4,
+            new[] { (7L, 202601, "EF-1"), (7L, 202602, "EF-1"), (7L, 202601, "EF-2"), (7L, 202601, "ef-1") }
+                .Select(row => SourceEventSyncOutcome.RowsOf([row])).Distinct().Count());
+
+        var maps = Enumerable.Range(1, 60).Select(i => new SourceEventRemovalConfirmation(100 + i, 40 + i, Rows(i))).ToList();
         foreach (var (count, changed) in new[] { (1, 0), (3, 1), (60, 60) })
         {
             var parameters = new Dictionary<string, string> { ["removalBlocked"] = $"{count}", ["removalCount"] = "57", ["created"] = "12345" };
-            SourceEventSyncOutcome.AddMaps(parameters, maps.Take(count), changed);
+            SourceEventSyncOutcome.AddMaps(
+                parameters, maps.Take(count), (SourceEventSyncOutcome.RemovalChangedParam, changed),
+                (SourceEventSyncOutcome.RemovalWithoutRowsParam, count == 3 ? 1 : 0), (SourceEventSyncOutcome.RemovalNotConfirmedParam, changed));
             var message = JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(SourceEventSyncOutcome.DoneKey, parameters));
             var block = SourceEventSyncOutcome.RemovalBlockOf("Succeeded", message)!;
 
             Assert.InRange(message.Length, 1, JobProgressMessageCodec.MaxEncodedLength);
             Assert.Equal(maps.Take(block.PerMap!.Count), block.PerMap);
             Assert.InRange(block.PerMap.Count, Math.Min(count, 10), count);
-            Assert.Equal(changed > 0 ? true : null, block.Changed);
+            bool? some = changed > 0 ? true : null;
+            Assert.Equal((some, count == 3 ? true : null, some), (block.Changed, block.WithoutRows, block.NotConfirmed));
         }
 
         Assert.Equal(new SourceEventRemovalConfirmation[] { new(12, 37), new(15, 20) }, SourceEventSyncOutcome.ParseMaps("12:37,15:20"));
     }
+
+    private static string Rows(params long[] links) => SourceEventSyncOutcome.RowsOf(links.Select(id => (id, 202601, $"EF-{id}")));
 
     private static string Done(params (string Name, string Value)[] parameters)
         => JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(

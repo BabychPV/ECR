@@ -22,9 +22,8 @@ public interface ISourceEventSyncJob : IBackgroundJob;
 /// правом <c>Integration.Manage</c>; розклад і збір його не ставлять.
 /// </param>
 /// <param name="ConfirmedRemovals">
-/// ✎ Аудит 31.10 (G3): ЯКІ саме блоки людина підтвердила (мапінг і кількість кандидатів, що їй показали). Видалення
-/// понад ліміт — лише в цих мапінгах і лише коли кандидатів не більше; без переліку <see cref="ConfirmRemoval"/> нічого
-/// не відкриває (звичайні межі).
+/// What exactly a person has confirmed: the mapping, how many rows and which ones, as they were shown. Beyond the limit only these mappings are
+/// touched, and only when exactly these rows are missing; without the list <see cref="ConfirmRemoval"/> opens nothing.
 /// </param>
 /// <param name="ChangedSinceUtc">
 /// ✎ integ-pi-source-wizard lane 3: межа дельти (сутність з роллю «час зміни»): читаються лише змінені рядки, зниклих
@@ -61,7 +60,7 @@ public sealed record SourceEventSyncRequest(
 
     /// <summary>
     /// One run for this request, which waits, and for <paramref name="added"/>: the wider window, only the changes when both ask for them, the
-    /// documents of both when both are for named ones, and the removals a person has confirmed in either (of two for one mapping the smaller number, and no rows unless both name the same: then it is asked again). The queue in the database has the same rule (<c>DbJobQueue.EventWindowSql</c>).
+    /// documents of both when both are for named ones, and the removals a person has confirmed in either (of two for one mapping the smaller number, and rows that fit nothing when they name different ones: then it is asked again). The queue in the database has the same rule (<c>DbJobQueue.EventWindowSql</c>).
     /// </summary>
     /// <param name="added">The later request of the same source.</param>
     public SourceEventSyncRequest MergedWith(SourceEventSyncRequest added)
@@ -79,7 +78,7 @@ public sealed record SourceEventSyncRequest(
                 ? null
                 : [.. Confirmed(this).Concat(Confirmed(added)).GroupBy(c => c.MapId).Select(g =>
                     new Integration.SourceEvents.SourceEventRemovalConfirmation(
-                        g.Key, g.Min(c => c.Candidates), g.Select(c => c.Rows).Distinct(StringComparer.Ordinal).Count() == 1 ? g.First().Rows : null))],
+                        g.Key, g.Min(c => c.Candidates), g.Any(c => c.Rows is null) ? null : g.All(c => c.Rows == g.First().Rows) ? g.First().Rows : string.Empty))],
         };
 
         static IReadOnlyList<Integration.SourceEvents.SourceEventRemovalConfirmation> Confirmed(SourceEventSyncRequest request)

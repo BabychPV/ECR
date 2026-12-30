@@ -22,7 +22,7 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-function serve(changed?: boolean): void {
+function serve(more: Record<string, unknown> = {}): void {
   posts.length = 0;
   vi.stubGlobal(
     'fetch',
@@ -46,7 +46,7 @@ function serve(changed?: boolean): void {
             limit: 30,
             linked: 150,
             perMap: [{ mapId: 7, candidates: 57, rows: 'Ab3dE9_x' }],
-            changed,
+            ...more,
           },
         });
       }
@@ -112,7 +112,7 @@ describe('SourceEventsTable — ліміт масового видалення (
   });
 
   it('F373: says why a removal that was confirmed is asked again', async () => {
-    serve(true);
+    serve({ changed: true });
     renderTable(true);
 
     fireEvent.click(document.querySelector('[data-source-events-sync]')!);
@@ -120,5 +120,32 @@ describe('SourceEventsTable — ліміт масового видалення (
     const banner = await screen.findByTestId('source-events-removal-blocked');
     expect(banner.textContent).toContain('sourceEvents.removalChanged');
     expect(banner.textContent).toContain('57');
+    expect(banner.textContent).not.toContain('removalMore');
+  });
+
+  it.each([
+    ['withoutRows', 'removalWithoutRows'],
+    ['notConfirmed', 'removalNotConfirmed'],
+  ])('F373: names the other reasons too: %s', async (flag, key) => {
+    serve({ [flag]: true });
+    renderTable(true);
+
+    fireEvent.click(document.querySelector('[data-source-events-sync]')!);
+
+    const banner = await screen.findByTestId('source-events-removal-blocked');
+    expect(banner.textContent).toContain(`sourceEvents.${key}`);
+    expect(banner.textContent).not.toContain('removalChanged');
+  });
+
+  it('F373: the summary names one mapping of four: says how many follow, and the button counts only what it confirms', async () => {
+    serve({ maps: 4, candidates: 200 });
+    renderTable(true);
+
+    fireEvent.click(document.querySelector('[data-source-events-sync]')!);
+
+    const banner = await screen.findByTestId('source-events-removal-blocked');
+    expect(banner.textContent).toContain('sourceEvents.removalMore');
+    expect(banner.textContent).toContain('200');
+    expect(screen.getByRole('button', { name: /removalConfirmAction|Confirm removal/ }).textContent).not.toContain('200');
   });
 });

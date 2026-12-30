@@ -613,7 +613,7 @@ public sealed partial class SourceEventSyncAnnualTests(SqlServerFixture sql)
 
     /// <summary>The name of all rows of the mapping but those of these events.</summary>
     private async Task<string> RowsOfAsync(Stand stand, params string[] except)
-        => SourceEventSyncOutcome.RowsOf((await LinksAsync(stand)).Where(l => !except.Contains(l.SourceEventId)).Select(l => l.Id));
+        => SourceEventSyncOutcome.RowsOf((await LinksAsync(stand)).Where(l => !except.Contains(l.SourceEventId)).Select(l => (l.Id, l.PeriodKey!.Value, l.RowKey!)));
 
     private async Task<List<SourceEventLink>> LinksAsync(Stand stand)
     {

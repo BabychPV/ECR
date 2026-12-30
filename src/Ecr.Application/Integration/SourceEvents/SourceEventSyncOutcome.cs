@@ -16,12 +16,15 @@ namespace Ecr.Application.Integration.SourceEvents;
 /// <param name="Limit">Дозволено без підтвердження (сума меж заблокованих мапінгів).</param>
 /// <param name="Linked">Зв'язків-з-рядками у вікні (сума за заблокованими мапінгами) — база відсотка.</param>
 /// <param name="PerMap">
-/// ✎ Аудит 31.10 (G3): заблоковані мапінги поіменно — саме їх (і не більше кандидатів) підтверджує людина
-/// (<c>POST …/source-events/sync</c> з <c>confirmRemovals</c>); <c>null</c> — конверт до цієї правки.
+/// The blocked mappings a person can confirm: exactly the rows shown in each. Fewer than <c>maps</c> when the summary has no room for all; the next
+/// run asks about the others (<c>POST …/source-events/sync</c> with <c>confirmRemovals</c>); <c>null</c> - a summary written before they were named.
 /// </param>
 /// <param name="Changed">A removal was confirmed for this run, but the events have changed since: that is why it is asked again.</param>
+/// <param name="WithoutRows">A removal was confirmed for this run without <c>rows</c>, so nobody can tell which events were meant: it is asked again.</param>
+/// <param name="NotConfirmed">A removal was confirmed for this run, but not in all the mappings that need it: it is asked for the others.</param>
 public sealed record SourceEventRemovalBlock(
-    int Maps, int Candidates, int Limit, int Linked, IReadOnlyList<SourceEventRemovalConfirmation>? PerMap = null, bool? Changed = null);
+    int Maps, int Candidates, int Limit, int Linked, IReadOnlyList<SourceEventRemovalConfirmation>? PerMap = null, bool? Changed = null,
+    bool? WithoutRows = null, bool? NotConfirmed = null);
 
 /// <summary>
 /// ✎ Аудит 31.10 (G3): підтвердження масового видалення, прив'язане до того, що людина бачила: мапінг і скільки
@@ -65,6 +68,12 @@ public static class SourceEventSyncOutcome
     /// <summary>Parameter: mappings whose removal was confirmed for other rows than those that are missing now; absent - none.</summary>
     public const string RemovalChangedParam = "removalChanged";
 
+    /// <summary>Parameter: mappings whose removal was confirmed without saying which rows; absent - none.</summary>
+    public const string RemovalWithoutRowsParam = "removalWithoutRows";
+
+    /// <summary>Parameter: mappings the confirmation of this run does not name; absent - none, or nothing was confirmed.</summary>
+    public const string RemovalNotConfirmedParam = "removalNotConfirmed";
+
     /// <summary>Length of <see cref="RowsOf"/>: short, because the summary of a run has room for 400 characters.</summary>
     public const int RowsLength = 8;
 
@@ -74,28 +83,33 @@ public static class SourceEventSyncOutcome
     /// <summary>Стеля підтверджень в одному запиті (мапінгів однієї сутності).</summary>
     public const int MaxConfirmations = 200;
 
-    /// <summary>A short name of a set of rows, the same in whatever order they come: another row, one more or one less gives another name.</summary>
-    /// <param name="linkIds">Ids of the links of the events that would be removed.</param>
-    public static string RowsOf(IEnumerable<long> linkIds)
+    /// <summary>
+    /// A short name of a set of rows, the same in whatever order they come: another row, one more or one less gives another name. The link alone is not
+    /// enough: an event that comes back in another month and is gone again has the same link and another row.
+    /// </summary>
+    /// <param name="rows">The rows that would be removed: the link of the event, the period and the key of the row.</param>
+    public static string RowsOf(IEnumerable<(long LinkId, int PeriodKey, string RowKey)> rows)
     {
-        var text = string.Join(',', linkIds.Order().Select(id => id.ToString(CultureInfo.InvariantCulture)));
-        return Convert.ToBase64String(SHA256.HashData(Encoding.ASCII.GetBytes(text)))[..RowsLength].Replace('+', '-').Replace('/', '_');
+        var text = string.Join('\n', rows.OrderBy(r => r.LinkId).Select(r => string.Create(CultureInfo.InvariantCulture, $"{r.LinkId}:{r.PeriodKey}:{r.RowKey}")));
+        return Convert.ToBase64String(SHA256.HashData(Encoding.UTF8.GetBytes(text)))[..RowsLength].Replace('+', '-').Replace('/', '_');
     }
 
     /// <summary>
-    /// Adds <see cref="RemovalMapsParam"/> (<c>12:37:Ab3dE9_x,15:20:…</c>) and, if so, <see cref="RemovalChangedParam"/>. Mappings the message has no
-    /// room for are left out: they are asked about after those that are named.
+    /// Adds <see cref="RemovalMapsParam"/> (<c>12:37:Ab3dE9_x,15:20:…</c>) and why it is asked again. Mappings the message has no room for are left
+    /// out: they are asked about after those that are named.
     /// </summary>
     /// <param name="parameters">The other parameters of the summary.</param>
     /// <param name="perMap">Заблоковані мапінги.</param>
-    /// <param name="changed">How many of them were confirmed for other rows.</param>
-    public static void AddMaps(IDictionary<string, string> parameters, IEnumerable<SourceEventRemovalConfirmation> perMap, int changed)
+    /// <param name="reasons">Why they are asked again though something was confirmed: the parameter and how many mappings.</param>
+    public static void AddMaps(
+        IDictionary<string, string> parameters, IEnumerable<SourceEventRemovalConfirmation> perMap, params (string Parameter, int Maps)[] reasons)
     {
         ArgumentNullException.ThrowIfNull(parameters);
         ArgumentNullException.ThrowIfNull(perMap);
-        if (changed > 0)
+        ArgumentNullException.ThrowIfNull(reasons);
+        foreach (var (parameter, maps) in reasons.Where(r => r.Maps > 0))
         {
-            parameters[RemovalChangedParam] = changed.ToString(CultureInfo.InvariantCulture);
+            parameters[parameter] = maps.ToString(CultureInfo.InvariantCulture);
         }
 
         parameters[RemovalMapsParam] = string.Empty;
@@ -167,7 +181,9 @@ public static class SourceEventSyncOutcome
             Number(p, RemovalLimitParam) ?? 0,
             Number(p, RemovalLinkedParam) ?? 0,
             p.TryGetValue(RemovalMapsParam, out var perMap) ? ParseMaps(perMap) : null,
-            Number(p, RemovalChangedParam) > 0 ? true : null);
+            Number(p, RemovalChangedParam) > 0 ? true : null,
+            Number(p, RemovalWithoutRowsParam) > 0 ? true : null,
+            Number(p, RemovalNotConfirmedParam) > 0 ? true : null);
     }
 
     private static int? Number(IReadOnlyDictionary<string, string> parameters, string name)
