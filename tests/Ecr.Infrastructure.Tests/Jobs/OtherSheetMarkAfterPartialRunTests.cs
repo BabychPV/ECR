@@ -152,17 +152,13 @@ public sealed class OtherSheetMarkAfterPartialRunTests(SqlServerFixture sql, ITe
 
         async Task<long> PagesAsync()
         {
-            _ = await AskAsync(); // the plan is made here
-            var before = await ReadAsync();
-            Assert.False(await AskAsync());
-            return await ReadAsync() - before;
+            var (pages, marked) = await PagesOf.SmallestAsync(db, AskAsync);
+            Assert.False(marked);
+            return pages;
         }
 
         Task<bool> AskAsync()
             => RecalculationJob.OtherSheetIsMarkedAsync(db, document.ProjectId, year, document.SheetDefId, CancellationToken.None);
-
-        Task<long> ReadAsync()
-            => db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
 
         // A dispatcher takes one at a time: a few are taken.
         Task<int> AddIntentsAsync(int count)
