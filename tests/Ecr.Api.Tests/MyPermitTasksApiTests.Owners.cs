@@ -177,7 +177,8 @@ public sealed partial class MyPermitTasksApiTests
         }
 
         string[] stays = ["ROW", "BOTH", "HEADER"];
-        Assert.Equal([.. stays, "GOES"], await NumbersAsync(givers, "?counter=true").ConfigureAwait(true));
+        string[] before = [.. stays, "GOES"];
+        Assert.Equal(before, await NumbersAsync(givers, "?counter=true").ConfigureAwait(true));
         Assert.Empty(await NumbersAsync(takers, "?counter=true").ConfigureAwait(true));
 
         var takerId = await kit.UserIdAsync(taker).ConfigureAwait(true);
