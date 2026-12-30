@@ -114,6 +114,7 @@ public sealed partial class YearResultInApprovedMonthTests
         Assert.DoesNotContain(5, compared);
         Assert.Equal((false, true, true), (before.Contains(5), after.Contains(5), edits > 0));
         Assert.DoesNotContain(5, calculated);
+        Assert.Equal(way == Way.ScriptOfNumber, calculated.Contains(1));
         Assert.Equal(number.Before, number.After);
     }
 
@@ -168,32 +169,55 @@ public sealed partial class YearResultInApprovedMonthTests
 
     /// <summary>
     /// The next version of the template gives each month rows of its own where they shared them, or the other way round. January changed before that, so it isn't
-    /// known what May sees of it: May stays named. Mutation: the layout is asked only of the version of May (<c>RowsChanged.ByMonth</c>,
-    /// <c>SameColumns.ByMonth</c>), or only of the one January changed in (<c>KeepsRowsByMonth</c>) - red.
+    /// known what May sees of it: May stays named. Mutation: the layout is asked only of the version of May (<c>SameColumns.ByMonth</c>), or only
+    /// of the one January changed in (<c>KeepsRowsByMonth</c>) - red.
     /// </summary>
+    /// <remarks>
+    /// Not proven by a mutation: <c>RowsChanged.ByMonth</c>. Shared rows are written down for every month, so May has its own record of the row and is named by
+    /// that (asserted below); the layout of then is the answer where that record is missing.
+    /// </remarks>
     /// <param name="was">Layout of the table when January changed.</param>
     /// <param name="now">Its layout in the next version.</param>
+    /// <param name="way">How May reads the table.</param>
     /// <param name="change">What January does.</param>
     [Theory]
     [Trait("Finding", OwnRows)]
-    [InlineData(TableLayoutKind.PerPeriodInstance, TableLayoutKind.Static, OfJanuary.Added)]
-    [InlineData(TableLayoutKind.PerPeriodInstance, TableLayoutKind.Static, OfJanuary.Typed)]
-    [InlineData(TableLayoutKind.Static, TableLayoutKind.PerPeriodInstance, OfJanuary.Added)]
-    [InlineData(TableLayoutKind.Static, TableLayoutKind.PerPeriodInstance, OfJanuary.Typed)]
-    public async Task A_layout_that_another_version_changed_leaves_May_named(TableLayoutKind was, TableLayoutKind now, OfJanuary change)
+    [InlineData(TableLayoutKind.PerPeriodInstance, TableLayoutKind.Static, Way.Script, OfJanuary.Added)]
+    [InlineData(TableLayoutKind.PerPeriodInstance, TableLayoutKind.Static, Way.Script, OfJanuary.Deleted)]
+    [InlineData(TableLayoutKind.PerPeriodInstance, TableLayoutKind.Static, Way.Script, OfJanuary.Typed)]
+    [InlineData(TableLayoutKind.Static, TableLayoutKind.PerPeriodInstance, Way.Script, OfJanuary.Added)]
+    [InlineData(TableLayoutKind.Static, TableLayoutKind.PerPeriodInstance, Way.Script, OfJanuary.Typed)]
+    [InlineData(TableLayoutKind.Static, TableLayoutKind.Static, Way.Script, OfJanuary.Added)]
+    [InlineData(TableLayoutKind.Static, TableLayoutKind.Static, Way.Script, OfJanuary.Typed)]
+    [InlineData(TableLayoutKind.Static, TableLayoutKind.Static, Way.Formula, OfJanuary.Deleted)]
+    [InlineData(TableLayoutKind.Static, TableLayoutKind.Static, Way.Formula, OfJanuary.Typed)]
+    [InlineData(TableLayoutKind.Static, TableLayoutKind.PerPeriodInstance, Way.Formula, OfJanuary.Deleted)]
+    [InlineData(TableLayoutKind.Static, TableLayoutKind.PerPeriodInstance, Way.Formula, OfJanuary.Typed)]
+    public async Task After_a_move_May_is_named_unless_each_month_had_and_has_rows_of_its_own(
+        TableLayoutKind was, TableLayoutKind now, Way way, OfJanuary change)
     {
         int[] marked = [];
-        await ChangeJanuaryAsync(was, Way.Script, change, async (app, w) =>
+        await ChangeJanuaryAsync(was, way, change, async (app, w) =>
         {
             await using var db = w.Builder.CreateContext();
             var table = await db.TableInstances.Where(i => i.Id == w.Results[1]).Select(i => i.TableDefId).SingleAsync();
             var code = await db.TableDefs.Where(t => t.Id == table).Select(t => t.Code).SingleAsync();
+            if (change != OfJanuary.Typed)
+            {
+                var (key, action) = change == OfJanuary.Added ? ("LATER", RowChangeAction.Added) : ("OWN", RowChangeAction.Deleted);
+                var months = await db.Database
+                    .SqlQuery<int>($"SELECT PeriodKey % 100 AS Value FROM aud.RowChange WHERE DocumentId = {w.Doc.DocumentId} AND RowKey = {key} AND Action = {(byte)action}")
+                    .ToListAsync();
+                Assert.Equal((true, was != TableLayoutKind.Static), (months.Contains(1), months.Contains(5)));
+            }
+
             await MoveToNextVersionAsync(app, w, w.Doc.SheetDefId);
             var changed = await db.TableDefs.Where(t => t.Id != table && t.Code == code
                                                         && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId != w.Doc.TemplateVersionId
                                                                                  && db.TemplateVersions.Any(v => v.Id == s.TemplateVersionId && v.TemplateId == w.Doc.TemplateId)))
                 .ExecuteUpdateAsync(x => x.SetProperty(t => t.LayoutKind, now));
             Assert.Equal(1, changed);
+            Assert.Equal(way == Way.Formula ? 1 : 0, await CopyDependenciesAsync(db, w));
 
             // The versions are kept in memory: another process reads them anew.
             using var next = WithoutAutoRecalculation();
@@ -201,7 +225,40 @@ public sealed partial class YearResultInApprovedMonthTests
             marked = [.. (await LiveAsync(scope.ServiceProvider, w)).Select(m => m.PeriodKey % 100)];
         });
 
-        Assert.Contains(5, marked);
+        Assert.Equal((was, now) != (TableLayoutKind.Static, TableLayoutKind.Static), marked.Contains(5));
+    }
+
+    /// <summary>What the formulas of the next version read. Publishing writes it; the move of these tests publishes without the handler.</summary>
+    /// <returns>How many were written.</returns>
+    private static async Task<int> CopyDependenciesAsync(EcrDbContext db, World w)
+    {
+        var tables = await db.TableDefs
+            .Join(db.SheetDefs, t => t.SheetDefId, s => s.Id, (t, s) => new { t.Id, t.Code, Sheet = s.Code, s.TemplateVersionId })
+            .Where(t => db.TemplateVersions.Any(v => v.Id == t.TemplateVersionId && v.TemplateId == w.Doc.TemplateId))
+            .ToListAsync();
+        var next = tables.Where(t => t.TemplateVersionId != w.Doc.TemplateVersionId).ToDictionary(t => (t.Sheet, t.Code), t => t.Id);
+        var ids = tables.Where(t => t.TemplateVersionId == w.Doc.TemplateVersionId).ToDictionary(t => t.Id, t => next[(t.Sheet, t.Code)]);
+        var known = await db.FormulaDependencies.AsNoTracking()
+            .Join(db.FormulaDefs, d => d.FormulaDefId, f => f.Id, (d, f) => new { Dependency = d, f.TableDefId, f.Expression })
+            .Where(d => ids.Keys.Contains(d.TableDefId))
+            .ToListAsync();
+        // A published version takes no new formula.
+        var version = await db.TemplateVersions.Where(v => v.TemplateId == w.Doc.TemplateId && v.Id != w.Doc.TemplateVersionId)
+            .Select(v => new { v.Id, v.Status }).SingleAsync();
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Status = {(int)TemplateVersionStatus.Draft} WHERE Id = {version.Id}");
+        foreach (var d in known)
+        {
+            var (formulaTable, sourceTable) = (ids[d.TableDefId], ids[d.Dependency.TableDefId!.Value]);
+            var formula = await db.FormulaDefs.Where(f => f.TableDefId == formulaTable && f.Expression == d.Expression).Select(f => f.Id).SingleAsync();
+            var code = await db.ColumnDefs.Where(c => c.Id == d.Dependency.ColumnDefId).Select(c => c.Code).SingleAsync();
+            var column = await db.ColumnDefs.Where(c => c.TableDefId == sourceTable && c.Code == code).Select(c => c.Id).SingleAsync();
+            db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+                formula, d.Dependency.DependsOnKind, sourceTable, rowKey: null, column, filterJson: null, d.Dependency.PeriodOffset, sortOrder: 0));
+        }
+
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Status = {(int)version.Status} WHERE Id = {version.Id}");
+        return known.Count;
     }
 
     private static Task<IReadOnlyList<ApprovedReadsMark.Live>> LiveAsync(IServiceProvider services, World w)
@@ -258,10 +315,15 @@ public sealed partial class YearResultInApprovedMonthTests
         await RecalculateYearAsync(app, worker, w, 1, 5);
         var second = await NumberOfMayAsync(w, reader);
 
-        var submitted = await SubmitMayAsync(worker, w, reader);
-        Assert.True(submitted.Status == HttpStatusCode.NoContent, $"{(int)submitted.Status} {submitted.Body}");
-        var approved = await ApproveMayAsync(approver, w, reader, null);
-        Assert.True(approved.Status == HttpStatusCode.NoContent, $"{(int)approved.Status} {approved.Body}");
+        foreach (var month in way == Way.ScriptOfNumber ? new[] { 1, 5 } : [5])
+        {
+            using var submitted = await worker.PostAsJsonAsync(
+                Uri(w, "submit"), new { sheetDefId = reader, periodKey = Period(month), acknowledgeWarnings = true });
+            await AssertOkAsync(app, "submit", submitted);
+            var approved = await ApproveAsync(approver, w, reader, Period(month), null);
+            Assert.True(approved.Status == HttpStatusCode.NoContent, $"{(int)approved.Status} {approved.Body}");
+        }
+
         var before = await MonthsOutOfDateAsync(app, worker, w);
 
         switch (change)
@@ -360,11 +422,17 @@ public sealed partial class YearResultInApprovedMonthTests
                 break;
             case Way.ScriptOfNumber:
                 var twice = new ColumnDef(tableDefId, EcrCode.Create("TWICE"), Name("Twice"), 20, CellDataType.Calculated);
-                context.ColumnDefs.Add(twice);
+                var ofJanuary = new ColumnDef(target.TableDefId, EcrCode.Create("R_M01"), Name("R"), 40, CellDataType.Calculated);
+                ofJanuary.SetMonth(true, 1);
+                context.ColumnDefs.AddRange(twice, ofJanuary);
                 await context.SaveChangesAsync();
                 var each = await PublishAsync(context, $"rows from {code};\noutput D: kg = row.AMOUNT * 2;", "D", twice);
                 var adder = await PublishAsync(context, $"rows from {own};\ntable Src = {code};\noutput Q: kg = Sum(Src.TWICE);", "Q", number);
                 context.MethodologyDependencies.Add(new MethodologyDependency(adder, each));
+
+                // An approved January of the same sheet reads it too: only then does the run of January write its numbers down.
+                var january = await PublishAsync(context, $"rows from {own};\ntable Src = {code};\noutput R: kg = Sum(Src.TWICE);", "R", ofJanuary);
+                context.MethodologyDependencies.Add(new MethodologyDependency(january, each));
                 await context.SaveChangesAsync();
                 break;
             case Way.ScriptThroughFormula:
