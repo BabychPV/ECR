@@ -86,6 +86,21 @@ internal static partial class ApprovedReadsMark
     }
 
     /// <summary>
+    /// Asks for the readers of all tables of the version, and for the columns they take, at once.
+    /// </summary>
+    /// <remarks>No command when it is known already.</remarks>
+    /// <param name="runtime">Readers of the tables.</param>
+    /// <param name="version">Version of the approved month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    private static async Task LoadReadersAsync(ScriptRuntimeStore runtime, VersionReads version, CancellationToken ct)
+    {
+        string[] codes = [.. version.Tables.Select(t => t.Code).Distinct().Order(StringComparer.Ordinal)];
+        var readers = await ReadersOfTablesAsync(runtime, version, codes, ct).ConfigureAwait(false);
+        await ReadersOfAsync(runtime, version, readers, Array.Empty<ColumnDef>().ToLookup(_ => string.Empty, StringComparer.OrdinalIgnoreCase), ct)
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>
     /// The columns made of the changed ones, step by step, that stand in a table whose rows the months share; <c>null</c> - another table with rows of each
     /// month is on the way, and a formula takes its rows elsewhere (<see cref="FormulasOfVersion.IsReadOutside"/>). Worked out once for the version.
     /// </summary>

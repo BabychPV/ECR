@@ -464,9 +464,10 @@ internal static partial class ApprovedReadsMark
                 }
             }
 
+            var ofMonths = tables.Values.Where(t => KeepsRowsByMonth(t, snapshot.YearLayout)).SelectMany(t => t.Columns).Select(c => c.Id).ToHashSet();
             var elsewhere = new RowsElsewhere(
                 readOutside, made.ToLookup(m => (m.TableDefId, m.ColumnDefId), m => m.Into),
-                [.. made.Select(m => m.Into).Distinct().Where(c => totals.IsRead(c, null))], formulas.Count > 0 && dependencies.Count == 0);
+                [.. made.Select(m => m.Into).Distinct().Where(c => !ofMonths.Contains(c) && totals.IsRead(c, null))], formulas.Count > 0 && dependencies.Count == 0);
             var rows = new Dictionary<HashSet<string>, HashSet<string>>(HashSet<string>.CreateSetComparer());
             foreach (var read in sheets.Values.SelectMany(columns => columns.Values))
             {
@@ -532,12 +533,17 @@ internal static partial class ApprovedReadsMark
             if (!_months.TryGetValue(formula.Id, out var months))
             {
                 var filled = MonthsOfColumns(formula, table).ToList();
-                _months[formula.Id] = months = (Bits(filled), Bits(MonthsOfRows(formula, table)), filled.Contains(0) ? 0 : Bits(filled));
+
+                // Where each month has rows of its own, the page of every month has its own cell, also in the column of a month.
+                _months[formula.Id] = months = KeepsRowsByMonth(table, snapshot.YearLayout)
+                    ? (Bits(Enumerable.Range(1, MonthsOfYear)), 0, 0)
+                    : (Bits(filled), Bits(MonthsOfRows(formula, table)), filled.Contains(0) ? 0 : Bits(filled));
             }
 
             if (!_totals.TryGetValue((column.Id, dependency.RowKey), out var total))
             {
-                var isTotal = totals.IsRead(column.Id, dependency.RowKey);
+                // Where each month has rows of its own, each has a number of its own too: no total of the year, whatever it adds up.
+                var isTotal = !KeepsRowsByMonth(source, snapshot.YearLayout) && totals.IsRead(column.Id, dependency.RowKey);
                 _totals[(column.Id, dependency.RowKey)] = total = (isTotal, isTotal && totals.MayBeTyped(column.Id, dependency.RowKey));
             }
 

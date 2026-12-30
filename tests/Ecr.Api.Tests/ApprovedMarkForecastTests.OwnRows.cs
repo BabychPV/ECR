@@ -11,6 +11,7 @@ using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 using static Ecr.Api.Tests.DocumentVersionMigrationTests;
+using SharedCell = Ecr.Api.Tests.DocumentVersionMigrationTests.SharedCell;
 
 namespace Ecr.Api.Tests;
 
@@ -33,6 +34,12 @@ public sealed partial class ApprovedMarkForecastTests
 
         /// <summary>A script reads its own month.</summary>
         Script,
+
+        /// <summary>A formula names the month before, and C2 adds up two columns of months: it is a number of each month all the same.</summary>
+        TotalOfMonthBefore,
+
+        /// <summary>A formula reads a total that all months share, and the total takes the rows of the month it is calculated in.</summary>
+        SharedTotal,
     }
 
     /// <summary>
@@ -61,6 +68,14 @@ public sealed partial class ApprovedMarkForecastTests
 
     // The rows of February are not those of March, and nothing is calculated in March: both sheets are approved.
     [InlineData(ReadsRows.Script, new[] { January, March }, new[] { March }, "MAIN|209901")]
+    [InlineData(ReadsRows.Formula, new[] { January, March }, new[] { March }, "MAIN|209901")]
+
+    // There, only what is written in February can mark March.
+    [InlineData(ReadsRows.FormulaOfMonthBefore, new[] { January, March }, new[] { March }, "MAIN|209901;SHR|209903")]
+    [InlineData(ReadsRows.TotalOfMonthBefore, new[] { January, March }, new[] { March }, "MAIN|209901;SHR|209903")]
+
+    // Only March gets another number there, and the sheet of the total is approved in March: the total stays, and so does what reads it.
+    [InlineData(ReadsRows.SharedTotal, new[] { January, February, April }, new[] { March }, "MAIN|209901;MAIN|209902;MAIN|209904")]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F383")]
@@ -104,14 +119,18 @@ public sealed partial class ApprovedMarkForecastTests
         }
     }
 
-    /// <summary>Whether other months can be seen is asked of what is already read: three approved months of the reader cost the commands of one.</summary>
+    /// <summary>
+    /// Whether other months can be seen is asked of what is already read: three approved months of the reader cost the commands of one, and three changed tables,
+    /// each with a script of its own that reads it, those of one table; so do thousands of rows with a formula each.
+    /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F383")]
-    public async Task The_commands_of_the_check_do_not_grow_with_the_months_that_have_rows_of_their_own()
+    public async Task The_commands_of_the_check_do_not_grow_with_the_months_and_tables_that_have_rows_of_their_own()
     {
         FromMonthWorld? built = null;
+        var others = new List<(int Read, int Filled)>();
         try
         {
             using var w = await _move.ArrangeFromMonthAsync(new FromMonthOptions
@@ -123,6 +142,8 @@ public sealed partial class ApprovedMarkForecastTests
                 {
                     built = world;
                     await AddOwnRowsAsync(world, ReadsRows.Script, [January], [March]).ConfigureAwait(false);
+                    others.Add(await AddTableWithScriptAsync(world, "OWN1").ConfigureAwait(false));
+                    others.Add(await AddTableWithScriptAsync(world, "OWN2").ConfigureAwait(false));
                 },
             }).ConfigureAwait(true);
             var asked = new OtherDocumentForecast(new ApprovedMonthToMark(w.DocumentId, w.S.Doc.SheetCode, April));
@@ -132,7 +153,13 @@ public sealed partial class ApprovedMarkForecastTests
                 await CheckAsync(w, client).ConfigureAwait(true);
             }
 
-            var one = await ForecastAsync(w, asked.Question!).ConfigureAwait(true);
+            var move = asked.Question! with
+            {
+                Calculated = [.. asked.Question!.Calculated.Where(c => !others.Exists(o => o.Read == c.ColumnDefId))],
+                Results = [.. asked.Question!.Results.Where(c => !others.Exists(o => o.Filled == c))],
+                Late = [],
+            };
+            var one = await ForecastAsync(w, move).ConfigureAwait(true);
             await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
             {
                 var reader = await db.SheetDefs.Where(s => s.TemplateVersionId == w.SourceVersionId && s.Id != w.S.Doc.SheetDefId)
@@ -142,10 +169,19 @@ public sealed partial class ApprovedMarkForecastTests
                 await db.SaveChangesAsync().ConfigureAwait(true);
             }
 
-            var three = await ForecastAsync(w, asked.Question!).ConfigureAwait(true);
+            var three = await ForecastAsync(w, move).ConfigureAwait(true);
             Assert.True(
                 (one.Months, three.Months, one.Commands.Total) == (2, 4, three.Commands.Total),
                 $"1 month, {one.Months} named:\n{one.Commands.Format()}\n3 months, {three.Months} named:\n{three.Commands.Format()}");
+
+            var tables = await ForecastAsync(w, move with { Calculated = [.. move.Calculated, .. others.Select(o => new MovedCells(o.Read, null))] }).ConfigureAwait(true);
+            Assert.True(three.Commands.Total == tables.Commands.Total, $"1 table:\n{three.Commands.Format()}\n3 tables:\n{tables.Commands.Format()}");
+
+            var rows = await ForecastAsync(
+                w, move with { Calculated = [.. Enumerable.Range(1, 3_000).Select(n => new MovedCells(w.S.TargetColumns["C2"], $"N{n}"))] }).ConfigureAwait(true);
+            Assert.True(
+                three.Commands.Total == rows.Commands.Total && rows.Elapsed < TimeSpan.FromSeconds(5),
+                $"1 cell: {three.Commands.Total} commands, {three.Elapsed}; 3000 rows: {rows.Commands.Total} commands, {rows.Elapsed}");
         }
         finally
         {
@@ -157,7 +193,7 @@ public sealed partial class ApprovedMarkForecastTests
         }
     }
 
-    private async Task<(int Months, CommandTallySnapshot Commands)> ForecastAsync(FromMonthWorld w, ApprovedMarkQuestion move)
+    private async Task<(int Months, CommandTallySnapshot Commands, TimeSpan Elapsed)> ForecastAsync(FromMonthWorld w, ApprovedMarkQuestion move)
     {
         var counter = new DbCommandCounter();
         await using var db = new EcrDbContext(
@@ -170,8 +206,9 @@ public sealed partial class ApprovedMarkForecastTests
         // The first question fills what is kept of the versions.
         await forecast.FindAsync(w.S.Doc.ProjectId, _ => Task.FromResult(move), CancellationToken.None).ConfigureAwait(false);
         counter.Tally.Reset();
+        var watch = System.Diagnostics.Stopwatch.StartNew();
         var found = await forecast.FindAsync(w.S.Doc.ProjectId, _ => Task.FromResult(move), CancellationToken.None).ConfigureAwait(false);
-        return (found.Months.Count, counter.Tally.Snapshot());
+        return (found.Months.Count, counter.Tally.Snapshot(), watch.Elapsed);
     }
 
     private async Task AddOwnRowsAsync(FromMonthWorld w, ReadsRows reads, int[] mainApproved, int[] readerApproved)
@@ -187,12 +224,13 @@ public sealed partial class ApprovedMarkForecastTests
                  """).ConfigureAwait(false)).ConfigureAwait(false);
         }
 
-        await ReadC2Async(db, w, monthBefore: reads == ReadsRows.FormulaOfMonthBefore).ConfigureAwait(false);
+        var monthBefore = reads is ReadsRows.FormulaOfMonthBefore or ReadsRows.TotalOfMonthBefore;
+        await ReadC2Async(db, w, monthBefore).ConfigureAwait(false);
 
         // C2 as it is now; January has no month before it.
         await db.Database.ExecuteSqlAsync(
             $"""
-             UPDATE v SET ValueNumeric = CASE WHEN {reads == ReadsRows.FormulaOfMonthBefore} = 1 AND v.PeriodKey = {January} THEN NULL ELSE 42 END
+             UPDATE v SET ValueNumeric = CASE WHEN {monthBefore} = 1 AND v.PeriodKey = {January} THEN NULL ELSE 42 END
                FROM doc.CellValue AS v JOIN doc.TableRow AS r ON r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
                JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId JOIN cfg.TableDef AS t ON t.Id = v.TableDefId
               WHERE i.DocumentId = {w.DocumentId} AND t.Code = N'TSR'
@@ -201,9 +239,117 @@ public sealed partial class ApprovedMarkForecastTests
         {
             await AddScriptAsync(db, w).ConfigureAwait(false);
         }
+        else if (reads is ReadsRows.TotalOfMonthBefore or ReadsRows.SharedTotal)
+        {
+            await AddMonthsAsync(db, w, sharedTotal: reads == ReadsRows.SharedTotal).ConfigureAwait(false);
+        }
 
         await w.App.Services.GetRequiredService<ITemplateLayoutRegistry>().RefreshAsync(CancellationToken.None).ConfigureAwait(false);
     }
+
+    /// <summary>
+    /// Columns of March and April in the table. C2 adds them up; or, for a shared total, March takes C2, and a table of the second sheet that all months share
+    /// adds up the two.
+    /// </summary>
+    private static async Task AddMonthsAsync(EcrDbContext db, FromMonthWorld w, bool sharedTotal)
+    {
+        var rowKey = await db.TableRows.Where(r => r.Id == w.S.Doc.RowIds[0]).Select(r => r.RowKeyValue).FirstAsync().ConfigureAwait(false);
+        foreach (var (version, tableId, c2) in new[]
+                 {
+                     (w.SourceVersionId, w.S.Doc.TableDefId, w.S.Doc.ColumnDefIds[1]),
+                     (w.TargetVersionId, w.S.TargetTableDefId, w.S.TargetColumns["C2"]),
+                 })
+        {
+            var months = await AddMonthsToVersionAsync(db, version, tableId).ConfigureAwait(false);
+            var isSource = version == w.SourceVersionId;
+            if (!sharedTotal)
+            {
+                var sum = isSource ? "[MARCH] + [APRIL]" : "([MARCH] + [APRIL]) * 2";
+                await InDraftAsync(db, version, async () => await db.Database.ExecuteSqlAsync(
+                    $"UPDATE cfg.FormulaDef SET Expression = {sum} WHERE ColumnDefId = {c2}").ConfigureAwait(false)).ConfigureAwait(false);
+                await AddReadsOfTotalAsync(db, version, tableId).ConfigureAwait(false);
+            }
+
+            if (isSource)
+            {
+                foreach (var (month, value) in new[] { (months.March, sharedTotal ? 42m : 21m), (months.April, sharedTotal ? 1m : 21m) })
+                {
+                    await db.Database.ExecuteSqlAsync(
+                        $"""
+                         INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+                         SELECT r.PeriodKey, r.Id, {month}, i.TableDefId, {value}, {sharedTotal && month == months.March}, 0
+                           FROM doc.TableInstance AS i JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+                          WHERE i.DocumentId = {w.DocumentId} AND i.TableDefId = {tableId}
+                         """).ConfigureAwait(false);
+                }
+            }
+
+            if (sharedTotal)
+            {
+                var total = await AddSharedTotalAsync(db, w, version, tableId, c2, months, rowKey).ConfigureAwait(false);
+                if (isSource)
+                {
+                    // One number for the year, in January. The other months have their page.
+                    foreach (var month in YearMonths)
+                    {
+                        await PutSharedAsync(
+                            db, w.DocumentId, total, month, [new SharedCell(month, "RSS1", null, Calculated: month == January ? 43m : null)]).ConfigureAwait(false);
+                    }
+
+                    await db.Database.ExecuteSqlAsync(
+                        $"""
+                         UPDATE v SET ValueNumeric = 43
+                           FROM doc.CellValue AS v JOIN doc.TableRow AS r ON r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
+                           JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId JOIN cfg.TableDef AS t ON t.Id = v.TableDefId
+                          WHERE i.DocumentId = {w.DocumentId} AND t.Code = N'TSR'
+                         """).ConfigureAwait(false);
+                }
+            }
+        }
+    }
+
+    private static Task<SharedStructure> AddSharedTotalAsync(
+        EcrDbContext db, FromMonthWorld w, int version, int tableId, int c2, (int March, int April) months, string rowKey)
+        => InDraftAsync(db, version, async () =>
+        {
+            var name = new LocalizedText(new Dictionary<string, string> { ["en"] = "Total" });
+            var reader = await db.TableDefs
+                .Where(t => t.Code == "TSR" && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == version))
+                .Select(t => new { t.Id, t.SheetDefId, Sheet = db.SheetDefs.Where(s => s.Id == t.SheetDefId).Select(s => s.Code).Single() })
+                .SingleAsync().ConfigureAwait(false);
+            var tableCode = await db.TableDefs.Where(t => t.Id == tableId).Select(t => t.Code).SingleAsync().ConfigureAwait(false);
+            var c2Code = await db.ColumnDefs.Where(c => c.Id == c2).Select(c => c.Code).SingleAsync().ConfigureAwait(false);
+            var table = new TableDef(reader.SheetDefId, EcrCode.Create("TSS"), name, 2, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+            db.TableDefs.Add(table);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            var column = new ColumnDef(table.Id, EcrCode.Create("T"), name, 1, CellDataType.Formula);
+            var row = new RowDef(table.Id, RowKey.Create("RSS1"), 1, name, RowKind.Item);
+            db.ColumnDefs.Add(column);
+            db.RowDefs.Add(row);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+
+            var march = new FormulaDef(tableId, FormulaScope.Column, $"[{c2Code}]", ExpressionDialect.Template);
+            march.AssignColumn(months.March);
+            var cell = $"[{w.S.Doc.SheetCode}].[{tableCode}].[{rowKey}]";
+            var total = new FormulaDef(table.Id, FormulaScope.Column, $"{cell}.[MARCH] + {cell}.[APRIL]", ExpressionDialect.Template);
+            total.AssignColumn(column.Id);
+            db.FormulaDefs.AddRange(march, total);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            db.FormulaDependencies.AddRange(
+                FormulaDependency.ForFormula(march.Id, dependsOnKind: 0, tableId, rowKey: null, c2, filterJson: null, periodOffset: null, sortOrder: 1),
+                FormulaDependency.ForFormula(total.Id, dependsOnKind: 0, tableId, rowKey, months.March, filterJson: null, periodOffset: null, sortOrder: 1),
+                FormulaDependency.ForFormula(total.Id, dependsOnKind: 0, tableId, rowKey, months.April, filterJson: null, periodOffset: null, sortOrder: 2));
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            var read = $"[{reader.Sheet}].[TSS].[RSS1].[T]";
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                 UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Calculated} WHERE Id = {months.March};
+                 UPDATE cfg.FormulaDef SET Expression = {read} WHERE TableDefId = {reader.Id};
+                 UPDATE d SET TableDefId = {table.Id}, ColumnDefId = {column.Id}
+                   FROM cfg.FormulaDependency AS d JOIN cfg.FormulaDef AS f ON f.Id = d.FormulaDefId WHERE f.TableDefId = {reader.Id};
+                 """).ConfigureAwait(false);
+            return new SharedStructure(reader.SheetDefId, table.Id, column.Id, column.Id, Month: null, row.Id);
+        });
 
     /// <summary>The formula of the second sheet takes C2 of the first row, so its number does change with it.</summary>
     private static async Task ReadC2Async(EcrDbContext db, FromMonthWorld w, bool monthBefore)
@@ -233,7 +379,63 @@ public sealed partial class ApprovedMarkForecastTests
         var codes = await db.TableDefs.Where(t => t.Id == w.S.Doc.TableDefId || t.Id == w.S.TargetTableDefId).Select(t => t.Code).Distinct().ToListAsync().ConfigureAwait(false);
         var c2 = w.S.Doc.ColumnDefIds[1];
         var column2 = await db.ColumnDefs.Where(c => c.Id == c2).Select(c => c.Code).SingleAsync().ConfigureAwait(false);
-        var text = $"rows from TSR;\ntable Src = {Assert.Single(codes)};\noutput Q: kg = Sum(Src.{column2});";
+        var methodology = await AddMethodologyAsync(db, Assert.Single(codes), column2).ConfigureAwait(false);
+        foreach (var (id, c1Id, c2Id) in new[]
+                 {
+                     (w.SourceVersionId, w.S.Doc.ColumnDefIds[0], w.S.Doc.ColumnDefIds[1]),
+                     (w.TargetVersionId, w.S.TargetColumns["C1"], w.S.TargetColumns["C2"]),
+                 })
+        {
+            var column = await db.ColumnDefs
+                .Where(c => c.Code == "BSR" && db.TableDefs.Any(t => t.Id == c.TableDefId && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == id)))
+                .Select(c => new { c.Id, c.TableDefId }).SingleAsync().ConfigureAwait(false);
+            await InDraftAsync(db, id, async () =>
+            {
+                db.CalculationBindings.Add(new CalculationBinding(column.TableDefId, column.Id, methodology, "Q", "{}"));
+
+                // Without any dependency nothing says what the formula of C2 reads, and then every month counts.
+                var ofC2 = await db.FormulaDefs.Where(f => f.ColumnDefId == c2Id).Select(f => new { f.Id, f.TableDefId }).SingleAsync().ConfigureAwait(false);
+                db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+                    ofC2.Id, dependsOnKind: 0, ofC2.TableDefId, rowKey: null, c1Id, filterJson: null, periodOffset: null, sortOrder: 1));
+                await db.SaveChangesAsync().ConfigureAwait(false);
+                return await db.Database.ExecuteSqlAsync(
+                    $"""
+                     DELETE d FROM cfg.FormulaDependency AS d JOIN cfg.FormulaDef AS f ON f.Id = d.FormulaDefId WHERE f.TableDefId = {column.TableDefId};
+                     DELETE FROM cfg.FormulaDef WHERE TableDefId = {column.TableDefId};
+                     UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Calculated} WHERE Id = {column.Id};
+                     """).ConfigureAwait(false);
+            }).ConfigureAwait(false);
+        }
+    }
+
+    /// <summary>One more table of the new version with rows of each month, and a script that reads it and fills a new column of the second sheet.</summary>
+    private async Task<(int Read, int Filled)> AddTableWithScriptAsync(FromMonthWorld w, string code)
+    {
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var name = new LocalizedText(new Dictionary<string, string> { ["en"] = code });
+        var methodology = await AddMethodologyAsync(db, code, "V").ConfigureAwait(false);
+        var reader = await db.TableDefs
+            .Where(t => t.Code == "TSR" && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == w.TargetVersionId))
+            .Select(t => t.Id).SingleAsync().ConfigureAwait(false);
+        return await InDraftAsync(db, w.TargetVersionId, async () =>
+        {
+            var table = new TableDef(w.S.TargetSheetDefId, EcrCode.Create(code), name, 20, TableLayoutKind.Static, TableRowMode.Fixed);
+            db.TableDefs.Add(table);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            var read = new ColumnDef(table.Id, EcrCode.Create("V"), name, 1, CellDataType.Calculated);
+            var filled = new ColumnDef(reader, EcrCode.Create("B" + code), name, 20, CellDataType.Calculated);
+            db.ColumnDefs.AddRange(read, filled);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            db.CalculationBindings.Add(new CalculationBinding(reader, filled.Id, methodology, "Q", "{}"));
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            return (read.Id, filled.Id);
+        }).ConfigureAwait(false);
+    }
+
+    /// <summary>A published script of the second sheet that adds up a column.</summary>
+    private static async Task<int> AddMethodologyAsync(EcrDbContext db, string table, string column)
+    {
+        var text = $"rows from TSR;\ntable Src = {table};\noutput Q: kg = Sum(Src.{column});";
         var compiled = ScriptCompiler.Compile(text, new ScriptCompileOptions(NumericMode.Strict, IsLibrary: false));
         Assert.True(compiled.IsSuccess, string.Join("; ", compiled.Diagnostics.Select(d => d.Message)));
         var name = new LocalizedText(new Dictionary<string, string> { ["en"] = "Own rows" });
@@ -252,31 +454,6 @@ public sealed partial class ApprovedMarkForecastTests
         db.MethodologyOutputs.Add(output);
         db.MethodologyReadTables.AddRange(compiled.Script!.ReadTables.Select(code => new MethodologyReadTable(version.Id, code)));
         await db.SaveChangesAsync().ConfigureAwait(false);
-        foreach (var (id, c1Id, c2Id) in new[]
-                 {
-                     (w.SourceVersionId, w.S.Doc.ColumnDefIds[0], w.S.Doc.ColumnDefIds[1]),
-                     (w.TargetVersionId, w.S.TargetColumns["C1"], w.S.TargetColumns["C2"]),
-                 })
-        {
-            var column = await db.ColumnDefs
-                .Where(c => c.Code == "BSR" && db.TableDefs.Any(t => t.Id == c.TableDefId && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId == id)))
-                .Select(c => new { c.Id, c.TableDefId }).SingleAsync().ConfigureAwait(false);
-            await InDraftAsync(db, id, async () =>
-            {
-                db.CalculationBindings.Add(new CalculationBinding(column.TableDefId, column.Id, methodology.Id, "Q", "{}"));
-
-                // Without any dependency nothing says what the formula of C2 reads, and then every month counts.
-                var ofC2 = await db.FormulaDefs.Where(f => f.ColumnDefId == c2Id).Select(f => new { f.Id, f.TableDefId }).SingleAsync().ConfigureAwait(false);
-                db.FormulaDependencies.Add(FormulaDependency.ForFormula(
-                    ofC2.Id, dependsOnKind: 0, ofC2.TableDefId, rowKey: null, c1Id, filterJson: null, periodOffset: null, sortOrder: 1));
-                await db.SaveChangesAsync().ConfigureAwait(false);
-                return await db.Database.ExecuteSqlAsync(
-                    $"""
-                     DELETE d FROM cfg.FormulaDependency AS d JOIN cfg.FormulaDef AS f ON f.Id = d.FormulaDefId WHERE f.TableDefId = {column.TableDefId};
-                     DELETE FROM cfg.FormulaDef WHERE TableDefId = {column.TableDefId};
-                     UPDATE cfg.ColumnDef SET DataType = {(byte)CellDataType.Calculated} WHERE Id = {column.Id};
-                     """).ConfigureAwait(false);
-            }).ConfigureAwait(false);
-        }
+        return methodology.Id;
     }
 }
