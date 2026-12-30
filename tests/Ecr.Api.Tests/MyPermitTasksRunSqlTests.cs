@@ -80,11 +80,18 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
         var (_, before) = await CostAsync(kit, 2).ConfigureAwait(true);
 
         await kit.AddOtherProjectsAsync(400).ConfigureAwait(true);
-        var (_, after) = await CostAsync(kit, 2).ConfigureAwait(true);
-        output.WriteLine($"{before} pages, with 400 other projects {after}");
+        try
+        {
+            var (_, after) = await CostAsync(kit, 2).ConfigureAwait(true);
+            output.WriteLine($"{before} pages, with 400 other projects {after}");
 
-        // The table of months is read once, so its own few pages may be added.
-        Assert.True(after - before < 300, $"{before} pages before, {after} with 400 other projects.");
+            // The table of months is read once, so its own few pages may be added.
+            Assert.True(after - before < 300, $"{before} pages before, {after} with 400 other projects.");
+        }
+        finally
+        {
+            await kit.RemoveOtherProjectsAsync().ConfigureAwait(true);
+        }
     }
 
     /// <summary>
