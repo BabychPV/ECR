@@ -236,8 +236,8 @@ public sealed partial class MyPermitTasksApiTests
             await kit.ShowOwnDocumentsOnlyAsync().ConfigureAwait(true);
         }
 
-        // Both permits stand in the month before, and the role of the reader opens the current one.
-        var reader = await kit.LimitedUserAsync("month").ConfigureAwait(true);
+        // Both permits stand in the month before. An owner reads the months of their role; for who takes part that role opens only the current one.
+        var reader = await kit.LimitedUserAsync(how == "owner" ? "nothing" : "month").ConfigureAwait(true);
         var all = await kit.UserAsync(["Registry.View", "Registry.EditData", "Document.View", "Document.ViewAll"], project: true).ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         await Kit.ManyAskAsync(app).ConfigureAwait(true);
