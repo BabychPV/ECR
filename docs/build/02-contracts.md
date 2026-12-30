@@ -6757,7 +6757,9 @@ public sealed class NotFoundException(string errorCode, string message)
 > **`GET /jobs?mine=true` — межа доступу, а не фільтр зручності** (`BE-08`,
 > `Q-156`). Параметри переліку: `state` (`Queued`, `Running`, `Succeeded`,
 > `Failed`, `Cancelled`), `code` (тип задачі), `mine`, `limit` (1…50),
-> `hideRoutine` (без успішних `IFormulaRecalculationJob` — шухляда «Мої задачі»).
+> `hideRoutine` (шухляда «Мої задачі»). ✎ F390: разом із `mine` лишає все, про що людина просила (`itg.JobRequest`), а з
+> поставленого від її імені після збереження — лише те, що чекає, виконується або провалилося; без `mine` — без успішних
+> `IFormulaRecalculationJob`. `mine` — поставлені від імені людини і ті, про які вона просила, хоч би хто поставив їх першим.
 >
 > ⛔ `hideRoutine` (F4-01, audit-9): кожне автозбереження після старту попереднього
 > прогону додає рядок перерахунку формул, а стеля 50 застосовується ДО клієнтського

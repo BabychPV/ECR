@@ -16,7 +16,7 @@ public sealed class ListSourceEntitiesResponseShapeTests
     private static readonly string[] Allowed =
     [
         "id", "code", "displayName", "entityPath", "transport", "isActive", "lastRun", "oldestGap",
-        "dataSourceId", "dataSourceCode", "onMissingInSource", "validFromAttribute", "validToAttribute",
+        "dataSourceId", "dataSourceCode", "collectsNothing", "onMissingInSource", "validFromAttribute", "validToAttribute",
         "validToInclusive", "registryDefId",
         // D-597: вид сутності й власник — не секрет, потрібні вкладці Entities.
         "kind", "ownerEntityId",

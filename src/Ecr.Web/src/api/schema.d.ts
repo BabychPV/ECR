@@ -63277,6 +63277,11 @@ export interface components {
         SourceEntityStatus: {
             /** @description Код у джерелі. */
             code: string;
+            /**
+             * @description F391: a collection of this entity would read nothing: a template or a view without a registry, events and mapped columns.
+             * @default false
+             */
+            collectsNothing: boolean;
             /** @description Код цього з'єднання. */
             dataSourceCode: string;
             /**

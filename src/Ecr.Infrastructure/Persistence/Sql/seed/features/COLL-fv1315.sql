@@ -8,8 +8,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'err.ECR-REQ-0422.collectionScheduleDependencyOtherSource', N'kz', N'Жоспар тек сол қосылымның жоспарына тәуелді бола алады.'),
     (N'err.ECR-REQ-0422.collectionScheduleDependencyCycle', N'ru', N'Эта зависимость замкнула бы цикл: другое расписание уже зависит от этого.'),
     (N'err.ECR-REQ-0422.collectionScheduleDependencyCycle', N'kz', N'Бұл тәуелділік циклді тұйықтайды: екінші жоспар бұған әлдеқашан тәуелді.'),
-    (N'jobs.collectionDependencyWaiting', N'ru', N'Сущность {sourceEntityId}: пропуск, ожидается успешный прогон расписания {dependsOn}'),
-    (N'jobs.collectionDependencyWaiting', N'kz', N'{sourceEntityId} нысаны: өткізілді, {dependsOn} жоспарының сәтті іске қосылуы күтілуде')
+    (N'jobs.collectionDependencyWaiting', N'ru', N'На этот раз ничего не прочитано: расписание, которое должно сработать первым, ещё не выполнилось успешно. Следующий запуск попробует снова.'),
+    (N'jobs.collectionDependencyWaiting', N'kz', N'Бұл жолы ештеңе оқылмады: алдымен орындалуы тиіс жоспар әлі сәтті аяқталған жоқ. Келесі іске қосу қайта көреді.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -22,7 +22,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-REQ-0422.collectionScheduleDependencyNotFound', N'en', N'The schedule this one should depend on does not exist.', 1),
     (N'err.ECR-REQ-0422.collectionScheduleDependencyOtherSource', N'en', N'A schedule can depend only on a schedule of the same connection.', 1),
     (N'err.ECR-REQ-0422.collectionScheduleDependencyCycle', N'en', N'This dependency would close a cycle: the other schedule already depends on this one.', 1),
-    (N'jobs.collectionDependencyWaiting', N'en', N'Entity {sourceEntityId}: skipped, waiting for a successful run of schedule {dependsOn}', 1)
+    (N'jobs.collectionDependencyWaiting', N'en', N'Nothing was read this time: the schedule that has to run first has not succeeded yet. The next run tries again.', 1)
     -- ru/kz — окремою порцією `I18N` (COLL:fv1315).
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

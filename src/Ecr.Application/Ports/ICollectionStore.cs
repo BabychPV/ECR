@@ -37,6 +37,14 @@ public interface ICollectionStore
     /// </summary>
     public Task<bool> HasSyncedKeysAsync(int sourceEntityId, CancellationToken ct);
 
+    /// <summary>
+    /// Whether a collection of this entity would read nothing: a template or a view without a registry, an active event map and mapped
+    /// columns (F391). A calculation stream reads such a view by its own synchronisation.
+    /// </summary>
+    /// <param name="entity">The entity.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<bool> CollectsNothingAsync(SourceEntity entity, CancellationToken ct);
+
     /// <summary>Source — it determines the transport. The transport choice is a setting, not a code branch (FR-11.2).</summary>
     public Task<DataSource?> FindDataSourceAsync(int dataSourceId, CancellationToken ct);
 
@@ -385,6 +393,9 @@ public interface ICollectionStore
 /// <param name="ReadElsewhereFailed">
 /// F369: <c>ReadElsewhereAt</c> is the moment of a try that failed: a calculation stream keeps one time only, that of its last try.
 /// </param>
+/// <param name="CollectsNothing">
+/// F391: a collection of this entity would read nothing: a template or a view without a registry, events and mapped columns.
+/// </param>
 /// <remarks>
 /// ⚠ The four sync policy fields are mandatory: <c>PUT …/registry/policy</c> is
 /// a full replacement, and the form must start from the CURRENT policy, not from the default
@@ -414,7 +425,8 @@ public sealed record SourceEntityStatus(
     bool RemovalBlocked = false,
     bool ScheduleOff = false,
     DateTime? ReadElsewhereAt = null,
-    bool ReadElsewhereFailed = false);
+    bool ReadElsewhereFailed = false,
+    bool CollectsNothing = false);
 
 /// <summary>What a collection entity writes to.</summary>
 public enum SourceEntityTargetKind

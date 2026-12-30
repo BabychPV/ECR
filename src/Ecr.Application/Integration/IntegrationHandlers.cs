@@ -77,7 +77,7 @@ public sealed class CollectFromSourceHandler(
         // неіснуючу сутність, завершилася б помилкою через хвилину, і
         // користувач шукав би причину в джерелі, а не в номері, який щойно
         // ввів.
-        _ = await sources.FindSourceEntityAsync(sourceEntityId, ct).ConfigureAwait(false)
+        var entity = await sources.FindSourceEntityAsync(sourceEntityId, ct).ConfigureAwait(false)
             ?? throw new NotFoundException(
                 ErrorCodes.SourceEntityNotFound,
                 $"Сутності джерела {sourceEntityId} немає або вона вимкнена.",
@@ -87,8 +87,22 @@ public sealed class CollectFromSourceHandler(
                     ["id"] = sourceEntityId.ToString(CultureInfo.InvariantCulture),
                 });
 
+        // F391: such a job reads nothing and ends as "Succeeded".
+        if (await sources.CollectsNothingAsync(entity, ct).ConfigureAwait(false))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                $"A collection of source entity {entity.Code} would read nothing.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.sourceEntityNothingToRead",
+                    ["code"] = entity.Code,
+                });
+        }
+
         return await jobs
             .EnqueueAsync<ICollectionJob>(new CollectionTask(sourceEntityId, from, to, Manual: true), ct, profile.UserId)
+            .AskedByAsync(jobs, profile.UserId, ct)
             .ConfigureAwait(false);
     }
 
@@ -252,7 +266,8 @@ public sealed class GetJobStatusHandler(
         {
             createdByUserId ??= await jobs.GetCreatedByUserIdAsync(jobId, ct).ConfigureAwait(false);
 
-            if (createdByUserId != userId)
+            // F390: the job of another person (or of the system) that this one asked for too is theirs to follow; read only where it is refused otherwise.
+            if (createdByUserId != userId && !await jobs.WasAskedByAsync(jobId, userId, ct).ConfigureAwait(false))
             {
                 throw new AccessDeniedException(
                     "ECR-AUTH-0403", $"Permission {Permission} required.",
@@ -261,6 +276,22 @@ public sealed class GetJobStatusHandler(
                         ["messageKey"] = "err.ECR-AUTH-0403.jobNotYours",
                         ["permission"] = Permission,
                     });
+            }
+        }
+
+        // Of a job whose document the person may no longer read only the state is told. The author is asked about it at the end: the
+        // progress of a running job is polled, and it names nothing.
+        if (createdByUserId != userId || status.State is not ("Queued" or "Running"))
+        {
+            var content = new JobContentByRight(access, profile);
+            await content.ReadAsync([status.DocumentId], ct).ConfigureAwait(false);
+            if (content.Hides(status.DocumentId, projectId: null))
+            {
+                return status with
+                {
+                    Message = null, Error = null, ResultUrl = null, CreatedByUserId = createdByUserId,
+                    EffectiveState = JobCompletionWarning.EffectiveStateOf(status.State, status.Message),
+                };
             }
         }
 
@@ -618,6 +649,9 @@ public sealed class ListJobsHandler(
         var items = await jobs.ListRecentAsync(filter with { Before = cursor }, limit ?? MaxLimit, ct).ConfigureAwait(false);
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+        var content = new JobContentByRight(access, profile);
+        await content.ReadAsync(items.Select(i => i.DocumentId), ct).ConfigureAwait(false);
+        items = [.. items.Select(content.Shown)];
 
         // The same rule as in the state of one job; the limits of all documents of the page are read once, together.
         var months = new JobMonthsByRight(access, profile, documents);
@@ -826,6 +860,9 @@ public sealed class RestartJobHandler(
                     ["jobId"] = jobId,
                 });
         }
+
+        // F390: who has repeated it sees how it ends, whoever queued it first.
+        await jobs.MarkAskedAsync(jobId, userId, ct).ConfigureAwait(false);
 
         // ⛔ R9-F3 / F3-02: хто ініціював повтор — доти не писалось ніде (імпорт пише комірки від
         // імені автора з payload). Після успішного перезапуску, як і решта подій безпеки.

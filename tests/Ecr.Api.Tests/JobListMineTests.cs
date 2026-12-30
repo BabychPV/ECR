@@ -49,7 +49,7 @@ namespace Ecr.Api.Tests;
 /// стовпці.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class JobListMineTests(SqlServerFixture sql)
+public sealed partial class JobListMineTests(SqlServerFixture sql)
 {
     private const string Password = "Api-Job-List-Mine-2026!";
 
@@ -219,7 +219,7 @@ public sealed class JobListMineTests(SqlServerFixture sql)
     }
 
     /// <summary>The messages of the own jobs and the commands sent under the trace of this one request.</summary>
-    private static async Task<(List<string> Shown, List<string> Commands)> CommandsOfAsync(HttpClient client)
+    private static async Task<(List<string> Shown, List<string> Commands)> CommandsOfAsync(HttpClient client, bool hideRoutine = false)
     {
         var trace = ActivityTraceId.CreateRandom();
         var commands = new List<string>();
@@ -239,7 +239,7 @@ public sealed class JobListMineTests(SqlServerFixture sql)
         }
 
         using var counter = new SqlClientCommandCounter(new CommandTally(), Mine);
-        using var request = new HttpRequestMessage(HttpMethod.Get, "/api/v1/jobs?mine=true&hideRoutine=false");
+        using var request = new HttpRequestMessage(HttpMethod.Get, $"/api/v1/jobs?mine=true&hideRoutine={(hideRoutine ? "true" : "false")}");
         request.Headers.Add("traceparent", $"00-{trace}-{ActivitySpanId.CreateRandom()}-01");
         using var response = await client.SendAsync(request).ConfigureAwait(false);
         var body = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
@@ -471,6 +471,8 @@ public sealed class JobListMineTests(SqlServerFixture sql)
             await AddJobAsync(author.UserId, recalcCode, "Succeeded", now.AddMinutes(-8).AddSeconds(i))
                 .ConfigureAwait(true);
         }
+
+        await AskAsync(author.UserId, exportId).ConfigureAwait(true);
 
         // ⛔ Сама вада: без `hideRoutine` стеля 50 заповнена успішними перерахунками, і експорт
         // у відповідь не потрапляє. Якщо цей рядок почервоніє — стеля чи порядок змінились, і
