@@ -79,7 +79,7 @@ public sealed record TableSliceDto(
     public int MaxHeaderGroupDepth { get; init; } = ColumnHeaderGroupDef.MaxDepth;
 
     /// <summary>
-    /// Версія шаблону, з якої ці стовпці (версія місяця цієї таблиці). Клієнт повертає її з кожною зміною таблиці — F381.
+    /// Template version these columns are of (the one of the month of this table). The client sends it back with every change of the table (F381).
     /// </summary>
     public int? TemplateVersionId { get; init; }
 

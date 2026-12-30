@@ -70,7 +70,7 @@ public sealed class CreateRowHandler(
     /// <param name="requestedKey">Бажаний ключ; <c>null</c> — згенерувати.</param>
     /// <param name="profile">Профіль доступу.</param>
     /// <param name="ct">Токен скасування.</param>
-    /// <param name="shownVersionId">Версія шаблону, яку показує сторінка; <c>null</c> — не звіряється (F381).</param>
+    /// <param name="shownVersionId">Template version the page shows; <c>null</c> - not compared (F381).</param>
     public async Task<CreateRowResult> CreateAsync(long documentId, long tableInstanceId, RowKey? requestedKey,
                                                    AccessProfile profile, CancellationToken ct, int? shownVersionId = null)
     {

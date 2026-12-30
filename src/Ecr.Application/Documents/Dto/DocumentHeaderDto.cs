@@ -49,7 +49,7 @@ public sealed record DocumentHeaderFieldDto(
 /// перерахунок має право писати (річний документ HSE401 — до 12). Порожньо — правка нічого не змінила або писати
 /// нікуди; <c>null</c> — відповідь <c>GET</c> (читання задач не ставить).
 /// </param>
-/// <param name="TemplateVersionId">Версія шаблону цих полів — клієнт повертає її в наступному <c>PATCH</c>.</param>
+/// <param name="TemplateVersionId">Template version of these fields; the client sends it back with the next <c>PATCH</c>.</param>
 /// <remarks>
 /// ⛔ Без цього поля клієнт не знав, коли формули над <c>HDR.*</c> перераховано: відповідь казала «збережено», а
 /// обчислені комірки на екрані лишалися старими до F9. Тепер шапка стежить за кожною задачею тим самим слідкувачем,
@@ -74,8 +74,8 @@ public sealed record HeaderRecalculationJobDto(string JobId, int PeriodKey);
 /// чужої правки (enterprise-аудит, <c>C2</c>).
 /// </param>
 /// <param name="TemplateVersionId">
-/// Версія шаблону, поля якої показує сторінка (<c>templateVersionId</c> з <c>GET …/header</c>). Документ уже на іншій —
-/// <c>409 ECR-DOC-4091</c> (<c>structureChanged</c>), нічого не записано. Без поля версія не звіряється.
+/// Template version whose fields the page shows (<c>templateVersionId</c> of <c>GET …/header</c>). The document is on another one:
+/// <c>409 ECR-DOC-4091</c> (<c>structureChanged</c>), nothing is written. Without the field the version is not compared.
 /// </param>
 public sealed record PatchDocumentHeaderRequest(
     IReadOnlyList<PatchHeaderField> Fields, string BaseVersion, int? TemplateVersionId = null);

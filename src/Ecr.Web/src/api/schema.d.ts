@@ -48087,8 +48087,8 @@ export interface components {
             tableInstanceId: number;
             /**
              * Format: int32
-             * @description Версія шаблону, яку показує сторінка (`templateVersionId` зрізу). Таблиця вже на іншій — `409 ECR-DOC-4091`
-             *     (`structureChanged`), рядка не додано. Без поля версія не звіряється.
+             * @description Template version the page shows (`templateVersionId` of the slice). The table is on another one: `409 ECR-DOC-4091`
+             *     (`structureChanged`), no row is added. Without the field the version is not compared.
              */
             templateVersionId?: null | number;
         };
@@ -49058,7 +49058,7 @@ export interface components {
             recalculationJobs?: null | components["schemas"]["HeaderRecalculationJobDto"][];
             /**
              * Format: int32
-             * @description Версія шаблону цих полів — клієнт повертає її в наступному `PATCH`.
+             * @description Template version of these fields; the client sends it back with the next `PATCH`.
              */
             templateVersionId?: null | number;
             /**
@@ -55174,9 +55174,9 @@ export interface components {
             scope?: null | components["schemas"]["CellStyleScope"];
             /**
              * Format: int32
-             * @description Версія шаблону, яку показує сторінка (`templateVersionId` зрізу цієї таблиці). Дані вже на іншій —
-             *     `409 ECR-DOC-4091` (`structureChanged`), нічого не записано. Без поля версія не звіряється: після переведення проєкту
-             *     на іншу версію оформлення може лягти в стовпець із тим самим кодом, але іншим змістом.
+             * @description Template version the page shows (`templateVersionId` of the slice of this table). The data is on another one:
+             *     `409 ECR-DOC-4091` (`structureChanged`), nothing is written. Without the field the version is not compared: after the project
+             *     is moved to another version, the colour may go to a column with the same code and another meaning.
              */
             templateVersionId?: null | number;
         };
@@ -55244,9 +55244,9 @@ export interface components {
             tableInstanceId: number;
             /**
              * Format: int32
-             * @description Версія шаблону, яку показує сторінка (`templateVersionId` зрізу цієї таблиці). Дані вже на іншій —
-             *     `409 ECR-DOC-4091` (`structureChanged`), нічого не записано. Без поля версія не звіряється: після переведення проєкту
-             *     на іншу версію число може лягти в стовпець із тим самим кодом, але іншим змістом.
+             * @description Template version the page shows (`templateVersionId` of the slice of this table). The data is on another one:
+             *     `409 ECR-DOC-4091` (`structureChanged`), nothing is written. Without the field the version is not compared: after the project
+             *     is moved to another version, the number may go to a column with the same code and another meaning.
              */
             templateVersionId?: null | number;
         };
@@ -55298,8 +55298,8 @@ export interface components {
             fields: components["schemas"]["PatchHeaderField"][];
             /**
              * Format: int32
-             * @description Версія шаблону, поля якої показує сторінка (`templateVersionId` з `GET …/header`). Документ уже на іншій —
-             *     `409 ECR-DOC-4091` (`structureChanged`), нічого не записано. Без поля версія не звіряється.
+             * @description Template version whose fields the page shows (`templateVersionId` of `GET …/header`). The document is on another one:
+             *     `409 ECR-DOC-4091` (`structureChanged`), nothing is written. Without the field the version is not compared.
              */
             templateVersionId?: null | number;
         };
@@ -65063,7 +65063,7 @@ export interface components {
             tableInstanceId: number;
             /**
              * Format: int32
-             * @description Версія шаблону, з якої ці стовпці (версія місяця цієї таблиці). Клієнт повертає її з кожною зміною таблиці — F381.
+             * @description Template version these columns are of (the one of the month of this table). The client sends it back with every change of the table (F381).
              */
             templateVersionId?: null | number;
         };

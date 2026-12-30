@@ -81,8 +81,8 @@ public sealed class DeleteRowHandler(
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
     /// <summary>
-    /// Видаляє рядок <paramref name="rowKey"/> екземпляра таблиці; <paramref name="shownVersionId"/> — версія шаблону, яку показує
-    /// сторінка (<c>null</c> — не звіряється, F381).
+    /// Deletes row <paramref name="rowKey"/> of the table instance; <paramref name="shownVersionId"/> - template version the page shows
+    /// (<c>null</c> - not compared, F381).
     /// </summary>
     /// <exception cref="Errors.NotFoundException">
     /// Рядка немає АБО його вже видалено (однакова відповідь), документ чи таблиця недоступні.

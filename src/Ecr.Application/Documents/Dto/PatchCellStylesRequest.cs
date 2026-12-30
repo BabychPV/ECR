@@ -29,9 +29,9 @@ namespace Ecr.Application.Documents.Dto;
 /// items сильніші за scope.
 /// </param>
 /// <param name="TemplateVersionId">
-/// Версія шаблону, яку показує сторінка (<c>templateVersionId</c> зрізу цієї таблиці). Дані вже на іншій —
-/// <c>409 ECR-DOC-4091</c> (<c>structureChanged</c>), нічого не записано. Без поля версія не звіряється: після переведення проєкту
-/// на іншу версію оформлення може лягти в стовпець із тим самим кодом, але іншим змістом.
+/// Template version the page shows (<c>templateVersionId</c> of the slice of this table). The data is on another one:
+/// <c>409 ECR-DOC-4091</c> (<c>structureChanged</c>), nothing is written. Without the field the version is not compared: after the project
+/// is moved to another version, the colour may go to a column with the same code and another meaning.
 /// </param>
 public sealed record PatchCellStylesRequest(
     int PeriodKey,

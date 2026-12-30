@@ -385,7 +385,7 @@ public sealed class CellsController(
 /// <param name="TableInstanceId">Екземпляр таблиці.</param>
 /// <param name="RowKey">Бажаний ключ; <c>null</c> — згенерувати GUID.</param>
 /// <param name="TemplateVersionId">
-/// Версія шаблону, яку показує сторінка (<c>templateVersionId</c> зрізу). Таблиця вже на іншій — <c>409 ECR-DOC-4091</c>
-/// (<c>structureChanged</c>), рядка не додано. Без поля версія не звіряється.
+/// Template version the page shows (<c>templateVersionId</c> of the slice). The table is on another one: <c>409 ECR-DOC-4091</c>
+/// (<c>structureChanged</c>), no row is added. Without the field the version is not compared.
 /// </param>
 public sealed record CreateRowRequest(long TableInstanceId, string? RowKey, int? TemplateVersionId = null);

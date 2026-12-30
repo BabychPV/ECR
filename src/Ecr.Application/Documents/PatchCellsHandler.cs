@@ -1391,7 +1391,7 @@ public sealed partial class PatchCellsHandler(
             .ConfigureAwait(false);
     }
 
-    /// <summary>Період тіла запиту мусить бути періодом екземпляра, а версія, яку показує сторінка, — його версією (F381).</summary>
+    /// <summary>The period of the request is the period of the table instance, and the version the page shows is its version (F381).</summary>
     private static void EnsureAddressMatches(PatchCellsRequest request, TableInstanceRef instance)
     {
         // ⛔ Період із ТІЛА звіряється з періодом екземпляра таблиці
