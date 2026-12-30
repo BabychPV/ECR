@@ -368,7 +368,9 @@ public sealed partial class ReaderMonthMarksTests
 
     /// <summary>
     /// The same, but the table of an entry is gone, as with a removed copy of the sheet: another entry of the table says what it is called today, and if none
-    /// does, the row counts. Mutations: one entry looked at - the first or the second case is red; a table nobody knows taken for another one - the third is.
+    /// does, the row counts. Mutation: a table nobody knows taken for another one - the third case is red. One entry a month would do here, because the only
+    /// name is missing then and the row counts; why two are read is shown by
+    /// <see cref="A_row_added_before_the_table_was_renamed_is_new_though_a_removed_copy_wrote_last_and_another_month_kept_the_name"/>.
     /// </summary>
     /// <param name="newest">The table of the newest entry is gone.</param>
     /// <param name="oldest">The table of the oldest entry is gone.</param>
@@ -589,10 +591,42 @@ public sealed partial class ReaderMonthMarksTests
     }
 
     /// <summary>
+    /// Months on two versions: April kept the old one, so its entry still gives the old name. January moved, and there the table was renamed; its newest entry
+    /// is of a copy of the sheet that was removed since and gives no name at all. Only the older entry of January, of the sheet itself, tells the new one.
+    /// Mutation: the newest entry of a table and month looked at and not the oldest - red. The old name is known then, so nothing says that one is missing.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "table-month-reads")]
+    public async Task A_row_added_before_the_table_was_renamed_is_new_though_a_removed_copy_wrote_last_and_another_month_kept_the_name()
+    {
+        const int Apr = 209604;
+        const long Gone = long.MaxValue;
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await using var db = s.Builder.CreateContext();
+        var renamed = $"NEW{Guid.NewGuid():N}"[..20].ToUpperInvariant();
+        var (table, columns) = await MoveAsync(s, Jan, Feb, Mar);
+        await db.TableDefs.Where(t => t.Id == table).ExecuteUpdateAsync(x => x.SetProperty(t => t.Code, renamed));
+        var april = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+        db.TableInstances.Add(new TableInstance(new PeriodKey(Apr), april, s.Doc.DocumentId, s.Doc.TableDefId, RunAt));
+        await db.SaveChangesAsync();
+        var row = await AddRowAsync(s, "ADDED", EditAt.AddMinutes(-2));
+        await AddEntryAsync(s.Doc.DocumentId, Gone, s.Doc.TableDefId, "COPY", EditAt.AddMinutes(-1));
+        await AddEntryAsync(s.Doc.DocumentId, april, s.Doc.TableDefId, "APRIL", EditAt, Apr);
+        s = s with { Doc = s.Doc with { TableDefId = table }, MonthColumn = columns[s.MonthColumn] };
+        await ReadTableByNameAsync(s with { Doc = s.Doc with { ColumnDefIds = [.. s.Doc.ColumnDefIds.Select(c => columns[c])] }, Common = columns[s.Common] }, "Count(T)");
+        var version = await db.TableDefs.Where(t => t.Id == table).Join(db.SheetDefs, t => t.SheetDefId, x => x.Id, (_, x) => x.TemplateVersionId).SingleAsync();
+
+        var (marked, _) = await JanuaryChangesAsync(s, row, version);
+
+        Assert.Equal(LaterMonths, marked.Split(',', StringSplitOptions.RemoveEmptyEntries).Select(int.Parse).Where(m => m != Apr));
+    }
+
+    /// <summary>
     /// A busy year: 50,000 entries in 41 tables, each at a moment of its own, and an old row is asked for, so every entry of the read table has to be seen.
     /// The server knows nothing of such a document and expects some 50 entries; whatever it expects, each entry is read once and no list of tables anew for
     /// it. One page more for each entry would be 50,000. Mutation: a join to a table variable without <c>HASH</c> - red on SQL Server 2019, which
     /// <c>server-part (core-jobs-…)</c> and <c>lane-affected</c> of CI run; without <c>ECR_TEST_SQL</c> the container is a newer one and proves nothing here.
+    /// Not proven: the <c>HASH</c> of the join to the names of today. Without it this test stays green, as 41 tables fit on one page.
     /// </summary>
     [Fact]
     [Trait("Finding", "table-month-reads")]
