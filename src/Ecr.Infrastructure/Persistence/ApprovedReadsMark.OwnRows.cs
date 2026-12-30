@@ -85,9 +85,7 @@ internal static partial class ApprovedReadsMark
                    .ConfigureAwait(false);
     }
 
-    /// <summary>
-    /// Asks for the readers of all tables of the version, and for the columns they take, at once.
-    /// </summary>
+    /// <summary>Asks for the readers of all tables of the version, and for the columns they take, at once.</summary>
     /// <remarks>No command when it is known already.</remarks>
     /// <param name="runtime">Readers of the tables.</param>
     /// <param name="version">Version of the approved month.</param>
