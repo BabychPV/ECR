@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import type { JSX } from 'react';
 import { MantineProvider } from '@mantine/core';
 import { MemoryRouter } from 'react-router-dom';
-import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
+import { focusManager, QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import { DocumentListFilterBar } from '@/features/documents/DocumentListFilterBar';
 import { useDocumentListFilters } from '@/features/documents/documentListFilters';
 import { testTheme } from '@/test/render';
@@ -26,11 +26,14 @@ const chip = (): string => document.querySelector('[data-stale-filter]')?.parent
 const later = (ms: number): Promise<void> => act(async () => { await vi.advanceTimersByTimeAsync(ms); });
 const count = (what: string): number => asked.filter((url) => url.includes(what)).length;
 
+let client = new QueryClient();
+
 async function show(): Promise<void> {
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
     <MantineProvider theme={testTheme}>
       <MemoryRouter initialEntries={['/?periodKey=202601']}>
-        <QueryClientProvider client={new QueryClient({ defaultOptions: { queries: { retry: false } } })}>
+        <QueryClientProvider client={client}>
           <Page />
         </QueryClientProvider>
       </MemoryRouter>
@@ -51,6 +54,7 @@ beforeEach(() => {
 });
 afterEach(() => {
   cleanup();
+  focusManager.setFocused(undefined);
   vi.useRealTimers();
   vi.unstubAllGlobals();
 });
@@ -84,12 +88,43 @@ describe('F389: the chip above the list follows the recalculation', () => {
     expect([count('/summary'), count('/list')]).toEqual([1, 1]);
   });
 
-  it('it waits for long: not more than two questions a minute, then one, and the list is not read for the same answer', async () => {
+  it('an approved month that nobody recalculates keeps the number for ever: the questions become rare, and the list is not read for the same answer', async () => {
     [summary, stale] = [2, 2];
     await show();
-    await later(600_000);
-    expect(count('/summary')).toBeGreaterThan(5);
-    expect(count('/summary')).toBeLessThanOrEqual(13);
-    expect(count('/list')).toBe(1);
+    await later(3_600_000);
+    expect(count('/summary')).toBeGreaterThan(4);
+    expect(count('/summary')).toBeLessThanOrEqual(10);
+    asked = [];
+    await later(3_600_000);
+    expect(count('/summary')).toBeGreaterThan(3);
+    expect(count('/summary')).toBeLessThanOrEqual(6);
+    expect(count('/list')).toBe(0);
+  });
+
+  it('a hidden tab asks nothing', async () => {
+    [summary, stale] = [2, 2];
+    await show();
+    focusManager.setFocused(false);
+    await later(60_000);
+    asked = [];
+    await later(3_600_000);
+    expect(count('/summary')).toBe(0);
+  });
+
+  it('the own calculation of the person has ended: the number is asked at once, and often again for a while', async () => {
+    [summary, stale] = [2, 2];
+    await show();
+    await later(3_600_000);
+    act(() => { client.setQueryData(['jobs', 'my-tasks'], [{ jobId: '1', jobCode: 'Recalculation', state: 'Running' }]); });
+    await later(1_000);
+    asked = [];
+
+    act(() => { client.setQueryData(['jobs', 'my-tasks'], [{ jobId: '1', jobCode: 'Recalculation', state: 'Succeeded' }]); });
+    await later(1_000);
+    expect(count('/summary')).toBe(1);
+
+    [summary, stale] = [0, 0];
+    await later(40_000);
+    expect(chip()).not.toMatch(/2/);
   });
 });

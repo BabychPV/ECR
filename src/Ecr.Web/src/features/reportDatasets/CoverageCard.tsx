@@ -25,7 +25,7 @@ function OutOfRangeTable({
   readonly rows: readonly DatasetOutOfRangeRows[];
   readonly spec: DatasetSpec;
 }): JSX.Element {
-  // F392: one line for a source; its periods and their rows stand in it, one under another.
+  // F392: a source is named once beside its periods; a period and its number are one row, so a long name can't move the numbers.
   const sources = [...new Set(rows.map((row) => row.sourceOrdinal))];
 
   return (
@@ -42,21 +42,17 @@ function OutOfRangeTable({
           {sources.map((source) => {
             const own = rows.filter((row) => row.sourceOrdinal === source);
 
-            return (
-              <Table.Tr key={source}>
-                <Table.Th scope="row">{sourceTitle(spec, source)}</Table.Th>
-                <Table.Td>
-                  {own.map((row) => (
-                    <div key={row.periodKey}>{periodNameOfKinds(row.periodKey, row.periodKinds)}</div>
-                  ))}
-                </Table.Td>
-                <Table.Td>
-                  {own.map((row) => (
-                    <div key={row.periodKey}>{row.rows}</div>
-                  ))}
-                </Table.Td>
+            return own.map((row, index) => (
+              <Table.Tr key={`${String(source)}-${String(row.periodKey)}`}>
+                {index === 0 && (
+                  <Table.Th scope="rowgroup" rowSpan={own.length} style={{ verticalAlign: 'top' }}>
+                    {sourceTitle(spec, source)}
+                  </Table.Th>
+                )}
+                <Table.Td>{periodNameOfKinds(row.periodKey, row.periodKinds)}</Table.Td>
+                <Table.Td>{row.rows}</Table.Td>
               </Table.Tr>
-            );
+            ));
           })}
         </Table.Tbody>
       </Table>

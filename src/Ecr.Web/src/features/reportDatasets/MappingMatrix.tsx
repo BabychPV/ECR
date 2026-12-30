@@ -314,10 +314,13 @@ const MatrixRow = memo(
 const AddColumnRow = memo(function AddColumnRow({
   columns,
   span,
+  bulk,
   onAdd,
 }: {
   readonly columns: readonly DatasetColumnSpec[];
+  /** Columns of the table after the name and the type. */
   readonly span: number;
+  readonly bulk: boolean;
   readonly onAdd: (column: DatasetColumnSpec) => void;
 }): JSX.Element {
   const [newCode, setNewCode] = useState('');
@@ -339,6 +342,7 @@ const AddColumnRow = memo(function AddColumnRow({
   return (
     <Table.Tfoot>
       <Table.Tr>
+        {bulk && <Table.Td />}
         <Table.Td>
           <TextInput
             size="xs"
@@ -411,6 +415,9 @@ function useDrawnRows(total: number): number {
   return complete ? total : Math.min(drawn, total);
 }
 
+/** The bar, the table and the head of the application fit into one window; the pinned heading does not cover a cell that gets the focus. */
+const MatrixScrollStyle = { maxHeight: 'max(320px, calc(100dvh - 260px))', overflowY: 'auto', position: 'relative', scrollPaddingTop: 48 } as const;
+
 /**
  * The table body and the «new column» row. The description is taken from the store, not from props.
  *
@@ -418,9 +425,6 @@ function useDrawnRows(total: number): number {
  * despite the row `memo` (measured: moving one column out of 532 — ~2 s). While the description came as a table prop, any
  * change of it redrew the table itself. Now the table (the shell) stays in place, and only the body picks up a description change.
  */
-/** The bar, the table and the head of the application fit into one window; the pinned heading does not cover a cell that gets the focus. */
-const MatrixScrollStyle = { maxHeight: 'max(320px, calc(100dvh - 260px))', overflowY: 'auto', position: 'relative', scrollPaddingTop: 48 } as const;
-
 const MatrixBody = memo(function MatrixBody({
   store,
   titles,
@@ -485,7 +489,7 @@ const MatrixBody = memo(function MatrixBody({
           </Table.Tr>
         )}
       </Table.Tbody>
-      {!readOnly && <AddColumnRow columns={spec.columns} span={spec.sources.length + 1 + (bulk ? 1 : 0)} onAdd={onAddColumn} />}
+      {!readOnly && <AddColumnRow columns={spec.columns} span={spec.sources.length + 1} bulk={bulk} onAdd={onAddColumn} />}
     </>
   );
 });

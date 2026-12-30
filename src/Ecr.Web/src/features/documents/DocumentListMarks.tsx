@@ -27,28 +27,34 @@ function isPartlyHidden(document: IssueSource): boolean {
   return document.resultsStaleUndetermined === 'PartiallyHidden' || document.modifiedAt === null || document.modifiedAt === undefined;
 }
 
-/** The issue mark of a list row and of a board card: a pill with the number, "0" or "—" with the reason. */
-export function DocumentIssues({ document, hideZero = false }: { readonly document: IssueSource; readonly hideZero?: boolean }): JSX.Element | null {
+/**
+ * The issue mark of a list row and of a board card: a pill with the number, "0" or "—" with the reason. A card has no heading "Issues"
+ * above the mark, so there (`card`) it names itself, an unknown number is told in words, and an exact zero is left out.
+ */
+export function DocumentIssues({ document, card = false }: { readonly document: IssueSource; readonly card?: boolean }): JSX.Element | null {
   const total = documentIssueTotal(document);
   if (total === null) {
+    const hidden = isPartlyHidden(document);
+    const words = hidden ? t('documents.board.issuesHidden') : t('documents.board.issuesNotChecked');
+
     return (
-      <Hint label={isPartlyHidden(document) ? t('documents.issuesHidden') : t('documents.issuesNotChecked')} focusable>
-        <Text span size="sm" c="dimmed" data-issues-unknown="">
-          —
+      <Hint label={hidden ? t('documents.issuesHidden') : t('documents.issuesNotChecked')} focusable>
+        <Text span size={card ? 'xs' : 'sm'} c="dimmed" data-issues-unknown="">
+          {card ? words : '—'}
         </Text>
       </Hint>
     );
   }
   const inexact = inexactNumber(document);
   if (total === 0 && inexact === null) {
-    return hideZero ? null : (
+    return card ? null : (
       <Text size="sm" c="dimmed">
         {formatNumber(0)}
       </Text>
     );
   }
 
-  return <IssueCount errors={document.errorCount ?? 0} warnings={document.warningCount ?? 0} inexact={inexact} />;
+  return <IssueCount errors={document.errorCount ?? 0} warnings={document.warningCount ?? 0} inexact={inexact} named={card || inexact !== null} />;
 }
 
 /** Why the number is not exact: a few words beside it, the reason and what to do in the hint. */
@@ -72,9 +78,9 @@ function inexactNumber(document: IssueSource): InexactNumber | null {
 
 /**
  * Number of issues — a "pill", as in the mockup (`.count.bad`): red when any of them blocks submission. A number that is not exact has
- * words beside it, not a "+": the plus did not say what it means.
+ * words beside it, not a "+": the plus did not say what it means. It is `named` then ("Issues: 2"): "2 more in the document" read as two more.
  */
-function IssueCount({ errors, warnings, inexact }: { readonly errors: number; readonly warnings: number; readonly inexact: InexactNumber | null }): JSX.Element {
+function IssueCount({ errors, warnings, inexact, named }: { readonly errors: number; readonly warnings: number; readonly inexact: InexactNumber | null; readonly named: boolean }): JSX.Element {
   const quiet = errors + warnings === 0 ? toneFills.muted : toneFills.warning;
   const numbers = t('documents.issuesHint', { errors, warnings });
 
@@ -92,7 +98,7 @@ function IssueCount({ errors, warnings, inexact }: { readonly errors: number; re
       {formatNumber(errors + warnings)}
     </Badge>
   );
-  if (inexact === null) {
+  if (!named) {
     return (
       <Hint label={numbers} focusable>
         {pill}
@@ -101,12 +107,19 @@ function IssueCount({ errors, warnings, inexact }: { readonly errors: number; re
   }
 
   return (
-    <Hint label={`${numbers}. ${inexact.reason}`} focusable>
+    <Hint label={inexact === null ? numbers : `${numbers}. ${inexact.reason}`} focusable>
       <Group component="span" display="inline-flex" gap="xs" wrap="wrap">
-        {pill}
-        <Text span size="xs" c="dimmed" data-issues-inexact="">
-          {inexact.words}
-        </Text>
+        <Group component="span" display="inline-flex" gap="xs" wrap="wrap">
+          <Text span size="xs" c="dimmed" data-issues-label="">
+            {t('documents.issuesLabel')}
+          </Text>
+          {pill}
+        </Group>
+        {inexact !== null && (
+          <Text span size="xs" c="dimmed" data-issues-inexact="">
+            {inexact.words}
+          </Text>
+        )}
       </Group>
     </Hint>
   );
