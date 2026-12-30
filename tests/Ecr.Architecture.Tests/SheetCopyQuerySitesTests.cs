@@ -103,6 +103,9 @@ public sealed partial class SheetCopyQuerySitesTests
             "fx-binding-change-marks-months: calculated months - the state of the original and of every copy that has the table; the refusal reads the "
             + "original and every copy, each line carries SheetCopyId",
         // ── лише оригінал (Q5: інтеграція, збір, події джерел, дозволи) ──
+        ["src/Ecr.Infrastructure/Jobs/AddedOrDeletedRows.cs"] =
+            "today's code of a table by the id of the instance an entry names. Scripts read rows of the original only (ScriptRuntime.LoadAliasAsync), but an "
+            + "edit of a copy marks its sheet like one of the original, so a new row of a copy counts too: a month is marked too often, never too seldom",
         ["src/Ecr.Infrastructure/Jobs/SourceFeeds.cs"] = "what a source feeds: the originals only, a collection writes no copies",
         ["src/Ecr.Infrastructure/Jobs/SourceRefreshJob.cs"] = "names of the sources that the rows of a table ask: the originals only, a collection writes no copies",
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = "запис у екземпляр копії відхиляється",

@@ -409,6 +409,19 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests(SqlServerFixture 
     }
 
     /// <summary>
+    /// The library is not there, so nobody knows what its function takes; what the script gives it is still seen. Mutation: <c>OfMissingLibrary</c> without
+    /// what goes into it - the first case is red.
+    /// </summary>
+    [Theory]
+    [Trait("Finding", "table-month-reads")]
+    [InlineData("row.Hours[3]", true)]
+    [InlineData("row.Hours[period.Month]", false)]
+    public void What_goes_into_a_missing_library_is_read_for_its_month(string given, bool otherMonth)
+        => Assert.Equal(otherMonth, RecalculationJob.ReadsOtherMonths(
+            Ecr.Scripting.ScriptCompiler.Compile(
+                $"import NOT_THERE; rows from T1; output O1 : t = NOT_THERE.f({given});", new Ecr.Scripting.ScriptCompileOptions(NumericMode.Strict, false)).Script!));
+
+    /// <summary>
     /// A script that names the column of February by its code reads February in every month it is calculated in, so an edit of February wakes
     /// them all. The number of one that fills the column of February is shown in February only, and nothing else is woken, unless
     /// another methodology takes it in every month or a column of another month has the code of an output. F179: with a table per month

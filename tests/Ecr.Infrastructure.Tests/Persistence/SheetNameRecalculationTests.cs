@@ -42,6 +42,7 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
 
     /// <summary>A month column of the year layout; only the structure has it.</summary>
     private const int MonthColumnId = 930_000_002;
+    private const int CommonColumnId = MonthColumnId + 1;
     private static readonly DateTime Now = new(2026, 3, 20, 6, 0, 0, DateTimeKind.Utc);
 
     [Fact]
@@ -147,30 +148,66 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
     /// A new row with nothing in it, in a table without defaults: in a year layout another month may count the rows, and only the job of the formulas tells it.
     /// A formula column that is filled for a new row (the name of the sheet) does not tell them: it is no input. Mutations: no cell of the row is named when it
     /// has no default - no job, red; the month column named only when nothing else is - the case with the name of the sheet is red.
+    /// A table without month columns is named by its common column; mutation: only month columns are named - its case is red.
+    /// The row of a copy of the sheet is told as one of the original: once too often, never once too few.
     /// </summary>
     /// <param name="expression">Formula of the computed column.</param>
     /// <param name="named">The formula column is named for the new row as well.</param>
+    /// <param name="months">The table has a month column.</param>
+    /// <param name="ofCopy">The row is added to a copy of the sheet.</param>
     [Theory]
-    [InlineData("'fixed'", false)]
-    [InlineData("SHEETNAME()", true)]
+    [InlineData("'fixed'", false, true, false)]
+    [InlineData("SHEETNAME()", true, true, false)]
+    [InlineData("'fixed'", false, false, false)]
+    [InlineData("'fixed'", false, true, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "table-month-reads")]
-    public async Task An_empty_new_row_of_a_year_layout_is_told_to_the_other_months(string expression, bool named)
+    public async Task An_empty_new_row_of_a_year_layout_is_told_to_the_other_months(string expression, bool named, bool months, bool ofCopy)
     {
-        var world = await ArrangeAsync(expression: expression, rowMode: TableRowMode.Dynamic, yearLayout: true);
+        var world = await ArrangeAsync(expression: expression, rowMode: TableRowMode.Dynamic, yearLayout: true, monthColumn: months);
+        var instance = world.Doc.TableInstanceId;
+        if (ofCopy)
+        {
+            var copy = await world.Run(h => h.AddAsync(world.Doc.DocumentId, world.Doc.SheetDefId, default));
+            await AddCopyInstanceAsync(world.Doc, copy.SheetCopyId);
+            instance = Assert.Single(await CopyInstanceIdsAsync(world.Doc, copy.SheetCopyId));
+            world.Jobs.ClearReceivedCalls();
+        }
 
-        var created = await world.CreateRowAsync(world.Doc.TableInstanceId);
+        var created = await world.CreateRowAsync(instance);
 
         Assert.NotNull(created.RecalculationJobId);
         var call = Assert.Single(world.Jobs.ReceivedCalls(), c => c.GetMethodInfo().Name == "EnqueueCoalescedAsync");
         Assert.Equal(typeof(IFormulaRecalculationJob), call.GetMethodInfo().GetGenericArguments()[0]);
         using var payload = JsonDocument.Parse(JsonSerializer.Serialize(call.GetArguments()[1]));
         var cells = payload.RootElement.GetProperty("Cells").EnumerateArray().ToList();
-        int[] expected = named ? [world.Doc.ColumnDefIds[0], MonthColumnId] : [MonthColumnId];
+        var input = months ? MonthColumnId : CommonColumnId;
+        int[] expected = named ? [world.Doc.ColumnDefIds[0], input] : [input];
         Assert.Equal(expected.Order(), cells.Select(c => c.GetProperty("ColumnDefId").GetInt32()).Order());
-        var row = await RowIdAsync(world.Doc, world.Doc.TableInstanceId, created.RowKey.Value);
+        var row = await RowIdAsync(world.Doc, instance, created.RowKey.Value);
         Assert.All(cells, c => Assert.Equal(row, c.GetProperty("RowId").GetInt64()));
+    }
+
+    /// <summary>
+    /// A table of a year layout that has rows of its own in each month: no other month sees the new row, so there is nobody to tell. Mutation: the layout of
+    /// the table not asked - a job, red.
+    /// </summary>
+    /// <param name="layout">Layout of the table.</param>
+    [Theory]
+    [InlineData(TableLayoutKind.Static)]
+    [InlineData(TableLayoutKind.MonthsInRows)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "table-month-reads")]
+    public async Task An_empty_new_row_of_a_table_with_rows_of_each_month_is_told_to_nobody(TableLayoutKind layout)
+    {
+        var world = await ArrangeAsync(expression: "'fixed'", rowMode: TableRowMode.Dynamic, yearLayout: true, layout: layout);
+
+        var created = await world.CreateRowAsync(world.Doc.TableInstanceId);
+
+        Assert.Null(created.RecalculationJobId);
+        Assert.DoesNotContain(world.Jobs.ReceivedCalls(), c => c.GetMethodInfo().Name.StartsWith("Enqueue", StringComparison.Ordinal));
     }
 
     [Fact]
@@ -1019,7 +1056,9 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
             .SingleAsync();
     }
 
-    private async Task<World> ArrangeAsync(string expression = "SHEETNAME()", TableRowMode rowMode = TableRowMode.Fixed, bool yearLayout = false)
+    private async Task<World> ArrangeAsync(
+        string expression = "SHEETNAME()", TableRowMode rowMode = TableRowMode.Fixed, bool yearLayout = false, bool monthColumn = true,
+        TableLayoutKind layout = TableLayoutKind.PerPeriodInstance)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
@@ -1033,7 +1072,7 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
             await db.SaveChangesAsync();
         }
 
-        var snapshot = Snapshot(doc, expression, rowMode, yearLayout);
+        var snapshot = Snapshot(doc, expression, rowMode, yearLayout, monthColumn, layout);
         var metadata = Substitute.For<IMetadataCache>();
         metadata.GetAsync(doc.TemplateVersionId, Arg.Any<CancellationToken>()).Returns(snapshot);
 
@@ -1087,7 +1126,8 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
         return rowId;
     }
 
-    private static TemplateVersionSnapshot Snapshot(TestDocument doc, string expression, TableRowMode rowMode, bool yearLayout)
+    private static TemplateVersionSnapshot Snapshot(
+        TestDocument doc, string expression, TableRowMode rowMode, bool yearLayout, bool monthColumn, TableLayoutKind layout)
     {
         var tag = doc.SheetCode["SHEET".Length..];
 
@@ -1096,7 +1136,7 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
         sheet.SetCopyable(true);
 
         var table = new TableDef(doc.SheetDefId, EcrCode.Create($"TBL{tag}"), Name("Table"), 1,
-            TableLayoutKind.PerPeriodInstance, rowMode);
+            layout, rowMode);
         SetId(table, doc.TableDefId);
 
         var column = new ColumnDef(
@@ -1109,11 +1149,11 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
         if (yearLayout)
         {
             var common = new ColumnDef(doc.TableDefId, EcrCode.Create("NOTE"), Name("Note"), 2, CellDataType.String);
-            SetId(common, MonthColumnId + 1);
+            SetId(common, CommonColumnId);
             var month = new ColumnDef(doc.TableDefId, EcrCode.Create("QTY_M01"), Name("January"), 3, CellDataType.Decimal);
             month.SetMonth(true, 1);
             SetId(month, MonthColumnId);
-            foreach (var input in new[] { common, month })
+            foreach (var input in monthColumn ? new[] { common, month } : [common])
             {
                 table.AddColumn(input);
                 columns[input.Id] = input;

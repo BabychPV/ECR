@@ -1,5 +1,8 @@
 // tests/Ecr.Api.Tests/YearResultInApprovedMonthTests.MonthByTable.cs
+using System.Globalization;
 using System.Net;
+using System.Net.Http.Json;
+using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
@@ -7,6 +10,7 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -107,6 +111,138 @@ public sealed partial class YearResultInApprovedMonthTests
         await PatchCommonAsync(app, worker, w, "T_M01", 5m);
 
         Assert.Equal((2m, 1), ((await NumbersOfMayAsync(w)).Second, await MarksOfMayAsync(w, reader)));
+    }
+
+    /// <summary>
+    /// May is approved and counts the rows of a table; then a row with nothing in it is added, or deleted. The number of May stays, and May is out of date
+    /// without a mark: every month of a year layout has the row, in a table with month columns and in one kept once a year, and its own journal says so.
+    /// </summary>
+    /// <param name="place">The table with the row: with a column per month, or kept once a year.</param>
+    /// <param name="deleted">The row was there when May was approved, and is deleted.</param>
+    [Theory]
+    [Trait("Finding", "table-month-reads")]
+    [InlineData(SharedColumn.BesideMonthColumns, false)]
+    [InlineData(SharedColumn.BesideMonthColumns, true)]
+    [InlineData(SharedColumn.InYearTable, false)]
+    [InlineData(SharedColumn.InYearTable, true)]
+    public async Task An_approved_May_that_counts_the_rows_is_out_of_date_after_a_row_with_nothing_in_it(SharedColumn place, bool deleted)
+    {
+        var w = await ArrangeAsync(place, rowMode: TableRowMode.Mixed);
+        var ofYear = place == SharedColumn.InYearTable;
+        var instance = ofYear ? w.Results[1] : w.Inputs[1];
+        int table;
+        await using (var db = w.Builder.CreateContext())
+        {
+            table = await db.TableInstances.Where(i => i.Id == instance).Select(i => i.TableDefId).SingleAsync();
+            await db.TableDefs.Where(t => t.Id == table).ExecuteUpdateAsync(x => x.SetProperty(t => t.RowMode, TableRowMode.Mixed));
+        }
+
+        var reader = await AddReaderSheetAsync(w, tableDefId: table, taken: "Count(Src)");
+        using var app = WithoutAutoRecalculation();
+        using var worker = await SignInAsync(app, await RecalculatorAsync(w));
+        using var approver = await SignInAsync(app, w.Approver);
+        if (deleted)
+        {
+            await AddEmptyRowAsync();
+        }
+
+        await RecalculateSheetAsync(app, worker, w, null);
+        var submitted = await SubmitMayAsync(worker, w, reader);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, $"{(int)submitted.Status} {submitted.Body}");
+        var approved = await ApproveMayAsync(approver, w, reader, null);
+        Assert.True(approved.Status == HttpStatusCode.NoContent, $"{(int)approved.Status} {approved.Body}");
+        var number = deleted ? 3m : 2m;
+        Assert.Equal((number, 0, false), await MayAsync());
+
+        if (deleted)
+        {
+            using var gone = await worker.DeleteAsync(Uri(w, $"tables/{instance.ToString(CultureInfo.InvariantCulture)}/rows/EMPTY"));
+            await AssertOkAsync(app, "delete row", gone);
+            await DrainAsync(app, w);
+        }
+        else
+        {
+            await AddEmptyRowAsync();
+        }
+
+        Assert.Equal((number, 0, true), await MayAsync());
+
+        async Task AddEmptyRowAsync()
+        {
+            using var added = await worker.PostAsJsonAsync(Uri(w, "rows"), new { tableInstanceId = instance, rowKey = "EMPTY" });
+            await AssertOkAsync(app, "new row", added);
+            await DrainAsync(app, w);
+        }
+
+        async Task<(decimal? Number, int Marks, bool OutOfDate)> MayAsync()
+            => ((await NumbersOfMayAsync(w)).Second, await MarksOfMayAsync(w, reader), (await OutOfDateMonthsAsync(app, worker, w)).Contains(5));
+    }
+
+    /// <summary>
+    /// A static table of a year layout: a script of May counts the rows of May's own instance. A row that January had when May was calculated is not in the
+    /// number of May, so nothing is written into the journal of May when January gets or loses one; January itself is out of date. Mutation:
+    /// <c>CreateRowHandler</c> or <c>DeleteRowHandler</c> tells the other months whatever the layout of the table - May gets a mark, red.
+    /// ⚠ May is still shown as out of date: <c>ApprovedReadsMark</c> holds a changed row of any earlier month against an approved sheet that reads the table,
+    /// and does not ask whether each month has rows of its own. That errs on the safe side and is older than this test, so it is not asserted here.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "table-month-reads")]
+    public async Task An_approved_May_that_counts_its_own_rows_gets_no_mark_when_only_January_gets_or_loses_one()
+    {
+        var w = await ArrangeAsync(SharedColumn.InYearTable, rowMode: TableRowMode.Mixed);
+        var january = w.Results[1];
+        int table;
+        await using (var db = w.Builder.CreateContext())
+        {
+            table = await db.TableInstances.Where(i => i.Id == january).Select(i => i.TableDefId).SingleAsync();
+            await db.TableDefs.Where(t => t.Id == table).ExecuteUpdateAsync(
+                x => x.SetProperty(t => t.RowMode, TableRowMode.Mixed).SetProperty(t => t.LayoutKind, TableLayoutKind.Static));
+        }
+
+        var reader = await AddReaderSheetAsync(w, tableDefId: table, taken: "Count(Src)");
+        using var app = WithoutAutoRecalculation();
+        using var worker = await SignInAsync(app, await RecalculatorAsync(w));
+        using var approver = await SignInAsync(app, w.Approver);
+        await AddRowAsync("BEFORE");
+        await RecalculateSheetAsync(app, worker, w, null);
+        var submitted = await SubmitMayAsync(worker, w, reader);
+        Assert.True(submitted.Status == HttpStatusCode.NoContent, $"{(int)submitted.Status} {submitted.Body}");
+        var approved = await ApproveMayAsync(approver, w, reader, null);
+        Assert.True(approved.Status == HttpStatusCode.NoContent, $"{(int)approved.Status} {approved.Body}");
+        Assert.Equal((2m, 0, false), await MonthsAsync());
+
+        await AddRowAsync("AFTER");
+
+        Assert.Equal((2m, 0, true), await MonthsAsync());
+
+        using var gone = await worker.DeleteAsync(Uri(w, $"tables/{january.ToString(CultureInfo.InvariantCulture)}/rows/BEFORE"));
+        await AssertOkAsync(app, "delete row", gone);
+        await DrainAsync(app, w);
+
+        Assert.Equal((2m, 0, true), await MonthsAsync());
+
+        async Task AddRowAsync(string key)
+        {
+            using var added = await worker.PostAsJsonAsync(Uri(w, "rows"), new { tableInstanceId = january, rowKey = key });
+            await AssertOkAsync(app, "new row", added);
+            await DrainAsync(app, w);
+        }
+
+        async Task<(decimal? Number, int MarksOfMay, bool JanuaryOutOfDate)> MonthsAsync()
+            => ((await NumbersOfMayAsync(w)).Second, await MarksOfMayAsync(w, reader), (await OutOfDateMonthsAsync(app, worker, w)).Contains(1));
+    }
+
+    /// <summary>
+    /// The months whose results are out of date, one by one. The card of the document has one answer for the whole year: an open January that lost a row of its
+    /// own makes it "out of date" whichever month is on the screen.
+    /// </summary>
+    private static async Task<int[]> OutOfDateMonthsAsync(EcrApiFactory app, HttpClient client, World w)
+    {
+        // The answer is kept for four seconds, and an empty row queues no job that would end that sooner.
+        ((MemoryCache)app.Services.GetRequiredService<IMemoryCache>()).Clear();
+        var status = await client.GetFromJsonAsync<JsonElement>(
+            new Uri($"/api/v1/documents/{w.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/calc-status?periodKey={Period(5).ToString(CultureInfo.InvariantCulture)}", UriKind.Relative));
+        return [.. status.GetProperty("staleMonths").EnumerateArray().Select(m => m.GetProperty("periodKey").GetInt32() % 100)];
     }
 
     /// <summary>

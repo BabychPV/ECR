@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/ReaderMonthMarksTests.TableMonthRows.cs
+using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
@@ -11,6 +12,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Scripting;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using NSubstitute;
@@ -365,9 +367,150 @@ public sealed partial class ReaderMonthMarksTests
     }
 
     /// <summary>
+    /// The same, but the table of an entry is gone, as with a removed copy of the sheet: another entry of the table says what it is called today, and if none
+    /// does, the row counts. Mutations: one entry looked at - the first or the second case is red; a table nobody knows taken for another one - the third is.
+    /// </summary>
+    /// <param name="newest">The table of the newest entry is gone.</param>
+    /// <param name="oldest">The table of the oldest entry is gone.</param>
+    [Theory]
+    [Trait("Finding", "table-month-reads")]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task A_row_added_before_the_table_was_renamed_is_new_though_the_table_of_another_entry_is_gone(bool newest, bool oldest)
+    {
+        const long Gone = long.MaxValue;
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await using var db = s.Builder.CreateContext();
+        var renamed = $"NEW{Guid.NewGuid():N}"[..20].ToUpperInvariant();
+        var (table, columns) = await MoveAsync(s, Jan, Feb, Mar);
+        await db.TableDefs.Where(t => t.Id == table).ExecuteUpdateAsync(x => x.SetProperty(t => t.Code, renamed));
+        await AddEntryAsync(s.Doc.DocumentId, oldest ? Gone : s.Doc.TableInstanceId, s.Doc.TableDefId, "OLDEST", EditAt.AddMinutes(-2));
+        var row = await AddRowAsync(s, "ADDED", EditAt.AddMinutes(-1));
+        await AddEntryAsync(s.Doc.DocumentId, newest ? Gone : s.Doc.TableInstanceId, s.Doc.TableDefId, "NEWEST", EditAt);
+        s = s with { Doc = s.Doc with { TableDefId = table }, MonthColumn = columns[s.MonthColumn] };
+        await ReadTableByNameAsync(s with { Doc = s.Doc with { ColumnDefIds = [.. s.Doc.ColumnDefIds.Select(c => columns[c])] }, Common = columns[s.Common] }, "Count(T)");
+        var version = await db.TableDefs.Where(t => t.Id == table).Join(db.SheetDefs, t => t.SheetDefId, x => x.Id, (_, x) => x.TemplateVersionId).SingleAsync();
+
+        Assert.Equal(SameMonths(LaterMonths), await JanuaryChangesAsync(s, row, version));
+    }
+
+    /// <summary>
+    /// January moved on, April stands on the version that was left, and the newest and the oldest entry of the table are April's: that table is still called
+    /// what the journal says. The entry of January between them tells the new name. Mutation: the entries of a month that moved not looked at - red.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "table-month-reads")]
+    public async Task A_row_of_a_month_that_moved_is_new_though_the_entries_around_it_are_of_one_that_did_not()
+    {
+        const int Apr = 209604;
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await using var db = s.Builder.CreateContext();
+        var renamed = $"NEW{Guid.NewGuid():N}"[..20].ToUpperInvariant();
+        var (table, columns) = await MoveAsync(s, Jan, Feb, Mar);
+        await db.TableDefs.Where(t => t.Id == table).ExecuteUpdateAsync(x => x.SetProperty(t => t.Code, renamed));
+        var april = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+        db.TableInstances.Add(new TableInstance(new PeriodKey(Apr), april, s.Doc.DocumentId, s.Doc.TableDefId, RunAt));
+        await db.SaveChangesAsync();
+        await AddEntryAsync(s.Doc.DocumentId, april, s.Doc.TableDefId, "OLDEST", EditAt.AddMinutes(-2), Apr);
+        var row = await AddRowAsync(s, "ADDED", EditAt.AddMinutes(-1));
+        await AddEntryAsync(s.Doc.DocumentId, april, s.Doc.TableDefId, "NEWEST", EditAt, Apr);
+        s = s with { Doc = s.Doc with { TableDefId = table }, MonthColumn = columns[s.MonthColumn] };
+        await ReadTableByNameAsync(s with { Doc = s.Doc with { ColumnDefIds = [.. s.Doc.ColumnDefIds.Select(c => columns[c])] }, Common = columns[s.Common] }, "Count(T)");
+        var version = await db.TableDefs.Where(t => t.Id == table).Join(db.SheetDefs, t => t.SheetDefId, x => x.Id, (_, x) => x.TemplateVersionId).SingleAsync();
+
+        var (marked, _) = await JanuaryChangesAsync(s, row, version);
+
+        Assert.Equal(LaterMonths, marked.Split(',').Select(int.Parse).Where(m => m != Apr));
+    }
+
+    /// <summary>
+    /// Two rows were added one after the other, and between them another document wrote an entry of the same table and key. March was calculated between them
+    /// too, so it has the first row and not the second. It is the entry of the row that decides, whether the two are read together or not. Mutations: the end of
+    /// the range asked, or the document not - the first row is red. The recalculation is not told the rows, so it takes the newest one and calculates March
+    /// each time: once too often, never once too few.
+    /// </summary>
+    /// <param name="between">Entries of others between the two rows; up to 200 they are read together.</param>
+    /// <param name="first">The value is typed into the first row.</param>
+    /// <param name="marked">The later months that are marked.</param>
+    [Theory]
+    [Trait("Finding", "table-month-reads")]
+    [InlineData(1, true, new[] { Feb })]
+    [InlineData(1, false, new[] { Feb, Mar })]
+    [InlineData(300, true, new[] { Feb })]
+    [InlineData(300, false, new[] { Feb, Mar })]
+    public async Task The_moment_of_the_row_decides_not_that_of_its_neighbours(int between, bool first, int[] marked)
+    {
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await ReadTableByNameAsync(s, "Count(T)");
+        var at = RunAt.AddHours(1);
+        var one = await AddRowAsync(s, "ONE", at);
+        await AddEntryAsync(s.Doc.DocumentId + 1_000_000_000, s.Doc.TableInstanceId, s.Doc.TableDefId, "ONE", at.AddSeconds(7));
+        await AddEntriesAsync(s, s.Doc.DocumentId + 1_000_000_000, at.AddSeconds(8), seconds: 0, between - 1);
+        var two = await AddRowAsync(s, "TWO", at.AddSeconds(10));
+        await CalculateAsync(s, Mar, at.AddSeconds(5));
+
+        Assert.Equal((string.Join(',', marked), string.Join(',', LaterMonths)), await JanuaryChangesAsync(s, first ? one : two));
+    }
+
+    /// <summary>
+    /// The sheet has a copy. Scripts run for the rows of the original only, and a table they name is that of the original. A row added to the copy does not
+    /// make an old row of the original new; one added to the original counts as it does without a copy. A value typed into the new row of the copy marks the
+    /// sheet, as every edit of a copy does: once too often, never once too few.
+    /// </summary>
+    /// <param name="addedToCopy">The row is added to the copy.</param>
+    /// <param name="typedIntoIt">The value is typed into that row; otherwise into an old one of the original.</param>
+    /// <param name="marked">Whether the later months are marked.</param>
+    [Theory]
+    [Trait("Finding", "table-month-reads")]
+    [InlineData(true, false, false)]
+    [InlineData(false, false, false)]
+    [InlineData(false, true, true)]
+    [InlineData(true, true, true)]
+    public async Task A_row_added_to_a_copy_of_the_sheet_makes_no_row_of_the_original_new(bool addedToCopy, bool typedIntoIt, bool marked)
+    {
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await ReadTableByNameAsync(s, "Count(T)");
+        var (_, ofCopy) = await AddCopyAsync(s);
+        var added = await AddRowAsync(addedToCopy ? s with { Doc = s.Doc with { TableInstanceId = ofCopy } } : s, "ADDED", EditAt);
+
+        Assert.Equal(
+            string.Join(',', marked ? LaterMonths : []), (await JanuaryChangesAsync(s, typedIntoIt ? added : s.Doc.RowIds[0])).Marked);
+    }
+
+    /// <summary>
+    /// A client adds a row every five seconds for two hours, and in the middle another document imports 60,000 rows. They are not read with the rows of this
+    /// one. Mutation: the entries between two moments not counted - more than 1,000 pages, red.
+    /// </summary>
+    /// <param name="known">The writer says which row it wrote.</param>
+    [Theory]
+    [Trait("Finding", "table-month-reads")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task An_import_of_another_document_among_the_rows_is_not_read(bool known)
+    {
+        const int Rows = 1_440;
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await ReadTableByNameAsync(s, "Count(T)");
+
+        // A time of its own: the database is kept, and another run of this test has left its import there.
+        var from = EditAt.AddDays(10).AddSeconds(Random.Shared.Next(0, 200 * 24 * 3600));
+        await AddEntriesAsync(s, s.Doc.DocumentId, from, seconds: 5, Rows / 2);
+        await AddEntriesAsync(s, s.Doc.DocumentId + 1_000_000_000, from.AddSeconds((Rows / 2 * 5) - 3), seconds: 0, 60_000);
+        await AddEntriesAsync(s, s.Doc.DocumentId, from.AddSeconds(Rows / 2 * 5), seconds: 5, Rows / 2);
+
+        var (data, total, isNew) = await PagesOfQuestionAsync(s, known ? [(Jan, s.Doc.RowIds[0])] : null);
+        output.WriteLine($"import of another document, row known {known}: {data} pages of data, {total} in all");
+
+        Assert.Equal(!known, isNew);
+        Assert.InRange(data, 1, 500);
+    }
+
+    /// <summary>
     /// 5,000 rows were imported after a month was approved, and every later edit asks again. One command, and it reads the entries of the import once, side by
     /// side, not each by its key; the same for rows that a client added one after another. Mutations: the entries looked up one by one - about 15,000 pages, red;
-    /// one read for each moment - the case of rows added one by one is red.
+    /// one read for each moment - the case of rows added one by one is red; the tables joined to the entries without <c>HASH</c> - 31,000 pages in all on SQL
+    /// Server 2019, red there; SQL Server 2025 chose another plan by itself.
     /// </summary>
     /// <param name="asked">What is asked: whether an old row is new (every entry has to be seen), the one added last, or rows nobody knows.</param>
     /// <param name="oneByOne">The rows were not imported together: each has a moment of its own.</param>
@@ -385,22 +528,125 @@ public sealed partial class ReaderMonthMarksTests
         const int Rows = 5_000;
         var s = await ArrangeAsync(reads: Reads.OtherColumn);
         await ReadTableByNameAsync(s, "Count(T)");
-        var last = await AddRowAsync(s, "LAST", EditAt);
-        await using (var arrange = s.Builder.CreateContext())
+        var last = await AddRowAsync(s, "LAST", MinuteOf(s));
+        await ImportAsync(s, Rows, oneByOne);
+
+        var (data, total, isNew) = await PagesOfQuestionAsync(s, asked switch
         {
-            // The import, and as many rows of a table that the script does not read, each at its own moment.
-            await arrange.Database.ExecuteSqlAsync(
-                $"""
-                 INSERT INTO aud.RowChange
-                        (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
-                 SELECT IIF(k.Other = 1 OR {oneByOne} = 1, DATEADD(millisecond, 10 * n.N, {EditAt}), {EditAt}), {s.Doc.DocumentId}, {Jan}, IIF(k.Other = 1, 0, {s.Doc.TableInstanceId}),
-                        IIF(k.Other = 1, (SELECT MIN(Id) FROM cfg.TableDef WHERE Id <> {s.Doc.TableDefId}), {s.Doc.TableDefId}), n.N, CONCAT(N'IMPORTED', n.N),
-                        {(byte)RowChangeAction.Added}, 1, {CellChangeOrigins.Import}
-                   FROM (SELECT TOP ({Rows}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
-                  CROSS JOIN (VALUES (0), (1)) AS k(Other)
-                 """);
+            "old" => [(Jan, s.Doc.RowIds[0])],
+            "last" => [(Jan, last)],
+            _ => null,
+        });
+        output.WriteLine($"{asked}, one by one {oneByOne}: {data} pages of data, {total} in all");
+
+        Assert.Equal(expected, isNew);
+        Assert.InRange(data, 1, 1_000);
+        Assert.InRange(total, 1, 1_000 + SetUpPages);
+    }
+
+    /// <summary>
+    /// Most edits come after few new rows, and there the price is what the command costs before it reads anything. It has a limit of its own, and the rows add
+    /// only what is read of them.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "table-month-reads")]
+    public async Task The_question_about_one_new_row_has_a_price_of_its_own_and_many_rows_add_little()
+    {
+        var totals = new List<long>();
+        foreach (var rows in new[] { 1, 50, 5_000 })
+        {
+            var s = await ArrangeAsync(reads: Reads.OtherColumn);
+            await ReadTableByNameAsync(s, "Count(T)");
+            await ImportAsync(s, rows, oneByOne: true);
+            var (data, total, _) = await PagesOfQuestionAsync(s, [(Jan, s.Doc.RowIds[0])]);
+            output.WriteLine($"{rows} new rows: {data} pages of data, {total} in all");
+            totals.Add(total);
         }
 
+        Assert.InRange(totals[0], 1, SetUpPages);
+        Assert.InRange(totals[1], 1, SetUpPages);
+        Assert.InRange(totals[2] - totals[1], long.MinValue, 1_000);
+    }
+
+    /// <summary>
+    /// A client typed 5,000 rows, one every eleven seconds: nobody wrote between them, so they are read together, however far apart. Mutation: each moment read
+    /// by itself (<c>GapEntries</c> = 0) - about 15,000 pages, red.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "table-month-reads")]
+    public async Task Rows_typed_one_by_one_are_read_together_however_far_apart()
+    {
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await ReadTableByNameAsync(s, "Count(T)");
+        await AddEntriesAsync(s, s.Doc.DocumentId, EditAt.AddDays(300).AddSeconds(Random.Shared.Next(0, 200 * 24 * 3600)), seconds: 11, 5_000);
+
+        var (data, total, isNew) = await PagesOfQuestionAsync(s, [(Jan, s.Doc.RowIds[0])]);
+        output.WriteLine($"5,000 rows typed one by one: {data} pages of data, {total} in all");
+
+        Assert.False(isNew);
+        Assert.InRange(data, 1, 500);
+        Assert.InRange(total, 1, 500 + SetUpPages);
+    }
+
+    /// <summary>
+    /// A busy year: 50,000 entries in 41 tables, each at a moment of its own, and an old row is asked for, so every entry of the read table has to be seen.
+    /// The server knows nothing of such a document and expects some 50 entries; whatever it expects, each entry is read once and no list of tables anew for
+    /// it. One page more for each entry would be 50,000. Mutation: a join to a table variable without <c>HASH</c> - red on SQL Server 2019, which
+    /// <c>server-part (core-jobs-…)</c> and <c>lane-affected</c> of CI run; without <c>ECR_TEST_SQL</c> the container is a newer one and proves nothing here.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "table-month-reads")]
+    public async Task A_busy_year_of_many_tables_is_read_once()
+    {
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await ReadTableByNameAsync(s, "Count(T)");
+        await ImportAsync(s, rows: 25_000, oneByOne: true, others: 40);
+
+        var (data, total, isNew) = await PagesOfQuestionAsync(s, [(Jan, s.Doc.RowIds[0])]);
+        output.WriteLine($"50,000 entries in 41 tables: {data} pages of data, {total} in all");
+
+        Assert.False(isNew);
+        Assert.InRange(total, 1, 3_500 + SetUpPages);
+    }
+
+    /// <summary>
+    /// The import, and as many rows of tables that the script does not read, each at its own moment, all within a minute. Every document has one of its own:
+    /// the tests share one journal, and imports written in the very same milliseconds would be read with this one.
+    /// </summary>
+    private static async Task ImportAsync(Scenario s, int rows, bool oneByOne, int others = 1)
+    {
+        var tables = new List<object>();
+        for (var i = 0; i < others; i++)
+        {
+            var other = await s.Builder.AddTableAsync(s.Doc, TableLayoutKind.PerPeriodInstance, monthColumns: 0, rowCount: 1);
+            tables.Add(new { No = i, Instance = other.TableInstanceId, Def = other.TableDefId });
+        }
+
+        var notRead = JsonSerializer.Serialize(tables);
+        var at = MinuteOf(s);
+        await using var arrange = s.Builder.CreateContext();
+        await arrange.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO aud.RowChange
+                    (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+             SELECT IIF(k.Other = 1 OR {oneByOne} = 1, DATEADD(millisecond, {50_000 / rows} * n.N, {at}), {at}), {s.Doc.DocumentId}, {Jan}, IIF(k.Other = 1, o.Instance, {s.Doc.TableInstanceId}),
+                    IIF(k.Other = 1, o.Def, {s.Doc.TableDefId}), n.N, CONCAT(N'IMPORTED', n.N),
+                    {(byte)RowChangeAction.Added}, 1, {CellChangeOrigins.Import}
+               FROM (SELECT TOP ({rows}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+              CROSS JOIN (VALUES (0), (1)) AS k(Other)
+               JOIN OPENJSON({notRead}) WITH (No int, Instance bigint, Def int) AS o ON o.No = n.N % {others}
+              ORDER BY n.N, k.Other
+             """);
+    }
+
+    private static DateTime MinuteOf(Scenario s) => EditAt.AddMinutes(1 + (s.Doc.DocumentId % 1_000));
+
+    /// <summary>What the command may cost before it reads a row: the server sets up its table variables. Measured: about 900 on SQL Server 2025.</summary>
+    private const long SetUpPages = 1_500;
+
+    /// <summary>January changes in these rows: one command asks which rows are new. How many pages of data it reads, how many in all, and whether one is.</summary>
+    private async Task<(long Data, long Total, bool IsNew)> PagesOfQuestionAsync(Scenario s, (int, long)[]? rows)
+    {
         using var memory = new MemoryCache(new MemoryCacheOptions());
         var changed = new ChangedNames();
         await using (var plain = s.Builder.CreateContext())
@@ -409,12 +655,6 @@ public sealed partial class ReaderMonthMarksTests
             changed.AddMonth(snapshot, snapshot.ColumnsById[s.MonthColumn], byTable: false);
         }
 
-        (int, long)[]? rows = asked switch
-        {
-            "old" => [(Jan, s.Doc.RowIds[0])],
-            "last" => [(Jan, last)],
-            _ => null,
-        };
         var counter = new Counter();
         await using var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(counter).Options);
@@ -423,10 +663,13 @@ public sealed partial class ReaderMonthMarksTests
         await AskAsync();
         Assert.Equal(1, counter.Count);
         var (pages, answer) = await PagesOf.SmallestAsync(db, AskAsync);
-        output.WriteLine($"{asked}, one by one {oneByOne}: {pages} pages");
-
-        Assert.Equal(expected, readers.OfTablesIn(changed, 2, answer).Count > 0);
-        Assert.InRange(pages, 1, 1_000);
+        var recorder = new PlanRecorder { IsOn = true };
+        await using var planned = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(recorder).Options);
+        await AddedOrDeletedRows.ReadAsync(planned, readers, [changed], s.Doc.DocumentId, Jan / 100, rows, CancellationToken.None);
+        await planned.Database.OpenConnectionAsync();
+        var steps = await PlanStep.ReplayAsync((SqlConnection)planned.Database.GetDbConnection(), null, recorder);
+        return (steps.Sum(p => p.Pages), pages, readers.OfTablesIn(changed, 2, answer).Count > 0);
 
         Task<AddedOrDeletedRows> AskAsync()
             => AddedOrDeletedRows.ReadAsync(db, readers, [changed], s.Doc.DocumentId, Jan / 100, rows, CancellationToken.None);
@@ -477,6 +720,33 @@ public sealed partial class ReaderMonthMarksTests
                      {CellChangeOrigins.UserEdit})
              """);
         return row;
+    }
+
+    /// <summary>An entry of the journal alone: a row was added, in January if no other month is said.</summary>
+    private async Task AddEntryAsync(long documentId, long tableInstanceId, int tableDefId, string key, DateTime at, int month = Jan)
+    {
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO aud.RowChange
+                    (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+             VALUES ({at}, {documentId}, {month}, {tableInstanceId}, {tableDefId}, 1, {key}, {(byte)RowChangeAction.Added}, 1, {CellChangeOrigins.UserEdit})
+             """);
+    }
+
+    /// <summary>Entries of rows added in January, a number of seconds apart.</summary>
+    private static async Task AddEntriesAsync(Scenario s, long documentId, DateTime first, int seconds, int count)
+    {
+        await using var db = s.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"""
+             INSERT INTO aud.RowChange
+                    (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
+             SELECT DATEADD(second, {seconds} * (n.N - 1), {first}), {documentId}, {Jan},
+                    {s.Doc.TableInstanceId}, {s.Doc.TableDefId}, n.N, CONCAT(N'ROW', n.N), {(byte)RowChangeAction.Added}, 1, {CellChangeOrigins.UserEdit}
+               FROM (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+              ORDER BY n.N
+             """);
     }
 
     /// <summary>A row of January is deleted, with the entry of the journal that every way of deleting one writes.</summary>
