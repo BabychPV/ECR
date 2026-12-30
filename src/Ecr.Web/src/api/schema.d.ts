@@ -52573,6 +52573,11 @@ export interface components {
             /** @description Стан. */
             state: string;
             /**
+             * @description The service does not start this failed job again by itself, because its process has ended too often while it ran. It is kept until a person
+             *     starts it again or cancels it; `null` - any other job.
+             */
+            waitsForPerson?: null | boolean;
+            /**
              * Format: int32
              * @description Скільки комірок записав `Succeeded` перерахунок формул після правки (`0` — нічого,
              *     клієнт не перечитує зрізи); `null` — інша задача, ще не завершена або число невідоме

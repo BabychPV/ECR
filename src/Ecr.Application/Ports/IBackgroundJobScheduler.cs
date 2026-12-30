@@ -681,6 +681,10 @@ public interface IJobProgress
 /// There is a whole reason, but the reader does not see everything in the document of the job, and the reason may name
 /// such a sheet; <c>null</c> - nothing is withheld.
 /// </param>
+/// <param name="WaitsForPerson">
+/// The service does not start this failed job again by itself, because its process has ended too often while it ran. It is kept until a person
+/// starts it again or cancels it; <c>null</c> - any other job.
+/// </param>
 public sealed record JobStatus(
     string JobId,
     string State,
@@ -703,7 +707,8 @@ public sealed record JobStatus(
     int? QueuePosition = null,
     DateTime? EstimatedStartAt = null,
     string? ErrorDetails = null,
-    bool? ErrorDetailsWithheld = null);
+    bool? ErrorDetailsWithheld = null,
+    bool? WaitsForPerson = null);
 
 /// <summary>Ідентифікатор поточної задачі; його несе канал прогресу воркера.</summary>
 /// <remarks>Потрібен задачі, що розкладає роботу на дочірні, щоб позначити їх своїм <c>JobId</c>.</remarks>

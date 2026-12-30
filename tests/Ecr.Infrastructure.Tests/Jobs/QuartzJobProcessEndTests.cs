@@ -1,10 +1,12 @@
 using System.Collections.Concurrent;
 using System.Collections.Specialized;
+using System.Data.Common;
 using System.Text.Json;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Observability;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -26,12 +28,15 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// <remarks>
 /// Mutations, each red: the row is deleted at the start; a failure before the start is not caught; no limit; no growing delay; the payload that is queued
 /// again has the number; a merge drops the number; the purge takes the job away; a stop leaves the attempt; a job this process has is queued twice.
+/// A job of another server is queued at once; a closed row of a running job stays closed; "Succeeded" is written over a job another server has; a job that
+/// another server has is tried again; the state and the stored row of a failed job are two writes; a job that waits for a person cannot be cancelled; the
+/// failure before the start is not counted.
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "F372")]
-public sealed class QuartzJobProcessEndTests(SqlServerFixture sql) : IAsyncLifetime
+public sealed partial class QuartzJobProcessEndTests(SqlServerFixture sql) : IAsyncLifetime
 {
     private static readonly TimeSpan Safety = TimeSpan.FromSeconds(30);
 
@@ -150,6 +155,7 @@ public sealed class QuartzJobProcessEndTests(SqlServerFixture sql) : IAsyncLifet
         await ClosedByTheStartAsync(id);
         var after = await ProcessAsync();
         Assert.Equal(0, await after.RecoverAsync());
+        Assert.Contains("jobs.processEndsTooOften", await ErrorAsync(id), StringComparison.Ordinal);
 
         // And once again; now it ends.
         await using (var db = Context())
@@ -170,6 +176,7 @@ public sealed class QuartzJobProcessEndTests(SqlServerFixture sql) : IAsyncLifet
     [InlineData(false)]
     public async Task A_job_that_cannot_start_comes_back(bool away)
     {
+        using var counted = new InfrastructureMetricsCapture(Code);
         var process = await ProcessAsync(cannotStart: away ? new TimeoutException("the database does not answer") : new InvalidOperationException("refused"));
         var id = await process.EnqueueAsync();
         for (var time = 0; time < 5; time++)
@@ -180,6 +187,7 @@ public sealed class QuartzJobProcessEndTests(SqlServerFixture sql) : IAsyncLifet
             {
                 Assert.Equal("Failed", await StateAsync(id));
                 Assert.Empty(await StoredAsync());
+                Assert.Equal("error", Assert.Single(counted.Of(InfrastructureMetrics.JobFailed))["reason"]);
                 return;
             }
 
@@ -188,7 +196,7 @@ public sealed class QuartzJobProcessEndTests(SqlServerFixture sql) : IAsyncLifet
             Assert.NotEqual("Failed", await StateAsync(id));
         }
 
-        process.Progress.CannotStart = null;
+        process.Commands.CannotStart = null;
         await process.RunNowAsync(id);
         await process.Job.Started.Task.WaitAsync(Safety);
         await process.IdleAsync();
@@ -273,6 +281,12 @@ public sealed class QuartzJobProcessEndTests(SqlServerFixture sql) : IAsyncLifet
         return (await new JobProgressStore(db).FindAsync(jobId, CancellationToken.None))?.State;
     }
 
+    private async Task<string?> ErrorAsync(string jobId)
+    {
+        await using var db = Context();
+        return (await new JobProgressStore(db).FindAsync(jobId, CancellationToken.None))?.Error;
+    }
+
     /// <summary>What the next start leaves of a job of a process that is gone.</summary>
     private async Task ClosedByTheStartAsync(string jobId, bool ran = true)
     {
@@ -294,17 +308,22 @@ public sealed class QuartzJobProcessEndTests(SqlServerFixture sql) : IAsyncLifet
         return hold;
     }
 
-    private async Task<Process> ProcessAsync(bool hold = false, Exception? cannotStart = null)
+    private async Task<Process> ProcessAsync(bool hold = false, Exception? cannotStart = null, Exception? fails = null, bool beats = false)
     {
-        var job = new RecordingJob { Hold = hold ? Held() : null };
-        var progress = new StartGate { CannotStart = cannotStart };
+        var job = new RecordingJob { Hold = hold ? Held() : null, Fails = fails };
+        var commands = new Commands { CannotStart = cannotStart };
         var services = new ServiceCollection();
         services.AddSingleton<IClock, SystemClock>();
         services.AddSingleton<IRowWindowFetchJob>(job);
         services.AddScoped(_ => new EcrDbContext(
-            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(progress).Options));
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(commands).Options));
         services.AddScoped<IJobProgressStore>(p => new JobProgressStore(p.GetRequiredService<EcrDbContext>()));
         services.AddScoped<QuartzDelayedJobStore>();
+        if (beats)
+        {
+            services.AddSingleton(new JobHeartbeatSettings(TimeSpan.FromMilliseconds(50)));
+        }
+
 
         var factory = new StdSchedulerFactory(new NameValueCollection
         {
@@ -315,11 +334,11 @@ public sealed class QuartzJobProcessEndTests(SqlServerFixture sql) : IAsyncLifet
         schedulers.Add(quartz);
         quartz.JobFactory = new AdapterFactory(services.BuildServiceProvider());
         await quartz.Start();
-        return new Process(factory, quartz, job, progress, Context);
+        return new Process(factory, quartz, job, commands, Context);
     }
 
     private sealed record Process(
-        StdSchedulerFactory Factory, IScheduler Quartz, RecordingJob Job, StartGate Progress, Func<EcrDbContext> Context)
+        StdSchedulerFactory Factory, IScheduler Quartz, RecordingJob Job, Commands Commands, Func<EcrDbContext> Context)
     {
         public QuartzJobScheduler Jobs(EcrDbContext db)
             => new(Factory, new JobProgressStore(db), new SystemClock(), delayed: new QuartzDelayedJobStore(db));
@@ -371,9 +390,11 @@ public sealed class QuartzJobProcessEndTests(SqlServerFixture sql) : IAsyncLifet
         }
     }
 
-    /// <summary>The command that writes the start of a job fails.</summary>
-    private sealed class StartGate : SaveChangesInterceptor
+    /// <summary>A write of the jobs fails: that of the start of a job, or the end of its stored row.</summary>
+    private sealed class Commands : SaveChangesInterceptor, IDbCommandInterceptor
     {
+        public bool CannotDelete { get; set; }
+
         public Exception? CannotStart { get; set; }
 
         public override ValueTask<InterceptionResult<int>> SavingChangesAsync(
@@ -382,6 +403,12 @@ public sealed class QuartzJobProcessEndTests(SqlServerFixture sql) : IAsyncLifet
                && eventData.Context!.ChangeTracker.Entries<JobProgress>().Any(e => e.Entity.State == "Running")
                 ? throw ex
                 : base.SavingChangesAsync(eventData, result, cancellationToken);
+
+        public ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+            => CannotDelete && command.CommandText.StartsWith("DELETE FROM itg.PendingDelayedJob", StringComparison.Ordinal)
+                ? throw new InvalidOperationException("refused")
+                : ValueTask.FromResult(result);
     }
 
     private sealed class AdapterFactory(IServiceProvider provider) : IJobFactory
@@ -403,6 +430,9 @@ public sealed class QuartzJobProcessEndTests(SqlServerFixture sql) : IAsyncLifet
         /// <summary>The job runs until this ends, or it is told to stop.</summary>
         public TaskCompletionSource? Hold { get; set; }
 
+        /// <summary>The job fails with this when it is not held any more.</summary>
+        public Exception? Fails { get; set; }
+
         public TaskCompletionSource<string> Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
         public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
@@ -413,6 +443,11 @@ public sealed class QuartzJobProcessEndTests(SqlServerFixture sql) : IAsyncLifet
             if (Hold is { } hold)
             {
                 await hold.Task.WaitAsync(ct);
+            }
+
+            if (Fails is { } ex)
+            {
+                throw ex;
             }
         }
 

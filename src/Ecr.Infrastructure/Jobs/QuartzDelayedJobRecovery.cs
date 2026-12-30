@@ -40,7 +40,7 @@ public static partial class QuartzDelayedJobRecovery
     /// F372: the catalogue key of the reason of a job that is not started again by itself: the process has ended
     /// <see cref="QuartzDelayedJobStore.MaxProcessEnds"/> times while it ran.
     /// </summary>
-    public const string ProcessEndsTooOftenKey = "jobs.processEndsTooOften";
+    public const string ProcessEndsTooOftenKey = JobGivenUp.Key;
 
     /// <summary>The reason itself, for the list of jobs.</summary>
     internal static readonly string ProcessEndsTooOften = JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
@@ -78,7 +78,7 @@ public static partial class QuartzDelayedJobRecovery
 
         var recovered = 0;
         Exception? failure = null;
-        foreach (var row in await store.OrphansAsync(ct).ConfigureAwait(false))
+        foreach (var row in await store.OrphansAsync(clock.UtcNow, ct).ConfigureAwait(false))
         {
             if (scheduler is QuartzJobScheduler quartz && await quartz.HoldsAsync(row.JobId, ct).ConfigureAwait(false))
             {

@@ -146,6 +146,92 @@ public sealed class StartupStepTests(SqlServerFixture sql)
     }
 
     /// <summary>
+    /// F372: the job of another server that is no recalculation is closed by the first sweep, but queued only after a long silence. No later sweep closes
+    /// anything, and still one of them queues it.
+    /// </summary>
+    /// <remarks>Mutation: the sweep does not look again - red.</remarks>
+    [Fact]
+    [Trait("Finding", "F372")]
+    public async Task A_job_that_was_left_for_its_server_is_queued_by_a_later_sweep()
+    {
+        var now = new DateTime(2026, 10, 1, 8, 0, 0, DateTimeKind.Utc);
+        var clock = Substitute.For<IClock>();
+        clock.UtcNow.Returns(_ => now);
+        var (key, code) = ($"{nameof(IRowWindowFetchJob)}~t{Guid.NewGuid():N}~", typeof(IRowWindowFetchJob).FullName!);
+        var id = key + Guid.NewGuid().ToString("N");
+        var scheduler = Substitute.For<IBackgroundJobScheduler>();
+        scheduler.EnqueueCoalescedDelayedAsync<IRowWindowFetchJob>(default!, default, default, default, default).ReturnsForAnyArgs(async _ =>
+        {
+            var newId = key + Guid.NewGuid().ToString("N");
+            await using var queue = sql.CreateContext();
+            await new QuartzDelayedJobStore(queue).SaveAsync(newId, code, "{}", now, null, now, CancellationToken.None);
+            return newId;
+        });
+
+        var status = new LeftBehindJobsStatus();
+        await using var provider = Services(sql.ConnectionString, retries: false, s => s
+            .AddSingleton(clock).AddSingleton(scheduler).AddSingleton(status).AddLogging()
+            .AddScoped<IJobProgressStore>(p => new JobProgressStore(p.GetRequiredService<EcrDbContext>()))
+            .AddScoped<QuartzDelayedJobStore>());
+        await using var db = sql.CreateContext();
+        await db.PendingDelayedJobs.ExecuteDeleteAsync();
+        await new JobProgressStore(db).StartAsync(id, code, now.AddMinutes(-6), CancellationToken.None);
+        await db.JobProgresses.Where(p => p.JobId == id).ExecuteUpdateAsync(s => s.SetProperty(p => p.InstanceId, "other-server/api/1"));
+        await new QuartzDelayedJobStore(db).SaveAsync(id, code, "{}", now, null, now, CancellationToken.None);
+
+        await SweepAsync();
+        Assert.Equal("Failed", await db.JobProgresses.Where(p => p.JobId == id).Select(p => p.State).SingleAsync());
+        Assert.Equal([id], await StoredAsync());
+        Assert.Equal((true, 0), (status.OthersWait, status.Attempts));
+
+        now = now.AddMinutes(20);
+        await SweepAsync();
+        Assert.Equal([id], await StoredAsync());
+
+        now = now.AddMinutes(5);
+        await SweepAsync();
+        Assert.NotEqual(id, Assert.Single(await StoredAsync()));
+        Assert.False(status.OthersWait);
+
+        scheduler.ClearReceivedCalls();
+        await SweepAsync();
+        Assert.Empty(scheduler.ReceivedCalls());
+        await db.PendingDelayedJobs.ExecuteDeleteAsync();
+
+        async Task SweepAsync()
+        {
+            await using var scope = provider.CreateAsyncScope();
+            await RecurringScheduleService.SweepOnceAsync(scope.ServiceProvider, purge: false, CancellationToken.None);
+        }
+
+        Task<List<string>> StoredAsync() => db.PendingDelayedJobs.Select(p => p.JobId).ToListAsync();
+    }
+
+    /// <summary>
+    /// F374: the service itself remembers what its start could not do, and its sweep repeats it. Without the registration of a status the step says
+    /// nothing and nobody comes back to it.
+    /// </summary>
+    /// <remarks>Mutation: take one of the registrations out of <c>Program.cs</c> - red.</remarks>
+    [Fact]
+    [Trait("Finding", "F374")]
+    public async Task The_sweep_of_the_service_repeats_the_steps_of_its_start()
+    {
+        await using var app = new EcrApiFactory(sql);
+        Assert.NotNull(app.Services.GetService<LeftBehindJobsStatus>());
+        StartupRetryStatus?[] statuses = [app.Services.GetService<ReadersAddedStatus>(), app.Services.GetService<ReadersCompletionStatus>()];
+        foreach (var status in statuses)
+        {
+            Assert.NotNull(status);
+            status.Set(failed: true, new DateTime(2001, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        }
+
+        await using var scope = app.Services.CreateAsyncScope();
+        await RecurringScheduleService.SweepOnceAsync(scope.ServiceProvider, purge: false, CancellationToken.None);
+
+        Assert.All(statuses, status => Assert.Equal(0, status!.Attempts));
+    }
+
+    /// <summary>
     /// F374: what a start could not add to the readers of the published versions is added by the sweep of the service. «Nothing to do» is not a failure:
     /// no sweep repeats it.
     /// </summary>

@@ -31,10 +31,19 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
     public const int MaxProcessEnds = 5;
 
     /// <summary>
+    /// F372: so long the heartbeat of a job of another server is silent before its job is queued here. After <see cref="Application.Ports.IJobProgressStore.StaleAfter"/>
+    /// its row is closed, but the server may only have lost the database: its job runs on, and <see cref="KeepAsync"/> opens the row again.
+    /// </summary>
+    public static readonly TimeSpan OtherServerSilence = TimeSpan.FromMinutes(30);
+
+    /// <summary>
     /// How often a process has ended while the job ran. Only the stored payload has it, never the one a job gets: a request that joins the job writes a new
     /// payload, and the number would be gone.
     /// </summary>
     internal const string ProcessEndsProperty = "processEnds";
+
+    /// <summary>Jobs of another server that <see cref="OrphansAsync"/> has left, because that server may still come back.</summary>
+    public int LeftForLater { get; private set; }
 
     /// <summary>Where the table is.</summary>
     internal string ConnectionString => db.Database.GetConnectionString() ?? throw new InvalidOperationException("The context has no connection string.");
@@ -144,10 +153,89 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
     {
         var row = await db.PendingDelayedJobs.AsNoTracking()
             .Where(p => p.JobId == jobId)
-            .Select(p => new PendingDelayedJobRow(p.JobId, p.JobCode, p.Payload, p.DueAt, p.CreatedByUserId, true))
+            .Select(p => new PendingDelayedJobRow(p.JobId, p.JobCode, p.Payload, p.DueAt, p.CreatedByUserId, true, false))
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
         return row is null || QuartzDelayedJobRecovery.ProcessEndsOf(row.Payload) < MaxProcessEnds ? null : row;
+    }
+
+    /// <summary>F372: a person does not want a job that starts only when a person says so: it is cancelled, and its stored row goes.</summary>
+    /// <param name="jobId">The job.</param>
+    /// <param name="utcNow">Now, UTC.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns><c>false</c> - there is no such job, or somebody has started it.</returns>
+    internal async Task<bool> DiscardAsync(string jobId, DateTime utcNow, CancellationToken ct)
+        => await GivenUpAsync(jobId, ct).ConfigureAwait(false) is not null
+           && await db.Database.ExecuteSqlAsync(
+               $"""
+               SET XACT_ABORT ON;
+               BEGIN TRANSACTION;
+               UPDATE itg.JobProgress SET [State] = N'Cancelled', Error = NULL, ErrorCode = NULL, [Percent] = 100, UpdatedAt = {utcNow}
+               WHERE JobId = {jobId} AND [State] = N'Failed';
+               IF @@ROWCOUNT > 0 DELETE FROM itg.PendingDelayedJob WHERE JobId = {jobId};
+               COMMIT;
+               """,
+               ct).ConfigureAwait(false) > 0;
+
+    /// <summary>
+    /// F372: this process still runs the job, but its row may have been closed while the database did not answer here. Nobody has queued the job elsewhere
+    /// as long as its stored row is there: then the row is open again.
+    /// </summary>
+    /// <remarks>
+    /// A server that is queueing the job in this moment is not seen: then it runs twice, as it does after every end of a process.
+    /// </remarks>
+    /// <param name="jobId">The job.</param>
+    /// <param name="instanceId">This process.</param>
+    /// <param name="utcNow">Now, UTC.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns>Whether the row was open, is open again, or belongs to the job another server has queued instead.</returns>
+    internal async Task<StoredJobHold> KeepAsync(string jobId, string instanceId, DateTime utcNow, CancellationToken ct)
+    {
+        if (await db.Database.ExecuteSqlAsync(
+                $"""
+                UPDATE j SET [State] = N'Running', Error = NULL, ErrorCode = NULL, HeartbeatAt = {utcNow}, UpdatedAt = {utcNow}
+                FROM itg.JobProgress AS j
+                WHERE j.JobId = {jobId} AND j.[State] = N'Failed' AND j.InstanceId = {instanceId}
+                  AND EXISTS (SELECT 1 FROM itg.PendingDelayedJob AS p WHERE p.JobId = j.JobId);
+                """,
+                ct)
+            .ConfigureAwait(false) > 0)
+        {
+            return StoredJobHold.OpenedAgain;
+        }
+
+        return await db.JobProgresses.AnyAsync(j => j.JobId == jobId && j.State == "Failed" && !db.PendingDelayedJobs.Any(p => p.JobId == jobId), ct)
+            .ConfigureAwait(false)
+            ? StoredJobHold.Taken
+            : StoredJobHold.Open;
+    }
+
+    /// <summary>
+    /// F372: a job has failed for good. Its state and the end of its stored row are one transaction: with the state alone it would look like a job whose
+    /// process has ended, and run again.
+    /// </summary>
+    /// <param name="jobId">The job.</param>
+    /// <param name="fail">Writes the state, in this context; it may be called again.</param>
+    /// <returns>A task.</returns>
+    internal async Task FailedAsync(string jobId, Func<Task> fail)
+    {
+        ArgumentNullException.ThrowIfNull(fail);
+        if (!IsTracked(jobId))
+        {
+            await fail().ConfigureAwait(false);
+            return;
+        }
+
+        await db.Database.CreateExecutionStrategy().ExecuteAsync(async () =>
+            {
+                db.ChangeTracker.Clear();
+                await using var transaction = await db.Database.BeginTransactionAsync().ConfigureAwait(false);
+                await fail().ConfigureAwait(false);
+                await db.Database.ExecuteSqlAsync($"DELETE FROM itg.PendingDelayedJob WHERE JobId = {jobId};").ConfigureAwait(false);
+                await transaction.CommitAsync().ConfigureAwait(false);
+            })
+            .ConfigureAwait(false);
+        Tracked.TryRemove(jobId, out _);
     }
 
     /// <summary>F372: from now on this process has the stored job.</summary>
@@ -179,6 +267,7 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
     /// <summary>
     /// Постановки, чий процес-власник зник, не стартувавши задачі; поставлену знову знімає <see cref="ReplaceAsync"/>.
     /// </summary>
+    /// <param name="utcNow">Now, UTC.</param>
     /// <param name="ct">Скасування.</param>
     /// <returns>Постановки, які треба поставити знову.</returns>
     /// <remarks>
@@ -187,7 +276,8 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
     /// <list type="bullet">
     /// <item><c>Queued</c>/<c>Running</c> — задача жива деінде (інший інстанс) — не чіпаємо;</item>
     /// <item><c>Failed</c> без спроби (<c>Attempt IS NULL</c>) — прибирання на старті закрило чергу процесу, що зник, — ставимо знову;</item>
-    /// <item><c>Failed</c> with an attempt, not a recalculation - the process ended while the job ran (F372), and it is queued again;</item>
+    /// <item><c>Failed</c> with an attempt, not a recalculation - the process ended while the job ran (F372), and it is queued again. One of another server
+    /// only after <see cref="OtherServerSilence"/>;</item>
     /// <item>рядка прогресу немає (збірка без сховища прогресу) — так само ставимо знову;</item>
     /// <item>решта (<c>Succeeded</c>, <c>Cancelled</c>, <c>Failed</c> після старту) — задача вже стартувала чи її зняли, а рядок
     /// лишився (збій видалення) — видаляється БЕЗ повтору: виконана чи злита робота не повторюється.</item>
@@ -198,7 +288,7 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
     /// were in no table and in no queue.
     /// </para>
     /// </remarks>
-    public async Task<IReadOnlyList<PendingDelayedJobRow>> OrphansAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<PendingDelayedJobRow>> OrphansAsync(DateTime utcNow, CancellationToken ct)
     {
         var (formulas, document, registry) = LostRecalculations.JobCodes;
         await db.Database.ExecuteSqlAsync(
@@ -211,11 +301,18 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
                 ct)
             .ConfigureAwait(false);
 
+        // Another server, if its row has the name of one: the processes before this one on this machine are gone.
+        var mine = JobProgressStore.CurrentInstanceId[..(JobProgressStore.CurrentInstanceId.LastIndexOf('/') + 1)];
+        var silentSince = utcNow - OtherServerSilence;
         var orphans = await db.Database
             .SqlQuery<PendingDelayedJobRow>(
                 $"""
                 SELECT p.JobId, p.JobCode, p.Payload, p.DueAt, p.CreatedByUserId,
-                       CAST(CASE WHEN EXISTS (SELECT 1 FROM itg.JobProgress AS r WHERE r.JobId = p.JobId AND r.Attempt IS NOT NULL) THEN 1 ELSE 0 END AS bit) AS Started
+                       CAST(CASE WHEN EXISTS (SELECT 1 FROM itg.JobProgress AS r WHERE r.JobId = p.JobId AND r.Attempt IS NOT NULL) THEN 1 ELSE 0 END AS bit) AS Started,
+                       CAST(CASE WHEN p.JobCode NOT IN ({formulas}, {document}, {registry})
+                                  AND EXISTS (SELECT 1 FROM itg.JobProgress AS o
+                                              WHERE o.JobId = p.JobId AND LEFT(o.InstanceId, {mine.Length}) <> {mine} AND o.HeartbeatAt > {silentSince})
+                                 THEN 1 ELSE 0 END AS bit) AS MayComeBack
                 FROM itg.PendingDelayedJob AS p
                 WHERE NOT EXISTS (SELECT 1 FROM itg.JobProgress AS j
                                   WHERE j.JobId = p.JobId AND j.[State] IN (N'Queued', N'Running'))
@@ -224,6 +321,7 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
             .ConfigureAwait(false);
 
         // ⚠ L3-01: SqlQuery в ad-hoc тип оминає конвертер UTC — строк приходить Unspecified.
+        LeftForLater = orphans.RemoveAll(r => r.MayComeBack);
         return [.. orphans.Select(r => r with { DueAt = DateTime.SpecifyKind(r.DueAt, DateTimeKind.Utc) }).OrderBy(r => r.DueAt)];
     }
 
@@ -271,4 +369,18 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
 /// <param name="DueAt">Коли мала стартувати, UTC.</param>
 /// <param name="CreatedByUserId">Хто поставив.</param>
 /// <param name="Started">It ran when its process ended.</param>
-public sealed record PendingDelayedJobRow(string JobId, string JobCode, string Payload, DateTime DueAt, int? CreatedByUserId, bool Started);
+/// <param name="MayComeBack">It is a job of another server, which was heard of not long ago.</param>
+public sealed record PendingDelayedJobRow(string JobId, string JobCode, string Payload, DateTime DueAt, int? CreatedByUserId, bool Started, bool MayComeBack);
+
+/// <summary>Whose the job is that this process runs (<see cref="QuartzDelayedJobStore.KeepAsync"/>).</summary>
+internal enum StoredJobHold
+{
+    /// <summary>Nobody has closed its row.</summary>
+    Open,
+
+    /// <summary>Its row was closed as that of a process that is gone, and is open again.</summary>
+    OpenedAgain,
+
+    /// <summary>Another server has queued the job: it is no longer the one of this process.</summary>
+    Taken,
+}

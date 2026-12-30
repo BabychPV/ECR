@@ -20804,6 +20804,13 @@
             "description": "Стан.",
             "type": "string"
           },
+          "waitsForPerson": {
+            "description": "The service does not start this failed job again by itself, because its process has ended too often while it ran. It is kept until a person\nstarts it again or cancels it; `null` - any other job.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "writtenCount": {
             "description": "Скільки комірок записав `Succeeded` перерахунок формул після правки (`0` — нічого,\nклієнт не перечитує зрізи); `null` — інша задача, ще не завершена або число невідоме\n(AN-108 / P2-02, `FormulaRecalcOutcome`). Заповнює `GetJobStatusHandler`.",
             "format": "int32",

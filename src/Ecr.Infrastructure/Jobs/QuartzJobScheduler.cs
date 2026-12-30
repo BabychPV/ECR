@@ -1406,6 +1406,12 @@ public sealed partial class QuartzJobScheduler(
         if (!executingHere && progress is not null && clock is not null)
         {
             await progress.CancelActiveAsync(jobId, clock.UtcNow, ct).ConfigureAwait(false);
+
+            // F372: a job that waits for a person lies in the database only.
+            if (delayed is not null)
+            {
+                await delayed.DiscardAsync(jobId, clock.UtcNow, ct).ConfigureAwait(false);
+            }
         }
     }
 
