@@ -3,6 +3,11 @@
   overflow-wrap: anywhere;
 }
 
+/* A link keeps its words ("Open"); only a word longer than the card breaks. */
+.ecr-my-tasks .mantine-Card-root .mantine-Anchor-root {
+  overflow-wrap: break-word;
+}
+
 .ecr-my-tasks .mantine-Card-root .mantine-Badge-root {
   flex: none;
   max-width: 100%;
