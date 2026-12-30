@@ -71,6 +71,10 @@ internal sealed class AddedOrDeletedRows
     /// The server sets up each table variable anew for each command, some 170 pages of its own catalog, 270 with a key. So there are four, and only the
     /// ranges, which are sought and read in order, have a key.
     /// </para>
+    /// <para>
+    /// The entries are joined to the tables by a hash that is named, for the server knows little of a document just imported: it expected 50 entries where there
+    /// were 10,000, and SQL Server 2019 read the list of tables anew for each of them, three pages a time - 30,000 with every edit after an import.
+    /// </para>
     /// </remarks>
     public static async Task<AddedOrDeletedRows> ReadAsync(
         EcrDbContext db, MethodologyReaders readers, IReadOnlyCollection<ChangedNames> changed, long documentId, int year,
@@ -145,9 +149,11 @@ internal sealed class AddedOrDeletedRows
                                        LAG(e.ChangedAt) OVER (PARTITION BY e.TableDefId ORDER BY e.ChangedAt) AS Before,
                                        LAG(e.LastId) OVER (PARTITION BY e.TableDefId ORDER BY e.ChangedAt) AS IdBefore
                                   FROM (SELECT rc.TableDefId, rc.ChangedAt, MIN(rc.Id) AS FirstId, MAX(rc.Id) AS LastId
-                                          FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey)))
+                                          FROM (SELECT DISTINCT TableDefId FROM @tables) AS t
+                                         INNER HASH JOIN aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey)))
+                                            ON rc.TableDefId = t.TableDefId
                                          WHERE rc.DocumentId = @document AND rc.PeriodKey BETWEEN @year + 1 AND @year + 12 AND rc.ChangedAt > @from
-                                           AND rc.TableDefId IN (SELECT TableDefId FROM @tables) AND rc.Origin <> {CellChangeOrigins.ReadByOtherMonth}
+                                           AND rc.Origin <> {CellChangeOrigins.ReadByOtherMonth}
                                          GROUP BY rc.TableDefId, rc.ChangedAt) AS e
                                ) AS g) AS m
                  GROUP BY m.TableDefId, m.RangeNo;

@@ -492,7 +492,8 @@ public sealed partial class ReaderMonthMarksTests
     /// <summary>
     /// 5,000 rows were imported after a month was approved, and every later edit asks again. One command, and it reads the entries of the import once, side by
     /// side, not each by its key; the same for rows that a client added one after another. Mutations: the entries looked up one by one - about 15,000 pages, red;
-    /// one read for each moment - the case of rows added one by one is red.
+    /// one read for each moment - the case of rows added one by one is red; the tables joined to the entries without <c>HASH</c> - 31,000 pages in all on SQL
+    /// Server 2019, red there; SQL Server 2025 chose another plan by itself.
     /// </summary>
     /// <param name="asked">What is asked: whether an old row is new (every entry has to be seen), the one added last, or rows nobody knows.</param>
     /// <param name="oneByOne">The rows were not imported together: each has a moment of its own.</param>
