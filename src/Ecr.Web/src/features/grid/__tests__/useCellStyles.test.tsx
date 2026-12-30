@@ -22,7 +22,7 @@ const at = { tableInstanceId: 5, periodKey: 202609 };
 // ✎ Paging (DESIGN-doc-server-paging PR 2): the table is frame + pages; the cell maps of a row live in its page. Rows R1/R2
 // exist (a colour is set on cells of loaded rows).
 const row = (rowKey: string) => ({ rowKey, rowVersion: 'v1', rowKind: 'Data', ordinal: 0, label: null, cells: {}, isOrphaned: false });
-const slice = { tableInstanceId: 5, periodKey: 202609, columns: [], rows: [row('R1'), row('R2')], cellPermissions: {}, cellConfirmations: {}, cellStyles: null } as unknown as TableSliceDto;
+const slice = { tableInstanceId: 5, templateVersionId: 10, periodKey: 202609, columns: [], rows: [row('R1'), row('R2')], cellPermissions: {}, cellConfirmations: {}, cellStyles: null } as unknown as TableSliceDto;
 /** The table as the grid shows it (loaded rows with their page maps). */
 const shownOf = (client: QueryClient) => loadedSliceOf(client, at);
 const page0Of = (client: QueryClient) => client.getQueryData<SlicePage>(queryKeys.slices.page(5, 202609, '', 0));
@@ -52,7 +52,7 @@ describe('useCellStyles', () => {
 
     const [, init] = apiFetch.mock.calls[0] as [string, { method: string; body: string }];
     expect(init.method).toBe('PATCH');
-    expect(JSON.parse(init.body)).toEqual({ periodKey: 202609, items: [cell(1)], reset: false });
+    expect(JSON.parse(init.body)).toEqual({ periodKey: 202609, templateVersionId: 10, items: [cell(1)], reset: false });
   });
 
   it('понад 1000 комірок — порції ≤ 1000 послідовно', async () => {
@@ -120,6 +120,7 @@ describe('useCellStyles', () => {
     const [, init] = apiFetch.mock.calls[0] as [string, { body: string }];
     expect(JSON.parse(init.body)).toEqual({
       periodKey: 202609,
+      templateVersionId: 10,
       reset: false,
       scope: { allRows: true, allColumns: false, columnCodes: ['A'], reset: false, backgroundHex: '#ffff00', foregroundHex: null, isBold: null },
     });
