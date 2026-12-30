@@ -2168,6 +2168,7 @@ BEGIN
             --    партиціях заархівованого року.
             -- F388: they are listed first, by a read without locks (a delete over the period waited for an edit of the parts of another project),
             -- and go by their ids. The list keeps the values of the archive: a part that has changed meanwhile stays.
+            -- Its table cannot come back meanwhile: IsArchiving is still 1 and refuses every writer of the project.
             DECLARE @uSplit TABLE (N int IDENTITY NOT NULL PRIMARY KEY, PeriodKey int NOT NULL, Id bigint NOT NULL, RegistryEntryId int NOT NULL,
                                    DayFrom date NOT NULL, DayTo date NOT NULL, ValueNumeric decimal(34,16) NULL, MethodologyId int NULL,
                                    OutputCode nvarchar(64) COLLATE DATABASE_DEFAULT NULL, SubstanceEntryId int NULL);
