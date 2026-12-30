@@ -187,6 +187,7 @@ public sealed class RunCalculationHandler(
                 // ⛔ Автор задачі: без нього батько не потрапляв у «Мої задачі» (`mine=true`), хоча 92 його діти —
                 // потрапляли (їх ставить `FanOutAsync` з `TriggeredByUserId`).
                 userId)
+            .AskedByAsync(jobs, userId, ct)
             .ConfigureAwait(false);
 
         return new RecalculationRequestOutcome(jobId, skipped, truncated);

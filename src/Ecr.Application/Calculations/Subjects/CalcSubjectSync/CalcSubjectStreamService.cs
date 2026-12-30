@@ -206,12 +206,14 @@ public sealed class CalcSubjectStreamService(
         // ідемпотентний (дельта від водяного знаку й підпису, звірка), а лок джерела не дає двом синкам читати одночасно.
         if (await jobs.FindActiveAsync<ICalcSubjectSyncJob>(CalcSubjectSyncHandler.TargetKey(id), ct).ConfigureAwait(false) is { Length: > 0 } active)
         {
+            await jobs.MarkAskedAsync(active, profile.UserId, ct).ConfigureAwait(false);
             return active;
         }
 
         return await jobs
             .EnqueueCoalescedAsync<ICalcSubjectSyncJob>(
                 CalcSubjectSyncHandler.TargetKey(id), new CalcSubjectSyncRequest(id, profile.UserId), ct, profile.UserId)
+            .AskedByAsync(jobs, profile.UserId, ct)
             .ConfigureAwait(false);
     }
 

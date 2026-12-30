@@ -481,6 +481,8 @@ public sealed class CalculationTrigger(
 
         if (approvedOverride is not null)
         {
+            await jobs.MarkAskedAsync(jobId, approvedOverride.UserId > 0 ? approvedOverride.UserId : null, ct).ConfigureAwait(false);
+
             // Після постановки, а не до: у жодний момент цілі без задачі, що виконає роботу, немає. Скасована несе JobId
             // покривної (повідомлення в переліку задач). ⚠ Покривна, що провалиться чи буде скасована, повертає звичайну
             // (`ApprovedDependentsFallback`): інакше покрита робота губилася б разом із нею.

@@ -163,6 +163,7 @@ public sealed class RecalculateImpactedHandler(
                 new RegistryImpactRecalculationRequest(definition.Id, documentIds, reason),
                 ct,
                 currentUser.UserId)
+            .AskedByAsync(jobs, currentUser.UserId, ct)
             .ConfigureAwait(false);
     }
 }
