@@ -1,4 +1,5 @@
 // tests/Ecr.Api.Tests/DocumentParticipantsApiTests.CellHistory.cs
+using System.Diagnostics;
 using System.Net;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -121,6 +122,45 @@ public sealed partial class DocumentParticipantsApiTests
 
         Assert.Equal(1, await CountAsync(app, participant, s.DocumentId, shown).ConfigureAwait(true));
         Assert.Equal(0, await CountAsync(app, participant, s.DocumentId, denied).ConfigureAwait(true));
+    }
+
+    /// <summary>A role opens the history with the commands it always took; a grant adds the reading of what is given, a fixed number.</summary>
+    [Theory]
+    [InlineData(false, 12)]
+    [InlineData(true, 23)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-443")]
+    public async Task The_history_of_a_cell_costs_a_role_no_more_commands_than_before(bool asParticipant, int most)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var cell = await ChangedCellAsync(s, s.DocumentId, s.TableInstance1).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql, revisionWindow: TimeSpan.FromMinutes(10));
+        using var manager = await SignedInAsync(app, s.Manager.UserName).ConfigureAwait(true);
+        await JsonAsync(
+            await PostAsync(manager, s, Grant(null, null, s.Stranger.Id, "Read")).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        using var client = await SignedInAsync(app, (asParticipant ? s.Stranger : s.Author).UserName).ConfigureAwait(true);
+
+        // The first request reads the profile and the template.
+        Assert.Equal(1, await CountAsync(app, client, s.DocumentId, cell).ConfigureAwait(true));
+        var trace = ActivityTraceId.CreateRandom();
+        var commands = 0;
+        using (new SqlClientCommandCounter(new CommandTally(), _ =>
+        {
+            if (Activity.Current?.TraceId == trace)
+            {
+                Interlocked.Increment(ref commands);
+            }
+
+            return false;
+        }))
+        {
+            using var request = new HttpRequestMessage(HttpMethod.Get, HistoryUri(s.DocumentId, cell));
+            request.Headers.Add("traceparent", $"00-{trace}-{ActivitySpanId.CreateRandom()}-01");
+            using var response = await client.SendAsync(request).ConfigureAwait(true);
+            Assert.True(response.IsSuccessStatusCode, app.ErrorsText);
+        }
+
+        Assert.InRange(commands, 1, most);
     }
 
     private static Task<HttpResponseMessage> PostAsync(HttpClient client, Scenario s, object grant)
