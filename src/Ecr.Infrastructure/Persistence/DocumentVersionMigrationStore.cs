@@ -79,6 +79,15 @@ public sealed partial class DocumentVersionMigrationStore(
     /// </summary>
     public Action<MigrationRangeStat>? RangeObserver { get; set; }
 
+    /// <summary>How many times one range is repeated after it lost a deadlock; after that the migration stops as before.</summary>
+    public const int RangeDeadlockRepeats = 5;
+
+    /// <summary>
+    /// How long a range waits for its turn (<see cref="RangeTurnSql"/>), ms: far below <see cref="LeaseMinutes"/>, which only a
+    /// finished range extends. A range that got no turn goes on without it: the turn prevents deadlocks, it does not protect data.
+    /// </summary>
+    public int RangeTurnTimeoutMilliseconds { get; init; } = 120_000;
+
     /// <summary>
     /// N-3: <c>CommandTimeout</c> кожної команди переносу, с (глобальний — 60). 300 с не вистачило на проєкті
     /// ~4.5 млн комірок (Execution Timeout у фазі комірок) — 3600 с лишає запас на повільний диск/блокування.
@@ -91,6 +100,12 @@ public sealed partial class DocumentVersionMigrationStore(
         Message = "Перенос версії: етап {Stage}, пачка {Batch}, перенесено {Rows} рядків, остання пачка {LastMs} мс, найповільніша {MaxMs} мс.")]
     private static partial void LogBatchProgress(
         Microsoft.Extensions.Logging.ILogger logger, string stage, long batch, long rows, long lastMs, long maxMs);
+
+    [Microsoft.Extensions.Logging.LoggerMessage(
+        Level = Microsoft.Extensions.Logging.LogLevel.Warning,
+        Message = "Version migration: range {Index} ({Kind}) lost a deadlock and is repeated, attempt {Attempt}.")]
+    private static partial void LogRangeRepeated(
+        Microsoft.Extensions.Logging.ILogger logger, int index, string kind, int attempt);
 
     [Microsoft.Extensions.Logging.LoggerMessage(
         Level = Microsoft.Extensions.Logging.LogLevel.Information,
@@ -1090,46 +1105,69 @@ public sealed partial class DocumentVersionMigrationStore(
 
         // Один діапазон = одна команда = одна транзакція на ВЛАСНОМУ з'єднанні (коміт одразу, не з транзакцією переносу).
         async Task<long> RunRangeAsync(
-            SqlConnection heavy, string stage, string sql, string kind, int index, int count, SqlParameter[] commandParameters)
+            SqlConnection heavy, string stage, string sql, string kind, string turn, int index, int count, SqlParameter[] commandParameters)
         {
             ct.ThrowIfCancellationRequested();
             var output = new SqlParameter("@changed", System.Data.SqlDbType.BigInt) { Direction = System.Data.ParameterDirection.Output };
             var readsBefore = RangeObserver is null ? 0 : await SessionReadsAsync(heavy, ct).ConfigureAwait(false);
             var watch = System.Diagnostics.Stopwatch.StartNew();
-            await using (var tx = (SqlTransaction)await heavy.BeginTransactionAsync(ct).ConfigureAwait(false))
+            for (var attempt = 0; ; attempt++)
             {
-                await using var command = heavy.CreateCommand();
-                command.Transaction = tx;
-                command.CommandText = sql;
-                command.CommandTimeout = ApplyCommandTimeoutSeconds;
-                command.Parameters.AddRange(commandParameters);
-                command.Parameters.Add(output);
-                command.Parameters.Add(new SqlParameter("@leaseOwner", System.Data.SqlDbType.NVarChar, 40) { Value = (object?)leaseOwner ?? DBNull.Value });
-                command.Parameters.Add(new SqlParameter("@leaseMinutes", LeaseMinutes));
-                try
+                var repeat = false;
+                await using (var tx = (SqlTransaction)await heavy.BeginTransactionAsync(ct).ConfigureAwait(false))
                 {
-                    await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
-                }
-                catch (SqlException ex) when (ex.Number == LeaseLostError)
-                {
-                    // Оренду перехопив інший виконавець (наша минула) - діапазон відкотився, далі не йдемо.
-                    throw MigrationRunning(projectId);
-                }
-                catch (SqlException ex) when (ex.Number == RangeMismatchError)
-                {
-                    // P2-3: діапазон не переселив усе, що мав, - відкотився цілим; precedent P2-2 (Lookup шапки): ECR-CELL-0409.
-                    throw new Application.Errors.ConcurrencyConflictException(
-                        Domain.Errors.ErrorCodes.CellConflict,
-                        $"Діапазон {index} ({kind}) переносу не переселив усі значення: {ex.Message} Перенос зупинено, повторіть його.",
-                        new Dictionary<string, object?>
-                        {
-                            ["messageKey"] = "err.ECR-CELL-0409.concurrentChange",
-                            ["expected"] = "0",
-                            ["actual"] = "-1",
-                        });
+                    await using var command = heavy.CreateCommand();
+                    command.Transaction = tx;
+                    command.CommandText = RangeTurnSql + sql;
+                    command.CommandTimeout = ApplyCommandTimeoutSeconds;
+                    command.Parameters.AddRange(commandParameters);
+                    command.Parameters.Add(output);
+                    command.Parameters.Add(new SqlParameter("@leaseOwner", System.Data.SqlDbType.NVarChar, 40) { Value = (object?)leaseOwner ?? DBNull.Value });
+                    command.Parameters.Add(new SqlParameter("@leaseMinutes", LeaseMinutes));
+                    command.Parameters.Add(new SqlParameter("@turn", System.Data.SqlDbType.NVarChar, 255) { Value = turn });
+                    command.Parameters.Add(new SqlParameter("@turnTimeout", RangeTurnTimeoutMilliseconds));
+                    try
+                    {
+                        await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false);
+                    }
+                    catch (SqlException ex) when (ex.Number == DeadlockVictimError && attempt < RangeDeadlockRepeats)
+                    {
+                        // The server has rolled the whole range back (cells, row journal, watermark, lease), so it starts from the same data.
+                        repeat = true;
+                    }
+                    catch (SqlException ex) when (ex.Number == LeaseLostError)
+                    {
+                        // Оренду перехопив інший виконавець (наша минула) - діапазон відкотився, далі не йдемо.
+                        throw MigrationRunning(projectId);
+                    }
+                    catch (SqlException ex) when (ex.Number == RangeMismatchError)
+                    {
+                        // P2-3: діапазон не переселив усе, що мав, - відкотився цілим; precedent P2-2 (Lookup шапки): ECR-CELL-0409.
+                        throw new Application.Errors.ConcurrencyConflictException(
+                            Domain.Errors.ErrorCodes.CellConflict,
+                            $"Діапазон {index} ({kind}) переносу не переселив усі значення: {ex.Message} Перенос зупинено, повторіть його.",
+                            new Dictionary<string, object?>
+                            {
+                                ["messageKey"] = "err.ECR-CELL-0409.concurrentChange",
+                                ["expected"] = "0",
+                                ["actual"] = "-1",
+                            });
+                    }
+
+                    command.Parameters.Clear(); // the same parameters go into the command of the next attempt
+                    if (!repeat)
+                    {
+                        await tx.CommitAsync(ct).ConfigureAwait(false);
+                        break;
+                    }
                 }
 
-                await tx.CommitAsync(ct).ConfigureAwait(false);
+                if (logger is not null)
+                {
+                    LogRangeRepeated(logger, index, kind, attempt + 1);
+                }
+
+                await Task.Delay(Random.Shared.Next(20, 100 * (attempt + 1)), ct).ConfigureAwait(false);
             }
 
             var elapsed = watch.ElapsedMilliseconds;
@@ -1255,7 +1293,7 @@ public sealed partial class DocumentVersionMigrationStore(
                     }
 
                     cellsTotal += await RunRangeAsync(
-                            heavy, VersionMigrationStages.Cells, RangeCommand, "cells", range.Index, rowRanges.Count,
+                            heavy, VersionMigrationStages.Cells, RangeCommand, "cells", CellsTurn(range.PeriodKey), range.Index, rowRanges.Count,
                             Parameters(
                                 null, BatchRows,
                                 new SqlParameter("@p", range.PeriodKey),
@@ -1279,7 +1317,7 @@ public sealed partial class DocumentVersionMigrationStore(
                     }
 
                     indexTotal += await RunRangeAsync(
-                            heavy, VersionMigrationStages.Index, IndexRangeCommand, "index", range.Index, indexRanges.Count,
+                            heavy, VersionMigrationStages.Index, IndexRangeCommand, "index", IndexTurn, range.Index, indexRanges.Count,
                             Parameters(
                                 null, BatchRows,
                                 new SqlParameter("@lo", range.Lo),
@@ -1410,6 +1448,29 @@ public sealed partial class DocumentVersionMigrationStore(
 
     /// <summary>Номер помилки <c>THROW</c> у діапазоні: оренду втрачено.</summary>
     private const int LeaseLostError = 51000;
+
+    private const int DeadlockVictimError = 1205;
+
+    /// <summary>The resource of <see cref="RangeTurnSql"/> for the cells and rows of a period.</summary>
+    internal static string CellsTurn(int periodKey)
+        => string.Create(System.Globalization.CultureInfo.InvariantCulture, $"ecr:migrate-range:cells:{periodKey}");
+
+    /// <summary>The resource of <see cref="RangeTurnSql"/> for the search index: its key has no period.</summary>
+    internal const string IndexTurn = "ecr:migrate-range:index";
+
+    /// <summary>
+    /// The first statement of a range: the ranges of all migrations over one part of a table go one after another.
+    /// </summary>
+    /// <remarks>
+    /// Row ids of different projects alternate, so the keys between <c>@lo</c> and <c>@hi</c> hold rows of the other projects too, and an
+    /// UPDATE takes a U lock on each key that it reads. Two migrations of one period at once each kept own keys and asked for a key of the
+    /// other (error 1205). The lock is taken before any key and ends with the transaction of the range, so nobody waits for it while
+    /// holding a key of a range. Against all other writers of these tables the range is repeated (<see cref="RangeDeadlockRepeats"/>).
+    /// </remarks>
+    private const string RangeTurnSql = """
+        EXEC sys.sp_getapplock @Resource = @turn, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = @turnTimeout;
+
+        """;
 
     /// <summary>Номер помилки <c>THROW</c> у діапазоні: розбіжність "очікувано переселене - факт".</summary>
     private const int RangeMismatchError = 51001;
