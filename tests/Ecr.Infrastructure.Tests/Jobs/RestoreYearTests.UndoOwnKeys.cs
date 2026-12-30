@@ -48,7 +48,9 @@ public sealed partial class RestoreYearTests
                 END
                 """);
             var own = $"SELECT CAST(COUNT(*) AS int) FROM doc.TableRow r JOIN doc.CellValue c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id WHERE r.PeriodKey = {period} AND r.TableInstanceId = {doc.TableInstanceId}";
-            restore = RestoreAsync(doc.ProjectId, period, period, batchSize: 1_000);
+            await using var returning = new SqlConnection(new SqlConnectionStringBuilder(sql.ConnectionString) { CommandTimeout = 300 }.ConnectionString);
+            await returning.OpenAsync();
+            restore = RunAsync(returning, $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period}, @BatchSize = 1000");
             Assert.True(await UntilAsync(async () => await ScalarAsync<int>(own) >= 5_000 ? 1 : 0, 1), "The cells of the year were not returned.");
 
             await using var editor = new SqlConnection(sql.ConnectionString);
