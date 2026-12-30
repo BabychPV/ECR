@@ -367,7 +367,10 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
         """;
 
     /// <summary>The values of the row windows, those that are no longer current too.</summary>
-    /// <remarks>No index leads to the old ones by their table, so this reads the values of the period. It takes no locks; the deletion goes by the ids.</remarks>
+    /// <remarks>
+    /// No index leads to the old ones by their table, so this reads the values of the period. It takes no locks; the deletion goes by the ids. None is
+    /// added after the list: <c>RowWindowFetchJob</c> records under the shared lock of the structure, which the caller holds exclusively.
+    /// </remarks>
     private const string OwnWindowValuesSql = """
         SELECT v.PeriodKey, v.Id
         FROM   doc.TableInstance i
