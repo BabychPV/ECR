@@ -23,6 +23,18 @@ internal static partial class ApprovedReadsMark
     private static bool KeepsRowsByMonth(TableDef table, RowApprovals approvals)
         => table.LayoutKind == TableLayoutKind.Static && approvals.YearSheets.Contains(table.SheetDefId);
 
+    /// <summary><see cref="KeepsRowsByMonth"/> for a changed column.</summary>
+    /// <param name="version">Version of the approved month.</param>
+    /// <param name="columnDefId">The column in it.</param>
+    /// <param name="sinceChange">It was so in the versions the column was changed in too (<see cref="SameColumns.ByMonth"/>).</param>
+    /// <param name="approvals">Which sheets are of a year.</param>
+    /// <returns>Its table; <c>null</c> - the months share the rows, or it is not known.</returns>
+    private static TableDef? TableWithRowsByMonth(VersionReads version, int columnDefId, bool sinceChange, RowApprovals approvals)
+        => sinceChange && version.Columns.Find(c => c.Id == columnDefId) is { } column
+           && version.Tables.Find(t => t.Id == column.TableDefId) is { } table && KeepsRowsByMonth(table, approvals)
+            ? table
+            : null;
+
     /// <summary>
     /// Whether the methodologies of the approved sheet may come by the rows another month has in the table (<see cref="KeepsRowsByMonth"/>):
     /// through a formula, or through a number that is made of the rows and kept where the months share it.

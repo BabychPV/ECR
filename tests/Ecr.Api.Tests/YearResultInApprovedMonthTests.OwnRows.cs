@@ -74,11 +74,46 @@ public sealed partial class YearResultInApprovedMonthTests
     [InlineData(Way.Script, OfJanuary.Added)]
     [InlineData(Way.Script, OfJanuary.Deleted)]
     [InlineData(Way.Formula, OfJanuary.Deleted)]
+    [InlineData(Way.Formula, OfJanuary.Typed)]
     public async Task An_approved_May_is_not_out_of_date_for_a_row_that_only_January_has(Way way, OfJanuary change)
     {
         var (number, before, after) = await ChangeJanuaryAsync(TableLayoutKind.Static, way, change);
 
         Assert.Equal((false, false), (before.Contains(5), after.Contains(5)));
+        Assert.Equal(number.Before, number.After);
+    }
+
+    /// <summary>
+    /// A number typed in January, and May reads the table by a script: May isn't out of date. Until January is calculated it is still named, by the mark the
+    /// edit itself writes (<c>ReaderMonthMarks</c>): that asks neither for the layout of the table nor for what is made of the rows.
+    /// Mutation: <c>ApprovedReadsMark.KeepsRowsByMonth</c> is never true, or the values (the numbers of a run) are compared without <c>ownMonth</c> - red.
+    /// </summary>
+    /// <param name="way">How May reads the table.</param>
+    [Theory]
+    [Trait("Finding", OwnRows)]
+    [InlineData(Way.Script)]
+    [InlineData(Way.ScriptOfNumber)]
+    public async Task A_number_typed_in_January_names_May_only_until_January_is_calculated(Way way)
+    {
+        int[] compared = [5];
+        int[] calculated = [5];
+        var edits = 0;
+        var (number, before, after) = await ChangeJanuaryAsync(TableLayoutKind.Static, way, OfJanuary.Typed, async (app, w) =>
+        {
+            using var scope = app.Services.CreateScope();
+            compared = [.. (await LiveAsync(scope.ServiceProvider, w)).Select(m => m.PeriodKey % 100)];
+            await using var db = w.Builder.CreateContext();
+            edits = await db.Database
+                .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM aud.RowChange WHERE DocumentId = {w.Doc.DocumentId} AND PeriodKey = {Period(5)} AND Origin = {CellChangeOrigins.ReadByOtherMonth}")
+                .SingleAsync();
+            using var worker = await SignInAsync(app, await RecalculatorAsync(w));
+            await RecalculateYearAsync(app, worker, w, 1);
+            calculated = [.. await MonthsOutOfDateAsync(app, worker, w), .. (await LiveAsync(scope.ServiceProvider, w)).Select(m => m.PeriodKey % 100)];
+        });
+
+        Assert.DoesNotContain(5, compared);
+        Assert.Equal((false, true, true), (before.Contains(5), after.Contains(5), edits > 0));
+        Assert.DoesNotContain(5, calculated);
         Assert.Equal(number.Before, number.After);
     }
 

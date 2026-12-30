@@ -254,11 +254,13 @@ internal static partial class ApprovedReadsMark
     private const string ReadsSql =
         """
         DECLARE @c TABLE (N int NOT NULL, ColumnDefId int NOT NULL, SameMonth bit NOT NULL, Later int NOT NULL, OtherRows bit NOT NULL,
-                          RowMark bigint NULL, TableDefId int NOT NULL, PRIMARY KEY (N, ColumnDefId));
+                          RowMark bigint NULL, TableDefId int NOT NULL, OwnMonth bit NOT NULL, PRIMARY KEY (N, ColumnDefId));
         -- Later: the later months the sheet reads the column of, bit m for month m. OtherRows: it reads the rows of other months, kept in its own.
         -- RowMark: a row with a higher id came after the approval. TableDefId: the table in the version of the approved month.
-        INSERT INTO @c (N, ColumnDefId, SameMonth, Later, OtherRows, RowMark, TableDefId)
-        SELECT N, C, S, L, R, M, T FROM OPENJSON(@columns) WITH (N int, C int, S bit, L int, R bit, M bigint, T int);
+        -- OwnMonth: each month has rows of its own, and the sheet comes by those of its month only.
+        INSERT INTO @c (N, ColumnDefId, SameMonth, Later, OtherRows, RowMark, TableDefId, OwnMonth)
+        SELECT N, C, S, L, R, M, T, ISNULL(O, 0)
+          FROM OPENJSON(@columns) WITH (N int, C int, S bit, L int, R bit, M bigint, T int, O bit);
 
         DECLARE @m TABLE (RowDefId int NOT NULL PRIMARY KEY, MonthNumber int NOT NULL);
         INSERT INTO @m (RowDefId, MonthNumber) SELECT R, M FROM OPENJSON(@rowMonths) WITH (R int, M int);
@@ -499,7 +501,7 @@ internal static partial class ApprovedReadsMark
         + "\n" + ChangedCellsSql + "\n"
         + """
                 WHERE k.N = t.N
-                  AND (v.PeriodKey < t.PeriodKey OR (v.PeriodKey = t.PeriodKey AND k.SameMonth = 1)
+                  AND ((v.PeriodKey < t.PeriodKey AND k.OwnMonth = 0) OR (v.PeriodKey = t.PeriodKey AND k.SameMonth = 1)
                        OR (v.PeriodKey = t.PeriodKey AND k.OtherRows = 1
                            -- A row that is gone counts: nothing tells its month any more. Not a late one, see below: the month never had it.
                            AND NOT EXISTS (SELECT 1 FROM doc.TableRow AS r WITH (FORCESEEK) LEFT JOIN @m AS m ON m.RowDefId = r.RowDefId
@@ -851,7 +853,7 @@ internal static partial class ApprovedReadsMark
                     {
                         formulaReads.Add(
                             n, column, target, ofFormulas.Of(target.SheetDefId, own), routed, RowMarkOf(version, own, target.PeriodKey, approvals),
-                            byMonth: false);
+                            TableWithRowsByMonth(version, own, same.ByMonth.Contains(column), approvals) is not null);
                     }
                 }
 
@@ -905,7 +907,12 @@ internal static partial class ApprovedReadsMark
                     continue;
                 }
 
-                var later = target.OtherMonths
+                // A row that only its own month has: the value counts where that month is the approved one.
+                var ownMonth = TableWithRowsByMonth(version, own, same.ByMonth.Contains(column), approvals) is { } byMonth
+                               && !await SeesOtherMonthsAsync(
+                                       runtime, edges, version, formulas?.GetValueOrDefault(target.TemplateVersionId), target, byMonth, [own], ct)
+                                   .ConfigureAwait(false);
+                var later = target.OtherMonths && !ownMonth
                     ? await LaterAsync(db, runtime, edges, version, target, own, ct).ConfigureAwait(false)
                     : 0;
                 readsLater |= later;
@@ -913,11 +920,11 @@ internal static partial class ApprovedReadsMark
                 pairs.Add(new
                 {
                     N = n, C = column, S = sameMonth, L = later, R = otherRows, M = RowMarkOf(version, own, target.PeriodKey, approvals),
-                    T = version.Columns.Find(c => c.Id == own)?.TableDefId ?? 0,
+                    T = version.Columns.Find(c => c.Id == own)?.TableDefId ?? 0, O = ownMonth,
                 });
                 marks.AddRange(ofNumbers
                     .Where(c => c.ColumnDefId == column && c.PeriodKey / 100 == target.PeriodKey / 100
-                                && (c.PeriodKey < target.PeriodKey || (c.PeriodKey == target.PeriodKey && sameMonth)
+                                && ((c.PeriodKey < target.PeriodKey && !ownMonth) || (c.PeriodKey == target.PeriodKey && sameMonth)
                                     || (c.PeriodKey > target.PeriodKey && (later & (1 << (c.PeriodKey % 100))) != 0)))
                     .Select(c => new Live(target.PeriodKey, c.At)));
             }
