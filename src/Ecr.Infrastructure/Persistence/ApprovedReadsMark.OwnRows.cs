@@ -51,16 +51,34 @@ internal static partial class ApprovedReadsMark
         ScriptRuntimeStore runtime, IReadOnlyList<MethodologyEdge> edges, VersionReads version, FormulasOfVersion? formulas, Target target, TableDef table,
         HashSet<int> changed, CancellationToken ct)
     {
-        if (formulas is null || formulas.IsReadOutside(table.Id))
+        if (formulas is null || formulas.IsReadOutside(table.Id)
+            || await MadeOutsideAsync(runtime, edges, version, formulas, changed, ct).ConfigureAwait(false) is not { } outside)
         {
             return true;
         }
 
-        // A number of the approved month itself is made in that month, of its own rows.
+        // A number of the approved month itself is made in that month, of its own rows - unless a formula makes it of a number that is not.
         var month = new PeriodKey(target.PeriodKey).Sequence;
-        var made = (await MadeOutsideAsync(runtime, edges, version, changed, ct).ConfigureAwait(false))
-            .Where(c => !IsMadeInMonth(version, c, month))
-            .ToList();
+        var byId = outside.ToDictionary(c => c.Id);
+        var made = new List<ColumnDef>();
+        var next = new Queue<ColumnDef>(outside.Where(c => !IsMadeInMonth(version, c, month)));
+        while (next.TryDequeue(out var column))
+        {
+            if (!byId.Remove(column.Id))
+            {
+                continue;
+            }
+
+            made.Add(column);
+            if (!formulas.IsTotalOfYear(column.Id))
+            {
+                foreach (var into in formulas.MadeOf(column).Where(byId.ContainsKey))
+                {
+                    next.Enqueue(byId[into]);
+                }
+            }
+        }
+
         if (made.Count == 0)
         {
             return false;
@@ -68,24 +86,49 @@ internal static partial class ApprovedReadsMark
 
         // What the sheet shows of the year itself, or a number of it that is not known to be of one month.
         var ofSheet = version.Tables.Where(t => t.SheetDefId == target.SheetDefId).Select(t => t.Id).ToHashSet();
-        return made.Exists(c => ofSheet.Contains(c.TableDefId) && (!c.IsMonthColumn || c.MonthNumber == month))
+        return made.Exists(c => ofSheet.Contains(c.TableDefId) && (c.IsMonthColumn ? c.MonthNumber == month : !formulas.IsTotalOfYear(c.Id)))
                || await ReadsChangedAsync(
                        runtime, edges, version, target.SheetDefId, version.MonthThatCounts(target.SheetDefId, target.PeriodKey), [.. made.Select(c => c.Id)], ct)
                    .ConfigureAwait(false);
     }
 
-    /// <summary>The columns made of the changed ones, step by step, that stand in a table whose rows the months share. Worked out once for the version.</summary>
-    private static async Task<IReadOnlyList<ColumnDef>> MadeOutsideAsync(
-        ScriptRuntimeStore runtime, IReadOnlyList<MethodologyEdge> edges, VersionReads version, HashSet<int> changed, CancellationToken ct)
+    /// <summary>
+    /// The columns made of the changed ones, step by step, that stand in a table whose rows the months share; <c>null</c> - another table with rows of each
+    /// month is on the way, and a formula or a sum takes its rows elsewhere (<see cref="FormulasOfVersion.IsReadOutside"/>). Worked out once for the version.
+    /// </summary>
+    /// <remarks>
+    /// Formulas are steps too, not only methodologies: what they make is written when their month is calculated, and the approved one is named before that.
+    /// </remarks>
+    private static async Task<IReadOnlyList<ColumnDef>?> MadeOutsideAsync(
+        ScriptRuntimeStore runtime, IReadOnlyList<MethodologyEdge> edges, VersionReads version, FormulasOfVersion formulas, HashSet<int> changed,
+        CancellationToken ct)
     {
         var key = string.Join(',', changed.Order());
         if (!version.MadeOutside.TryGetValue(key, out var made))
         {
             var byMonth = version.Tables.Where(t => t.LayoutKind == TableLayoutKind.Static).Select(t => t.Id).ToHashSet();
-            version.MadeOutside[key] = made =
-            [
-                .. (await ReachAsync(runtime, edges, version, changed, ct).ConfigureAwait(false))?.Columns.Where(c => !byMonth.Contains(c.TableDefId)) ?? [],
-            ];
+            var steps = changed;
+            while (true)
+            {
+                var reached = (await ReachAsync(runtime, edges, version, steps, ct).ConfigureAwait(false))?.Columns ?? [];
+                if (reached.Exists(c => byMonth.Contains(c.TableDefId) && formulas.IsReadOutside(c.TableDefId)))
+                {
+                    made = null;
+                    break;
+                }
+
+                HashSet<int> next = [.. reached.Select(c => c.Id), .. reached.SelectMany(formulas.MadeOf)];
+                next.IntersectWith(version.Columns.Select(c => c.Id));
+                if (next.Count == reached.Count)
+                {
+                    made = [.. reached.Where(c => !byMonth.Contains(c.TableDefId))];
+                    break;
+                }
+
+                steps = next;
+            }
+
+            version.MadeOutside[key] = made;
         }
 
         return made;

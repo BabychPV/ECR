@@ -983,7 +983,7 @@ internal static partial class ApprovedReadsMark
         public Dictionary<string, IReadOnlyList<ReadTableReader>> Readers { get; } = new(StringComparer.Ordinal);
 
         /// <summary>Where the numbers made of a table with rows of each month go to (<see cref="MadeOutsideAsync"/>), by the changed columns.</summary>
-        public Dictionary<string, IReadOnlyList<ColumnDef>> MadeOutside { get; } = new(StringComparer.Ordinal);
+        public Dictionary<string, IReadOnlyList<ColumnDef>?> MadeOutside { get; } = new(StringComparer.Ordinal);
 
         /// <summary>The columns a bound methodology takes from a table it reads by name; <c>null</c> - not known.</summary>
         public Dictionary<(int MethodologyId, string TableCode), IReadOnlySet<string>?> TableColumns { get; } = [];
