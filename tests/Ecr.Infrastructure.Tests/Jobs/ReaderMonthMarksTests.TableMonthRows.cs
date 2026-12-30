@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/ReaderMonthMarksTests.TableMonthRows.cs
+using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
@@ -552,23 +553,52 @@ public sealed partial class ReaderMonthMarksTests
     }
 
     /// <summary>
-    /// The import, and as many rows of a table that the script does not read, each at its own moment. Every document has a minute of its own: the tests share
-    /// one journal, and imports written in the very same milliseconds would be read with this one.
+    /// A busy year: 50,000 entries in 41 tables, each at a moment of its own, and an old row is asked for, so every entry of the read table has to be seen.
+    /// The server knows nothing of such a document and expects some 50 entries; whatever it expects, each entry is read once and no list of tables anew for
+    /// it. One page more for each entry would be 50,000. Mutation: a join to a table variable without <c>HASH</c> - red on SQL Server 2019.
     /// </summary>
-    private static async Task ImportAsync(Scenario s, int rows, bool oneByOne)
+    [Fact]
+    [Trait("Finding", "table-month-reads")]
+    public async Task A_busy_year_of_many_tables_is_read_once()
     {
-        var other = await s.Builder.AddTableAsync(s.Doc, TableLayoutKind.PerPeriodInstance, monthColumns: 0, rowCount: 1);
+        var s = await ArrangeAsync(reads: Reads.OtherColumn);
+        await ReadTableByNameAsync(s, "Count(T)");
+        await ImportAsync(s, rows: 25_000, oneByOne: true, others: 40);
+
+        var (data, total, isNew) = await PagesOfQuestionAsync(s, [(Jan, s.Doc.RowIds[0])]);
+        output.WriteLine($"50,000 entries in 41 tables: {data} pages of data, {total} in all");
+
+        Assert.False(isNew);
+        Assert.InRange(total, 1, 3_500 + SetUpPages);
+    }
+
+    /// <summary>
+    /// The import, and as many rows of tables that the script does not read, each at its own moment, all within a minute. Every document has one of its own:
+    /// the tests share one journal, and imports written in the very same milliseconds would be read with this one.
+    /// </summary>
+    private static async Task ImportAsync(Scenario s, int rows, bool oneByOne, int others = 1)
+    {
+        var tables = new List<object>();
+        for (var i = 0; i < others; i++)
+        {
+            var other = await s.Builder.AddTableAsync(s.Doc, TableLayoutKind.PerPeriodInstance, monthColumns: 0, rowCount: 1);
+            tables.Add(new { No = i, Instance = other.TableInstanceId, Def = other.TableDefId });
+        }
+
+        var notRead = JsonSerializer.Serialize(tables);
         var at = EditAt.AddMinutes(1 + (s.Doc.DocumentId % 1_000));
         await using var arrange = s.Builder.CreateContext();
         await arrange.Database.ExecuteSqlAsync(
             $"""
              INSERT INTO aud.RowChange
                     (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, Action, ChangedByUserId, Origin)
-             SELECT IIF(k.Other = 1 OR {oneByOne} = 1, DATEADD(millisecond, 10 * n.N, {at}), {at}), {s.Doc.DocumentId}, {Jan}, IIF(k.Other = 1, {other.TableInstanceId}, {s.Doc.TableInstanceId}),
-                    IIF(k.Other = 1, {other.TableDefId}, {s.Doc.TableDefId}), n.N, CONCAT(N'IMPORTED', n.N),
+             SELECT IIF(k.Other = 1 OR {oneByOne} = 1, DATEADD(millisecond, {50_000 / rows} * n.N, {at}), {at}), {s.Doc.DocumentId}, {Jan}, IIF(k.Other = 1, o.Instance, {s.Doc.TableInstanceId}),
+                    IIF(k.Other = 1, o.Def, {s.Doc.TableDefId}), n.N, CONCAT(N'IMPORTED', n.N),
                     {(byte)RowChangeAction.Added}, 1, {CellChangeOrigins.Import}
                FROM (SELECT TOP ({rows}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
               CROSS JOIN (VALUES (0), (1)) AS k(Other)
+               JOIN OPENJSON({notRead}) WITH (No int, Instance bigint, Def int) AS o ON o.No = n.N % {others}
+              ORDER BY n.N, k.Other
              """);
     }
 

@@ -73,7 +73,8 @@ internal sealed class AddedOrDeletedRows
     /// </para>
     /// <para>
     /// The entries are joined to the tables by a hash that is named, for the server knows little of a document just imported: it expected 50 entries where there
-    /// were 10,000, and SQL Server 2019 read the list of tables anew for each of them, three pages a time - 30,000 with every edit after an import.
+    /// were 10,000, and SQL Server 2019 read the list of tables anew for each of them, three pages a time - 30,000 with every edit after an import. The codes
+    /// of today are joined so too: looked up anew for each table they would cost the square of the number of tables.
     /// </para>
     /// </remarks>
     public static async Task<AddedOrDeletedRows> ReadAsync(
@@ -130,7 +131,7 @@ internal sealed class AddedOrDeletedRows
                 SELECT DISTINCT f.TableDefId, a.Code
                   FROM (SELECT DISTINCT TableDefId FROM @seen) AS f
                   JOIN cfg.TableDef AS t ON t.Id = f.TableDefId
-                  LEFT JOIN (SELECT s.TableDefId, UPPER(o.Code) AS Code
+                  LEFT HASH JOIN (SELECT s.TableDefId, UPPER(o.Code) AS Code
                                FROM @seen AS s
                               INNER LOOP JOIN aud.RowChange AS rc WITH (FORCESEEK (PK_RowChange (ChangedAt, Id))) ON rc.ChangedAt = s.ChangedAt AND rc.Id = s.Id
                               INNER LOOP JOIN doc.TableInstance AS i ON i.PeriodKey = rc.PeriodKey AND i.Id = rc.TableInstanceId
