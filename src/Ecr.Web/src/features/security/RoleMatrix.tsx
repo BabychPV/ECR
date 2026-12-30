@@ -85,7 +85,8 @@ export const RoleMatrix = memo(function RoleMatrix({ roles, permissions }: RoleM
               {shownGroups.map((group) => [
                 <tr key={`g:${group.group}`} className="ecr-sec-dom">
                   <th colSpan={roles.length + 1} scope="colgroup">
-                    {permissionGroupLabel(group.group)}
+                    {/* F393: the cell is as wide as the table, so its text is what stays in view. */}
+                    <span className="ecr-sec-dom-name">{permissionGroupLabel(group.group)}</span>
                   </th>
                 </tr>,
                 ...group.items.map((item) => (
