@@ -44,7 +44,8 @@ public static class RegistryMonthMarks
     /// <summary>A run counts as later than the change only from here on, milliseconds: the change and the run may be dated by two servers.</summary>
     /// <remarks>
     /// Both follow the clock of the database to a few milliseconds (<see cref="DatabaseClock"/>); this is many times that, so no change is lost.
-    /// ⛔ Not longer: a calculation is queued right after the change, and one that begins within the margin leaves the month marked for nothing.
+    /// ⛔ Not longer: a calculation is queued right after the change, and lets the margin pass before it takes its start (<c>AwaitRegistryWritersAsync</c>).
+    /// ⚠ While the database has not answered the clock yet, or only slower than <see cref="DatabaseClock.SlowestAnswer"/>, two servers may differ by more.
     /// </remarks>
     public const int ClockMargin = 100;
 

@@ -520,6 +520,8 @@ public sealed partial class RecalculationJob(
     /// end before the job looks for months without a run, and the other sheets would count as current with old numbers. So the waiting intent of that job
     /// counts as the mark, for a registry that a formula of the document reads in a month without a current run. One statement sees the intent or the mark:
     /// the intent is closed after the marks are written.
+    /// The indexes of the intents are named, as in <see cref="SourceCascadePendingGate"/>: the seek finds the waiting ones, and the narrow index the ones a
+    /// dispatcher has taken, which are few.
     /// </remarks>
     internal static async Task<bool> OtherSheetIsMarkedAsync(
         EcrDbContext db, int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
@@ -555,9 +557,14 @@ public sealed partial class RecalculationJob(
                                       AND {{Persistence.FullCalculation.OpenSheetsSince("r")}} > m.MarkedAt)
                  UNION ALL
                 SELECT COUNT(*)
-                  FROM itg.RecalcOutbox AS o
-                 WHERE o.DispatchedAt IS NULL AND o.Kind = '{{RecalcIntents.RegistryMonthMark}}'
-                   AND EXISTS (SELECT 1
+                  FROM (SELECT w.DedupKey AS DedupKey
+                          FROM itg.RecalcOutbox AS w WITH (FORCESEEK (UX_RecalcOutbox_Dedup (Kind)))
+                         WHERE w.Kind = '{{RecalcIntents.RegistryMonthMark}}' AND w.DispatchedAt IS NULL AND w.ClaimedUntil IS NULL
+                        UNION ALL
+                        SELECT t.DedupKey
+                          FROM itg.RecalcOutbox AS t WITH (INDEX (IX_RecalcOutbox_Pending))
+                         WHERE t.Kind = '{{RecalcIntents.RegistryMonthMark}}' AND t.DispatchedAt IS NULL AND t.ClaimedUntil IS NOT NULL) AS o
+                 WHERE EXISTS (SELECT 1
                                  FROM doc.Period AS p
                                  JOIN doc.TableInstance AS ti ON ti.PeriodKey = p.PeriodKey AND ti.DocumentId = {0}
                                  JOIN cfg.FormulaDef AS f ON f.TableDefId = ti.TableDefId AND f.IsDeleted = 0
@@ -573,6 +580,9 @@ public sealed partial class RecalculationJob(
             .ToListAsync(ct)
             .ConfigureAwait(false)).Exists(marked => marked > 0);
     }
+
+    /// <summary>A timer may ring this much too early, and the start is cut down to the millisecond.</summary>
+    private static readonly TimeSpan StepOfTheClock = TimeSpan.FromMilliseconds(17);
 
     /// <summary>Review MED-1: the in-process chain's cursor per job (queued payload, next month's payload, when).</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Queued, string Next, DateTime At)>
@@ -5979,11 +5989,24 @@ public sealed partial class RecalculationJob(
             // The change a registry had open when the run came: waited for one registry at a time, and nothing is held meanwhile.
             long? began = null;
             long passed = 0;
+            var apart = false;
             while (true)
             {
-                if (await saves.FreeAtAsync(ct).ConfigureAwait(false) is { } start)
+                if (await saves.FreeAsync(ct).ConfigureAwait(false) is { } free)
                 {
-                    return start;
+                    // A start so close behind a change that two clocks could not tell which came first would not end the mark of that change
+                    // (RegistryMonthMarks.ClockMargin), although the run has read it. It lets that time pass, once: a change that comes meanwhile may
+                    // leave one mark too many, and a run is not held up for ever. Without such a change nothing is waited for.
+                    var margin = TimeSpan.FromMilliseconds(RegistryMonthMarks.ClockMargin);
+                    var behind = free.At - free.ChangedAt;
+                    if (apart || behind is not { } since || since < TimeSpan.Zero || since > margin)
+                    {
+                        return free.At;
+                    }
+
+                    apart = true;
+                    await Task.Delay(margin - since + StepOfTheClock, ct).ConfigureAwait(false);
+                    continue;
                 }
 
                 if (began is null)
