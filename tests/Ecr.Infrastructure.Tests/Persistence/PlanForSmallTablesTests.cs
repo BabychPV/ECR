@@ -16,7 +16,10 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// A plan is kept for a long time, and it may be made while the server takes the tables for almost empty: in a new installation, or in a new month
 /// that the statistics do not know yet. What is read for one document has to be found by that document then too.
 /// </summary>
-/// <remarks>Mutation: drop a <c>FORCESEEK</c> from the reading - the rows or the approvals of all documents are read.</remarks>
+/// <remarks>
+/// Mutation: drop the <c>FORCESEEK</c> of the rows or of the approvals - those of all documents are read. Without the one of the tables or of the cells
+/// the server finds both by their keys here as well, so these two are not proven by this test.
+/// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
