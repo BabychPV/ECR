@@ -117,6 +117,12 @@ afterEach(() => {
   copyChatMessageCount = 0;
 });
 
+/**
+ * The tab that is on the page now. ⛔ Not one kept from before a wait: until the grid comes the strip stands under a placeholder, then it is drawn in the
+ * workspace of the sheet, and a press on the old tab goes nowhere.
+ */
+const tab = (n: 1 | 2): HTMLElement => screen.getByRole('tab', { name: new RegExp(`General ${String(n)}`) });
+
 function renderAt(search: string): void {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   render(
@@ -139,10 +145,10 @@ describe('DocumentPage: чат копії аркуша (TC02)', () => {
       mockFetch();
       renderAt('&table=T2%2377');
 
-      const second = await screen.findByRole('tab', { name: /General 2/ }, { timeout: SlowEnvTimeout });
+      await screen.findByRole('tab', { name: /General 2/ }, { timeout: SlowEnvTimeout });
 
       await waitFor(() => {
-        expect(second.getAttribute('aria-selected')).toBe('true');
+        expect(tab(2).getAttribute('aria-selected')).toBe('true');
       });
     },
     SlowEnvTimeout,
@@ -168,19 +174,19 @@ describe('DocumentPage: копії аркуша', () => {
         </MantineProvider>,
       );
 
-      const first = await screen.findByRole('tab', { name: /General 1/ }, { timeout: SlowEnvTimeout });
-      const second = screen.getByRole('tab', { name: /General 2/ });
+      await screen.findByRole('tab', { name: /General 1/ }, { timeout: SlowEnvTimeout });
+      expect(tab(2)).toBeDefined();
       expect(screen.getAllByRole('tab')).toHaveLength(2);
-      expect(first.getAttribute('aria-selected')).toBe('true');
+      expect(tab(1).getAttribute('aria-selected')).toBe('true');
 
       // Оригінал: дії копій є, видалення — немає.
       await screen.findByTestId('sheet-copy-add', undefined, { timeout: SlowEnvTimeout });
       expect(screen.queryByTestId('sheet-copy-delete')).toBeNull();
 
-      fireEvent.click(second);
+      fireEvent.click(tab(2));
 
       await waitFor(() => {
-        expect(screen.getByRole('tab', { name: /General 2/ }).getAttribute('aria-selected')).toBe('true');
+        expect(tab(2).getAttribute('aria-selected')).toBe('true');
       });
       expect(screen.getByTestId('sheet-copy-delete')).toBeDefined();
     },
@@ -204,14 +210,13 @@ describe('DocumentPage: копії аркуша', () => {
         </MantineProvider>,
       );
 
-      const first = await screen.findByRole('tab', { name: /General 1/ }, { timeout: SlowEnvTimeout });
-      const second = screen.getByRole('tab', { name: /General 2/ });
+      await screen.findByRole('tab', { name: /General 1/ }, { timeout: SlowEnvTimeout });
 
       await waitFor(() => {
-        expect(first.textContent).toContain('⟦status.sheet.Draft⟧');
-        expect(second.textContent).toContain('⟦status.sheet.Submitted⟧');
+        expect(tab(1).textContent).toContain('⟦status.sheet.Draft⟧');
+        expect(tab(2).textContent).toContain('⟦status.sheet.Submitted⟧');
       });
-      expect(first.textContent).not.toContain('Submitted');
+      expect(tab(1).textContent).not.toContain('Submitted');
     },
     SlowEnvTimeout,
   );
@@ -245,7 +250,7 @@ describe('DocumentPage: копії аркуша', () => {
       // ✎ D-584: проблеми розрахунку ІНШИХ копій Issues читає й на оригіналі (лічильник документа цілком) — лише вони.
       expect(requestedUrls.filter((url) => url.includes('sheetCopyId') && !url.includes('/calculation-issues'))).toEqual([]);
 
-      fireEvent.click(screen.getByRole('tab', { name: /General 2/ }));
+      fireEvent.click(tab(2));
 
       await waitFor(() => {
         for (const path of ['/workflow/history?', '/submission-target?', '/approver-edit?']) {
