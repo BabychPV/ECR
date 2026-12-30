@@ -143,6 +143,73 @@ public sealed partial class MyPermitTasksApiTests
         Assert.Equal(given, await NumbersAsync(takers, "?counter=true").ConfigureAwait(true));
     }
 
+    /// <summary>
+    /// The later document of an owner is handed over and the first one stays. The number of the former owner agrees with the list at once, also when it
+    /// comes from the places that everybody shares, where the first document stands for both; the new owner's after their list.
+    /// </summary>
+    /// <remarks>The next number is not looked for again: the exact answer is kept.</remarks>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(false, true)]
+    [InlineData(true, false)]
+    [InlineData(true, true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F376")]
+    public async Task Reminders_go_with_a_later_document_too(bool manyAsk, bool staysParticipant)
+    {
+        var kit = await Kit.CreateAsync(sql).ConfigureAwait(true);
+        var (giver, _, later) = await kit.OwnersAsync().ConfigureAwait(true);
+        await kit.UseInRowOfAsync(later, await kit.PermitAsync("GOES", 8).ConfigureAwait(true)).ConfigureAwait(true);
+        var taker = await kit.OwnerAsync().ConfigureAwait(true);
+        var document = await kit.DocumentOfAsync(later).ConfigureAwait(true);
+        Assert.True(document > kit.Document.DocumentId);
+        if (staysParticipant)
+        {
+            await kit.ParticipantAsync(giver).ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var givers = await Kit.SignInAsync(app, giver).ConfigureAwait(true);
+        using var takers = await Kit.SignInAsync(app, taker).ConfigureAwait(true);
+        if (manyAsk)
+        {
+            await Kit.ManyAskAsync(app).ConfigureAwait(true);
+        }
+
+        string[] stays = ["ROW", "BOTH", "HEADER"];
+        Assert.Equal([.. stays, "GOES"], await NumbersAsync(givers, "?counter=true").ConfigureAwait(true));
+        Assert.Empty(await NumbersAsync(takers, "?counter=true").ConfigureAwait(true));
+
+        var takerId = await kit.UserIdAsync(taker).ConfigureAwait(true);
+        using (var handed = await givers.PostAsJsonAsync(
+            new Uri($"/api/v1/documents/{document}/owner", UriKind.Relative), new { newOwnerUserId = takerId }).ConfigureAwait(true))
+        {
+            Assert.True(handed.IsSuccessStatusCode, $"{handed.StatusCode}: {await handed.Content.ReadAsStringAsync().ConfigureAwait(true)}");
+        }
+
+        Assert.Equal(stays, await NumbersAsync(givers, "?counter=true").ConfigureAwait(true));
+        var searches = 0;
+        using (new SqlClientCommandCounter(new CommandTally(), command =>
+        {
+            if (command.CommandText.Contains("@place", StringComparison.Ordinal))
+            {
+                Interlocked.Increment(ref searches);
+            }
+
+            return false;
+        }))
+        {
+            Assert.Equal(stays, await NumbersAsync(givers, "?counter=true").ConfigureAwait(true));
+        }
+
+        Assert.Equal(0, searches);
+        Assert.Equal(stays, await NumbersAsync(givers, string.Empty).ConfigureAwait(true));
+
+        Assert.Empty((await NumbersAsync(takers, "?counter=true").ConfigureAwait(true)).Except(["GOES"]));
+        Assert.Equal(["GOES"], await NumbersAsync(takers, string.Empty).ConfigureAwait(true));
+        Assert.Equal(["GOES"], await NumbersAsync(takers, "?counter=true").ConfigureAwait(true));
+    }
+
     internal sealed partial class Kit
     {
         private static readonly string[] OwnerPermissions = ["Registry.View", "Registry.EditData", "Document.View"];
@@ -203,6 +270,13 @@ public sealed partial class MyPermitTasksApiTests
                   JOIN dic.RegistryEntry AS e ON e.RegistryDefId = {_ids.Registry} AND e.Code = CONCAT(N'MORE', n.N)
                   JOIN doc.Document AS d ON d.ProjectId = {Document.ProjectId} AND d.BusinessKey LIKE CONCAT(N'%-M', n.N);
                 """);
+
+        /// <summary>The document of a table.</summary>
+        public async Task<long> DocumentOfAsync(long table)
+        {
+            await using var db = _sql.CreateContext();
+            return await db.TableInstances.Where(i => i.Id == table).Select(i => i.DocumentId).SingleAsync().ConfigureAwait(false);
+        }
 
         public async Task<int> UserIdAsync(string name)
         {
