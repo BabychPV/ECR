@@ -13,7 +13,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 [Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Finding", "F354")]
-public sealed class PermitTaskSearchAllTests(SqlServerFixture sql, ITestOutputHelper output) : IClassFixture<SqlServerFixture>
+public sealed partial class PermitTaskSearchAllTests(SqlServerFixture sql, ITestOutputHelper output) : IClassFixture<SqlServerFixture>
 {
     private const int Month = 202601;
     private const int Projects = 100;
@@ -39,6 +39,7 @@ public sealed class PermitTaskSearchAllTests(SqlServerFixture sql, ITestOutputHe
                FROM doc.TableRow AS r JOIN doc.CellValue AS v ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id
               WHERE r.PeriodKey = {Month} AND r.Id < 0 AND r.Id % 19 = 0;
              UPDATE doc.Period SET State = {(byte)PeriodState.Closed} WHERE PeriodKey = {Month} AND ProjectId = {all[3]};
+             UPDATE doc.Project SET DocumentAccessMode = {(byte)DocumentAccessMode.OwnerScoped} WHERE Id = {all[5]};
              """);
         var store = new PermitTaskStore(db);
 
@@ -61,16 +62,25 @@ public sealed class PermitTaskSearchAllTests(SqlServerFixture sql, ITestOutputHe
             each.Where(p => p.DocumentId % 10 == 0).Select(p => (p.PermitId, p.DocumentId, p.PeriodKey, p.ColumnDefId)).ToHashSet(),
             places.Where(p => p.Kind.DocumentId % 10 == 0).Select(p => (p.Permit.Id, p.Kind.DocumentId, p.Kind.PeriodKey, p.Kind.ColumnDefId)).ToHashSet());
         Assert.All(places.Where(p => p.Kind.DocumentId % 10 != 0).GroupBy(p => p.Kind.ProjectId), g => Assert.Single(g.Select(p => p.Kind.DocumentId).Distinct()));
+
+        // Where people work with their own documents, a document that holds the permit is named as well; elsewhere that would only be more places to keep.
+        var holders = places.Where(p => p.Kind.HolderId != 0).ToList();
+        Assert.Equal([all[5]], holders.Select(p => p.Kind.ProjectId).Distinct());
+        Assert.All(places.Where(p => p.Kind.ProjectId == all[5]), p => Assert.NotEqual(0, p.Kind.HolderId));
+        Assert.True(holders.Select(p => p.Kind.HolderId).Distinct().Count() > 1);
+        Assert.Subset(
+            each.Select(p => (p.PermitId, p.DocumentId, p.PeriodKey, p.ColumnDefId)).ToHashSet(),
+            holders.Select(p => (p.Permit.Id, p.Kind.HolderId, p.Kind.PeriodKey, p.Kind.ColumnDefId)).ToHashSet());
         Assert.True(pages * 20 < ownPages * 23, $"The own question reads {ownPages} pages, the one for everybody {pages}.");
 
         // In many parts it is the same answer, the documents that stand for others too: of the same groups, one of each.
         Assert.Equal(found.Permits.Select(p => p.Id), inParts.Permits.Select(p => p.Id));
         Assert.Equal(
-            places.Where(p => p.Kind.SharedOwnerId is null).Select(p => (p.Permit.Id, p.Kind)).ToHashSet(),
-            PlacesOf(inParts).Where(p => p.Kind.SharedOwnerId is null).ToHashSet());
+            places.Where(p => !p.Kind.IsShared).Select(p => (p.Permit.Id, p.Kind)).ToHashSet(),
+            PlacesOf(inParts).Where(p => !p.Kind.IsShared).ToHashSet());
         Assert.Equal(
-            places.Select(p => (p.Permit.Id, p.Kind.ProjectId, p.Kind.PeriodKey, p.Kind.ColumnDefId, p.Kind.SharedOwnerId)).ToHashSet(),
-            PlacesOf(inParts).Select(p => (p.Permit, p.Kind.ProjectId, p.Kind.PeriodKey, p.Kind.ColumnDefId, p.Kind.SharedOwnerId)).ToHashSet());
+            places.Select(p => (p.Permit.Id, p.Kind.ProjectId, p.Kind.PeriodKey, p.Kind.ColumnDefId, p.Kind.OwnerId, p.Kind.IsShared)).ToHashSet(),
+            PlacesOf(inParts).Select(p => (p.Permit, p.Kind.ProjectId, p.Kind.PeriodKey, p.Kind.ColumnDefId, p.Kind.OwnerId, p.Kind.IsShared)).ToHashSet());
         Assert.Equal(found.Kinds.Count, inParts.Kinds.Count);
 
         // More cells are more parts: about 12,000 of them and the histories, in parts of 1,000 or of one permit.
@@ -91,6 +101,63 @@ public sealed class PermitTaskSearchAllTests(SqlServerFixture sql, ITestOutputHe
 
         static IEnumerable<(long Permit, PermitTaskPlaceKind Kind)> PlacesOf(PermitTaskIndex index)
             => index.Permits.SelectMany(p => p.Places.Select(k => (p.Id, index.Kinds[k])));
+    }
+
+    /// <summary>
+    /// F376: of a project where people work with their own documents, a look takes the places of one owner, and leaves the documents of others out before it
+    /// takes the first few candidates of a permit: two documents among thousands are looked at in full at once. The question of everybody else is the same as before.
+    /// </summary>
+    /// <remarks>Mutation: without <c>OfOwner</c> in the header values, in the histories or in the cells there are unfinished permits.</remarks>
+    [Fact]
+    [Trait("Finding", "F376")]
+    public async Task A_look_at_the_documents_of_one_owner_is_whole_at_once()
+    {
+        var (registry, all) = await ArrangeAsync(permits: 50, cells: 4_000, months: 1);
+        await using var db = sql.CreateContext();
+        var owner = await db.Users.Where(u => u.UserName.StartsWith("all")).MaxAsync(u => u.Id);
+        await db.Database.ExecuteSqlAsync($"UPDATE doc.Document SET CreatedByUserId = {owner} WHERE Id IN (-20, -21)");
+        var store = new PermitTaskStore(db);
+        var each = await store.ListAsync([registry], all, Today, LastEnd, eachDocument: true, CancellationToken.None);
+        var own = each.Where(p => p.OwnerId == owner).ToHashSet();
+        Assert.Equal([-21L, -20L], own.Select(p => p.DocumentId).Distinct().Order());
+        Assert.Contains(own, p => p.ColumnDefId is null);
+
+        var (pages, look) = await PagesOf.SmallestAsync(
+            db, () => store.LookAsync([registry], [], new PermitTaskOwn(owner, all), Today, LastEnd, eachDocument: true, only: null, CancellationToken.None));
+        output.WriteLine($"{pages} pages for two documents");
+
+        // The 4,000 cells of the permits are read as a list, 20,000 pages with all the rest; one after another they would be 40,000 more.
+        Assert.True(pages is > 0 and < 35_000, $"A look at two documents read {pages} pages.");
+        Assert.Empty(look.Unfinished);
+        Assert.Equal(own, look.Places.ToHashSet());
+
+        // Half of the projects in full, of the others the documents of the owner.
+        var full = all.Where((_, i) => i % 2 == 0).ToHashSet();
+        IReadOnlyList<long> permits = [.. each.Select(p => p.PermitId).Distinct()];
+        var both = await store.LookAsync(
+            [registry], full, new PermitTaskOwn(owner, [.. all.Where(p => !full.Contains(p))]), Today, LastEnd, eachDocument: true, permits, CancellationToken.None);
+        Assert.Equal(each.Where(p => full.Contains(p.ProjectId) || p.OwnerId == owner).ToHashSet(), both.Places.ToHashSet());
+        Assert.NotEqual(each.Count, both.Places.Count);
+
+        // Without such projects nothing of the owner is in the question.
+        var texts = new List<string>();
+        using (new SqlClientCommandCounter(new CommandTally(), command =>
+        {
+            lock (texts)
+            {
+                texts.Add(command.CommandText);
+            }
+
+            return false;
+        }))
+        {
+            await store.LookAsync([registry], all, own: null, Today, LastEnd, eachDocument: false, only: null, CancellationToken.None);
+        }
+
+        var asked = Assert.Single(texts, t => t.Contains("@place", StringComparison.Ordinal));
+        Assert.DoesNotContain("@owner", asked, StringComparison.Ordinal);
+        Assert.DoesNotContain("OwnerId int", asked, StringComparison.Ordinal);
+        Assert.Equal(["g.OwnerId"], System.Text.RegularExpressions.Regex.Matches(asked, @"\w+\.OwnerId").Select(m => m.Value).Distinct());
     }
 
     /// <summary>The size of a part is its cells, not its permits; ten times as many cells are ten times as many parts.</summary>

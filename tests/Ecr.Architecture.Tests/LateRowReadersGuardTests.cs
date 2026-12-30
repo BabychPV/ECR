@@ -145,7 +145,7 @@ public sealed class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/PermitDataMonthsReader.cs"] = (Use.Open, 1, "Months with data for a permit: shared numbers of a late row lie in the first month."),
         ["src/Ecr.Infrastructure/Persistence/ArchivedEntryUsage.cs"] = (Use.Whole, 8, "Is an entry used by any archived row; two places ask whether PermitStore counts the live copy already, a late row like any other: it counts those too (F308)."),
         ["src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs"] = (Use.Whole, 3, "Is a permit used by any row."),
-        ["src/Ecr.Infrastructure/Persistence/PermitTaskStore.cs"] = (Use.Whole, 4, "Does a row still need its permit replaced: a late row is no part of the approved month, but the months after it need the permit. Two places are the row, by its cell and by its history; the other two are the same row in a later month."),
+        ["src/Ecr.Infrastructure/Persistence/PermitTaskStore.cs"] = (Use.Whole, 5, "Does a row still need its permit replaced: a late row is no part of the approved month, but the months after it need the permit. Three places are the row, by its cell, by the cell in the documents of one owner, and by its history; the other two are the same row in a later month."),
         ["src/Ecr.Infrastructure/Persistence/PermitStore.cs"] = (Use.Whole, 5, "Documents that use a permit. The list of its places names a late row too, under its month: a permit that is still used must not look unused."),
         ["src/Ecr.Infrastructure/Persistence/ProjectPurgeStore.cs"] = (Use.Whole, 1, "Deletes a project."),
         ["src/Ecr.Infrastructure/Persistence/RegistryStore.cs"] = (Use.Whole, 1, "Documents that use a registry entry."),

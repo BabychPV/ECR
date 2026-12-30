@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Ecr.Application.Ports;
@@ -10,6 +11,14 @@ namespace Ecr.Application.Ports;
 /// <param name="Kinds">The different places, each once.</param>
 public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IReadOnlyList<PermitTaskPlaceKind> Kinds)
 {
+    private const long BytesOfPlace = sizeof(int);
+    private const long BytesOfKind = 48;
+
+    /// <summary>Memory of it, about: a permit is an object with a number and a list, a kind is a value, a place is one number.</summary>
+    public long Bytes => Permits.Sum(p => BytesOfPermit(p.Number) + (p.Places.Count * BytesOfPlace)) + (Kinds.Count * BytesOfKind);
+
+    private static long BytesOfPermit(string number) => 120L + (number.Length * sizeof(char));
+
     /// <summary>The same of the places of a look.</summary>
     /// <param name="places">Places in the order of their permits.</param>
     public static PermitTaskIndex Of(IEnumerable<PermitTaskPlace> places)
@@ -19,7 +28,8 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
         foreach (var place in places)
         {
             index.AddPermit(place.PermitId, place.RegistryDefId, place.Number, place.EndsOn);
-            index.AddPlace(place.PermitId, new PermitTaskPlaceKind(place.ProjectId, place.DocumentId, place.PeriodKey, place.ColumnDefId, place.SharedOwnerId));
+            index.AddPlace(place.PermitId, new PermitTaskPlaceKind(
+                place.ProjectId, place.DocumentId, place.PeriodKey, place.ColumnDefId, place.OwnerId, place.IsShared, place.DocumentId));
         }
 
         return index.Build();
@@ -28,11 +38,32 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
     /// <summary>Collects the permits in their order, then their places in any order.</summary>
     public sealed class Builder
     {
+        /// <summary>A kind with its number in the table, and its place in the hash; while the table grows the old one is there too, half as large.</summary>
+        private const double BytesOfNumbered = (BytesOfKind + 16 + 4) * 1.5;
+
+        /// <summary>A document that stands for others, in a table that is half empty.</summary>
+        private const long BytesOfStanding = 150;
+
         private readonly Dictionary<PermitTaskPlaceKind, int> _numbers = [];
-        private readonly List<PermitTaskPlaceKind> _kinds = [];
         private readonly Dictionary<long, List<int>> _places = [];
         private readonly List<PermitTaskPermit> _permits = [];
         private readonly Dictionary<(int Project, int? Template, int Owner), long> _standing = [];
+
+        /// <summary>What the answer will take.</summary>
+        private long _answer;
+
+        /// <summary>The largest part, which is there as a whole while it is added.</summary>
+        private long _part;
+
+        /// <summary>The room of the lists that it is collected in.</summary>
+        private long _lists;
+
+        /// <summary>
+        /// The memory that the search needs at its highest, about: what is collected, the largest part or the answer made of all, and the answer before it, taken
+        /// to be as large, which serves until then. It is some times what the answer takes in the end (<see cref="PermitTaskIndex.Bytes"/>).
+        /// </summary>
+        public long BytesAtMost
+            => _answer + Math.Max(_answer, _part) + _lists + (long)(_numbers.EnsureCapacity(0) * BytesOfNumbered) + (_standing.Count * BytesOfStanding);
 
         /// <summary>Adds a permit; one that is there already stays as it is.</summary>
         /// <param name="id">The record of the permit.</param>
@@ -44,6 +75,8 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
             if (_places.TryAdd(id, []))
             {
                 _permits.Add(new PermitTaskPermit(id, registryDefId, number, endsOn, []));
+                _answer += BytesOfPermit(number);
+                _lists += 2 * BytesOfPermit(number);
             }
         }
 
@@ -55,21 +88,26 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
             ref var number = ref CollectionsMarshal.GetValueRefOrAddDefault(_numbers, kind, out var known);
             if (!known)
             {
-                number = _kinds.Count;
-                _kinds.Add(kind);
+                number = _numbers.Count - 1;
+                _answer += BytesOfKind;
             }
 
-            _places[permit].Add(number);
+            var places = _places[permit];
+            _lists -= places.Capacity * BytesOfPlace;
+            places.Add(number);
+            _lists += places.Capacity * BytesOfPlace;
+            _answer += BytesOfPlace;
         }
 
         /// <summary>
         /// Adds a part of a search, whose permits come after those of the parts before. The document that stands for others in the first part that names one
-        /// stands for them in all: the limits of a reader are asked for as few documents as if it were one search.
+        /// stands for them in all: the limits of a reader are asked for as few documents as if it were one search. The holder of a permit stays its holder.
         /// </summary>
         /// <param name="part">The part, whole.</param>
         public void AddPart(PermitTaskPart part)
         {
             ArgumentNullException.ThrowIfNull(part);
+            _part = Math.Max(_part, part.Places.Count * (long)Unsafe.SizeOf<PermitTaskPartPlace>());
             foreach (var permit in part.Permits)
             {
                 AddPermit(permit.Id, permit.RegistryDefId, permit.Number, permit.EndsOn);
@@ -77,20 +115,29 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
 
             foreach (var (permit, kind, template) in part.Places)
             {
-                if (kind.SharedOwnerId is not { } owner)
+                if (!kind.IsShared)
                 {
                     AddPlace(permit, kind);
                     continue;
                 }
 
-                ref var document = ref CollectionsMarshal.GetValueRefOrAddDefault(_standing, (kind.ProjectId, template, owner), out var known);
+                ref var document = ref CollectionsMarshal.GetValueRefOrAddDefault(_standing, (kind.ProjectId, template, kind.OwnerId), out var known);
                 document = known ? document : kind.DocumentId;
                 AddPlace(permit, kind with { DocumentId = document });
             }
         }
 
         /// <summary>What was collected.</summary>
-        public PermitTaskIndex Build() => new([.. _permits.Select(p => p with { Places = _places[p.Id].ToArray() })], _kinds.ToArray());
+        public PermitTaskIndex Build()
+        {
+            var kinds = new PermitTaskPlaceKind[_numbers.Count];
+            foreach (var (kind, number) in _numbers)
+            {
+                kinds[number] = kind;
+            }
+
+            return new([.. _permits.Select(p => p with { Places = _places[p.Id].ToArray() })], kinds);
+        }
     }
 }
 
@@ -118,8 +165,14 @@ public sealed record PermitTaskPermit(long Id, int RegistryDefId, string Number,
 /// <param name="DocumentId">Document, for all that have the same limits.</param>
 /// <param name="PeriodKey">Period of the cell; <c>null</c> - a header field.</param>
 /// <param name="ColumnDefId">Column of the cell; <c>null</c> - a header field.</param>
-/// <param name="SharedOwnerId">Owner of all documents that <paramref name="DocumentId"/> stands for; <c>null</c> - it stands for itself alone.</param>
-public readonly record struct PermitTaskPlaceKind(int ProjectId, long DocumentId, int? PeriodKey, int? ColumnDefId, int? SharedOwnerId = null);
+/// <param name="OwnerId">Owner of the document when it was found, and of all that it stands for.</param>
+/// <param name="IsShared">It stands for others too; otherwise for itself alone.</param>
+/// <param name="HolderId">
+/// A document that holds the permit itself. ⛔ Who is told of their own documents only is asked by this one: <paramref name="DocumentId"/> may have stayed theirs
+/// when the document with the permit was handed over. 0 - not known: the project did not show own documents only when it was found.
+/// </param>
+public readonly record struct PermitTaskPlaceKind(
+    int ProjectId, long DocumentId, int? PeriodKey, int? ColumnDefId, int OwnerId = 0, bool IsShared = false, long HolderId = 0);
 
 /// <summary>What the look of one reader found, for the number on the button.</summary>
 /// <param name="Index">The places.</param>
