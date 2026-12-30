@@ -157,7 +157,8 @@ public sealed partial class DocumentVersionMigrationTests
     /// <summary>Two migrations at once over rows that alternate: both end, and neither ever loses a deadlock to the other.</summary>
     /// <remarks>
     /// The number of victims is asserted, not only the end: the repeat of a range would hide them. The ranges are small on purpose: one of
-    /// more than about 400 rows takes the whole table (lock escalation, see <c>DefaultRangeRows</c>), and then the two never meet.
+    /// more than about 400 rows takes the whole table (lock escalation, see <c>DefaultRangeRows</c>). The three steps are those of the application: <c>ApplyAsync</c> keeps its
+    /// transaction open over all ranges, and the second migration would wait for it before its first range.
     /// MUTATION: no <c>RangeTurnSql</c> at the start of the command - victims, red.
     /// </remarks>
     [Fact]
@@ -178,7 +179,7 @@ public sealed partial class DocumentVersionMigrationTests
 
             var before = (await AggregatesAsync(a).ConfigureAwait(true), await AggregatesAsync(b).ConfigureAwait(true));
             await Task.WhenAll(
-                Task.Run(() => MoveRangesAsync(a, rowsA, [], rangeRows: SmallRange)), Task.Run(() => MoveRangesAsync(b, rowsB, [], rangeRows: SmallRange))).ConfigureAwait(true);
+                Task.Run(() => MoveInStepsAsync(a, rowsA, SmallRange)), Task.Run(() => MoveInStepsAsync(b, rowsB, SmallRange))).ConfigureAwait(true);
 
             Assert.Equal(before, (await AggregatesAsync(a).ConfigureAwait(true), await AggregatesAsync(b).ConfigureAwait(true)));
             Assert.Equal(a.TargetVersionId, await ProjectVersionAsync(a).ConfigureAwait(true));
@@ -325,18 +326,38 @@ public sealed partial class DocumentVersionMigrationTests
             => Lines.Enqueue(formatter(state, exception));
     }
 
-    private async Task MoveRangesAsync(Scenario s, IReadOnlyList<int> targetRows, List<MigrationRangeStat> stats, int turnTimeout = 60_000, RangeLog? log = null, string? application = null,
-        int rangeRows = DocumentVersionMigrationStore.DefaultRangeRows)
+    private async Task MoveRangesAsync(Scenario s, IReadOnlyList<int> targetRows, List<MigrationRangeStat> stats, int turnTimeout = 60_000, RangeLog? log = null, string? application = null)
     {
         var connectionString = application is null
             ? sql.ConnectionString
             : new SqlConnectionStringBuilder(sql.ConnectionString) { ApplicationName = application }.ConnectionString;
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(connectionString).Options);
         await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(false);
-        await new DocumentVersionMigrationStore(db, log) { RangeRows = rangeRows, RangeObserver = stats.Add, RangeTurnTimeoutMilliseconds = turnTimeout }
+        await new DocumentVersionMigrationStore(db, log) { RangeObserver = stats.Add, RangeTurnTimeoutMilliseconds = turnTimeout }
             .ApplyAsync(s.Doc.ProjectId, s.TargetVersionId, OnlyLabelsPlan(s, targetRows, (TurnRows * 3L) + 2), null, null, CancellationToken.None)
             .ConfigureAwait(false);
         await tx.CommitAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>The three steps of the application; the answer is how long the ranges took, ms.</summary>
+    private async Task<long> MoveInStepsAsync(Scenario s, IReadOnlyList<int> targetRows, int rangeRows)
+    {
+        var plan = OnlyLabelsPlan(s, targetRows, (TurnRows * 3L) + 2);
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        var store = new DocumentVersionMigrationStore(db) { RangeRows = rangeRows };
+        await using (var begin = await db.Database.BeginTransactionAsync().ConfigureAwait(false))
+        {
+            await store.BeginMigrationAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None).ConfigureAwait(false);
+            await begin.CommitAsync().ConfigureAwait(false);
+        }
+
+        var watch = System.Diagnostics.Stopwatch.StartNew();
+        await store.MoveDataAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None).ConfigureAwait(false);
+        var took = watch.ElapsedMilliseconds;
+        await using var finish = await db.Database.BeginTransactionAsync().ConfigureAwait(false);
+        await store.CompleteAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, null, CancellationToken.None).ConfigureAwait(false);
+        await finish.CommitAsync().ConfigureAwait(false);
+        return took;
     }
 
     private static Task TakeTurnAsync(SqlConnection connection, string kind, int periodKey)
