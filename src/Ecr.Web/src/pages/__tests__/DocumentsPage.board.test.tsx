@@ -155,7 +155,7 @@ describe('DocumentsPage — подання Board (UI-40)', () => {
       expect(card('DOC-000014').querySelector('[data-issue-count]')?.textContent).toBe('0');
       expect(card('DOC-000014').querySelector('[data-issues-inexact]')?.textContent).toBe('⟦documents.issuesNeedCheck⟧');
       expect(card('DOC-000012').querySelector('[data-issue-count]')).toBeNull();
-      expect(within(card('DOC-000013')).getByText('—')).toBeTruthy();
+      expect(card('DOC-000013').querySelector('[data-issues-unknown]')?.textContent).toMatch(/documents\.board\.issues(Hidden|NotChecked)/);
       expect(card('DOC-000012').querySelector('[data-late-edits]')).not.toBeNull();
       expect(card('DOC-000013').textContent).toContain('status.sheet.Rejected');
       expect(card('DOC-000014').textContent).not.toContain('status.sheet.');

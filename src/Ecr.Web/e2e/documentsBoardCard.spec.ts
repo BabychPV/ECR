@@ -150,7 +150,7 @@ async function marksOutside(page: Page, box: string): Promise<string[]> {
     const style = getComputedStyle(node);
     const edge = node.getBoundingClientRect().right - parseFloat(style.paddingRight) - parseFloat(style.borderRightWidth);
     const start = node.getBoundingClientRect().left + parseFloat(style.paddingLeft);
-    const marks = [...node.querySelectorAll('[data-late-edits],[data-source-changed],[data-results-stale],[data-results-stale-undetermined],[data-issue-count],[data-issues-inexact],[data-issues-unknown],[data-status-kind]')];
+    const marks = [...node.querySelectorAll('[data-late-edits],[data-source-changed],[data-results-stale],[data-results-stale-undetermined],[data-issue-count],[data-issues-inexact],[data-issues-unknown],[data-issues-label],[data-status-kind]')];
     const boxesOf = marks.map((mark) => mark.getBoundingClientRect());
 
     return marks.flatMap((mark, i) => {
@@ -223,8 +223,9 @@ test.describe('documentsBoardCard F385: the marks stay in the card', () => {
     await expect(card.getByText('—', { exact: true })).toHaveCount(0);
     await expect(card.locator('[data-issue-count]')).toHaveText('2');
     await expect(card.locator('[data-issues-inexact]')).toHaveText('new check needed');
-    // The dash of an unknown number stays: it has a reason in its hint.
-    await expect(page.locator('[data-board-card="DOC-000006"] [data-issues-unknown]')).toHaveText('—');
+    await expect(card.locator('[data-issues-label]')).toHaveText('Issues:');
+    // An unknown number says why it is not there.
+    await expect(page.locator('[data-board-card="DOC-000006"] [data-issues-unknown]')).toHaveText('Issues: number hidden');
   });
 
   test('the table of documents: every mark is inside its cell', async ({ page }, info) => {
