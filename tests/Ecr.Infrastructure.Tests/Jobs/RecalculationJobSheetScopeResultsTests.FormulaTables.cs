@@ -291,7 +291,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         await using (var db = arranged.Builder.CreateContext())
         {
             var changed = await db.RegistryDefs.Where(r => r.Code == registry).Select(r => r.Id).SingleAsync();
-            Assert.Equal(1, await RegistryMonthMarks.WriteAsync(db, new TestClock(Now.AddMinutes(1)), changed, CancellationToken.None));
+            Assert.Equal(1, await RegistryMonthMarks.WriteAsync(db, changed, CancellationToken.None));
         }
 
         Assert.Equal([registry], await ChangedRegistriesAsync(arranged));
@@ -302,6 +302,53 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         await RunJobAsync(arranged, SheetRequest(arranged, arranged.SecondSheetId), label: 2_000m, at: Now.AddMinutes(3));
         Assert.Equal(ModuleProfile.SheetInputsScope(arranged.SecondSheetId), await ScopeOfRunAsync(arranged));
         Assert.Empty(await BeforeSheetRunAsync(arranged));
+    }
+
+    /// <summary>
+    /// As above, but the run comes before the job that marks the month: it began after the change, so a mark written later ends with it, and once it has
+    /// ended no mark is written at all. The intent of the job says that a mark is to come, also while the job works; what the document does not read says nothing.
+    /// </summary>
+    /// <param name="claimed">The job has begun.</param>
+    /// <param name="read">The document reads the registry of the intent.</param>
+    [Theory]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-old-number-approved-other-reader")]
+    public async Task A_run_of_one_sheet_before_the_month_is_marked_is_one_of_the_document(bool claimed, bool read)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        await AddCalculatedCellOfSecondSheetAsync(arranged);
+        await using var db = arranged.Builder.CreateContext();
+        var changed = await db.RegistryDefs.Where(r => r.Code == registry).Select(r => r.Id).SingleAsync();
+        if (read)
+        {
+            await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+        }
+
+        var key = $"registry{(read ? changed : int.MaxValue).ToString(CultureInfo.InvariantCulture)}";
+        DateTime? until = claimed ? Now.AddHours(1) : null;
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts, ClaimedUntil)
+            VALUES ({RecalcIntents.RegistryMonthMark}, {key}, N'', {Now}, {Now}, 0, {until})
+            """);
+        try
+        {
+            await RunJobAsync(arranged, SheetRequest(arranged, arranged.Document.SheetDefId), label: 1_000m, at: Now.AddMinutes(2));
+        }
+        finally
+        {
+            await db.RecalcOutbox.Where(o => o.DedupKey == key).ExecuteDeleteAsync();
+        }
+
+        Assert.Equal(
+            read ? ModuleProfile.DocumentInputsScope : ModuleProfile.SheetInputsScope(arranged.Document.SheetDefId), await ScopeOfRunAsync(arranged));
+        _ = await RegistryMonthMarks.WriteAsync(db, changed, CancellationToken.None);
+        Assert.Empty(await ChangedRegistriesAsync(arranged));
     }
 
     /// <summary>

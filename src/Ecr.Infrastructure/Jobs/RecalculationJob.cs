@@ -515,6 +515,12 @@ public sealed partial class RecalculationJob(
     /// A month the year is done with (<see cref="RecalculationRequest.ChainDone"/>) is not calculated again and doesn't count: its own step marks the sheets
     /// that read it.
     /// </summary>
+    /// <remarks>
+    /// ⛔ The mark of a changed registry is written by a job, but its moment is that of the change: a run of one sheet that began in between would end it, or
+    /// end before the job looks for months without a run, and the other sheets would count as current with old numbers. So the waiting intent of that job
+    /// counts as the mark, for a registry that a formula of the document reads in a month without a current run. One statement sees the intent or the mark:
+    /// the intent is closed after the marks are written.
+    /// </remarks>
     internal static async Task<bool> OtherSheetIsMarkedAsync(
         EcrDbContext db, int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
     {
@@ -532,7 +538,7 @@ public sealed partial class RecalculationJob(
             request.DocumentId, first, last, sheetDefId, projectId, .. OutOfDateMarks.Origins,
             JsonSerializer.Serialize(request.ChainDone ?? []),
         ];
-        return await db.Database
+        return (await db.Database
             .SqlQuery<int>(FormattableStringFactory.Create($$"""
                 SELECT COUNT(*) AS Value
                   FROM (SELECT rc.PeriodKey, MAX(rc.ChangedAt) AS MarkedAt
@@ -547,10 +553,25 @@ public sealed partial class RecalculationJob(
                                     WHERE r.ProjectId = {4} AND r.PeriodKey = m.PeriodKey AND (r.DocumentId = {0} OR r.DocumentId IS NULL)
                                       AND r.StartedAt > m.MarkedAt AND r.Status IN (N'Current', N'Superseded', N'Succeeded')
                                       AND {{Persistence.FullCalculation.OpenSheetsSince("r")}} > m.MarkedAt)
+                 UNION ALL
+                SELECT COUNT(*)
+                  FROM itg.RecalcOutbox AS o
+                 WHERE o.DispatchedAt IS NULL AND o.Kind = '{{RecalcIntents.RegistryMonthMark}}'
+                   AND EXISTS (SELECT 1
+                                 FROM doc.Period AS p
+                                 JOIN doc.TableInstance AS ti ON ti.PeriodKey = p.PeriodKey AND ti.DocumentId = {0}
+                                 JOIN cfg.FormulaDef AS f ON f.TableDefId = ti.TableDefId AND f.IsDeleted = 0
+                                 JOIN cfg.RegistryUse AS u ON u.SourceKind = 0 AND u.SourceId = f.Id
+                                WHERE p.ProjectId = {4} AND p.PeriodKey BETWEEN {1} AND {2}
+                                  AND p.PeriodKey NOT IN (SELECT CAST(d.[value] AS int) FROM OPENJSON({{done}}) AS d)
+                                  AND u.RegistryDefId = TRY_CAST(SUBSTRING(o.DedupKey, 9, 20) AS int)
+                                  AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS r
+                                                   WHERE r.ProjectId = {4} AND r.PeriodKey = p.PeriodKey AND (r.DocumentId = {0} OR r.DocumentId IS NULL)
+                                                     AND r.Status = N'Current'))
                 """,
                 arguments))
-            .SingleAsync(ct)
-            .ConfigureAwait(false) > 0;
+            .ToListAsync(ct)
+            .ConfigureAwait(false)).Exists(marked => marked > 0);
     }
 
     /// <summary>Review MED-1: the in-process chain's cursor per job (queued payload, next month's payload, when).</summary>

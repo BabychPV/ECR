@@ -8,7 +8,6 @@ using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
-using Ecr.Infrastructure;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -46,7 +45,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
             _ = await new UnitOfWork(db).SaveChangesAsync(CancellationToken.None).ConfigureAwait(true);
 
             // The job is run by hand whether or not the change asked for it: it writes nothing for this registry either.
-            _ = await new RegistryMonthMarkIntentHandler(db, new SystemClock())
+            _ = await new RegistryMonthMarkIntentHandler(db)
                 .DispatchAsync(JsonSerializer.Serialize(new RecalcIntents.RegistryMonthMarkPayload(registryId), JsonSerializerOptions.Web), CancellationToken.None)
                 .ConfigureAwait(true);
             var marks = await db.Database

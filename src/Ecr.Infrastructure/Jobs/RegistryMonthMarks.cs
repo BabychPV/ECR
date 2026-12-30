@@ -4,7 +4,6 @@ using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
-using Ecr.Domain.Abstractions;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 
@@ -31,11 +30,23 @@ namespace Ecr.Infrastructure.Jobs;
 /// is marked only by a change after its approval, as in the rule. Until the job has run the months look current: the intent waits in
 /// <c>itg.RecalcOutbox</c> and the submit gate holds the document meanwhile (<c>SourceCascadePendingGate</c>).
 /// </para>
+/// <para>
+/// ⛔ An entry has the moment of the change (and <see cref="ClockMargin"/>), not of the marking. A run that began after the change has read it
+/// (<see cref="RegistrySaves"/>: a run takes its start while no save of a registry is open), but it may still be going on when the job comes, and then it
+/// is no current run yet. Dated by the job, the entry was later than the start of that run and stayed for ever: right numbers, "out of date", no approval.
+/// </para>
 /// </remarks>
 public static class RegistryMonthMarks
 {
     /// <summary>Documents in one statement.</summary>
     public const int DocumentsPerStatement = 2000;
+
+    /// <summary>A run counts as later than the change only from here on, milliseconds: the change and the run may be dated by two servers.</summary>
+    /// <remarks>
+    /// Both follow the clock of the database to a few milliseconds (<see cref="DatabaseClock"/>); this is many times that, so no change is lost.
+    /// ⛔ Not longer: a calculation is queued right after the change, and one that begins within the margin leaves the month marked for nothing.
+    /// </remarks>
+    public const int ClockMargin = 100;
 
     // Two seeks, by the template of the document and by the main template of its project (NULL in the document). They are named: left to
     // itself the server looked up every document without a template, of all projects (4,500 of them: 9,000 to 30,000 pages).
@@ -74,14 +85,12 @@ public static class RegistryMonthMarks
 
     /// <summary>Writes the entries for one registry.</summary>
     /// <param name="db">Context.</param>
-    /// <param name="clock">Clock of the entry.</param>
     /// <param name="registryDefId">The registry that changed.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <returns>How many entries were written.</returns>
-    public static async Task<int> WriteAsync(EcrDbContext db, IClock clock, int registryDefId, CancellationToken ct)
+    public static async Task<int> WriteAsync(EcrDbContext db, int registryDefId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
-        ArgumentNullException.ThrowIfNull(clock);
         OutOfDateMarks.RequireListed(CellChangeOrigins.RegistryChanged);
 
         var documents = await db.Database.SqlQueryRaw<DocumentOfProject>(DocumentsSql, registryDefId).ToListAsync(ct).ConfigureAwait(false);
@@ -106,7 +115,7 @@ public static class RegistryMonthMarks
                             $$"""
                             INSERT aud.RowChange (ChangedAt, DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey,
                                                   Action, ChangedByUserId, Origin, CorrelationId)
-                            SELECT {0}, q.DocumentId, q.PeriodKey, q.TableInstanceId, q.TableDefId, 0, N'', 3, 0, {1}, LEFT(q.Code, 64)
+                            SELECT DATEADD(millisecond, {0}, q.ChangedAt), q.DocumentId, q.PeriodKey, q.TableInstanceId, q.TableDefId, 0, N'', 3, 0, {1}, LEFT(q.Code, 64)
                               FROM (SELECT e.DocumentId, e.PeriodKey, e.TableInstanceId, e.TableDefId, e.Code, e.ChangedAt,
                                            ROW_NUMBER() OVER (PARTITION BY e.DocumentId, e.PeriodKey ORDER BY e.TableInstanceId) AS n
                                       FROM ({{StaleFormulaRegistries.EditOnly("{2}", "{3}", "{4}")}}) AS e) AS q
@@ -114,10 +123,10 @@ public static class RegistryMonthMarks
                                AND NOT EXISTS (SELECT 1 FROM aud.RowChange AS m
                                                 WHERE m.DocumentId = q.DocumentId AND m.PeriodKey = q.PeriodKey
                                                   AND m.Origin = {1} AND m.CorrelationId = LEFT(q.Code, 64)
-                                                  AND m.TableRowId = 0 AND m.[Action] = 3 AND m.ChangedAt >= q.ChangedAt)
+                                                  AND m.TableRowId = 0 AND m.[Action] = 3 AND m.ChangedAt >= DATEADD(millisecond, {0}, q.ChangedAt))
                             OPTION (RECOMPILE)
                             """,
-                            clock.UtcNow, CellChangeOrigins.RegistryChanged, registryDefId, month.Key, JsonSerializer.Serialize(portion)),
+                            ClockMargin, CellChangeOrigins.RegistryChanged, registryDefId, month.Key, JsonSerializer.Serialize(portion)),
                         ct)
                     .ConfigureAwait(false);
             }
@@ -140,8 +149,7 @@ public static class RegistryMonthMarks
 
 /// <summary>Handler of <see cref="RecalcIntents.RegistryMonthMark"/>: the entries of <see cref="RegistryMonthMarks"/>.</summary>
 /// <param name="db">Context.</param>
-/// <param name="clock">Clock.</param>
-public sealed class RegistryMonthMarkIntentHandler(EcrDbContext db, IClock clock) : IRecalcIntentHandler
+public sealed class RegistryMonthMarkIntentHandler(EcrDbContext db) : IRecalcIntentHandler
 {
     /// <inheritdoc />
     public string Kind => RecalcIntents.RegistryMonthMark;
@@ -150,7 +158,7 @@ public sealed class RegistryMonthMarkIntentHandler(EcrDbContext db, IClock clock
     public async Task<RecalcIntentOutcome> DispatchAsync(string payloadJson, CancellationToken ct)
     {
         var p = RecalcIntents.Read<RecalcIntents.RegistryMonthMarkPayload>(payloadJson);
-        var marked = await RegistryMonthMarks.WriteAsync(db, clock, p.RegistryDefId, ct).ConfigureAwait(false);
+        var marked = await RegistryMonthMarks.WriteAsync(db, p.RegistryDefId, ct).ConfigureAwait(false);
         return new RecalcIntentOutcome(true, marked);
     }
 }

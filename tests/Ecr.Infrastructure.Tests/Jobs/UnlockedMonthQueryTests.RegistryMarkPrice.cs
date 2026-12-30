@@ -1,6 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/UnlockedMonthQueryTests.RegistryMarkPrice.cs
 using System.Globalization;
-using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -11,7 +10,6 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
-using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -175,13 +173,11 @@ public sealed partial class UnlockedMonthQueryTests
     private async Task<(int Marked, JobCost Cost)> MarkAsync(int registryId)
     {
         var capture = new Capture();
-        var clock = Substitute.For<IClock>();
-        _ = clock.UtcNow.Returns(Newer.AddHours(1));
         int marked;
         await using (var db = new EcrDbContext(
             new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(capture).Options))
         {
-            marked = await RegistryMonthMarks.WriteAsync(db, clock, registryId, CancellationToken.None);
+            marked = await RegistryMonthMarks.WriteAsync(db, registryId, CancellationToken.None);
         }
 
         var steps = await StepsAsync(capture.Commands, hint: null);

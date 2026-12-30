@@ -3,7 +3,6 @@ using System.Net;
 using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Domain.Entities.Configuration;
-using Ecr.Infrastructure;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -70,7 +69,7 @@ public sealed partial class MonthMirrorLateRowsTests
                      c => c.Id == f.ColumnDefId && c.TableDefId == s.Doc.TableDefId && c.Code == code)))).ConfigureAwait(false);
         registry.BumpDataRevision();
         await new UnitOfWork(db).SaveChangesAsync(CancellationToken.None).ConfigureAwait(false);
-        await new RegistryMonthMarkIntentHandler(db, new SystemClock()).DispatchAsync(
+        await new RegistryMonthMarkIntentHandler(db).DispatchAsync(
                 JsonSerializer.Serialize(new RecalcIntents.RegistryMonthMarkPayload(registry.Id), JsonSerializerOptions.Web), CancellationToken.None)
             .ConfigureAwait(false);
     }
