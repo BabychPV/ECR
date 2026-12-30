@@ -10249,7 +10249,9 @@ export interface paths {
          */
         delete: {
             parameters: {
-                query?: never;
+                query?: {
+                    templateVersionId?: number;
+                };
                 header?: never;
                 path: {
                     documentId: number;
@@ -48083,6 +48085,12 @@ export interface components {
              * @description Екземпляр таблиці.
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Версія шаблону, яку показує сторінка (`templateVersionId` зрізу). Таблиця вже на іншій — `409 ECR-DOC-4091`
+             *     (`structureChanged`), рядка не додано. Без поля версія не звіряється.
+             */
+            templateVersionId?: null | number;
         };
         /** @description Створення прив'язки. */
         CreateRowWindowMapCommand: {
@@ -49048,6 +49056,11 @@ export interface components {
              *     нікуди; `null` — відповідь `GET` (читання задач не ставить).
              */
             recalculationJobs?: null | components["schemas"]["HeaderRecalculationJobDto"][];
+            /**
+             * Format: int32
+             * @description Версія шаблону цих полів — клієнт повертає її в наступному `PATCH`.
+             */
+            templateVersionId?: null | number;
             /**
              * @description Версія значень шапки — її клієнт повертає в `baseVersion` наступного
              *     `PATCH`. Виводиться зі ЗНАЧЕНЬ (хеш), а не з колонки: у
@@ -55159,6 +55172,13 @@ export interface components {
              */
             reset: boolean;
             scope?: null | components["schemas"]["CellStyleScope"];
+            /**
+             * Format: int32
+             * @description Версія шаблону, яку показує сторінка (`templateVersionId` зрізу цієї таблиці). Дані вже на іншій —
+             *     `409 ECR-DOC-4091` (`structureChanged`), нічого не записано. Без поля версія не звіряється: після переведення проєкту
+             *     на іншу версію оформлення може лягти в стовпець із тим самим кодом, але іншим змістом.
+             */
+            templateVersionId?: null | number;
         };
         /** @description Відповідь на `PATCH …/cell-styles`. */
         PatchCellStylesResponse: {
@@ -55222,6 +55242,13 @@ export interface components {
              * @description Екземпляр таблиці.
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Версія шаблону, яку показує сторінка (`templateVersionId` зрізу цієї таблиці). Дані вже на іншій —
+             *     `409 ECR-DOC-4091` (`structureChanged`), нічого не записано. Без поля версія не звіряється: після переведення проєкту
+             *     на іншу версію число може лягти в стовпець із тим самим кодом, але іншим змістом.
+             */
+            templateVersionId?: null | number;
         };
         /** @description Результат пакетної зміни. */
         PatchCellsResponse: {
@@ -55269,6 +55296,12 @@ export interface components {
             baseVersion: string;
             /** @description Зміни полів; поле, якого немає в списку, не чіпається. */
             fields: components["schemas"]["PatchHeaderField"][];
+            /**
+             * Format: int32
+             * @description Версія шаблону, поля якої показує сторінка (`templateVersionId` з `GET …/header`). Документ уже на іншій —
+             *     `409 ECR-DOC-4091` (`structureChanged`), нічого не записано. Без поля версія не звіряється.
+             */
+            templateVersionId?: null | number;
         };
         /**
          * @description Зміна одного поля шапки. Той самий контракт, що `PatchCell` (R-B4):
@@ -65028,6 +65061,11 @@ export interface components {
              * @description Екземпляр таблиці.
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Версія шаблону, з якої ці стовпці (версія місяця цієї таблиці). Клієнт повертає її з кожною зміною таблиці — F381.
+             */
+            templateVersionId?: null | number;
         };
         /**
          * @description Заповненість однієї таблиці документа й кількість зауважень до неї

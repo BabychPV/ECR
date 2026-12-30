@@ -176,6 +176,8 @@ public sealed class PatchCellStylesHandler(
                 });
         }
 
+        DocumentStructure.EnsureShown(request.TemplateVersionId, instance.TemplateVersionId, documentId);
+
         var items = request.Items ?? [];
         var scope = request.Scope;
         if (items.Count == 0 && scope is null)

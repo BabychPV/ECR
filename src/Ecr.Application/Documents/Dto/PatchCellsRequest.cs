@@ -17,12 +17,18 @@ namespace Ecr.Application.Documents.Dto;
 /// Один прапорець на батч, а не перелік адрес: діалог на клієнті теж один на
 /// пакет (вставка, протягування), а адреси батчу й так несе сам запит.
 /// </param>
+/// <param name="TemplateVersionId">
+/// Версія шаблону, яку показує сторінка (<c>templateVersionId</c> зрізу цієї таблиці). Дані вже на іншій —
+/// <c>409 ECR-DOC-4091</c> (<c>structureChanged</c>), нічого не записано. Без поля версія не звіряється: після переведення проєкту
+/// на іншу версію число може лягти в стовпець із тим самим кодом, але іншим змістом.
+/// </param>
 public sealed record PatchCellsRequest(
     long TableInstanceId,
     int PeriodKey,
     string Origin,
     IReadOnlyList<PatchRow> Rows,
-    bool? Confirmed = null)
+    bool? Confirmed = null,
+    int? TemplateVersionId = null)
 {
     /// <summary>Стеля комірок на один батч — нових і наявних рядків разом (`WR-11`).</summary>
     /// <remarks>

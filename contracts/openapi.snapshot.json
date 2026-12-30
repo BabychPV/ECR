@@ -11695,6 +11695,14 @@
             "description": "Екземпляр таблиці.",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Версія шаблону, яку показує сторінка (`templateVersionId` зрізу). Таблиця вже на іншій — `409 ECR-DOC-4091`\n(`structureChanged`), рядка не додано. Без поля версія не звіряється.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -13933,6 +13941,14 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "templateVersionId": {
+            "description": "Версія шаблону цих полів — клієнт повертає її в наступному `PATCH`.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "version": {
@@ -26332,6 +26348,14 @@
                 "description": "Оформлення ОБЛАСТЮ «рядки × колонки» одним запитом (фарбувати рядок/таблицю миттєво).\n`null` — лише Items. Обидва можна передати разом: на спільній комірці\nitems сильніші за scope."
               }
             ]
+          },
+          "templateVersionId": {
+            "description": "Версія шаблону, яку показує сторінка (`templateVersionId` зрізу цієї таблиці). Дані вже на іншій —\n`409 ECR-DOC-4091` (`structureChanged`), нічого не записано. Без поля версія не звіряється: після переведення проєкту\nна іншу версію оформлення може лягти в стовпець із тим самим кодом, але іншим змістом.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -26412,6 +26436,14 @@
             "description": "Екземпляр таблиці.",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Версія шаблону, яку показує сторінка (`templateVersionId` зрізу цієї таблиці). Дані вже на іншій —\n`409 ECR-DOC-4091` (`structureChanged`), нічого не записано. Без поля версія не звіряється: після переведення проєкту\nна іншу версію число може лягти в стовпець із тим самим кодом, але іншим змістом.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -26503,6 +26535,14 @@
               "$ref": "#/components/schemas/PatchHeaderField"
             },
             "type": "array"
+          },
+          "templateVersionId": {
+            "description": "Версія шаблону, поля якої показує сторінка (`templateVersionId` з `GET …/header`). Документ уже на іншій —\n`409 ECR-DOC-4091` (`structureChanged`), нічого не записано. Без поля версія не звіряється.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -47510,6 +47550,14 @@
             "description": "Екземпляр таблиці.",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Версія шаблону, з якої ці стовпці (версія місяця цієї таблиці). Клієнт повертає її з кожною зміною таблиці — F381.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -69041,6 +69089,14 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "templateVersionId",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
             }
           }
         ],

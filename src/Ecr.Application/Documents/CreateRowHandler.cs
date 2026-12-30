@@ -70,8 +70,9 @@ public sealed class CreateRowHandler(
     /// <param name="requestedKey">Бажаний ключ; <c>null</c> — згенерувати.</param>
     /// <param name="profile">Профіль доступу.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="shownVersionId">Версія шаблону, яку показує сторінка; <c>null</c> — не звіряється (F381).</param>
     public async Task<CreateRowResult> CreateAsync(long documentId, long tableInstanceId, RowKey? requestedKey,
-                                                   AccessProfile profile, CancellationToken ct)
+                                                   AccessProfile profile, CancellationToken ct, int? shownVersionId = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
@@ -113,6 +114,7 @@ public sealed class CreateRowHandler(
                 access, profile, documentId, instance.TableInstanceId, instance.TableDefId, instance.PeriodKey, ct)
             .ConfigureAwait(false);
 
+        DocumentStructure.EnsureShown(shownVersionId, instance.TemplateVersionId, documentId);
         var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
 
         var table = snapshot.Sheets

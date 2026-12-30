@@ -79,6 +79,11 @@ public sealed record TableSliceDto(
     public int MaxHeaderGroupDepth { get; init; } = ColumnHeaderGroupDef.MaxDepth;
 
     /// <summary>
+    /// Версія шаблону, з якої ці стовпці (версія місяця цієї таблиці). Клієнт повертає її з кожною зміною таблиці — F381.
+    /// </summary>
+    public int? TemplateVersionId { get; init; }
+
+    /// <summary>
     /// ✎ D-461: «ручне значення замість формули» в цій таблиці; <c>null</c> — у таблиці немає формул колонки/комірки
     /// (більшість таблиць, нуль байтів у відповіді).
     /// </summary>
