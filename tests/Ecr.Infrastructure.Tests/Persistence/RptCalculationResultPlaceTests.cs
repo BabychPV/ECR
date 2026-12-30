@@ -226,6 +226,20 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql, ITestOu
         var runsBefore = await RunsAsync();
         Assert.True(runsBefore >= OtherRuns, $"{runsBefore} runs");
 
+        // The same of the approval states: with some twenty of them the server read them all for each result (24 rows), with many it searches them.
+        var others = await OtherStatesAsync();
+        try
+        {
+            await AssertStraightAsync(renamed, limit, earlier, all, added, runsBefore);
+        }
+        finally
+        {
+            await ExecuteAsync($"DELETE FROM wf.ApprovalState WHERE DocumentId = {others};");
+        }
+    }
+
+    private async Task AssertStraightAsync(bool renamed, int limit, string earlier, string all, string[] added, long runsBefore)
+    {
         Dictionary<string, long>? smaller = null;
         var size = 0;
         foreach (var rows in new[] { 6, 300, 1000 })
@@ -593,6 +607,22 @@ public sealed class RptCalculationResultPlaceTests(SqlServerFixture sql, ITestOu
               FROM (SELECT ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
              ORDER BY n.No;
             """);
+    }
+
+    private const int OtherStates = 2_000;
+
+    /// <summary>The states of a document of others, in months that are no one's; whoever asks for them deletes them.</summary>
+    /// <returns>The document.</returns>
+    private async Task<long> OtherStatesAsync()
+    {
+        var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: LivePeriod, rowCount: 1);
+        await ExecuteAsync($"""
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status)
+            SELECT TOP ({OtherStates}) {other.DocumentId}, {other.SheetDefId}, 100001 + n.No, 0
+              FROM (SELECT ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS No FROM sys.all_columns) AS n
+             ORDER BY n.No;
+            """);
+        return other.DocumentId;
     }
 
     private static readonly string[] JoinedTables =
