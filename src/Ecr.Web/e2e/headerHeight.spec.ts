@@ -63,6 +63,14 @@ const Kinds: readonly Kind[] = ['', 'required', 'required+count'].flatMap((need)
 function measureHeads(): { count: number; heights: number[]; problems: string[] } {
   const problems: string[] = [];
   const heights = new Set<number>();
+  // The box of a name reaches over its line by negative margins (room for accents and tails, `cell-states.css`): its place is without them.
+  const placeOf = (part: Element): { top: number; bottom: number; height: number } => {
+    const { top, bottom } = part.getBoundingClientRect();
+    const style = getComputedStyle(part);
+    const [from, to] = [top - Math.min(0, parseFloat(style.marginTop)), bottom + Math.min(0, parseFloat(style.marginBottom))];
+
+    return { top: from, bottom: to, height: to - from };
+  };
   for (const cell of Array.from(document.querySelectorAll<HTMLElement>('.rgHeaderCell'))) {
     const who = cell.dataset['who'] ?? (cell.textContent ?? '').replace(/\s+/g, ' ').trim().slice(0, 50);
     const row = (cell.parentElement as HTMLElement).getBoundingClientRect();
@@ -87,7 +95,7 @@ function measureHeads(): { count: number; heights: number[]; problems: string[] 
       if (part !== null) whole.push([what, part, what === 'counter' ? 18 : parseFloat(getComputedStyle(part).fontSize) * 1.1]);
     }
     for (const [what, part, needed] of whole) {
-      const box = part.getBoundingClientRect();
+      const box = placeOf(part);
       if (box.height < needed - 0.6) problems.push(`${who}: the ${what} has ${box.height.toFixed(1)} of ${needed.toFixed(1)} px`);
       for (let around = part.parentElement; around !== null; around = around === cell ? null : around.parentElement) {
         if (around !== cell && getComputedStyle(around).overflowY === 'visible') continue;
@@ -98,8 +106,8 @@ function measureHeads(): { count: number; heights: number[]; problems: string[] 
         }
       }
     }
-    const under = ['.ecr-header-name', '.ecr-header-unit'].map((of) => cell.querySelector(of)?.getBoundingClientRect());
-    if (under[0] !== undefined && under[1] !== undefined && under[0].bottom > under[1].top + 0.6) problems.push(`${who}: the name lies on the unit`);
+    const unit = cell.querySelector('.ecr-header-unit');
+    if (unit !== null && placeOf(name).bottom > placeOf(unit).top + 0.6) problems.push(`${who}: the name lies on the unit`);
   }
 
   return { count: document.querySelectorAll('.rgHeaderCell').length, heights: [...heights], problems };
