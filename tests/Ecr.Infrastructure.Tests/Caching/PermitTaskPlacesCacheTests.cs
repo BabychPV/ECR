@@ -468,6 +468,18 @@ public sealed class PermitTaskPlacesCacheTests
         GC.KeepAlive(builder);
     }
 
+    /// <summary>A part is there as a whole while it is added: the same place a hundred thousand times is one place in the answer, and its part takes megabytes.</summary>
+    [Fact]
+    public void The_limit_counts_the_part_that_is_being_added()
+    {
+        var kind = new PermitTaskPlaceKind(1, 10, 202601, 5);
+        var (large, small) = (new PermitTaskIndex.Builder(), new PermitTaskIndex.Builder());
+        small.AddPart(new PermitTaskPart([new PermitTaskPermit(1, 1, "P", Day, [])], [new PermitTaskPartPlace(1, kind, 1)]));
+        large.AddPart(new PermitTaskPart([new PermitTaskPermit(1, 1, "P", Day, [])], Enumerable.Repeat(new PermitTaskPartPlace(1, kind, 1), 100_000).ToArray()));
+        Assert.InRange(small.BytesAtMost, 1, 5_000);
+        Assert.InRange(large.BytesAtMost - (100_000 * sizeof(int) * 3), 3_000_000, 8_000_000);
+    }
+
     /// <summary>The limit in the program is the one of the settings.</summary>
     [Fact]
     public void The_limit_of_the_shared_places_is_the_one_of_the_settings()

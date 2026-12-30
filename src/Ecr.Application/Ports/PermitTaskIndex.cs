@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using System.Runtime.InteropServices;
 
 namespace Ecr.Application.Ports;
@@ -51,15 +52,18 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
         /// <summary>What the answer will take.</summary>
         private long _answer;
 
+        /// <summary>The largest part, which is there as a whole while it is added.</summary>
+        private long _part;
+
         /// <summary>The room of the lists that it is collected in.</summary>
         private long _lists;
 
         /// <summary>
-        /// The memory that the search needs at its highest, about: what is collected, the answer made of it, and the answer before it, taken to be as large, which
-        /// serves until then. It is some times what the answer takes in the end (<see cref="PermitTaskIndex.Bytes"/>).
+        /// The memory that the search needs at its highest, about: what is collected, the largest part or the answer made of all, and the answer before it, taken
+        /// to be as large, which serves until then. It is some times what the answer takes in the end (<see cref="PermitTaskIndex.Bytes"/>).
         /// </summary>
         public long BytesAtMost
-            => (2 * _answer) + _lists + (long)(_numbers.EnsureCapacity(0) * BytesOfNumbered) + (_standing.Count * BytesOfStanding);
+            => _answer + Math.Max(_answer, _part) + _lists + (long)(_numbers.EnsureCapacity(0) * BytesOfNumbered) + (_standing.Count * BytesOfStanding);
 
         /// <summary>Adds a permit; one that is there already stays as it is.</summary>
         /// <param name="id">The record of the permit.</param>
@@ -103,6 +107,7 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
         public void AddPart(PermitTaskPart part)
         {
             ArgumentNullException.ThrowIfNull(part);
+            _part = Math.Max(_part, part.Places.Count * (long)Unsafe.SizeOf<PermitTaskPartPlace>());
             foreach (var permit in part.Permits)
             {
                 AddPermit(permit.Id, permit.RegistryDefId, permit.Number, permit.EndsOn);
