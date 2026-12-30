@@ -591,6 +591,34 @@ $env:ECR_Security__RateLimit__ExportPermitPerMinute = '1000'
 # the shipped appsettings.json has no default. A one-off stand keeps the in-process Quartz queue unless the caller set one.
 if (-not $env:ECR_Jobs__Queue__Mode) { $env:ECR_Jobs__Queue__Mode = 'Quartz' }
 
+# F373: events are read only through ODBC (`PiSqlClient`), and there is no PI here. `sourceEventRemovalLive.spec.ts` makes a source of its own, a view
+# in THIS temporary database (`tools/e2e/event-source.sql`), and changes it between two synchronizations. The driver of SQL Server is allowed and the
+# query asks for the view in the schema `e2e` on this stand only; the defaults of the product aren't changed.
+# ⚠ Without the bounds of the time: they are bound with fractions of a second, which PI takes and the driver of SQL Server refuses (22008). The view is
+# small and lies within the open month.
+$env:ECR_PiSqlClient__AllowedDrivers__0 = 'ODBC Driver 18 for SQL Server'
+$env:ECR_Secrets__PiSqlClient__ViewEventQuery = 'SELECT * FROM [e2e].{view} ORDER BY StartTime'
+
+# A runner of GitHub has neither unixODBC nor the driver, and no apt (see `sqlcmd` in the workflow): both are in the image of SQL Server, whose
+# `sqlcmd` the stand uses as well. Where they are installed, or there is no such container, nothing is done.
+$odbcOf = @{}
+if (-not $onWindows -and -not (Test-Path '/etc/odbcinst.ini') -and (Get-Command docker -ErrorAction SilentlyContinue)) {
+    $odbc = Join-Path $root 'artifacts/odbc'
+    New-Item -ItemType Directory -Force -Path $odbc | Out-Null
+    $driver = & docker exec ecr-mssql bash -c 'ls /opt/microsoft/msodbcsql18/lib64/libmsodbcsql-18*.so* | head -1' 2>$null
+    if ($driver) {
+        # The driver finds its texts by this very path.
+        & sudo mkdir -p /opt/microsoft
+        & sudo docker cp ecr-mssql:/opt/microsoft/msodbcsql18 /opt/microsoft/
+        foreach ($library in 'libodbc.so.2', 'libodbcinst.so.2', 'libltdl.so.7') {
+            & docker cp -L "ecr-mssql:/usr/lib/x86_64-linux-gnu/$library" "$odbc/$library"
+        }
+        Set-Content -Path "$odbc/odbcinst.ini" -Value "[ODBC Driver 18 for SQL Server]`nDriver=$driver`nUsageCount=1"
+        $odbcOf = @{ ODBCSYSINI = $odbc; LD_LIBRARY_PATH = (@($odbc, $env:LD_LIBRARY_PATH) | Where-Object { $_ }) -join ':' }
+        Write-Host "   ODBC: $driver"
+    }
+}
+
 Step 'старт застосунку'
 $startArgs = @{
     PassThru               = $true
@@ -600,7 +628,14 @@ $startArgs = @{
     RedirectStandardError  = "$log.err"
 }
 if ($onWindows) { $startArgs.WindowStyle = 'Hidden' }
+# Only for the server: Node and the browsers go on with the libraries of the system.
+$before = @{}
+foreach ($name in $odbcOf.Keys) {
+    $before[$name] = [Environment]::GetEnvironmentVariable($name)
+    [Environment]::SetEnvironmentVariable($name, $odbcOf[$name])
+}
 $api = Start-Process @startArgs
+foreach ($name in $before.Keys) { [Environment]::SetEnvironmentVariable($name, $before[$name]) }
 
 try {
     $ready = $false
