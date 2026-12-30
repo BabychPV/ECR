@@ -151,7 +151,8 @@ public sealed class SaveCellSplitsHandler(
                         [.. group.GroupBy(p => p.RowKey, StringComparer.Ordinal).Select(r => new PatchRow(
                             r.Key,
                             r.First().BaseVersion,
-                            [.. r.Select(p => new PatchCell(p.Column.Code, p.Total, Expected: p.Expected))]))]);
+                            [.. r.Select(p => new PatchCell(p.Column.Code, p.Total, Expected: p.Expected))]))],
+                        TemplateVersionId: first.Instance.TemplateVersionId);
                     await patchCells.HandleAsync(patch, innerCt, first.Instance).ConfigureAwait(false);
                 }
             }
