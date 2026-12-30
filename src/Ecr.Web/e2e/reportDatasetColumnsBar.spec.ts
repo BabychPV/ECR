@@ -81,12 +81,12 @@ test('reportDatasetColumnsBar: the row that adds a column stands under the headi
   expect.soft((await place('[data-dataset-matrix] tfoot button:visible', 0)).right, 'the row ends with the table').toBe((await place(heading, 4)).right);
 });
 
-test('reportDatasetColumnsBar: one source with its periods is one line', async ({ page }, info) => {
+test('reportDatasetColumnsBar: one source is named once, each period in one row with its number', async ({ page }, info) => {
   await openDataset(page, 5);
   const block = page.locator('[data-dataset-range-check]');
   await block.scrollIntoViewIfNeeded();
   await page.screenshot({ path: info.outputPath('rows-not-in-dataset.png') });
-  await expect(block.locator('tbody tr')).toHaveCount(1);
-  await expect(block.locator('tbody tr')).toContainText('January 2026');
-  await expect(block.locator('tbody tr')).toContainText('March 2026');
+  await expect(block.locator('tbody th')).toHaveCount(1);
+  await expect(block.locator('tbody tr').first()).toContainText(/January 2026\s*3/);
+  await expect(block.locator('tbody tr').last()).toContainText(/March 2026\s*3/);
 });
