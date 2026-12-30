@@ -27,6 +27,7 @@ import {
   gapReadFrom,
   lastReadFailed,
   LongReadDays,
+  readerOf,
   scheduleText,
   writesTo,
   type ReadListContext,
@@ -342,7 +343,7 @@ function Problem({
         {...(failed ? { tone: 'danger' as const } : {})}
         data-source-entity-problem={failed ? 'failed' : entity.removalBlocked === true ? 'removal' : 'gap'}
         action={
-          mayCollect && from !== null ? (
+          mayCollect && from !== null && readerOf(entity) !== null ? (
             <Button
               size="xs"
               variant="default"

@@ -1,6 +1,6 @@
 import { afterEach, beforeAll, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, screen, waitFor, within } from '@testing-library/react';
-import { connection, item, openSources, pagePaths, run, serve } from './sourcesPageServer';
+import { Administrator, connection, item, openSources, pagePaths, run, serve } from './sourcesPageServer';
 
 /** F294: connections on the left, one thing at a time on the right; the addresses from before go on working. */
 
@@ -254,6 +254,52 @@ describe('Sources: reading', () => {
     fireEvent.click(link('[data-entity-collect="ITEM_1"]'));
     await waitFor(() => expect(collects(asked)).toHaveLength(1));
     expect(Math.round(days(collects(asked)[0]?.body))).toBe(7);
+  });
+
+  // F391: a collection of such a view reads nothing and says "Succeeded".
+  describe('of a view that is not collected', () => {
+    const view = (over: Record<string, unknown> = {}) =>
+      item(1, A, { kind: 'TemplateView', collectsNothing: true, target: { kind: 'Calculation', id: 7, code: 'CALC_7' }, ...over });
+    const Binder = [...Administrator, 'Calculation.ManageSourceBinding'];
+    const button = () => link('[data-entity-collect="ITEM_1"]') as unknown as HTMLButtonElement;
+    const started = (asked: ReturnType<typeof serve>) => asked.filter((entry) => entry.method === 'POST').map((entry) => entry.path);
+
+    it.each(['', '?entity=1'])('"Read now" starts the synchronisation of its calculation (%s)', async (address) => {
+      const asked = serve({ connections: [A], items: [view()], permissions: Binder });
+      openSources(address);
+
+      fireEvent.click(await waitFor(button, { timeout: 10_000 }));
+      await waitFor(() => expect(started(asked)).toEqual(['/api/v1/calc-subjects/7/sync']));
+    });
+
+    it.each([
+      ['without the right the server asks for', {}, Administrator],
+      ['when the calculation may not be seen', { target: { kind: 'Calculation', id: null, code: null } }, Binder],
+    ])('the button is off %s', async (_name, over, permissions) => {
+      serve({ connections: [A], items: [view(over)], permissions });
+      openSources();
+      await ready();
+
+      expect(button().disabled).toBe(true);
+    });
+
+    it('which nothing reads has the reason and no button', async () => {
+      serve({ connections: [A], items: [view({ target: null })], permissions: Binder });
+      openSources();
+      await ready();
+
+      expect(document.querySelector('[data-entity-collect]')).toBeNull();
+      expect(document.querySelector('[data-entity-reads-nothing="ITEM_1"]')?.textContent).toBe('⟦sources.readNow.nothing⟧');
+    });
+
+    it('with events or mapped columns is collected as before', async () => {
+      const asked = serve({ connections: [A], items: [view({ collectsNothing: false })], permissions: Binder });
+      openSources();
+      await ready();
+
+      fireEvent.click(button());
+      await waitFor(() => expect(started(asked)).toEqual(['/api/v1/sources/1/collect']));
+    });
   });
 
   // ⛔ The defect: the only button read seven days, so a gap older than that stayed after a successful read.

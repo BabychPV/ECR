@@ -45,6 +45,7 @@ const FormulaRecalculationCode = 'Ecr.Application.Ports.IFormulaRecalculationJob
  * (`recalc`). If it were counted here, the header would hold the 3-second pace while the operator types — a request
  * to the tab every 3 s for a task the header does not show as "its own". The badge on the button (`activeJobCount`)
  * is not changed by this: a running recalculation is still visible in the drawer.
+ * One that a person asked for (F390) keeps the slow pace too: its row says only whose it is, not who asked.
  */
 export function pollingJobCount(jobs: readonly JobSummary[] | undefined): number {
   // ✎ UAT recalc-progress (a4): a project recalculation whose documents are still being calculated (`FannedOut`) is also active,
@@ -60,28 +61,6 @@ const ExportCode = 'Ecr.Application.Ports.IExcelExportJob';
 
 /** Export file identifier: 32 hexadecimal characters (`ExportDocumentHandler`, `Guid("N")`). */
 const ExportIdPattern = /^[0-9a-f]{32}$/i;
-
-/**
- * Whether the row must be shown in "My tasks".
- *
- * ⛔ F-27 (UX-PASS, fourth round): every autosave queues a cascading
- * formula recalculation, and the drawer was overgrown with entries "Formula
- * recalculation — Recalculated cells: 0". The person did not order these tasks — they are
- * a consequence of their edit, the result of which they already see in the grid. So a successful
- * formula recalculation is not shown here; a failed one and one still running are
- * shown: there is something to say there.
- *
- * ⚠ ALL successful ones are hidden, not only "0 cells": the count arrives
- * as an already translated sentence, and parsing it back would mean depending on
- * the catalog text. The `#/admin/jobs` screen shows everything as is.
- *
- * ⚠ F4-01: the header already asks the server to cut this routine off BEFORE the ceiling (`myTasksUrl`,
- * `hideRoutine=true`) — a filter after the ceiling did not save an export displaced by 50 recalculations.
- * A safeguard remains here for the case of an older server.
- */
-export function isShownInMyTasks(job: JobSummary): boolean {
-  return !(job.jobCode === FormulaRecalculationCode && job.state === 'Succeeded');
-}
 
 /**
  * Message of a "My tasks" row.
