@@ -417,10 +417,10 @@ public sealed class PermitTaskPlacesCacheTests
     {
         var clock = new Clock();
         var log = new HeardLog();
-        using var cache = new PermitTaskPlacesCache(clock, maxSharedBytes: 1_000, logger: log) { Patience = Long };
+        using var cache = new PermitTaskPlacesCache(clock, maxSharedBytes: 10_000, logger: log) { Patience = Long };
         var search = new Search(100);
         Assert.Null(await SharedAsync(cache, search: search));
-        Assert.InRange(search.Searched, 2, 20);
+        Assert.InRange(search.Searched, 2, 40);
         Assert.Equal(0, cache.BytesHeld);
         var searched = search.Searched;
 
@@ -438,19 +438,40 @@ public sealed class PermitTaskPlacesCacheTests
         Assert.NotNull(await SharedAsync(cache, search: new Search(2)));
     }
 
-    /// <summary>What is counted while the parts are added is what the whole takes; the limit in the program is the one of the settings.</summary>
-    [Fact]
-    public void The_memory_is_counted_while_the_parts_are_added()
+    /// <summary>
+    /// The limit counts what the search really takes, also when nearly every place is another one: the collection, the answer made of it and one as large that
+    /// serves until then fit into it. Counted as the answer alone, they would take four times the limit.
+    /// </summary>
+    [Theory]
+    [InlineData(int.MaxValue)]
+    [InlineData(1_000)]
+    public void The_limit_counts_what_the_search_really_takes(int kinds)
     {
+        const long Limit = 50_000_000;
+        var before = GC.GetTotalMemory(forceFullCollection: true);
         var builder = new PermitTaskIndex.Builder();
-        foreach (var permit in new[] { 1L, 2L, 3L })
+        for (var permit = 1; permit <= 1_000; permit++)
         {
-            var kind = new PermitTaskPlaceKind(1, 10 + (permit % 2), 202601, 5);
-            builder.AddPart(new PermitTaskPart(
-                [new PermitTaskPermit(permit, 1, $"P-{permit}", Day, [])], [new PermitTaskPartPlace(permit, kind, 1), new PermitTaskPartPlace(permit, kind, 1)]));
-            Assert.Equal(builder.Build().Bytes, builder.Bytes);
+            builder.AddPermit(permit, 1, "P", Day);
         }
 
+        for (var i = 0; builder.BytesAtMost < Limit; i++)
+        {
+            builder.AddPlace((i % 1_000) + 1, new PermitTaskPlaceKind(1, i % kinds, 202601, 5));
+        }
+
+        var (serving, next) = (builder.Build(), builder.Build());
+        var taken = GC.GetTotalMemory(forceFullCollection: true) - before;
+        Assert.InRange(taken, Limit / 2, Limit * 11 / 10);
+        Assert.True(next.Bytes * 2 < taken);
+        GC.KeepAlive(serving);
+        GC.KeepAlive(builder);
+    }
+
+    /// <summary>The limit in the program is the one of the settings.</summary>
+    [Fact]
+    public void The_limit_of_the_shared_places_is_the_one_of_the_settings()
+    {
         var folder = AppContext.BaseDirectory;
         while (!File.Exists(Path.Combine(folder, "Ecr.sln")))
         {

@@ -37,14 +37,29 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
     /// <summary>Collects the permits in their order, then their places in any order.</summary>
     public sealed class Builder
     {
+        /// <summary>A kind with its number in the table, and its place in the hash; while the table grows the old one is there too, half as large.</summary>
+        private const double BytesOfNumbered = (BytesOfKind + 16 + 4) * 1.5;
+
+        /// <summary>A document that stands for others, in a table that is half empty.</summary>
+        private const long BytesOfStanding = 150;
+
         private readonly Dictionary<PermitTaskPlaceKind, int> _numbers = [];
-        private readonly List<PermitTaskPlaceKind> _kinds = [];
         private readonly Dictionary<long, List<int>> _places = [];
         private readonly List<PermitTaskPermit> _permits = [];
         private readonly Dictionary<(int Project, int? Template, int Owner), long> _standing = [];
 
-        /// <summary>Memory of what is collected so far, about, as <see cref="PermitTaskIndex.Bytes"/> will be. While it is collected it takes some times as much.</summary>
-        public long Bytes { get; private set; }
+        /// <summary>What the answer will take.</summary>
+        private long _answer;
+
+        /// <summary>The room of the lists that it is collected in.</summary>
+        private long _lists;
+
+        /// <summary>
+        /// The memory that the search needs at its highest, about: what is collected, the answer made of it, and the answer before it, taken to be as large, which
+        /// serves until then. It is some times what the answer takes in the end (<see cref="PermitTaskIndex.Bytes"/>).
+        /// </summary>
+        public long BytesAtMost
+            => (2 * _answer) + _lists + (long)(_numbers.EnsureCapacity(0) * BytesOfNumbered) + (_standing.Count * BytesOfStanding);
 
         /// <summary>Adds a permit; one that is there already stays as it is.</summary>
         /// <param name="id">The record of the permit.</param>
@@ -56,7 +71,8 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
             if (_places.TryAdd(id, []))
             {
                 _permits.Add(new PermitTaskPermit(id, registryDefId, number, endsOn, []));
-                Bytes += BytesOfPermit(number);
+                _answer += BytesOfPermit(number);
+                _lists += 2 * BytesOfPermit(number);
             }
         }
 
@@ -68,13 +84,15 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
             ref var number = ref CollectionsMarshal.GetValueRefOrAddDefault(_numbers, kind, out var known);
             if (!known)
             {
-                number = _kinds.Count;
-                _kinds.Add(kind);
-                Bytes += BytesOfKind;
+                number = _numbers.Count - 1;
+                _answer += BytesOfKind;
             }
 
-            _places[permit].Add(number);
-            Bytes += BytesOfPlace;
+            var places = _places[permit];
+            _lists -= places.Capacity * BytesOfPlace;
+            places.Add(number);
+            _lists += places.Capacity * BytesOfPlace;
+            _answer += BytesOfPlace;
         }
 
         /// <summary>
@@ -105,7 +123,16 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
         }
 
         /// <summary>What was collected.</summary>
-        public PermitTaskIndex Build() => new([.. _permits.Select(p => p with { Places = _places[p.Id].ToArray() })], _kinds.ToArray());
+        public PermitTaskIndex Build()
+        {
+            var kinds = new PermitTaskPlaceKind[_numbers.Count];
+            foreach (var (kind, number) in _numbers)
+            {
+                kinds[number] = kind;
+            }
+
+            return new([.. _permits.Select(p => p with { Places = _places[p.Id].ToArray() })], kinds);
+        }
     }
 }
 

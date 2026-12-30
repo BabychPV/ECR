@@ -20,7 +20,10 @@ namespace Ecr.Infrastructure.Caching;
 /// </remarks>
 /// <param name="time">Clock of the lifetime.</param>
 /// <param name="maxBytes">Memory of all answers together, about; the shared one is always kept, the others make room for it, down to a tenth.</param>
-/// <param name="maxSharedBytes">Memory of the shared places at most, about (<see cref="MaxSharedMegabytesKey"/>); larger ones are not kept at all.</param>
+/// <param name="maxSharedBytes">
+/// Memory for the shared places at most, about (<see cref="MaxSharedMegabytesKey"/>), with all that the search for new ones needs beside the old ones
+/// (<see cref="PermitTaskIndex.Builder.BytesAtMost"/>). When it is not enough, none are kept at all.
+/// </param>
 /// <param name="logger">Hears of searches and their failures: how many parts, never what was found.</param>
 public sealed partial class PermitTaskPlacesCache(
     TimeProvider time,
@@ -291,7 +294,7 @@ public sealed partial class PermitTaskPlacesCache(
             foreach (var part in parts)
             {
                 index.AddPart(await StepAsync(() => search.SearchAsync(question, part, stop), stop).ConfigureAwait(false));
-                if (index.Bytes > maxSharedBytes)
+                if (index.BytesAtMost > maxSharedBytes)
                 {
                     LogTooLarge(_log, maxSharedBytes / Megabyte, MaxSharedMegabytesKey);
                     lock (_gate)
@@ -525,7 +528,7 @@ public sealed partial class PermitTaskPlacesCache(
     [LoggerMessage(Level = LogLevel.Error, Message = "Permits of all projects for the number of tasks: the search failed. If a part times out each time: one permit with more than about 600,000 cells in open months does not fit into a part.")]
     private static partial void LogSearchFailed(ILogger logger, Exception error);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Permits of all projects for the number of tasks: more than {MaxMegabytes} MB, nothing is kept. For five minutes each reader is looked at alone. The limit is {Key}.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Permits of all projects for the number of tasks: the search needs more than {MaxMegabytes} MB, nothing is kept. For five minutes each reader is looked at alone. The limit is {Key}.")]
     private static partial void LogTooLarge(ILogger logger, long maxMegabytes, string key);
 
     [LoggerMessage(Level = LogLevel.Warning, Message = "Permits of one reader for the number of tasks: the look failed after a long time.")]
