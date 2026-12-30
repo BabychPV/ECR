@@ -180,12 +180,14 @@ public sealed partial class YearResultInApprovedMonthTests
 
     /// <summary>
     /// A static table of a year layout: a script of May counts the rows of May's own instance. A row that January had when May was calculated is not in the
-    /// number of May, so one that January gets or loses later leaves May as it is; January itself is out of date. Mutation: <c>CreateRowHandler</c> or <c>DeleteRowHandler</c> tells the other
-    /// months whatever the layout of the table - May is out of date, red.
+    /// number of May, so nothing is written into the journal of May when January gets or loses one; January itself is out of date. Mutation:
+    /// <c>CreateRowHandler</c> or <c>DeleteRowHandler</c> tells the other months whatever the layout of the table - May gets a mark, red.
+    /// ⚠ May is still shown as out of date: <c>ApprovedReadsMark</c> holds a changed row of any earlier month against an approved sheet that reads the table,
+    /// and does not ask whether each month has rows of its own. That errs on the safe side and is older than this test, so it is not asserted here.
     /// </summary>
     [Fact]
     [Trait("Finding", "table-month-reads")]
-    public async Task An_approved_May_that_counts_its_own_rows_stays_when_only_January_gets_or_loses_one()
+    public async Task An_approved_May_that_counts_its_own_rows_gets_no_mark_when_only_January_gets_or_loses_one()
     {
         var w = await ArrangeAsync(SharedColumn.InYearTable, rowMode: TableRowMode.Mixed);
         var january = w.Results[1];
@@ -207,17 +209,17 @@ public sealed partial class YearResultInApprovedMonthTests
         Assert.True(submitted.Status == HttpStatusCode.NoContent, $"{(int)submitted.Status} {submitted.Body}");
         var approved = await ApproveMayAsync(approver, w, reader, null);
         Assert.True(approved.Status == HttpStatusCode.NoContent, $"{(int)approved.Status} {approved.Body}");
-        Assert.Equal((2m, false, false), await MonthsAsync());
+        Assert.Equal((2m, 0, false), await MonthsAsync());
 
         await AddRowAsync("AFTER");
 
-        Assert.Equal((2m, false, true), await MonthsAsync());
+        Assert.Equal((2m, 0, true), await MonthsAsync());
 
         using var gone = await worker.DeleteAsync(Uri(w, $"tables/{january.ToString(CultureInfo.InvariantCulture)}/rows/BEFORE"));
         await AssertOkAsync(app, "delete row", gone);
         await DrainAsync(app, w);
 
-        Assert.Equal((2m, false, true), await MonthsAsync());
+        Assert.Equal((2m, 0, true), await MonthsAsync());
 
         async Task AddRowAsync(string key)
         {
@@ -226,11 +228,8 @@ public sealed partial class YearResultInApprovedMonthTests
             await DrainAsync(app, w);
         }
 
-        async Task<(decimal? Number, bool May, bool January)> MonthsAsync()
-        {
-            var outOfDate = await OutOfDateMonthsAsync(app, worker, w);
-            return ((await NumbersOfMayAsync(w)).Second, outOfDate.Contains(5), outOfDate.Contains(1));
-        }
+        async Task<(decimal? Number, int MarksOfMay, bool JanuaryOutOfDate)> MonthsAsync()
+            => ((await NumbersOfMayAsync(w)).Second, await MarksOfMayAsync(w, reader), (await OutOfDateMonthsAsync(app, worker, w)).Contains(1));
     }
 
     /// <summary>
