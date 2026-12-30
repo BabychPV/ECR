@@ -12,8 +12,8 @@ import { MemoryRouter } from 'react-router-dom';
 import { NoticeLine } from '@/features/documents/notices/NoticeLine';
 import { resetNotices } from '@/features/documents/notices/noticeStore';
 
-// The banners are a lazy module: load it before the tests, so its first import does not race the fake timers.
-beforeAll(async () => { await Promise.all([import('../SheetLiveBanners'), import('../statusTransition')]); });
+// The poll and the banners are lazy modules: load them before the tests, so their first import does not race the fake timers.
+beforeAll(async () => { await Promise.all([import('../SheetLivePart'), import('../SheetLiveBanners'), import('../statusTransition')]); });
 
 /**
  * LIVE-STATUS: a transition of the sheet by someone else (new `statusRevision` in the change marker) re-reads the
@@ -140,6 +140,7 @@ function Probe(): JSX.Element {
 
   return (
     <>
+      {live.part}
       {live.banner}
       <span data-testid="summary-ready">{summary.data === undefined ? 'no' : 'yes'}</span>
       <button type="button" data-testid="approve" aria-disabled={stale || undefined}>

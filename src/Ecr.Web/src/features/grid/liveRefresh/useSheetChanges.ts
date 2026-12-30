@@ -3,6 +3,7 @@ import { JitterFraction, failureBackoffMs } from '@/shared/polling/pollBackoff';
 import { usePollWhileVisible } from '@/shared/ui/usePollWhileVisible';
 import { acknowledgeApprovalRevision, forgetApprovalRevision } from '@/features/workflow/approvalRevision';
 import { getSheetChanges, isFinalChangesError, pollSheetChanges, SheetChangesPollMs, type SheetChanges } from './api';
+import { chainKey, type FirstAnswer } from './liveLink';
 
 /** What somebody else changed since the screen last read the sheet (accumulated over polls until a refresh). */
 export interface ForeignChange {
@@ -47,6 +48,8 @@ const MaxFailureSteps = 2;
  *  - `404` (hidden sheet / document) and `422` (bad period) stop the poll for this key: no banner, no retry storm;
  *  - any other failure is silent: the next tick asks again with the same marker.
  *
+ * `first` - the answer the chain begins with, when it was asked for before this code was loaded (`liveLink.ts`).
+ *
  * ⛔ Not `useQuery`: each request depends on the previous answer (marker chain) and the answer is an EVENT to
  * accumulate, not data to cache — a cached `changed: true` would bring the banner back after it was dismissed.
  */
@@ -55,16 +58,14 @@ export function useSheetChanges(
   sheetDefId: number | null,
   periodKey: number,
   sheetCopyId: number | null = null,
+  first?: (key: string) => FirstAnswer | undefined,
 ): SheetChangesState {
   const [change, setChange] = useState<ForeignChange | null>(null);
   const [stoppedKey, setStoppedKey] = useState<string | null>(null);
   const [statusChange, setStatusChange] = useState<StatusChange | null>(null);
 
   // ✎ RS: a copy is its own chain (own marker, own ETag, own approval state).
-  const key =
-    sheetDefId === null
-      ? null
-      : `${String(documentId)}:${String(sheetDefId)}:${String(periodKey)}${sheetCopyId === null ? '' : `:${String(sheetCopyId)}`}`;
+  const key = sheetDefId === null ? null : chainKey(documentId, sheetDefId, periodKey, sheetCopyId);
   const marker = useRef<string | null>(null);
   /** ✎ LIVE-STATUS: `ETag` of the last full answer — `If-None-Match` of the next poll (`304` — nothing to do). */
   const etag = useRef<string | null>(null);
@@ -108,14 +109,14 @@ export function useSheetChanges(
 
   const stopped = key !== null && stoppedKey === key;
 
-  const poll = useCallback(async (): Promise<void> => {
+  const poll = useCallback(async (asked?: FirstAnswer): Promise<void> => {
     if (key === null || sheetDefId === null || busy.current) return;
 
     busy.current = true;
     const mine = generation.current;
 
     try {
-      const fresh = await pollSheetChanges(documentId, sheetDefId, periodKey, marker.current, etag.current, sheetCopyId);
+      const fresh = await (asked ?? pollSheetChanges(documentId, sheetDefId, periodKey, marker.current, etag.current, sheetCopyId));
       if (mine !== generation.current) return;
       setFailures((count) => (count === 0 ? count : 0));
       // ✎ LIVE-STATUS: `304` — neither the data nor the state changed for this reader; the marker stays.
@@ -156,7 +157,7 @@ export function useSheetChanges(
     setChange(null);
     setStatusChange(null);
     setFailures(0);
-    if (key !== null) void poll();
+    if (key !== null) void poll(first?.(key));
 
     return () => {
       generation.current += 1;

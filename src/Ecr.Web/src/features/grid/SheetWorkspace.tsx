@@ -335,6 +335,7 @@ export function SheetWorkspace({
       panel.current?.querySelector<HTMLElement>(focusedSlot === null ? '[data-table-mounted="true"]' : `[data-table-slot="${focusedSlot}"]`) ?? null;
     return (
       <>
+        {live.part}
         {live.banner}
         {sinceSubmission}
         <div className="ecr-live-row">
@@ -411,7 +412,7 @@ export function SheetWorkspace({
 
   const sheetName = localized(selected?.sheetNameL10n ?? tables[0]?.sheetNameL10n ?? { values: {} });
 
-  return (
+  const page = (
     <div ref={split} className="ecr-doc-split">
       <TableNavigator
         id={NavigatorId}
@@ -496,6 +497,14 @@ export function SheetWorkspace({
         </div>
       </div>
     </div>
+  );
+
+  // ⛔ First in both layouts: at another place the poll would begin anew, and a change just made would not be announced.
+  return (
+    <>
+      {live.part}
+      {page}
+    </>
   );
 }
 
