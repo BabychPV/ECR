@@ -68,6 +68,9 @@ public sealed partial class YearResultInApprovedMonthTests
         /// <summary>A script reads what a formula takes from a second table with rows of each month, which a methodology fills from the first one.</summary>
         ScriptThroughOwnTable,
 
+        /// <summary>As <see cref="ScriptThroughOwnTable"/>, and the formula stands in the second table itself and names January.</summary>
+        ScriptThroughJanuaryOfOwnTable,
+
         /// <summary>A script reads what a formula makes of a number of the whole year that January makes of its rows.</summary>
         ScriptThroughFormulaOfYear,
 
@@ -163,6 +166,7 @@ public sealed partial class YearResultInApprovedMonthTests
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughFormula, OfJanuary.Typed)]
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughOwnTable, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughOwnTable, OfJanuary.Typed)]
+    [InlineData(TableLayoutKind.Static, Way.ScriptThroughJanuaryOfOwnTable, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughFormulaOfYear, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptAndFormulaOfYear, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughRelation, OfJanuary.Added)]
@@ -511,6 +515,7 @@ public sealed partial class YearResultInApprovedMonthTests
                 await context.SaveChangesAsync();
                 break;
             case Way.ScriptThroughOwnTable:
+            case Way.ScriptThroughJanuaryOfOwnTable:
                 var second = await w.Builder.AddTableAsync(w.Doc, TableLayoutKind.Static, monthColumns: 0, columnCount: 1, rowCount: 1);
                 for (var m = 2; m <= Months; m++)
                 {
@@ -519,13 +524,17 @@ public sealed partial class YearResultInApprovedMonthTests
 
                 var secondCode = await context.TableDefs.Where(t => t.Id == second.TableDefId).Select(t => t.Code).SingleAsync();
                 var passed = new ColumnDef(second.TableDefId, EcrCode.Create("PASSED"), Name("Passed"), 20, CellDataType.Calculated);
-                context.ColumnDefs.AddRange(passed, ofYear);
+                var ofFirst = way == Way.ScriptThroughJanuaryOfOwnTable;
+                var taken = ofFirst ? new ColumnDef(second.TableDefId, EcrCode.Create("OFJANUARY"), Name("Of January"), 30, CellDataType.Formula) : ofYear;
+                context.ColumnDefs.AddRange(passed, taken);
                 await context.SaveChangesAsync();
                 await PublishAsync(context, $"rows from {secondCode};\ntable Src = {code};\noutput D: kg = {made};", "D", passed);
                 await AddFormulaOfRowsAsync(
-                    context, w, ofYear, $"SUM([{sheetCode}].[{secondCode}].[WHERE [PASSED] >= 0].[PASSED])", second.TableDefId, passed.Id, kind: 0, month: null);
+                    context, w, taken, $"SUM({(ofFirst ? "[Period:#1]." : "")}[{sheetCode}].[{secondCode}].[WHERE [PASSED] >= 0].[PASSED])", second.TableDefId, passed.Id,
+                    kind: (byte)(ofFirst ? 5 : 0), month: ofFirst ? (short)1 : null);
                 await PublishAsync(
-                    context, $"rows from {own};\ntable Src = {code};\ntable First = {first};\noutput Q: kg = Count(Src) + Sum(First.OFYEAR);", "Q", number);
+                    context, $"rows from {own};\ntable Src = {code};\ntable Taken = {(ofFirst ? secondCode : first)};\noutput Q: kg = Count(Src) + Sum(Taken.{taken.Code});",
+                    "Q", number);
                 break;
             case Way.ScriptThroughFormulaOfYear:
             case Way.ScriptAndFormulaOfYear:

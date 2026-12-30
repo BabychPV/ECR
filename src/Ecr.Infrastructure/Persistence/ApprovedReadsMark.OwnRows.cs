@@ -94,7 +94,7 @@ internal static partial class ApprovedReadsMark
 
     /// <summary>
     /// The columns made of the changed ones, step by step, that stand in a table whose rows the months share; <c>null</c> - another table with rows of each
-    /// month is on the way, and a formula or a sum takes its rows elsewhere (<see cref="FormulasOfVersion.IsReadOutside"/>). Worked out once for the version.
+    /// month is on the way, and a formula takes its rows elsewhere (<see cref="FormulasOfVersion.IsReadOutside"/>). Worked out once for the version.
     /// </summary>
     /// <remarks>
     /// Formulas are steps too, not only methodologies: what they make is written when their month is calculated, and the approved one is named before that.

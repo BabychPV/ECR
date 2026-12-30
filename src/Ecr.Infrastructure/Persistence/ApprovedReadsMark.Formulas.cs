@@ -379,8 +379,8 @@ internal static partial class ApprovedReadsMark
             => _sheets.TryGetValue(sheetDefId, out var columns) ? columns.GetValueOrDefault(columnDefId) : null;
 
         /// <summary>
-        /// Whether the rows of the table are in a number elsewhere: a formula of another table reads it, a formula reads it in another month, or a relation
-        /// sums it up. Also where that is not known: the version has formulas, and nothing says what they read.
+        /// Whether the rows of the table are in a number elsewhere: a formula of another table reads it, or a formula reads it in another month. Also where
+        /// that is not known: the version has formulas, and nothing says what they read. What a relation sums up: <see cref="MadeOf"/>.
         /// </summary>
         public bool IsReadOutside(int tableDefId) => _elsewhere.IsUnknown || _elsewhere.Tables.Contains(tableDefId);
 
@@ -457,7 +457,6 @@ internal static partial class ApprovedReadsMark
 
             foreach (var sum in relations.Where(r => r is { IsActive: true, RelationKind: TableRelationKind.Rollup }))
             {
-                readOutside.Add(sum.SourceTableDefId);
                 var code = RelationSpecParser.ParseRollup(sum.MapJson) is { IsOk: true, Value.TargetColumn: { } column } ? column : null;
                 foreach (var into in tables.GetValueOrDefault(sum.TargetTableDefId)?.Columns.Where(c => code is null || c.Code == code) ?? [])
                 {
