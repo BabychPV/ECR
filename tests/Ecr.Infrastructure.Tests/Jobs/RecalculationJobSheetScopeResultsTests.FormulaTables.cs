@@ -356,13 +356,15 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
     /// run is going on, ends with it, although the clocks of two servers could not tell which of the two came first: the run lets that time pass.
     /// </summary>
     /// <param name="oneSheet">The run is asked for a sheet that does not read the registry.</param>
+    /// <param name="ahead">Milliseconds the moment of the change is ahead of the clock of the run: it is rounded up, and another server may have written it.</param>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(false, 0)]
+    [InlineData(true, 0)]
+    [InlineData(false, 60)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-registry-change-month-without-run")]
-    public async Task A_run_that_waited_for_the_change_of_a_registry_ends_its_mark(bool oneSheet)
+    public async Task A_run_that_waited_for_the_change_of_a_registry_ends_its_mark(bool oneSheet, int ahead)
     {
         var arranged = await ArrangeAsync(submitSecondSheet: false);
         var registry = await AddFormulaOfSecondSheetAsync(arranged);
@@ -399,7 +401,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
                     await Task.Delay(20);
                 }
 
-                var at = JournalOrder.OfRegistry(DateTime.UtcNow);
+                var at = JournalOrder.OfRegistry(DateTime.UtcNow.AddMilliseconds(ahead));
                 await writer.Database.ExecuteSqlAsync(
                     $"""
                     UPDATE cfg.RegistryDef SET DataChangedAt = {at} WHERE Id = {changed};
@@ -422,45 +424,73 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
     }
 
     /// <summary>
-    /// The sheet that reads the registry is approved before the change, so no run calculates it. What the month says after a run does not depend on
-    /// whether the mark was written before the run or while it was going on.
+    /// A registry with two readers changes after the second one was approved, and the first run of the month follows: it calculates the first sheet and
+    /// leaves the approved one out. The month says so and names only the table of the approved sheet, whether the mark was written before the run or while
+    /// it was going on, and also after the next run.
     /// </summary>
-    [Fact]
+    /// <remarks>
+    /// Mutation: let the first run leave <c>FullAsOfUtc</c> empty although it left an approved sheet out - the month counts as calculated since the start of
+    /// the run, red.
+    /// </remarks>
+    /// <param name="markFirst">The mark is written before the run; otherwise while it is going on.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "fx-registry-change-month-without-run")]
-    public async Task An_approved_sheet_says_the_same_whether_the_month_is_marked_before_or_during_the_run()
+    public async Task The_first_run_names_the_approved_sheet_it_left_out(bool markFirst)
     {
-        var before = await AfterRunAsync(markFirst: true);
-        var during = await AfterRunAsync(markFirst: false);
-        Assert.True(before == during, $"marked before the run: out of date = {before}, during the run: {during}");
-
-        async Task<bool> AfterRunAsync(bool markFirst)
-        {
-            var arranged = await ArrangeAsync(submitSecondSheet: false);
-            var registry = await AddFormulaOfSecondSheetAsync(arranged);
-            await AddCalculatedCellOfSecondSheetAsync(arranged);
-            await SubmitSecondSheetAsync(arranged);
-            await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
-            var marked = 0;
-            var marking = new BeforeTheStart(MarkAsync, markFirst ? "WITH (REPEATABLEREAD, FORCESEEK)" : "@joFree");
-            await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
-                .UseSqlServer(sql.ConnectionString).AddInterceptors(marking).Options))
-            {
-                await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, at: Now.AddMinutes(2), context: db);
-            }
-
-            Assert.Equal(1, marked);
-            return (await ChangedRegistriesAsync(arranged)).Count > 0;
-
-            async Task MarkAsync()
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        var approved = await AddFormulaOfFirstSheetAsync(arranged, registry);
+        await AddCalculatedCellOfSecondSheetAsync(arranged);
+        await SubmitSecondSheetAsync(arranged);
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+        var marked = 0;
+        var marking = new BeforeTheStart(
+            async () =>
             {
                 await using var other = arranged.Builder.CreateContext();
                 var changed = await other.RegistryDefs.Where(r => r.Code == registry).Select(r => r.Id).SingleAsync();
                 marked = await RegistryMonthMarks.WriteAsync(other, changed, CancellationToken.None);
                 Assert.Equal([registry], await ChangedRegistriesAsync(arranged));
-            }
+            },
+            markFirst ? "WITH (REPEATABLEREAD, FORCESEEK)" : "@joFree");
+        await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+            .UseSqlServer(sql.ConnectionString).AddInterceptors(marking).Options))
+        {
+            await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, at: Now.AddMinutes(2), context: db);
         }
+
+        Assert.Equal(1, marked);
+        await ExpectAsync();
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, at: Now.AddMinutes(3));
+        await ExpectAsync();
+
+        async Task ExpectAsync()
+        {
+            Assert.Equal([registry], await ChangedRegistriesAsync(arranged));
+            Assert.Equal([SecondSheet(arranged, registry, approved)], await FormulaRegistriesAsync(arranged));
+            Assert.Empty(await BeforeSheetRunAsync(arranged)); // this is what would hold the open sheet
+        }
+    }
+
+    /// <summary>What changed before the approval was approved with the sheet: the first run does not bring a mark for it that nobody could end.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-registry-change-month-without-run")]
+    public async Task The_first_run_does_not_name_an_approved_sheet_for_a_change_before_its_approval()
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        await SubmitSecondSheetAsync(arranged);
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(-1));
+
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, at: Now.AddMinutes(2));
+
+        Assert.Empty(await ChangedRegistriesAsync(arranged));
     }
 
     /// <summary>

@@ -13,6 +13,11 @@ namespace Ecr.Infrastructure.Persistence;
 /// (<c>InputsAsOfUtc</c>), the older of the two moments wins: a mark must not be missed. One comparison is enough: without
 /// <c>FullAsOfUtc</c> the assumed moment is already the older one, because <c>InputsAsOfUtc</c> is never later than the start.
 /// <para>
+/// ⛔ The first run of a month that leaves an approved sheet out has nothing to take over, and with <c>NULL</c> its own start would count for that sheet
+/// too: a change of a registry made after the approval would no longer be told. It vouches for the month since the earliest approval. What changed
+/// before was approved with the sheet, and no run could ever end a mark for it (the same rule as <c>StaleFormulaRegistries.EditOnly</c>).
+/// </para>
+/// <para>
 /// One statement for all such columns: the next one is one more line of its <c>SET</c>. The reader of <c>FullAsOfUtc</c> is
 /// <see cref="FullCalculation"/>.
 /// </para>
@@ -24,7 +29,7 @@ internal static class PartialRunInheritance
     /// <param name="runId">The run.</param>
     /// <param name="previousRunId">
     /// Current run of the same document and month before it; <c>null</c> - none: then the one of its whole project counts, and without that too a partial
-    /// run stays unknown.
+    /// run stays unknown, unless a sheet of the month is approved.
     /// </param>
     /// <param name="partial">The run did not calculate everything in the month.</param>
     /// <param name="inputsWatermark">Bound of the cell log, already worked out for a partial run.</param>
@@ -46,10 +51,17 @@ internal static class PartialRunInheritance
                           JOIN calc.CalculationRun AS w WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
                             ON w.ProjectId = r.ProjectId AND w.PeriodKey = r.PeriodKey AND w.DocumentId IS NULL AND w.Status = N'Current'
                          WHERE r.Id = {3};
+                    DECLARE @approved datetime2(3);
+                    IF @before IS NULL AND {1} = CAST(1 AS bit)
+                        SELECT @approved = MIN(st.ApprovedAt)
+                          FROM calc.CalculationRun AS r
+                          JOIN wf.ApprovalState AS st WITH (FORCESEEK) ON st.DocumentId = r.DocumentId AND st.PeriodKey = r.PeriodKey
+                         WHERE r.Id = {3} AND st.Status = 2 AND st.ApprovedAt < r.StartedAt;
                     UPDATE r
                        SET InputsCellChangeWatermark = COALESCE({0}, r.InputsCellChangeWatermark),
                            SourceStateJson = COALESCE({4}, r.SourceStateJson),
                            FullAsOfUtc = CASE WHEN {1} = CAST(0 AS bit) THEN r.StartedAt
+                                              WHEN @before IS NULL THEN @approved
                                               WHEN p.InputsAsOfUtc < p.FullAsOfUtc THEN p.InputsAsOfUtc
                                               ELSE {{FullCalculation.SinceOrAssumed("p")}} END
                       FROM calc.CalculationRun AS r

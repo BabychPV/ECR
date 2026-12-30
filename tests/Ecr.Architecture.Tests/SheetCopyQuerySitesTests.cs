@@ -87,6 +87,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/RegistryStore.cs"] =
             "NAE purge: «де вживається» id запису в зрізах подання — навмисно в усіх копіях і оригіналі (будь-який зріз блокує); "
             + "ФВ-8.14: документи із записом у комірках — так само в усіх копіях",
+        ["src/Ecr.Infrastructure/Persistence/PartialRunInheritance.cs"] =
+            "F398: the earliest approval of the month, originals and copies alike: a run leaves out an approved copy too, and its registries are named by copy",
         ["src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs"] =
             "fx-registry-use-complete: which tables the document has in the month - originals and copies, grouped to one line per document",
         ["src/Ecr.Infrastructure/Persistence/StepApproverStore.cs"] = "AN-59: подані стани оригіналів І копій документа за період — кожен несе SheetCopyId у SubmittedStepRef",

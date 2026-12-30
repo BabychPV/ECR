@@ -5997,9 +5997,10 @@ public sealed partial class RecalculationJob(
                     // A start so close behind a change that two clocks could not tell which came first would not end the mark of that change
                     // (RegistryMonthMarks.ClockMargin), although the run has read it. It lets that time pass, once: a change that comes meanwhile may
                     // leave one mark too many, and a run is not held up for ever. Without such a change nothing is waited for.
+                    // The change may even be a little ahead: its moment is rounded up, and another server may have written it.
                     var margin = TimeSpan.FromMilliseconds(RegistryMonthMarks.ClockMargin);
                     var behind = free.At - free.ChangedAt;
-                    if (apart || behind is not { } since || since < TimeSpan.Zero || since > margin)
+                    if (apart || behind is not { } since || since < -margin || since > margin)
                     {
                         return free.At;
                     }
