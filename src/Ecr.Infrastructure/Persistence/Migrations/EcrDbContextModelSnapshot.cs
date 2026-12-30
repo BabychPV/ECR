@@ -4566,6 +4566,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("DocumentId", "HeaderFieldDefId");
 
+                    b.HasIndex("ValueRegistryEntryId", "DocumentId")
+                        .HasDatabaseName("IX_DocumentHeaderValue_Entry")
+                        .HasFilter("[ValueRegistryEntryId] IS NOT NULL");
+
                     b.ToTable("DocumentHeaderValue", "doc", t =>
                         {
                             t.HasCheckConstraint("CK_DocumentHeaderValue_Empty", "IsEmpty = 0 OR (ValueString IS NULL AND ValueNumeric IS NULL AND ValueDate IS NULL AND ValueBool IS NULL AND ValueRegistryEntryId IS NULL AND ValueUnitId IS NULL)");

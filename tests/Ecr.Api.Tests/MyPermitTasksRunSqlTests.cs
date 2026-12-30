@@ -95,6 +95,37 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
     }
 
     /// <summary>
+    /// Documents of another project created between ours, each with a permit in its header, cost nothing: the search goes from the permits that end soon to the
+    /// documents, not over all header values between our first and our last document.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F376")]
+    public async Task Header_values_of_foreign_documents_between_ours_cost_no_pages()
+    {
+        var kit = await MyPermitTasksApiTests.Kit.CreateAsync(sql).ConfigureAwait(true);
+        await kit.UsedAsync("IN-ROW", 3).ConfigureAwait(true);
+        await kit.UseInHeaderAsync(await kit.PermitAsync("IN-HEADER", 4).ConfigureAwait(true)).ConfigureAwait(true);
+        var later = await kit.PermitAsync("MUCH-LATER", 900).ConfigureAwait(true);
+        var (_, before) = await CostAsync(kit, 2).ConfigureAwait(true);
+        try
+        {
+            await kit.AddForeignDocumentsBetweenAsync(2_000, later).ConfigureAwait(true);
+            var (_, once) = await CostAsync(kit, 2).ConfigureAwait(true);
+            await kit.AddForeignDocumentsBetweenAsync(18_000, later).ConfigureAwait(true);
+            var (_, tenTimes) = await CostAsync(kit, 2).ConfigureAwait(true);
+            output.WriteLine($"{before} pages, {once} with 2,000 foreign documents between ours, {tenTimes} with 20,000");
+
+            Assert.True(once - before < 100, $"{before} pages before, {once} with 2,000 foreign documents.");
+            Assert.True(tenTimes - before < 100, $"{before} pages before, {tenTimes} with 20,000 foreign documents.");
+        }
+        finally
+        {
+            await kit.RemoveForeignDocumentsAsync().ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>
     /// F376: an owner of a hundred documents, each looked at by itself and each with a permit of its own, costs the commands of an owner of one; in the list
     /// and in the number, also from the places that everybody shares. After one of the hundred is handed over the number costs one look more, once.
     /// </summary>

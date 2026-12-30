@@ -33,6 +33,11 @@ public sealed class DocumentHeaderValueConfiguration : IEntityTypeConfiguration<
 
         builder.Property(x => x.IsEmpty).HasDefaultValue(false, "DF_DocumentHeaderValue_Empty");
 
+        // From an entry (a permit) to the documents whose header holds it; the key of the table adds the field. Filtered: most values are no entries.
+        builder.HasIndex(x => new { x.ValueRegistryEntryId, x.DocumentId })
+               .HasDatabaseName("IX_DocumentHeaderValue_Entry")
+               .HasFilter("[ValueRegistryEntryId] IS NOT NULL");
+
         // ⛔ Restrict, як і решта FK на doc.Document у цій базі (жоден не
         // CASCADE, EcrDbContext.OnModelCreating): видалення документа-чернетки
         // прибирає значення шапки явно, у DocumentDeletionStore.DeleteAsync.
