@@ -116,7 +116,7 @@ public sealed class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/CellSourceStore.cs"] = (Use.Known, 3, "Source of one cell the user opened."),
         ["src/Ecr.Infrastructure/Persistence/CellStyleStore.cs"] = (Use.Known, 2, "Colours by row id; a row that is not shown shows none."),
         ["src/Ecr.Infrastructure/Persistence/ConsistencyIssueReader.cs"] = (Use.Known, 2, "Where the row of a finding is."),
-        ["src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs"] = (Use.Whole, 4, "Counts and deletes the rows of a document."),
+        ["src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs"] = (Use.Whole, 5, "Counts and deletes the rows of a document."),
         ["src/Ecr.Infrastructure/Persistence/DocumentPurgeStore.cs"] = (Use.Whole, 1, "Deletes a document."),
         ["src/Ecr.Infrastructure/Persistence/DocumentSheetCopyStore.cs"] = (Use.Whole, 1, "Deletes a sheet copy."),
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.MonthCopies.cs"] = (Use.Known, 4, "Values of month columns kept in the first month, as SourceDocumentCompositionReader takes them; an approved month takes none for a late row. Three places are one read of a page: its first and last row, the rows as one range, or row by row."),

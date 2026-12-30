@@ -2,6 +2,7 @@ using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Errors;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -323,6 +324,52 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
             """, ct).ConfigureAwait(false);
     }
 
+    /// <summary>The instances and the rows of the document, each by its key.</summary>
+    /// <remarks>
+    /// ⛔ The deletion touches only its own keys. The row ids of all projects alternate, and one statement over the tables let the server scan
+    /// every cell of the period with locks of update to delete the few of a small document: it waited for anybody who edited another
+    /// project and held what it had read. So the own keys are listed first (an ordinary read of row versions, no locks), and each statement
+    /// seeks by them. No own row comes in between: the caller holds the structure of the document exclusively.
+    /// </remarks>
+    private const string OwnKeysSql = """
+        DECLARE @instances TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, PRIMARY KEY (PeriodKey, Id));
+        INSERT @instances (PeriodKey, Id) SELECT i.PeriodKey, i.Id FROM doc.TableInstance i WHERE i.DocumentId = @documentId;
+
+        DECLARE @own TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, PRIMARY KEY (PeriodKey, Id));
+        INSERT @own (PeriodKey, Id)
+        SELECT r.PeriodKey, r.Id
+        FROM   @instances i
+        JOIN   doc.TableRow r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId))) ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+
+        """;
+
+    private const string DeleteCellsSql = OwnKeysSql + """
+        DELETE c
+        FROM   @own o
+        JOIN   doc.CellValue c WITH (ROWLOCK, FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON c.PeriodKey = o.PeriodKey AND c.TableRowId = o.Id
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+        SET @cells = @@ROWCOUNT;
+
+        DELETE s
+        FROM   @own o
+        JOIN   doc.CellStyle s WITH (ROWLOCK, FORCESEEK (PK_CellStyle (PeriodKey, TableRowId))) ON s.PeriodKey = o.PeriodKey AND s.TableRowId = o.Id
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+
+        DELETE f
+        FROM   @instances i
+        JOIN   doc.CellFormulaOverride f WITH (ROWLOCK, FORCESEEK (IX_CellFormulaOverride_Instance (PeriodKey, TableInstanceId)))
+               ON f.PeriodKey = i.PeriodKey AND f.TableInstanceId = i.Id
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+        """;
+
+    private const string DeleteRowsSql = OwnKeysSql + """
+        DELETE r
+        FROM   @own o
+        JOIN   doc.TableRow r WITH (ROWLOCK, FORCESEEK (PK_TableRow (PeriodKey, Id))) ON r.PeriodKey = o.PeriodKey AND r.Id = o.Id
+        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+        """;
+
     /// <inheritdoc />
     public async Task<int> DeleteAsync(long documentId, CancellationToken ct)
     {
@@ -367,23 +414,11 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
         }
 
         var instances = db.TableInstances.Where(i => i.DocumentId == documentId);
-        var rows = db.TableRows.Where(r => instances.Any(
-            i => i.Id == r.TableInstanceId && i.PeriodKeyValue == r.PeriodKeyValue));
 
-        var cells = await db.CellValues
-            .Where(c => rows.Any(r => r.Id == c.TableRowId && r.PeriodKeyValue == c.PeriodKeyValue))
-            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
-
-        // CELL-STYLE L3b: користувацьке оформлення комірок (doc.CellStyle) — без зовнішнього ключа на рядок
-        // (архівація), тож видаляється явно, ДО рядків: після їх видалення по ключу рядка його вже не знайти.
-        await db.CellStyles
-            .Where(s => rows.Any(r => r.Id == s.TableRowId && r.PeriodKeyValue == s.PeriodKeyValue))
-            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
-
-        // ✎ D-461: позначки «ручне значення замість формули» — без зовнішнього ключа (як doc.CellStyle), видаляються явно.
-        await db.CellFormulaOverrides
-            .Where(o => instances.Any(i => i.Id == o.TableInstanceId && i.PeriodKeyValue == o.PeriodKeyValue))
-            .ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        // The cells, their styles and the marks "typed instead of the formula". The last two have no foreign key to the row (archiving),
+        // so they go before the rows: without the row nothing finds them.
+        var cells = new SqlParameter("@cells", System.Data.SqlDbType.Int) { Direction = System.Data.ParameterDirection.Output };
+        await db.Database.ExecuteSqlRawAsync(DeleteCellsSql, [new SqlParameter("@documentId", documentId), cells], ct).ConfigureAwait(false);
 
         // ⛔ L10-06: значення PI за вікном рядка ключуються екземпляром таблиці
         // без зовнішнього ключа — після видалення екземплярів їх уже не знайти.
@@ -401,7 +436,7 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
             .Where(v => instances.Any(i => i.Id == v.TableInstanceId && i.PeriodKeyValue == v.PeriodKey))
             .ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
-        await rows.ExecuteDeleteAsync(ct).ConfigureAwait(false);
+        await db.Database.ExecuteSqlRawAsync(DeleteRowsSql, [new SqlParameter("@documentId", documentId)], ct).ConfigureAwait(false);
         await instances.ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
         // Похідні дані без зовнішнього ключа: лишити їх — означало б сиріт, що
@@ -558,7 +593,7 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
         await db.DocumentSheets.Where(s => s.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
         await db.Documents.Where(d => d.Id == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
-        return cells;
+        return (int)cells.Value;
     }
 
     private Task<List<long>> LockDocumentRowAsync(long documentId, CancellationToken ct)
