@@ -11,8 +11,9 @@ namespace Ecr.Infrastructure.Caching;
 /// <see cref="RestAfter"/> times its length; no answer gets older than <see cref="Lifetime"/>, however long the search.
 /// <para>
 /// The shared search runs in the background, part by part, and its answer takes the place of the old one only when it is whole. A reader who finds none
-/// waits for <see cref="Patience"/>; then they are told that the number is not known yet. A part that fails is repeated by itself; when that doesn't help either,
-/// the next search begins after <see cref="Grace"/>.
+/// waits for <see cref="Patience"/>; then they are told that the number is not known yet. A look waits as long for its turn and no longer. A part that fails is
+/// repeated by itself; when that doesn't help either, the next search begins after <see cref="Grace"/>, and until then every reader is looked at alone: one
+/// permit that is too big for a part must not take the number from everybody.
 /// </para>
 /// </remarks>
 /// <param name="time">Clock of the lifetime.</param>
@@ -67,8 +68,8 @@ public sealed partial class PermitTaskPlacesCache(
 
     private long _bytes;
 
-    /// <summary>How long a reader waits for the shared search; a small one is ready by then.</summary>
-    internal TimeSpan Patience { get; init; } = TimeSpan.FromSeconds(5);
+    /// <summary>How long a reader waits for the shared search, a small one is ready by then, and for the turn of their own look.</summary>
+    internal TimeSpan Patience { get; set; } = TimeSpan.FromSeconds(5);
 
     /// <summary>The pause before a failed step is repeated.</summary>
     internal TimeSpan RepeatAfter { get; init; } = TimeSpan.FromSeconds(2);
@@ -108,9 +109,15 @@ public sealed partial class PermitTaskPlacesCache(
 
         return await _looks.RunAsync(question, SearchOwnAsync, ct).ConfigureAwait(false);
 
-        // Waits for its turn, looks again whether somebody has the answer by now, and only then looks.
-        Task<PermitTaskLook?> SearchOwnAsync(CancellationToken token) => InTurnAsync(
-            async () =>
+        // Waits for its turn, but not behind a slow part; looks again whether somebody has the answer by now, and only then looks.
+        async Task<PermitTaskLook?> SearchOwnAsync(CancellationToken token)
+        {
+            if (!await _one.WaitAsync(Patience, token).ConfigureAwait(false))
+            {
+                return null;
+            }
+
+            try
             {
                 lock (_gate)
                 {
@@ -147,8 +154,12 @@ public sealed partial class PermitTaskPlacesCache(
 
                     return null;
                 }
-            },
-            token);
+            }
+            finally
+            {
+                _one.Release();
+            }
+        }
     }
 
     /// <inheritdoc />
@@ -328,8 +339,14 @@ public sealed partial class PermitTaskPlacesCache(
         }
     }
 
+    /// <summary>The shared places are kept already, looks take too long, or many sets ask; the last only while there is a shared search to wait for.</summary>
     private bool IsSharedBetter(string state)
-        => FindShared(state) is not null || _looksRestUntil > time.GetUtcNow() || (_asked.Count == SetsForShared && _asked.Last!.Value.At > time.GetUtcNow() - Lifetime);
+    {
+        var now = time.GetUtcNow();
+        return FindShared(state) is not null
+               || _looksRestUntil > now
+               || (_restsUntil <= now && _asked.Count == SetsForShared && _asked.Last!.Value.At > now - Lifetime);
+    }
 
     private PermitTaskLook? FindOwn(string question, string state)
     {

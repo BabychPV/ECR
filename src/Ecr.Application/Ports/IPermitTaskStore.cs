@@ -60,7 +60,7 @@ public interface IPermitTaskPlacesCache
 {
     /// <summary>
     /// The kept look at the projects and permit types of one reader, or a new one. <c>null</c> - ask for the shared places
-    /// (<see cref="GetSharedAsync"/>): they are kept already, or enough different sets have asked to make them worth it.
+    /// (<see cref="GetSharedAsync"/>): they are kept already, or enough different sets have asked to make them worth it, or the turn of this look did not come.
     /// </summary>
     /// <param name="question">Day, registries and projects of the reader.</param>
     /// <param name="state">Data revisions of all permit registries.</param>

@@ -14,6 +14,7 @@ using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
 using Ecr.TestKit;
+using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
@@ -534,9 +535,18 @@ public sealed partial class MyPermitTasksApiTests(SqlServerFixture sql)
             return response.StatusCode;
         }
 
-        public static async Task<HttpClient> SignInAsync(EcrApiFactory app, string user)
+        /// <summary>
+        /// Signs in at <paramref name="app"/>, or at <paramref name="changed"/> made of it. The former waits for the shared search as long as it takes: on a
+        /// loaded machine the number would be partial, and the tests compare it with the list.
+        /// </summary>
+        public static async Task<HttpClient> SignInAsync(EcrApiFactory app, string user, WebApplicationFactory<Program>? changed = null)
         {
-            var client = app.CreateClient();
+            if (changed is null)
+            {
+                Assert.IsType<PermitTaskPlacesCache>(app.Services.GetRequiredService<IPermitTaskPlacesCache>()).Patience = TimeSpan.FromMinutes(1);
+            }
+
+            var client = (changed ?? app).CreateClient();
             using var login = await client.PostAsJsonAsync(
                 new Uri("/api/v1/login/local", UriKind.Relative), new { userName = user, password = Password }).ConfigureAwait(false);
             Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");

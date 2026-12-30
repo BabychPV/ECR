@@ -32,6 +32,10 @@ public sealed record PermitTaskItemDto(
 /// F295: "Permits to renew" of "My tasks". Asked only of who may renew a permit (<see cref="RenewPermitHandler"/>) and open it: somebody
 /// who only reads permits can do nothing about the end of one.
 /// </summary>
+/// <remarks>
+/// ⚠ A partial answer ("N+" on the button) may hint that there is a permit the reader does not see: that something may exist, never its number or name.
+/// ⚠ The number may be up to five minutes older than the documents; the list is always exact.
+/// </remarks>
 public sealed class ListMyPermitTasksHandler(
     IPermitTypeStore types,
     IPermitTaskStore store,

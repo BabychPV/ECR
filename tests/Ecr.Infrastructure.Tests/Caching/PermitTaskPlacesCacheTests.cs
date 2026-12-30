@@ -15,10 +15,13 @@ public sealed class PermitTaskPlacesCacheTests
     private const string State = "7:1";
     private static readonly DateOnly Day = new(2026, 1, 1);
 
+    /// <summary>Only the tests of the patience are impatient: on a loaded machine the others would be told that the number is not known yet.</summary>
+    private static readonly TimeSpan Long = TimeSpan.FromMinutes(2);
+
     [Fact]
     public async Task A_hundred_who_ask_the_same_wait_for_one_look()
     {
-        using var cache = new PermitTaskPlacesCache(new Clock());
+        using var cache = new PermitTaskPlacesCache(new Clock()) { Patience = Long };
         var gate = new TaskCompletionSource();
         var looks = 0;
         async Task<PermitTaskLook> LookAsync(CancellationToken ct)
@@ -40,7 +43,7 @@ public sealed class PermitTaskPlacesCacheTests
     [Fact]
     public async Task A_thousand_different_sets_are_answered_by_a_few_looks_and_one_search_and_never_two_at_a_time()
     {
-        using var cache = new PermitTaskPlacesCache(new Clock());
+        using var cache = new PermitTaskPlacesCache(new Clock()) { Patience = Long };
         var (now, most, looks, searches) = (0, 0, 0, 0);
         async Task<T> WorkAsync<T>(T found)
         {
@@ -71,7 +74,7 @@ public sealed class PermitTaskPlacesCacheTests
     public async Task Few_sets_are_looked_at_by_themselves_and_again_when_the_others_have_gone()
     {
         var clock = new Clock();
-        using var cache = new PermitTaskPlacesCache(clock);
+        using var cache = new PermitTaskPlacesCache(clock) { Patience = Long };
         for (var i = 1; i < PermitTaskPlacesCache.SetsForShared; i++)
         {
             Assert.NotNull(await OwnAsync(cache, $"q{i}"));
@@ -89,7 +92,7 @@ public sealed class PermitTaskPlacesCacheTests
     [Fact]
     public async Task What_everybody_shares_is_taken_before_a_new_look()
     {
-        using var cache = new PermitTaskPlacesCache(new Clock());
+        using var cache = new PermitTaskPlacesCache(new Clock()) { Patience = Long };
         var shared = await SharedAsync(cache);
 
         Assert.Null(await OwnAsync(cache, "a"));
@@ -101,7 +104,7 @@ public sealed class PermitTaskPlacesCacheTests
     public async Task An_answer_is_given_up_after_five_minutes_and_a_failure_of_the_moment_is_not_kept()
     {
         var clock = new Clock();
-        using var cache = new PermitTaskPlacesCache(clock);
+        using var cache = new PermitTaskPlacesCache(clock) { Patience = Long };
         await Assert.ThrowsAsync<InvalidOperationException>(
             () => cache.GetOwnAsync("a", State, _ => throw new InvalidOperationException("no database"), CancellationToken.None));
         var first = await OwnAsync(cache, "a");
@@ -120,7 +123,7 @@ public sealed class PermitTaskPlacesCacheTests
     [Fact]
     public async Task An_outdated_answer_is_searched_for_again_and_serves_the_others_until_then()
     {
-        using var cache = new PermitTaskPlacesCache(new Clock());
+        using var cache = new PermitTaskPlacesCache(new Clock()) { Patience = Long };
         var old = await SharedAsync(cache);
         var gate = new TaskCompletionSource();
         var newer = SharedAsync(cache, search: new Search(1) { Before = _ => gate.Task }, outdated: old);
@@ -136,7 +139,7 @@ public sealed class PermitTaskPlacesCacheTests
     public async Task After_a_change_of_a_permit_what_is_kept_serves_one_more_minute()
     {
         var clock = new Clock();
-        using var cache = new PermitTaskPlacesCache(clock);
+        using var cache = new PermitTaskPlacesCache(clock) { Patience = Long };
         var own = await OwnAsync(cache, "a");
         var shared = await SharedAsync(cache);
 
@@ -162,7 +165,7 @@ public sealed class PermitTaskPlacesCacheTests
     public async Task A_long_search_is_repeated_in_time_and_not_with_every_change()
     {
         var clock = new Clock();
-        using var cache = new PermitTaskPlacesCache(clock);
+        using var cache = new PermitTaskPlacesCache(clock) { Patience = Long };
         var search = new Search(1) { Before = _ => { clock.Now += TimeSpan.FromSeconds(48); return Task.CompletedTask; } };
         var first = await SharedAsync(cache, "0", search);
         for (var minute = 1; minute <= 3; minute++)
@@ -189,7 +192,7 @@ public sealed class PermitTaskPlacesCacheTests
     public async Task A_part_that_fails_is_repeated_alone_and_the_answer_is_whole(int failures)
     {
         var clock = new Clock();
-        using var cache = new PermitTaskPlacesCache(clock) { RepeatAfter = TimeSpan.Zero };
+        using var cache = new PermitTaskPlacesCache(clock) { RepeatAfter = TimeSpan.Zero, Patience = Long };
         var old = await SharedAsync(cache);
         var left = failures;
         var seen = new List<PermitTaskIndex?>();
@@ -219,7 +222,7 @@ public sealed class PermitTaskPlacesCacheTests
     public async Task A_search_that_failed_gives_no_half_answer_and_rests_for_a_minute()
     {
         var clock = new Clock();
-        using var cache = new PermitTaskPlacesCache(clock) { RepeatAfter = TimeSpan.Zero };
+        using var cache = new PermitTaskPlacesCache(clock) { RepeatAfter = TimeSpan.Zero, Patience = Long };
         var old = await SharedAsync(cache);
         var search = new Search(3) { Before = part => part == 2 ? throw new TimeoutException("too long") : Task.CompletedTask };
         Assert.Null(await SharedAsync(cache, search: search, outdated: old));
@@ -247,6 +250,7 @@ public sealed class PermitTaskPlacesCacheTests
         await Assert.ThrowsAnyAsync<OperationCanceledException>(() => leaves);
         Assert.Null(await SharedAsync(cache, search: search));
 
+        cache.Patience = Long;
         var look = OwnAsync(cache, "a");
         gates[0].SetResult();
         Assert.NotNull(await look);
@@ -255,12 +259,56 @@ public sealed class PermitTaskPlacesCacheTests
         Assert.Equal(2, search.Searched);
     }
 
+    /// <summary>A slow part has its turn: a look waits for its own no longer than for the shared search, and then does not begin at all.</summary>
+    [Fact]
+    public async Task A_look_does_not_wait_behind_a_slow_part()
+    {
+        using var cache = new PermitTaskPlacesCache(new Clock()) { Patience = TimeSpan.FromMilliseconds(20) };
+        var gate = new TaskCompletionSource();
+        var search = new Search(1) { Before = _ => gate.Task };
+        Assert.Null(await SharedAsync(cache, search: search));
+        var looks = 0;
+        Task<PermitTaskLook> LookAsync(CancellationToken ct)
+        {
+            Interlocked.Increment(ref looks);
+            return Task.FromResult(Look(1));
+        }
+
+        Assert.Null(await cache.GetOwnAsync("a", State, LookAsync, CancellationToken.None).WaitAsync(Long));
+
+        cache.Patience = Long;
+        gate.SetResult();
+        Assert.NotNull(await SharedAsync(cache, search: search));
+        Assert.Equal(0, looks);
+    }
+
+    /// <summary>One permit is too big for a part, so the shared search fails each time: until the next one every reader has the look of their own, however many ask.</summary>
+    [Fact]
+    public async Task While_the_shared_search_rests_after_a_failure_each_reader_is_looked_at_alone()
+    {
+        var clock = new Clock();
+        using var cache = new PermitTaskPlacesCache(clock) { RepeatAfter = TimeSpan.Zero, Patience = Long };
+        for (var i = 1; i < PermitTaskPlacesCache.SetsForShared; i++)
+        {
+            Assert.NotNull(await OwnAsync(cache, $"q{i}"));
+        }
+
+        Assert.Null(await OwnAsync(cache, "a"));
+        Assert.Null(await SharedAsync(cache, search: new Search(1) { Before = _ => throw new TimeoutException("too long") }));
+
+        Assert.NotNull(await OwnAsync(cache, "a"));
+        Assert.NotNull(await OwnAsync(cache, "b"));
+        clock.Now += PermitTaskPlacesCache.Grace;
+        Assert.Null(await OwnAsync(cache, "c"));
+        Assert.NotNull(await SharedAsync(cache));
+    }
+
     /// <summary>The look of one reader ran into the limit of a command: the next would too, and the shared search goes in small parts.</summary>
     [Fact]
     public async Task After_a_look_that_failed_after_a_long_time_the_shared_places_are_asked()
     {
         var clock = new Clock();
-        using var cache = new PermitTaskPlacesCache(clock);
+        using var cache = new PermitTaskPlacesCache(clock) { Patience = Long };
         Assert.Null(await cache.GetOwnAsync(
             "a",
             State,
@@ -298,7 +346,7 @@ public sealed class PermitTaskPlacesCacheTests
     public async Task The_oldest_looks_go_when_there_is_no_room_and_a_huge_one_is_not_kept()
     {
         var one = await SizeAsync(4);
-        using var cache = new PermitTaskPlacesCache(new Clock(), maxBytes: (one * 2) + 10);
+        using var cache = new PermitTaskPlacesCache(new Clock(), maxBytes: (one * 2) + 10) { Patience = Long };
         var first = await OwnAsync(cache, "a", 4);
         var second = await OwnAsync(cache, "b", 4);
         await OwnAsync(cache, "c", 400);
@@ -314,7 +362,7 @@ public sealed class PermitTaskPlacesCacheTests
     [Fact]
     public async Task The_shared_places_stay_and_the_looks_make_room_for_them()
     {
-        using var cache = new PermitTaskPlacesCache(new Clock(), maxBytes: await SizeAsync(4));
+        using var cache = new PermitTaskPlacesCache(new Clock(), maxBytes: await SizeAsync(4)) { Patience = Long };
         await OwnAsync(cache, "a", 4);
         var shared = await SharedAsync(cache, search: new Search(100));
 
@@ -339,7 +387,7 @@ public sealed class PermitTaskPlacesCacheTests
         var before = GC.GetTotalMemory(forceFullCollection: true);
         var index = builder.Build();
         var held = GC.GetTotalMemory(forceFullCollection: true) - before;
-        using var cache = new PermitTaskPlacesCache(new Clock());
+        using var cache = new PermitTaskPlacesCache(new Clock()) { Patience = Long };
         cache.Replace("a", State, new PermitTaskLook(index, [], []), DateTimeOffset.UnixEpoch.AddYears(56));
 
         Assert.Equal(1_000, index.Kinds.Count);
@@ -354,7 +402,7 @@ public sealed class PermitTaskPlacesCacheTests
     public async Task The_exact_list_replaces_what_is_kept_and_an_older_look_does_not_replace_it()
     {
         var clock = new Clock();
-        using var cache = new PermitTaskPlacesCache(clock);
+        using var cache = new PermitTaskPlacesCache(clock) { Patience = Long };
         var other = await OwnAsync(cache, "b", 3);
         var gate = new TaskCompletionSource<PermitTaskLook>();
         var older = cache.GetOwnAsync("a", State, _ => gate.Task, CancellationToken.None);
@@ -376,7 +424,7 @@ public sealed class PermitTaskPlacesCacheTests
     [InlineData("the order of the permits")]
     public void Empty_answers_with_long_lists_do_not_get_past_the_limit(string what)
     {
-        using var cache = new PermitTaskPlacesCache(new Clock(), maxBytes: 100_000);
+        using var cache = new PermitTaskPlacesCache(new Clock(), maxBytes: 100_000) { Patience = Long };
         var many = string.Join(',', Enumerable.Range(10_000, 1_000));
         var found = new PermitTaskLook(Index(0), [], what == "the order of the permits" ? [.. Enumerable.Range(1, 1_500).Select(i => (long)i)] : []);
         for (var i = 0; i < 50; i++)
@@ -390,7 +438,7 @@ public sealed class PermitTaskPlacesCacheTests
 
     private static async Task<long> SizeAsync(int permits)
     {
-        using var cache = new PermitTaskPlacesCache(new Clock());
+        using var cache = new PermitTaskPlacesCache(new Clock()) { Patience = Long };
         await OwnAsync(cache, "a", permits);
         return cache.BytesHeld;
     }
