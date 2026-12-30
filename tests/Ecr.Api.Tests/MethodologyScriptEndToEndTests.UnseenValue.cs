@@ -526,6 +526,16 @@ public sealed partial class MethodologyScriptEndToEndTests
 
             drained = DrainDocumentJobsAsync(app, u.Worker, s);
             (status, body) = await SubmitAsync(author, s).ConfigureAwait(true);
+
+            // The edit put the formulas of the document in the queue. While that job lives the refusal names it, not the publication: it ends first.
+            for (var until = DateTime.UtcNow + Deadline;
+                 KeyOf(body) == SourceCascadePendingCheck.OwnRecalculationMessageKey;
+                 (status, body) = await SubmitAsync(author, s).ConfigureAwait(true))
+            {
+                Assert.True(DateTime.UtcNow < until, $"The job of the edit did not end: {body}\n{app.ErrorsText}");
+                await Task.Delay(50).ConfigureAwait(true);
+            }
+
             Assert.True(status == HttpStatusCode.UnprocessableEntity, $"submitted with {(int)status} {body}");
             Assert.Equal(SourceCascadePendingCheck.PublishWaitingMessageKey, KeyOf(body));
             await Task.Delay(1000).ConfigureAwait(true);
