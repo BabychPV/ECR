@@ -202,19 +202,17 @@ public sealed class SourceCascadePendingGateQuartzTests(SqlServerFixture sql)
             """);
         try
         {
-            await CostAsync();
-            var (before, _) = await CostAsync();
+            var (before, waits) = await PagesOf.SmallestAsync(db, AskAsync);
+            Assert.False(waits);
             Assert.Equal(count, await db.Database.ExecuteSqlAsync(
                 $"""
                 INSERT INTO itg.PendingDelayedJob (JobId, JobCode, Payload, DueAt, Revision, CreatedAt)
                 SELECT JobId, JobCode, REPLICATE(N'x', 300), SYSUTCDATETIME(), 0, SYSUTCDATETIME()
                   FROM itg.JobProgress WHERE DocumentId = {w.Other.DocumentId} AND JobId LIKE {start + "%"};
                 """));
-            await CostAsync();
-            var (pages, elapsed) = await CostAsync();
-            Assert.True(
-                pages - before < 400,
-                $"{pages - before} pages more for {count} stored recalculations ({before} without them), {elapsed.TotalMilliseconds:F1} ms.");
+            (var pages, waits) = await PagesOf.SmallestAsync(db, AskAsync);
+            Assert.False(waits);
+            Assert.True(pages - before < 400, $"{pages - before} pages more for {count} stored recalculations ({before} without them).");
         }
         finally
         {
@@ -222,18 +220,7 @@ public sealed class SourceCascadePendingGateQuartzTests(SqlServerFixture sql)
             await db.JobProgresses.Where(p => p.DocumentId == w.Other.DocumentId).ExecuteDeleteAsync();
         }
 
-        async Task<(long Pages, TimeSpan Elapsed)> CostAsync()
-        {
-            await db.Database.OpenConnectionAsync();
-            var from = await PagesAsync();
-            var clock = System.Diagnostics.Stopwatch.StartNew();
-            Assert.False(await PendingAsync(w, w.Consumer, context: db));
-            var elapsed = clock.Elapsed;
-            return (await PagesAsync() - from, elapsed);
-        }
-
-        Task<long> PagesAsync()
-            => db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+        Task<bool> AskAsync() => PendingAsync(w, w.Consumer, context: db);
     }
 
     // ───────────────────────────── допоміжне ─────────────────────────────
