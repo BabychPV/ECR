@@ -125,7 +125,7 @@ describe('F380: readings of a project that is being moved', () => {
   });
 
   it.each([
-    ['403', refused(403, 'ECR-SEC-0403', 'err.ECR-SEC-0403')],
+    ['403', refused(403, 'ECR-AUTH-0403', 'err.ECR-AUTH-0403')],
     ['404', refused(404, 'ECR-DOC-0404', 'err.ECR-DOC-0404')],
     ['409 of the same code: the structure was changed', refused(409, 'ECR-DOC-4091', 'err.ECR-DOC-4091.structureChanged')],
   ])('does not repeat a final refusal: %s', async (_, answer) => {
