@@ -755,6 +755,45 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Removes the numbers from PI of the switched-off bindings of one mapping whose table is neither in <c>doc</c> nor in <c>arc</c>. A fold writes for
+    /// a whole project without a lock of each document, so a number written while its document is being deleted stays: nothing shows it, but it would
+    /// count as history of the binding for ever.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Only under the lock that archiving, the return of a year and the removal of archived results hold from start to end. Archiving empties
+    /// <c>doc</c> by TRUNCATE, which keeps no row versions, so a query that runs beside it can find a table in neither place, and a real number would go.
+    /// Without the lock nothing is removed: the mapping is refused as before. The lock is asked for only when there is something to remove, because
+    /// a transfer that finds it taken does not wait; for the same reason it is given back right after the deletion, and more than 2,000 numbers are
+    /// left alone. The list is one statement that starts after the lock: it sees a number together with its table.
+    /// </remarks>
+    private const string RemoveNumbersWithoutTableSql = $"""
+        SET NOCOUNT ON;
+        DECLARE @gone TABLE (TableInstanceId bigint NOT NULL, PeriodKey int NOT NULL, BindingId int NOT NULL, PRIMARY KEY (TableInstanceId, PeriodKey, BindingId));
+        DECLARE @lock int = -1;
+        IF @@TRANCOUNT > 0 AND EXISTS (SELECT 1 {NumbersWithoutTable})
+            EXEC @lock = sp_getapplock @Resource = N'arc.transfer', @LockMode = 'Shared', @LockOwner = 'Transaction', @LockTimeout = 0;
+        IF @lock >= 0
+        BEGIN
+            INSERT @gone (TableInstanceId, PeriodKey, BindingId)
+            SELECT TOP (2001) v.TableInstanceId, v.PeriodKey, v.BindingId {NumbersWithoutTable};
+            IF @@ROWCOUNT <= 2000
+            DELETE v
+              FROM @gone AS g
+              JOIN ext.CellSourceValue AS v WITH (ROWLOCK)
+                ON v.TableInstanceId = g.TableInstanceId AND v.PeriodKey = g.PeriodKey AND v.BindingId = g.BindingId;
+            EXEC sp_releaseapplock @Resource = N'arc.transfer', @LockOwner = 'Transaction';
+        END;
+        """;
+
+    private const string NumbersWithoutTable = """
+        FROM ext.CellSourceBinding AS b
+        JOIN ext.CellSourceValue AS v ON v.BindingId = b.Id
+        WHERE b.EntityFieldMapId = @map AND b.IsActive = 0
+          AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS i WHERE i.PeriodKey = v.PeriodKey AND i.Id = v.TableInstanceId)
+          AND NOT EXISTS (SELECT 1 FROM arc.TableInstance AS a WHERE a.PeriodKey = v.PeriodKey AND a.Id = v.TableInstanceId)
+        """;
+
     /// <inheritdoc />
     public async Task RemoveFieldMapAsync(EntityFieldMap map, CancellationToken ct)
     {
@@ -775,6 +814,13 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         var bindings = await db.Database
             .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM ext.CellSourceBinding WITH (UPDLOCK, HOLDLOCK) WHERE EntityFieldMapId = {map.Id} AND IsActive = 1")
             .SingleAsync(ct).ConfigureAwait(false);
+        if (bindings == 0)
+        {
+            _ = await db.Database
+                .ExecuteSqlRawAsync(RemoveNumbersWithoutTableSql, [new SqlParameter("@map", map.Id)], ct)
+                .ConfigureAwait(false);
+        }
+
         var history = bindings > 0 ? 0 : await db.CellSourceBindings.AsNoTracking()
             .CountAsync(
                 b => b.EntityFieldMapId == map.Id

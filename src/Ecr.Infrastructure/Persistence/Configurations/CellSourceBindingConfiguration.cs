@@ -99,6 +99,7 @@ public sealed class CellSourceBindingConfiguration : IEntityTypeConfiguration<Ce
 /// ⛔ Ключа на <c>doc.TableInstance</c> немає навмисно (архівація: <c>TRUNCATE … WITH (PARTITIONS)</c>); чистку тримають
 /// <c>DocumentDeletionStore</c>, <c>DocumentSheetCopyStore.DeleteCopyAsync</c> і перенос версії. Таблиця не
 /// партиційована: рядок на прив'язану комірку документа, обсяг — тисячі, не мільйони.
+/// What a fold writes while its document is being deleted goes with its mapping (<c>CollectionStore.RemoveFieldMapAsync</c>).
 /// </remarks>
 public sealed class CellSourceValueConfiguration : IEntityTypeConfiguration<CellSourceValue>
 {
