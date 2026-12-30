@@ -4,7 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DocumentHeaderPanel } from '@/features/documents/DocumentHeaderPanel';
 import { showWarning } from '@/shared/ui/notify';
-import { unsavedCount } from '@/shared/ui/unsavedSources';
+import { flushUnsaved, unsavedCount } from '@/shared/ui/unsavedSources';
 import { testTheme } from '@/test/render';
 
 /**
@@ -48,7 +48,7 @@ const patches: { fields: unknown; baseVersion: unknown }[] = [];
 /**
  * @param fresh Шапка після чужої правки — її віддає друге й наступні читання.
  */
-function mockServer(fresh: Field[]): void {
+function mockServer(fresh: Field[], versions?: readonly [number, number]): void {
   patches.length = 0;
   let gets = 0;
 
@@ -60,7 +60,10 @@ function mockServer(fresh: Field[]): void {
 
       if (url.endsWith(`/api/v1/documents/${String(DocumentId)}/header`) && method === 'GET') {
         gets += 1;
-        const body = gets === 1 ? { fields: fields('1', '2'), version: 'V1' } : { fields: fresh, version: 'V2' };
+        const body = {
+          ...(gets === 1 ? { fields: fields('1', '2'), version: 'V1' } : { fields: fresh, version: 'V2' }),
+          ...(versions === undefined ? {} : { templateVersionId: versions[gets === 1 ? 0 : 1] }),
+        };
         return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } });
       }
 
@@ -68,15 +71,15 @@ function mockServer(fresh: Field[]): void {
         const body = JSON.parse(String(init?.body)) as { fields: unknown; baseVersion: unknown };
         patches.push(body);
 
-        if (patches.length === 1) {
+        if (versions === undefined ? patches.length === 1 : (body as { templateVersionId?: number }).templateVersionId !== versions[1]) {
           return new Response(
             JSON.stringify({
               title: 'Conflict',
               status: 409,
-              errorCode: 'ECR-DOC-0409',
+              errorCode: versions === undefined ? 'ECR-DOC-0409' : 'ECR-DOC-4091',
               correlationId: 'cid-an104',
               detail: 'Someone else changed the document header after you opened it.',
-              messageKey: 'err.ECR-DOC-0409.headerStale',
+              messageKey: versions === undefined ? 'err.ECR-DOC-0409.headerStale' : 'err.ECR-DOC-4091.structureChanged',
             }),
             { status: 409, headers: { 'Content-Type': 'application/problem+json' } },
           );
@@ -100,8 +103,8 @@ function mockServer(fresh: Field[]): void {
   );
 }
 
-function show(fresh: Field[]): void {
-  mockServer(fresh);
+function show(fresh: Field[], versions?: readonly [number, number]): void {
+  mockServer(fresh, versions);
 
   render(
     <MantineProvider theme={testTheme}>
@@ -131,6 +134,27 @@ async function editBAndHitConflict(): Promise<{ a: HTMLInputElement; b: HTMLInpu
 
 afterEach(() => {
   vi.unstubAllGlobals();
+});
+
+describe('F381: a header left open across a move to another version', () => {
+  it('a draft typed under the former version is not saved by leaving the page, only by the button', async () => {
+    show(fields('1', '2'), [10, 11]);
+    const { b } = await editBAndHitConflict();
+    const versions = (): unknown[] => patches.map((patch) => (patch as { templateVersionId?: number }).templateVersionId);
+    expect(versions()).toEqual([10]);
+    await waitFor(() => expect(saveButton().hasAttribute('disabled')).toBe(false));
+
+    await waitFor(async () => {
+      expect(await flushUnsaved()).toBe(false);
+      expect(new Set(versions())).toEqual(new Set([10]));
+    });
+    expect(b.value).toBe('5');
+
+    await waitFor(() => expect(saveButton().hasAttribute('disabled')).toBe(false));
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(versions().at(-1)).toBe(11));
+    await waitFor(() => expect(unsavedCount()).toBe(0));
+  });
 });
 
 describe('AN-104 / D1-04: 409 на шапці не стирає чернетку', () => {

@@ -1,4 +1,4 @@
-import { followMovingReads } from '@/shared/polling/movingReads';
+import { followMovingReads, readAnewIfChanged } from '@/shared/polling/movingReads';
 import { randomJittered } from '@/shared/polling/pollBackoff';
 import { MutationCache, QueryClient } from '@tanstack/react-query';
 import { applySliceCachePolicy } from '@/features/grid/sliceCachePolicy';
@@ -44,6 +44,7 @@ export function createQueryClient(): QueryClient {
   const client = new QueryClient({
     mutationCache: new MutationCache({
       onError: (error, _variables, _context, mutation) => {
+        readAnewIfChanged(error);
         /*
          * ⚠ Дві ознаки «відмову вже показано», і друга додана не заради
          * симетрії: зміна може обробляти помилку не колбеком, а в рендері —

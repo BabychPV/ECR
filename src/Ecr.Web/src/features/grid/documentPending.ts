@@ -28,6 +28,7 @@ import { afterSaved } from './afterSaved';
 import { withKnownVersions } from './knownVersions';
 import { loadedSliceOf, sliceForRows } from './paging/pagedRows';
 import { computedEditsOf } from './saveErrors';
+import { isTypedBeforeMove } from '@/shared/polling/movingReads';
 import { beginInFlight, deferUntilInFlightSettles, hasInFlight, splitByInFlight } from './inFlightEdits';
 import { saveInParts, type PartResult } from './saveInParts';
 import {
@@ -147,11 +148,7 @@ async function saveOrphanSlice(
   const cached = materialized instanceof Promise ? await materialized : materialized;
   const { send: guarded, blocked } = computedEditsOf(cached, slice.edits);
   if (blocked.length > 0) {
-    markPendingRejected(
-      slice.tableInstanceId,
-      slice.periodKey,
-      blocked.map(({ edit, message }) => ({ edit, message, scope: 'cell' as const })),
-    );
+    markPendingRejected(slice.tableInstanceId, slice.periodKey, blocked);
   }
 
   const { now: edits, deferred } = splitByInFlight(slice.tableInstanceId, slice.periodKey, guarded);
@@ -287,7 +284,7 @@ export function useDocumentPending(documentId: number, ownerUserId?: number): vo
 
         // ⚠ `V-01`: here too without the rejected ones — otherwise the last chance to save
         // the correct edits would burn on the same rejection.
-        const sendable = pendingSlices({ sendableOnly: true });
+        const sendable = beaconable(queryClient);
 
         // AN-39/L8-08: rejected (held) edits cannot be sent - we
         // ask about them with the browser's native question.
@@ -351,7 +348,7 @@ export function useDocumentPending(documentId: number, ownerUserId?: number): vo
         //    what was saved there is not committed, so there will be no duplicate.
         if (isSessionClosed()) return;
 
-        const split = pendingSlices({ sendableOnly: true })
+        const split = beaconable(queryClient)
           .map((slice) => ({
             slice,
             now: splitByInFlight(slice.tableInstanceId, slice.periodKey, slice.edits).now,
@@ -438,6 +435,16 @@ export function restoreAfterBfcache(queryClient: QueryClient): void {
     replacePendingSlice(slice.tableInstanceId, slice.periodKey, next);
     void queryClient.invalidateQueries({ queryKey: queryKeys.slices.one(slice.tableInstanceId, slice.periodKey) });
   }
+}
+
+/** What may leave with the page: nothing the server refused, and nothing typed under the titles from before a move (F381). */
+function beaconable(queryClient: QueryClient): PendingSlice[] {
+  return pendingSlices({ sendableOnly: true }).flatMap((slice) => {
+    const cached = cachedSlice(queryClient, slice.tableInstanceId, slice.periodKey);
+    const edits = slice.edits.filter((edit) => !isTypedBeforeMove(cached, edit));
+
+    return edits.length === 0 ? [] : [{ ...slice, edits }];
+  });
 }
 
 /** Sum of beacon bodies in UTF-8 bytes — the way the `keepalive` limit counts them. */

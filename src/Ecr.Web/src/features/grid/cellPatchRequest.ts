@@ -1,7 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { apiFetch, isSessionClosed, sessionUserHeaders } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
-import { refuseWhileMoving } from '@/shared/polling/movingReads';
+import { readAnewIfChanged, refuseWhileMoving } from '@/shared/polling/movingReads';
 import type { PatchCell, PatchCellsRequest, PatchCellsResponse, TableSliceDto } from '@/api/types';
 import { updatePagesWithRows } from './paging/pagedRows';
 import { noteOwnEdits } from './paging/ownEdits';
@@ -49,6 +49,11 @@ export interface PendingEdit {
    * Client-only, not sent to the server; if absent - rule by value.
    */
   text?: boolean;
+  /**
+   * F381: version of the template whose titles the person saw when typing (`templateVersionId` of the slice). ⛔ It is changed only by the
+   * person's own «save again» (`editsToSaveAgain`): after a move the same column code may mean something else.
+   */
+  shownVersion?: number | null | undefined;
 }
 
 /**
@@ -70,8 +75,11 @@ export function buildRequest(
   origin = 'UserEdit',
 ): PatchCellsRequest {
   const rows = new Map<string, { baseVersion: string | null; cells: PatchCell[] }>();
+  // One version per request: if the edits differ, the oldest one, so the server refuses. Normally such edits never meet (`computedEditsOf`).
+  let templateVersionId: number | undefined;
 
   for (const edit of edits) {
+    if (edit.shownVersion != null) templateVersionId = Math.min(templateVersionId ?? edit.shownVersion, edit.shownVersion);
     const row = rows.get(edit.rowKey) ?? { baseVersion: edit.baseVersion, cells: [] };
 
     // ⚠ `value` is ALWAYS present, even for explicit emptiness. The contract
@@ -100,6 +108,7 @@ export function buildRequest(
     tableInstanceId,
     periodKey,
     origin,
+    ...(templateVersionId === undefined ? {} : { templateVersionId }),
     // ⛔ `FR-2.16`: the server rejects a batch with an `AllowWithConfirmation` cell
     // without this flag. Set ONLY when the batch contains an edit the person
     // actually confirmed (`confirmedEdits.ts`) - and here, not in each
@@ -180,6 +189,9 @@ export async function patchCells(
       body,
       ...(release === null ? {} : { keepalive: true }),
     });
+  } catch (error) {
+    readAnewIfChanged(error);
+    throw error;
   } finally {
     release?.();
   }

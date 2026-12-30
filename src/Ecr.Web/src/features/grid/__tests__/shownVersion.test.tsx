@@ -1,0 +1,201 @@
+import type { JSX, ReactNode } from 'react';
+import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library/react';
+import { MantineProvider } from '@mantine/core';
+import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import type { TableSliceDto } from '@/api/types';
+import { createQueryClient } from '@/app/queryClient';
+import '@/features/documents/afterMove';
+import { cancelAutosave, flushAutosave, registerSliceSaver } from '../autosave';
+import { buildRequest, type PendingEdit } from '../cellPatchRequest';
+import { useDocumentPending } from '../documentPending';
+import { DocumentGrid } from '../DocumentGrid';
+import { captureEdit, captureOverInFlight } from '../edits';
+import { planPastedCells } from '../pastePlan';
+import { editsToSaveAgain, markPendingRejected, openDocument, pendingRejections, pendingSlice, putPendingEdit, resetPending, sendableEdits } from '../pendingStore';
+import { seedSlice } from '../paging/__tests__/paging.fixtures';
+import { computedEditsOf } from '../saveErrors';
+import { sendCellStyles } from '../cellStylesMutation';
+import { useAddRow } from '../useAddRow';
+import { useDeleteRow } from '../useDeleteRow';
+
+/**
+ * F381: a page left open across a move of its project to another version of the template. The server refuses what was typed under the former
+ * titles; the page holds it, reads itself anew, and sends it under the new version only when the person saves again.
+ */
+const Former = 10;
+const Now = 11;
+
+vi.mock('@revolist/react-datagrid', () => ({
+  RevoGrid: (props: { onAfteredit?: (event: { detail: unknown }) => void }) => (
+    <>
+      <button type="button" onClick={() => props.onAfteredit?.({ detail: { prop: 'C1', model: { __rowKey: 'r1' }, val: '7' } })}>type</button>
+      <button type="button" onClick={() => props.onAfteredit?.({ detail: { prop: 'C2', model: { __rowKey: 'r1' }, val: '8' } })}>type beside</button>
+    </>
+  ),
+}));
+
+const column = (code: string, id: number): object => ({
+  code, id, header: code, dataType: 'Decimal', ordinal: id, defaultValue: null, displayFormat: null, isReadOnly: false, isRequired: false,
+  isRequiredByMethodology: false, lookupRegistryDefId: null, unitId: null, unitSymbol: null, precision: 18, scale: 4,
+});
+const sliceOf = (templateVersionId?: number): TableSliceDto => ({
+  tableInstanceId: 4, periodKey: 202609, cellPermissions: {}, cellConfirmations: {},
+  ...(templateVersionId === undefined ? {} : { templateVersionId }),
+  columns: [column('C1', 1), column('C2', 2)],
+  rows: [{ rowKey: 'r1', rowKind: 'Dynamic', rowVersion: 'v1', ordinal: 0, label: null, isOrphaned: false, cells: { C1: '1', C2: '2' } }],
+} as unknown as TableSliceDto);
+
+const edit = (shownVersion?: number, columnCode = 'C1'): PendingEdit =>
+  ({ rowKey: 'r1', columnCode, value: 7, isEmpty: false, baseVersion: 'v1', ...(shownVersion === undefined ? {} : { shownVersion }) });
+const signal = { rowKey: 'r1', columnCode: 'C1', raw: '7' };
+
+afterEach(() => {
+  cancelAutosave();
+  resetPending();
+  vi.unstubAllGlobals();
+  vi.useRealTimers();
+});
+
+describe('F381: the version an edit was typed under', () => {
+  it('is taken from the slice whose titles were on the screen', () => {
+    const slice = sliceOf(Former);
+
+    expect(captureEdit(slice, signal)?.pending.shownVersion).toBe(Former);
+    expect(captureOverInFlight(slice, { ...signal, raw: '1' }, edit(Former))?.pending.shownVersion).toBe(Former);
+    const pasted = planPastedCells(slice, '7\t8.123456', { rowIndex: 0, columnIndex: 0 }, { entries: new Map(), units: undefined, unlisted: new Map() });
+    expect(pasted.edits.map((cell) => cell.shownVersion)).toEqual([Former, Former]);
+  });
+
+  it('goes with the request; edits of two versions go as the former one, and without a version the field is absent', () => {
+    expect(buildRequest(4, 202609, [edit(Now), edit(Now, 'C2')]).templateVersionId).toBe(Now);
+    expect(buildRequest(4, 202609, [edit(Now), edit(Former, 'C2')]).templateVersionId).toBe(Former);
+    expect('templateVersionId' in buildRequest(4, 202609, [edit()])).toBe(false);
+  });
+
+  it('keeps an edit from before the move out of the batch, and the others of the row go', () => {
+    const { send, blocked, summary } = computedEditsOf(sliceOf(Now), [edit(Former), edit(Now, 'C2')]);
+
+    expect(send).toEqual([edit(Now, 'C2')]);
+    expect(blocked.map((mark) => [mark.edit.columnCode, mark.former])).toEqual([['C1', true]]);
+    expect(summary).toContain('grid.typedBeforeMove');
+    expect(computedEditsOf(sliceOf(), [edit(Former)]).send).toHaveLength(1);
+    expect(computedEditsOf(sliceOf(Now), [edit()]).send).toHaveLength(1);
+  });
+
+  it('is renewed by «save again» only for what was held because of the move', () => {
+    openDocument(1);
+    putPendingEdit(4, 202609, edit(Former));
+    putPendingEdit(4, 202609, edit(Former, 'C2'));
+    markPendingRejected(4, 202609, [{ edit: edit(Former), message: 'moved', scope: 'cell', former: true }]);
+
+    expect(editsToSaveAgain(4, 202609, undefined).map((cell) => cell.shownVersion)).toEqual([Former, Former]);
+    expect(editsToSaveAgain(4, 202609, Now).map((cell) => cell.shownVersion)).toEqual([Now, Former]);
+    expect(pendingRejections(4, 202609).size).toBe(0);
+  });
+
+  it('goes with a colour, an added and a deleted row as well', async () => {
+    const calls: [string, RequestInit][] = [];
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown, init: RequestInit) => {
+      calls.push([String(input), init]);
+
+      return new Response(JSON.stringify({ rowKey: 'new' }), { status: 200, headers: { 'Content-Type': 'application/json' } });
+    }));
+    const client = new QueryClient();
+    const wrapper = ({ children }: { children: ReactNode }): JSX.Element => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const add = renderHook(() => useAddRow(1, 4, vi.fn(), 202609), { wrapper }).result;
+    const remove = renderHook(() => useDeleteRow(1, 4, 202609, vi.fn()), { wrapper }).result;
+
+    add.current.mutate(Former);
+    await waitFor(() => expect(add.current.isSuccess).toBe(true));
+    remove.current.mutate({ rowKey: 'r1', shownVersion: Former });
+    await waitFor(() => expect(remove.current.isSuccess).toBe(true));
+    await sendCellStyles('/api/v1/styles', 202609, { cells: [{ rowKey: 'r1', columnCode: 'C1', backgroundHex: '#FFEE00' }] as never }, Former);
+
+    const bodyOf = (part: string): unknown => JSON.parse(String(calls.find(([url]) => url.endsWith(part))?.[1].body));
+    expect(bodyOf('/documents/1/rows')).toMatchObject({ templateVersionId: Former });
+    expect(bodyOf('/styles')).toMatchObject({ templateVersionId: Former });
+    expect(calls.map(([url]) => url)).toContain(`/api/v1/documents/1/tables/4/rows/r1?templateVersionId=${String(Former)}`);
+  });
+
+  it('does not leave with the page: nothing is sent, the browser asks', () => {
+    const client = new QueryClient();
+    seedSlice(client, sliceOf(Now));
+    vi.useFakeTimers();
+    const fetchMock = vi.fn(() => Promise.resolve(new Response('{}')));
+    vi.stubGlobal('fetch', fetchMock);
+    const wrapper = ({ children }: { children: ReactNode }): JSX.Element => <QueryClientProvider client={client}>{children}</QueryClientProvider>;
+    const { unmount } = renderHook(() => useDocumentPending(1), { wrapper });
+    const off = registerSliceSaver(4, 202609, () => undefined);
+    putPendingEdit(4, 202609, edit(Former));
+
+    const leaving = new Event('beforeunload', { cancelable: true });
+    window.dispatchEvent(leaving);
+    window.dispatchEvent(new Event('pagehide'));
+
+    expect(leaving.defaultPrevented).toBe(true);
+    expect(fetchMock).not.toHaveBeenCalled();
+    off();
+    unmount();
+  });
+});
+
+describe('F381: the grid of a page left open across a move', () => {
+  interface Sent { readonly templateVersionId?: number; readonly rows: { readonly cells: { readonly columnCode: string }[] }[] }
+
+  function open(): Sent[] {
+    const sent: Sent[] = [];
+    let served = Former;
+    vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
+      const json = (body: unknown, status = 200): Response =>
+        new Response(JSON.stringify(body), { status, headers: { 'Content-Type': status < 400 ? 'application/json' : 'application/problem+json' } });
+      if (init?.method === 'PATCH' && String(input).endsWith('/cells')) {
+        const body = JSON.parse(String(init.body)) as Sent;
+        sent.push(body);
+        if (body.templateVersionId === Now) return json({ appliedCells: 1, rowVersions: { r1: 'v2' }, recalculationJobId: null, outOfWindow: [] });
+        served = Now;
+
+        return json({ title: 'Conflict', status: 409, errorCode: 'ECR-DOC-4091', correlationId: 'c-1', messageKey: 'err.ECR-DOC-4091.structureChanged' }, 409);
+      }
+
+      return json(String(input).includes('/tables/4') ? sliceOf(served) : []);
+    }));
+    openDocument(1);
+    render(
+      <MantineProvider>
+        <QueryClientProvider client={createQueryClient()}>
+          <DocumentGrid documentId={1} tableInstanceId={4} tableDefId={1} periodKey={202609} readOnly={false} allowsDynamicRows maxDynamicRows={null} />
+        </QueryClientProvider>
+      </MantineProvider>,
+    );
+
+    return sent;
+  }
+
+  it('is refused, holds the number, reads the new version by itself, and sends it only after «save again»', async () => {
+    const sent = open();
+    fireEvent.click(await screen.findByRole('button', { name: 'type' }));
+
+    const undo = (): HTMLElement => screen.getByRole('button', { name: /grid\.undo/ });
+    expect(undo().hasAttribute('disabled')).toBe(false);
+    await waitFor(() => expect(sent.map((request) => request.templateVersionId)).toEqual([Former]), { timeout: 5_000 });
+    await waitFor(() => expect(pendingRejections(4, 202609).get('r1:C1')?.former).toBe(true));
+
+    // The page is of the new version by itself: a step back would put the former number into the new column, so there is none; a new number of the same row goes under it, and the held one stays.
+    await waitFor(() => expect(undo().hasAttribute('disabled')).toBe(true), { timeout: 5_000 });
+    await waitFor(() => {
+      fireEvent.click(screen.getByRole('button', { name: 'type beside' }));
+      expect(pendingSlice(4, 202609).get('r1:C2')?.shownVersion).toBe(Now);
+    }, { timeout: 5_000 });
+    flushAutosave();
+    await waitFor(() => expect(sent.at(-1)?.templateVersionId).toBe(Now), { timeout: 5_000 });
+    expect(sent.at(-1)?.rows[0]?.cells.map((cell) => cell.columnCode)).toEqual(['C2']);
+    expect(pendingSlice(4, 202609).get('r1:C1')?.shownVersion).toBe(Former);
+    expect(sendableEdits(4, 202609)).toHaveLength(0);
+
+    fireEvent.click(await screen.findByTestId('grid-retry-save'));
+    await waitFor(() => expect(pendingSlice(4, 202609).size).toBe(0), { timeout: 5_000 });
+    expect(sent.at(-1)?.templateVersionId).toBe(Now);
+    expect(sent.at(-1)?.rows[0]?.cells.map((cell) => cell.columnCode)).toEqual(['C1']);
+  });
+});

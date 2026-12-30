@@ -9,7 +9,7 @@ import { AnswerLimitMs, concernsDocument, within, type MoveOver } from '@/shared
 /** What was typed under the former titles is not sent by itself: the same code may mean something else now. The person decides. */
 function holdTyped(): void {
   for (const { tableInstanceId, periodKey, edits } of pendingSlices({ sendableOnly: true })) {
-    markPendingRejected(tableInstanceId, periodKey, edits.map((edit) => ({ edit, message: t('grid.typedBeforeMove'), scope: 'cell' as const })));
+    markPendingRejected(tableInstanceId, periodKey, edits.map((edit) => ({ edit, message: t('grid.typedBeforeMove'), scope: 'cell' as const, former: true as const })));
   }
 }
 

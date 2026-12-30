@@ -143,6 +143,7 @@ async function patchDocumentHeader(
   documentId: number,
   fields: readonly PatchHeaderField[],
   baseVersion: string,
+  templateVersionId: number | null,
 ): Promise<DocumentHeaderDto> {
   refuseWhileMoving(documentId);
   return apiFetch<DocumentHeaderDto>(`/api/v1/documents/${String(documentId)}/header`, {
@@ -150,6 +151,7 @@ async function patchDocumentHeader(
     body: JSON.stringify({
       fields: [...fields],
       baseVersion,
+      ...(templateVersionId === null ? {} : { templateVersionId }),
     } satisfies components['schemas']['PatchDocumentHeaderRequest']),
   });
 }
@@ -616,7 +618,14 @@ export function DocumentHeaderPanel({
    * edit made an untouched field "changed" — and "Save" silently returned the
    * old value, even with a NEW `baseVersion`, i.e. without `409`.
    */
-  const [seed, setSeed] = useState<{ documentId: number; dto: DocumentHeaderDto } | null>(null);
+  const [seed, setSeed] = useState<{
+    documentId: number;
+    dto: DocumentHeaderDto;
+    /** F381: version the draft was typed under, if the form shows another one by now. */
+    typedUnder?: number | null;
+  } | null>(null);
+  const shownVersion = seed?.dto.templateVersionId ?? null;
+  const typedUnder = seed?.typedUnder ?? shownVersion;
   const seedFields = seed !== null && seed.documentId === documentId ? fieldsOf(seed.dto) : [];
 
   /*
@@ -660,7 +669,7 @@ export function DocumentHeaderPanel({
     header.data !== undefined &&
     (seed === null ||
       seed.documentId !== documentId ||
-      (seed.dto !== header.data && dirty.length === 0))
+      ((seed.dto !== header.data || seed.typedUnder !== undefined) && dirty.length === 0))
   ) {
     setSeed({ documentId, dto: header.data });
     setDraft(draftOf(fieldsOf(header.data)));
@@ -692,8 +701,8 @@ export function DocumentHeaderPanel({
   const recalc = useRecalculationStatus(recalculationJobId);
 
   const save = useMutation({
-    mutationFn: (fields: readonly PatchHeaderField[]) =>
-      patchDocumentHeader(documentId, fields, seed?.dto.version ?? header.data?.version ?? ''),
+    mutationFn: ({ fields, version }: { readonly fields: readonly PatchHeaderField[]; readonly version: number | null }) =>
+      patchDocumentHeader(documentId, fields, seed?.dto.version ?? header.data?.version ?? '', version),
     onSuccess: (result) => {
       queryClient.setQueryData(['document-header', documentId], result);
       adopt(result);
@@ -716,7 +725,7 @@ export function DocumentHeaderPanel({
         if (fresh.data === undefined) return;
 
         const merged = mergeAfterConflict(seedFields, fieldsOf(fresh.data), draft);
-        setSeed({ documentId, dto: fresh.data });
+        setSeed({ documentId, dto: fresh.data, typedUnder });
         setDraft(merged.draft);
         setHeaderConflict(merged.conflicts);
         if (merged.gone.length > 0) {
@@ -731,9 +740,11 @@ export function DocumentHeaderPanel({
 
   // ⚠ Snapshot for `UnsavedGuard`: it reads the state at the moment of the call (navigation,
   // tab close), not the one at registration.
-  const latest = useRef({ dirtyPatch, saveAsync: save.mutateAsync });
+  // ⛔ F381: this saving goes by itself, so it says the version the person typed under; only the button says the one shown now.
+  const saveAsync = (fields: readonly PatchHeaderField[]): Promise<DocumentHeaderDto> => save.mutateAsync({ fields, version: typedUnder });
+  const latest = useRef({ dirtyPatch, saveAsync });
   useEffect(() => {
-    latest.current = { dirtyPatch, saveAsync: save.mutateAsync };
+    latest.current = { dirtyPatch, saveAsync };
   });
 
   /*
@@ -1095,7 +1106,7 @@ export function DocumentHeaderPanel({
           <Button
             disabled={dirty.length === 0 || invalidDates.size > 0 || headerConflict.length > 0}
             loading={save.isPending}
-            onClick={() => save.mutate(dirtyPatch)}
+            onClick={() => save.mutate({ fields: dirtyPatch, version: shownVersion })}
           >
             {t('common.save')}
           </Button>

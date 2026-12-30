@@ -78,7 +78,7 @@ export function DeleteRowControl(props: DeleteRowControlProps): JSX.Element {
         isPending={remove.isPending}
         onConfirm={() => {
           if (target === null || remove.isPending) return;
-          remove.mutate(target.rowKey, { onSettled: () => setTarget(null) });
+          remove.mutate({ rowKey: target.rowKey, shownVersion: slice.templateVersionId }, { onSettled: () => setTarget(null) });
         }}
         onClose={() => {
           if (!remove.isPending) setTarget(null);

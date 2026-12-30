@@ -67,6 +67,7 @@ export async function sendCellStyles(
   path: string,
   periodKey: number,
   { cells, areas = null, style = {}, reset = false }: CellStylesVariables,
+  templateVersionId: number | null = null,
 ): Promise<PatchCellStylesResponse | null> {
   if (areas !== null) {
     let total: PatchCellStylesResponse | null = null;
@@ -74,6 +75,7 @@ export async function sendCellStyles(
     for (const area of areas) {
       const body: PatchCellStylesRequest = {
         periodKey,
+        templateVersionId,
         reset: false,
         scope: {
           ...area,
@@ -94,7 +96,7 @@ export async function sendCellStyles(
   }
 
   for (const chunk of chunkPatches(cells)) {
-    const body: PatchCellStylesRequest = { periodKey, items: chunk, reset };
+    const body: PatchCellStylesRequest = { periodKey, templateVersionId, items: chunk, reset };
 
     await apiFetch<unknown>(path, { method: 'PATCH', body: JSON.stringify(body) });
   }

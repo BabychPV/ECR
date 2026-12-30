@@ -4,6 +4,8 @@ import type { PendingEdit } from './useCellPatch';
 import { problemText } from '@/shared/ui/problemText';
 import { decide, denyText, dependentMonthsDetail, type DependentMonthsBlock } from './permissions';
 import { columnIndexOf } from './rowIndex';
+import { t } from '@/shared/i18n';
+import { isStructureChanged, isTypedBeforeMove } from '@/shared/polling/movingReads';
 
 /**
  * What of a save failure can be shown to the person (`FR-14.9a`).
@@ -186,6 +188,15 @@ export function deniedCountOf(error: unknown, named: number): number {
   return Number.isInteger(count) && count > 0 ? count : named;
 }
 
+/** An edit that is not sent, with the reason for the person. */
+interface BlockedEdit {
+  readonly edit: PendingEdit;
+  readonly message: string;
+  /** Typed before a move to another version: «save again» sends it under the titles shown now. */
+  readonly former?: true;
+  readonly scope: 'cell';
+}
+
 /**
  * Edits of computed cells (`Formula`/`Calculated`) that the grid does not allow writing (`decide` → `CalculatedCell`).
  *
@@ -193,27 +204,38 @@ export function deniedCountOf(error: unknown, named: number): number {
  * could get here bypassing the editor (browser restore, a cell of a fresh dynamic row before the slice arrives),
  * so before sending it is separated: it stays marked and unsaved, with a reason, and does not go to the server.
  * ⚠ A manual formula value (`D-461`, `overridesFormula`) is allowed by `decide` - this does not affect it.
+ *
+ * F381: an edit typed before a move (`isTypedBeforeMove`) stays here the same way, or it would take the others of its batch with it.
+ *
+ * @returns `summary` - the line above the table about what is not sent.
  */
 export function computedEditsOf(
   slice: TableSliceDto | undefined,
   edits: readonly PendingEdit[],
-): { readonly send: PendingEdit[]; readonly blocked: { edit: PendingEdit; message: string }[] } {
-  if (slice === undefined) return { send: [...edits], blocked: [] };
+): { readonly send: PendingEdit[]; readonly blocked: BlockedEdit[]; readonly summary: string } {
+  if (slice === undefined) return { send: [...edits], blocked: [], summary: '' };
 
   const columns = columnIndexOf(slice);
   const send: PendingEdit[] = [];
-  const blocked: { edit: PendingEdit; message: string }[] = [];
+  const blocked: BlockedEdit[] = [];
 
   for (const edit of edits) {
+    if (isTypedBeforeMove(slice, edit)) {
+      blocked.push({ edit, message: t('grid.typedBeforeMove'), scope: 'cell', former: true });
+      continue;
+    }
+
     const column = columns.get(edit.columnCode);
     const computed = column !== undefined && (column.dataType === 'Formula' || column.dataType === 'Calculated');
     const decision = computed ? decide(slice, edit.rowKey, column) : null;
 
-    if (decision !== null && decision.reason === 'CalculatedCell') blocked.push({ edit, message: decision.hint });
+    if (decision !== null && decision.reason === 'CalculatedCell') blocked.push({ edit, message: decision.hint, scope: 'cell' });
     else send.push(edit);
   }
 
-  return { send, blocked };
+  const count = blocked.length;
+
+  return { send, blocked, summary: t(blocked.every((mark) => mark.former) ? 'grid.typedBeforeMove' : 'grid.deniedCellsSummary', { count }) };
 }
 
 /**
@@ -244,13 +266,15 @@ export function computedEditsOf(
 export function rejectionMarksOf(
   error: unknown,
   attempted: readonly PendingEdit[],
-): readonly { edit: PendingEdit; message: string; scope: 'cell' | 'row'; requiredValue?: true }[] {
+): readonly { edit: PendingEdit; message: string; scope: 'cell' | 'row'; requiredValue?: true; former?: true }[] {
   if (!(error instanceof EcrApiError)) return [];
   // ⛔ AN-123 (`R1-03`/`R2-01`): `409 ECR-DOC-4091 lockTimeout` is transient, like `5xx`:
   // before N-3 the same lock wait yielded `500`, and edits stayed
   // eligible for sending. Holding them would mean that nothing is delivered on its own after
   // the lock is released. Retry with backoff - `holdRejectedEdits`.
   if (error.isTransientBusy) return [];
+  // F381: nothing of the batch was saved, and none of it goes by itself: its columns may mean something else now.
+  if (isStructureChanged(error)) return attempted.map((edit) => ({ edit, message: refusalText(error), scope: 'cell' as const, former: true as const }));
   if (![400, 403, 409, 422].includes(error.problem.status) && !error.isRequiredInputMissing) return [];
 
   if (error.isConflict) {
