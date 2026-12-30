@@ -211,7 +211,6 @@ public sealed partial class DocumentVersionMigrationTests
     /// <remarks>
     /// The other connection holds the row of the project, the last thing a range asks for. It takes it while the range waits for its turn:
     /// before that the migration takes its lease on the same row.
-    /// MUTATION: the range committed in parts - the journal has the row twice, red.
     /// </remarks>
     [Theory]
     [InlineData("cells")]
