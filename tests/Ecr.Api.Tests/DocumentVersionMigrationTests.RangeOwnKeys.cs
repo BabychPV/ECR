@@ -150,7 +150,10 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>The values of the search index of other documents between the own ones are not read either.</summary>
-    /// <remarks>MUTATION: the statements over the bounds of the range again - red.</remarks>
+    /// <remarks>
+    /// Holds the plan: on these numbers the statements over the bounds were sought by document too, so that change alone stays green here (it is red
+    /// in <see cref="A_range_does_not_wait_for_what_another_project_holds"/>).
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

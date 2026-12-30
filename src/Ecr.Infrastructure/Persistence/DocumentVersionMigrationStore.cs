@@ -2441,29 +2441,32 @@ public sealed partial class DocumentVersionMigrationStore(
         -- НА МІСЦІ: власник місячної колонки m річної версії — екземпляр періоду (рік, m), тобто саме той, де значення
         -- вже лежить. Перед мапою 1:1; перенесене стоїть на колонці цільової версії (mm.n ніколи не є mm.o) — повтор
         -- діапазону нічого не знаходить. Поза переносом на рік мапа порожня.
-        UPDATE cv
-        SET    cv.ColumnDefId = mm.n, cv.TableDefId = mm.t
-        FROM   @own o
-        JOIN   doc.CellValue cv WITH (ROWLOCK, FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON cv.PeriodKey = @p AND cv.TableRowId = o.Id
-        JOIN   @monthColumnMap mm ON mm.o = cv.ColumnDefId AND mm.m = cv.PeriodKey % 100
-        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
-        SET @c += @@ROWCOUNT;
+        IF EXISTS (SELECT 1 FROM @monthColumnMap)
+        BEGIN
+            UPDATE cv
+            SET    cv.ColumnDefId = mm.n, cv.TableDefId = mm.t
+            FROM   @own o
+            JOIN   doc.CellValue cv WITH (ROWLOCK, FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON cv.PeriodKey = @p AND cv.TableRowId = o.Id
+            JOIN   @monthColumnMap mm ON mm.o = cv.ColumnDefId AND mm.m = cv.PeriodKey % 100
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            SET @c += @@ROWCOUNT;
 
-        UPDATE cs
-        SET    cs.ColumnDefId = mm.n
-        FROM   @own o
-        JOIN   doc.CellStyle cs WITH (ROWLOCK, FORCESEEK (PK_CellStyle (PeriodKey, TableRowId))) ON cs.PeriodKey = @p AND cs.TableRowId = o.Id
-        JOIN   @monthColumnMap mm ON mm.o = cs.ColumnDefId AND mm.m = cs.PeriodKey % 100
-        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
-        SET @c += @@ROWCOUNT;
+            UPDATE cs
+            SET    cs.ColumnDefId = mm.n
+            FROM   @own o
+            JOIN   doc.CellStyle cs WITH (ROWLOCK, FORCESEEK (PK_CellStyle (PeriodKey, TableRowId))) ON cs.PeriodKey = @p AND cs.TableRowId = o.Id
+            JOIN   @monthColumnMap mm ON mm.o = cs.ColumnDefId AND mm.m = cs.PeriodKey % 100
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            SET @c += @@ROWCOUNT;
 
-        UPDATE fo
-        SET    fo.ColumnDefId = mm.n
-        FROM   @own o
-        JOIN   doc.CellFormulaOverride fo WITH (ROWLOCK, FORCESEEK (PK_CellFormulaOverride (PeriodKey, TableRowId))) ON fo.PeriodKey = @p AND fo.TableRowId = o.Id
-        JOIN   @monthColumnMap mm ON mm.o = fo.ColumnDefId AND mm.m = fo.PeriodKey % 100
-        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
-        SET @c += @@ROWCOUNT;
+            UPDATE fo
+            SET    fo.ColumnDefId = mm.n
+            FROM   @own o
+            JOIN   doc.CellFormulaOverride fo WITH (ROWLOCK, FORCESEEK (PK_CellFormulaOverride (PeriodKey, TableRowId))) ON fo.PeriodKey = @p AND fo.TableRowId = o.Id
+            JOIN   @monthColumnMap mm ON mm.o = fo.ColumnDefId AND mm.m = fo.PeriodKey % 100
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            SET @c += @@ROWCOUNT;
+        END
 
         -- 1. Комірки: у колонку-відповідник, разом із таблицею (складений FK). Діапазон за ключем кластерного
         -- індексу (PeriodKey, TableRowId) — seek, а не скан з початку.
@@ -2643,19 +2646,22 @@ public sealed partial class DocumentVersionMigrationStore(
 
         -- ✎ LAND-YEAR L3: жодне значення/оформлення діапазону не лишилось на немісячній колонці, яку мапа місяців
         -- переселяє (DELETE вище їх не чіпає навмисно: розбіжність — відкат діапазону, а не мовчазне видалення).
-        SELECT @bad = COUNT_BIG(*)
-        FROM   @own o
-        JOIN   doc.CellValue cv WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON cv.PeriodKey = @p AND cv.TableRowId = o.Id
-        WHERE  EXISTS (SELECT 1 FROM @monthColumnMap mm WHERE mm.o = cv.ColumnDefId)
-        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
-        IF @bad > 0 THROW 51001, N'Діапазон комірок: частина значень не переселена в місячні колонки.', 1;
+        IF EXISTS (SELECT 1 FROM @monthColumnMap)
+        BEGIN
+            SELECT @bad = COUNT_BIG(*)
+            FROM   @own o
+            JOIN   doc.CellValue cv WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON cv.PeriodKey = @p AND cv.TableRowId = o.Id
+            WHERE  EXISTS (SELECT 1 FROM @monthColumnMap mm WHERE mm.o = cv.ColumnDefId)
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            IF @bad > 0 THROW 51001, N'Діапазон комірок: частина значень не переселена в місячні колонки.', 1;
 
-        SELECT @bad = COUNT_BIG(*)
-        FROM   @own o
-        JOIN   doc.CellStyle cs WITH (FORCESEEK (PK_CellStyle (PeriodKey, TableRowId))) ON cs.PeriodKey = @p AND cs.TableRowId = o.Id
-        WHERE  EXISTS (SELECT 1 FROM @monthColumnMap mm WHERE mm.o = cs.ColumnDefId)
-        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
-        IF @bad > 0 THROW 51001, N'Діапазон оформлення комірок: частина записів не переселена в місячні колонки.', 1;
+            SELECT @bad = COUNT_BIG(*)
+            FROM   @own o
+            JOIN   doc.CellStyle cs WITH (FORCESEEK (PK_CellStyle (PeriodKey, TableRowId))) ON cs.PeriodKey = @p AND cs.TableRowId = o.Id
+            WHERE  EXISTS (SELECT 1 FROM @monthColumnMap mm WHERE mm.o = cs.ColumnDefId)
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            IF @bad > 0 THROW 51001, N'Діапазон оформлення комірок: частина записів не переселена в місячні колонки.', 1;
+        END
 
         IF @leaseOwner IS NOT NULL
         BEGIN
