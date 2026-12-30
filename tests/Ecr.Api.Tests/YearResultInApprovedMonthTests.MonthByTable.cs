@@ -10,6 +10,7 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Caching.Memory;
 using Microsoft.Extensions.DependencyInjection;
 using Xunit;
 
@@ -174,7 +175,7 @@ public sealed partial class YearResultInApprovedMonthTests
         }
 
         async Task<(decimal? Number, int Marks, bool OutOfDate)> MayAsync()
-            => ((await NumbersOfMayAsync(w)).Second, await MarksOfMayAsync(w, reader), (await OutOfDateMonthsAsync(worker, w)).Contains(5));
+            => ((await NumbersOfMayAsync(w)).Second, await MarksOfMayAsync(w, reader), (await OutOfDateMonthsAsync(app, worker, w)).Contains(5));
     }
 
     /// <summary>
@@ -227,7 +228,7 @@ public sealed partial class YearResultInApprovedMonthTests
 
         async Task<(decimal? Number, bool May, bool January)> MonthsAsync()
         {
-            var outOfDate = await OutOfDateMonthsAsync(worker, w);
+            var outOfDate = await OutOfDateMonthsAsync(app, worker, w);
             return ((await NumbersOfMayAsync(w)).Second, outOfDate.Contains(5), outOfDate.Contains(1));
         }
     }
@@ -236,8 +237,10 @@ public sealed partial class YearResultInApprovedMonthTests
     /// The months whose results are out of date, one by one. The card of the document has one answer for the whole year: an open January that lost a row of its
     /// own makes it "out of date" whichever month is on the screen.
     /// </summary>
-    private static async Task<int[]> OutOfDateMonthsAsync(HttpClient client, World w)
+    private static async Task<int[]> OutOfDateMonthsAsync(EcrApiFactory app, HttpClient client, World w)
     {
+        // The answer is kept for four seconds, and an empty row queues no job that would end that sooner.
+        ((MemoryCache)app.Services.GetRequiredService<IMemoryCache>()).Clear();
         var status = await client.GetFromJsonAsync<JsonElement>(
             new Uri($"/api/v1/documents/{w.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/calc-status?periodKey={Period(5).ToString(CultureInfo.InvariantCulture)}", UriKind.Relative));
         return [.. status.GetProperty("staleMonths").EnumerateArray().Select(m => m.GetProperty("periodKey").GetInt32() % 100)];
