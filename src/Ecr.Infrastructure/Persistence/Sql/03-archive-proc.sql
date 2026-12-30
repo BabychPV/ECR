@@ -2030,13 +2030,15 @@ BEGIN
                 IF @uId IS NULL BREAK;
 
                 BEGIN TRAN;
+                    -- F388: every statement seeks by the keys of this instance. A join of the period read all rows and cells of the other projects
+                    -- in it, with locks of update, so the undo waited for anybody who edited there.
                     -- H10: the rows first, in the order of every edit (NormalizedCellStore.ApplyAsync: the row, then its cells). Cells before
                     -- rows was a deadlock with an edit that holds a row and goes on to its cells. What such an edit has saved stays.
                     IF NOT EXISTS (
                         SELECT 1
                         FROM @undo AS u
                         CROSS APPLY (SELECT COUNT_BIG(*) AS RowCnt, ISNULL(MAX(CAST(r.RowVersion AS bigint)), 0) AS MaxVersion
-                                       FROM doc.TableRow AS r WITH (UPDLOCK, HOLDLOCK)
+                                       FROM doc.TableRow AS r WITH (UPDLOCK, HOLDLOCK, FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId)))
                                       WHERE r.PeriodKey = @uPk AND r.TableInstanceId = @uId) AS seen
                         WHERE u.PeriodKey = @uPk AND u.Id = @uId AND u.RowCnt = seen.RowCnt AND u.MaxVersion = seen.MaxVersion)
                     BEGIN
@@ -2049,8 +2051,8 @@ BEGIN
                     -- Debt «ar»: the instance's restored styles/overrides go too — only those with an identical
                     -- twin in arc.* (the archive is whole here), so nothing is lost.
                     DELETE s
-                    FROM doc.CellStyle AS s
-                    JOIN doc.TableRow AS r ON r.PeriodKey = s.PeriodKey AND r.Id = s.TableRowId
+                    FROM doc.CellStyle AS s WITH (ROWLOCK, FORCESEEK (PK_CellStyle (PeriodKey, TableRowId)))
+                    JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId))) ON r.PeriodKey = s.PeriodKey AND r.Id = s.TableRowId
                     WHERE s.PeriodKey = @uPk AND r.PeriodKey = @uPk AND r.TableInstanceId = @uId
                       AND EXISTS (SELECT 1 FROM arc.CellStyle AS a
                                    WHERE a.PeriodKey = s.PeriodKey AND a.TableRowId = s.TableRowId
@@ -2062,7 +2064,7 @@ BEGIN
                                                         s.UpdatedByUserId));
 
                     DELETE o
-                    FROM doc.CellFormulaOverride AS o
+                    FROM doc.CellFormulaOverride AS o WITH (ROWLOCK, FORCESEEK (IX_CellFormulaOverride_Instance (PeriodKey, TableInstanceId)))
                     WHERE o.PeriodKey = @uPk AND o.TableInstanceId = @uId
                       AND EXISTS (SELECT 1 FROM arc.CellFormulaOverride AS a
                                    WHERE a.PeriodKey = o.PeriodKey AND a.TableRowId = o.TableRowId
@@ -2074,8 +2076,8 @@ BEGIN
                                                         o.SetAt, o.SetByUserId, o.SourceKind, o.BindingId));
 
                     DELETE c
-                    FROM doc.CellValue AS c
-                    JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
+                    FROM doc.CellValue AS c WITH (ROWLOCK, FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
+                    JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId))) ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
                     WHERE c.PeriodKey = @uPk AND r.PeriodKey = @uPk AND r.TableInstanceId = @uId;
                     SET @uCells = @@ROWCOUNT;
 
@@ -2095,7 +2097,9 @@ BEGIN
 
                     SET @undoCells = @undoCells + @uCells;
 
-                    DELETE FROM doc.TableRow WHERE PeriodKey = @uPk AND TableInstanceId = @uId;
+                    -- LOOP JOIN: also for the checks of the foreign keys, a scan of the cells otherwise.
+                    DELETE FROM doc.TableRow WITH (ROWLOCK, FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId))) WHERE PeriodKey = @uPk AND TableInstanceId = @uId
+                    OPTION (LOOP JOIN);
                     SET @undoRows = @undoRows + @@ROWCOUNT;
 
                     DELETE FROM doc.TableInstance WHERE PeriodKey = @uPk AND Id = @uId;
