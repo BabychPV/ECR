@@ -971,6 +971,7 @@ export function DocumentHeaderPanel({
           registryCode={permitRegistry.code}
           currentEntryId={cellText(field.value).length > 0 && Number.isFinite(saved) ? saved : null}
           canEdit={canEdit && dirty.length === 0}
+          templateVersionId={shownVersion}
         />
       </Stack>
     );

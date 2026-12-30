@@ -21,6 +21,8 @@ export interface SeenCell {
   readonly version: string | null;
   /** What stood on the screen: the unsaved value over the saved one. When it is saved meanwhile, that is no foreign change. */
   readonly shown: unknown;
+  /** F381: version of the titles of that moment. The columns are read anew under an open editor, and the number belongs to the former ones. */
+  readonly templateVersionId: number | null | undefined;
 }
 
 const valueOfEdit = (edit: PendingEdit): unknown => (edit.isEmpty ? null : edit.value);
@@ -31,7 +33,7 @@ export function seenCellOf(slice: TableSliceDto, rowKey: string, columnCode: str
   if (row === undefined) return undefined;
   const value: unknown = row.cells[columnCode] ?? null;
 
-  return { rowKey, columnCode, value, version: row.rowVersion, shown: held === undefined ? value : valueOfEdit(held) };
+  return { rowKey, columnCode, value, version: row.rowVersion, shown: held === undefined ? value : valueOfEdit(held), templateVersionId: slice.templateVersionId };
 }
 
 /**
@@ -48,9 +50,10 @@ export function overUnsaved(slice: TableSliceDto, edit: PendingEdit, held: Pendi
 }
 
 /** The captured edit on what the person saw when the editor opened; `null` - he left it as it was. */
-export function onSeen(slice: TableSliceDto, captured: CapturedEdit, seen: SeenCell | undefined): CapturedEdit | null {
-  const { pending } = captured;
-  if (seen === undefined || seen.rowKey !== pending.rowKey || seen.columnCode !== pending.columnCode) return captured;
+export function onSeen(slice: TableSliceDto, typed: CapturedEdit, seen: SeenCell | undefined): CapturedEdit | null {
+  if (seen === undefined || seen.rowKey !== typed.pending.rowKey || seen.columnCode !== typed.pending.columnCode) return typed;
+  const pending = { ...typed.pending, shownVersion: seen.templateVersionId };
+  const captured = { ...typed, pending };
   const column = columnIndexOf(slice).get(pending.columnCode);
   const same = (value: unknown): boolean => sameColumnValue(column?.dataType, pending.before, value);
   if (same(seen.value) || same(seen.shown)) return captured;

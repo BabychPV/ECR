@@ -1,5 +1,6 @@
 import type { TableSliceDto } from '@/api/types';
-import type { PendingEdit } from './cellPatchRequest';
+import { byVersion, type PendingEdit } from './cellPatchRequest';
+import { withKnownVersions } from './knownVersions';
 import { currentDocumentId } from './pendingStore';
 
 /*
@@ -85,6 +86,24 @@ export async function saveInParts(
   options: SaveInPartsOptions,
 ): Promise<PartsOutcome> {
   const total = edits.length;
+
+  // F381: numbers typed under different versions of the template do not share a request: the server refuses the former ones, and they stay
+  // typed; the others are saved. Which version is the older one can't be told by its id. ⚠ Normally `computedEditsOf` has held the former ones
+  // already; this is for a table whose columns are not loaded.
+  const typed = byVersion(edits);
+  if (typed.others.length > 0) {
+    const first = await saveInParts(typed.first, send, options);
+    const rest = await saveInParts(withKnownVersions(typed.others, options.slice(), options.versionOverrides), send, options);
+
+    return {
+      total,
+      saved: first.saved + rest.saved,
+      superseded: first.superseded + rest.superseded,
+      parts: first.parts + rest.parts,
+      failedPart: first.failedPart ?? (rest.failedPart === null ? null : first.parts + rest.failedPart),
+      stoppedBy: first.stoppedBy ?? rest.stoppedBy,
+    };
+  }
 
   if (total > (options.max ?? PatchCellsMaxCells)) {
     const document = currentDocumentId();

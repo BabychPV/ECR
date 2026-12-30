@@ -36,6 +36,7 @@ import {
   bodyBytes,
   refreshStaleness,
   buildRequest,
+  byVersion,
   keepaliveRoom,
   patchCells,
   sendPatchBeacon,
@@ -441,7 +442,9 @@ export function restoreAfterBfcache(queryClient: QueryClient): void {
 function beaconable(queryClient: QueryClient): PendingSlice[] {
   return pendingSlices({ sendableOnly: true }).flatMap((slice) => {
     const cached = cachedSlice(queryClient, slice.tableInstanceId, slice.periodKey);
-    const edits = slice.edits.filter((edit) => !isTypedBeforeMove(cached, edit));
+    const typed = slice.edits.filter((edit) => !isTypedBeforeMove(cached, edit));
+    // Of two versions, with no columns loaded to say which is shown: none leaves unseen, the browser asks.
+    const edits = byVersion(typed).others.length > 0 ? [] : typed;
 
     return edits.length === 0 ? [] : [{ ...slice, edits }];
   });

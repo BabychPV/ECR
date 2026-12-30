@@ -14,6 +14,7 @@ import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { partFilter } from '@/shared/ui/listPart';
 import { problemText } from '@/shared/ui/problemText';
 import { dottedDate, permitGapOf } from './splitModel';
+import { useOpenedVersions } from './openedVersions';
 import { useAddHeaderPermit, useAddRowPermit } from './usePermitChanges';
 
 /** A row's permit cell or a header permit field. */
@@ -30,6 +31,8 @@ export interface AddRowPermitFormProps {
   readonly periodKey: number;
   /** Whose permit: a row's permit cell (j1) or a header field (jh1, Ship 2). */
   readonly target: PermitAddTarget;
+  /** F381: version of the columns of the table (of the fields of the header), as the page shows it now. */
+  readonly templateVersionId: number | null | undefined;
   /** Code of the permit registry the column points to. */
   readonly registryCode: string;
   /** The permit the row holds now (registry entry id); it is not offered again. */
@@ -85,6 +88,8 @@ export function AddRowPermitForm(props: AddRowPermitFormProps): JSX.Element {
   const addHeader = useAddHeaderPermit(documentId);
   const add = header ? addHeader : addRow;
   const addLoading = usePendingLoading(add.isPending);
+  const place = props.target.kind === 'row' ? props.target.tableInstanceId : 0;
+  const versions = useOpenedVersions(new Map([[place, props.templateVersionId]]));
 
   const current = entries.data?.find((entry) => entry.id === currentEntryId);
   const documentPeriod = useDocumentPeriod(periodKey);
@@ -100,9 +105,9 @@ export function AddRowPermitForm(props: AddRowPermitFormProps): JSX.Element {
   const submit = (date: string): void => {
     if (chosen === undefined || date.length === 0) return;
     const target = props.target;
-    const onSuccess = (): void => props.onDone(date);
+    const then = { onSuccess: (): void => props.onDone(date), onError: versions.onRefused };
     if (target.kind === 'header') {
-      addHeader.mutate({ fieldCode: target.fieldCode, registryEntryId: chosen.id, validFrom: date, periodKey }, { onSuccess });
+      addHeader.mutate({ fieldCode: target.fieldCode, registryEntryId: chosen.id, validFrom: date, periodKey, ...versions.of(place) }, then);
     } else {
       addRow.mutate(
         {
@@ -111,8 +116,9 @@ export function AddRowPermitForm(props: AddRowPermitFormProps): JSX.Element {
           columnCode: target.columnCode,
           registryEntryId: chosen.id,
           validFrom: date,
+          ...versions.of(place),
         },
-        { onSuccess },
+        then,
       );
     }
   };

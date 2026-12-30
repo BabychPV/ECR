@@ -56,6 +56,19 @@ export interface PendingEdit {
   shownVersion?: number | null | undefined;
 }
 
+/** F381: the version these edits were typed under - of the first that has one; an edit without it goes with any. */
+export function shownVersionOf(edits: readonly PendingEdit[]): number | undefined {
+  return edits.find((edit) => edit.shownVersion != null)?.shownVersion ?? undefined;
+}
+
+/** F381: the edits of the first version, and those typed under others: these need a request of their own. */
+export function byVersion(edits: readonly PendingEdit[]): { readonly first: PendingEdit[]; readonly others: PendingEdit[] } {
+  const version = shownVersionOf(edits);
+  const isFirst = (edit: PendingEdit): boolean => edit.shownVersion == null || edit.shownVersion === version;
+
+  return { first: edits.filter(isFirst), others: edits.filter((edit) => !isFirst(edit)) };
+}
+
 /**
  * Assembles accumulated changes into a single request.
  *
@@ -75,11 +88,10 @@ export function buildRequest(
   origin = 'UserEdit',
 ): PatchCellsRequest {
   const rows = new Map<string, { baseVersion: string | null; cells: PatchCell[] }>();
-  // One version per request: if the edits differ, the oldest one, so the server refuses. Normally such edits never meet (`computedEditsOf`).
-  let templateVersionId: number | undefined;
+  // ⛔ F381: the edits of one request were typed under one version (`saveInParts` and the beacon see to it).
+  const templateVersionId = shownVersionOf(edits);
 
   for (const edit of edits) {
-    if (edit.shownVersion != null) templateVersionId = Math.min(templateVersionId ?? edit.shownVersion, edit.shownVersion);
     const row = rows.get(edit.rowKey) ?? { baseVersion: edit.baseVersion, cells: [] };
 
     // ⚠ `value` is ALWAYS present, even for explicit emptiness. The contract

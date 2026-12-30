@@ -3,7 +3,7 @@ import { fireEvent, render, renderHook, screen, waitFor } from '@testing-library
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import type { TableSliceDto } from '@/api/types';
+import type { PatchCellsRequest, TableSliceDto } from '@/api/types';
 import { createQueryClient } from '@/app/queryClient';
 import '@/features/documents/afterMove';
 import { cancelAutosave, flushAutosave, registerSliceSaver } from '../autosave';
@@ -15,6 +15,7 @@ import { planPastedCells } from '../pastePlan';
 import { editsToSaveAgain, markPendingRejected, openDocument, pendingRejections, pendingSlice, putPendingEdit, resetPending, sendableEdits } from '../pendingStore';
 import { seedSlice } from '../paging/__tests__/paging.fixtures';
 import { computedEditsOf } from '../saveErrors';
+import { saveInParts } from '../saveInParts';
 import { onSeen, seenCellOf } from '../seenBasis';
 import { useAddRow } from '../useAddRow';
 import { useCellStyles } from '../useCellStyles';
@@ -30,7 +31,11 @@ const Now = 11;
 vi.mock('@revolist/react-datagrid', () => ({
   RevoGrid: (props: { onAfteredit?: (event: { detail: unknown }) => void; onBeforeeditstart?: (event: object) => void }) => (
     <>
-      <button type="button" onClick={() => props.onBeforeeditstart?.({ detail: { prop: 'C2', model: { __rowKey: 'r1' } }, preventDefault: () => undefined })}>open editor beside</button>
+      <button type="button" onClick={(event) => {
+        props.onBeforeeditstart?.({ detail: { prop: 'C2', model: { __rowKey: 'r1' } }, preventDefault: () => undefined });
+        event.currentTarget.parentElement?.querySelector('[data-editor]')?.classList.add('edit-input-wrapper');
+      }}>open editor beside</button>
+      <i data-editor="" />
       <button type="button" onClick={() => props.onAfteredit?.({ detail: { prop: 'C1', model: { __rowKey: 'r1' }, val: '7' } })}>type</button>
       <button type="button" onClick={() => props.onAfteredit?.({ detail: { prop: 'C2', model: { __rowKey: 'r1' }, val: '8' } })}>type beside</button>
     </>
@@ -69,10 +74,25 @@ describe('F381: the version an edit was typed under', () => {
     expect(pasted.edits.map((cell) => cell.shownVersion)).toEqual([Former, Former]);
   });
 
-  it('goes with the request; edits of two versions go as the former one, and without a version the field is absent', () => {
+  it('goes with the request, and without a version the field is absent', () => {
     expect(buildRequest(4, 202609, [edit(Now), edit(Now, 'C2')]).templateVersionId).toBe(Now);
-    expect(buildRequest(4, 202609, [edit(Now), edit(Former, 'C2')]).templateVersionId).toBe(Former);
+    expect(buildRequest(4, 202609, [edit(), edit(Now, 'C2')]).templateVersionId).toBe(Now);
     expect('templateVersionId' in buildRequest(4, 202609, [edit()])).toBe(false);
+  });
+
+  // The version of the page may have the smaller id: a move back to an older version.
+  it.each([[12, 10], [10, 12]])('of edits under %i and %i is not mixed in one request: the refused ones stay, the others are saved', async (one, other) => {
+    const requests: PatchCellsRequest[] = [];
+    const outcome = await saveInParts([edit(one), edit(other, 'C2'), edit(undefined, 'C3')], async (part) => {
+      const request = buildRequest(4, 202609, part);
+      requests.push(request);
+
+      return request.templateVersionId === 10 ? 'saved' : 'refused';
+    }, { tableInstanceId: 4, periodKey: 202609, slice: () => undefined });
+
+    expect(requests.map((request) => [request.templateVersionId, request.rows[0]?.cells.map((cell) => cell.columnCode)]))
+      .toEqual([[one, ['C1', 'C3']], [other, ['C2']]]);
+    expect(outcome).toMatchObject({ total: 3, saved: one === 10 ? 2 : 1, stoppedBy: 'refused', failedPart: one === 10 ? 1 : 0 });
   });
 
   it('keeps an edit from before the move out of the batch, and the others of the row go', () => {
@@ -137,9 +157,9 @@ describe('F381: the version an edit was typed under', () => {
     expect(calls.map(([url]) => url)).toContain(`/api/v1/documents/1/tables/4/rows/r1?templateVersionId=${String(Former)}`);
   });
 
-  it('does not leave with the page: nothing is sent, the browser asks', () => {
+  it.each([['known', true], ['not loaded', false]])('does not leave with the page (columns %s): nothing is sent, the browser asks', (_case, loaded) => {
     const client = new QueryClient();
-    seedSlice(client, sliceOf(Now));
+    if (loaded) seedSlice(client, sliceOf(Now));
     vi.useFakeTimers();
     const fetchMock = vi.fn(() => Promise.resolve(new Response('{}')));
     vi.stubGlobal('fetch', fetchMock);
@@ -147,6 +167,7 @@ describe('F381: the version an edit was typed under', () => {
     const { unmount } = renderHook(() => useDocumentPending(1), { wrapper });
     const off = registerSliceSaver(4, 202609, () => undefined);
     putPendingEdit(4, 202609, edit(Former));
+    if (!loaded) putPendingEdit(4, 202609, edit(Now, 'C2'));
 
     const leaving = new Event('beforeunload', { cancelable: true });
     window.dispatchEvent(leaving);
@@ -162,7 +183,7 @@ describe('F381: the version an edit was typed under', () => {
 describe('F381: the grid of a page left open across a move', () => {
   interface Sent { readonly templateVersionId?: number; readonly rows: { readonly cells: { readonly columnCode: string }[] }[] }
 
-  function open(moved: boolean, added: unknown[] = []): Sent[] {
+  function open(moved: boolean, added: unknown[] = [], client = createQueryClient()): Sent[] {
     const sent: Sent[] = [];
     let served = Former;
     vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
@@ -188,7 +209,7 @@ describe('F381: the grid of a page left open across a move', () => {
     openDocument(1);
     render(
       <MantineProvider>
-        <QueryClientProvider client={createQueryClient()}>
+        <QueryClientProvider client={client}>
           <DocumentGrid documentId={1} tableInstanceId={4} tableDefId={1} periodKey={202609} readOnly={false} allowsDynamicRows maxDynamicRows={null} />
         </QueryClientProvider>
       </MantineProvider>,
@@ -239,11 +260,13 @@ describe('F381: the grid of a page left open across a move', () => {
   });
 
   it('keeps the former version on a number whose editor was open while the table was read anew', async () => {
-    const sent = open(true);
+    const client = createQueryClient();
+    const sent = open(true, [], client);
     fireEvent.click(await screen.findByRole('button', { name: 'open editor beside' }));
     fireEvent.click(screen.getByRole('button', { name: 'type' }));
-    // The refusal of the first number makes the page read itself anew: the step back is gone, so the columns are of the new version.
+    // The refusal itself waits for the editor to close (`afterMove`); any other reading of the table does not. The step back is gone: the columns are of the new version.
     await waitFor(() => expect(pendingRejections(4, 202609).get('r1:C1')?.former).toBe(true), { timeout: 5_000 });
+    void client.invalidateQueries();
     await waitFor(() => expect(screen.getByRole('button', { name: /grid\.undo/ }).hasAttribute('disabled')).toBe(true), { timeout: 5_000 });
 
     fireEvent.click(screen.getByRole('button', { name: 'type beside' }));
