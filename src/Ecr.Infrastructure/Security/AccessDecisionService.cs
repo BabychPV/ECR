@@ -5798,6 +5798,22 @@ public sealed class AccessDecisionService(
             .Select(d => (int?)d.ProjectId)
             .FirstOrDefaultAsync(ct);
 
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<long, int>> DocumentProjectIdsAsync(IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        var ids = documentIds.Distinct().ToArray();
+        return ids.Length == 0
+            ? new Dictionary<long, int>()
+            : await db.Documents
+                .AsNoTracking()
+                .Where(d => ids.Contains(d.Id))
+                .Select(d => new { d.Id, d.ProjectId })
+                .ToDictionaryAsync(d => d.Id, d => d.ProjectId, ct)
+                .ConfigureAwait(false);
+    }
+
     /// <summary>Проєкт і власник документа одним запитом (✎ P-1129-ACCESS).</summary>
     private async Task<(int ProjectId, int OwnerUserId)> ProjectAndOwnerAsync(long documentId, CancellationToken ct)
     {

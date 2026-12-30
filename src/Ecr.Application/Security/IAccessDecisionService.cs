@@ -152,6 +152,25 @@ public interface IAccessDecisionService
     /// </remarks>
     public Task<int?> DocumentProjectIdAsync(long documentId, CancellationToken ct);
 
+    /// <summary><see cref="DocumentProjectIdAsync"/> of many documents.</summary>
+    /// <param name="documentIds">Documents.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Document and its project; a document that does not exist is not there.</returns>
+    public async Task<IReadOnlyDictionary<long, int>> DocumentProjectIdsAsync(IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var result = new Dictionary<long, int>();
+        foreach (var documentId in documentIds.Distinct())
+        {
+            if (await DocumentProjectIdAsync(documentId, ct).ConfigureAwait(false) is { } projectId)
+            {
+                result[documentId] = projectId;
+            }
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// Що з документа профіль бачить нижче рівня проєкту — таблиці й колонки
     /// (S6, ФВ-6.6: заборона виграє на будь-якому рівні й на читанні).

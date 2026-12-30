@@ -1,5 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/CanReadDocumentsBatchTests.cs
 using Ecr.Application.Common;
+using Ecr.Application.Documents;
+using Ecr.Application.Errors;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
@@ -448,12 +450,103 @@ public sealed class CanReadDocumentsBatchTests(SqlServerFixture sql) : IDisposab
         }
     }
 
+    /// <summary>
+    /// A source document is named to who may view it: by a role in its project or by an assignment in the document. The answer is that of the document
+    /// itself, for one document as for all of them.
+    /// </summary>
+    [Fact]
+    public async Task A_source_is_named_to_who_may_view_the_document()
+    {
+        var ways = Enum.GetValues<Way>();
+        var (reader, documents) = await ArrangeAsync(ways, permission: "Document.Export");
+        try
+        {
+            await using var db = sql.CreateContext();
+            var service = Service(db);
+            var profile = await service.BuildProfileAsync(reader, CancellationToken.None);
+            long[] ids = [.. documents.Select(d => d.DocumentId)];
+
+            var named = await SourceDocumentNames.OfAsync(service, profile, ids, CancellationToken.None);
+
+            Way[] viewed = [Way.Assignment, Way.DeputyOfItsSheet, Way.AssignmentOfOnePeriod];
+            Assert.Equal(viewed, ways.Where((_, i) => named.Contains(ids[i])));
+            var one = SourceDocumentNames.For(service, profile);
+            foreach (var id in ids)
+            {
+                Assert.Equal(named.Contains(id), await one(id, CancellationToken.None));
+                Assert.Equal(named.Contains(id), await OpensAsync(id));
+            }
+
+            async Task<bool> OpensAsync(long id)
+            {
+                try
+                {
+                    await DocumentVisibility.RequireVisibleAsync(service, profile, id, "Document.View", CancellationToken.None);
+                    return true;
+                }
+                catch (Exception e) when (e is NotFoundException or AccessDeniedException)
+                {
+                    return false;
+                }
+            }
+        }
+        finally
+        {
+            await CleanAsync(documents);
+        }
+    }
+
+    /// <summary>The names of ten sources cost the commands of one, and a role with the right in all projects costs none more than the reading.</summary>
+    [Theory]
+    [InlineData(Way.ProjectGrant, "Document.Export", 0, 8)]
+    [InlineData(Way.Assignment, "Document.Export", 10, 12)]
+    [InlineData(Way.ProjectGrant, "Document.View", 10, 1)]
+    public async Task The_names_of_one_and_of_ten_sources_take_the_same_number_of_commands(Way way, string permission, int named, int most)
+    {
+        var (reader, documents) = await ArrangeAsync([Way.Assignment, .. Enumerable.Repeat(way, 10)], permission);
+        try
+        {
+            await using var db = sql.CreateContext();
+            var service = Service(db);
+            var profile = await service.BuildProfileAsync(reader, CancellationToken.None);
+            long[] ids = [.. documents.Skip(1).Select(d => d.DocumentId)];
+            _ = await SourceDocumentNames.OfAsync(service, profile, ids, CancellationToken.None);   // the caches of the profiles
+
+            using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value);
+            var one = await CountAsync(ids[..1], Math.Min(named, 1));
+            var ten = await CountAsync(ids, named);
+
+            Assert.True(one is > 0 && one <= most, $"one document: {one} commands");
+            Assert.True(ten == one, $"one document: {one} commands, ten: {ten}");
+
+            async Task<int> CountAsync(long[] asked, int expected)
+            {
+                counter.Tally.Reset();
+                Measuring.Value = true;
+                try
+                {
+                    Assert.Equal(expected, (await SourceDocumentNames.OfAsync(service, profile, asked, CancellationToken.None)).Count);
+                }
+                finally
+                {
+                    Measuring.Value = false;
+                }
+
+                return counter.Tally.Snapshot().Total;
+            }
+        }
+        finally
+        {
+            await CleanAsync(documents);
+        }
+    }
+
     private AccessDecisionService Service(EcrDbContext db) => new(
         db, new MetadataCache(memory, db), new AccessProfileCache(memory), new TestClock(DateTime.UtcNow), Substitute.For<ICurrentUser>(),
         new WorkflowStore(db));
 
     /// <summary>One document in a project of its own for every way.</summary>
-    private async Task<(int Reader, List<TestDocument> Documents)> ArrangeAsync(IReadOnlyList<Way> ways)
+    private async Task<(int Reader, List<TestDocument> Documents)> ArrangeAsync(IReadOnlyList<Way> ways, string permission = "Document.View")
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var now = DateTime.UtcNow;
@@ -461,7 +554,7 @@ public sealed class CanReadDocumentsBatchTests(SqlServerFixture sql) : IDisposab
         var reader = await UserAsync(db);
         var manager = await UserAsync(db);
         var former = await UserAsync(db);
-        var viewer = await RoleAsync(db, "Document.View");
+        var viewer = await RoleAsync(db, permission);
         var managers = await RoleAsync(db, "Document.View");
         db.RoleAssignments.AddRange(new RoleAssignment(viewer, reader, null), new RoleAssignment(managers, manager, null));
         await db.SaveChangesAsync();
