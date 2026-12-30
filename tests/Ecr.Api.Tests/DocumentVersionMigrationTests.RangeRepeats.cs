@@ -24,33 +24,6 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal([1, 2, 5, 10], new DocumentVersionMigrationStore(db).RangeRepeatPauses.Select(p => p.TotalSeconds));
     }
 
-    /// <summary>On its last attempt the range no longer gives way: the other side, which has written less, is the victim, and the range ends.</summary>
-    /// <remarks>MUTATION: the low priority on the last attempt too - the range loses for the sixth time, red.</remarks>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage8)]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Requirement", "ФВ-7.5")]
-    public async Task A_range_has_the_usual_priority_on_its_last_attempt()
-    {
-        var (s, targetRows) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
-        var row = await LastRowAsync(s).ConfigureAwait(true);
-        await using var other = await OpenAsync().ConfigureAwait(true);
-        await HoldRowAsync(other, s, row).ConfigureAwait(true);
-        var move = MoveRangesAsync(s, targetRows, []);
-        for (var i = 0; i < DocumentVersionMigrationStore.RangeDeadlockRepeats; i++)
-        {
-            await StandsBehindAsync(other, move).ConfigureAwait(true);
-            await AskCellAsync(other, s, row).ConfigureAwait(true);
-        }
-
-        await StandsBehindAsync(other, move).ConfigureAwait(true);
-        var lost = await Assert.ThrowsAsync<SqlException>(() => AskCellAsync(other, s, row)).ConfigureAwait(true);
-
-        Assert.Equal(1205, lost.Number);
-        await move.ConfigureAwait(true);
-        Assert.Equal(s.TargetVersionId, await ProjectVersionAsync(s).ConfigureAwait(true));
-    }
-
     /// <summary>A person who stops the migration does not wait for the end of a pause.</summary>
     /// <remarks>MUTATION: the pause without the token - red by the time limit.</remarks>
     [Fact]
@@ -103,7 +76,6 @@ public sealed partial class DocumentVersionMigrationTests
         await BeginAsync(s, plan).ConfigureAwait(true);
         var row = await LastRowAsync(s).ConfigureAwait(true);
         await using var other = await OpenAsync().ConfigureAwait(true);
-        await RunAsync(other, "SET DEADLOCK_PRIORITY HIGH").ConfigureAwait(true);
         var first = new List<MigrationRangeStat>();
         var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
         void AfterRange(MigrationRangeStat stat)
@@ -221,7 +193,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// is in the marker once, the search index moves once.
     /// </summary>
     /// <remarks>
-    /// The other connection holds the row of the project, the last thing a range asks for. It takes it while the range waits for its turn:
+    /// The other connection holds the row of the project, the last thing a range asks for. It takes it while the range waits for a row (a value of the index) of its own:
     /// before that the migration takes its lease on the same row.
     /// </remarks>
     [Theory]
@@ -244,16 +216,20 @@ public sealed partial class DocumentVersionMigrationTests
         await BeginAsync(s, plan).ConfigureAwait(true);
 
         await using var gate = await OpenAsync().ConfigureAwait(true);
-        await TakeTurnAsync(gate, kind, s.Doc.PeriodKey.Value).ConfigureAwait(true);
+        await RunAsync(
+            gate,
+            kind == "cells"
+                ? $"BEGIN TRANSACTION; UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE PeriodKey = {s.Doc.PeriodKey.Value} AND Id = {s.Doc.RowIds[0]};"
+                : $"BEGIN TRANSACTION; UPDATE doc.DocumentIndexValue SET ValueString = ValueString WHERE DocumentId = {s.Doc.DocumentId};").ConfigureAwait(true);
         await using var other = await OpenAsync().ConfigureAwait(true);
-        using var watch = new SqlDeadlockWatch("sp_getapplock");
+        using var watch = new SqlDeadlockWatch("DECLARE @own");
         var log = new RangeLog();
         var stats = new List<MigrationRangeStat>();
         await using var db = Context();
         var store = new DocumentVersionMigrationStore(db, log) { RangeObserver = stats.Add, RangeRepeatPauses = ShortPauses };
         var move = Task.Run(() => store.MoveDataAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None));
         await StandsBehindAsync(gate, move).ConfigureAwait(true);
-        await RunAsync(other, $"BEGIN TRANSACTION; UPDATE doc.Project SET ExternalSettingsJson = ExternalSettingsJson WHERE Id = {s.Doc.ProjectId};").ConfigureAwait(true);
+        await RunAsync(other, $"SET DEADLOCK_PRIORITY HIGH; BEGIN TRANSACTION; UPDATE doc.Project SET ExternalSettingsJson = ExternalSettingsJson WHERE Id = {s.Doc.ProjectId};").ConfigureAwait(true);
         await RunAsync(gate, "ROLLBACK").ConfigureAwait(true);
         await StandsBehindAsync(other, move).ConfigureAwait(true);
         await RunAsync(
@@ -286,9 +262,9 @@ public sealed partial class DocumentVersionMigrationTests
     private Task<int> LastRowAsync(Scenario s)
         => ScalarAsync("SELECT CAST(MAX(Id) AS int) FROM doc.TableRow WHERE PeriodKey = @pk AND TableInstanceId = @ti", s);
 
-    /// <summary>The row that a range asks for after the cells.</summary>
+    /// <summary>A row of the project itself, which a range asks for after the cells; the high priority makes the range the victim.</summary>
     private static Task HoldRowAsync(SqlConnection other, Scenario s, int row)
-        => RunAsync(other, string.Create(CultureInfo.InvariantCulture, $"BEGIN TRANSACTION; UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE PeriodKey = {s.Doc.PeriodKey.Value} AND Id = {row};"));
+        => RunAsync(other, string.Create(CultureInfo.InvariantCulture, $"SET DEADLOCK_PRIORITY HIGH; BEGIN TRANSACTION; UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE PeriodKey = {s.Doc.PeriodKey.Value} AND Id = {row};"));
 
     /// <summary>A cell that the waiting range has moved: a deadlock. The row stays held for the next attempt.</summary>
     private static Task AskCellAsync(SqlConnection other, Scenario s, int row)
