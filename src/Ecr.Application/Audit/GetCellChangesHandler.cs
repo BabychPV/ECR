@@ -740,17 +740,14 @@ public sealed class GetCellChangesHandler(
             // взагалі), лише ПОТІМ межі читання S6. Навпаки — і запит без права
             // на прихованій колонці отримав би «порожньо» замість 403, тобто
             // відповідь залежала б від заборони, а не від права.
+            //
+            // The right is that of the document, as in the grid and in the journal of a sheet: from a role in the project, or for a
+            // participant (D-443) from the grant in this very document. What of it is shown is decided by the limits below.
             if (!PermissionCheck.IsGranted(profile, Permission)
-                && await access.DocumentProjectIdAsync(id, ct).ConfigureAwait(false) is { } projectId
-                && !PermissionCheck.IsGrantedIn(profile, CellHistoryPermission, projectId))
+                && await access.DocumentProjectIdAsync(id, ct).ConfigureAwait(false) is { } projectId)
             {
-                throw new AccessDeniedException(
-                    "ECR-AUTH-0403", $"Permission {CellHistoryPermission} required.",
-                    new Dictionary<string, object?>
-                    {
-                        ["messageKey"] = "err.ECR-AUTH-0403.permission",
-                        ["permission"] = CellHistoryPermission,
-                    });
+                await Documents.DocumentVisibility
+                    .RequireInDocumentAsync(access, profile, id, projectId, CellHistoryPermission, ct).ConfigureAwait(false);
             }
 
             // ⛔ S6 (ФВ-6.6): історія комірки віддає СТАРІ й НОВІ значення —
