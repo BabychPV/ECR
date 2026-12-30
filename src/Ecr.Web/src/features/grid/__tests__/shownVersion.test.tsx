@@ -15,6 +15,7 @@ import { planPastedCells } from '../pastePlan';
 import { editsToSaveAgain, markPendingRejected, openDocument, pendingRejections, pendingSlice, putPendingEdit, resetPending, sendableEdits } from '../pendingStore';
 import { seedSlice } from '../paging/__tests__/paging.fixtures';
 import { computedEditsOf } from '../saveErrors';
+import { onSeen, seenCellOf } from '../seenBasis';
 import { useAddRow } from '../useAddRow';
 import { useCellStyles } from '../useCellStyles';
 import { useDeleteRow } from '../useDeleteRow';
@@ -27,8 +28,9 @@ const Former = 10;
 const Now = 11;
 
 vi.mock('@revolist/react-datagrid', () => ({
-  RevoGrid: (props: { onAfteredit?: (event: { detail: unknown }) => void }) => (
+  RevoGrid: (props: { onAfteredit?: (event: { detail: unknown }) => void; onBeforeeditstart?: (event: object) => void }) => (
     <>
+      <button type="button" onClick={() => props.onBeforeeditstart?.({ detail: { prop: 'C2', model: { __rowKey: 'r1' } }, preventDefault: () => undefined })}>open editor beside</button>
       <button type="button" onClick={() => props.onAfteredit?.({ detail: { prop: 'C1', model: { __rowKey: 'r1' }, val: '7' } })}>type</button>
       <button type="button" onClick={() => props.onAfteredit?.({ detail: { prop: 'C2', model: { __rowKey: 'r1' }, val: '8' } })}>type beside</button>
     </>
@@ -81,6 +83,20 @@ describe('F381: the version an edit was typed under', () => {
     expect(summary).toContain('grid.typedBeforeMove');
     expect(computedEditsOf(sliceOf(), [edit(Former)]).send).toHaveLength(1);
     expect(computedEditsOf(sliceOf(Now), [edit()]).send).toHaveLength(1);
+  });
+
+  it('is that of the moment the editor opened, whatever has been read under it since', () => {
+    const under = (seen: TableSliceDto, now: TableSliceDto, raw = '7'): PendingEdit | undefined => {
+      const opened = seenCellOf(seen, 'r1', 'C1', undefined);
+      const captured = captureEdit(now, { ...signal, raw });
+
+      return captured === null ? undefined : onSeen(now, captured, opened)?.pending;
+    };
+    const otherNumber = { ...sliceOf(Now), rows: [{ ...sliceOf(Now).rows[0]!, cells: { C1: '5', C2: '2' }, rowVersion: 'v2' }] } as TableSliceDto;
+
+    expect(under(sliceOf(Former), sliceOf(Now))?.shownVersion).toBe(Former);
+    expect(under(sliceOf(Former), otherNumber)).toMatchObject({ shownVersion: Former, before: '1', baseVersion: 'v1' });
+    expect(under(sliceOf(Now), sliceOf(Now))?.shownVersion).toBe(Now);
   });
 
   it('is renewed by «save again» only for what was held because of the move', () => {
@@ -220,5 +236,21 @@ describe('F381: the grid of a page left open across a move', () => {
     await waitFor(() => expect(pendingSlice(4, 202609).size).toBe(0), { timeout: 5_000 });
     expect(sent.at(-1)?.templateVersionId).toBe(Now);
     expect(sent.at(-1)?.rows[0]?.cells.map((cell) => cell.columnCode)).toEqual(['C1']);
+  });
+
+  it('keeps the former version on a number whose editor was open while the table was read anew', async () => {
+    const sent = open(true);
+    fireEvent.click(await screen.findByRole('button', { name: 'open editor beside' }));
+    fireEvent.click(screen.getByRole('button', { name: 'type' }));
+    // The refusal of the first number makes the page read itself anew: the step back is gone, so the columns are of the new version.
+    await waitFor(() => expect(pendingRejections(4, 202609).get('r1:C1')?.former).toBe(true), { timeout: 5_000 });
+    await waitFor(() => expect(screen.getByRole('button', { name: /grid\.undo/ }).hasAttribute('disabled')).toBe(true), { timeout: 5_000 });
+
+    fireEvent.click(screen.getByRole('button', { name: 'type beside' }));
+    expect(pendingSlice(4, 202609).get('r1:C2')).toMatchObject({ value: '8', shownVersion: Former });
+    flushAutosave();
+    await waitFor(() => expect(pendingRejections(4, 202609).get('r1:C2')?.former).toBe(true), { timeout: 5_000 });
+    expect(sent.map((request) => request.templateVersionId)).toEqual([Former]);
+    expect(pendingSlice(4, 202609).get('r1:C2')?.value).toBe('8');
   });
 });
