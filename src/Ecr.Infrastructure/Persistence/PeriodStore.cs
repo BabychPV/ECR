@@ -323,11 +323,17 @@ public sealed class PeriodStore(
     /// lock and keeps it to the end of the transaction. The document's own exception ("the month is open for this document") is
     /// held too: closing it by hand, or by its expiry, changes only that row and leaves the period's one alone. Both closings
     /// take the period row first or not at all and take no sheet - no cycle.
+    /// <para>
+    /// A job is also asked here whether its document lock is still held: this is the one place that every write transaction of a
+    /// recalculation passes once, after it has waited for the sheets (<see cref="Jobs.RecalculationDocumentLock.EnsureStillHeldAsync"/>).
+    /// </para>
     /// <para>Where a closed month may be written anyway, closing changes nothing for the writer: a plain read, no lock.</para>
     /// </remarks>
     public async Task<RecalculationWriteDenial> HoldForRecalculationAsync(
         long documentId, int periodKey, bool allowClosed, CancellationToken ct)
     {
+        await Jobs.RecalculationDocumentLock.EnsureStillHeldAsync(db, documentId, ct).ConfigureAwait(false);
+
         var now = clock?.UtcNow ?? default;
         IQueryable<Period> held = allowClosed
             ? db.Periods.Where(p => p.PeriodKeyValue == periodKey

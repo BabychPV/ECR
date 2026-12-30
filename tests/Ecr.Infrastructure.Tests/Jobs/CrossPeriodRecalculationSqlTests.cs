@@ -82,6 +82,73 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
         Assert.Equal([202603, May, July], progress.Periods);
     }
 
+    /// <summary>
+    /// Somebody has written the same number into May since the pass worked it out: the pass writes nothing there, and still names
+    /// the month as changed - the documents that read it hear of it from nobody else.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "WW-03")]
+    public async Task A_month_with_the_same_number_written_meanwhile_is_told_and_not_written_again()
+    {
+        var world = await ArrangeAsync();
+        var progress = await RunJobAsync(
+            world, [],
+            new FormulaRecalculationRequest(
+                world.Doc.TableInstanceId, 202603, [new DirtyCell(world.Doc.RowIds[0], world.Doc.ColumnDefIds[1])]),
+            period => period != May
+                ? Task.CompletedTask
+                : ExecuteAsync(
+                    $"UPDATE doc.CellValue SET ValueNumeric = 30 WHERE PeriodKey = {May} AND ColumnDefId = {world.Doc.ColumnDefIds[2]} "
+                    + $"AND TableDefId = {world.Doc.TableDefId}"));
+
+        Assert.Equal(30m, await OutputAsync(world, May));
+        Assert.Equal(2, progress.Written);
+        Assert.Equal([202603, May, July], progress.Periods);
+    }
+
+    /// <summary>
+    /// The document lock is lost when May is about to be written and July still waits for its turn. March is committed, so the
+    /// repeated job of the edit finds it unchanged and leads nowhere: both months have to be queued, each once, and a lost lock
+    /// is no failure of May, whose chain must not get shorter by it.
+    /// </summary>
+    /// <remarks>Mutation: no <c>catch (JobDeferredException)</c> in the job - May is queued with one more hop.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "WW-03")]
+    public async Task A_lock_lost_before_the_second_month_queues_it_and_every_later_one()
+    {
+        var world = await ArrangeAsync();
+        var asked = new List<int>();
+        var enqueued = new List<(string Target, string Payload)>();
+        await Assert.ThrowsAsync<JobDeferredException>(() => RunJobAsync(
+            world, enqueued,
+            new FormulaRecalculationRequest(
+                world.Doc.TableInstanceId, 202603, [new DirtyCell(world.Doc.RowIds[0], world.Doc.ColumnDefIds[1])]),
+            period =>
+            {
+                asked.Add(period);
+                return period == May
+                    ? LockSessions.EndAsync(sql.ConnectionString, RecalculationDocumentLock.Resource(world.Doc.DocumentId))
+                    : Task.CompletedTask;
+            }));
+
+        Assert.Equal([202603, May], asked);
+        Assert.Equal(
+            (30m, StaleOutput, StaleOutput),
+            (await OutputAsync(world, 202603), await OutputAsync(world, May), await OutputAsync(world, July)));
+        Assert.Equal([(May, 1), (July, 1)], enqueued.Select(e => MonthAndHops(e.Payload)).Order());
+
+        static (int Month, int Hops) MonthAndHops(string payload)
+        {
+            using var job = JsonDocument.Parse(payload);
+            var source = Assert.Single(job.RootElement.GetProperty("Cells").EnumerateArray());
+            return (job.RootElement.GetProperty("PeriodKey").GetInt32(), source.GetProperty("Hops").GetInt32());
+        }
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -371,7 +438,8 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
     }
 
     private async Task<CapturingJobProgress> RunJobAsync(
-        World world, List<(string Target, string Payload)> enqueued, FormulaRecalculationRequest request)
+        World world, List<(string Target, string Payload)> enqueued, FormulaRecalculationRequest request,
+        Func<int, Task>? beforeWrite = null)
     {
         await using var db = world.Builder.CreateContext();
 
@@ -392,7 +460,7 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
 
         // ✎ B79: журнал і годинник — як у DI (позначка «перераховано після подання»).
         var job = new FormulaRecalculationJob(
-            Formulas(db, world), db, fanOut, periods, logger: null, audit: new AuditWriter(db), clock: new TestClock(Now));
+            Formulas(db, world, beforeWrite), db, fanOut, periods, logger: null, audit: new AuditWriter(db), clock: new TestClock(Now));
         var progress = new CapturingJobProgress();
         await job.ExecuteAsync(request, progress, CancellationToken.None);
 
@@ -448,7 +516,7 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
         return new World(builder, doc);
     }
 
-    private static IPeriodStore Periods(World world, EcrDbContext? writeCheck = null)
+    private static IPeriodStore Periods(World world, EcrDbContext? writeCheck = null, Func<int, Task>? beforeWrite = null)
     {
         var periods = Substitute.For<IPeriodStore>();
         if (writeCheck is not null)
@@ -456,7 +524,16 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
             // The check of the write transaction - the real store on the writer's own context.
             var real = new PeriodStore(writeCheck, new TestClock(Now));
             periods.HoldForRecalculationAsync(world.Doc.DocumentId, Arg.Any<int>(), Arg.Any<bool>(), Arg.Any<CancellationToken>())
-                .Returns(call => real.HoldForRecalculationAsync(world.Doc.DocumentId, call.ArgAt<int>(1), call.ArgAt<bool>(2), call.ArgAt<CancellationToken>(3)));
+                .Returns(async call =>
+                {
+                    if (beforeWrite is not null)
+                    {
+                        await beforeWrite(call.ArgAt<int>(1));
+                    }
+
+                    return await real.HoldForRecalculationAsync(
+                        world.Doc.DocumentId, call.ArgAt<int>(1), call.ArgAt<bool>(2), call.ArgAt<CancellationToken>(3));
+                });
         }
         periods.FindPeriodBoundsAsync(world.Doc.DocumentId, Arg.Any<int>(), Arg.Any<CancellationToken>())
             .Returns(new PeriodBounds(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31)));
@@ -508,7 +585,7 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
         return versions;
     }
 
-    private static RecalculationService Formulas(EcrDbContext db, World world)
+    private static RecalculationService Formulas(EcrDbContext db, World world, Func<int, Task>? beforeWrite = null)
     {
         var bulk = new BulkCellLoader(db.Database.GetConnectionString()!, 1000);
         var clock = new TestClock(Now);
@@ -521,7 +598,7 @@ public sealed class CrossPeriodRecalculationSqlTests(SqlServerFixture sql)
             .Returns(new Dictionary<string, ExpressionValue>());
 
         return new RecalculationService(
-            new NormalizedCellStore(db), new RowStore(db, bulk, clock), Periods(world, db), Metadata(world.Doc),
+            new NormalizedCellStore(db), new RowStore(db, bulk, clock), Periods(world, db, beforeWrite), Metadata(world.Doc),
             Versions(world), new RealFormulaEngine(), units, Substitute.For<IRegistryStore>(), headers,
             new AuditWriter(db), clock, new UnitOfWork(db), new SheetEditGate(db));
     }

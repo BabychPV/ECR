@@ -84,7 +84,10 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
                        return false;
                    }
 
-                   texts.Enqueue((command.CommandText ?? string.Empty, command.Transaction is not null));
+                   // Each write transaction asks once whether the job still holds the document. The lock has a connection of its own, so this
+                   // part of the write is the only one without the transaction.
+                   var text = command.CommandText ?? string.Empty;
+                   texts.Enqueue((text, command.Transaction is not null || text.Contains("APPLOCK_MODE", StringComparison.Ordinal)));
                    return true;
                }))
         {

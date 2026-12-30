@@ -1,4 +1,5 @@
 // tests/Ecr.Api.Tests/RegistryEditOnlyMonthStaleTests.CopiesBusy.cs
+using System.Collections.Concurrent;
 using System.Globalization;
 using System.Reflection;
 using System.Runtime.CompilerServices;
@@ -64,6 +65,18 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
     public Task A_reader_month_whose_copy_fails_keeps_no_later_month_on_the_old_number()
         => TheThirdMonthFollowsAsync(copyFails: new StrongBox<bool>(), markFails: null);
 
+    /// <summary>
+    /// The same three months; the document lock is lost after the original of month two is committed and before its copy. The third month hears of month
+    /// two only then: it is queued like month two itself, and the job that has no lock any more doesn't calculate it.
+    /// </summary>
+    /// <remarks>Mutation: the job puts off the waiting months before it tells what is committed - it goes on to the third month.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-copy-reads-edited-sheet")]
+    public Task A_reader_month_that_loses_the_lock_before_its_copy_leaves_the_later_month_to_the_queue()
+        => TheThirdMonthFollowsAsync(copyFails: new StrongBox<bool>(), markFails: null, lockLost: true);
+
     /// <summary>The same three months; month two is written, and the mark of its submitted sheet fails once, as when the server picks it as a deadlock victim.</summary>
     /// <remarks>Mutation: tell once - the third month keeps 21, and sheet A of month two has no mark.</remarks>
     [Fact]
@@ -105,8 +118,9 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
     /// <param name="markFails">The mark of month two fails once.</param>
     /// <param name="stop">Cancels the job where the mark would fail; it isn't run again.</param>
     /// <param name="closed">Month two is closed for input and has no submitted sheet.</param>
+    /// <param name="lockLost">The copy cannot be written because the job has lost the document lock.</param>
     private async Task TheThirdMonthFollowsAsync(
-        StrongBox<bool>? copyFails, StrongBox<bool>? markFails, CancellationTokenSource? stop = null, bool closed = false)
+        StrongBox<bool>? copyFails, StrongBox<bool>? markFails, CancellationTokenSource? stop = null, bool closed = false, bool lockLost = false)
     {
         var s = await ArrangeAsync(rowCount: 1, indirect: true).ConfigureAwait(true);
         var b = await AddReaderSheetAsync(s).ConfigureAwait(true);
@@ -131,7 +145,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
             {
                 if (copyFails is not null)
                 {
-                    FailingCopies(services, copyFails);
+                    FailingCopies(services, copyFails, lockLost);
                 }
 
                 if (markFails is not null)
@@ -174,8 +188,19 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         if ((copyFails ?? markFails) is { } failing)
         {
             failing.Value = true;
+            var written = new ConcurrentQueue<int>();
+            CopyThatFails.MonthsOfThisRun.Value = written;
             var error = await Record.ExceptionAsync(() => RunEditAsync(app, payload, stop?.Token ?? CancellationToken.None)).ConfigureAwait(true);
-            Assert.True(copyFails is null ? !failing.Value : error is InvalidOperationException, $"nothing has failed: {error}");
+            CopyThatFails.MonthsOfThisRun.Value = null;
+            Assert.True(
+                copyFails is null ? !failing.Value : lockLost ? error is JobDeferredException : error is InvalidOperationException, $"nothing has failed: {error}");
+            if (lockLost)
+            {
+                // The third month reads month one too and has its turn for that before; what counts is that it has none after month two.
+                var afterTheLoss = written.SkipWhile(m => m != two.PeriodKey).Distinct().ToList();
+                Assert.Equal([two.PeriodKey], afterTheLoss);
+            }
+
             failing.Value = false;
             Assert.Equal(2 * Input, await NumberAsync(two, s.IndirectColumnId.Value).ConfigureAwait(true));
             if (stop is not null)
@@ -377,14 +402,14 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         }
     }
 
-    private static void FailingCopies(IServiceCollection services, StrongBox<bool> failing)
+    private static void FailingCopies(IServiceCollection services, StrongBox<bool> failing, bool lockLost = false)
     {
         var registered = services.Last(d => d.ServiceType == typeof(ISheetEditGate));
         services.Remove(registered);
         services.AddScoped(sp => CopyThatFails.Wrap(
             (ISheetEditGate)(registered.ImplementationFactory?.Invoke(sp)
                              ?? ActivatorUtilities.CreateInstance(sp, registered.ImplementationType!)),
-            failing));
+            failing, lockLost));
     }
 
     /// <summary>The second value of C2 is stored; the job of that edit is run by the test.</summary>
@@ -478,15 +503,20 @@ internal class CopyThatFails : DispatchProxy
 {
     public const string Text = "a copy that fails";
 
+    /// <summary>The months whose sheets were entered by the run of the test itself; jobs of the queue don't see it.</summary>
+    public static readonly AsyncLocal<ConcurrentQueue<int>?> MonthsOfThisRun = new();
+
     private ISheetEditGate _inner = null!;
     private StrongBox<bool> _failing = null!;
+    private bool _lockLost;
 
-    public static ISheetEditGate Wrap(ISheetEditGate inner, StrongBox<bool> failing)
+    public static ISheetEditGate Wrap(ISheetEditGate inner, StrongBox<bool> failing, bool lockLost)
     {
         var proxy = Create<ISheetEditGate, CopyThatFails>();
         var self = (CopyThatFails)(object)proxy;
         self._inner = inner;
         self._failing = failing;
+        self._lockLost = lockLost;
         return proxy;
     }
 
@@ -494,11 +524,26 @@ internal class CopyThatFails : DispatchProxy
     protected override object? Invoke(MethodInfo? targetMethod, object?[]? args)
     {
         ArgumentNullException.ThrowIfNull(targetMethod);
+        if (MonthsOfThisRun.Value is { } months)
+        {
+            foreach (var month in (args ?? []).SelectMany(MonthsOf))
+            {
+                months.Enqueue(month);
+            }
+        }
+
         if (_failing.Value && targetMethod.Name is nameof(ISheetEditGate.EnterCopyEditAsync) or nameof(ISheetEditGate.EnterCopyEditNoWaitAsync))
         {
-            throw new InvalidOperationException(Text);
+            throw _lockLost ? new JobDeferredException(TimeSpan.Zero, Text) : new InvalidOperationException(Text);
         }
 
         return targetMethod.Invoke(_inner, args);
     }
+
+    private static IEnumerable<int> MonthsOf(object? argument) => argument switch
+    {
+        PeriodKey period => [period.Value],
+        IEnumerable<SheetPeriod> sheets => sheets.Select(s => s.PeriodKey),
+        _ => [],
+    };
 }

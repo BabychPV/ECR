@@ -2139,6 +2139,43 @@ public sealed partial class RecalculationService(
 
             await EnsureStillWithoutFormulaAsync(pending, token).ConfigureAwait(false);
 
+            void NoteSubmitted(long target, IReadOnlyList<CellRecord> records)
+            {
+                var sheetKey = sheetOfInstance[target];
+                if (annualWritable is null || !annualSheets!.Contains(sheetKey))
+                {
+                    if (submittedSheets?.Contains(sheetKey) == true)
+                    {
+                        submittedNow!.Add(sheetKey);
+                    }
+
+                    return;
+                }
+
+                // ✎ B79: зміна поданого числа тут теж мусить дати позначку. Не-місячна комірка — усім поданим
+                // місяцям року; місячна (C_M01, таблиця поза маршрутизацією) — поданому періоду прогону.
+                var annualColumns = NonMonthRoutedColumns(target, instances, tables);
+                if (records.Any(c => annualColumns.Contains(c.Address.ColumnDefId)
+                                     && RowPeriodOf(target, c.TableDefId, c.Address.TableRowId) is null))
+                {
+                    NoteAnnualWrite(sheetKey);
+                }
+
+                if (yearNow is not null && rowMonths is not null)
+                {
+                    yearNow.UnionWith(records
+                        .Select(c => RowPeriodOf(target, c.TableDefId, c.Address.TableRowId)).OfType<int>().Distinct()
+                        .Where(m => monthStates!.GetValueOrDefault((sheetKey.SheetDefId, m)) == Domain.Enums.DocumentStatus.Submitted)
+                        .Select(m => (m, sheetKey.SheetDefId)));
+                }
+
+                if (submittedSheets?.Contains(sheetKey) == true
+                    && records.Any(c => !annualColumns.Contains(c.Address.ColumnDefId)))
+                {
+                    submittedNow!.Add(sheetKey);
+                }
+            }
+
             // ⛔ O2 (ФВ-9.8, замір I2). Доти тіло нижче виконувалося НА КОЖЕН
             // екземпляр: `ReadCellsAsync` → `MERGE doc.CellValue` →
             // `INSERT aud.CellChange`, тобто 3 × N_таблиць звернень на
@@ -2173,29 +2210,6 @@ public sealed partial class RecalculationService(
                     if (allowed.Count > 0)
                     {
                         batch.Add((target, allowed));
-
-                        // ✎ B79: зміна поданого числа тут теж мусить дати позначку (доти ця гілка виходила раніше, і
-                        // подані аркуші відкритого якоря в набір не потрапляли зовсім). Не-місячна комірка — усім поданим
-                        // місяцям року; місячна (C_M01, таблиця поза маршрутизацією) — поданому періоду прогону.
-                        if (allowed.Exists(c => annualColumns.Contains(c.Address.ColumnDefId)
-                                                && RowPeriodOf(target, c.TableDefId, c.Address.TableRowId) is null))
-                        {
-                            NoteAnnualWrite(sheetKey);
-                        }
-
-                        if (yearNow is not null && rowMonths is not null)
-                        {
-                            yearNow.UnionWith(allowed
-                                .Select(c => RowPeriodOf(target, c.TableDefId, c.Address.TableRowId)).OfType<int>().Distinct()
-                                .Where(m => monthStates!.GetValueOrDefault((sheetKey.SheetDefId, m)) == Domain.Enums.DocumentStatus.Submitted)
-                                .Select(m => (m, sheetKey.SheetDefId)));
-                        }
-
-                        if (submittedSheets?.Contains(sheetKey) == true
-                            && allowed.Exists(c => !annualColumns.Contains(c.Address.ColumnDefId)))
-                        {
-                            submittedNow!.Add(sheetKey);
-                        }
                     }
 
                     continue;
@@ -2207,16 +2221,10 @@ public sealed partial class RecalculationService(
                 }
 
                 batch.Add((target, [.. cells.Values]));
-
-                if (submittedSheets?.Contains(sheetKey) == true)
-                {
-                    submittedNow!.Add(sheetKey);
-                }
-
             }
 
-            applied = batch.Sum(item => item.Records.Count);
-
+            // What this pass found changed, also when somebody has written the same number since: the readers in other months are
+            // found from it, and a submission does not follow them.
             if (changedNow is not null)
             {
                 changedNow.Clear();
@@ -2237,12 +2245,20 @@ public sealed partial class RecalculationService(
 
             if (batch.Count > 0)
             {
-                await WriteBatchAsync(
+                var written = await WriteBatchAsync(
                     instance.DocumentId, batch, rowKeyByRowIdByInstance, RecordIsLate, now, token, overridesActive,
                     SubmitCorrelationOf(heldSheet)
                         ?? (pending.StartedAt is { } startedAt ? Calculations.CalculationMark.Of(periodKey.Value, startedAt) : null),
                     switchMarks, pending.LeavesLateRowsOut, pending.WithoutFormula?.Cells)
                     .ConfigureAwait(false);
+
+                // Counted and marked "recalculated after submission" is only what was really written: a submission that calculated
+                // the same number while this pass waited for its sheet has left nothing to change.
+                applied = written.Sum(item => item.Records.Count);
+                foreach (var (target, records) in written)
+                {
+                    NoteSubmitted(target, records);
+                }
             }
 
             if (pending.WithoutFormula is { } gone)
@@ -2520,9 +2536,9 @@ public sealed partial class RecalculationService(
     /// до запису — те саме, що читати перед кожним
     /// (<c>RecalculationBatchWriteTests</c>, побайтне порівняння з поштучним).
     /// </remarks>
-    private async Task WriteBatchAsync(
+    private async Task<List<(long Target, IReadOnlyList<CellRecord> Records)>> WriteBatchAsync(
         long documentId,
-        IReadOnlyList<(long Target, IReadOnlyList<CellRecord> Records)> batch,
+        List<(long Target, IReadOnlyList<CellRecord> Records)> batch,
         Dictionary<long, Dictionary<long, string>> rowKeyByRowIdByInstance,
         Func<long, CellRecord, bool> isLateEdit,
         DateTime now,
@@ -2551,10 +2567,10 @@ public sealed partial class RecalculationService(
                 var unlocked = batch
                     .Select(item => (item.Target, Records: (IReadOnlyList<CellRecord>)[.. item.Records.Where(r => !locked.Contains(r.Address))]))
                     .Where(item => item.Records.Count > 0)
-                    .ToArray();
-                if (unlocked.Length == 0)
+                    .ToList();
+                if (unlocked.Count == 0)
                 {
-                    return;
+                    return [];
                 }
 
                 batch = unlocked;
@@ -2565,14 +2581,26 @@ public sealed partial class RecalculationService(
             .ReadCellsAsync([.. batch.SelectMany(item => item.Records.Select(r => r.Address))], ct)
             .ConfigureAwait(false);
 
+        // Compared once more, with the values as they are under the sheet's lock: the pass compared with what it had read before it
+        // waited, and a submission may have written the same numbers since. The whole value is compared, not only the number:
+        // typed or calculated, the unit, empty or missing. The state of formula errors is written apart, whatever is left here.
+        batch = [.. batch
+            .Select(item => (item.Target, Records: (IReadOnlyList<CellRecord>)
+                [.. item.Records.Where(r => !CellValueComparison.AreEqual(previous.GetValueOrDefault(r.Address), r.Value))]))
+            .Where(item => item.Records.Count > 0)];
+        if (batch.Count == 0)
+        {
+            return batch;
+        }
+
         // The journal goes first: it needs only the old values, already read, and locks nothing an edit asks for. The rows and the
         // cells are held from the write below to the commit, so an edit of them no longer waits for the journal too. One transaction:
         // the values and the journal are committed or rolled back together, whatever their order.
         await cellStore.LimitLockWaitAsync(ct).ConfigureAwait(false);
 
         // ⛔ `DAT-02` п. 2: аудит пишеться рівно по `Records`, тобто по тому,
-        // що ПІШЛО в `upserts`. Фільтр незміненого стоїть в `Evaluate` — до
-        // того, як комірка потрапить у цей список, — саме тому, щоб журнал і
+        // що ПІШЛО в `upserts`. Фільтр незміненого стоїть в `Evaluate` і вище (під
+        // блокуванням) — до того, як комірка потрапить у цей список, — щоб журнал і
         // сховище не могли розійтися: другого переліку, який довелося б
         // тримати в тому самому стані, тут немає.
         await audit.WriteCellChangesAsync(
@@ -2641,6 +2669,7 @@ public sealed partial class RecalculationService(
                         ],
                     })],
             ct).ConfigureAwait(false);
+        return batch;
     }
 
     /// <summary>

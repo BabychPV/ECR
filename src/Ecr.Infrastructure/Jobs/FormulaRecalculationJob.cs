@@ -316,6 +316,20 @@ public sealed partial class FormulaRecalculationJob(
                     await TellCommittedAsync().ConfigureAwait(false);
                     continue;
                 }
+                catch (JobDeferredException lost)
+                {
+                    // The document lock is gone (its session ended): another job may already calculate the document. Nothing of this
+                    // write is committed; this month and those after it wait for the lock with the job.
+                    deferral ??= lost;
+                    postponed.Add((slot, item));
+                    db.ChangeTracker.Clear();
+                    await TellCommittedAsync().ConfigureAwait(false);
+
+                    // After the telling: it may add the months that read what was committed, and without the lock they would be calculated for nothing.
+                    postponed.AddRange(work.Select(p => (p.Key, p.Value)));
+                    work.Clear();
+                    continue;
+                }
                 catch (Exception ex) when (ex is not OperationCanceledException && !ct.IsCancellationRequested)
                 {
                     // Any other error (a deadlock, a copy that can't be written) may come after the original was committed too: that is told, the job fails.
@@ -337,7 +351,9 @@ public sealed partial class FormulaRecalculationJob(
 
                 written += periodWritten;
                 passedPeriods.Add(slot);
-                if (periodWritten > 0)
+                // A submission may have written the same numbers while this pass waited for its sheet: nothing is left to write, and
+                // the documents that read this one hear of the change all the same - the submission does not tell them.
+                if (periodWritten > 0 || changed.Any(c => !inputColumns.Contains(c)))
                 {
                     writtenPeriods.Add(slot);
                 }

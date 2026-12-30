@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/SqlDistributedLockTests.cs
 using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -50,6 +51,30 @@ public sealed class SqlDistributedLockTests(SqlServerFixture sql)
         // теж спрацювало б, але перевіряємо саме контракт DisposeAsync.
         await using var second = await SqlDistributedLock.TryAcquireAsync(sql.ConnectionString, resource, CancellationToken.None);
         Assert.NotNull(second);
+    }
+
+    /// <summary>
+    /// The session of the lock ends and somebody asks whether it is held: the client closes the connection. Giving the lock back
+    /// afterwards is silent, or the holder would stop with that error in place of its own reason.
+    /// </summary>
+    /// <remarks>Mutation: <c>DisposeAsync</c> lets the error of the closed connection out - this test fails with it.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_lock_whose_session_ended_is_not_held_and_is_given_back_without_an_error()
+    {
+        var resource = $"test-{Guid.NewGuid():N}";
+
+        // Without the silent reconnect the question always meets the broken connection, not only when the client has noticed it.
+        var noReconnect = new SqlConnectionStringBuilder(sql.ConnectionString) { ConnectRetryCount = 0 }.ConnectionString;
+        var held = await SqlDistributedLock.TryAcquireAsync(noReconnect, resource, CancellationToken.None);
+        Assert.NotNull(held);
+        Assert.True(await held!.IsHeldAsync(CancellationToken.None));
+
+        await LockSessions.EndAsync(sql.ConnectionString, resource);
+
+        Assert.False(await held.IsHeldAsync(CancellationToken.None));
+        Assert.Null(await Record.ExceptionAsync(async () => await held.DisposeAsync()));
     }
 
     [Fact]

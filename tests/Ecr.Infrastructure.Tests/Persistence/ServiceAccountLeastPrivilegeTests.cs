@@ -281,6 +281,22 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
         Assert.Equal("FK_TableRow_Instance", name);
     }
 
+    /// <summary>The lock of a recalculation and the question whether it is still held need no right of their own.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-9.4")]
+    public async Task The_service_takes_the_lock_of_a_recalculation_and_asks_whether_it_is_held()
+    {
+        await using var db = database.LowPrivContext();
+
+        await using var held = await SqlDistributedLock.TryAcquireAsync(
+            db.Database.GetConnectionString()!, $"ecr:test:{Guid.NewGuid():N}", CancellationToken.None);
+
+        Assert.NotNull(held);
+        Assert.True(await held.IsHeldAsync(CancellationToken.None));
+    }
+
     /// <summary>
     /// fx-approved-month-mark: the stamp of the kept answer lists the partitions of the journal. The service account sees the same
     /// ones as the owner; an account whose metadata is hidden still gets the stamp, the slow way, and not an empty one.
