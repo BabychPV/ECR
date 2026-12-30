@@ -17,6 +17,9 @@ public sealed partial class DocumentDeletionOwnKeysTests
     private const int OwnValues = 30;
     private const int ForeignValues = 20_000;
 
+    /// <summary>The foreign value that <see cref="ValuesAsync"/> stores first (its number divides by 100).</summary>
+    private const int FirstStored = 100 - OwnValues;
+
     private static readonly DateTime From = new(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc);
 
     /// <summary>A large document goes in parts of one transaction: the server never swaps the row locks for the lock of a whole table.</summary>
@@ -67,7 +70,8 @@ public sealed partial class DocumentDeletionOwnKeysTests
     /// <summary>The values from PI and those that wait for an approved month: the deletion takes its own and goes past the locked ones of others.</summary>
     /// <remarks>
     /// Before: the values of the row windows were looked for by a scan of the period with locks of update.
-    /// MUTATION: delete the window values by their table instead of their ids - it waits, red.
+    /// The locked value of the other project is stored before the own ones: a scan for an id ends at the row it has found.
+    /// MUTATION: <c>INDEX (PK_RowWindowValue), FORCESCAN</c> instead of the seek of the window values, or FORCESCAN by instance - it waits, red.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -80,7 +84,7 @@ public sealed partial class DocumentDeletionOwnKeysTests
         {
             await using var editor = await OpenAsync();
             await using var edit = (SqlTransaction)await editor.BeginTransactionAsync();
-            await RunAsync(editor, edit, Touch(mine, foreignTable, 1));
+            await RunAsync(editor, edit, Touch(mine, foreignTable, FirstStored, FirstStored));
 
             await using var db = Context();
             await db.Database.OpenConnectionAsync();
@@ -91,7 +95,7 @@ public sealed partial class DocumentDeletionOwnKeysTests
             Assert.Null(stopped);
 
             await RunAsync(editor, edit, "SET LOCK_TIMEOUT 5000;");
-            await RunAsync(editor, edit, Touch(mine, foreignTable, 300));
+            await RunAsync(editor, edit, Touch(mine, foreignTable, 1, 300));
             await edit.CommitAsync();
             await deletion.CommitAsync();
 
@@ -113,13 +117,13 @@ public sealed partial class DocumentDeletionOwnKeysTests
         }
     }
 
-    private static string Touch(TestDocument mine, long foreignTable, int upTo) => string.Create(CultureInfo.InvariantCulture, $"""
+    private static string Touch(TestDocument mine, long foreignTable, int from, int upTo) => string.Create(CultureInfo.InvariantCulture, $"""
         DECLARE @values TABLE (Id bigint NOT NULL PRIMARY KEY);
-        INSERT @values SELECT Id FROM ext.RowWindowValue WHERE PeriodKey = {mine.PeriodKey.Value} AND TableInstanceId BETWEEN {foreignTable} + 1 AND {foreignTable + upTo};
+        INSERT @values SELECT Id FROM ext.RowWindowValue WHERE PeriodKey = {mine.PeriodKey.Value} AND TableInstanceId BETWEEN {foreignTable + from} AND {foreignTable + upTo};
         UPDATE v SET PointCount = 2 FROM @values k JOIN ext.RowWindowValue v WITH (ROWLOCK, FORCESEEK (PK_RowWindowValue (PeriodKey, Id))) ON v.PeriodKey = {mine.PeriodKey.Value} AND v.Id = k.Id
         OPTION (LOOP JOIN);
-        UPDATE ext.CellSourceValue SET PointCount = 2 WHERE PeriodKey = {mine.PeriodKey.Value} AND TableInstanceId BETWEEN {foreignTable} + 1 AND {foreignTable + upTo};
-        UPDATE ext.WaitingCellValue SET Value = N'2' WHERE PeriodKey = {mine.PeriodKey.Value} AND TableInstanceId BETWEEN {foreignTable} + 1 AND {foreignTable + upTo};
+        UPDATE ext.CellSourceValue SET PointCount = 2 WHERE PeriodKey = {mine.PeriodKey.Value} AND TableInstanceId BETWEEN {foreignTable + from} AND {foreignTable + upTo};
+        UPDATE ext.WaitingCellValue SET Value = N'2' WHERE PeriodKey = {mine.PeriodKey.Value} AND TableInstanceId BETWEEN {foreignTable + from} AND {foreignTable + upTo};
         """);
 
     /// <summary>
