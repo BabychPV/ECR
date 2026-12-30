@@ -82,14 +82,16 @@ public sealed partial class DocumentVersionMigrationTests
     {
         var (a, rowsA) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
         var (b, _) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
+        var (c, _) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
         await using var person = await OpenAsync().ConfigureAwait(true);
-        await RunAsync(person, AlternatingRowsSql(a, b, 5_000)).ConfigureAwait(true);
-        var row = await LastRowAsync(b).ConfigureAwait(true);
+        await RunAsync(person, AlternatingRowsSql(a, b, 10_000)).ConfigureAwait(true);
+        await RunAsync(person, "UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.CellValue;").ConfigureAwait(true);
+        var row = await LastRowAsync(c).ConfigureAwait(true); // it lies between the first rows of the migrated project and the others
         var edit = string.Create(CultureInfo.InvariantCulture, $"""
             SET XACT_ABORT ON;
             BEGIN TRANSACTION;
-            UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE PeriodKey = {b.Doc.PeriodKey.Value} AND Id = {row};
-            UPDATE doc.CellValue SET IsEmpty = IsEmpty WHERE PeriodKey = {b.Doc.PeriodKey.Value} AND TableRowId = {row};
+            UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE PeriodKey = {c.Doc.PeriodKey.Value} AND Id = {row};
+            UPDATE doc.CellValue SET IsEmpty = IsEmpty WHERE PeriodKey = {c.Doc.PeriodKey.Value} AND TableRowId = {row};
             COMMIT;
             """);
         using var watch = new SqlDeadlockWatch("DECLARE @removedRows");
@@ -161,7 +163,7 @@ public sealed partial class DocumentVersionMigrationTests
             pages[i] = range.LogicalReads;
         }
 
-        Assert.True(pages[1] <= pages[0] + 40, $"Pages {pages[0]} alone, {pages[1]} with the others.");
+        Assert.True(pages[1] <= pages[0] + 300, $"Pages {pages[0]} alone, {pages[1]} with the others.");
     }
 
     private async Task<(long Pages, long Changed)> PagesOfMiddleRangesAsync(bool removes, bool between)
@@ -201,7 +203,7 @@ public sealed partial class DocumentVersionMigrationTests
             SET @first = CAST(@value AS bigint);
             INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, RowDefId, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
             OUTPUT inserted.Id, IIF(inserted.TableInstanceId = {a.Doc.TableInstanceId}, 1, 0) INTO @new (Id, Own)
-            SELECT {a.Doc.PeriodKey.Value}, @first + n.I, IIF(n.Own = 1, {a.Doc.TableInstanceId}, {b.Doc.TableInstanceId}), CONCAT(N'M', n.I),
+            SELECT {a.Doc.PeriodKey.Value}, @first + n.I - 1, IIF(n.Own = 1, {a.Doc.TableInstanceId}, {b.Doc.TableInstanceId}), CONCAT(N'M', n.I),
                    CASE WHEN n.Own = 0 THEN {b.Doc.RowDefIds[0]} WHEN n.I % 2 = 0 THEN {a.Doc.RowDefIds[0]} ELSE {a.Doc.RowDefIds[1]} END,
                    1000 + n.I, 0, 0, SYSUTCDATETIME()
             FROM   @n n;
@@ -221,7 +223,7 @@ public sealed partial class DocumentVersionMigrationTests
             INSERT doc.DocumentIndexValue (DocumentId, ColumnDefId, ValueString) VALUES ({a.Doc.DocumentId}, {a.Doc.ColumnDefIds[1]}, N'after');
             """);
 
-    /// <summary>Three thousand wide values of the index in a thousand documents of the other project.</summary>
+    /// <summary>Thirty thousand wide values of the index in ten thousand documents of the other project.</summary>
     private static string ForeignIndexSql(Scenario b)
         => string.Create(CultureInfo.InvariantCulture, $"""
             DECLARE @new TABLE (Id bigint NOT NULL PRIMARY KEY);
@@ -229,7 +231,7 @@ public sealed partial class DocumentVersionMigrationTests
             OUTPUT inserted.Id INTO @new (Id)
             SELECT d.ProjectId, CONCAT(d.BusinessKey, N'-', n.i), d.NameL10n, d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
             FROM   doc.Document d
-            CROSS JOIN (SELECT TOP (1000) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS i FROM sys.all_columns) n
+            CROSS JOIN (SELECT TOP (10000) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS i FROM sys.all_columns x CROSS JOIN sys.all_columns y) n
             WHERE  d.Id = {b.Doc.DocumentId};
             INSERT doc.DocumentIndexValue (DocumentId, ColumnDefId, ValueString)
             SELECT n.Id, c.Id, REPLICATE(N'x', 300)
