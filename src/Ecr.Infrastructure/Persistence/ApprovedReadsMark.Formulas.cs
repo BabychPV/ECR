@@ -288,7 +288,7 @@ internal static partial class ApprovedReadsMark
                 && (change.PeriodKey != target.PeriodKey || table.SheetDefId != target.SheetDefId)
                 && (change.SheetCopyId is not { } copy || copy == (table.SheetDefId == target.SheetDefId ? target.SheetCopyId ?? 0 : 0))
                 && ShowsOtherRows(change, table, target.PeriodKey, approvals)
-                && formulas.ReadsRows(target, table.Id, change.PeriodKey % 100, routed))
+                && formulas.ReadsRows(target, table.Id, change.PeriodKey % 100, routed, change.ByMonth && KeepsRowsByMonth(table, approvals)))
             {
                 first = change.At;
             }
@@ -312,8 +312,11 @@ internal static partial class ApprovedReadsMark
         private readonly Dictionary<int, Dictionary<int, ColumnRead>> _sheets;
         private readonly Dictionary<(int SheetDefId, ReaderPage Page), (int All, int Calculated, int Typed)> _months = [];
 
-        private FormulasOfVersion(Dictionary<int, Dictionary<int, ColumnRead>> sheets)
+        private readonly HashSet<int> _readOutside;
+
+        private FormulasOfVersion(Dictionary<int, Dictionary<int, ColumnRead>> sheets, HashSet<int> readOutside)
         {
+            _readOutside = readOutside;
             _sheets = [];
             foreach (var (sheet, columns) in sheets)
             {
@@ -362,14 +365,22 @@ internal static partial class ApprovedReadsMark
         public ColumnRead? Of(int sheetDefId, int columnDefId)
             => _sheets.TryGetValue(sheetDefId, out var columns) ? columns.GetValueOrDefault(columnDefId) : null;
 
+        /// <summary>Whether a formula of another table reads this one, or a formula reads it in another month: its rows are in a number elsewhere.</summary>
+        public bool IsReadOutside(int tableDefId) => _readOutside.Contains(tableDefId);
+
         /// <summary>Whether a row of the table that is gone from the month may be missing in what the approved sheet reads.</summary>
-        public bool ReadsRows(Target target, int tableDefId, int month, bool routed)
+        /// <param name="target">The approved sheet.</param>
+        /// <param name="tableDefId">Table.</param>
+        /// <param name="month">Month of the row.</param>
+        /// <param name="routed">The document is one of <see cref="SharedMonthColumns.RoutedAsync"/>.</param>
+        /// <param name="byMonth">Each month has rows of its own (<see cref="KeepsRowsByMonth"/>).</param>
+        public bool ReadsRows(Target target, int tableDefId, int month, bool routed, bool byMonth)
         {
             var page = ReaderPage.Of(target, routed);
             return _sheets.TryGetValue(target.SheetDefId, out var columns)
-                   && columns.Values.Any(c => c.TableDefId == tableDefId && c.Months(page, typed: false) is var months and not 0
-                                              && c.RowsOf(page, typed: false) is null
-                                              && (c.IsShared(page) || (months & (1 << month)) != 0));
+                   && columns.Values.Any(c => c.TableDefId == tableDefId && c.Months(page, typed: false, byMonth) is var months and not 0
+                                              && c.RowsOf(page, typed: false, byMonth) is null
+                                              && ((c.IsShared(page) && !byMonth) || (months & (1 << month)) != 0));
         }
 
         public static FormulasOfVersion Of(
@@ -381,12 +392,18 @@ internal static partial class ApprovedReadsMark
                 .ToDictionary(f => f.Id);
             var cells = new FilledCells(snapshot, YearTotals.Of(snapshot, dependencies));
             var sheets = new Dictionary<int, Dictionary<int, ColumnRead>>();
+            var readOutside = new HashSet<int>();
             foreach (var dependency in dependencies)
             {
                 if (dependency.FormulaDefId is not { } formulaId || !formulas.TryGetValue(formulaId, out var formula)
                     || dependency.TableDefId is not { } tableId || !tables.TryGetValue(tableId, out var source))
                 {
                     continue;
+                }
+
+                if (formula.TableDefId != tableId || dependency.PeriodOffset is not (null or 0))
+                {
+                    readOutside.Add(tableId);
                 }
 
                 var sheet = tables[formula.TableDefId].SheetDefId;
@@ -413,7 +430,7 @@ internal static partial class ApprovedReadsMark
                 read.ShareRows(rows);
             }
 
-            return new FormulasOfVersion(sheets);
+            return new FormulasOfVersion(sheets, readOutside);
         }
 
         /// <summary>Every month, the original and a copy, with the setting and without it.</summary>
@@ -564,17 +581,19 @@ internal static partial class ApprovedReadsMark
         /// </remarks>
         /// <param name="page">Page.</param>
         /// <param name="typed">Where a total of the year is read: only what a person typed over it counts.</param>
-        public int Months(ReaderPage page, bool typed)
-            => _edges.Keys.Aggregate(0, (months, edge) => IsTotalOfYear(edge, page) == typed ? months | MonthsOf(edge, page) : months);
+        /// <param name="byMonth">Each month has rows of its own, also in a year (<see cref="KeepsRowsByMonth"/>).</param>
+        public int Months(ReaderPage page, bool typed, bool byMonth = false)
+            => _edges.Keys.Aggregate(0, (months, edge) => IsTotalOfYear(edge, page) == typed ? months | MonthsOf(edge, page, byMonth) : months);
 
         /// <summary>The rows that the page reads, by name; <c>null</c> - any row.</summary>
         /// <param name="page">Page.</param>
         /// <param name="typed">As for <see cref="Months"/>.</param>
-        public HashSet<string>? RowsOf(ReaderPage page, bool typed)
+        /// <param name="byMonth">As for <see cref="Months"/>.</param>
+        public HashSet<string>? RowsOf(ReaderPage page, bool typed, bool byMonth = false)
         {
             HashSet<string>? all = null;
             var own = false;
-            foreach (var (_, rows) in _edges.Where(e => IsTotalOfYear(e.Key, page) == typed && MonthsOf(e.Key, page) != 0))
+            foreach (var (_, rows) in _edges.Where(e => IsTotalOfYear(e.Key, page) == typed && MonthsOf(e.Key, page, byMonth) != 0))
             {
                 if (rows is null)
                 {
@@ -606,14 +625,14 @@ internal static partial class ApprovedReadsMark
         private bool IsTotalOfYear(Edge edge, ReaderPage page)
             => edge.OfTotal && (IsShared(page) || (_setting && page.Routed && !IsOfCopy(page)));
 
-        private int MonthsOf(Edge edge, ReaderPage page)
+        private int MonthsOf(Edge edge, ReaderPage page, bool byMonth)
         {
             if (_ofYear && !page.IsCopy ? (edge.Readers & (1 << page.Month)) == 0 : !edge.OnPage)
             {
                 return 0;
             }
 
-            var shared = IsShared(page);
+            var shared = IsShared(page) && !byMonth;
             if (shared && edge.OnlyMonths != 0 && (edge.OnlyMonths & (1 << page.Month)) == 0 && !(_ofYear && !page.IsCopy))
             {
                 return 0; // A column of another month: what it reads is the same on every page, and it belongs to the page of its month.
@@ -678,7 +697,7 @@ internal static partial class ApprovedReadsMark
             }
         }
 
-        public void Add(int n, int column, Target target, ColumnRead? read, bool routed, long? rowMark)
+        public void Add(int n, int column, Target target, ColumnRead? read, bool routed, long? rowMark, bool byMonth)
         {
             if (read is null)
             {
@@ -689,11 +708,11 @@ internal static partial class ApprovedReadsMark
             var copy = read.OwnSheet ? target.SheetCopyId : null;
             foreach (var typed in new[] { false, true })
             {
-                if (read.Months(page, typed) is var months and not 0)
+                if (read.Months(page, typed, byMonth) is var months and not 0)
                 {
                     // The mark of the rows is of the original sheet.
                     _pairs.Add(new FormulaPair(
-                        n, column, months, copy ?? 0, SetOf(read.RowsOf(page, typed)), copy is null ? rowMark : null, read.TableDefId, typed));
+                        n, column, months, copy ?? 0, SetOf(read.RowsOf(page, typed, byMonth)), copy is null ? rowMark : null, read.TableDefId, typed));
                 }
             }
         }
