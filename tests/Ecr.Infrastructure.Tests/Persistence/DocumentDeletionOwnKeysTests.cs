@@ -14,10 +14,10 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// </summary>
 /// <remarks>
 /// Before: one statement over the tables read all 120,000 cells of the period, with locks of update, to delete 150.
-/// Break: a statement without the list of own keys, or without FORCESEEK - the first test names it by its plan.
+/// Break: a statement without its FORCESEEK, or by the bounds of the own keys - the first test names it by its plan.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class DocumentDeletionOwnKeysTests(SqlServerFixture sql)
+public sealed partial class DocumentDeletionOwnKeysTests(SqlServerFixture sql)
 {
     private const int OwnRows = 50;
     private const int ForeignRows = 40_000;
@@ -124,15 +124,15 @@ public sealed class DocumentDeletionOwnKeysTests(SqlServerFixture sql)
         UPDATE doc.TableRow SET ModifiedAt = SYSUTCDATETIME() WHERE PeriodKey = {other.PeriodKey.Value} AND Id = {row};
         """);
 
-    /// <summary>Two documents of two projects in one period, their rows in turn: one own row for 800 of the other, each with a style and a mark.</summary>
-    private async Task<(TestDocument Mine, TestDocument Other)> ArrangeAsync()
+    /// <summary>Two documents of two projects in one period, their rows in turn, each with a style and a mark; by default one own row for 800 of the other.</summary>
+    private async Task<(TestDocument Mine, TestDocument Other)> ArrangeAsync(int ownRows = OwnRows, int foreignRows = ForeignRows)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var mine = await builder.BuildAsync(columnCount: 3, rowCount: 1);
         var other = await builder.BuildAsync(columnCount: 3, rowCount: 1);
         await using var connection = await OpenAsync();
         await RunAsync(connection, null, string.Create(CultureInfo.InvariantCulture, $"""
-            DECLARE @step int = {(ForeignRows / OwnRows) + 1}, @all int = {ForeignRows + OwnRows}, @value sql_variant, @first bigint;
+            DECLARE @step int = {(foreignRows / ownRows) + 1}, @all int = {foreignRows + ownRows}, @value sql_variant, @first bigint;
             EXEC sys.sp_sequence_get_range @sequence_name = N'doc.TableRowSeq', @range_size = @all, @range_first_value = @value OUTPUT;
             SET @first = CAST(@value AS bigint);
             CREATE TABLE #new (Id bigint NOT NULL PRIMARY KEY, N int NOT NULL, Own bit NOT NULL);
@@ -258,6 +258,17 @@ public sealed class DocumentDeletionOwnKeysTests(SqlServerFixture sql)
             }
 
             return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (command.CommandText.Contains("doc.CellValue c WITH", StringComparison.Ordinal)) // the list of the own rows
+            {
+                Recorder.Commands.Add((command.CommandText, [.. command.Parameters.Cast<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())]));
+            }
+
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
         }
     }
 }
