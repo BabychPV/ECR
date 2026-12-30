@@ -25,6 +25,9 @@ function OutOfRangeTable({
   readonly rows: readonly DatasetOutOfRangeRows[];
   readonly spec: DatasetSpec;
 }): JSX.Element {
+  // F392: one line for a source; its periods and their rows stand in it, one under another.
+  const sources = [...new Set(rows.map((row) => row.sourceOrdinal))];
+
   return (
     <Table.ScrollContainer minWidth={480}>
       <Table withTableBorder verticalSpacing="xs">
@@ -36,13 +39,25 @@ function OutOfRangeTable({
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {rows.map((row) => (
-            <Table.Tr key={`${String(row.sourceOrdinal)}:${String(row.periodKey)}`}>
-              <Table.Th scope="row">{sourceTitle(spec, row.sourceOrdinal)}</Table.Th>
-              <Table.Td>{periodNameOfKinds(row.periodKey, row.periodKinds)}</Table.Td>
-              <Table.Td>{row.rows}</Table.Td>
-            </Table.Tr>
-          ))}
+          {sources.map((source) => {
+            const own = rows.filter((row) => row.sourceOrdinal === source);
+
+            return (
+              <Table.Tr key={source}>
+                <Table.Th scope="row">{sourceTitle(spec, source)}</Table.Th>
+                <Table.Td>
+                  {own.map((row) => (
+                    <div key={row.periodKey}>{periodNameOfKinds(row.periodKey, row.periodKinds)}</div>
+                  ))}
+                </Table.Td>
+                <Table.Td>
+                  {own.map((row) => (
+                    <div key={row.periodKey}>{row.rows}</div>
+                  ))}
+                </Table.Td>
+              </Table.Tr>
+            );
+          })}
         </Table.Tbody>
       </Table>
     </Table.ScrollContainer>

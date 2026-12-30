@@ -82,6 +82,20 @@ describe('CoverageCard — нічна перевірка «поза межею»
     expect(fetchMock.mock.calls.some(([url]) => String(url).includes('/out-of-range-rows'))).toBe(false);
   });
 
+  it('F392: a source with several periods is one line', async () => {
+    mockApi({
+      checkedAt: '2026-12-04T01:00:00Z',
+      truncated: false,
+      rows: [202607, 202608].map((periodKey) => ({ sourceOrdinal: 1, viewName: 'v_T', periodKey, rows: periodKey - 202600 })),
+    });
+    render(<Card />);
+
+    await screen.findByText('July 2026');
+    const block = await nightlyBlock();
+    expect(within(block).getAllByRole('rowheader')).toHaveLength(1);
+    expect(within(block).getAllByRole('cell').map((cell) => [...cell.children].map((line) => line.textContent))).toEqual([['July 2026', 'August 2026'], ['7', '8']]);
+  });
+
   it('набір, якого нічна перевірка ще не бачила, таблиці не показує', async () => {
     mockApi({ checkedAt: null, truncated: false, rows: [] });
     render(<Card />);
