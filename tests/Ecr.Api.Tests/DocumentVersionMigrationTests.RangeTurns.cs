@@ -12,6 +12,7 @@ namespace Ecr.Api.Tests;
 public sealed partial class DocumentVersionMigrationTests
 {
     private const int TurnRows = 50; // one range
+    private const int SmallRange = 100;
 
     /// <summary>
     /// A second connection makes the range lose a deadlock a given number of times. The range is repeated as a whole, so every value moves
@@ -45,8 +46,7 @@ public sealed partial class DocumentVersionMigrationTests
         using var watch = new SqlDeadlockWatch("DECLARE @removedRows");
         await RunAsync(
             other,
-            $"BEGIN TRANSACTION; UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE {key} Id = {row}; "
-            + "SAVE TRANSACTION beforeCell;").ConfigureAwait(true);
+            $"BEGIN TRANSACTION; UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE {key} Id = {row};").ConfigureAwait(true);
 
         var log = new RangeLog();
         var move = MoveRangesAsync(s, targetRows, stats, log: log);
@@ -55,7 +55,7 @@ public sealed partial class DocumentVersionMigrationTests
             await StandsBehindAsync(other, move).ConfigureAwait(true);
             await RunAsync(
                 other,
-                $"UPDATE doc.CellValue SET IsEmpty = IsEmpty WHERE {key} TableRowId = {row}; ROLLBACK TRANSACTION beforeCell;")
+                $"SAVE TRANSACTION beforeCell; UPDATE doc.CellValue SET IsEmpty = IsEmpty WHERE {key} TableRowId = {row}; ROLLBACK TRANSACTION beforeCell;")
                 .ConfigureAwait(true);
         }
 
@@ -156,7 +156,8 @@ public sealed partial class DocumentVersionMigrationTests
 
     /// <summary>Two migrations at once over rows that alternate: both end, and neither ever loses a deadlock to the other.</summary>
     /// <remarks>
-    /// The number of victims is asserted, not only the end: the repeat of a range would hide them.
+    /// The number of victims is asserted, not only the end: the repeat of a range would hide them. The ranges are small on purpose: one of
+    /// more than about 400 rows takes the whole table (lock escalation, see <c>DefaultRangeRows</c>), and then the two never meet.
     /// MUTATION: no <c>RangeTurnSql</c> at the start of the command - victims, red.
     /// </remarks>
     [Fact]
@@ -166,7 +167,7 @@ public sealed partial class DocumentVersionMigrationTests
     public async Task Two_migrations_over_alternating_rows_never_meet_in_a_deadlock()
     {
         using var watch = new SqlDeadlockWatch("DECLARE @removedRows");
-        for (var round = 0; round < 5; round++)
+        for (var round = 0; round < 3; round++)
         {
             var (a, rowsA) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
             var (b, rowsB) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
@@ -177,14 +178,14 @@ public sealed partial class DocumentVersionMigrationTests
 
             var before = (await AggregatesAsync(a).ConfigureAwait(true), await AggregatesAsync(b).ConfigureAwait(true));
             await Task.WhenAll(
-                Task.Run(() => MoveRangesAsync(a, rowsA, [])), Task.Run(() => MoveRangesAsync(b, rowsB, []))).ConfigureAwait(true);
+                Task.Run(() => MoveRangesAsync(a, rowsA, [], rangeRows: SmallRange)), Task.Run(() => MoveRangesAsync(b, rowsB, [], rangeRows: SmallRange))).ConfigureAwait(true);
 
             Assert.Equal(before, (await AggregatesAsync(a).ConfigureAwait(true), await AggregatesAsync(b).ConfigureAwait(true)));
             Assert.Equal(a.TargetVersionId, await ProjectVersionAsync(a).ConfigureAwait(true));
             Assert.Equal(b.TargetVersionId, await ProjectVersionAsync(b).ConfigureAwait(true));
         }
 
-        Assert.True(watch.Seen >= 10, $"The watch saw {watch.Seen} ranges.");
+        Assert.True(watch.Seen >= 100, $"The watch saw {watch.Seen} ranges.");
         Assert.Empty(watch.Victims);
     }
 
@@ -231,7 +232,7 @@ public sealed partial class DocumentVersionMigrationTests
         await using var other = await OpenAsync().ConfigureAwait(true);
         await RunAsync(
             other,
-            $"BEGIN TRANSACTION; UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE {key} Id = {row}; SAVE TRANSACTION beforeCell;")
+            $"BEGIN TRANSACTION; UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE {key} Id = {row};")
             .ConfigureAwait(true);
         var move = Task.Run(() => store.MoveDataAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None));
         await StandsBehindAsync(other, move).ConfigureAwait(true);
@@ -247,7 +248,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
 
         await RunAsync(
-            other, $"UPDATE doc.CellValue SET IsEmpty = IsEmpty WHERE {key} TableRowId = {row}; ROLLBACK TRANSACTION beforeCell;")
+            other, $"SAVE TRANSACTION beforeCell; UPDATE doc.CellValue SET IsEmpty = IsEmpty WHERE {key} TableRowId = {row}; ROLLBACK TRANSACTION beforeCell;")
             .ConfigureAwait(true);
         await StandsBehindAsync(other, move).ConfigureAwait(true);
 
@@ -324,14 +325,15 @@ public sealed partial class DocumentVersionMigrationTests
             => Lines.Enqueue(formatter(state, exception));
     }
 
-    private async Task MoveRangesAsync(Scenario s, IReadOnlyList<int> targetRows, List<MigrationRangeStat> stats, int turnTimeout = 60_000, RangeLog? log = null, string? application = null)
+    private async Task MoveRangesAsync(Scenario s, IReadOnlyList<int> targetRows, List<MigrationRangeStat> stats, int turnTimeout = 60_000, RangeLog? log = null, string? application = null,
+        int rangeRows = DocumentVersionMigrationStore.DefaultRangeRows)
     {
         var connectionString = application is null
             ? sql.ConnectionString
             : new SqlConnectionStringBuilder(sql.ConnectionString) { ApplicationName = application }.ConnectionString;
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(connectionString).Options);
         await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(false);
-        await new DocumentVersionMigrationStore(db, log) { RangeObserver = stats.Add, RangeTurnTimeoutMilliseconds = turnTimeout }
+        await new DocumentVersionMigrationStore(db, log) { RangeRows = rangeRows, RangeObserver = stats.Add, RangeTurnTimeoutMilliseconds = turnTimeout }
             .ApplyAsync(s.Doc.ProjectId, s.TargetVersionId, OnlyLabelsPlan(s, targetRows, (TurnRows * 3L) + 2), null, null, CancellationToken.None)
             .ConfigureAwait(false);
         await tx.CommitAsync().ConfigureAwait(false);
@@ -365,7 +367,8 @@ public sealed partial class DocumentVersionMigrationTests
 
     private async Task<SqlConnection> OpenAsync()
     {
-        var connection = new SqlConnection(sql.ConnectionString);
+        // Not pooled: a test that fails half way must not leave its open transaction to the next one.
+        var connection = new SqlConnection(new SqlConnectionStringBuilder(sql.ConnectionString) { Pooling = false }.ConnectionString);
         await connection.OpenAsync().ConfigureAwait(false);
         return connection;
     }
