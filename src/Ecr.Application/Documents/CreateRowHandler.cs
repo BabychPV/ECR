@@ -189,7 +189,8 @@ public sealed class CreateRowHandler(
             ? []
             : [.. sheetNameColumns.Union(NewRowDefaultColumns(table))];
         // An empty row is told to the other months as well, rather once too often than not at all: see ColumnForOtherMonths. Not one of a table that has
-        // rows of its own in each month: scripts and formulas of another month never see it.
+        // rows of its own in each month: a script of another month never sees it. A formula may read rows of another month, but an empty one changes no number
+        // of it, and one with defaults goes its own way (NewRowDefaultColumns).
         if (jobs is not null && mirror is null && snapshot.YearLayout && AnnualPeriodRule.IsKeptOnce(table.LayoutKind)
             && !table.Columns.Any(c => c.IsMonthColumn && seedColumns.Contains(c.Id))
             && ColumnForOtherMonths(table) is { } any)

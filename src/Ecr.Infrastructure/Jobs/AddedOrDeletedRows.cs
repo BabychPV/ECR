@@ -18,11 +18,9 @@ internal sealed class AddedOrDeletedRows
     private static readonly AddedOrDeletedRows Any = new((_, _) => true);
 
     /// <summary>
-    /// Moments no further apart are read together, if no more than <see cref="GapEntries"/> were written between them.
+    /// Moments with no more entries between them are read together, however far apart. A read of its own costs about three pages, some 200 entries: more
+    /// entries of other documents than that are never read to save one.
     /// </summary>
-    private const int GapMilliseconds = 10_000;
-
-    /// <summary>A read of its own costs about three pages, some 200 entries: more entries of other documents than that are never read to save one.</summary>
     private const int GapEntries = 200;
 
     private readonly Func<string, int, bool> _in;
@@ -51,10 +49,11 @@ internal sealed class AddedOrDeletedRows
     /// Tables are compared by their code, a month may stand on another version of the template: by the one the journal names, and by the one its table of the
     /// document has today, for a version that renamed it. The newest and the oldest entry of a table are looked at, for the table of an entry may be gone with
     /// a removed copy of the sheet; if it is gone for both, nobody knows what the table is called today, and its rows count for every table that is asked for.
+    /// The months of a year may stand on different versions: where a month has left the table the journal names, its own newest and oldest entry are looked at.
     /// </para>
     /// <para>
     /// Price: one approved month keeps the moment old, so the rows of an import are asked for at every edit. The index of the journal tells table and moment,
-    /// but not the row. So the moments of the tables that are asked for are first taken from the index alone, those close together (<see cref="GapMilliseconds"/>)
+    /// but not the row. So the moments of the tables that are asked for are first taken from the index alone, those close together (<see cref="GapEntries"/>)
     /// become one range, and each range is read from the journal once: there the entries lie in the order of time. Rows of an import have one moment, rows that
     /// a client adds one after another have many. If the rows are not known, the newest range comes first and the first entry is enough.
     /// </para>
@@ -113,17 +112,27 @@ internal sealed class AddedOrDeletedRows
                 IF EXISTS (SELECT 1 FROM @written WHERE RowKey IS NULL)
                     SET @known = 0;
 
-                -- Two entries of each table first, by themselves: the code its table has today is looked up for these few, not for every entry.
+                -- A few entries of each table first, by themselves: the code its table has today is looked up for these, not for every entry.
                 DECLARE @seen TABLE (TableDefId int NOT NULL, ChangedAt datetime2(3) NOT NULL, Id bigint NOT NULL);
                 INSERT @seen (TableDefId, ChangedAt, Id)
                 SELECT f.TableDefId, f.ChangedAt, f.Id
-                  FROM (SELECT rc.TableDefId, rc.ChangedAt, rc.Id,
-                               ROW_NUMBER() OVER (PARTITION BY rc.TableDefId ORDER BY rc.ChangedAt DESC, rc.Id DESC) AS Newest,
-                               ROW_NUMBER() OVER (PARTITION BY rc.TableDefId ORDER BY rc.ChangedAt, rc.Id) AS Oldest
-                          FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey)))
-                         WHERE rc.DocumentId = @document AND rc.PeriodKey BETWEEN @year + 1 AND @year + 12 AND rc.ChangedAt > @from
-                           AND rc.Origin <> {CellChangeOrigins.ReadByOtherMonth}) AS f
-                 WHERE f.Newest = 1 OR f.Oldest = 1;
+                  FROM (SELECT m.TableDefId, m.PeriodKey, m.ChangedAt, m.Id,
+                               ROW_NUMBER() OVER (PARTITION BY m.TableDefId ORDER BY m.ChangedAt DESC, m.Id DESC) AS Newest,
+                               ROW_NUMBER() OVER (PARTITION BY m.TableDefId ORDER BY m.ChangedAt, m.Id) AS Oldest
+                          FROM (SELECT rc.TableDefId, rc.PeriodKey, rc.ChangedAt, rc.Id,
+                                       ROW_NUMBER() OVER (PARTITION BY rc.TableDefId, rc.PeriodKey ORDER BY rc.ChangedAt DESC, rc.Id DESC) AS Newest,
+                                       ROW_NUMBER() OVER (PARTITION BY rc.TableDefId, rc.PeriodKey ORDER BY rc.ChangedAt, rc.Id) AS Oldest
+                                  FROM aud.RowChange AS rc WITH (FORCESEEK (IX_RowChange_Document (DocumentId, PeriodKey)))
+                                 WHERE rc.DocumentId = @document AND rc.PeriodKey BETWEEN @year + 1 AND @year + 12 AND rc.ChangedAt > @from
+                                   AND rc.Origin <> {CellChangeOrigins.ReadByOtherMonth}) AS m
+                         WHERE m.Newest = 1 OR m.Oldest = 1) AS f
+                  LEFT HASH JOIN (SELECT i.PeriodKey, i.TableDefId
+                                    FROM (VALUES (1), (2), (3), (4), (5), (6), (7), (8), (9), (10), (11), (12)) AS n(MonthNumber)
+                                   INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                      ON i.PeriodKey = @year + n.MonthNumber AND i.DocumentId = @document
+                                   WHERE i.SheetCopyId IS NULL) AS today
+                    ON today.PeriodKey = f.PeriodKey AND today.TableDefId = f.TableDefId
+                 WHERE f.Newest = 1 OR f.Oldest = 1 OR today.TableDefId IS NULL;
 
                 -- A mark names no row (TableRowId = 0); an entry with one says that it was added, deleted or restored. The newest of those is NewestAt.
                 DECLARE @tables TABLE (TableDefId int NOT NULL, Code nvarchar(128) NOT NULL, NewestAt datetime2(3) NULL);
@@ -144,10 +153,9 @@ internal sealed class AddedOrDeletedRows
                 INSERT @ranges (TableDefId, LastAt, FirstAt)
                 SELECT m.TableDefId, MAX(m.ChangedAt), MIN(m.ChangedAt)
                   FROM (SELECT g.TableDefId, g.ChangedAt,
-                               SUM(IIF(DATEDIFF_BIG(millisecond, g.Before, g.ChangedAt) <= {GapMilliseconds} AND ABS(g.FirstId - g.IdBefore) <= {GapEntries}, 0, 1))
+                               SUM(IIF(ABS(g.FirstId - g.IdBefore) <= {GapEntries}, 0, 1))
                                    OVER (PARTITION BY g.TableDefId ORDER BY g.ChangedAt ROWS UNBOUNDED PRECEDING) AS RangeNo
                           FROM (SELECT e.TableDefId, e.ChangedAt, e.FirstId,
-                                       LAG(e.ChangedAt) OVER (PARTITION BY e.TableDefId ORDER BY e.ChangedAt) AS Before,
                                        LAG(e.LastId) OVER (PARTITION BY e.TableDefId ORDER BY e.ChangedAt) AS IdBefore
                                   FROM (SELECT rc.TableDefId, rc.ChangedAt, MIN(rc.Id) AS FirstId, MAX(rc.Id) AS LastId
                                           FROM (SELECT DISTINCT TableDefId FROM @tables) AS t

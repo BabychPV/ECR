@@ -179,7 +179,8 @@ public sealed class DeleteRowHandler(
             async innerCt =>
             {
                 var seeds = await DeleteUnderLockAsync(
-                        instance, table, key, profile, rowDecision, readers, sheetCode, mirror, innerCt)
+                        instance, table, key, profile, rowDecision, readers, sheetCode, mirror,
+                        rowsOfEachMonth: snapshot.YearLayout && !AnnualPeriodRule.IsKeptOnce(table.LayoutKind), innerCt)
                     .ConfigureAwait(false);
 
                 // ⛔ MI-02 (в): черга в базі — постановка ВСЕРЕДИНІ транзакції останнім оператором; Quartz — після коміту.
@@ -374,7 +375,8 @@ public sealed class DeleteRowHandler(
     /// <returns>Насіння каскаду перерахунку (порожнє — перераховувати нічого).</returns>
     private async Task<IReadOnlyList<RecalculationSeed>> DeleteUnderLockAsync(
         TableInstanceRef instance, TableDef table, RowKey key, AccessProfile profile, EditDecision rowDecision,
-        Dictionary<int, IReadOnlyList<DependentReaderSheet>> readers, string? sheetCode, IReadOnlyList<int>? mirrorPeriods, CancellationToken ct)
+        Dictionary<int, IReadOnlyList<DependentReaderSheet>> readers, string? sheetCode, IReadOnlyList<int>? mirrorPeriods,
+        bool rowsOfEachMonth, CancellationToken ct)
     {
         var assignmentsPresent = rowDecision.AssignmentsPresent;
 
@@ -678,6 +680,13 @@ public sealed class DeleteRowHandler(
         await documents.TouchAsync(instance.DocumentId, profile.UserId, now, ct).ConfigureAwait(false);
 
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        // As for a new row (CreateRowHandler): an empty one of a table that has rows of its own in each month concerns no other month, and changes no number of a
+        // formula. The journal has it, so its own month is out of date.
+        if (rowsOfEachMonth && filled.Count == 0 && Recalculation.ColumnDefaultValues.SeedColumns(table).Count == 0)
+        {
+            return [];
+        }
 
         return [.. columns.Select(c => new RecalculationSeed(row.Id, c.Id)), .. mirrorSeeds];
     }

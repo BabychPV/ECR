@@ -149,22 +149,33 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
     /// A formula column that is filled for a new row (the name of the sheet) does not tell them: it is no input. Mutations: no cell of the row is named when it
     /// has no default - no job, red; the month column named only when nothing else is - the case with the name of the sheet is red.
     /// A table without month columns is named by its common column; mutation: only month columns are named - its case is red.
+    /// The row of a copy of the sheet is told as one of the original: once too often, never once too few.
     /// </summary>
     /// <param name="expression">Formula of the computed column.</param>
     /// <param name="named">The formula column is named for the new row as well.</param>
     /// <param name="months">The table has a month column.</param>
+    /// <param name="ofCopy">The row is added to a copy of the sheet.</param>
     [Theory]
-    [InlineData("'fixed'", false, true)]
-    [InlineData("SHEETNAME()", true, true)]
-    [InlineData("'fixed'", false, false)]
+    [InlineData("'fixed'", false, true, false)]
+    [InlineData("SHEETNAME()", true, true, false)]
+    [InlineData("'fixed'", false, false, false)]
+    [InlineData("'fixed'", false, true, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "table-month-reads")]
-    public async Task An_empty_new_row_of_a_year_layout_is_told_to_the_other_months(string expression, bool named, bool months)
+    public async Task An_empty_new_row_of_a_year_layout_is_told_to_the_other_months(string expression, bool named, bool months, bool ofCopy)
     {
         var world = await ArrangeAsync(expression: expression, rowMode: TableRowMode.Dynamic, yearLayout: true, monthColumn: months);
+        var instance = world.Doc.TableInstanceId;
+        if (ofCopy)
+        {
+            var copy = await world.Run(h => h.AddAsync(world.Doc.DocumentId, world.Doc.SheetDefId, default));
+            await AddCopyInstanceAsync(world.Doc, copy.SheetCopyId);
+            instance = Assert.Single(await CopyInstanceIdsAsync(world.Doc, copy.SheetCopyId));
+            world.Jobs.ClearReceivedCalls();
+        }
 
-        var created = await world.CreateRowAsync(world.Doc.TableInstanceId);
+        var created = await world.CreateRowAsync(instance);
 
         Assert.NotNull(created.RecalculationJobId);
         var call = Assert.Single(world.Jobs.ReceivedCalls(), c => c.GetMethodInfo().Name == "EnqueueCoalescedAsync");
@@ -174,7 +185,7 @@ public sealed class SheetNameRecalculationTests(SqlServerFixture sql)
         var input = months ? MonthColumnId : CommonColumnId;
         int[] expected = named ? [world.Doc.ColumnDefIds[0], input] : [input];
         Assert.Equal(expected.Order(), cells.Select(c => c.GetProperty("ColumnDefId").GetInt32()).Order());
-        var row = await RowIdAsync(world.Doc, world.Doc.TableInstanceId, created.RowKey.Value);
+        var row = await RowIdAsync(world.Doc, instance, created.RowKey.Value);
         Assert.All(cells, c => Assert.Equal(row, c.GetProperty("RowId").GetInt64()));
     }
 

@@ -48,17 +48,19 @@ public sealed class DeleteRowTests
     private static void SetId(object entity, int id) => typeof(Entity<int>).GetProperty("Id")!.SetValue(entity, id);
 
     private void Arrange(
-        TableRowMode mode = TableRowMode.Dynamic, int? rowDefId = null, bool sourceManaged = false, bool rowExists = true)
+        TableRowMode mode = TableRowMode.Dynamic, int? rowDefId = null, bool sourceManaged = false, bool rowExists = true,
+        TableLayoutKind layout = TableLayoutKind.MonthsInColumns, bool yearLayout = false, bool hasValue = true, string? defaultValue = null)
     {
         var sheet = new SheetDef(templateVersionId: 2, EcrCode.Create("Water"), Text("Water"), 1);
         SetId(sheet, 1);
         var table = new TableDef(sheetDefId: 1, EcrCode.Create("Main"), Text("Main"), 1,
-                                 TableLayoutKind.MonthsInColumns, mode);
+                                 layout, mode);
         SetId(table, 3);
         foreach (var (id, code) in new[] { (31, "A"), (32, "B") })
         {
             var column = new ColumnDef(3, EcrCode.Create(code), Text(code), id, CellDataType.Decimal);
             SetId(column, id);
+            column.SetPresentation(defaultValue, displayFormat: null, styleId: null);
             table.AddColumn(column);
         }
 
@@ -68,7 +70,10 @@ public sealed class DeleteRowTests
              .Returns(new TableInstanceRef(TableInstance, 700, 3, 2, Period));
         _metadata.GetAsync(2, Arg.Any<CancellationToken>()).Returns(
             new TemplateVersionSnapshot(2, 0, [sheet],
-                new Dictionary<int, ColumnDef>(), new Dictionary<(int, string), RowDef>()));
+                new Dictionary<int, ColumnDef>(), new Dictionary<(int, string), RowDef>())
+            {
+                YearLayout = yearLayout,
+            });
         _rows.FindLiveRowAsync(TableInstance, Arg.Any<PeriodKey>(), Key, Arg.Any<CancellationToken>())
              .Returns(rowExists ? new LiveRowRef(RowId, 3, rowDefId, sourceManaged) : null);
         _rows.SoftDeleteRowAsync(RowId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns(true);
@@ -76,7 +81,7 @@ public sealed class DeleteRowTests
         _cells.ReadCellsAsync(Arg.Any<IReadOnlyCollection<CellAddress>>(), Arg.Any<CancellationToken>())
               .Returns(new Dictionary<CellAddress, CellValueData>
               {
-                  [new CellAddress(new PeriodKey(Period), RowId, 31)] = new() { ValueNumeric = 12.5m },
+                  [new CellAddress(new PeriodKey(Period), RowId, 31)] = hasValue ? new() { ValueNumeric = 12.5m } : new() { IsEmpty = true },
               });
 
         _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<CancellationToken>())
@@ -163,6 +168,35 @@ public sealed class DeleteRowTests
                  .GetArguments()[1]);
         Assert.Contains($"\"RowId\":{RowId},\"ColumnDefId\":31", payload, StringComparison.Ordinal);
         Assert.Contains($"\"RowId\":{RowId},\"ColumnDefId\":32", payload, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// An empty row of a table that has rows of its own in each month is deleted: nobody is told, as when it was added. A row with a value or with a default
+    /// changes numbers, and a table that the months share is read by all of them. Mutations: the layout, the value or the default not asked - its case is red.
+    /// </summary>
+    /// <param name="layout">Layout of the table.</param>
+    /// <param name="yearLayout">The version has the year layout.</param>
+    /// <param name="hasValue">A cell of the row has a value.</param>
+    /// <param name="defaultValue">Default of the columns.</param>
+    /// <param name="told">A job is queued.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage1)]
+    [Trait("Finding", "table-month-reads")]
+    [InlineData(TableLayoutKind.Static, true, false, null, false)]
+    [InlineData(TableLayoutKind.MonthsInRows, true, false, null, false)]
+    [InlineData(TableLayoutKind.Static, true, true, null, true)]
+    [InlineData(TableLayoutKind.Static, true, false, "5", true)]
+    [InlineData(TableLayoutKind.Static, false, false, null, true)]
+    [InlineData(TableLayoutKind.PerPeriodInstance, true, false, null, true)]
+    public async Task An_empty_deleted_row_is_told_only_where_the_months_share_it(
+        TableLayoutKind layout, bool yearLayout, bool hasValue, string? defaultValue, bool told)
+    {
+        Arrange(layout: layout, yearLayout: yearLayout, hasValue: hasValue, defaultValue: defaultValue);
+
+        var result = await Run();
+
+        Assert.Equal(told ? "job-7" : null, result.RecalculationJobId);
+        await _rows.Received(1).SoftDeleteRowAsync(RowId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
     }
 
     [Fact]
