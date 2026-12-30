@@ -620,10 +620,6 @@ public sealed class RecalculationBatchWriteTests(SqlServerFixture sql, ITestOutp
             => inner.ReadSliceAsync(tableInstanceId, periodKey, ct);
 
         public Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesAsync(
-            IReadOnlyList<long> tableInstanceIds, CancellationToken ct)
-            => inner.ReadSlicesAsync(tableInstanceIds, ct);
-
-        public Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesAsync(
             IReadOnlyList<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct)
             => inner.ReadSlicesAsync(tableInstanceIds, periodKey, ct);
 
