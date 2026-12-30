@@ -149,7 +149,11 @@ export class OwnWorld {
       await check('roles of a user', this.api.put(`/api/v1/users/${String(id)}/roles`, { data: { roleCodes: [] } }));
       await check('lock of a user', this.api.post(`/api/v1/users/${String(id)}/lock`, { data: { reason } }));
     }
-    for (const id of this.roles) await check('role', this.api.delete(`/api/v1/roles/${String(id)}`));
+    for (const id of this.roles) {
+      // A role with grants isn't deleted.
+      await this.grant(id, []);
+      await check('role', this.api.delete(`/api/v1/roles/${String(id)}`));
+    }
     for (const { id, code } of this.projects) await check('project', this.api.post(`/api/v1/projects/${String(id)}/purge`, { data: { code, reason } }));
     for (const id of this.versions) await check('version', this.api.post(`/api/v1/template-versions/${String(id)}/deprecate`, { data: { reason } }));
     // Soft: a problem here fails the case, but doesn't hide why it stopped.

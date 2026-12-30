@@ -146,6 +146,12 @@ test.describe('Comparison of submitted versions', () => {
       const newer = await world.copyOf(older);
       await world.publish(newer.base);
       await ok(await api.post(`/api/v1/documents/${String(own.documentId)}/migrate-version`, { data: { targetVersionId: newer.versionId, mode: 'Safe', dryRun: false } }), 'move to the newer version');
+      // For some seconds more the server refuses to read the project (409, "is being moved"); a page opened then stays empty.
+      await expect
+        .poll(async () => (await api.get(`/api/v1/documents/${String(own.documentId)}?periodKey=${String(own.periodKey)}`)).status(), {
+          message: 'the document can not be read after the move', timeout: 90_000,
+        })
+        .toBe(200);
 
       // Closed in the older version only. After the move: it carries what a role may not see over to the newer version.
       const structure = await ok<{ sheets: { tables: { id: number; code: string }[] }[] }>(await api.get(`${older.base}/structure`), 'structure');
