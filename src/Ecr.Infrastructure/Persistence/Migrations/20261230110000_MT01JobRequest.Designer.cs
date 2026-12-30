@@ -7535,6 +7535,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsDescending(false, true)
                         .HasFilter("[State] = N'Failed'");
 
+                    b.HasIndex(new[] { "CreatedByUserId", "UpdatedAt" }, "IX_JobProgress_Own_Outside")
+                        .IsDescending(false, true)
+                        .HasFilter("[Lane] IS NULL AND [State] IN ('Queued', 'Running')");
+
                     b.HasIndex(new[] { "State", "UpdatedAt" }, "IX_JobProgress_State_UpdatedAt");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "State", "UpdatedAt" }, "IX_JobProgress_State_UpdatedAt"), new[] { "Message" });

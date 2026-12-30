@@ -11,10 +11,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
     /// The jobs that are there already are taken over only where nothing but a request of a person queues them: the kinds of
     /// <see cref="FillSql"/>, and a recalculation whose payload has the fields of the button and names its author as the one who pressed.
     /// A recalculation of formulas is never taken over: a save queues it in the name of the editor. One statement over <c>itg.JobProgress</c>,
-    /// which holds 30 days; readers do not wait for it. Run again it changes nothing. The way back drops the table and the index and nothing else.
+    /// which holds 30 days; readers do not wait for it. Run again it changes nothing. The way back drops the table and the two indexes and nothing else.
     /// One case is not certain: a press that joined a year recalculation the system had queued in the name of somebody left its fields there, so
     /// that somebody is recorded. They saw the job before as well, and it is gone with the job in 30 days.
-    /// The index holds the failed jobs only: a job that succeeds never enters it, so a save writes no more than before.
+    /// One index holds the failed jobs only, the other those that wait or run outside the queue in the database: a job of the queue that succeeds
+    /// enters neither, so a save writes no more than before.
     /// </remarks>
     public partial class MT01JobRequest : Migration
     {
@@ -34,6 +35,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
             END;
             IF INDEXPROPERTY(OBJECT_ID(N'itg.JobProgress'), N'IX_JobProgress_Own_Failed', 'IndexID') IS NULL
                 CREATE NONCLUSTERED INDEX IX_JobProgress_Own_Failed ON itg.JobProgress (CreatedByUserId, UpdatedAt DESC) WHERE [State] = N'Failed';
+            IF INDEXPROPERTY(OBJECT_ID(N'itg.JobProgress'), N'IX_JobProgress_Own_Outside', 'IndexID') IS NULL
+                CREATE NONCLUSTERED INDEX IX_JobProgress_Own_Outside ON itg.JobProgress (CreatedByUserId, UpdatedAt DESC)
+                    WHERE [Lane] IS NULL AND [State] IN ('Queued', 'Running');
             """;
 
         /// <summary>The jobs already there that a person has certainly asked for.</summary>
@@ -67,6 +71,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
             => migrationBuilder.Sql(
                 """
                 DROP INDEX IF EXISTS IX_JobProgress_Own_Failed ON itg.JobProgress;
+                DROP INDEX IF EXISTS IX_JobProgress_Own_Outside ON itg.JobProgress;
                 DROP TABLE IF EXISTS itg.JobRequest;
                 """);
     }

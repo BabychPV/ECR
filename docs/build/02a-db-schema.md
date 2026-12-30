@@ -3353,6 +3353,8 @@ CREATE TABLE itg.JobRequest
 CREATE INDEX IX_JobRequest_Job ON itg.JobRequest (JobId);
 CREATE INDEX IX_JobRequest_Latest ON itg.JobRequest (UserId, RequestedAt DESC);
 CREATE INDEX IX_JobProgress_Own_Failed ON itg.JobProgress (CreatedByUserId, UpdatedAt DESC) WHERE [State] = N'Failed';
+CREATE INDEX IX_JobProgress_Own_Outside ON itg.JobProgress (CreatedByUserId, UpdatedAt DESC)
+    WHERE [Lane] IS NULL AND [State] IN ('Queued', 'Running');
 GO
 
 -- «Мої задачі» (JobProgressStore.ListRecentAsync; шапка опитує кожні 3–30 с):

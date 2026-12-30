@@ -33,6 +33,8 @@ public sealed class SourceEntitiesViewAccessTests(SqlServerFixture sql)
         // F359, F369: when a source without runs of its own was last read, and whether that try failed. A viewer sees the time and the result of a run
         // (lastRun) already; without these two such a source would read "never read" for them only.
         "readElsewhereAt", "readElsewhereFailed",
+        // F391: "Read now" would read nothing for this kind; the kind itself is told already.
+        "collectsNothing",
     ];
 
     [Fact]

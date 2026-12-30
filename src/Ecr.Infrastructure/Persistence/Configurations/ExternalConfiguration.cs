@@ -634,6 +634,12 @@ public sealed class JobProgressConfiguration : IEntityTypeConfiguration<JobProgr
                .IsDescending(false, true)
                .HasFilter("[State] = N'Failed'");
 
+        // The jobs of a person that wait or run outside the queue in the database (IX_JobProgress_User_Active has those of the queue): a save that
+        // goes through the queue never enters this index.
+        builder.HasIndex(x => new { x.CreatedByUserId, x.UpdatedAt }, "IX_JobProgress_Own_Outside")
+               .IsDescending(false, true)
+               .HasFilter("[Lane] IS NULL AND [State] IN ('Queued', 'Running')");
+
         // Вимір 2026-10-01 (docs/build/perf/jobs-stale-health-2026-10-01.md, 500 тис. рядків):
         // `/health/ready` (анонімний) рахує `Message LIKE '%"key"%'` за State + UpdatedAt. Без
         // індексу — скан таблиці (47 тис. читань); з ним — діапазон (254 читання). Message у

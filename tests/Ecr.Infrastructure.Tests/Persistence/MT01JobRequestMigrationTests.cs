@@ -22,9 +22,9 @@ public sealed class MT01JobRequestMigrationTests(ITestOutputHelper output)
 {
     private const int Saves = 50_000;
 
-    // The columns every job has; the rest is null or has a default.
+    // The columns every job has; the rest is null, computed or has a default.
     private const string Insert = """
-        INSERT INTO itg.JobProgress (JobId, JobCode, [State], [Percent], StartedAt, UpdatedAt, HeartbeatAt, CreatedByUserId, Payload, FanOutParentJobId)
+        INSERT INTO itg.JobProgress (JobId, JobCode, [State], [Percent], StartedAt, UpdatedAt, HeartbeatAt, CreatedByUserId, Payload)
         """;
 
     [Fact]
@@ -43,23 +43,23 @@ public sealed class MT01JobRequestMigrationTests(ITestOutputHelper output)
             await migrator.MigrateAsync(names[index - 1]);
             await RunAsync(fixture.ConnectionString, $$"""
                 {{Insert}}
-                SELECT v.Id, CONCAT(N'Ecr.Application.Ports.', v.Code), 'Succeeded', 100, '2026-12-01', '2026-12-01', '2026-12-01', v.Author, v.Payload, v.Parent
+                SELECT v.Id, CONCAT(N'Ecr.Application.Ports.', v.Code), 'Succeeded', 100, '2026-12-01', '2026-12-01', '2026-12-01', v.Author, v.Payload
                   FROM (VALUES
-                    (N'export', N'IExcelExportJob', 7, N'not json', NULL),
-                    (N'export-system', N'IExcelExportJob', NULL, NULL, NULL),
-                    (N'button', N'IRecalculationJob', 7, N'{"screenPeriods":[202601],"triggeredByUserId":7}', NULL),
-                    (N'button-of-other', N'IRecalculationJob', 7, N'{"screenPeriods":[202601],"triggeredByUserId":8}', NULL),
-                    (N'child', N'IRecalculationJob', 7, N'{"screenPeriods":[202601],"triggeredByUserId":7}', N'button'),
-                    (N'header', N'IRecalculationJob', 7, N'{"triggeredByUserId":7}', NULL),
-                    (N'broken', N'IRecalculationJob', 7, N'{"screenPeriods":[', NULL),
-                    (N'save', N'IFormulaRecalculationJob', 7, N'{"screenPeriods":[1],"triggeredByUserId":7}', NULL)
-                  ) AS v (Id, Code, Author, Payload, Parent);
+                    (N'export', N'IExcelExportJob', 7, N'not json'),
+                    (N'export-system', N'IExcelExportJob', NULL, NULL),
+                    (N'button', N'IRecalculationJob', 7, N'{"screenPeriods":[202601],"triggeredByUserId":7}'),
+                    (N'button-of-other', N'IRecalculationJob', 7, N'{"screenPeriods":[202601],"triggeredByUserId":8}'),
+                    (N'child', N'IRecalculationJob', 7, N'{"screenPeriods":[202601],"triggeredByUserId":7,"fanOutParentJobId":"button"}'),
+                    (N'header', N'IRecalculationJob', 7, N'{"triggeredByUserId":7}'),
+                    (N'broken', N'IRecalculationJob', 7, N'{"screenPeriods":['),
+                    (N'save', N'IFormulaRecalculationJob', 7, N'{"screenPeriods":[1],"triggeredByUserId":7}')
+                  ) AS v (Id, Code, Author, Payload);
                 """);
             await RunAsync(fixture.ConnectionString, $$"""
                 WITH n AS (SELECT TOP ({{Saves}}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b)
                 {{Insert}}
                 SELECT CONCAT(N'many-', i), CASE i % 2 WHEN 0 THEN N'Ecr.Application.Ports.IFormulaRecalculationJob' ELSE N'Ecr.Application.Ports.IRecalculationJob' END,
-                       'Succeeded', 100, '2026-12-01', '2026-12-01', '2026-12-01', i % 90, CONCAT(N'{"documentId":', i, N',"periodKey":202601}'), NULL
+                       'Succeeded', 100, '2026-12-01', '2026-12-01', '2026-12-01', i % 90, CONCAT(N'{"documentId":', i, N',"periodKey":202601}')
                   FROM n;
                 """);
 
@@ -77,10 +77,10 @@ public sealed class MT01JobRequestMigrationTests(ITestOutputHelper output)
             await migrator.MigrateAsync(names[index - 1]);
             Assert.Null(await db.Database.SqlQueryRaw<int?>("SELECT OBJECT_ID(N'itg.JobRequest', N'U') AS Value").SingleAsync());
             Assert.Equal(jobs, await db.JobProgresses.CountAsync());
-            Assert.Equal(0, await FailedIndexesAsync(db));
+            Assert.Equal(0, await IndexesAsync(db));
             await migrator.MigrateAsync(names[index]);
             Assert.Equal(["7 button"], await RequestsAsync(db));
-            Assert.Equal(1, await FailedIndexesAsync(db));
+            Assert.Equal(2, await IndexesAsync(db));
         }
         finally
         {
@@ -98,8 +98,8 @@ public sealed class MT01JobRequestMigrationTests(ITestOutputHelper output)
         return await command.ExecuteNonQueryAsync();
     }
 
-    private static Task<int> FailedIndexesAsync(EcrDbContext db)
-        => db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM sys.indexes WHERE name = N'IX_JobProgress_Own_Failed'").SingleAsync();
+    private static Task<int> IndexesAsync(EcrDbContext db)
+        => db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM sys.indexes WHERE name IN (N'IX_JobProgress_Own_Failed', N'IX_JobProgress_Own_Outside')").SingleAsync();
 
     private static async Task<List<string>> RequestsAsync(EcrDbContext db)
         => [.. (await db.JobRequests.AsNoTracking().ToListAsync()).Select(r => $"{r.UserId} {r.JobId}").Order(StringComparer.Ordinal)];

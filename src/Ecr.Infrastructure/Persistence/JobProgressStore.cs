@@ -500,19 +500,44 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
     internal const int LatestRequests = 100;
 
     /// <summary>
+    /// The jobs that wait or run: those of the queue in the database, and those outside it. Each from an index that holds no other job.
+    /// <see cref="Failed"/> are the ones that failed.
+    /// </summary>
+    /// <remarks>
+    /// The index is named, because the server does not take it by itself: for the failed jobs it read the whole table on every poll, for the
+    /// counters all jobs of the person (4 600 and 2 200 pages with 100 000 jobs).
+    /// </remarks>
+    private IReadOnlyList<IQueryable<JobProgress>> Active()
+        =>
+        [
+            db.JobProgresses.FromSqlRaw(
+                "SELECT x.* FROM itg.JobProgress AS x WITH (INDEX(IX_JobProgress_User_Active)) "
+                + "WHERE x.Lane IS NOT NULL AND x.[State] IN ('Queued', 'Running')").AsNoTracking(),
+            db.JobProgresses.FromSqlRaw(
+                "SELECT x.* FROM itg.JobProgress AS x WITH (INDEX(IX_JobProgress_Own_Outside)) "
+                + "WHERE x.Lane IS NULL AND x.[State] IN ('Queued', 'Running')").AsNoTracking(),
+        ];
+
+    /// <summary>The jobs that failed, from the index of the failed ones (see <see cref="Active"/>).</summary>
+    private IQueryable<JobProgress> Failed()
+        => db.JobProgresses.FromSqlRaw(
+            "SELECT x.* FROM itg.JobProgress AS x WITH (INDEX(IX_JobProgress_Own_Failed)) WHERE x.[State] = N'Failed'").AsNoTracking();
+
+    /// <summary>
     /// The jobs of a person: what they asked for and what was queued in their name (<see cref="JobRequest"/>).
     /// </summary>
     /// <remarks>
     /// Parts that have no job in common, each with an index of its own; a page takes its newest from each. One condition with an "or"
     /// between the two tables reads and sorts all jobs of the person on every poll.
     /// </remarks>
-    private IReadOnlyList<IQueryable<JobProgress>> OwnOf(IQueryable<JobProgress> jobs, int author, bool askedOnly, bool latest)
+    private IReadOnlyList<IQueryable<JobProgress>> OwnOf(JobListFilter filter, int author, bool latest)
     {
+        var jobs = Conditions(filter, db.JobProgresses.AsNoTracking());
         var requests = db.JobRequests.Where(r => r.UserId == author);
         var asked = latest
             ? requests.OrderByDescending(r => r.RequestedAt).ThenBy(r => r.JobId).Take(LatestRequests).Select(r => r.JobId)
             : requests.Select(r => r.JobId);
-        if (!askedOnly)
+        if (!filter.HideRoutine)
         {
             return
             [
@@ -523,8 +548,8 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
 
         return
         [
-            jobs.Where(p => p.CreatedByUserId == author && (p.State == "Queued" || p.State == "Running")),
-            jobs.Where(p => p.CreatedByUserId == author && p.State == "Failed"),
+            .. Active().Select(active => Conditions(filter, active).Where(p => p.CreatedByUserId == author)),
+            Conditions(filter, Failed()).Where(p => p.CreatedByUserId == author),
             jobs.Where(p => asked.Contains(p.JobId)
                             && (p.CreatedByUserId != author || (p.State != "Queued" && p.State != "Running" && p.State != "Failed"))),
         ];
@@ -537,27 +562,24 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
     /// <param name="latest">Only the first page is wanted (<see cref="LatestRequests"/>).</param>
     private IReadOnlyList<IQueryable<JobProgress>> Matching(JobListFilter filter, bool latest)
     {
-        var query = Conditions(filter);
-
         // ⚠ Автор — це `filter.CreatedByUserId`, який обробник бере з
         // `ICurrentUser`. Жодного шляху сюди з рядка запиту немає за
         // побудовою: тип не має іншого джерела.
         if (filter.CreatedByUserId is not { } author)
         {
-            return [query];
+            return [Conditions(filter, db.JobProgresses.AsNoTracking())];
         }
 
         // Who asked for the recalculation of a project may see which of its documents failed, whoever the first author of the schedule was.
         return filter.ParentJobId is { Length: > 0 } parent
-            ? [query.Where(p => p.CreatedByUserId == author || db.JobRequests.Any(r => r.UserId == author && r.JobId == parent))]
-            : OwnOf(query, author, filter.HideRoutine, latest);
+            ? [Conditions(filter, db.JobProgresses.AsNoTracking())
+                .Where(p => p.CreatedByUserId == author || db.JobRequests.Any(r => r.UserId == author && r.JobId == parent))]
+            : OwnOf(filter, author, latest);
     }
 
     /// <summary>The conditions of the filter except whose the jobs are.</summary>
-    private IQueryable<JobProgress> Conditions(JobListFilter filter)
+    private IQueryable<JobProgress> Conditions(JobListFilter filter, IQueryable<JobProgress> query)
     {
-        var query = db.JobProgresses.AsNoTracking();
-
         // ⛔ Кожен предикат — КОН'ЮНКЦІЯ з рештою. «Мої провалені»
         // мусить означати саме це, а не «мої або провалені»: об'єднання
         // віддало б чужі задачі тому, хто права на них не має.
@@ -784,12 +806,12 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         {
             var week = since.AddDays(-6);
 
-            // The two halves of the condition apart: together they read all jobs of the person, not those of the last day. Of the jobs of others
+            // What is active and what has ended apart: together they read all jobs of the person, not those of the last day. Of the jobs of others
             // that the person asked for only those asked for in the last week are looked up: one that waits longer is in the list, not in the counters.
             var asked = db.JobRequests.Where(r => r.UserId == author && r.RequestedAt >= week).Select(r => r.JobId);
             var own = scope.Where(p => p.CreatedByUserId == author);
             var joined = scope.Where(p => p.CreatedByUserId != author && asked.Contains(p.JobId));
-            counted = own.Where(p => p.State == "Running" || p.State == "Queued")
+            counted = Active().Select(active => active.Where(p => p.CreatedByUserId == author)).Aggregate((all, part) => all.Concat(part))
                 .Concat(own.Where(p => (p.State == "Failed" || p.State == "Succeeded") && p.UpdatedAt >= since))
                 .Concat(Counted(joined));
             scope = own.Concat(joined);
