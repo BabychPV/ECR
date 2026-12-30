@@ -858,8 +858,11 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         //
         // ⚠ Порцією (`TOP`): видалення сотень тисяч рядків одним запитом
         // тримало б блокування на всій таблиці, яку в цю мить опитують екрани.
+        //
+        // F372: a job that is stored and waits for a person stays in the list, or nobody would know of it.
         var victims = db.JobProgresses
             .Where(p => (p.State == "Succeeded" || p.State == "Failed" || p.State == "Cancelled")
+                        && !db.PendingDelayedJobs.Any(q => q.JobId == p.JobId)
                         && (p.HeartbeatAt == null || p.HeartbeatAt < olderThan)
                         && p.UpdatedAt < olderThan)
             .OrderBy(p => p.HeartbeatAt)

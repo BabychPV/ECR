@@ -53,6 +53,22 @@ public sealed partial class QuartzJobAdapter(
     {
         ArgumentNullException.ThrowIfNull(context);
 
+        var started = false;
+        try
+        {
+            await RunAsync(context, () => started = true).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!started)
+        {
+            if (!await ComesBackAsync(context, ex).ConfigureAwait(false))
+            {
+                throw;
+            }
+        }
+    }
+
+    private async Task RunAsync(IJobExecutionContext context, Action started)
+    {
         var jobId = context.JobDetail.Key.Name;
         var typeName = context.JobDetail.JobDataMap.GetString(QuartzJobScheduler.JobCodeKey);
 
@@ -233,11 +249,16 @@ public sealed partial class QuartzJobAdapter(
             return;
         }
 
-        // ✎ D-582: задача стартує — її відкладена постановка виконана, після перезапуску вона не повторюється.
-        await ForgetDelayedAsync(provider, jobId).ConfigureAwait(false);
+        // ✎ D-582: the next process repeats a recalculation by its open row (LostRecalculations). F372: nothing else repeats any other job, so its
+        // stored row stays until the run is over.
+        if (LostRecalculations.IsRecalculation(typeName))
+        {
+            await ForgetDelayedAsync(provider, jobId).ConfigureAwait(false);
+        }
 
         await StartAsync(progress, jobId, typeName!, attemptNumber, correlationId, clock, stop.Token)
             .ConfigureAwait(false);
+        started();
 
         // ⚠ Власний токен задачі — зв'язаний із токеном Quartz. Quartz скасовує
         // свій на `Interrupt` (скасування на цьому інстансі, зупинка хоста), а
@@ -267,6 +288,7 @@ public sealed partial class QuartzJobAdapter(
             await QuartzJobScheduler.RequeueDirtyBeforeFinishAsync(context.Scheduler, jobId).ConfigureAwait(false);
             await FinishAsync(progress, jobId, "Succeeded", null, clock, stop.Token)
                 .ConfigureAwait(false);
+            await RunIsOverAsync(jobId).ConfigureAwait(false);
 
             // ⚠ Дурабельність (QuartzJobScheduler.EnqueueCoreAsync) існує
             // ЛИШЕ заради ручного перезапуску провалу — успіх її не потребує,
@@ -300,7 +322,8 @@ public sealed partial class QuartzJobAdapter(
 
             await QuartzJobScheduler.RequeueDirtyBeforeFinishAsync(context.Scheduler, jobId).ConfigureAwait(false);
             await MarkReadersOfNotDoneAsync(jobId, typeName, payload).ConfigureAwait(false);
-            if (context.Get(QuartzJobScheduler.StaysOpenKey) is true)
+            if (context.Get(QuartzJobScheduler.StaysOpenKey) is true
+                || (QuartzJobScheduler.IsStopping(context.Scheduler) && QuartzDelayedJobStore.IsTracked(jobId)))
             {
                 LogRowStaysOpen(logger, jobId, typeName ?? "—");
                 throw;
@@ -308,6 +331,7 @@ public sealed partial class QuartzJobAdapter(
 
             await FinishAsync(progress, jobId, CancelledState, null, clock, CancellationToken.None)
                 .ConfigureAwait(false);
+            await RunIsOverAsync(jobId).ConfigureAwait(false);
 
             // ⛔ Скасовано ПОТОЧНИЙ прогін, а не розклад — див. гілку успіху.
             if (!isRecurring)
@@ -361,6 +385,8 @@ public sealed partial class QuartzJobAdapter(
                             })
                         .ConfigureAwait(false);
                 }
+
+                await RunIsOverAsync(jobId).ConfigureAwait(false);
 
                 QuartzPayloadMerges.MarkFailed(jobId);
                 QuartzDocumentFifo.Forget(context.Scheduler.SchedulerName, jobId);
@@ -443,6 +469,7 @@ public sealed partial class QuartzJobAdapter(
                         JobRetryPolicy.FailureDetails(ex)))
                 .ConfigureAwait(false);
 
+            await RunIsOverAsync(jobId).ConfigureAwait(false);
             LogJobFailed(logger, jobId, typeName ?? "—", ex);
             Observability.InfrastructureMetrics.RecordJobFailed(typeName, "error");
 

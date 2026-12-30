@@ -1473,6 +1473,47 @@ public sealed partial class QuartzJobScheduler(
         }
     }
 
+    /// <summary>Whether this process will still run the job, or runs it now.</summary>
+    /// <param name="jobId">The job.</param>
+    /// <param name="ct">Cancellation.</param>
+    internal async Task<bool> HoldsAsync(string jobId, CancellationToken ct)
+    {
+        if (schedulerFactory is null)
+        {
+            return false;
+        }
+
+        var instance = await schedulerFactory.GetScheduler(ct).ConfigureAwait(false);
+        return !instance.IsShutdown
+               && ((await instance.GetTriggersOfJob(new JobKey(jobId), ct).ConfigureAwait(false)).Count > 0
+                   || (await instance.GetCurrentlyExecutingJobs(ct).ConfigureAwait(false)).Any(e => string.Equals(e.JobDetail.Key.Name, jobId, StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// F372: a job that is not queued again by itself (<see cref="QuartzDelayedJobRecovery.ProcessEndsTooOftenKey"/>) lies in the database only: the process
+    /// that had it is gone. A person starts it, and it is the same job.
+    /// </summary>
+    /// <returns><c>false</c> - there is no such job.</returns>
+    private async Task<bool> TakeStoredAsync(IScheduler instance, string jobId, CancellationToken ct)
+    {
+        if (delayed is null || await delayed.GivenUpAsync(jobId, ct).ConfigureAwait(false) is not { } stored)
+        {
+            return false;
+        }
+
+        var detail = JobBuilder.Create<QuartzJobAdapter>()
+            .WithIdentity(jobId)
+            .UsingJobData(PayloadKey, QuartzDelayedJobRecovery.WithProcessEnds(stored.Payload, 0))
+            .UsingJobData(JobCodeKey, stored.JobCode)
+            .UsingJobData(CorrelationKey, NewCorrelationId())
+            .StoreDurably()
+            .Build();
+        CoalescedRequeueListener.Of(instance, logger);
+        await instance.AddJob(detail, replace: true, ct).ConfigureAwait(false);
+        QuartzDelayedJobStore.Take(jobId);
+        return true;
+    }
+
     /// <summary>
     /// Надсилає скасування КОЖНІЙ задачі, що зараз виконується в цьому процесі (U8).
     /// </summary>
@@ -1541,7 +1582,7 @@ public sealed partial class QuartzJobScheduler(
         var instance = await scheduler.GetScheduler(ct).ConfigureAwait(false);
 
         var jobKey = new JobKey(jobId);
-        if (!await instance.CheckExists(jobKey, ct).ConfigureAwait(false))
+        if (!await instance.CheckExists(jobKey, ct).ConfigureAwait(false) && !await TakeStoredAsync(instance, jobId, ct).ConfigureAwait(false))
         {
             return false;
         }
@@ -1613,7 +1654,15 @@ public sealed partial class QuartzJobScheduler(
 
         var instance = await Scheduler(jobId).GetScheduler(ct).ConfigureAwait(false);
         var detail = await instance.GetJobDetail(new JobKey(jobId), ct).ConfigureAwait(false);
-        return detail is not null && detail.JobDataMap.ContainsKey(PayloadKey) ? detail.JobDataMap.GetString(PayloadKey) : null;
+        if (detail is null)
+        {
+            // F372: a job that waits for a person lies in the database only.
+            return delayed is not null && await delayed.GivenUpAsync(jobId, ct).ConfigureAwait(false) is { } stored
+                ? QuartzDelayedJobRecovery.WithProcessEnds(stored.Payload, 0)
+                : null;
+        }
+
+        return detail.JobDataMap.ContainsKey(PayloadKey) ? detail.JobDataMap.GetString(PayloadKey) : null;
     }
 
     /// <inheritdoc />

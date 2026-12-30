@@ -174,6 +174,21 @@ public sealed partial class RecurringScheduleService(
             LogStandbyFailed(logger, ex.Message);
         }
 
+        try
+        {
+            using var wait = CancellationTokenSource.CreateLinkedTokenSource(cancellationToken);
+            wait.CancelAfter(InterruptWait);
+            await using var scope = services.CreateAsyncScope();
+            if (scope.ServiceProvider.GetService<Infrastructure.Jobs.QuartzDelayedJobStore>() is { } delayed)
+            {
+                await delayed.StoppingAsync(JobProgressStore.CurrentInstanceId, wait.Token).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex)
+        {
+            LogStopNotStored(logger, ex.Message);
+        }
+
         var stored = false;
 
         // ⛔ Before the signal: a job that ends by it writes «Cancelled», and the next start cannot tell it from one a person has cancelled.
@@ -394,6 +409,9 @@ public sealed partial class RecurringScheduleService(
         Level = LogLevel.Error,
         Message = "Stopping: the schedules could not be paused ({Reason}); a job that starts now is cut off with the process.")]
     private static partial void LogStandbyFailed(ILogger logger, string reason);
+
+    [LoggerMessage(Level = LogLevel.Warning, Message = "The jobs this stop interrupts could not be marked: {Reason}. The next start takes each for one that ended the process.")]
+    private static partial void LogStopNotStored(ILogger logger, string reason);
 
     [LoggerMessage(
         Level = LogLevel.Warning,
