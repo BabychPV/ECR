@@ -186,6 +186,24 @@ public sealed partial class MyPermitTasksApiTests
             }
         }
 
+        /// <summary>So many more documents of the same owner, each with a permit of its own in the header.</summary>
+        public Task OwnMoreAsync(int documents)
+            => RunAsync($"""
+                DECLARE @n TABLE (N int NOT NULL PRIMARY KEY);
+                INSERT @n (N) SELECT TOP ({documents}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) FROM sys.all_columns;
+                INSERT dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, ValidFrom, ValidTo, CreatedAt, CreatedByUserId)
+                SELECT {_ids.Registry}, CONCAT(N'MORE', n.N), e.DisplayL10n, e.ValidFrom, e.ValidTo, e.CreatedAt, e.CreatedByUserId
+                  FROM @n AS n CROSS JOIN (SELECT TOP (1) * FROM dic.RegistryEntry WHERE RegistryDefId = {_ids.Registry} ORDER BY Id) AS e;
+                INSERT doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+                SELECT d.ProjectId, CONCAT(LEFT(d.BusinessKey, 40), N'-M', n.N), d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
+                  FROM doc.Document AS d CROSS JOIN @n AS n WHERE d.Id = {Document.DocumentId};
+                INSERT doc.DocumentHeaderValue (DocumentId, HeaderFieldDefId, ValueRegistryEntryId)
+                SELECT d.Id, {_ids.HeaderField}, e.Id
+                  FROM @n AS n
+                  JOIN dic.RegistryEntry AS e ON e.RegistryDefId = {_ids.Registry} AND e.Code = CONCAT(N'MORE', n.N)
+                  JOIN doc.Document AS d ON d.ProjectId = {Document.ProjectId} AND d.BusinessKey LIKE CONCAT(N'%-M', n.N);
+                """);
+
         public async Task<int> UserIdAsync(string name)
         {
             await using var db = _sql.CreateContext();

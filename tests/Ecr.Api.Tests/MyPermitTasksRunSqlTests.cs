@@ -68,6 +68,66 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
         Assert.True(pages is > 0 and < 4_300, $"Two permits read {pages} pages.");
     }
 
+    /// <summary>
+    /// F376: an owner of a hundred documents, each looked at by itself and each with a permit of its own, costs the commands of an owner of one; in the list
+    /// and in the number.
+    /// </summary>
+    [Theory]
+    [InlineData("")]
+    [InlineData("?counter=true")]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F376")]
+    public async Task An_owner_of_a_hundred_documents_costs_the_commands_of_an_owner_of_one(string query)
+    {
+        var kit = await MyPermitTasksApiTests.Kit.CreateAsync(sql).ConfigureAwait(true);
+        await kit.UseInHeaderAsync(await kit.PermitAsync("P-000", 3).ConfigureAwait(true)).ConfigureAwait(true);
+        var owner = await kit.ParticipantAsync(await kit.OwnerAsync().ConfigureAwait(true)).ConfigureAwait(true);
+        await kit.GiveDocumentAsync(owner).ConfigureAwait(true);
+        await kit.ShowOwnDocumentsOnlyAsync().ConfigureAwait(true);
+        var one = await CommandsAsync(1).ConfigureAwait(true);
+
+        await kit.OwnMoreAsync(99).ConfigureAwait(true);
+        var hundred = await CommandsAsync(100).ConfigureAwait(true);
+        output.WriteLine($"one document: {one} commands, a hundred: {hundred}");
+        Assert.Equal(one, hundred);
+
+        async Task<int> CommandsAsync(int expected)
+        {
+            using var app = new EcrApiFactory(sql, revisionWindow: TimeSpan.FromMinutes(10));
+            using var client = await MyPermitTasksApiTests.Kit.SignInAsync(app, owner).ConfigureAwait(false);
+
+            // The first request reads the profile and the template, and keeps the places for the number.
+            var url = new Uri($"/api/v1/me/permit-tasks{query}{(query.Length == 0 ? '?' : '&')}limit=200", UriKind.Relative);
+            using (var warm = await client.GetAsync(url).ConfigureAwait(false))
+            {
+                Assert.True(warm.IsSuccessStatusCode, app.ErrorsText);
+            }
+
+            var trace = ActivityTraceId.CreateRandom();
+            var commands = 0;
+            using (new SqlClientCommandCounter(new CommandTally(), _ =>
+            {
+                if (Activity.Current?.TraceId == trace)
+                {
+                    Interlocked.Increment(ref commands);
+                }
+
+                return false;
+            }))
+            {
+                using var request = new HttpRequestMessage(HttpMethod.Get, url);
+                request.Headers.Add("traceparent", $"00-{trace}-{ActivitySpanId.CreateRandom()}-01");
+                using var response = await client.SendAsync(request).ConfigureAwait(false);
+                Assert.True(response.IsSuccessStatusCode, app.ErrorsText);
+                using var body = System.Text.Json.JsonDocument.Parse(await response.Content.ReadAsStringAsync().ConfigureAwait(false));
+                Assert.Equal(expected, body.RootElement.GetProperty("items").GetArrayLength());
+            }
+
+            Assert.InRange(commands, 1, 12);
+            return commands;
+        }
+    }
+
     /// <summary>The commands of the second request of a person (the first one reads the profile), and the pages of the batch.</summary>
     private async Task<(List<string> Commands, long Pages)> CostAsync(MyPermitTasksApiTests.Kit kit, int expected)
     {
