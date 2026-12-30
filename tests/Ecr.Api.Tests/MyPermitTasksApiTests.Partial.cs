@@ -96,7 +96,7 @@ public sealed partial class MyPermitTasksApiTests
 
             var part = await search.SearchAsync(question, permits, ct).ConfigureAwait(false);
             return how == "of other owners" && !isCalm
-                ? part with { Places = [.. part.Places.Select(p => p with { Kind = p.Kind with { SharedOwnerId = -1 } })] }
+                ? part with { Places = [.. part.Places.Select(p => p with { Kind = p.Kind with { OwnerId = -1 } })] }
                 : part;
         }
     }

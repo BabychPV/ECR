@@ -259,9 +259,8 @@ public sealed partial class MyPermitTasksApiTests
         var number = await NumbersAsync(client, "?counter=true&limit=200", kit.TypeCode).ConfigureAwait(true);
         var exact = await NumbersAsync(client, "?limit=200", kit.TypeCode).ConfigureAwait(true);
 
-        // The list does not ask about projects that show only own documents, so their owners are told of nothing.
         // The number may still lack what the list has: the places were found before the reader was given the document. It never says more.
-        Assert.Equal(how == "owner" ? [] : ["MINE"], exact);
+        Assert.Equal(["MINE"], exact);
         Assert.Empty(number.Except(exact));
     }
 

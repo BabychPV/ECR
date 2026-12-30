@@ -36,7 +36,7 @@ public sealed partial class PermitTaskStore
          ORDER BY u.EndsOn, u.Number, u.Id;
         SELECT CAST(g.PermitId AS bigint), g.ProjectId, g.PeriodKey, g.ColumnDefId,
                MIN(MIN(g.DocumentId)) OVER (PARTITION BY g.ProjectId, g.TemplateId, g.CreatedByUserId, g.Own),
-               CASE WHEN g.Own IS NULL THEN g.CreatedByUserId END, g.TemplateId
+               g.CreatedByUserId, CASE WHEN g.Own IS NULL THEN 1 ELSE 0 END, g.TemplateId
           FROM (SELECT pl.PermitId, pl.PeriodKey, pl.ColumnDefId, d.Id AS DocumentId, d.ProjectId, d.TemplateId, d.CreatedByUserId,
                        CASE WHEN EXISTS (SELECT 1 FROM doc.EditAssignment AS a WHERE a.DocumentId = d.Id) THEN d.Id END AS Own
                   FROM @place AS pl
@@ -106,8 +106,8 @@ public sealed partial class PermitTaskStore
             {
                 places.Add(new PermitTaskPartPlace(
                     reader.GetInt64(0),
-                    new PermitTaskPlaceKind(reader.GetInt32(1), reader.GetInt64(4), Number(reader, 2), Number(reader, 3), Number(reader, 5)),
-                    Number(reader, 6)));
+                    new PermitTaskPlaceKind(reader.GetInt32(1), reader.GetInt64(4), Number(reader, 2), Number(reader, 3), reader.GetInt32(5), reader.GetInt32(6) == 1),
+                    Number(reader, 7)));
             }
 
             return new PermitTaskPart(found, places);

@@ -13,7 +13,9 @@ namespace Ecr.Application.Permits.MyTasks;
 /// <param name="access">Decides about their limits in documents.</param>
 /// <param name="registries">Header registries of the permits they maintain.</param>
 /// <param name="projects">Projects whose documents they see.</param>
-internal sealed class PermitTaskView(AccessProfile profile, IAccessDecisionService access, IReadOnlySet<int> registries, IReadOnlySet<int> projects)
+/// <param name="owned">Projects where they are told of their own documents only.</param>
+internal sealed class PermitTaskView(
+    AccessProfile profile, IAccessDecisionService access, IReadOnlySet<int> registries, IReadOnlySet<int> projects, IReadOnlySet<int> owned)
 {
     private readonly Dictionary<long, PermitTaskPermit> _seen = [];
     private readonly Dictionary<(int Registry, int Project), bool> _open = [];
@@ -33,7 +35,8 @@ internal sealed class PermitTaskView(AccessProfile profile, IAccessDecisionServi
     /// <param name="ct">Cancellation token.</param>
     /// <returns><c>false</c> - a document that stands for others is gone or has another owner now, so permits may be missing.</returns>
     /// <remarks>
-    /// A permit is named by any of its places that the reader sees; the header is seen by everybody who sees the document. The column is asked by its id: a
+    /// A permit is named by any of its places that the reader sees; the header is seen by everybody who sees the document. In a project where they are told
+    /// of their own documents only, the document is asked for its owner of now, also for a header: it may have been handed over since it was found. The column is asked by its id: a
     /// code that a later version renamed is not known any more, and the place would be hidden from everybody.
     /// ⛔ A document that stands for others is asked without what the reader was given in it alone, and only while its owner is the one of the others: the
     /// answer may be minutes old, and the reader must not be told of permits in documents that are closed to them.
@@ -43,7 +46,7 @@ internal sealed class PermitTaskView(AccessProfile profile, IAccessDecisionServi
     {
         _order = order;
         var permits = found.Permits.Where(p => registries.Contains(p.RegistryDefId)).ToDictionary(p => p.Id);
-        foreach (var permit in permits.Values.Where(p => p.Places.Any(k => found.Kinds[k] is { } kind && IsHeader(kind) && IsOpen(p, kind))))
+        foreach (var permit in permits.Values.Where(p => p.Places.Any(k => found.Kinds[k] is { } kind && !IsAsked(kind) && IsOpen(p, kind))))
         {
             _seen.TryAdd(permit.Id, permit);
         }
@@ -54,7 +57,7 @@ internal sealed class PermitTaskView(AccessProfile profile, IAccessDecisionServi
         {
             var asked = Missing(permits.Keys, order, take)
                 .SelectMany(p => permits[p].Places
-                    .Where(k => answers[k] != false && !IsHeader(found.Kinds[k]) && IsOpen(permits[p], found.Kinds[k]))
+                    .Where(k => answers[k] != false && IsAsked(found.Kinds[k]) && IsOpen(permits[p], found.Kinds[k]))
                     .Take(most)
                     .Select(k => (Permit: permits[p], Kind: k)))
                 .ToList();
@@ -75,13 +78,14 @@ internal sealed class PermitTaskView(AccessProfile profile, IAccessDecisionServi
             foreach (var (permit, number) in asked)
             {
                 var kind = found.Kinds[number];
-                if (!_scopes.TryGetValue(KeyOf(kind), out var scope) || (kind.SharedOwnerId is { } owner && scope.OwnerUserId != owner))
+                if (!_scopes.TryGetValue(KeyOf(kind), out var scope) || (kind.IsShared && scope.OwnerUserId != kind.OwnerId))
                 {
                     whole = false;
                     continue;
                 }
 
-                answers[number] ??= scope.InPeriod(new PeriodKey(kind.PeriodKey!.Value)).CanReadColumn(kind.ColumnDefId!.Value);
+                answers[number] ??= (!owned.Contains(kind.ProjectId) || scope.OwnerUserId == profile.UserId)
+                                    && (IsHeader(kind) || scope.InPeriod(new PeriodKey(kind.PeriodKey!.Value)).CanReadColumn(kind.ColumnDefId!.Value));
                 if (answers[number] == true)
                 {
                     _seen.TryAdd(permit.Id, permit);
@@ -121,13 +125,16 @@ internal sealed class PermitTaskView(AccessProfile profile, IAccessDecisionServi
 
     /// <summary>The document, and whether it is asked for others; without any participation that makes no difference, and all are asked at once.</summary>
     private (long Document, bool ForOthers) KeyOf(PermitTaskPlaceKind kind)
-        => (kind.DocumentId, kind.SharedOwnerId is not null && profile.HasDocumentParticipations);
+        => (kind.DocumentId, kind.IsShared && profile.HasDocumentParticipations);
 
     private static bool IsHeader(PermitTaskPlaceKind kind) => kind.ColumnDefId is null || kind.PeriodKey is null;
 
+    /// <summary>The document itself has to be asked: for the column, or for its owner.</summary>
+    private bool IsAsked(PermitTaskPlaceKind kind) => !IsHeader(kind) || owned.Contains(kind.ProjectId);
+
     private bool IsOpen(PermitTaskPermit permit, PermitTaskPlaceKind kind)
     {
-        if (!projects.Contains(kind.ProjectId))
+        if (!projects.Contains(kind.ProjectId) && !(kind.OwnerId == profile.UserId && owned.Contains(kind.ProjectId)))
         {
             return false;
         }

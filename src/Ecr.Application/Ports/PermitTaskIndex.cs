@@ -19,7 +19,7 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
         foreach (var place in places)
         {
             index.AddPermit(place.PermitId, place.RegistryDefId, place.Number, place.EndsOn);
-            index.AddPlace(place.PermitId, new PermitTaskPlaceKind(place.ProjectId, place.DocumentId, place.PeriodKey, place.ColumnDefId, place.SharedOwnerId));
+            index.AddPlace(place.PermitId, new PermitTaskPlaceKind(place.ProjectId, place.DocumentId, place.PeriodKey, place.ColumnDefId, place.OwnerId, place.IsShared));
         }
 
         return index.Build();
@@ -77,13 +77,13 @@ public sealed record PermitTaskIndex(IReadOnlyList<PermitTaskPermit> Permits, IR
 
             foreach (var (permit, kind, template) in part.Places)
             {
-                if (kind.SharedOwnerId is not { } owner)
+                if (!kind.IsShared)
                 {
                     AddPlace(permit, kind);
                     continue;
                 }
 
-                ref var document = ref CollectionsMarshal.GetValueRefOrAddDefault(_standing, (kind.ProjectId, template, owner), out var known);
+                ref var document = ref CollectionsMarshal.GetValueRefOrAddDefault(_standing, (kind.ProjectId, template, kind.OwnerId), out var known);
                 document = known ? document : kind.DocumentId;
                 AddPlace(permit, kind with { DocumentId = document });
             }
@@ -118,8 +118,9 @@ public sealed record PermitTaskPermit(long Id, int RegistryDefId, string Number,
 /// <param name="DocumentId">Document, for all that have the same limits.</param>
 /// <param name="PeriodKey">Period of the cell; <c>null</c> - a header field.</param>
 /// <param name="ColumnDefId">Column of the cell; <c>null</c> - a header field.</param>
-/// <param name="SharedOwnerId">Owner of all documents that <paramref name="DocumentId"/> stands for; <c>null</c> - it stands for itself alone.</param>
-public readonly record struct PermitTaskPlaceKind(int ProjectId, long DocumentId, int? PeriodKey, int? ColumnDefId, int? SharedOwnerId = null);
+/// <param name="OwnerId">Owner of the document when it was found, and of all that it stands for.</param>
+/// <param name="IsShared">It stands for others too; otherwise for itself alone.</param>
+public readonly record struct PermitTaskPlaceKind(int ProjectId, long DocumentId, int? PeriodKey, int? ColumnDefId, int OwnerId = 0, bool IsShared = false);
 
 /// <summary>What the look of one reader found, for the number on the button.</summary>
 /// <param name="Index">The places.</param>

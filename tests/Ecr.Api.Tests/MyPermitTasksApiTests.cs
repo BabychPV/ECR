@@ -502,6 +502,11 @@ public sealed partial class MyPermitTasksApiTests(SqlServerFixture sql)
             var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
             Assert.True(response.StatusCode == HttpStatusCode.OK, $"{response.StatusCode}: {text}\n{app.ErrorsText}");
             Assert.Equal(text, shared ?? text);
+            if (shared is not null && user == Editor)
+            {
+                Assert.Equal(text, await AsOwnerAsync(client, query).ConfigureAwait(false));
+            }
+
             var body = JsonDocument.Parse(text).RootElement.Clone();
             return ([.. body.GetProperty("items").EnumerateArray()
                 .Select(i => (i.GetProperty("number").GetString()!, i.GetProperty("endsInDays").GetInt32()))], body);

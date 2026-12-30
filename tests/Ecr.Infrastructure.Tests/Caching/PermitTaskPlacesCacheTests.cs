@@ -339,7 +339,7 @@ public sealed class PermitTaskPlacesCacheTests
 
         static PermitTaskPart Part(long permit, params (long Document, int? Owner, int Template)[] places) => new(
             [new PermitTaskPermit(permit, 1, "P", Day, [])],
-            [.. places.Select(p => new PermitTaskPartPlace(permit, new PermitTaskPlaceKind(1, p.Document, 202601, 5, p.Owner), p.Template))]);
+            [.. places.Select(p => new PermitTaskPartPlace(permit, new PermitTaskPlaceKind(1, p.Document, 202601, 5, p.Owner ?? 0, p.Owner is not null), p.Template))]);
     }
 
     [Fact]

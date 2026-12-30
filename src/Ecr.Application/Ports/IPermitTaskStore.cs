@@ -32,15 +32,21 @@ public interface IPermitTaskStore
     /// </summary>
     /// <param name="registryDefIds">As in <see cref="ListAsync"/>.</param>
     /// <param name="projectIds">As in <see cref="ListAsync"/>.</param>
+    /// <param name="own">Projects of which only the documents of one owner are asked about; <c>null</c> - none.</param>
     /// <param name="today">As in <see cref="ListAsync"/>.</param>
     /// <param name="lastEnd">As in <see cref="ListAsync"/>.</param>
     /// <param name="eachDocument">As in <see cref="ListAsync"/>.</param>
     /// <param name="only"><c>null</c> - the first look at all permits; otherwise all places of these permits.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<PermitTaskPlaces> LookAsync(
-        IReadOnlyCollection<int> registryDefIds, IReadOnlyCollection<int> projectIds, DateOnly today, DateOnly lastEnd, bool eachDocument,
+        IReadOnlyCollection<int> registryDefIds, IReadOnlyCollection<int> projectIds, PermitTaskOwn? own, DateOnly today, DateOnly lastEnd, bool eachDocument,
         IReadOnlyCollection<long>? only, CancellationToken ct);
 }
+
+/// <summary>The documents of one owner, in projects where people work with their own documents.</summary>
+/// <param name="OwnerId">The owner.</param>
+/// <param name="ProjectIds">The projects; none of them is among those asked about in full.</param>
+public sealed record PermitTaskOwn(int OwnerId, IReadOnlyCollection<int> ProjectIds);
 
 /// <summary>What a look found.</summary>
 /// <param name="Places">Places that need a permit replaced, the earliest end first.</param>
@@ -127,7 +133,8 @@ public sealed record PermitTaskQuestion(IReadOnlyCollection<int> RegistryDefIds,
 /// <param name="DocumentId">Document, for all that have the same limits.</param>
 /// <param name="PeriodKey">Period of the cell; <c>null</c> - a header field.</param>
 /// <param name="ColumnDefId">Column of the cell, in the version of that period; <c>null</c> - a header field.</param>
-/// <param name="SharedOwnerId">Owner of all documents that <paramref name="DocumentId"/> stands for; <c>null</c> - it stands for itself alone.</param>
+/// <param name="OwnerId">Owner of the document, and of all that it stands for.</param>
+/// <param name="IsShared">It stands for others too; otherwise for itself alone.</param>
 public sealed record PermitTaskPlace(
     long PermitId, int RegistryDefId, string Number, DateOnly EndsOn, int ProjectId, long DocumentId, int? PeriodKey, int? ColumnDefId,
-    int? SharedOwnerId = null);
+    int OwnerId = 0, bool IsShared = false);

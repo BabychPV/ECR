@@ -82,7 +82,10 @@ public sealed class ListMyPermitTasksHandler(
         }
 
         var projects = ListDocumentsHandler.ReadableProjects(profile, GetPermitUsagesHandler.DocumentPermission);
-        if (mine.Count == 0 || projects.Count == 0)
+
+        // Where people see only their own documents, the owner of a document is told of the permits in it; who takes part in it is not.
+        var owned = ListDocumentsHandler.OwnedProjects(profile, GetPermitUsagesHandler.DocumentPermission);
+        if (mine.Count == 0 || (projects.Count == 0 && owned.Count == 0))
         {
             return new PermitTasksDto([], false);
         }
@@ -96,9 +99,16 @@ public sealed class ListMyPermitTasksHandler(
         var question = string.Create(
             CultureInfo.InvariantCulture,
             $"{today:yyyyMMdd}|{(each ? 1 : 0)}|{string.Join(',', mine.Keys.Order())}|{string.Join(',', projects.Order())}");
+        PermitTaskOwn? own = null;
+        if (owned.Count > 0)
+        {
+            own = new PermitTaskOwn(profile.UserId, owned);
+            question += string.Create(CultureInfo.InvariantCulture, $"|{own.OwnerId}:{string.Join(',', owned.Order())}");
+        }
+
         var startedAt = new DateTimeOffset(DateTime.SpecifyKind(clock.UtcNow, DateTimeKind.Utc));
         Task<PermitTaskPlaces> SearchAsync(IReadOnlyCollection<long>? only, CancellationToken token)
-            => store.LookAsync(mine.Keys, projects, today, lastEnd, each, only, token);
+            => store.LookAsync(mine.Keys, projects, own, today, lastEnd, each, only, token);
 
         if (!counter)
         {
@@ -110,7 +120,7 @@ public sealed class ListMyPermitTasksHandler(
         }
 
         // F354: the look at these projects alone, while few ask; then, or when it is not enough for this reader, the places shared by everybody.
-        var own = await kept.GetOwnAsync(
+        var look = await kept.GetOwnAsync(
             question,
             state,
             async token =>
@@ -120,15 +130,15 @@ public sealed class ListMyPermitTasksHandler(
             },
             ct).ConfigureAwait(false);
         PermitTaskView? certain = null;
-        if (own is not null)
+        if (look is not null)
         {
             var ofOwn = NewView();
             certain = ofOwn;
-            if (!await ofOwn.AddAsync(own.Index, own.Order, take, ct).ConfigureAwait(false))
+            if (!await ofOwn.AddAsync(look.Index, look.Order, take, ct).ConfigureAwait(false))
             {
-                kept.Forget(own.Index);
+                kept.Forget(look.Index);
             }
-            else if (ofOwn.Missing(own.Unfinished, own.Order, take).Count == 0)
+            else if (ofOwn.Missing(look.Unfinished, look.Order, take).Count == 0)
             {
                 return Answer(ofOwn);
             }
@@ -153,7 +163,7 @@ public sealed class ListMyPermitTasksHandler(
             (certain, outdated) = (ofShared, shared);
         }
 
-        PermitTaskView NewView() => new(profile, access, mine.Keys.ToHashSet(), projects);
+        PermitTaskView NewView() => new(profile, access, mine.Keys.ToHashSet(), projects, owned);
 
         async Task<(PermitTaskView Seen, PermitTaskLook Look)> ExactAsync()
         {
