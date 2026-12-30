@@ -49,8 +49,8 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>
-    /// The deadlock itself: the range waits at a gap that the person holds, and the person asks for a key that the range has already moved. One of
-    /// the two loses and is repeated; all values of both are right.
+    /// The deadlock itself. The last cell of a row is empty, so its save also locks the next key: the first cell of a row that moves. The range waits
+    /// there, and the person asks for such a key that the range has already moved. One of the two loses and is repeated; all values of both are right.
     /// </summary>
     /// <remarks>MUTATION: no repeat of a range - red when the range is the victim (second case).</remarks>
     [Theory]
@@ -70,7 +70,7 @@ public sealed partial class DocumentVersionMigrationTests
 
         using var watch = new SqlDeadlockWatch("DECLARE @removedRows");
         Task<long>? move = null;
-        await SaveAsync(person, b, [(rows[300], 0), (rows[100], 2)], together: false, async () =>
+        await SaveAsync(person, b, [(rows[300], 2), (rows[100], 2)], together: false, async () =>
         {
             move ??= Task.Run(() => MoveInStepsAsync(a, rowsA, DocumentVersionMigrationStore.DefaultRangeCells));
             if (watch.Victims.Count == 0)
