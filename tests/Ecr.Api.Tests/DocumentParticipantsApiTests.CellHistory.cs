@@ -71,6 +71,58 @@ public sealed partial class DocumentParticipantsApiTests
         Assert.Equal(HttpStatusCode.Forbidden, (await projectDenied.GetAsync(HistoryUri(s.DocumentId, first)).ConfigureAwait(true)).StatusCode);
     }
 
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-443")]
+    public async Task A_grant_in_one_document_says_nothing_of_the_history_in_another()
+    {
+        // The person has a grant on the project, so both documents are theirs to open, but no role with the right to view: the right comes
+        // from the grant in the first document alone.
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var cell = await ChangedCellAsync(s, s.DocumentId, s.TableInstance1).ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            await db.RolePermissions
+                .Where(p => db.RoleAssignments.Any(a => a.UserId == s.Writer.Id && a.RoleId == p.RoleId))
+                .ExecuteDeleteAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var manager = await SignedInAsync(app, s.Manager.UserName).ConfigureAwait(true);
+        await JsonAsync(
+            await PostAsync(manager, s, Grant(null, null, s.Writer.Id, "Read")).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        using var writer = await SignedInAsync(app, s.Writer.UserName).ConfigureAwait(true);
+
+        Assert.Equal(1, await CountAsync(app, writer, s.DocumentId, cell).ConfigureAwait(true));
+        Assert.Equal(HttpStatusCode.Forbidden, (await writer.GetAsync(HistoryUri(s.OtherDocumentId, cell)).ConfigureAwait(true)).StatusCode);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Decision", "D-443")]
+    public async Task A_column_a_role_denies_has_no_history_for_a_participant()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var shown = await ChangedCellAsync(s, s.DocumentId, s.TableInstance1).ConfigureAwait(true);
+        var denied = await ChangedCellAsync(s, s.DocumentId, s.TableInstance1, column: 1).ConfigureAwait(true);
+        await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
+        {
+            var role = await db.RoleAssignments.Where(a => a.UserId == s.Stranger.Id).Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
+            db.ResourceGrants.Add(new Ecr.Domain.Entities.Security.ResourceGrant(
+                role, Ecr.Domain.Enums.ResourceKind.Column, denied.ColumnDefId, Ecr.Domain.Enums.GrantLevel.None, isDeny: true));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var manager = await SignedInAsync(app, s.Manager.UserName).ConfigureAwait(true);
+        await JsonAsync(
+            await PostAsync(manager, s, Grant(null, null, s.Stranger.Id, "Read")).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
+        using var participant = await SignedInAsync(app, s.Stranger.UserName).ConfigureAwait(true);
+
+        Assert.Equal(1, await CountAsync(app, participant, s.DocumentId, shown).ConfigureAwait(true));
+        Assert.Equal(0, await CountAsync(app, participant, s.DocumentId, denied).ConfigureAwait(true));
+    }
+
     private static Task<HttpResponseMessage> PostAsync(HttpClient client, Scenario s, object grant)
         => System.Net.Http.Json.HttpClientJsonExtensions.PostAsJsonAsync(client, AssignmentsUri(s), grant);
 
@@ -91,22 +143,22 @@ public sealed partial class DocumentParticipantsApiTests
         return new Uri($"/api/v1/audit/cells?{window}&documentId={Num(documentId)}{address}", UriKind.Relative);
     }
 
-    /// <summary>The first cell of the table, with one change in the journal.</summary>
-    private async Task<Cell> ChangedCellAsync(Scenario s, long documentId, long tableInstanceId)
+    /// <summary>A cell of the first row of the table, with one change in the journal.</summary>
+    private async Task<Cell> ChangedCellAsync(Scenario s, long documentId, long tableInstanceId, int column = 0)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var row = await db.TableRows.Where(r => r.TableInstanceId == tableInstanceId).OrderBy(r => r.Ordinal)
             .Select(r => new { r.Id, r.RowKeyValue }).FirstAsync().ConfigureAwait(false);
-        var column = await db.ColumnDefs
+        var columnDefId = await db.ColumnDefs
             .Where(c => db.TableInstances.Any(i => i.Id == tableInstanceId && i.TableDefId == c.TableDefId))
-            .OrderBy(c => c.Id).Select(c => c.Id).FirstAsync().ConfigureAwait(false);
+            .OrderBy(c => c.Id).Select(c => c.Id).Skip(column).FirstAsync().ConfigureAwait(false);
         await db.Database.ExecuteSqlInterpolatedAsync(
             $"""
             INSERT INTO aud.CellChange
                 (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
-            VALUES (SYSUTCDATETIME(), {s.PeriodKey}, {documentId}, {row.Id}, {row.RowKeyValue}, {column}, N'1', N'2', {s.Author.Id}, N'UserEdit', 0)
+            VALUES (SYSUTCDATETIME(), {s.PeriodKey}, {documentId}, {row.Id}, {row.RowKeyValue}, {columnDefId}, N'1', N'2', {s.Author.Id}, N'UserEdit', 0)
             """).ConfigureAwait(false);
-        return new Cell(row.RowKeyValue, column);
+        return new Cell(row.RowKeyValue, columnDefId);
     }
 
     private sealed record Cell(string RowKey, int ColumnDefId);
