@@ -63,10 +63,14 @@ describe('withPermitMarks', () => {
   const marked = withPermitMarks(columns, slice, permitGridMarksOf(historyOf(seaWaterRow()), 701, null), rowKeyOf);
 
   it('j1b: the permit cell of a row with history shows both permits with their dates; other rows as before', () => {
-    const shown = text(cell(marked[0]!, 'R1', 11).template);
+    const { template, properties } = cell(marked[0]!, 'R1', 11);
+    const shown = text(template).replace(/\s+/g, ' ');
     expect(shown).toContain('KZ04TST00000004 permits.cell.until {"date":"14.02"}');
     expect(shown).toContain('KZ05TST00000005 permits.cell.from {"date":"15.02"}');
+    // The name of a permit gives way in a narrow column: the hint has it whole.
+    expect(properties['title']).toBe('KZ04TST00000004 permits.cell.until {"date":"14.02"}\nKZ05TST00000005 permits.cell.from {"date":"15.02"}');
     expect(cell(marked[0]!, 'R2', 11).template).toBe('LOOKUP');
+    expect(cell(marked[0]!, 'R2', 11).properties['title']).toBeUndefined();
   });
 
   it('j2cell: the shared month holding one value shows «Split needed», amber class, hint keeps the own title', () => {
