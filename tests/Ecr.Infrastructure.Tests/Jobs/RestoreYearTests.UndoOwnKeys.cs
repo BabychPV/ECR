@@ -194,8 +194,12 @@ public sealed partial class RestoreYearTests
             """));
 
     /// <summary>The database is shared and has a limit of size: what <see cref="FillAsync"/> wrote goes again.</summary>
-    private Task EmptyAsync(TestDocument doc)
-        => ExecuteAsync(string.Create(CultureInfo.InvariantCulture, $"""
+    /// <remarks>A cleanup, not a measurement: on a busy server 40,000 rows took longer than the usual 30 s of a command.</remarks>
+    private async Task EmptyAsync(TestDocument doc)
+    {
+        await using var connection = new SqlConnection(new SqlConnectionStringBuilder(sql.ConnectionString) { CommandTimeout = 300 }.ConnectionString);
+        await connection.OpenAsync();
+        await RunAsync(connection, string.Create(CultureInfo.InvariantCulture, $"""
             DELETE doc.CellPermitPart WHERE PeriodKey = {doc.PeriodKey.Value} AND DocumentId = {doc.DocumentId};
             DECLARE @some TABLE (Id bigint NOT NULL PRIMARY KEY);
             WHILE 1 = 1
@@ -210,4 +214,5 @@ public sealed partial class RestoreYearTests
                 CHECKPOINT;
             END;
             """));
+    }
 }
