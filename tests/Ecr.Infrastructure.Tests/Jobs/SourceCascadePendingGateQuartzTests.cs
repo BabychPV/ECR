@@ -227,6 +227,38 @@ public sealed class SourceCascadePendingGateQuartzTests(SqlServerFixture sql)
         Task<bool> AskAsync() => PendingAsync(w, w.Consumer, context: db);
     }
 
+    /// <summary>The stored jobs of other kinds, on both sides of the recalculations by name, cost the gate nothing: their payloads are long.</summary>
+    /// <remarks>Mutation: the names without a document are not narrowed to recalculations - every page of these rows is read: red.</remarks>
+    [Fact]
+    [Trait("Finding", "F374")]
+    public async Task A_thousand_stored_jobs_of_other_kinds_cost_the_gate_nothing()
+    {
+        const int count = 1000;
+        var w = await ArrangeAsync();
+        await using var db = Context();
+        await db.PendingDelayedJobs.ExecuteDeleteAsync();
+        try
+        {
+            var (before, _) = await PagesOf.SmallestAsync(db, AskAsync);
+            Assert.Equal(count, await db.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO itg.PendingDelayedJob (JobId, JobCode, Payload, DueAt, Revision, CreatedAt)
+                SELECT TOP ({count}) k.Name + N'~other~' + REPLACE(LOWER(CONVERT(nvarchar(36), NEWID())), N'-', N''), N'Ecr.' + k.Name,
+                       REPLICATE(N'x', 3000), SYSUTCDATETIME(), 0, SYSUTCDATETIME()
+                  FROM sys.all_columns AS c CROSS JOIN (VALUES ({nameof(IFormulaRecalculationJob)}), ({nameof(ISourceEventSyncJob)})) AS k(Name);
+                """));
+            var (pages, waits) = await PagesOf.SmallestAsync(db, AskAsync);
+            Assert.False(waits);
+            Assert.True(pages - before < 50, $"{pages - before} pages more for {count} stored jobs of other kinds ({before} without them).");
+        }
+        finally
+        {
+            await db.PendingDelayedJobs.ExecuteDeleteAsync();
+        }
+
+        Task<bool> AskAsync() => PendingAsync(w, w.Consumer, context: db);
+    }
+
     // ───────────────────────────── допоміжне ─────────────────────────────
 
     private sealed record World(TestDocument Consumer, TestDocument Other, TestDocument Source, int EdgeKey, int ConsumerTemplateId, int SourceTemplateId, int Year);

@@ -210,8 +210,13 @@ public sealed partial class SourceCascadePendingGate(
 
     private static readonly string AnyRecalcLike = DbBackgroundJobScheduler.TargetKeyOf<IRecalculationJob>("doc") + "%";
 
-    // A stored recalculation whose name has no document: any row may be the one, only its job says of which document it is. A range, so the index finds it.
-    private static readonly string NamesNoDocumentSql = $"w.JobId < N'{AnyRecalcLike[..^1]}' OR w.JobId >= N'{AnyRecalcLike[..^1]}a'";
+    // A stored recalculation whose name has no document (`project{id}-...`, or no target at all): any may be the one, only its job says of which document
+    // it is. Ranges of the names of recalculations, so the index finds them and the stored jobs of other kinds, with their long payloads, are not read.
+    // Between the two ranges are the names `doc{number}`: digits are before letters in every collation. A target that begins with `doc` and a sign
+    // would be there too and not be found; no code makes one.
+    private static readonly string NamesNoDocumentSql =
+        $"((w.JobId >= N'{nameof(IRecalculationJob)}' AND w.JobId < N'{AnyRecalcLike[..^1]}')"
+        + $" OR (w.JobId >= N'{AnyRecalcLike[..^1]}a' AND w.JobId < N'{nameof(IRecalculationJob)[..^1]}c'))";
 
     private static readonly string CascadeSql = Cascade(inMemory: false);
 
@@ -317,7 +322,7 @@ public sealed partial class SourceCascadePendingGate(
     // The document in the name of the job, `{type}~doc{id}-...`; a name without one is not decided here.
     private static readonly string MayBeOfASourceSql = string.Create(
         System.Globalization.CultureInfo.InvariantCulture,
-        $"(w.JobId NOT LIKE N'{AnyRecalcLike}' OR ISNULL(TRY_CAST(SUBSTRING(w.JobId, {AnyRecalcLike.Length}, NULLIF(CHARINDEX(N'-', w.JobId, {AnyRecalcLike.Length}), 0) - {AnyRecalcLike.Length}) AS bigint), @firstSource) BETWEEN @firstSource AND @lastSource)");
+        $"(w.JobId LIKE N'{nameof(IRecalculationJob)}%' AND (w.JobId NOT LIKE N'{AnyRecalcLike}' OR ISNULL(TRY_CAST(SUBSTRING(w.JobId, {AnyRecalcLike.Length}, NULLIF(CHARINDEX(N'-', w.JobId, {AnyRecalcLike.Length}), 0) - {AnyRecalcLike.Length}) AS bigint), @firstSource) BETWEEN @firstSource AND @lastSource))");
 
     // The possible sources: documents of the project with a template of their own that is a source in the graph, and those without one when
     // the template of the project is. The index of the templates has the project in its key and the document at its end: only the documents asked for are
