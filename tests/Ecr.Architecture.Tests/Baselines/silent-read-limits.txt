@@ -167,6 +167,7 @@ told|src/Ecr.Infrastructure/Jobs/ProjectAutoArchiveJob.cs|Take(MessageNames.MaxL
 told|src/Ecr.Infrastructure/Jobs/RecalculationJob.cs|Take(NoMatchingRuleRowsShown)|4|row numbers named in a message that carries the full count
 told|src/Ecr.Infrastructure/Jobs/SupersededResultsSweepJob.cs|KeptOfDeletedTablesAsync(SupersededSweepOutcome.KeptInLimit)|1|the number of all kept results stands beside the examples
 told|src/Ecr.Infrastructure/Persistence/ArchivedCalculationSnapshotStore.cs|TOP(CalculationResultStore.LimitOf)|1|refused, not cut (ECR-CALC-0422, resultsTooLarge, with document, period and ceiling): one row above the ceilings of n tables always means one table above its own (AnyTableOver)
+told|src/Ecr.Infrastructure/Persistence/CollectionStore.cs|TOP(2001)|1|one row above the 2,000 numbers that one press removes: then none goes and the deletion of the mapping is refused with 409
 told|src/Ecr.Infrastructure/Persistence/CalcSubjectStore.cs|Take(ICalcSubjectStore.MaxIssues)|1|the run keeps the number of all rejected rows
 told|src/Ecr.Infrastructure/Persistence/CalculationIssueStore.cs|Take(ICalculationIssueStore.MaxPerTable)|1|issues of one table; the number of dropped ones is returned and written to the run
 bounded|src/Ecr.Infrastructure/Persistence/CalculationResultStore.Unchanged.cs|Take(MaxComparedRows + 1)|2|nothing is cut: with one row above the limit the comparison is given up (GiveUp) and the month is written whole, as without it
