@@ -3,6 +3,8 @@ import { Alert, Button, Code, Group, Stack, Text } from '@mantine/core';
 import { EcrApiError } from '@/api/client';
 import { logSuppressedDetail, problemText } from './problemText';
 import { t } from '@/shared/i18n';
+import { isAwaitedMove } from '@/shared/polling/movingReads';
+import { Banner } from './Banner';
 
 /**
  * Technical detail - collapsed, under a disclosure (`X-04`, `X-27`).
@@ -58,6 +60,9 @@ export function ErrorAlert({
   onRetry?: (() => void) | undefined;
 }): JSX.Element | null {
   if (error === null || error === undefined) return null;
+
+  // F380: nothing has failed and nothing is to be done, the page is filled when the move is over (`followMovingReads`).
+  if (isAwaitedMove(error)) return <Banner text={t('common.projectMoving')} testId="project-moving" />;
 
   const apiError = error instanceof EcrApiError ? error : null;
   const shown = problemText(error);

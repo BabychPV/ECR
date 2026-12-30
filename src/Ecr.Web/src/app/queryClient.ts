@@ -1,3 +1,4 @@
+import { followMovingReads } from '@/shared/polling/movingReads';
 import { randomJittered } from '@/shared/polling/pollBackoff';
 import { MutationCache, QueryClient } from '@tanstack/react-query';
 import { applySliceCachePolicy } from '@/features/grid/sliceCachePolicy';
@@ -91,6 +92,9 @@ export function createQueryClient(): QueryClient {
    * що з'являться пізніше.
    */
   applySliceCachePolicy(client);
+
+  // F380: the `409` of a project that is being moved passes by itself and is waited out; `retry` above goes on refusing every other 4xx.
+  followMovingReads(client);
 
   return client;
 }

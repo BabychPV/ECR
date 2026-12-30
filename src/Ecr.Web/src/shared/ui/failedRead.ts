@@ -1,6 +1,6 @@
 import { useContext } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
-import { EcrApiError } from '@/api/client';
+import { isAwaitedMove, saysNothing } from '@/shared/polling/movingReads';
 
 /** What is needed of a query to join it with others on one page. */
 export interface Read {
@@ -11,13 +11,10 @@ export interface Read {
 
 /**
  * The server is ill or unreachable now, so the former answer is still the best one known. Any other refusal (401, 403, 404, 400...) is an
- * answer about this person or this thing: what was read before must not stay on the screen.
+ * answer about this person or this thing: what was read before must not stay on the screen. F380: except a move of the project, it passes too.
  */
 export function mayPass(error: unknown): boolean {
-  if (!(error instanceof EcrApiError)) return true;
-  const { status } = error.problem;
-
-  return status >= 500 || status === 408 || status === 429;
+  return saysNothing(error) || isAwaitedMove(error);
 }
 
 /**

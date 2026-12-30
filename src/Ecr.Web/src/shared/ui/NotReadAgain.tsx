@@ -4,6 +4,7 @@ import { formatDateTime, formatTime } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { logSuppressedDetail, problemText } from './problemText';
 import { EcrApiError } from '@/api/client';
+import { isAwaitedMove } from '@/shared/polling/movingReads';
 
 /** The time of a reading; with the date when it was not today. */
 export function readTime(since: number): string {
@@ -35,7 +36,7 @@ export function NotReadAgain({ error, since, onRetry }: {
         <Box flex="1 1 20rem">
           <Text size="sm" role="alert">{t('common.notReadAgain', { time: readTime(since) })}</Text>
           <Text size="xs">
-            {shown.title}
+            {isAwaitedMove(error) ? t('common.projectMoving') : shown.title}
             {error instanceof EcrApiError && <> <Code>{error.problem.errorCode}</Code> <Code>{error.problem.correlationId}</Code></>}
           </Text>
         </Box>
