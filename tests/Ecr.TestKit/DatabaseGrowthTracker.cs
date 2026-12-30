@@ -126,6 +126,19 @@ public sealed class DatabaseGrowthTracker(string connectionString)
         return [];
     }
 
+    /// <summary>
+    /// Starts to measure with <paramref name="test"/>: the tests before it were not measured, so what they let the files grow is told apart and not held
+    /// against it. The log is emptied first by the rule that holds after a measured test.
+    /// </summary>
+    /// <param name="test">The test that is about to run.</param>
+    /// <param name="percent">How full the log may stay, see <see cref="CheckpointIfLogAbove"/>.</param>
+    public void StartWith(string test, int percent)
+    {
+        CheckpointIfLogAbove(percent);
+        _previous = $"(tests that are not measured, before {test})";
+        Sample(_previous);
+    }
+
     /// <summary>Samples after <paramref name="test"/> and says what is wrong with the growth it finds, <c>null</c> when nothing is.</summary>
     /// <param name="test">The test that has just ended.</param>
     /// <param name="maxGrowthMb">How much one test may let a file grow; <c>null</c> in a database of its own.</param>
@@ -393,6 +406,25 @@ public sealed class TrackDatabaseGrowthAttribute : BeforeAfterTestAttribute
 
     /// <summary>Поріг заповнення журналу спільної бази, після якого тест закінчується CHECKPOINT-ом.</summary>
     private const int LogCheckpointPercent = 50;
+
+    /// <inheritdoc />
+    /// <remarks>
+    /// Where one class of an assembly is measured, other classes run before it: the first test of it was told all that they had let the files grow (72 to
+    /// 136 MB for a test that writes next to nothing), and was red or green by the order of the classes.
+    /// </remarks>
+    public override void Before(MethodInfo methodUnderTest)
+    {
+        ArgumentNullException.ThrowIfNull(methodUnderTest);
+
+        var type = methodUnderTest.ReflectedType ?? methodUnderTest.DeclaringType;
+        if (type is not null && !IsWholeAssemblyMeasured(type) && CollectionOf(type) is SharedCollection or LargeCollection)
+        {
+            SqlServerFixture.Shared?.Growth?.StartWith($"{type.Name}.{methodUnderTest.Name}", LogCheckpointPercent);
+        }
+    }
+
+    /// <summary>Every test of the assembly is measured, so the sample after one is the start of the next, with what its class fills in before it.</summary>
+    private static bool IsWholeAssemblyMeasured(Type type) => type.Assembly.IsDefined(typeof(TrackDatabaseGrowthAttribute), inherit: false);
 
     /// <inheritdoc />
     public override void After(MethodInfo methodUnderTest)
