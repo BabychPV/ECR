@@ -408,8 +408,8 @@ IF @@ROWCOUNT = 0
 | `Auth:StampCacheSeconds` | ні | `5` | Ціле число, не менше 0. |
 | `Auth:Windows:SyncEmailFromDirectory` | ні | — | `true` або `false`. |
 | `Cache:AccessProfileSlidingMinutes` | ні | `60` | Ціле число, не менше 1. |
-| `Cache:PermitTaskPlacesMaxMegabytes` | ні | `100` | Ціле число, не менше 1. |
 | `Cache:MetadataSlidingMinutes` | ні | `240` | Ціле число, не менше 1. |
+| `Cache:PermitTaskPlacesMaxMegabytes` | ні | `100` | Ціле число, не менше 1. |
 | `Cache:SchemaName` | ні | `dbo` | Значення на старті не перевіряється. |
 | `Cache:TableName` | ні | `Cache` | Значення на старті не перевіряється. |
 | `Calculations:ApprovedBindingsInMemory` | ні | `200000` | Ціле число, не менше 0. result bindings of approved months one process keeps in memory (about 200 bytes each); 0 - none |
