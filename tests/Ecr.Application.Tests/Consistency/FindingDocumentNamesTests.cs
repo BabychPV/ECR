@@ -27,7 +27,7 @@ public sealed class FindingDocumentNamesTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     public async Task The_numbers_of_documents_the_reader_may_not_open_are_not_given_out(bool mayOpenConsumer, bool mayOpenSource)
     {
-        var profile = new AccessBuilder { UserId = 9 }.Permission(GetConsistencyIssuesHandler.Permission).Build();
+        var profile = new AccessBuilder { UserId = 9 }.Permission(GetConsistencyIssuesHandler.Permission).Permission("Document.View").Build();
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(profile);
         access.CanReadDocumentsAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
@@ -68,7 +68,7 @@ public sealed class FindingDocumentNamesTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     public async Task Keys_and_plain_texts_follow_the_same_rule(bool mayOpenSource)
     {
-        var profile = new AccessBuilder { UserId = 9 }.Permission(GetConsistencyIssuesHandler.Permission).Build();
+        var profile = new AccessBuilder { UserId = 9 }.Permission(GetConsistencyIssuesHandler.Permission).Permission("Document.View").Build();
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(profile);
         access.CanReadDocumentsAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
@@ -119,7 +119,7 @@ public sealed class FindingDocumentNamesTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     public async Task A_page_without_documents_asks_nothing()
     {
-        var profile = new AccessBuilder { UserId = 9 }.Permission(GetConsistencyIssuesHandler.Permission).Build();
+        var profile = new AccessBuilder { UserId = 9 }.Permission(GetConsistencyIssuesHandler.Permission).Permission("Document.View").Build();
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(profile);
         var issues = Substitute.For<IConsistencyIssueReader>();

@@ -1136,11 +1136,9 @@ public sealed class AccessDecisionService(
         return grants.TryGetValue(documentId, out var active) && active.Count > 0;
     }
 
-    /// <summary>
-    /// Those of the documents that an assignment opens to the person. The rule of <see cref="ParticipatesAsync"/>, which keeps its own
-    /// statement: one document is asked on every read.
-    /// </summary>
-    private async Task<IReadOnlyList<long>> ParticipatingAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    /// <inheritdoc />
+    /// <remarks>The rule of <see cref="ParticipatesAsync"/>, which keeps its own statement: one document is asked on every read.</remarks>
+    public async Task<IReadOnlyList<long>> ParticipatingAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
     {
         var found = await ParticipatedDocumentsAsync(profile, documentIds, ct).ConfigureAwait(false);
         if (found.Count == 0)
@@ -5797,6 +5795,22 @@ public sealed class AccessDecisionService(
             .Where(d => d.Id == documentId)
             .Select(d => (int?)d.ProjectId)
             .FirstOrDefaultAsync(ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<long, int>> DocumentProjectIdsAsync(IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        var ids = documentIds.Distinct().ToArray();
+        return ids.Length == 0
+            ? new Dictionary<long, int>()
+            : await db.Documents
+                .AsNoTracking()
+                .Where(d => ids.Contains(d.Id))
+                .Select(d => new { d.Id, d.ProjectId })
+                .ToDictionaryAsync(d => d.Id, d => d.ProjectId, ct)
+                .ConfigureAwait(false);
+    }
 
     /// <summary>Проєкт і власник документа одним запитом (✎ P-1129-ACCESS).</summary>
     private async Task<(int ProjectId, int OwnerUserId)> ProjectAndOwnerAsync(long documentId, CancellationToken ct)

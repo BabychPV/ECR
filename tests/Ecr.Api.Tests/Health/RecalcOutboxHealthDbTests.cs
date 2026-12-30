@@ -177,7 +177,7 @@ public sealed class RecalcOutboxHealthDbTests(SqlServerFixture sql) : IAsyncLife
         access.CanReadDocumentsAsync(Arg.Any<AccessProfile>(), Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.ArgAt<IReadOnlyCollection<long>>(1).ToDictionary(
                 id => id, id => id == closed ? EditDecision.Deny(EditDenyReason.NoGrant) : EditDecision.Allow()));
-        var profile = new AccessBuilder { UserId = 5 };
+        var profile = new AccessBuilder { UserId = 5 }.Permission("Document.View");
         access.BuildProfileAsync(5, Arg.Any<CancellationToken>())
             .Returns((administrator ? profile.Permission("System.ViewHealth") : profile).Build());
         return await new RecalcOutboxHealthCheck(db, new TestClock(Now), Substitute.For<IUiStringCatalog>(), user, access)

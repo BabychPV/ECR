@@ -321,7 +321,7 @@ public sealed partial class WorkflowTransactionTests(SqlServerFixture sql)
         // будуватися для того користувача, що насправді викликає, а не для
         // жорстко зашитого `UserId`.
         access.BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
-              .Returns(call => new AccessBuilder { UserId = call.Arg<int>() }.Build());
+              .Returns(call => new AccessBuilder { UserId = call.Arg<int>() }.Permission("Document.View").Build());
 
         // S2 / B-08: обробники робочого процесу першою питають видимість
         // документа; тут документ видимий — предмет тесту транзакції, а не прав.

@@ -40,7 +40,7 @@ namespace Ecr.Api.Tests;
 /// </list>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class DocumentParticipantsApiTests(SqlServerFixture sql)
+public sealed partial class DocumentParticipantsApiTests(SqlServerFixture sql)
 {
     private const string Password = "Api-Participants-2026!";
 

@@ -152,6 +152,25 @@ public interface IAccessDecisionService
     /// </remarks>
     public Task<int?> DocumentProjectIdAsync(long documentId, CancellationToken ct);
 
+    /// <summary><see cref="DocumentProjectIdAsync"/> of many documents.</summary>
+    /// <param name="documentIds">Documents.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Document and its project; a document that does not exist is not there.</returns>
+    public async Task<IReadOnlyDictionary<long, int>> DocumentProjectIdsAsync(IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var result = new Dictionary<long, int>();
+        foreach (var documentId in documentIds.Distinct())
+        {
+            if (await DocumentProjectIdAsync(documentId, ct).ConfigureAwait(false) is { } projectId)
+            {
+                result[documentId] = projectId;
+            }
+        }
+
+        return result;
+    }
+
     /// <summary>
     /// Що з документа профіль бачить нижче рівня проєкту — таблиці й колонки
     /// (S6, ФВ-6.6: заборона виграє на будь-якому рівні й на читанні).
@@ -206,6 +225,25 @@ public interface IAccessDecisionService
     /// <param name="ct">Токен скасування.</param>
     /// <remarks>⛔ Заборону проєкту не враховує: це робить викликач (<see cref="AccessProfile.DeniesProject"/>).</remarks>
     public Task<bool> ParticipatesAsync(AccessProfile profile, long documentId, CancellationToken ct);
+
+    /// <summary>Of the documents, those where <see cref="ParticipatesAsync"/> says yes.</summary>
+    /// <param name="profile">Rights of the person.</param>
+    /// <param name="documentIds">Documents.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public async Task<IReadOnlyList<long>> ParticipatingAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+        var result = new List<long>();
+        foreach (var documentId in documentIds.Distinct())
+        {
+            if (await ParticipatesAsync(profile, documentId, ct).ConfigureAwait(false))
+            {
+                result.Add(documentId);
+            }
+        }
+
+        return result;
+    }
 
     /// <summary>D-443: з поданих документів — ті, у яких користувач має діюче надання учасника (один запит).</summary>
     /// <param name="profile">Профіль прав.</param>
