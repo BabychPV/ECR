@@ -71,10 +71,10 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                        AND (h.Id = ti.SheetCopyId OR (ti.SheetCopyId IS NULL AND h.CopyOfId IS NULL AND hs.Code = sh.Code)))
         """;
 
-    /// <summary>The projects that are asked about.</summary>
+    /// <summary>The projects that are asked about. By the hint they are looked up; left to itself the server looked up the project of every month there is.</summary>
     private const string AskedProjects = """
         FROM OPENJSON(@projects) AS j
-        JOIN doc.Project AS pr ON pr.Id = CAST(j.[value] AS int) AND pr.Status <> @archived
+        INNER LOOP JOIN doc.Project AS pr ON pr.Id = CAST(j.[value] AS int) AND pr.Status <> @archived
         """;
 
     /// <summary>The same, and projects of which only the documents of one owner are asked about.</summary>
@@ -83,7 +83,7 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                 FROM (SELECT CAST(a.[value] AS int) AS Id, CAST(NULL AS int) AS OwnerId FROM OPENJSON(@projects) AS a
                        UNION ALL
                       SELECT CAST(o.[value] AS int), @owner FROM OPENJSON(@owned) AS o) AS j
-                JOIN doc.Project AS p ON p.Id = j.Id AND p.Status <> @archived) AS pr
+               INNER LOOP JOIN doc.Project AS p ON p.Id = j.Id AND p.Status <> @archived) AS pr
         """;
 
     /// <summary>The cells of each permit by itself, <c>@most</c> of them at most.</summary>
@@ -246,7 +246,7 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
         BEGIN
             DECLARE @period TABLE (ProjectId int NOT NULL, PeriodKey int NOT NULL, IsMonthly bit NOT NULL, IsOpen bit NOT NULL, OpenUntil date NOT NULL,
                                    FirstOfYear int NOT NULL, YearOpenUntil date NULL, IsFirst bit NOT NULL{(ownToo ? ", OwnerId int NULL" : "")}, PRIMARY KEY (ProjectId, PeriodKey));
-            -- IsFirst: one row of each project, for what is asked of the project only.
+            -- IsFirst: one row of each project, for what is asked of the project only. The months are read once and matched, whatever number of projects.
             INSERT @period (ProjectId, PeriodKey, IsMonthly, IsOpen, OpenUntil, FirstOfYear, YearOpenUntil, IsFirst{(ownToo ? ", OwnerId" : "")})
             SELECT x.ProjectId, x.PeriodKey, x.IsMonthly, x.IsOpen, x.OpenUntil, x.FirstOfYear, x.YearOpenUntil, x.IsFirst{(ownToo ? ", x.OwnerId" : "")}
               FROM (SELECT per.ProjectId, per.PeriodKey, CASE WHEN pr.PeriodKind = @monthly THEN 1 ELSE 0 END AS IsMonthly,
@@ -256,13 +256,13 @@ public sealed partial class PermitTaskStore(EcrDbContext db) : IPermitTaskStore
                            MAX(CASE WHEN per.State <> @closed THEN per.PeriodEnd END) OVER (PARTITION BY per.ProjectId, per.PeriodKey / 100) AS YearOpenUntil,
                            CASE WHEN per.PeriodKey = MIN(per.PeriodKey) OVER (PARTITION BY per.ProjectId) THEN 1 ELSE 0 END AS IsFirst{(ownToo ? ", pr.OwnerId" : "")}
         {projects}
-                      JOIN doc.Period AS per ON per.ProjectId = pr.Id) AS x
+                     INNER HASH JOIN doc.Period AS per ON per.ProjectId = pr.Id) AS x
              WHERE x.OpenUntil IS NOT NULL;
 
             -- The header values between the first and the last of these documents, in one read: no index leads from a permit to them, and a look
-            -- for every document costs forty times as much.
+            -- for every document costs forty times as much. The documents are found from their projects: the other way each document asks for its project.
             DECLARE @from bigint, @to bigint;
-            SELECT @from = MIN(d.Id), @to = MAX(d.Id) FROM @period AS pr JOIN doc.Document AS d ON d.ProjectId = pr.ProjectId{(ownToo ? OfOwner("pr", "d") : "")} WHERE pr.IsFirst = 1;
+            SELECT @from = MIN(d.Id), @to = MAX(d.Id) FROM @period AS pr INNER {(ownToo ? "HASH" : "LOOP")} JOIN doc.Document AS d ON d.ProjectId = pr.ProjectId{(ownToo ? OfOwner("pr", "d") : "")} WHERE pr.IsFirst = 1;
             DECLARE @header TABLE (DocumentId bigint NOT NULL, HeaderFieldDefId int NOT NULL, PermitId int NOT NULL, LastDay date NOT NULL,
                                    PRIMARY KEY (DocumentId, HeaderFieldDefId));
             INSERT @header (DocumentId, HeaderFieldDefId, PermitId, LastDay)

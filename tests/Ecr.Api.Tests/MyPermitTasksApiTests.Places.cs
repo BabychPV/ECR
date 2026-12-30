@@ -460,6 +460,23 @@ public sealed partial class MyPermitTasksApiTests
                 """).ConfigureAwait(false);
         }
 
+        /// <summary>Other projects, each with one month and one document.</summary>
+        public Task AddOtherProjectsAsync(int count)
+            => RunAsync($"""
+                DECLARE @p TABLE (Id int NOT NULL PRIMARY KEY);
+                INSERT doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, TimeZoneId, TemplateVersionId, PeriodKind, PeriodPolicyId, Status)
+                OUTPUT inserted.Id INTO @p (Id)
+                SELECT CONCAT(LEFT(p.Code, 50), N'-', n.N), p.NameL10n, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.TemplateVersionId, p.PeriodKind, p.PeriodPolicyId, p.Status
+                  FROM doc.Project AS p CROSS JOIN (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_columns) AS n
+                 WHERE p.Id = {Document.ProjectId};
+                INSERT doc.Period (ProjectId, PeriodKey, Sequence, PeriodStart, PeriodEnd, State, StateChangedAt, ComputedOpenAt, ComputedGraceAt, ComputedCloseAt)
+                SELECT p.Id, r.PeriodKey, r.Sequence, r.PeriodStart, r.PeriodEnd, r.State, r.StateChangedAt, r.ComputedOpenAt, r.ComputedGraceAt, r.ComputedCloseAt
+                  FROM doc.Period AS r CROSS JOIN @p AS p WHERE r.ProjectId = {Document.ProjectId} AND r.PeriodKey = {Document.PeriodKey.Value};
+                INSERT doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+                SELECT p.Id, d.BusinessKey, d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
+                  FROM doc.Document AS d CROSS JOIN @p AS p WHERE d.Id = {Document.DocumentId};
+                """);
+
         private Task CloseAsync(int period)
             => RunAsync($"""
                 UPDATE doc.Period SET State = {(byte)PeriodState.Closed}, ComputedGraceAt = '2000-01-02', ComputedCloseAt = '2000-01-03'

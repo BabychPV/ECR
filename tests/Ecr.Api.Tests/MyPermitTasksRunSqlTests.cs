@@ -68,6 +68,25 @@ public sealed class MyPermitTasksRunSqlTests(SqlServerFixture sql, ITestOutputHe
         Assert.True(pages is > 0 and < 4_300, $"Two permits read {pages} pages.");
     }
 
+    /// <summary>Projects that nobody asks about cost nothing: a look for each of their months and documents was a third of all pages.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F376")]
+    public async Task Four_hundred_other_projects_cost_no_pages()
+    {
+        var kit = await MyPermitTasksApiTests.Kit.CreateAsync(sql).ConfigureAwait(true);
+        await kit.UsedAsync("P-ONE", 3).ConfigureAwait(true);
+        await kit.UsedAsync("P-TWO", 4).ConfigureAwait(true);
+        var (_, before) = await CostAsync(kit, 2).ConfigureAwait(true);
+
+        await kit.AddOtherProjectsAsync(400).ConfigureAwait(true);
+        var (_, after) = await CostAsync(kit, 2).ConfigureAwait(true);
+        output.WriteLine($"{before} pages, with 400 other projects {after}");
+
+        // The table of months is read once, so its own few pages may be added.
+        Assert.True(after - before < 300, $"{before} pages before, {after} with 400 other projects.");
+    }
+
     /// <summary>
     /// F376: an owner of a hundred documents, each looked at by itself and each with a permit of its own, costs the commands of an owner of one; in the list
     /// and in the number, also from the places that everybody shares. After one of the hundred is handed over the number costs one look more, once.
