@@ -101,15 +101,27 @@ public sealed partial class DocumentVersionMigrationTests
         var before = await AggregatesAsync(s).ConfigureAwait(true);
         var plan = OnlyLabelsPlan(s, targetRows, (TurnRows * 3L) + 2);
         await BeginAsync(s, plan).ConfigureAwait(true);
-        var row = await LastRowAsync(s).ConfigureAwait(true); // in the last range
+        var row = await LastRowAsync(s).ConfigureAwait(true);
         await using var other = await OpenAsync().ConfigureAwait(true);
         await RunAsync(other, "SET DEADLOCK_PRIORITY HIGH").ConfigureAwait(true);
-        await HoldRowAsync(other, s, row).ConfigureAwait(true);
         var first = new List<MigrationRangeStat>();
+        var held = new TaskCompletionSource(TaskCreationOptions.RunContinuationsAsynchronously);
+        void AfterRange(MigrationRangeStat stat)
+        {
+            first.Add(stat);
+            if (stat is { Kind: "cells", Index: 0 })
+            {
+                // Only now: on a few rows a range may read this one as well, whatever its bounds.
+                HoldRowAsync(other, s, row).Wait(TimeSpan.FromSeconds(30));
+                held.TrySetResult();
+            }
+        }
+
         await using (var db = Context())
         {
-            var move = Task.Run(() => new DocumentVersionMigrationStore(db) { RangeRows = size, RangeObserver = first.Add, RangeRepeatPauses = ShortPauses }
+            var move = Task.Run(() => new DocumentVersionMigrationStore(db) { RangeRows = size, RangeObserver = AfterRange, RangeRepeatPauses = ShortPauses }
                 .MoveDataAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None));
+            await held.Task.WaitAsync(TimeSpan.FromSeconds(60)).ConfigureAwait(true);
             for (var i = 0; i <= DocumentVersionMigrationStore.RangeDeadlockRepeats; i++)
             {
                 await StandsBehindAsync(other, move).ConfigureAwait(true);
