@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { afterEach, beforeEach, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, expect, it, vi } from 'vitest';
 import { act, cleanup, fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -43,6 +43,9 @@ function Probe(): JSX.Element {
     </>
   );
 }
+
+// The poll is a chunk as well, and not the one this test is about: its first import would race the fake timers.
+beforeAll(async () => void (await import('../SheetLivePart')));
 
 const tick = (ms: number): Promise<void> => act(async () => void (await vi.advanceTimersByTimeAsync(ms)));
 
