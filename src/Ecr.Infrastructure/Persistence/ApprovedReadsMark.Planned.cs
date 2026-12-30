@@ -364,7 +364,8 @@ internal static partial class ApprovedReadsMark
                     var sameMonth = changed.MonthsOfReader(cell, dependency: null);
                     foreach (var total in _totals[source.Id])
                     {
-                        changed.Calculate(total, sameMonth.Written, sameMonth.Kept);
+                        var (inMonths, held) = changed.MonthsInto(total.ColumnDefId, source, sameMonth);
+                        changed.Calculate(total, inMonths, held);
                     }
 
                     foreach (var read in readers[source.Id].Where(d => d.ReadsColumn(cell.ColumnDefId)
@@ -374,9 +375,10 @@ internal static partial class ApprovedReadsMark
                         var table = _tables[formula.TableDefId];
                         var ownRow = read is { RowKey: null, FilterJson: null } && table.Id == source.Id;
                         var row = FormulaOutputs.RowKeyOf(table, formula) ?? (ownRow ? cell.RowKey : null);
-                        var (written, kept) = changed.MonthsOfReader(cell, read);
+                        var months = changed.MonthsOfReader(cell, read);
                         foreach (var column in table.Columns.Where(c => !c.IsDeleted && (formula.ColumnDefId is null || formula.ColumnDefId == c.Id)))
                         {
+                            var (written, kept) = changed.MonthsInto(column.Id, source, months);
                             changed.Calculate(new MovedCells(column.Id, row), written, kept);
                         }
                     }
@@ -691,6 +693,27 @@ internal static partial class ApprovedReadsMark
             }
 
             return (readers, readers);
+        }
+
+        /// <summary>
+        /// The months of <see cref="MonthsOfReader"/> for a column that is filled. What all months share is calculated with the first month alone, so of a table
+        /// where each month has rows of its own it takes the rows of the first one: it is another number if those are, and then in every month.
+        /// </summary>
+        /// <param name="columnDefId">The column that is filled.</param>
+        /// <param name="source">The table that is read.</param>
+        /// <param name="months">The months.</param>
+        public (int Written, int Kept) MonthsInto(int columnDefId, TableDef source, (int Written, int Kept) months)
+        {
+            if (!KeepsRowsByMonth(source, ofYear) || !columns.TryGetValue(columnDefId, out var at)
+                || at.Column.IsMonthColumn || KeepsRowsByMonth(at.Table, ofYear))
+            {
+                return months;
+            }
+
+            // A copy of the sheet has the number in every month.
+            var hasCopy = sheets.GetValueOrDefault(at.Table.SheetDefId).HasCopy;
+            int Into(int inMonths) => (inMonths & (1 << first)) != 0 ? ~0 : hasCopy ? inMonths : 0;
+            return (Into(months.Written), Into(months.Kept));
         }
 
         /// <summary>All months of the year have one number in the cell.</summary>

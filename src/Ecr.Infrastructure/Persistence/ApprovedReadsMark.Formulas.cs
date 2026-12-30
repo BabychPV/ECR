@@ -368,6 +368,11 @@ internal static partial class ApprovedReadsMark
         public int MonthsOf(Target target, bool routed) => _months.GetValueOrDefault((target.SheetDefId, ReaderPage.Of(target, routed))).All;
 
         /// <summary>Those of which a record counts whoever wrote it: more records than were looked at mark the sheet.</summary>
+        /// <remarks>
+        /// Also for a table where each month has rows of its own, although a formula that reads its own month there reads nothing of an earlier one. The records
+        /// that were not looked at don't say which version changed them, and in another version the months may share the rows of that table. So an approved
+        /// month may get a mark too many when an earlier month has more than <see cref="WindowRows"/> records since the approval; it never misses one.
+        /// </remarks>
         public int MonthsOfAnyRecord(Target target, bool routed)
             => _months.GetValueOrDefault((target.SheetDefId, ReaderPage.Of(target, routed))).Calculated;
 
@@ -549,7 +554,7 @@ internal static partial class ApprovedReadsMark
 
             return new Edge(
                 ownRow ? months.OfColumns : months.OfColumns | months.OfRows,
-                OnPage: !totals.IsMadeBy(formula.Id),
+                OnPage: KeepsRowsByMonth(table, snapshot.YearLayout) || !totals.IsMadeBy(formula.Id),
                 dependency.DependsOnKind,
                 dependency.PeriodOffset,
                 dependency.ColumnDefId == column.Id,
