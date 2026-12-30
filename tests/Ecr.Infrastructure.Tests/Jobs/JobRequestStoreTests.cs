@@ -17,6 +17,10 @@ public sealed class JobRequestStoreTests(SqlServerFixture sql, ITestOutputHelper
     private const int Person = 910_001;
     private const int Other = 910_002;
 
+    // The pages and counts are of these two alone: no other test asks for a job in their name.
+    private const int Reader = 910_011;
+    private const int Colleague = 910_012;
+
     [Fact]
     public async Task Presses_at_once_leave_one_record_per_person()
     {
@@ -163,6 +167,11 @@ public sealed class JobRequestStoreTests(SqlServerFixture sql, ITestOutputHelper
         await store.PassRequestsOnAsync([.. ids.Values], next, CancellationToken.None);
         await store.PassRequestsOnAsync([.. ids.Values], next, CancellationToken.None);
         Assert.Equal([Person, Person + 1], await AskedAsync(next));
+
+        // These four are in no lane, so the clean-up of the queue tests leaves them.
+        var rows = ids.Values.ToList();
+        await db.JobRequests.Where(r => rows.Contains(r.JobId)).ExecuteDeleteAsync();
+        await db.JobProgresses.Where(p => rows.Contains(p.JobId)).ExecuteDeleteAsync();
     }
 
     /// <summary>M3: a poll of "My tasks" reads as much for 100 000 jobs of a person as for 1 000.</summary>
@@ -170,8 +179,8 @@ public sealed class JobRequestStoreTests(SqlServerFixture sql, ITestOutputHelper
     public async Task A_poll_does_not_read_all_jobs_of_the_person()
     {
         var formula = typeof(IFormulaRecalculationJob).FullName!;
-        var drawer = new JobListFilter(CreatedByUserId: Person, HideRoutine: true, HideChildren: true);
-        var mine = new JobListFilter(CreatedByUserId: Person);
+        var drawer = new JobListFilter(CreatedByUserId: Reader, HideRoutine: true, HideChildren: true);
+        var mine = new JobListFilter(CreatedByUserId: Reader);
         await using var db = Sql.CreateContext();
         db.Database.SetCommandTimeout(300);
         var store = new JobProgressStore(db);
@@ -185,13 +194,13 @@ public sealed class JobRequestStoreTests(SqlServerFixture sql, ITestOutputHelper
                     WITH n AS (SELECT TOP ({to}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b)
                     INSERT INTO itg.JobProgress (JobId, JobCode, [State], [Percent], StartedAt, UpdatedAt, HeartbeatAt, CreatedAt, CreatedByUserId, Payload)
                     SELECT CONCAT(N'pages-of-poll-', i), IIF(i % 5 = 0, {Code}, {formula}), IIF(i % 1000 = 7, N'Failed', N'Succeeded'), 100, t.At, t.At, t.At, t.At,
-                           IIF(i % 1000 = 0, {Other}, {Person}), CONCAT(N'{"{"}"documentId":', i, N'{"}"}')
+                           IIF(i % 1000 = 0, {Colleague}, {Reader}), CONCAT(N'{"{"}"documentId":', i, N'{"}"}')
                       FROM n CROSS APPLY (SELECT DATEADD(SECOND, i * 26, CAST('2026-11-01' AS datetime2(3))) AS At) AS t
                      WHERE i > {from};
                     """);
                 await db.Database.ExecuteSqlAsync($"""
                     INSERT INTO itg.JobRequest (UserId, JobId, RequestedAt)
-                    SELECT {Person}, p.JobId, p.StartedAt FROM itg.JobProgress AS p
+                    SELECT {Reader}, p.JobId, p.StartedAt FROM itg.JobProgress AS p
                      WHERE p.JobId LIKE N'pages-of-poll-%00' AND NOT EXISTS (SELECT 1 FROM itg.JobRequest AS r WHERE r.JobId = p.JobId);
                     """);
                 await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS itg.JobProgress; UPDATE STATISTICS itg.JobRequest;");
@@ -204,7 +213,7 @@ public sealed class JobRequestStoreTests(SqlServerFixture sql, ITestOutputHelper
                 var poll = await CostAsync(db, () => store.ListRecentAsync(drawer, 51, CancellationToken.None));
                 var all = await CostAsync(db, () => store.ListRecentAsync(mine, 51, CancellationToken.None));
                 var count = await CostAsync(db, () => store.CountAsync(drawer, CancellationToken.None));
-                var sum = await CostAsync(db, () => store.SummarizeAsync(Person, now, CancellationToken.None));
+                var sum = await CostAsync(db, () => store.SummarizeAsync(Reader, now, CancellationToken.None));
                 var text = $"{to} jobs, (pages of a call, CPU ms of 20): poll {pollBefore} -> {poll}; mine {allBefore} -> {all}; "
                     + $"summary {sumBefore} -> {sum}; count {count}";
                 output.WriteLine(text);
@@ -214,7 +223,7 @@ public sealed class JobRequestStoreTests(SqlServerFixture sql, ITestOutputHelper
                 Assert.Equal(to == 1_000 ? 11 : 51, shown.Count);
                 Assert.Equal(shown.OrderByDescending(j => j.UpdatedAt).Select(j => j.JobId), shown.Select(j => j.JobId));
                 Assert.Contains(shown, j => j.State == "Failed");
-                Assert.Contains(shown, j => j.CreatedByUserId == Other);
+                Assert.Contains(shown, j => j.CreatedByUserId == Colleague);
                 Assert.Equal((to / 100) + (to / 1_000), await store.CountAsync(drawer, CancellationToken.None));
                 Assert.Equal(to, await store.CountAsync(mine, CancellationToken.None));
             }
@@ -229,7 +238,7 @@ public sealed class JobRequestStoreTests(SqlServerFixture sql, ITestOutputHelper
     /// <summary>The page as it was read before F390: queued in the name of the person, without successful formula jobs.</summary>
     private static Task<List<string>> BeforeAsync(EcrDbContext db, string formula)
         => db.JobProgresses.AsNoTracking()
-            .Where(p => p.CreatedByUserId == Person && !(p.JobCode == formula && p.State == "Succeeded") && p.FanOutParentJobId == null)
+            .Where(p => p.CreatedByUserId == Reader && !(p.JobCode == formula && p.State == "Succeeded") && p.FanOutParentJobId == null)
             .OrderByDescending(p => p.UpdatedAt).ThenBy(p => p.JobId).Take(51)
             .Select(p => p.JobId + p.Message + p.ErrorCode + p.TargetKey + p.CorrelationId).ToListAsync();
 
@@ -237,7 +246,7 @@ public sealed class JobRequestStoreTests(SqlServerFixture sql, ITestOutputHelper
     private static async Task<int> SummaryBeforeAsync(EcrDbContext db, DateTime now)
     {
         var since = now.AddHours(-24);
-        var own = db.JobProgresses.AsNoTracking().Where(p => p.CreatedByUserId == Person);
+        var own = db.JobProgresses.AsNoTracking().Where(p => p.CreatedByUserId == Reader);
         var counts = await own
             .Where(p => p.State == "Running" || p.State == "Queued" || ((p.State == "Failed" || p.State == "Succeeded") && p.UpdatedAt >= since))
             .GroupBy(p => p.State).Select(g => new { g.Key, Count = g.Count() }).ToListAsync();
