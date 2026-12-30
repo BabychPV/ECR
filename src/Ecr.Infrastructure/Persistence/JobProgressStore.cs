@@ -494,8 +494,8 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
     }
 
     /// <summary>
-    /// How many of the latest requests of a person "My tasks" looks at. The finished jobs in it are the newest of these; what waits, runs or
-    /// has failed in the name of the person is shown whatever its age. Without the limit a poll would read every job ever asked for.
+    /// How many of the latest requests of a person the first page of their jobs looks at. What waits, runs or has failed in the name of the
+    /// person is shown whatever its age. Without the limit a poll would read every job asked for in 30 days.
     /// </summary>
     internal const int LatestRequests = 100;
 
@@ -509,18 +509,18 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
     private IReadOnlyList<IQueryable<JobProgress>> OwnOf(IQueryable<JobProgress> jobs, int author, bool askedOnly, bool latest)
     {
         var requests = db.JobRequests.Where(r => r.UserId == author);
+        var asked = latest
+            ? requests.OrderByDescending(r => r.RequestedAt).ThenBy(r => r.JobId).Take(LatestRequests).Select(r => r.JobId)
+            : requests.Select(r => r.JobId);
         if (!askedOnly)
         {
             return
             [
                 jobs.Where(p => p.CreatedByUserId == author),
-                jobs.Where(p => p.CreatedByUserId != author && requests.Any(r => r.JobId == p.JobId)),
+                jobs.Where(p => p.CreatedByUserId != author && asked.Contains(p.JobId)),
             ];
         }
 
-        var asked = latest
-            ? requests.OrderByDescending(r => r.RequestedAt).ThenBy(r => r.JobId).Take(LatestRequests).Select(r => r.JobId)
-            : requests.Select(r => r.JobId);
         return
         [
             jobs.Where(p => p.CreatedByUserId == author && (p.State == "Queued" || p.State == "Running")),
@@ -534,7 +534,7 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
     /// Jobs that match the filter, in parts without a job in common: one set of conditions for the list and for its total.
     /// </summary>
     /// <param name="filter">The filter.</param>
-    /// <param name="latest">Only the first page of "My tasks" is wanted (<see cref="LatestRequests"/>).</param>
+    /// <param name="latest">Only the first page is wanted (<see cref="LatestRequests"/>).</param>
     private IReadOnlyList<IQueryable<JobProgress>> Matching(JobListFilter filter, bool latest)
     {
         var query = Conditions(filter);
@@ -776,18 +776,30 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         // ⛔ Автор — КОН'ЮНКЦІЯ з рештою, як у `ListRecentAsync`: «мої» не може
         // стати «мої або чужі». Значення приходить лише з `ICurrentUser`.
         var scope = db.JobProgresses.AsNoTracking();
+        IQueryable<JobProgress> Counted(IQueryable<JobProgress> jobs) => jobs
+            .Where(p => p.State == "Running" || p.State == "Queued"
+                        || ((p.State == "Failed" || p.State == "Succeeded") && p.UpdatedAt >= since));
+        var counted = Counted(scope);
         if (createdByUserId is { } author)
         {
-            scope = OwnOf(scope, author, askedOnly: false, latest: false).Aggregate((all, part) => all.Concat(part));
+            var week = since.AddDays(-6);
+
+            // The two halves of the condition apart: together they read all jobs of the person, not those of the last day. Of the jobs of others
+            // that the person asked for only those asked for in the last week are looked up: one that waits longer is in the list, not in the counters.
+            var asked = db.JobRequests.Where(r => r.UserId == author && r.RequestedAt >= week).Select(r => r.JobId);
+            var own = scope.Where(p => p.CreatedByUserId == author);
+            var joined = scope.Where(p => p.CreatedByUserId != author && asked.Contains(p.JobId));
+            counted = own.Where(p => p.State == "Running" || p.State == "Queued")
+                .Concat(own.Where(p => (p.State == "Failed" || p.State == "Succeeded") && p.UpdatedAt >= since))
+                .Concat(Counted(joined));
+            scope = own.Concat(joined);
         }
 
         // Активні рахуються без вікна (довга задача, що стартувала вчора, досі
         // «виконується»); завершені — за останню добу по `UpdatedAt` (момент
         // завершення: після `Finish` рядок більше не міняється). Іде по
         // `IX_JobProgress_State_UpdatedAt` / `IX_JobProgress_CreatedBy_UpdatedAt`.
-        var counts = await scope
-            .Where(p => p.State == "Running" || p.State == "Queued"
-                        || ((p.State == "Failed" || p.State == "Succeeded") && p.UpdatedAt >= since))
+        var counts = await counted
             .GroupBy(p => p.State)
             .Select(g => new { State = g.Key, Count = g.Count() })
             .ToListAsync(ct)

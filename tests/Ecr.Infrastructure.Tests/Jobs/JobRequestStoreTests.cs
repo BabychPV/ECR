@@ -177,7 +177,6 @@ public sealed class JobRequestStoreTests(SqlServerFixture sql, ITestOutputHelper
         var store = new JobProgressStore(db);
         try
         {
-            var pages = new List<(long Before, long Drawer, long Mine)>();
             var from = 0;
             foreach (var to in new[] { 1_000, 100_000 })
             {
@@ -187,7 +186,7 @@ public sealed class JobRequestStoreTests(SqlServerFixture sql, ITestOutputHelper
                     INSERT INTO itg.JobProgress (JobId, JobCode, [State], [Percent], StartedAt, UpdatedAt, HeartbeatAt, CreatedAt, CreatedByUserId, Payload)
                     SELECT CONCAT(N'pages-of-poll-', i), IIF(i % 5 = 0, {Code}, {formula}), IIF(i % 1000 = 7, N'Failed', N'Succeeded'), 100, t.At, t.At, t.At, t.At,
                            IIF(i % 1000 = 0, {Other}, {Person}), CONCAT(N'{"{"}"documentId":', i, N'{"}"}')
-                      FROM n CROSS APPLY (SELECT DATEADD(SECOND, i, CAST('2026-11-01' AS datetime2(3))) AS At) AS t
+                      FROM n CROSS APPLY (SELECT DATEADD(SECOND, i * 26, CAST('2026-11-01' AS datetime2(3))) AS At) AS t
                      WHERE i > {from};
                     """);
                 await db.Database.ExecuteSqlAsync($"""
@@ -198,13 +197,18 @@ public sealed class JobRequestStoreTests(SqlServerFixture sql, ITestOutputHelper
                 await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS itg.JobProgress; UPDATE STATISTICS itg.JobRequest;");
                 from = to;
 
-                var before = await CostAsync(db, () => BeforeAsync(db, formula));
+                var now = new DateTime(2026, 11, 1, 0, 0, 0, DateTimeKind.Utc).AddSeconds(26.0 * to);
+                var pollBefore = await CostAsync(db, () => BeforeAsync(db, formula));
+                var allBefore = await CostAsync(db, () => BeforeAsync(db, "none"));
+                var sumBefore = await CostAsync(db, () => SummaryBeforeAsync(db, now));
                 var poll = await CostAsync(db, () => store.ListRecentAsync(drawer, 51, CancellationToken.None));
                 var all = await CostAsync(db, () => store.ListRecentAsync(mine, 51, CancellationToken.None));
                 var count = await CostAsync(db, () => store.CountAsync(drawer, CancellationToken.None));
-                var sum = await CostAsync(db, () => store.SummarizeAsync(Person, new DateTime(2026, 12, 30, 0, 0, 0, DateTimeKind.Utc), CancellationToken.None));
-                output.WriteLine($"{to} jobs, pages and CPU ms of 20 calls: before {before}; poll {poll}; mine {all}; count {count}; summary {sum}");
-                pages.Add((before.Pages, poll.Pages, all.Pages));
+                var sum = await CostAsync(db, () => store.SummarizeAsync(Person, now, CancellationToken.None));
+                var text = $"{to} jobs, (pages of a call, CPU ms of 20): poll {pollBefore} -> {poll}; mine {allBefore} -> {all}; "
+                    + $"summary {sumBefore} -> {sum}; count {count}";
+                output.WriteLine(text);
+                Assert.True(poll.Pages <= 1_500 && all.Pages <= 1_500 && sum.Pages <= sumBefore.Pages + 1_500, text);
 
                 var shown = await store.ListRecentAsync(drawer, 51, CancellationToken.None);
                 Assert.Equal(to == 1_000 ? 11 : 51, shown.Count);
@@ -214,9 +218,6 @@ public sealed class JobRequestStoreTests(SqlServerFixture sql, ITestOutputHelper
                 Assert.Equal((to / 100) + (to / 1_000), await store.CountAsync(drawer, CancellationToken.None));
                 Assert.Equal(to, await store.CountAsync(mine, CancellationToken.None));
             }
-
-            var text = string.Join("; ", pages);
-            Assert.True(pages[1].Drawer <= 1_500, text);
         }
         finally
         {
@@ -231,6 +232,21 @@ public sealed class JobRequestStoreTests(SqlServerFixture sql, ITestOutputHelper
             .Where(p => p.CreatedByUserId == Person && !(p.JobCode == formula && p.State == "Succeeded") && p.FanOutParentJobId == null)
             .OrderByDescending(p => p.UpdatedAt).ThenBy(p => p.JobId).Take(51)
             .Select(p => p.JobId + p.Message + p.ErrorCode + p.TargetKey + p.CorrelationId).ToListAsync();
+
+    /// <summary>The counters as they were read before F390: the jobs queued in the name of the person.</summary>
+    private static async Task<int> SummaryBeforeAsync(EcrDbContext db, DateTime now)
+    {
+        var since = now.AddHours(-24);
+        var own = db.JobProgresses.AsNoTracking().Where(p => p.CreatedByUserId == Person);
+        var counts = await own
+            .Where(p => p.State == "Running" || p.State == "Queued" || ((p.State == "Failed" || p.State == "Succeeded") && p.UpdatedAt >= since))
+            .GroupBy(p => p.State).Select(g => new { g.Key, Count = g.Count() }).ToListAsync();
+        await own
+            .Where(p => p.UpdatedAt >= since && p.CreatedAt != null && (p.Attempt == null || p.Attempt == 1)
+                        && (p.State == "Running" || p.State == "Succeeded" || p.State == "Failed"))
+            .Select(p => (double?)EF.Functions.DateDiffMillisecond(p.CreatedAt!.Value, p.StartedAt)).AverageAsync();
+        return counts.Count;
+    }
 
     private static async Task<(long Pages, int CpuMs)> CostAsync<T>(EcrDbContext db, Func<Task<T>> call)
     {
