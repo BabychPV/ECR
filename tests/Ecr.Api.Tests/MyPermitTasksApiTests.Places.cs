@@ -460,13 +460,13 @@ public sealed partial class MyPermitTasksApiTests
                 """).ConfigureAwait(false);
         }
 
-        /// <summary>Other projects, each with one month and one document.</summary>
+        /// <summary>Other projects, each with one month and one document. Drafts: the search asks only whether a project is archived, and the period job leaves them alone.</summary>
         public Task AddOtherProjectsAsync(int count)
             => RunAsync($"""
                 DECLARE @p TABLE (Id int NOT NULL PRIMARY KEY);
                 INSERT doc.Project (Code, NameL10n, PeriodStart, PeriodEnd, TimeZoneId, TemplateVersionId, PeriodKind, PeriodPolicyId, Status)
                 OUTPUT inserted.Id INTO @p (Id)
-                SELECT CONCAT(LEFT(p.Code, 50), N'-', n.N), p.NameL10n, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.TemplateVersionId, p.PeriodKind, p.PeriodPolicyId, p.Status
+                SELECT CONCAT(LEFT(p.Code, 50), N'-', n.N), p.NameL10n, p.PeriodStart, p.PeriodEnd, p.TimeZoneId, p.TemplateVersionId, p.PeriodKind, p.PeriodPolicyId, {(byte)ProjectStatus.Draft}
                   FROM doc.Project AS p CROSS JOIN (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS N FROM sys.all_columns) AS n
                  WHERE p.Id = {Document.ProjectId};
                 INSERT doc.Period (ProjectId, PeriodKey, Sequence, PeriodStart, PeriodEnd, State, StateChangedAt, ComputedOpenAt, ComputedGraceAt, ComputedCloseAt)
@@ -475,6 +475,18 @@ public sealed partial class MyPermitTasksApiTests
                 INSERT doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
                 SELECT p.Id, d.BusinessKey, d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
                   FROM doc.Document AS d CROSS JOIN @p AS p WHERE d.Id = {Document.DocumentId};
+                """);
+
+        /// <summary>Removes what <see cref="AddOtherProjectsAsync"/> added.</summary>
+        public Task RemoveOtherProjectsAsync()
+            => RunAsync($"""
+                DECLARE @p TABLE (Id int NOT NULL PRIMARY KEY);
+                INSERT @p (Id)
+                SELECT o.Id FROM doc.Project AS p JOIN doc.Project AS o ON o.Id <> p.Id AND CHARINDEX(CONCAT(LEFT(p.Code, 50), N'-'), o.Code) = 1
+                 WHERE p.Id = {Document.ProjectId};
+                DELETE FROM doc.Document WHERE ProjectId IN (SELECT p.Id FROM @p AS p);
+                DELETE FROM doc.Period WHERE ProjectId IN (SELECT p.Id FROM @p AS p);
+                DELETE FROM doc.Project WHERE Id IN (SELECT p.Id FROM @p AS p);
                 """);
 
         private Task CloseAsync(int period)
