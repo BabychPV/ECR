@@ -195,6 +195,142 @@ public sealed class CanReadDocumentsBatchTests(SqlServerFixture sql) : IDisposab
         }
     }
 
+    /// <summary>
+    /// A request asks for the limits of its document for every table it writes: they are worked out once, and anew as soon as anything they are made from
+    /// is another one - the person, the document, its owner, the assignment - within the same request too.
+    /// </summary>
+    [Fact]
+    public async Task The_limits_of_a_document_are_worked_out_once_until_something_changes()
+    {
+        var (reader, documents) = await ArrangeAsync([Way.Assignment, Way.ProjectGrant]);
+        try
+        {
+            await using var db = sql.CreateContext();
+            var service = Service(db);
+            var (assigned, other) = (documents[0].DocumentId, documents[1].DocumentId);
+            var profile = await service.BuildProfileAsync(reader, CancellationToken.None);
+            var nobody = await service.BuildProfileAsync(await UserAsync(db), CancellationToken.None);
+            Task<DocumentReadScope> AskAsync(AccessProfile who, long document) => service.ReadScopeAsync(who, document, CancellationToken.None);
+
+            var first = await AskAsync(profile, assigned);
+            for (var table = 0; table < 90; table++)
+            {
+                Assert.Same(first, await AskAsync(profile, assigned));
+            }
+
+            Assert.True(first.HasParticipation);
+            Assert.False((await AskAsync(nobody, assigned)).HasParticipation);
+            Assert.NotEqual(first.ProjectId, (await AskAsync(profile, other)).ProjectId);
+
+            var before = await AskAsync(profile, assigned);
+            await db.Documents.Where(d => d.Id == assigned).ExecuteUpdateAsync(d => d.SetProperty(x => x.CreatedByUserId, reader));
+            var owned = await AskAsync(profile, assigned);
+            Assert.NotSame(before, owned);
+
+            await db.EditAssignments.Where(a => a.DocumentId == assigned).ExecuteUpdateAsync(a => a.SetProperty(x => x.ExpiresAt, DateTime.UtcNow.AddHours(-1)));
+            Assert.False((await AskAsync(profile, assigned)).HasParticipation);
+
+            // Another request keeps nothing of this one.
+            await using var later = sql.CreateContext();
+            Assert.NotSame(owned, await Service(later).ReadScopeAsync(profile, assigned, CancellationToken.None));
+        }
+        finally
+        {
+            await CleanAsync(documents);
+        }
+    }
+
+    /// <summary>Two people without assignments ask one after the other for the same document, and the first one again after a change of the role.</summary>
+    [Fact]
+    public async Task The_limits_follow_the_profile_alone()
+    {
+        var (reader, documents) = await ArrangeAsync([Way.ProjectGrant]);
+        var document = documents[0];
+        await using var db = sql.CreateContext();
+        var service = Service(db);
+        var profile = await service.BuildProfileAsync(reader, CancellationToken.None);
+        var nobody = await service.BuildProfileAsync(await UserAsync(db), CancellationToken.None);
+
+        var first = await service.ReadScopeAsync(profile, document.DocumentId, CancellationToken.None);
+        var second = await service.ReadScopeAsync(nobody, document.DocumentId, CancellationToken.None);
+
+        Assert.Equal((true, false), (first.CanReadSheet(document.SheetDefId), second.CanReadSheet(document.SheetDefId)));
+        AssertSameBasis(first, second);
+
+        first = await service.ReadScopeAsync(profile, document.DocumentId, CancellationToken.None);
+        await db.ResourceGrants.Where(g => g.ResourceKind == ResourceKind.Project && g.ResourceId == document.ProjectId).ExecuteDeleteAsync();
+        using var empty = new MemoryCache(new MemoryCacheOptions());
+        var changed = await new AccessDecisionService(
+                db, new MetadataCache(memory, db), new AccessProfileCache(empty), new TestClock(DateTime.UtcNow), Substitute.For<ICurrentUser>(), new WorkflowStore(db))
+            .BuildProfileAsync(reader, CancellationToken.None);
+        second = await service.ReadScopeAsync(changed, document.DocumentId, CancellationToken.None);
+
+        Assert.Equal((true, false), (first.CanReadSheet(document.SheetDefId), second.CanReadSheet(document.SheetDefId)));
+        AssertSameBasis(first, second);
+    }
+
+    /// <summary>Two documents of one structure, one owner and no assignments, in two projects.</summary>
+    [Fact]
+    public async Task The_limits_follow_the_project_alone()
+    {
+        var (reader, documents) = await ArrangeAsync([Way.ProjectGrant, Way.Nothing]);
+        var (document, other) = (documents[0], documents[1]);
+        await using var db = sql.CreateContext();
+        await db.Projects.Where(p => p.Id == other.ProjectId).ExecuteUpdateAsync(p => p.SetProperty(x => x.TemplateVersionId, document.TemplateVersionId));
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+            SELECT {other.ProjectId}, N'SAME-STRUCTURE', CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId FROM doc.Document WHERE Id = {document.DocumentId};
+            """);
+        var there = await db.Documents.Where(d => d.ProjectId == other.ProjectId && d.BusinessKey == "SAME-STRUCTURE").Select(d => d.Id).SingleAsync();
+        var service = Service(db);
+        var profile = await service.BuildProfileAsync(reader, CancellationToken.None);
+
+        var first = await service.ReadScopeAsync(profile, document.DocumentId, CancellationToken.None);
+        var second = await service.ReadScopeAsync(profile, there, CancellationToken.None);
+
+        Assert.Equal((document.ProjectId, other.ProjectId), (first.ProjectId, second.ProjectId));
+        Assert.Equal((true, false), (first.CanReadSheet(document.SheetDefId), second.CanReadSheet(document.SheetDefId)));
+        Assert.Same(first.Snapshot, second.Snapshot);
+        Assert.Equal((false, false), (first.HasParticipation, second.HasParticipation));
+    }
+
+    /// <summary>The later months of the project go over to another version within the request.</summary>
+    [Fact]
+    public async Task The_limits_follow_the_structure_alone()
+    {
+        var (reader, documents) = await ArrangeAsync([Way.ProjectGrant]);
+        var document = documents[0];
+        await using var db = sql.CreateContext();
+        var service = Service(db);
+        var profile = await service.BuildProfileAsync(reader, CancellationToken.None);
+        var first = await service.ReadScopeAsync(profile, document.DocumentId, CancellationToken.None);
+
+        var version = await new TemplateVersionStore(db).CloneAsync(
+            document.TemplateVersionId, FormattableString.Invariant($"7.{Guid.NewGuid().GetHashCode() & 0xFFFFFF}.0.1"), 1, DateTime.UtcNow, CancellationToken.None);
+        if (!await db.ProjectTemplateVersions.AnyAsync(v => v.ProjectId == document.ProjectId))
+        {
+            db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(document.ProjectId, document.TemplateId, document.PeriodKey.Value, document.TemplateVersionId));
+        }
+
+        db.ProjectTemplateVersions.Add(new ProjectTemplateVersion(document.ProjectId, document.TemplateId, document.PeriodKey.Value + 1, version));
+        await db.SaveChangesAsync();
+        var sheet = await db.SheetDefs.Where(s => s.TemplateVersionId == version).Select(s => s.Id).SingleAsync();
+
+        var second = await service.ReadScopeAsync(profile, document.DocumentId, CancellationToken.None);
+
+        Assert.Equal((null, document.SheetCode), (first.SheetCodeOf(sheet), second.SheetCodeOf(sheet)));
+        Assert.Equal(first.ProjectId, second.ProjectId);
+        Assert.Equal((false, false), (first.HasParticipation, second.HasParticipation));
+    }
+
+    /// <summary>The project, the structure and the assignments are the same ones: the limits differ for the person alone.</summary>
+    private static void AssertSameBasis(DocumentReadScope first, DocumentReadScope second)
+    {
+        Assert.Equal(first.ProjectId, second.ProjectId);
+        Assert.Same(first.Snapshot, second.Snapshot);
+        Assert.Equal((false, false), (first.HasParticipation, second.HasParticipation));
+    }
+
     [Fact]
     public async Task A_person_without_roles_reads_none_and_an_empty_list_asks_nothing()
     {

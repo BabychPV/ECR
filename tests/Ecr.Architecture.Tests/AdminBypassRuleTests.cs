@@ -47,6 +47,7 @@ public sealed class AdminBypassRuleTests
         ["Ecr.Application.Security.DocumentReadScope::get_ClosesSomething"] = "The administrator has the level Manage for the project, and no denial of a part counts for them (LevelFor), so nothing is closed and the answer is the same without it; asked part by part it would leave traces of denials that nobody met.",
         ["Ecr.Application.Documents.DocumentSheetVisibility::HasRoleRestrictions"] = "Показ: адміністратора всього гранти нижче проєкту не обмежують (b25a L5, «Роль адміністратора може буквально все»).",
         ["Ecr.Infrastructure.Security.AccessDecisionService::AdministratorAsync"] = "Профіль запиту.",
+        ["Ecr.Infrastructure.Security.AccessDecisionService::ReadScopeAsync"] = "Decides nothing: limits already worked out are not given to the administrator a second time, so that each use of them leaves its trace.",
         ["Ecr.Application.Integration.GetJobStatusHandler::SeesAllOfAsync"] = "Display: the whole reason of a job is for a reader who sees every sheet of the documents of its project; the administrator does.",
         ["Ecr.Application.Localization.ReadableNames::OfAsync"] = "Display: keys of many documents of one project, for a reader who sees all of them; the administrator does.",
     };

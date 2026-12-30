@@ -1460,9 +1460,26 @@ public sealed class AccessDecisionService(
             ? NoGrants
             : await ParticipationGrantsAsync(profile, [documentId], ct).ConfigureAwait(false);
 
-        return DocumentReadScope.ForParticipant(
-            profile, projectId, snapshot, grants.TryGetValue(documentId, out var mine) ? mine : null, ownerUserId);
+        // A request asks this for every table or month it goes over. The basis is read each time; limits made from the very same
+        // one are given again with what they have worked out. An administrator's leave a trace of each decision: always new.
+        IReadOnlyList<ParticipationGrant> own = grants.TryGetValue(documentId, out var mine) ? mine : [];
+        if (!profile.AdministersAll && _lastScope is { } last && ReferenceEquals(last.Profile, profile) && ReferenceEquals(last.Snapshot, snapshot)
+            && last.ProjectId == projectId && last.OwnerUserId == ownerUserId && last.Grants.SequenceEqual(own))
+        {
+            return last.Scope;
+        }
+
+        var scope = DocumentReadScope.ForParticipant(profile, projectId, snapshot, own, ownerUserId);
+        _lastScope = new(profile, snapshot, projectId, ownerUserId, own, scope);
+        return scope;
     }
+
+    /// <summary>The last limits given by this service, which lives for one request (one job), and all they were made from.</summary>
+    /// <remarks>⚠ Not for parallel use within one request: what the limits have worked out is kept in plain dictionaries.</remarks>
+    private LastScope? _lastScope;
+
+    private sealed record LastScope(
+        AccessProfile Profile, TemplateVersionSnapshot Snapshot, int ProjectId, int OwnerUserId, IReadOnlyList<ParticipationGrant> Grants, DocumentReadScope Scope);
 
     /// <inheritdoc />
     /// <remarks>The document, its structure and the assignments are read once for all the people.</remarks>
