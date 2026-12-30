@@ -1977,6 +1977,11 @@ BEGIN
             DECLARE @undoInst bigint = 0, @undoRows bigint = 0, @undoCells bigint = 0, @undoKept bigint = 0;
             DECLARE @uPk int, @uId bigint, @uCells bigint;
 
+            -- F388: the most keys of one statement. At 5,000 locks of a statement the server takes the whole table; the parts share the
+            -- transaction of the instance, so a stop between them brings all of it back.
+            DECLARE @uMost int = 2000, @uPart int, @uParts int, @uDone int, @uRowCnt bigint, @uMaxVersion bigint, @uLastKey nvarchar(100);
+            DECLARE @uRows TABLE (Part int NOT NULL, Id bigint NOT NULL, PRIMARY KEY (Part, Id));
+
             INSERT INTO @undo (PeriodKey, Id, RowCnt, MaxVersion, TableVersion)
             SELECT d.PeriodKey, d.Id, seen.RowCnt, seen.MaxVersion, CAST(d.RowVersion AS bigint)
             FROM doc.TableInstance AS d
@@ -2030,15 +2035,24 @@ BEGIN
                 IF @uId IS NULL BREAK;
 
                 BEGIN TRAN;
+                    -- F388: every statement seeks by the keys of this instance. A join of the period read all rows and cells of the other projects
+                    -- in it, with locks of update, so the undo waited for anybody who edited there.
                     -- H10: the rows first, in the order of every edit (NormalizedCellStore.ApplyAsync: the row, then its cells). Cells before
                     -- rows was a deadlock with an edit that holds a row and goes on to its cells. What such an edit has saved stays.
-                    IF NOT EXISTS (
-                        SELECT 1
-                        FROM @undo AS u
-                        CROSS APPLY (SELECT COUNT_BIG(*) AS RowCnt, ISNULL(MAX(CAST(r.RowVersion AS bigint)), 0) AS MaxVersion
-                                       FROM doc.TableRow AS r WITH (UPDLOCK, HOLDLOCK)
-                                      WHERE r.PeriodKey = @uPk AND r.TableInstanceId = @uId) AS seen
-                        WHERE u.PeriodKey = @uPk AND u.Id = @uId AND u.RowCnt = seen.RowCnt AND u.MaxVersion = seen.MaxVersion)
+                    SELECT @uRowCnt = 0, @uMaxVersion = 0, @uLastKey = N'', @uDone = @uMost;
+                    WHILE @uDone = @uMost
+                    BEGIN
+                        SELECT @uDone = COUNT(*), @uRowCnt = @uRowCnt + COUNT(*), @uLastKey = MAX(k.RowKey),
+                               @uMaxVersion = CASE WHEN MAX(k.Version) > @uMaxVersion THEN MAX(k.Version) ELSE @uMaxVersion END
+                        FROM (SELECT TOP (@uMost) r.RowKey, CAST(r.RowVersion AS bigint) AS Version
+                                FROM doc.TableRow AS r WITH (UPDLOCK, HOLDLOCK, ROWLOCK, FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey)))
+                               WHERE r.PeriodKey = @uPk AND r.TableInstanceId = @uId AND r.RowKey > @uLastKey
+                               ORDER BY r.RowKey) AS k
+                        OPTION (MAXDOP 1, LOOP JOIN);
+                    END;
+
+                    IF NOT EXISTS (SELECT 1 FROM @undo AS u
+                                    WHERE u.PeriodKey = @uPk AND u.Id = @uId AND u.RowCnt = @uRowCnt AND u.MaxVersion = @uMaxVersion)
                     BEGIN
                         COMMIT;
                         SET @undoKept = @undoKept + 1;
@@ -2046,38 +2060,72 @@ BEGIN
                         CONTINUE;
                     END;
 
+                    -- The rows in parts by the largest of their numbers of cells and styles.
+                    DELETE @uRows;
+                    INSERT @uRows (Part, Id)
+                    SELECT (SUM(CAST(n.Keys AS bigint)) OVER (ORDER BY n.Id ROWS UNBOUNDED PRECEDING) - 1) / @uMost, n.Id
+                    FROM (SELECT r.Id, (SELECT MAX(x.Keys)
+                                          FROM (SELECT 1 AS Keys
+                                                UNION ALL
+                                                SELECT COUNT(*) FROM doc.CellValue AS c WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
+                                                 WHERE c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
+                                                UNION ALL
+                                                SELECT COUNT(*) FROM doc.CellStyle AS s WITH (FORCESEEK (PK_CellStyle (PeriodKey, TableRowId)))
+                                                 WHERE s.PeriodKey = r.PeriodKey AND s.TableRowId = r.Id) AS x) AS Keys
+                            FROM doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId)))
+                           WHERE r.PeriodKey = @uPk AND r.TableInstanceId = @uId) AS n
+                    OPTION (MAXDOP 1, LOOP JOIN);
+
                     -- Debt «ar»: the instance's restored styles/overrides go too — only those with an identical
                     -- twin in arc.* (the archive is whole here), so nothing is lost.
-                    DELETE s
-                    FROM doc.CellStyle AS s
-                    JOIN doc.TableRow AS r ON r.PeriodKey = s.PeriodKey AND r.Id = s.TableRowId
-                    WHERE s.PeriodKey = @uPk AND r.PeriodKey = @uPk AND r.TableInstanceId = @uId
-                      AND EXISTS (SELECT 1 FROM arc.CellStyle AS a
-                                   WHERE a.PeriodKey = s.PeriodKey AND a.TableRowId = s.TableRowId
-                                     AND a.ColumnDefId = s.ColumnDefId
-                                     AND EXISTS (SELECT a.BackgroundHex, a.ForegroundHex, a.IsBold, a.UpdatedAt,
-                                                        a.UpdatedByUserId
-                                                 INTERSECT
-                                                 SELECT s.BackgroundHex, s.ForegroundHex, s.IsBold, s.UpdatedAt,
-                                                        s.UpdatedByUserId));
+                    SELECT @uPart = 0, @uParts = MAX(Part), @uCells = 0 FROM @uRows;
+                    WHILE @uPart <= @uParts
+                    BEGIN
+                        DELETE s
+                        FROM @uRows AS k
+                        JOIN doc.CellStyle AS s WITH (ROWLOCK, FORCESEEK (PK_CellStyle (PeriodKey, TableRowId))) ON s.PeriodKey = @uPk AND s.TableRowId = k.Id
+                        WHERE k.Part = @uPart
+                          AND EXISTS (SELECT 1 FROM arc.CellStyle AS a
+                                       WHERE a.PeriodKey = s.PeriodKey AND a.TableRowId = s.TableRowId
+                                         AND a.ColumnDefId = s.ColumnDefId
+                                         AND EXISTS (SELECT a.BackgroundHex, a.ForegroundHex, a.IsBold, a.UpdatedAt,
+                                                            a.UpdatedByUserId
+                                                     INTERSECT
+                                                     SELECT s.BackgroundHex, s.ForegroundHex, s.IsBold, s.UpdatedAt,
+                                                            s.UpdatedByUserId))
+                        OPTION (RECOMPILE);
+                        SET @uPart = @uPart + 1;
+                    END;
 
-                    DELETE o
-                    FROM doc.CellFormulaOverride AS o
-                    WHERE o.PeriodKey = @uPk AND o.TableInstanceId = @uId
-                      AND EXISTS (SELECT 1 FROM arc.CellFormulaOverride AS a
-                                   WHERE a.PeriodKey = o.PeriodKey AND a.TableRowId = o.TableRowId
-                                     AND a.ColumnDefId = o.ColumnDefId
-                                     AND EXISTS (SELECT a.TableInstanceId, a.Reason COLLATE Latin1_General_BIN2,
-                                                        a.SetAt, a.SetByUserId, a.SourceKind, a.BindingId
-                                                 INTERSECT
-                                                 SELECT o.TableInstanceId, o.Reason COLLATE Latin1_General_BIN2,
-                                                        o.SetAt, o.SetByUserId, o.SourceKind, o.BindingId));
+                    SET @uDone = @uMost;
+                    WHILE @uDone = @uMost
+                    BEGIN
+                        DELETE TOP (@uMost) o
+                        FROM doc.CellFormulaOverride AS o WITH (ROWLOCK, FORCESEEK (IX_CellFormulaOverride_Instance (PeriodKey, TableInstanceId)))
+                        WHERE o.PeriodKey = @uPk AND o.TableInstanceId = @uId
+                          AND EXISTS (SELECT 1 FROM arc.CellFormulaOverride AS a
+                                       WHERE a.PeriodKey = o.PeriodKey AND a.TableRowId = o.TableRowId
+                                         AND a.ColumnDefId = o.ColumnDefId
+                                         AND EXISTS (SELECT a.TableInstanceId, a.Reason COLLATE Latin1_General_BIN2,
+                                                            a.SetAt, a.SetByUserId, a.SourceKind, a.BindingId
+                                                     INTERSECT
+                                                     SELECT o.TableInstanceId, o.Reason COLLATE Latin1_General_BIN2,
+                                                            o.SetAt, o.SetByUserId, o.SourceKind, o.BindingId))
+                        OPTION (RECOMPILE);
+                        SET @uDone = @@ROWCOUNT;
+                    END;
 
-                    DELETE c
-                    FROM doc.CellValue AS c
-                    JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId
-                    WHERE c.PeriodKey = @uPk AND r.PeriodKey = @uPk AND r.TableInstanceId = @uId;
-                    SET @uCells = @@ROWCOUNT;
+                    SET @uPart = 0;
+                    WHILE @uPart <= @uParts
+                    BEGIN
+                        DELETE c
+                        FROM @uRows AS k
+                        JOIN doc.CellValue AS c WITH (ROWLOCK, FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON c.PeriodKey = @uPk AND c.TableRowId = k.Id
+                        WHERE k.Part = @uPart
+                        OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+                        SET @uCells = @uCells + @@ROWCOUNT;
+                        SET @uPart = @uPart + 1;
+                    END;
 
                     -- After the cells, not before: a calculation has its cells and then wants the table, so the other order would be a deadlock.
                     -- Whoever saved a cell before it was deleted here has saved the new version of the table with it.
@@ -2095,8 +2143,17 @@ BEGIN
 
                     SET @undoCells = @undoCells + @uCells;
 
-                    DELETE FROM doc.TableRow WHERE PeriodKey = @uPk AND TableInstanceId = @uId;
-                    SET @undoRows = @undoRows + @@ROWCOUNT;
+                    -- LOOP JOIN: also for the checks of the foreign keys, a scan of the cells otherwise.
+                    SET @uDone = @uMost;
+                    WHILE @uDone = @uMost
+                    BEGIN
+                        DELETE TOP (@uMost) r
+                        FROM doc.TableRow AS r WITH (ROWLOCK, FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId)))
+                        WHERE r.PeriodKey = @uPk AND r.TableInstanceId = @uId
+                        OPTION (LOOP JOIN);
+                        SET @uDone = @@ROWCOUNT;
+                        SET @undoRows = @undoRows + @uDone;
+                    END;
 
                     DELETE FROM doc.TableInstance WHERE PeriodKey = @uPk AND Id = @uId;
                     SET @undoInst = @undoInst + @@ROWCOUNT;
@@ -2109,19 +2166,40 @@ BEGIN
             --    уже не лишилося гарячого екземпляра тієї ж таблиці документа × копії в цьому періоді. Доти відкат
             --    Z6-01 прибирав стилі, override, комірки, рядки й екземпляри, а частини лишав сиротами в гарячих
             --    партиціях заархівованого року.
-            DELETE p
+            -- F388: they are listed first, by a read without locks (a delete over the period waited for an edit of the parts of another project),
+            -- and go by their ids. The list keeps the values of the archive: a part that has changed meanwhile stays.
+            -- Its table cannot come back meanwhile: IsArchiving is still 1 and refuses every writer of the project.
+            DECLARE @uSplit TABLE (N int IDENTITY NOT NULL PRIMARY KEY, PeriodKey int NOT NULL, Id bigint NOT NULL, RegistryEntryId int NOT NULL,
+                                   DayFrom date NOT NULL, DayTo date NOT NULL, ValueNumeric decimal(34,16) NULL, MethodologyId int NULL,
+                                   OutputCode nvarchar(64) COLLATE DATABASE_DEFAULT NULL, SubstanceEntryId int NULL);
+            INSERT @uSplit (PeriodKey, Id, RegistryEntryId, DayFrom, DayTo, ValueNumeric, MethodologyId, OutputCode, SubstanceEntryId)
+            SELECT p.PeriodKey, p.Id, a.RegistryEntryId, a.DayFrom, a.DayTo, a.ValueNumeric, a.MethodologyId, a.OutputCode, a.SubstanceEntryId
             FROM doc.CellPermitPart AS p
+            JOIN arc.CellPermitPart AS a ON a.PeriodKey = p.PeriodKey AND a.DocumentId = p.DocumentId AND a.TableDefId = p.TableDefId
+                                        AND (a.SheetCopyId = p.SheetCopyId OR (a.SheetCopyId IS NULL AND p.SheetCopyId IS NULL))
+                                        AND a.RowKey = p.RowKey AND a.ColumnDefId = p.ColumnDefId AND a.PartNo = p.PartNo
             WHERE p.PeriodKey BETWEEN @FromPeriodKey AND @ToPeriodKey
-              AND EXISTS (SELECT 1 FROM arc.CellPermitPart AS a
-                           WHERE a.PeriodKey = p.PeriodKey AND a.DocumentId = p.DocumentId AND a.TableDefId = p.TableDefId
-                             AND (a.SheetCopyId = p.SheetCopyId OR (a.SheetCopyId IS NULL AND p.SheetCopyId IS NULL))
-                             AND a.RowKey = p.RowKey AND a.ColumnDefId = p.ColumnDefId AND a.PartNo = p.PartNo
-                             AND EXISTS (SELECT a.RegistryEntryId, a.DayFrom, a.DayTo, a.ValueNumeric, a.MethodologyId, a.OutputCode, a.SubstanceEntryId
-                                         INTERSECT SELECT p.RegistryEntryId, p.DayFrom, p.DayTo, p.ValueNumeric, p.MethodologyId, p.OutputCode, p.SubstanceEntryId))
+              AND EXISTS (SELECT a.RegistryEntryId, a.DayFrom, a.DayTo, a.ValueNumeric, a.MethodologyId, a.OutputCode, a.SubstanceEntryId
+                          INTERSECT SELECT p.RegistryEntryId, p.DayFrom, p.DayTo, p.ValueNumeric, p.MethodologyId, p.OutputCode, p.SubstanceEntryId)
               AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS i
                                WHERE i.PeriodKey = p.PeriodKey AND i.DocumentId = p.DocumentId
                                  AND i.TableDefId = p.TableDefId
                                  AND (i.SheetCopyId = p.SheetCopyId OR (i.SheetCopyId IS NULL AND p.SheetCopyId IS NULL)));
+
+            SELECT @uPart = 0, @uParts = MAX(N) FROM @uSplit;
+            BEGIN TRAN;
+                WHILE @uPart < @uParts
+                BEGIN
+                    DELETE p
+                    FROM @uSplit AS k
+                    JOIN doc.CellPermitPart AS p WITH (ROWLOCK, FORCESEEK (PK_CellPermitPart (PeriodKey, Id))) ON p.PeriodKey = k.PeriodKey AND p.Id = k.Id
+                    WHERE k.N > @uPart AND k.N <= @uPart + @uMost
+                      AND EXISTS (SELECT k.RegistryEntryId, k.DayFrom, k.DayTo, k.ValueNumeric, k.MethodologyId, k.OutputCode, k.SubstanceEntryId
+                                  INTERSECT SELECT p.RegistryEntryId, p.DayFrom, p.DayTo, p.ValueNumeric, p.MethodologyId, p.OutputCode, p.SubstanceEntryId)
+                    OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+                    SET @uPart = @uPart + @uMost;
+                END;
+            COMMIT;
 
             IF @undoInst > 0 OR @undoKept > 0
                 SET @undoNote = N' | Часткову копію прибрано з doc.* (Z6-01): екземплярів '
