@@ -103,9 +103,9 @@ public sealed partial class DocumentVersionMigrationStore(
 
     [Microsoft.Extensions.Logging.LoggerMessage(
         Level = Microsoft.Extensions.Logging.LogLevel.Warning,
-        Message = "Version migration: range {Index} ({Kind}) lost a deadlock and is repeated, attempt {Attempt}.")]
+        Message = "Version migration of project {ProjectId}: range {Index} ({Kind}) lost a deadlock (error 1205) and is repeated, {Attempt} of {Limit}.")]
     private static partial void LogRangeRepeated(
-        Microsoft.Extensions.Logging.ILogger logger, int index, string kind, int attempt);
+        Microsoft.Extensions.Logging.ILogger logger, int projectId, int index, string kind, int attempt, int limit);
 
     [Microsoft.Extensions.Logging.LoggerMessage(
         Level = Microsoft.Extensions.Logging.LogLevel.Information,
@@ -1164,7 +1164,13 @@ public sealed partial class DocumentVersionMigrationStore(
 
                 if (logger is not null)
                 {
-                    LogRangeRepeated(logger, index, kind, attempt + 1);
+                    LogRangeRepeated(logger, projectId, index, kind, attempt + 1, RangeDeadlockRepeats);
+                }
+
+                if (leaseOwner is not null)
+                {
+                    // Only a finished range extends the lease: several waits for a turn must not add up to more than it.
+                    await ClaimLeaseAsync(heavy, projectId, leaseOwner, ct).ConfigureAwait(false);
                 }
 
                 await Task.Delay(Random.Shared.Next(20, 100 * (attempt + 1)), ct).ConfigureAwait(false);
@@ -1251,6 +1257,7 @@ public sealed partial class DocumentVersionMigrationStore(
             await using (var heavy = new SqlConnection(connectionString))
             {
                 await heavy.OpenAsync(ct).ConfigureAwait(false);
+                await using var priority = new PriorityReset(heavy); // left before the connection goes back to the pool
 
                 // ⛔ Взаємне виключення важкої частини: оренда в маркері (власник + строк). Другий запуск тієї ж цілі (реклейм
                 // задачі, синхронний шлях) не входить, доки оренда не минула; після збою оренда знімається одразу
@@ -1465,9 +1472,11 @@ public sealed partial class DocumentVersionMigrationStore(
     /// Row ids of different projects alternate, so the keys between <c>@lo</c> and <c>@hi</c> hold rows of the other projects too, and an
     /// UPDATE takes a U lock on each key that it reads. Two migrations of one period at once each kept own keys and asked for a key of the
     /// other (error 1205). The lock is taken before any key and ends with the transaction of the range, so nobody waits for it while
-    /// holding a key of a range. Against all other writers of these tables the range is repeated (<see cref="RangeDeadlockRepeats"/>).
+    /// holding a key of a range. In a deadlock with any other writer (a person's edit) the range is the victim, whatever it has written,
+    /// and is repeated (<see cref="RangeDeadlockRepeats"/>). <see cref="PriorityReset"/> takes the priority back.
     /// </remarks>
     private const string RangeTurnSql = """
+        SET DEADLOCK_PRIORITY LOW;
         EXEC sys.sp_getapplock @Resource = @turn, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = @turnTimeout;
 
         """;
@@ -1497,6 +1506,24 @@ public sealed partial class DocumentVersionMigrationStore(
         if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
         {
             throw MigrationRunning(projectId);
+        }
+    }
+
+    /// <summary>Gives the connection of the ranges its usual deadlock priority back, after an error too.</summary>
+    private sealed class PriorityReset(SqlConnection connection) : IAsyncDisposable
+    {
+        public async ValueTask DisposeAsync()
+        {
+            try
+            {
+                await using var command = connection.CreateCommand();
+                command.CommandText = "SET DEADLOCK_PRIORITY NORMAL;";
+                await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+            catch (Exception e) when (e is SqlException or InvalidOperationException)
+            {
+                // The connection is broken: the pool drops it, and the first error must not be hidden.
+            }
         }
     }
 

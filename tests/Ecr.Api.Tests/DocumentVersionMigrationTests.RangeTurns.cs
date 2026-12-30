@@ -3,6 +3,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.Extensions.Logging;
 using Xunit;
 
 namespace Ecr.Api.Tests;
@@ -18,9 +19,11 @@ public sealed partial class DocumentVersionMigrationTests
     /// </summary>
     /// <remarks>
     /// The other connection holds a row that the range asks for after the cells, waits until the range stands behind it and then asks for a
-    /// cell that the range has moved. Its priority is higher, so the victim is always the range. Rolling back to the savepoint gives the
+    /// cell that the range has moved. It has the usual priority and has written far less, so by cost the victim would be this connection, as a
+    /// person's edit would be: the range is the victim only because it gives way. Rolling back to the savepoint gives the
     /// cell back and keeps the row, so the next attempt comes to the same place.
-    /// MUTATION: no repeat in <c>RunRangeAsync</c> - the first two cases are red; repeat without a limit - the third is red.
+    /// MUTATION: no repeat in <c>RunRangeAsync</c> - the first two cases are red; repeat without a limit - the third is red; no
+    /// <c>DEADLOCK_PRIORITY LOW</c> - the person's side gets the error, red.
     /// </remarks>
     [Theory]
     [InlineData(1, true)]
@@ -42,10 +45,11 @@ public sealed partial class DocumentVersionMigrationTests
         using var watch = new SqlDeadlockWatch("DECLARE @removedRows");
         await RunAsync(
             other,
-            $"SET DEADLOCK_PRIORITY HIGH; BEGIN TRANSACTION; UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE {key} Id = {row}; "
+            $"BEGIN TRANSACTION; UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE {key} Id = {row}; "
             + "SAVE TRANSACTION beforeCell;").ConfigureAwait(true);
 
-        var move = MoveRangesAsync(s, targetRows, stats);
+        var log = new RangeLog();
+        var move = MoveRangesAsync(s, targetRows, stats, log: log);
         for (var i = 0; i < times; i++)
         {
             await StandsBehindAsync(other, move).ConfigureAwait(true);
@@ -69,6 +73,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
 
         Assert.Equal(times, watch.Victims.Count);
+        Assert.Equal(moves ? times : times - 1, log.Lines.Count(l => l.Contains("lost a deadlock (error 1205) and is repeated", StringComparison.Ordinal)));
         Assert.All(watch.Victims, v => Assert.Contains("DECLARE @removedRows", v, StringComparison.Ordinal));
         Assert.Equal(before, await AggregatesAsync(s).ConfigureAwait(true));
         Assert.Equal(moves ? s.TargetVersionId : s.Doc.TemplateVersionId, await ProjectVersionAsync(s).ConfigureAwait(true));
@@ -202,11 +207,129 @@ public sealed partial class DocumentVersionMigrationTests
                            ({b.Doc.TableInstanceId}, {b.Doc.ColumnDefIds[2]}, {b.Doc.TableDefId})) AS c(Ti, ColumnDefId, TableDefId) ON c.Ti = r.Ti;
             """);
 
-    private async Task MoveRangesAsync(Scenario s, IReadOnlyList<int> targetRows, List<MigrationRangeStat> stats, int turnTimeout = 60_000)
+    /// <summary>Only a finished range extends the lease, so a range that is repeated takes it anew: the waits do not add up.</summary>
+    /// <remarks>MUTATION: no <c>ClaimLeaseAsync</c> before the next attempt - the lease is the shortened one, red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-7.5")]
+    public async Task A_range_that_is_repeated_has_its_whole_lease_again()
     {
+        var (s, targetRows) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
+        var plan = OnlyLabelsPlan(s, targetRows, (TurnRows * 3L) + 2);
+        var row = await ScalarAsync(
+            "SELECT CAST(MAX(Id) AS int) FROM doc.TableRow WHERE PeriodKey = @pk AND TableInstanceId = @ti", s).ConfigureAwait(true);
+        var key = string.Create(CultureInfo.InvariantCulture, $"PeriodKey = {s.Doc.PeriodKey.Value} AND");
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        var store = new DocumentVersionMigrationStore(db);
+        await using (var begin = await db.Database.BeginTransactionAsync().ConfigureAwait(true))
+        {
+            await store.BeginMigrationAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None).ConfigureAwait(true);
+            await begin.CommitAsync().ConfigureAwait(true);
+        }
+
+        await using var other = await OpenAsync().ConfigureAwait(true);
+        await RunAsync(
+            other,
+            $"BEGIN TRANSACTION; UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE {key} Id = {row}; SAVE TRANSACTION beforeCell;")
+            .ConfigureAwait(true);
+        var move = Task.Run(() => store.MoveDataAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None));
+        await StandsBehindAsync(other, move).ConfigureAwait(true);
+        await using (var third = await OpenAsync().ConfigureAwait(true))
+        {
+            // As if the range had already waited nine minutes of its ten.
+            await RunAsync(third, string.Create(CultureInfo.InvariantCulture, $"""
+                UPDATE doc.Project
+                SET    ExternalSettingsJson = JSON_MODIFY(ExternalSettingsJson, '$.leaseUntil',
+                           CONVERT(varchar(30), DATEADD(MINUTE, 1, SYSUTCDATETIME()), 126))
+                WHERE  Id = {s.Doc.ProjectId};
+                """)).ConfigureAwait(true);
+        }
+
+        await RunAsync(
+            other, $"UPDATE doc.CellValue SET IsEmpty = IsEmpty WHERE {key} TableRowId = {row}; ROLLBACK TRANSACTION beforeCell;")
+            .ConfigureAwait(true);
+        await StandsBehindAsync(other, move).ConfigureAwait(true);
+
+        await using var read = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
+        var left = await read.Database.SqlQueryRaw<int>(
+            "SELECT DATEDIFF(SECOND, SYSUTCDATETIME(), CAST(JSON_VALUE(ExternalSettingsJson, '$.leaseUntil') AS datetime2)) AS Value "
+            + "FROM doc.Project WHERE Id = " + s.Doc.ProjectId.ToString(CultureInfo.InvariantCulture)).SingleAsync().ConfigureAwait(true);
+        await RunAsync(other, "ROLLBACK").ConfigureAwait(true);
+        await move.ConfigureAwait(true);
+        await using (var finish = await db.Database.BeginTransactionAsync().ConfigureAwait(true))
+        {
+            await store.CompleteAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, null, CancellationToken.None).ConfigureAwait(true);
+            await finish.CommitAsync().ConfigureAwait(true);
+        }
+
+        Assert.InRange(left, (DocumentVersionMigrationStore.LeaseMinutes - 2) * 60, DocumentVersionMigrationStore.LeaseMinutes * 60);
+        Assert.Equal(s.TargetVersionId, await ProjectVersionAsync(s).ConfigureAwait(true));
+    }
+
+    /// <summary>The connection of the ranges goes back to the pool with the usual priority: the next request on it is a person's.</summary>
+    /// <remarks>MUTATION: no <c>PriorityReset</c> - a session with -5 is left in the pool, red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-7.5")]
+    public async Task A_range_leaves_the_usual_priority_on_its_connection()
+    {
+        var (s, targetRows) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
+        var application = "ranges-" + Guid.NewGuid().ToString("N");
+        var during = new List<string>();
+        var stats = new List<MigrationRangeStat>();
+        await using var other = await OpenAsync().ConfigureAwait(true);
+        await TakeTurnAsync(other, "index", s.Doc.PeriodKey.Value).ConfigureAwait(true);
+        var move = MoveRangesAsync(s, targetRows, stats, application: application);
+        await StandsBehindAsync(other, move).ConfigureAwait(true);
+        during.AddRange(await PrioritiesAsync(application).ConfigureAwait(true));
+        await RunAsync(other, "ROLLBACK").ConfigureAwait(true);
+        await move.ConfigureAwait(true);
+
+        Assert.Contains("-5", during); // low while a range is at work
+        var after = await PrioritiesAsync(application).ConfigureAwait(true);
+        Assert.True(after.Count >= 2, "The connections of the migration are not in the pool any more.");
+        Assert.All(after, p => Assert.Equal("0", p));
+    }
+
+    private async Task<List<string>> PrioritiesAsync(string application)
+    {
+        await using var connection = await OpenAsync().ConfigureAwait(false);
+        await using var command = connection.CreateCommand();
+        command.CommandText = "SELECT CAST(deadlock_priority AS nvarchar(10)) FROM sys.dm_exec_sessions WHERE program_name = @name";
+        command.Parameters.Add(new SqlParameter("@name", application));
+        var found = new List<string>();
+        await using var reader = await command.ExecuteReaderAsync().ConfigureAwait(false);
+        while (await reader.ReadAsync().ConfigureAwait(false))
+        {
+            found.Add(reader.GetString(0));
+        }
+
+        return found;
+    }
+
+    private sealed class RangeLog : ILogger<DocumentVersionMigrationStore>
+    {
+        public System.Collections.Concurrent.ConcurrentQueue<string> Lines { get; } = new();
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(LogLevel logLevel) => true;
+
+        public void Log<TState>(LogLevel logLevel, EventId eventId, TState state, Exception? exception, Func<TState, Exception?, string> formatter)
+            => Lines.Enqueue(formatter(state, exception));
+    }
+
+    private async Task MoveRangesAsync(Scenario s, IReadOnlyList<int> targetRows, List<MigrationRangeStat> stats, int turnTimeout = 60_000, RangeLog? log = null, string? application = null)
+    {
+        var connectionString = application is null
+            ? sql.ConnectionString
+            : new SqlConnectionStringBuilder(sql.ConnectionString) { ApplicationName = application }.ConnectionString;
+        await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(connectionString).Options);
         await using var tx = await db.Database.BeginTransactionAsync().ConfigureAwait(false);
-        await new DocumentVersionMigrationStore(db) { RangeObserver = stats.Add, RangeTurnTimeoutMilliseconds = turnTimeout }
+        await new DocumentVersionMigrationStore(db, log) { RangeObserver = stats.Add, RangeTurnTimeoutMilliseconds = turnTimeout }
             .ApplyAsync(s.Doc.ProjectId, s.TargetVersionId, OnlyLabelsPlan(s, targetRows, (TurnRows * 3L) + 2), null, null, CancellationToken.None)
             .ConfigureAwait(false);
         await tx.CommitAsync().ConfigureAwait(false);
