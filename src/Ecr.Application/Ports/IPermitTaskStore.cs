@@ -49,25 +49,74 @@ public interface IPermitTaskStore
 public sealed record PermitTaskPlaces(IReadOnlyList<PermitTaskPlace> Places, IReadOnlyList<long> Unfinished, IReadOnlyList<long> Order);
 
 /// <summary>
-/// F352: places kept for a few minutes for the number on the button of "My tasks", which every page asks for. Places only: what a person may see of them is
-/// asked anew each time.
+/// F352, F354: places kept for a few minutes for the number on the button of "My tasks", which every page asks for. Places only: what a person may see of
+/// them is asked anew each time.
 /// </summary>
+/// <remarks>
+/// A few sets of projects are looked at one by one, that is cheap. When more of them ask, one search over all projects answers everybody. A change of a
+/// permit (<c>state</c>) lets what is kept serve one more minute: who made it asks for the exact list.
+/// </remarks>
 public interface IPermitTaskPlacesCache
 {
-    /// <summary>Gives the kept places, or looks for them: once, however many people ask, and one search at a time.</summary>
-    /// <param name="question">Day, registries with their data revisions, projects.</param>
-    /// <param name="step">Which look: the first one, or that at all places of certain permits.</param>
-    /// <param name="search">The search.</param>
+    /// <summary>
+    /// The kept look at the projects and permit types of one reader, or a new one. <c>null</c> - ask for the shared places
+    /// (<see cref="GetSharedAsync"/>): they are kept already, or enough different sets have asked to make them worth it, or the turn of this look did not come.
+    /// </summary>
+    /// <param name="question">Day, registries and projects of the reader.</param>
+    /// <param name="state">Data revisions of all permit registries.</param>
+    /// <param name="look">The look.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<PermitTaskPlaces> GetOrAddAsync(string question, string step, Func<CancellationToken, Task<PermitTaskPlaces>> search, CancellationToken ct);
+    public Task<PermitTaskLook?> GetOwnAsync(string question, string state, Func<CancellationToken, Task<PermitTaskLook>> look, CancellationToken ct);
 
-    /// <summary>Somebody has just looked anew: their first look takes the place of everything kept for the question.</summary>
-    /// <param name="question">As in <see cref="GetOrAddAsync"/>.</param>
-    /// <param name="step">The step the look is kept under.</param>
+    /// <summary>
+    /// The kept places of all projects. The search for them goes on by itself, also when nobody waits any longer; the answer is replaced only by a whole one,
+    /// and a new search begins before the old answer ends.
+    /// </summary>
+    /// <param name="question">What everybody asks; the day of it is the key.</param>
+    /// <param name="state">As in <see cref="GetOwnAsync"/>.</param>
+    /// <param name="search">The search.</param>
+    /// <param name="outdated">An answer that names a document which is gone or has another owner now: a newer one is asked for.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>null</c> - there is none yet: the search takes longer than a reader waits, or it has failed.</returns>
+    public Task<PermitTaskIndex?> GetSharedAsync(
+        PermitTaskQuestion question, string state, IPermitTaskSearch search, PermitTaskIndex? outdated, CancellationToken ct);
+
+    /// <summary>Somebody has just read the exact list: the number of that question must not be an older one.</summary>
+    /// <param name="question">As in <see cref="GetOwnAsync"/>.</param>
+    /// <param name="state">As in <see cref="GetOwnAsync"/>, read before the list.</param>
     /// <param name="found">What they found.</param>
     /// <param name="startedAt">When their search began.</param>
-    public void Replace(string question, string step, PermitTaskPlaces found, DateTimeOffset startedAt);
+    public void Replace(string question, string state, PermitTaskLook found, DateTimeOffset startedAt);
+
+    /// <summary>A document that stood for others is gone: this look is not kept any longer.</summary>
+    /// <param name="found">Its places.</param>
+    public void Forget(PermitTaskIndex found);
 }
+
+/// <summary>
+/// F354: the search for the places of all projects that are still worked on, for everybody at once, in parts of a few seconds. Each part has a connection of
+/// its own, so it needs nothing of the request that has started it. ⛔ What it finds goes to nobody and into no log: what a reader may see of it is decided
+/// for each reader.
+/// </summary>
+public interface IPermitTaskSearch
+{
+    /// <summary>The permits that end by then without a renewal, the earliest end first, in parts that cost about the same: by their uses, not by their number.</summary>
+    /// <param name="question">What is asked.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<IReadOnlyList<long>>> SplitAsync(PermitTaskQuestion question, CancellationToken ct);
+
+    /// <summary>The permits of one part that documents need replaced, and where.</summary>
+    /// <param name="question">What is asked.</param>
+    /// <param name="permits">The part.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<PermitTaskPart> SearchAsync(PermitTaskQuestion question, IReadOnlyList<long> permits, CancellationToken ct);
+}
+
+/// <summary>What everybody asks.</summary>
+/// <param name="RegistryDefIds">Header registries of all permit types.</param>
+/// <param name="Today">The day the end is compared with.</param>
+/// <param name="LastEnd">The latest end that is asked for.</param>
+public sealed record PermitTaskQuestion(IReadOnlyCollection<int> RegistryDefIds, DateOnly Today, DateOnly LastEnd);
 
 /// <summary>A place that needs a permit replaced.</summary>
 /// <param name="PermitId">The record of the permit.</param>
@@ -78,5 +127,7 @@ public interface IPermitTaskPlacesCache
 /// <param name="DocumentId">Document, for all that have the same limits.</param>
 /// <param name="PeriodKey">Period of the cell; <c>null</c> - a header field.</param>
 /// <param name="ColumnDefId">Column of the cell, in the version of that period; <c>null</c> - a header field.</param>
+/// <param name="SharedOwnerId">Owner of all documents that <paramref name="DocumentId"/> stands for; <c>null</c> - it stands for itself alone.</param>
 public sealed record PermitTaskPlace(
-    long PermitId, int RegistryDefId, string Number, DateOnly EndsOn, int ProjectId, long DocumentId, int? PeriodKey, int? ColumnDefId);
+    long PermitId, int RegistryDefId, string Number, DateOnly EndsOn, int ProjectId, long DocumentId, int? PeriodKey, int? ColumnDefId,
+    int? SharedOwnerId = null);

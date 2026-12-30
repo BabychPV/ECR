@@ -111,15 +111,25 @@ export function MyTasksLauncher(): JSX.Element {
   const projectTasks = useProjectTasks(opened);
   // F295: permits to renew - asked only for who may renew them.
   const permitTasks = usePermitTaskCount(opened);
+  /*
+   * F354: at a large site their number may come late, or not at all while the database is busy. ⛔ Until it is known the number of the other tasks is
+   * "at least", never the whole; and with nothing else to show, a failure is "?" and not an empty button. After a failure the
+   * number from before it does not count either: it would be shown as a new one. The same while the server still searches (`isPartial`):
+   * the permits it names are certain, more may come.
+   */
+  const permits = permitTasks.isError ? undefined : permitTasks.data;
+  const permitsUnknown = permits === undefined ? permitTasks.isError || permitTasks.isFetching : permits?.isPartial === true;
+  const nothingKnown = permitTasks.isError || permits?.isPartial === true;
   const waiting =
     pendingEdits +
     loadedItemCount(approvals.data) +
     loadedItemCount(returned.data) +
     loadedItemCount(projectTasks.data) +
-    permitTaskItems(permitTasks.data).length;
+    permitTaskItems(permits).length;
   const waitingMore =
-    approvals.hasNextPage || returned.hasNextPage || projectTasks.hasNextPage || permitTasks.data?.hasMore === true;
-  const waitingText = `${String(waiting)}${waitingMore ? '+' : ''}`;
+    approvals.hasNextPage || returned.hasNextPage || projectTasks.hasNextPage || permits?.hasMore === true || permitsUnknown;
+  const waitingText = waiting === 0 && nothingKnown ? '?' : `${String(waiting)}${waitingMore ? '+' : ''}`;
+  const showsWaiting = waiting > 0 || nothingKnown;
 
   const label = t('jobs.myTasks');
 
@@ -146,7 +156,7 @@ export function MyTasksLauncher(): JSX.Element {
            * ⛔ Zero is not drawn at all. A "0" badge is noise that forces
            * reading it every time just to make sure: nothing is happening.
            */
-          active > 0 || waiting > 0 ? (
+          active > 0 || showsWaiting ? (
             <Group gap="xs" wrap="nowrap">
               {active > 0 && (
                 <CountBadge
@@ -157,7 +167,7 @@ export function MyTasksLauncher(): JSX.Element {
                   data-my-tasks-active={String(active)}
                 />
               )}
-              {waiting > 0 && (
+              {showsWaiting && (
                 <CountBadge
                   count={waitingText}
                   size="sm"

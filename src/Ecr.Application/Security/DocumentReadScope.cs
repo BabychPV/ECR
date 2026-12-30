@@ -320,6 +320,9 @@ public sealed class DocumentReadScope
     /// <summary>✎ D-461: проєкт документа — для проєктних прав зрізу (<c>Document.OverrideFormula</c>).</summary>
     public int ProjectId => _projectId;
 
+    /// <summary>Owner of the document that these limits are for; <c>null</c> - the owner was not named.</summary>
+    public int? OwnerUserId => _ownerUserId;
+
     /// <summary>Чи враховано в межах надання учасника документа (D-443).</summary>
     public bool HasParticipation => _grants.Count > 0;
 

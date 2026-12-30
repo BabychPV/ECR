@@ -19,21 +19,21 @@ const Remembered = `${Exact}&counter=true`;
 
 const calls: string[] = [];
 /** How many permits each question finds; `held` keeps the answer from memory back. */
-const server = { exact: 0, remembered: 0, held: undefined as Promise<void> | undefined };
+const server = { exact: 0, remembered: 0, partial: false, held: undefined as Promise<void> | undefined, heldExact: undefined as Promise<void> | undefined };
 
 beforeEach(() => {
   calls.length = 0;
-  Object.assign(server, { exact: 3, remembered: 5, held: undefined });
+  Object.assign(server, { exact: 3, remembered: 5, partial: false, held: undefined, heldExact: undefined });
   vi.stubGlobal(
     'fetch',
     vi.fn(async (input: RequestInfo | URL) => {
       const url = String(input);
       calls.push(url);
       const count = url === Exact ? server.exact : server.remembered;
-      if (url !== Exact) await server.held;
+      await (url === Exact ? server.heldExact : server.held);
 
       return new Response(
-        JSON.stringify({ items: Array.from({ length: count }, (_, i) => ({ id: i + 1 })), hasMore: false }),
+        JSON.stringify({ items: Array.from({ length: count }, (_, i) => ({ id: i + 1 })), hasMore: false, isPartial: url !== Exact && server.partial }),
         { status: 200, headers: { 'Content-Type': 'application/json' } },
       );
     }),
@@ -91,6 +91,38 @@ describe('the count of permits to renew on the button (F354)', () => {
 
     expect(screen.getByTestId('button').textContent).toBe('3');
     expect(calls).toEqual([Remembered, Exact]);
+  });
+
+  it('a part of the count is on the button and never in the drawer as the whole list', async () => {
+    server.partial = true;
+    let release = (): void => undefined;
+    server.heldExact = new Promise((resolve) => (release = resolve));
+    const { set } = mount();
+    await shows('button', 5);
+
+    set(true);
+    await waitFor(() => expect(calls).toEqual([Remembered, Exact]));
+    expect(screen.getByTestId('drawer').textContent).toBe('0');
+    release();
+    await shows('drawer', 3);
+    await shows('button', 3);
+  });
+
+  it('asks again by itself while it knows a part only, and no more when it knows all', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true });
+    try {
+      server.partial = true;
+      mount();
+      await shows('button', 5);
+
+      Object.assign(server, { partial: false, remembered: 6 });
+      await act(() => vi.advanceTimersByTimeAsync(31_000));
+      await shows('button', 6);
+      await act(() => vi.advanceTimersByTimeAsync(120_000));
+      expect(calls).toEqual([Remembered, Remembered]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 
   it('an answer from memory that comes after the exact one does not replace it', async () => {
