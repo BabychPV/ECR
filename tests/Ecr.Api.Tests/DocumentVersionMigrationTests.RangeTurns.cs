@@ -49,7 +49,8 @@ public sealed partial class DocumentVersionMigrationTests
             $"BEGIN TRANSACTION; UPDATE doc.TableRow SET ModifiedAt = ModifiedAt WHERE {key} Id = {row};").ConfigureAwait(true);
 
         var log = new RangeLog();
-        var move = MoveRangesAsync(s, targetRows, stats, log: log);
+        var application = "ranges-" + Guid.NewGuid().ToString("N");
+        var move = MoveRangesAsync(s, targetRows, stats, log: log, application: application);
         for (var i = 0; i < times; i++)
         {
             await StandsBehindAsync(other, move).ConfigureAwait(true);
@@ -73,6 +74,9 @@ public sealed partial class DocumentVersionMigrationTests
         }
 
         Assert.Equal(times, watch.Victims.Count);
+        var priorities = await PrioritiesAsync(application).ConfigureAwait(true);
+        Assert.NotEmpty(priorities);
+        Assert.All(priorities, p => Assert.Equal("0", p)); // after an error too
         Assert.Equal(moves ? times : times - 1, log.Lines.Count(l => l.Contains("lost a deadlock (error 1205) and is repeated", StringComparison.Ordinal)));
         Assert.All(watch.Victims, v => Assert.Contains("DECLARE @removedRows", v, StringComparison.Ordinal));
         Assert.Equal(before, await AggregatesAsync(s).ConfigureAwait(true));
