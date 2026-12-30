@@ -1550,9 +1550,12 @@ function DocumentPageBody(): JSX.Element {
 
           ⚠ Статичний імпорт бюджету чанка не чіпає (`D-132`): компонент
           працює зі сховищем правок і зрізом, ядра `RevoGrid` не торкаючись. */}
-      <Suspense fallback={null}>
-        <RestoreEditsBanner documentId={documentId} userId={session.data?.userId} />
-      </Suspense>
+      {/* ⛔ Only with the host of unsaved values on the page: it opens (and clears) their store, so what was restored before it came would be lost. */}
+      {PendingHost !== null && (
+        <Suspense fallback={null}>
+          <RestoreEditsBanner documentId={documentId} userId={session.data?.userId} />
+        </Suspense>
+      )}
 
       {/* ⛔ Шапка документа: поля версії шаблону з поточними значеннями.
           Компонент сам вирішує, чи малюватися — порожній перелік полів
