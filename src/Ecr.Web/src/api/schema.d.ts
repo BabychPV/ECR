@@ -63586,6 +63586,8 @@ export interface components {
              * @description Скільки рядків було б видалено (сума за заблокованими мапінгами).
              */
             candidates: number;
+            /** @description A removal was confirmed for this run, but the events have changed since: that is why it is asked again. */
+            changed?: null | boolean;
             /**
              * Format: int32
              * @description Дозволено без підтвердження (сума меж заблокованих мапінгів).
@@ -63609,8 +63611,8 @@ export interface components {
         };
         /**
          * @description ✎ Аудит 31.10 (G3): підтвердження масового видалення, прив'язане до того, що людина бачила: мапінг і скільки
-         *     кандидатів на видалення в ньому було заблоковано. Задача видаляє понад ліміт лише в цьому мапінгу й лише якщо
-         *     кандидатів зараз не більше; інакше — звичайні межі й новий банер.
+         *     кандидатів на видалення в ньому було заблоковано. The job removes beyond the limit only in this mapping, and only
+         *     exactly the rows that were shown; otherwise the ordinary limits hold and it asks again.
          */
         SourceEventRemovalConfirmation: {
             /**
@@ -63623,6 +63625,8 @@ export interface components {
              * @description Мапінг подій.
              */
             mapId: number;
+            /** @description Which rows these are, as it came with the block; without it nothing beyond the limit is removed. */
+            rows?: null | string;
         };
         /** @description Рядок таблиці подій: зв'язок «подія джерела ↔ рядок документа» зі станом (HSE301 A6). */
         SourceEventRowDto: {

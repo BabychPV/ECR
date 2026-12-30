@@ -80,8 +80,9 @@ public sealed partial class SourceEventSyncAnnualTests
         source.Result = new SourceEventResult(events[..13], false, null);
         await RunAsync(stand, source, confirm: shown, progress: asked);
 
+        Assert.Equal(24, (await RowKeysAsync(stand)).Count);
         var block = SourceEventSyncOutcome.RemovalBlockOf("Succeeded", asked.Last)!;
-        Assert.Equal((24, 11, true), ((await RowKeysAsync(stand)).Count, block.Candidates, block.Changed));
+        Assert.Equal((11, true), (block.Candidates, block.Changed));
         Assert.NotEqual(shown!.Single().Rows, block.PerMap!.Single().Rows);
         await RunAsync(stand, source, confirm: block.PerMap);
         Assert.Equal(13, (await RowKeysAsync(stand)).Count);

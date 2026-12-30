@@ -44482,6 +44482,13 @@
             "format": "int32",
             "type": "integer"
           },
+          "changed": {
+            "description": "A removal was confirmed for this run, but the events have changed since: that is why it is asked again.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "limit": {
             "description": "Дозволено без підтвердження (сума меж заблокованих мапінгів).",
             "format": "int32",
@@ -44517,7 +44524,7 @@
         "type": "object"
       },
       "SourceEventRemovalConfirmation": {
-        "description": "✎ Аудит 31.10 (G3): підтвердження масового видалення, прив'язане до того, що людина бачила: мапінг і скільки\nкандидатів на видалення в ньому було заблоковано. Задача видаляє понад ліміт лише в цьому мапінгу й лише якщо\nкандидатів зараз не більше; інакше — звичайні межі й новий банер.",
+        "description": "✎ Аудит 31.10 (G3): підтвердження масового видалення, прив'язане до того, що людина бачила: мапінг і скільки\nкандидатів на видалення в ньому було заблоковано. The job removes beyond the limit only in this mapping, and only\nexactly the rows that were shown; otherwise the ordinary limits hold and it asks again.",
         "properties": {
           "candidates": {
             "description": "Скільки рядків людина погодилась видалити (кандидатів у заблокованому прогоні).",
@@ -44528,6 +44535,13 @@
             "description": "Мапінг подій.",
             "format": "int32",
             "type": "integer"
+          },
+          "rows": {
+            "description": "Which rows these are, as it came with the block; without it nothing beyond the limit is removed.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [

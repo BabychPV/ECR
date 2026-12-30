@@ -30,7 +30,7 @@ public sealed record SourceEventRemovalBlock(
 /// </summary>
 /// <param name="MapId">Мапінг подій.</param>
 /// <param name="Candidates">Скільки рядків людина погодилась видалити (кандидатів у заблокованому прогоні).</param>
-/// <param name="Rows">Which rows these are (<see cref="SourceEventSyncOutcome.RowsOf"/>), as it came with the block; without it nothing beyond the limit is removed.</param>
+/// <param name="Rows">Which rows these are, as it came with the block; without it nothing beyond the limit is removed.</param>
 public sealed record SourceEventRemovalConfirmation(
     int MapId,
     int Candidates,

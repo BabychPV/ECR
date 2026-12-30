@@ -387,11 +387,15 @@ export function SourceEventsTable({
         <Banner
           tone="warning"
           title={t("sourceEvents.removalBlockedTitle")}
-          text={t("sourceEvents.removalBlockedText", {
-            count: formatNumber(removalBlocked.candidates),
-            limit: formatNumber(removalBlocked.limit),
-            linked: formatNumber(removalBlocked.linked),
-          })}
+          text={[
+            // F373: confirmed before, but for other rows than those that are missing now.
+            ...(removalBlocked.changed === true ? [t("sourceEvents.removalChanged")] : []),
+            t("sourceEvents.removalBlockedText", {
+              count: formatNumber(removalBlocked.candidates),
+              limit: formatNumber(removalBlocked.limit),
+              linked: formatNumber(removalBlocked.linked),
+            }),
+          ].join(" ")}
           actions={
             shownBlocks.length > 0
               ? [
