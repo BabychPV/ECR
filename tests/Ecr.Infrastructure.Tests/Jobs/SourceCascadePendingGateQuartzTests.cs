@@ -145,6 +145,38 @@ public sealed class SourceCascadePendingGateQuartzTests(SqlServerFixture sql)
         Assert.False(await PendingAsync(w, w.Consumer));
     }
 
+    /// <summary>
+    /// F374: the process of a delayed recalculation is gone. Its row is closed at first, and the job is queued again after that, or later when that fails: the
+    /// month waits all the time, also the month of a document that reads the recalculated one.
+    /// </summary>
+    /// <param name="ofSource">The job is for the source document.</param>
+    /// <remarks>Mutation: the gate reads the live rows only - red; a part without the source documents - its case is red.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Finding", "F374")]
+    public async Task A_recalculation_closed_with_its_process_holds_the_month_until_it_is_queued_again(bool ofSource)
+    {
+        var w = await ArrangeAsync();
+        var document = ofSource ? w.Source : w.Consumer;
+        var target = CalculationTrigger.AutoTargetOf(document.DocumentId, document.PeriodKey);
+        var id = $"{nameof(IRecalculationJob)}~{target}~{Guid.NewGuid():N}";
+        var now = new DateTime(2026, 12, 30, 8, 0, 0, DateTimeKind.Utc);
+        await using var db = Context();
+        var store = new QuartzDelayedJobStore(db);
+        await new JobProgressStore(db).QueueAsync(id, JobListKinds.RecalculationJobCode, now, CancellationToken.None, documentId: document.DocumentId);
+        await store.SaveAsync(id, JobListKinds.RecalculationJobCode, "{}", now, null, now, CancellationToken.None);
+        Assert.True(await PendingAsync(w, w.Consumer));
+
+        await new JobProgressStore(db).FinishAsync(id, "Failed", "the application was restarted", now, CancellationToken.None);
+        Assert.True(await PendingAsync(w, w.Consumer));
+        Assert.False(await PendingAsync(w, w.Other));
+
+        // Queued again: the new job holds the month, and the old row says nothing any more.
+        await store.DeleteAsync(id, CancellationToken.None);
+        Assert.False(await PendingAsync(w, w.Consumer));
+    }
+
     // ───────────────────────────── допоміжне ─────────────────────────────
 
     private sealed record World(TestDocument Consumer, TestDocument Other, TestDocument Source, int EdgeKey, int ConsumerTemplateId, int SourceTemplateId, int Year);

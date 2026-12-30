@@ -303,6 +303,8 @@ builder.Services.AddSingleton<Ecr.Api.Health.HealthResultCache>();
 builder.Services.AddSingleton<Ecr.Api.Health.ReportDatasetsUnknownSince>();
 builder.Services.AddSingleton<Ecr.Api.Startup.AirTypeStartupStatus>();
 builder.Services.AddSingleton<Ecr.Api.Startup.LeftBehindJobsStatus>();
+builder.Services.AddSingleton<Ecr.Api.Startup.ReadersAddedStatus>();
+builder.Services.AddSingleton<Ecr.Api.Startup.ReadersCompletionStatus>();
 builder.Services.AddHealthChecks()
     .AddCheck<Ecr.Api.Health.DatabaseHealthCheck>("db", tags: ["db", "ready"])
     .AddCheck<Ecr.Api.Health.JobsHealthCheck>("jobs", tags: ["ready"])

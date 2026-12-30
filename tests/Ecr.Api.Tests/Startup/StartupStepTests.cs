@@ -40,6 +40,9 @@ public sealed class StartupStepTests(SqlServerFixture sql)
     [InlineData("[IsBootstrapAdmin] = ", "during 'bootstrap administrator'")]
     [InlineData("[itg].[JobProgress]", "left out - the jobs the previous process left behind")]
     [InlineData("UNION ALL", "left out - warming of the metadata cache")]
+    [InlineData("i.Source, i.RegistryDefId, NULL", "left out - the registries that published methodologies read")]
+    [InlineData("[SourceTableKind] IS NULL", "left out - the source documents that published versions read")]
+    [InlineData("SELECT s.Value AS Value FROM sys_ecr.SystemSetting", "left out - the job that completes the registries that published versions read")]
     public void The_service_starts_when_the_database_goes_away_during_a_step(string marker, string log)
     {
         var away = new AwayOnce(marker);
@@ -140,6 +143,47 @@ public sealed class StartupStepTests(SqlServerFixture sql)
         }
 
         Task<List<string>> StoredAsync() => db.PendingDelayedJobs.Select(p => p.JobId).ToListAsync();
+    }
+
+    /// <summary>
+    /// F374: what a start could not add to the readers of the published versions is added by the sweep of the service. «Nothing to do» is not a failure:
+    /// no sweep repeats it.
+    /// </summary>
+    /// <param name="marker">A text of the command that fails once.</param>
+    /// <param name="queued">The part that a job does.</param>
+    /// <remarks>Mutations: the sweep does not repeat it; a failure answers like «nothing to do» - red.</remarks>
+    [Theory]
+    [Trait("Finding", "F374")]
+    [InlineData("i.Source, i.RegistryDefId, NULL", false)]
+    [InlineData("[SourceTableKind] IS NULL", false)]
+    [InlineData("FROM sys_ecr.SystemSetting", true)]
+    public async Task The_readers_a_start_could_not_add_are_added_by_the_service(string marker, bool queued)
+    {
+        var away = new AwayOnce(marker);
+        var (added, completion) = (new ReadersAddedStatus(), new ReadersCompletionStatus());
+        await using var provider = Services(sql.ConnectionString, retries: false, s => s
+            .AddSingleton(added).AddSingleton(completion).AddSingleton(Substitute.For<IBackgroundJobScheduler>()).AddLogging()
+            .AddScoped(_ => new EcrDbContext(
+                new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(away).Options)));
+        StartupRetryStatus status = queued ? completion : added;
+        var log = new Lines();
+
+        Assert.False(queued
+            ? await ReadersStartupStep.QueueCompletionAsync(provider, log, CancellationToken.None)
+            : await ReadersStartupStep.AddAsync(provider, log, CancellationToken.None));
+        Assert.True(away.Met, "No command of the step was seen: the test shows nothing.");
+        Assert.Equal(1, status.Attempts);
+        Assert.Single(log.Written, l => l.Text.Contains("The start goes on.", StringComparison.Ordinal));
+
+        await SweepAsync();
+        Assert.Equal(0, status.Attempts);
+        Assert.False(status.Due(DateTime.MaxValue));
+
+        async Task SweepAsync()
+        {
+            await using var scope = provider.CreateAsyncScope();
+            await RecurringScheduleService.SweepOnceAsync(scope.ServiceProvider, purge: false, CancellationToken.None);
+        }
     }
 
     /// <summary>The steps that are not needed, each on a database that cannot be opened.</summary>
