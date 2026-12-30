@@ -1165,7 +1165,18 @@ public sealed partial class DocumentVersionMigrationStore(
                 if (leaseOwner is not null)
                 {
                     // Only a finished range extends the lease: several attempts with their pauses must not add up to more than it.
-                    await ClaimLeaseAsync(heavy, projectId, targetVersionId, leaseOwner, ct).ConfigureAwait(false);
+                    for (var claim = 0; ; claim++)
+                    {
+                        try
+                        {
+                            await ClaimLeaseAsync(heavy, projectId, targetVersionId, leaseOwner, ct).ConfigureAwait(false);
+                            break;
+                        }
+                        catch (SqlException ex) when (ex.Number == DeadlockVictimError && claim < RangeDeadlockRepeats)
+                        {
+                            await Task.Delay(RangeRepeatPauses[0], ct).ConfigureAwait(false); // the claim lost a deadlock itself: once more
+                        }
+                    }
                 }
 
                 await Task.Delay(RangeRepeatPauses[Math.Min(attempt, RangeRepeatPauses.Count - 1)], ct).ConfigureAwait(false);
@@ -1644,7 +1655,7 @@ public sealed partial class DocumentVersionMigrationStore(
     {
         await using var command = connection.CreateCommand();
         command.CommandTimeout = ApplyCommandTimeoutSeconds;
-        command.CommandText = Prelude + """
+        command.CommandText = RangePrelude + """
             SELECT x.Id
             FROM (
                 SELECT v.Id, ROW_NUMBER() OVER (ORDER BY v.Id) AS rn
@@ -2396,11 +2407,12 @@ public sealed partial class DocumentVersionMigrationStore(
     // працює як раніше. Читання не блокуються (RCSI): під час важкої частини читач може побачити частину комірок
     // порожніми — доки перенос у черзі задач, клієнт показує прогрес («jobs.migrate*»), і це лишається відомим ризиком.
 
-    /// <summary>
-    /// Прелюдія кожної команди: мапи, документи, періоди й екземпляри таблиць проєкту — у табличних змінних,
-    /// з параметрів. Стану між командами немає (#-таблиці були б DDL, який сторож не пускає).
-    /// </summary>
-    internal const string Prelude = """
+    /// <summary>The first part of <see cref="Prelude"/>: the documents and the maps, all that a range needs.</summary>
+    /// <remarks>
+    /// A range finds the table of a row by the row itself. It lists neither the periods nor the table instances: that list is of the whole move,
+    /// and a move has as many ranges as thousands of cells.
+    /// </remarks>
+    private const string RangePrelude = """
         SET XACT_ABORT ON;
 
         -- ✎ B74 P3 (D-576): лише документи шаблону пари (@templateId; основний — і TemplateId NULL). Кожен оператор
@@ -2409,9 +2421,6 @@ public sealed partial class DocumentVersionMigrationStore(
         INSERT @docs (Id) SELECT Id FROM doc.Document
         WHERE  ProjectId = @projectId
           AND  (@templateId IS NULL OR TemplateId = @templateId OR (TemplateId IS NULL AND @isPrimary = 1));
-
-        DECLARE @periods TABLE (PeriodKey int PRIMARY KEY);
-        INSERT @periods (PeriodKey) SELECT PeriodKey FROM doc.Period WHERE ProjectId = @projectId AND PeriodKey >= @fromPeriod;
 
         DECLARE @sheetMap TABLE (o int PRIMARY KEY, n int NOT NULL);
         INSERT @sheetMap SELECT o, n FROM OPENJSON(@sheets) WITH (o int, n int);
@@ -2431,6 +2440,16 @@ public sealed partial class DocumentVersionMigrationStore(
 
         DECLARE @headerMap TABLE (o int PRIMARY KEY, n int NOT NULL);
         INSERT @headerMap SELECT o, n FROM OPENJSON(@headers) WITH (o int, n int);
+
+        """;
+
+    /// <summary>
+    /// Прелюдія кожної команди: мапи, документи, періоди й екземпляри таблиць проєкту — у табличних змінних,
+    /// з параметрів. Стану між командами немає (#-таблиці були б DDL, який сторож не пускає).
+    /// </summary>
+    internal const string Prelude = RangePrelude + """
+        DECLARE @periods TABLE (PeriodKey int PRIMARY KEY);
+        INSERT @periods (PeriodKey) SELECT PeriodKey FROM doc.Period WHERE ProjectId = @projectId AND PeriodKey >= @fromPeriod;
 
         DECLARE @instances TABLE (PeriodKey int NOT NULL, Id bigint NOT NULL, TableDefId int NOT NULL,
                                   PRIMARY KEY (PeriodKey, Id));
@@ -2460,9 +2479,10 @@ public sealed partial class DocumentVersionMigrationStore(
         -- The own rows of the range. The bounds hold the rows of all projects in between: every statement below seeks by these ids.
         DECLARE @own TABLE (Id bigint NOT NULL PRIMARY KEY, TableDefId int NOT NULL);
         INSERT @own (Id, TableDefId)
-        SELECT r.Id, i.TableDefId
+        SELECT r.Id, ti.TableDefId
         FROM   doc.TableRow r
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+        JOIN   doc.TableInstance ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
+        JOIN   @docs d         ON d.Id = ti.DocumentId
         WHERE  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
         OPTION (MAXDOP 1, RECOMPILE);
 
@@ -2651,9 +2671,10 @@ public sealed partial class DocumentVersionMigrationStore(
         -- The rows are listed anew: one that came since the first list, against the rule, is checked too.
         DELETE @own;
         INSERT @own (Id, TableDefId)
-        SELECT r.Id, i.TableDefId
+        SELECT r.Id, ti.TableDefId
         FROM   doc.TableRow r
-        JOIN   @instances i    ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+        JOIN   doc.TableInstance ti ON ti.PeriodKey = r.PeriodKey AND ti.Id = r.TableInstanceId
+        JOIN   @docs d         ON d.Id = ti.DocumentId
         WHERE  r.PeriodKey = @p AND r.Id BETWEEN @lo AND @hi
         OPTION (MAXDOP 1, RECOMPILE);
         DECLARE @bad bigint;
@@ -2732,7 +2753,7 @@ public sealed partial class DocumentVersionMigrationStore(
         """;
 
     /// <summary>
-    /// Команда діапазону комірок/рядків: прелюдія (мапи, документи, екземпляри — ОДИН раз на діапазон, а не на пачку
+    /// Команда діапазону комірок/рядків: прелюдія (мапи, документи — ОДИН раз на діапазон, а не на пачку
     /// по 5 тис.) і дев'ять операторів у порядку «від листків до коренів» над рядками <c>TableRowId ∈ [@lo, @hi]</c> періоду
     /// <c>@p</c>. Усі предикати ідемпотентні (перенесене має колонку/опис ЦІЛЬОВОЇ версії, <c>m.o ≠ m.n</c>; видалене зникло),
     /// тож повтор діапазону після обриву нічого не псує.
@@ -2753,14 +2774,14 @@ public sealed partial class DocumentVersionMigrationStore(
     /// Діапазон за ключем читає лише своє. ⚠ Окремі <c>UPDATE</c>-и комірок і оформлення лишилися окремими: один
     /// оператор не може міняти дві таблиці, а об'єднання через <c>OUTPUT</c> у тимчасову таблицю — DDL.
     /// </remarks>
-    private static readonly string RangeCommand = Prelude + RangeCommandText;
+    private static readonly string RangeCommand = RangePrelude + RangeCommandText;
 
     /// <summary>
     /// Діапазон індексу пошуку (<c>doc.DocumentIndexValue</c>, ключ <c>Id</c>): зниклі колонки видаляються, решта
     /// перейменовується. ⚠ <c>DELETE</c> не чіпає рядки з колонкою ЦІЛЬОВОЇ версії (<c>m.n</c>): повтор діапазону після
     /// обриву не повинен видаляти вже перенесене.
     /// </summary>
-    private static readonly string IndexRangeCommand = Prelude + """
+    private static readonly string IndexRangeCommand = RangePrelude + """
         DECLARE @c bigint = 0;
         -- As in the range of the cells: the own ids first, then a seek by each of them.
         DECLARE @own TABLE (Id bigint NOT NULL PRIMARY KEY);
