@@ -6,8 +6,10 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>Реалізація <see cref="IJobProgressStore"/> над <see cref="EcrDbContext"/>.</summary>
-public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
+public sealed class JobProgressStore(EcrDbContext db, JobStartDelayCache? startDelay = null) : IJobProgressStore
 {
+    private readonly JobStartDelayCache _startDelay = startDelay ?? new JobStartDelayCache();
+
     /// <summary>Спроб загалом: перша + <see cref="Jobs.QuartzJobAdapter.MaxRetryAttempts"/> ретраїв (BE-08).</summary>
     private const int MaxAttempts = Jobs.QuartzJobAdapter.MaxRetryAttempts + 1;
 
@@ -832,14 +834,17 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         // ⚠ Затримка старту — лише перша спроба (`Attempt` 1 або ще не
         // заповнений): у повторі `StartedAt` стоїть після паузи ретраю, а це не
         // очікування черги. Від'ємне (розсинхрон годинників процесів) → 0.
-        var latency = await scope
+        // Of all jobs it is one number for everyone who may see them, so it is kept for a minute; of the own jobs it is read each time.
+        Task<double?> DelayAsync(CancellationToken token) => scope
             .Where(p => p.UpdatedAt >= since
                         && p.CreatedAt != null
                         && (p.Attempt == null || p.Attempt == 1)
                         && (p.State == "Running" || p.State == "Succeeded" || p.State == "Failed"))
             .Select(p => (double?)EF.Functions.DateDiffMillisecond(p.CreatedAt!.Value, p.StartedAt))
-            .AverageAsync(ct)
-            .ConfigureAwait(false);
+            .AverageAsync(token);
+        var latency = createdByUserId is null
+            ? await _startDelay.GetAsync(utcNow, DelayAsync, ct).ConfigureAwait(false)
+            : await DelayAsync(ct).ConfigureAwait(false);
 
         return new JobsSummary(
             Of("Running"), Of("Queued"), Of("Failed"), Of("Succeeded"),
