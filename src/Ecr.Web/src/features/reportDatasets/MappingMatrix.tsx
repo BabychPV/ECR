@@ -314,10 +314,13 @@ const MatrixRow = memo(
 const AddColumnRow = memo(function AddColumnRow({
   columns,
   span,
+  bulk,
   onAdd,
 }: {
   readonly columns: readonly DatasetColumnSpec[];
+  /** Columns of the table after the name and the type. */
   readonly span: number;
+  readonly bulk: boolean;
   readonly onAdd: (column: DatasetColumnSpec) => void;
 }): JSX.Element {
   const [newCode, setNewCode] = useState('');
@@ -339,6 +342,7 @@ const AddColumnRow = memo(function AddColumnRow({
   return (
     <Table.Tfoot>
       <Table.Tr>
+        {bulk && <Table.Td />}
         <Table.Td>
           <TextInput
             size="xs"
@@ -485,7 +489,7 @@ const MatrixBody = memo(function MatrixBody({
           </Table.Tr>
         )}
       </Table.Tbody>
-      {!readOnly && <AddColumnRow columns={spec.columns} span={spec.sources.length + 1 + (bulk ? 1 : 0)} onAdd={onAddColumn} />}
+      {!readOnly && <AddColumnRow columns={spec.columns} span={spec.sources.length + 1} bulk={bulk} onAdd={onAddColumn} />}
     </>
   );
 });
