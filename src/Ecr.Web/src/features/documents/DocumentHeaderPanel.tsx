@@ -624,7 +624,7 @@ export function DocumentHeaderPanel({
     /** F381: version the draft was typed under, if the form shows another one by now. */
     typedUnder?: number | null;
   } | null>(null);
-  const shownVersion = seed?.dto.templateVersionId ?? null;
+  const shownVersion = seed?.dto?.templateVersionId ?? null;
   const typedUnder = seed?.typedUnder ?? shownVersion;
   const seedFields = seed !== null && seed.documentId === documentId ? fieldsOf(seed.dto) : [];
 
