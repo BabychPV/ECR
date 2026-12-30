@@ -148,6 +148,9 @@ public sealed class SqlDistributedLock : IAsyncDisposable
     /// </summary>
     private const int AskSeconds = 5;
 
+    /// <summary>The server did not answer <see cref="IsHeldAsync"/>.</summary>
+    private bool unanswered;
+
     /// <summary>Whether this session still holds the lock. One command on the lock's own connection.</summary>
     /// <param name="ct">Cancellation token.</param>
     /// <returns><c>false</c> - the session ended and the server gave the lock away; it is not coming back.</returns>
@@ -172,6 +175,7 @@ public sealed class SqlDistributedLock : IAsyncDisposable
         catch (Exception ex) when (ex is SqlException or InvalidOperationException)
         {
             // Not answered, not opened again: without an answer the lock does not count as held.
+            unanswered = true;
             return false;
         }
     }
@@ -206,10 +210,10 @@ public sealed class SqlDistributedLock : IAsyncDisposable
             // З'єднання вже розірване (напр., SQL Server перезапущено) —
             // сесія й так забирає лок із собою, коли рветься.
         }
-        catch (InvalidOperationException) when (connection.State != System.Data.ConnectionState.Open)
+        catch (InvalidOperationException) when (unanswered || connection.State != System.Data.ConnectionState.Open)
         {
-            // The same, noticed by an earlier command: the client has already closed the connection. Thrown from here, it would
-            // take the place of the reason the job stopped for.
+            // The same, noticed by an earlier command: the client has already closed the connection, or is about to (for a moment it
+            // refuses commands and still calls itself open). Thrown from here, it would take the place of the reason the job stopped for.
         }
         finally
         {

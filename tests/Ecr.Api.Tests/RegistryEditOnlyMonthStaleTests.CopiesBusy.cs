@@ -196,7 +196,9 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
                 copyFails is null ? !failing.Value : lockLost ? error is JobDeferredException : error is InvalidOperationException, $"nothing has failed: {error}");
             if (lockLost)
             {
-                Assert.Equal([s.PeriodKey, two.PeriodKey], written.Distinct());
+                // The third month reads month one too and has its turn for that before; what counts is that it has none after month two.
+                var afterTheLoss = written.SkipWhile(m => m != two.PeriodKey).Distinct().ToList();
+                Assert.Equal([two.PeriodKey], afterTheLoss);
             }
 
             failing.Value = false;
