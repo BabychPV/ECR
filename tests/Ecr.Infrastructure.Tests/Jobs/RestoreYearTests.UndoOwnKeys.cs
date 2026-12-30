@@ -150,7 +150,7 @@ public sealed partial class RestoreYearTests
     /// <summary>The return fails at the cell with 88, after the pause in which the test looks at what is back.</summary>
     private Task FailAtMarkedCellAsync(int period)
         => ExecuteAsync($"""
-            CREATE TRIGGER doc.TR_RestoreFailTest ON doc.CellValue AFTER INSERT AS
+            CREATE OR ALTER TRIGGER doc.TR_RestoreFailTest ON doc.CellValue AFTER INSERT AS
             BEGIN
                 SET NOCOUNT ON;
                 IF EXISTS (SELECT 1 FROM inserted WHERE PeriodKey = {period} AND ValueNumeric = 88)
