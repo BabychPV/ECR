@@ -56,8 +56,8 @@ export function withPermitMarks(
             { class: 'ecr-permit-history', 'data-permit-history-cell': '' },
             permitHistoryLines(row.permits).map(({ permit, date }) =>
               h('span', { class: 'ecr-permit-history-line' }, [
-                h('span', { class: 'ecr-permit-history-name' }, permit),
-                ...(date === null ? [] : [' ', h('span', { class: 'ecr-permit-history-date' }, date)]),
+                h('span', { class: 'ecr-permit-history-name' }, date === null ? permit : `${permit} `),
+                ...(date === null ? [] : [h('span', { class: 'ecr-permit-history-date' }, date)]),
               ]),
             ),
           );
