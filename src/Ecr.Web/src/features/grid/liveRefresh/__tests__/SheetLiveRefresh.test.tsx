@@ -9,8 +9,8 @@ import { Catalog } from '@/test/__tests__/a11yFixtures';
 import { SheetChangesPollMs } from '../api';
 import { useSheetLiveRefresh } from '../SheetLiveRefresh';
 
-// The banners are a lazy module: load it before the tests, so its first import does not race the fake timers.
-beforeAll(async () => { await import('../SheetLiveBanners'); });
+// The poll and the banners are lazy modules: load them before the tests, so their first import does not race the fake timers.
+beforeAll(async () => { await Promise.all([import('../SheetLivePart'), import('../SheetLiveBanners')]); });
 
 /**
  * LIVE-REFRESH B2: the change marker of the sheet — 30 s cadence on a visible tab only, the marker chain (`since`),
@@ -103,6 +103,7 @@ function Probe(): JSX.Element {
 
   return (
     <>
+      {live.part}
       {live.banner}
       {live.button}
       <input data-testid="editor" />

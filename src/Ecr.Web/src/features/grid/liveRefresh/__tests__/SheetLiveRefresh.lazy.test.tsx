@@ -7,7 +7,7 @@ import type { DocumentTableDto } from '@/api/types';
 import { useSheetLiveRefresh } from '../SheetLiveRefresh';
 
 /**
- * The banners are a lazy chunk (bundle budget); the poll, the button and Shift+F5 are not. A change another user makes is found by the
+ * The banners are a lazy chunk (bundle budget) of their own; the poll is another one (`SheetLivePart.lazy.test.tsx`). A change another user makes is found by the
  * poll whether the chunk is there or not, and is announced when it comes.
  *
  * Mutation: poll or keep the found change in the chunk → the change made before it came is not announced, red.
@@ -37,6 +37,7 @@ function Probe(): JSX.Element {
   const live = useSheetLiveRefresh({ documentId: 7, periodKey: Period, tables: Tables });
   return (
     <>
+      {live.part}
       {live.banner}
       {live.button}
     </>

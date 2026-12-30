@@ -1,9 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import type { JSX } from 'react';
+import { useEffect, type JSX } from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { MemoryRouter, useLocation } from 'react-router-dom';
+import { MemoryRouter, useLocation, useNavigate, type NavigateFunction } from 'react-router-dom';
 import type { DocumentTableDto } from '@/api/types';
 import { isFullToggleKey, SheetWorkspace, shouldExitOnEscape } from '../SheetWorkspace';
 
@@ -20,14 +20,18 @@ vi.mock('@/features/documents/api', () => ({ useTableStatus: () => ({ data: [] }
 
 // ⚠ Polling the change marker (setInterval 30 s) would spin endlessly under `vi.runAllTimers()`; it is verified by
 // `liveRefresh/__tests__`, here only the panel and full screen.
+const chains = vi.hoisted(() => ({ begun: 0 }));
 vi.mock('@/features/grid/liveRefresh/useSheetChanges', () => ({
-  useSheetChanges: () => ({
-    change: null,
-    statusChange: null,
-    stopped: false,
-    clear: () => undefined,
-    rebase: () => Promise.resolve(),
-  }),
+  useSheetChanges: () => {
+    useEffect(() => void (chains.begun += 1), []);
+    return {
+      change: null,
+      statusChange: null,
+      stopped: false,
+      clear: () => undefined,
+      rebase: () => Promise.resolve(),
+    };
+  },
 }));
 
 function table(ordinal: number): DocumentTableDto {
@@ -52,8 +56,10 @@ const One = [table(1)];
 const Three = [table(1), table(2), table(3)];
 
 let search = '';
+let go: NavigateFunction;
 function Probe(): null {
   search = useLocation().search;
+  go = useNavigate();
   return null;
 }
 
@@ -111,6 +117,20 @@ afterEach(() => {
   vi.useRealTimers();
   window.localStorage.clear();
   document.querySelectorAll('revogr-edit').forEach((node) => node.remove());
+});
+
+it('all tables and back: the poll goes on, it does not begin anew (a change since its last marker would be lost)', async () => {
+  chains.begun = 0;
+  show(Three);
+  // The month of the page and the month of a table of source events.
+  await vi.waitFor(() => expect(chains.begun).toBe(2), { timeout: 10_000 });
+
+  for (const view of ['&view=all', '']) {
+    await act(async () => void (await go(`/documents/1?periodKey=202610${view}`)));
+    expect(screen.queryByTestId('table-navigator') === null, 'the layout is the other one').toBe(view !== '');
+    expect(screen.getByTestId('sheet-live-host')).toBeTruthy();
+  }
+  expect(chains.begun).toBe(2);
 });
 
 describe('панель таблиць: згортання', () => {
