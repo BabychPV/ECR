@@ -90,12 +90,9 @@ public sealed partial class DocumentVersionMigrationTests
     private async Task<List<long>> RowsWithEmptyCellsAsync(Scenario a, Scenario b, int rowsOfEach)
     {
         await using var connection = await OpenAsync().ConfigureAwait(false);
-        await RunAsync(connection, AlternatingRowsSql(a, b, rowsOfEach)).ConfigureAwait(false);
-        await RunAsync(connection, string.Create(CultureInfo.InvariantCulture, $"""
-            DELETE c FROM doc.TableRow r JOIN doc.CellValue c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id
-            WHERE  r.PeriodKey = {b.Doc.PeriodKey.Value} AND r.TableInstanceId = {b.Doc.TableInstanceId} AND r.RowKey LIKE N'W%' AND c.ColumnDefId = {b.Doc.ColumnDefIds[2]};
-            UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.CellValue;
-            """)).ConfigureAwait(false);
+        await RunAsync(connection, AlternatingRowsSql(a, b, rowsOfEach, cellsOfB: 1)).ConfigureAwait(false);
+        // No cell is deleted for this: a deleted one stays in the index for a while, and a save would lock that key and not the next.
+        await RunAsync(connection, "UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.CellValue;").ConfigureAwait(false);
         await using var command = connection.CreateCommand();
         command.CommandText = string.Create(CultureInfo.InvariantCulture, $"SELECT Id FROM doc.TableRow WHERE PeriodKey = {b.Doc.PeriodKey.Value} AND TableInstanceId = {b.Doc.TableInstanceId} AND RowKey LIKE N'W%' ORDER BY Id;");
         var rows = new List<long>();

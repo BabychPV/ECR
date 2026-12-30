@@ -130,8 +130,8 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Empty(watch.Victims);
     }
 
-    /// <summary>Rows for each of the two documents, their ids one after another in turn, two cells in each row.</summary>
-    private static string AlternatingRowsSql(Scenario a, Scenario b, int rowsOfEach)
+    /// <summary>Rows for each of the two documents, their ids one after another in turn, two cells in each row (<paramref name="cellsOfB"/> for the second).</summary>
+    private static string AlternatingRowsSql(Scenario a, Scenario b, int rowsOfEach, int cellsOfB = 2)
         => string.Create(CultureInfo.InvariantCulture, $"""
             DECLARE @new TABLE (Id bigint NOT NULL PRIMARY KEY, Ti bigint NOT NULL);
             WITH n AS (SELECT TOP ({rowsOfEach * 2}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS i FROM sys.all_columns x CROSS JOIN sys.all_columns y)
@@ -146,7 +146,8 @@ public sealed partial class DocumentVersionMigrationTests
             JOIN   (VALUES ({a.Doc.TableInstanceId}, {a.Doc.ColumnDefIds[1]}, {a.Doc.TableDefId}),
                            ({a.Doc.TableInstanceId}, {a.Doc.ColumnDefIds[2]}, {a.Doc.TableDefId}),
                            ({b.Doc.TableInstanceId}, {b.Doc.ColumnDefIds[1]}, {b.Doc.TableDefId}),
-                           ({b.Doc.TableInstanceId}, {b.Doc.ColumnDefIds[2]}, {b.Doc.TableDefId})) AS c(Ti, ColumnDefId, TableDefId) ON c.Ti = r.Ti;
+                           ({b.Doc.TableInstanceId}, {b.Doc.ColumnDefIds[2]}, {b.Doc.TableDefId})) AS c(Ti, ColumnDefId, TableDefId) ON c.Ti = r.Ti
+            WHERE  {cellsOfB} = 2 OR c.Ti <> {b.Doc.TableInstanceId} OR c.ColumnDefId = {b.Doc.ColumnDefIds[1]};
             """);
 
     /// <summary>Only a finished range extends the lease, so a range that is repeated takes it anew: the attempts do not add up.</summary>
