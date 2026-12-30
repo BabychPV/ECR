@@ -106,13 +106,13 @@ public sealed partial class RestoreYearTests
             """);
         await SplitAsync(doc, rows, await PermitEntryAsync());
         await ArchiveAsync(doc.ProjectId, period, period);
+        await using var returning = new SqlConnection(new SqlConnectionStringBuilder(sql.ConnectionString) { CommandTimeout = 300 }.ConnectionString);
+        await returning.OpenAsync();
         Task? restore = null;
         try
         {
             await FailAtMarkedCellAsync(period);
             var cells = $"SELECT CAST(COUNT(*) AS int) FROM doc.CellValue WHERE PeriodKey = {period}";
-            await using var returning = new SqlConnection(new SqlConnectionStringBuilder(sql.ConnectionString) { CommandTimeout = 300 }.ConnectionString);
-            await returning.OpenAsync();
             restore = RunAsync(returning, $"EXEC arc.usp_RestoreYear @ProjectId = {doc.ProjectId}, @PartOfYear = 1, @FromPeriodKey = {period}, @ToPeriodKey = {period}, @BatchSize = 1000");
             Assert.True(await UntilAsync(async () => await ScalarAsync<int>(cells) >= (rows * 3) - 1_000 ? 1 : 0, 1), "The cells of the year were not returned.");
             // The insert of the last portion waits in the trigger: from here on it is the undo.
@@ -143,12 +143,7 @@ public sealed partial class RestoreYearTests
             FROM (SELECT o.name, SUM(s.index_lock_promotion_count) AS Locks
                     FROM (VALUES (N'TableRow'), (N'CellValue'), (N'CellStyle'), (N'CellFormulaOverride'), (N'CellPermitPart')) AS o(name)
                    CROSS APPLY sys.dm_db_index_operational_stats(DB_ID(), OBJECT_ID(CONCAT(N'doc.', o.name)), NULL, NULL) AS s
-                    JOIN sys.indexes AS i ON i.object_id = s.object_id AND i.index_id = s.index_id
-                    JOIN sys.partition_schemes AS ps ON ps.data_space_id = i.data_space_id
-                    JOIN sys.partition_functions AS pf ON pf.function_id = ps.function_id
-                   WHERE s.partition_number = 1 + (SELECT COUNT(*) FROM sys.partition_range_values AS v
-                                                    WHERE v.function_id = pf.function_id
-                                                      AND CAST(v.value AS int) < {period} + CAST(pf.boundary_value_on_right AS int))
+                   WHERE s.partition_number = $PARTITION.pf_ByPeriodKey({period})
                    GROUP BY o.name) AS t
             """);
 
