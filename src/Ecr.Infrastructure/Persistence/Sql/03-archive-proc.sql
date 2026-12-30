@@ -2098,7 +2098,9 @@ BEGIN
                     SET @undoCells = @undoCells + @uCells;
 
                     -- LOOP JOIN: also for the checks of the foreign keys, a scan of the cells otherwise.
-                    DELETE FROM doc.TableRow WITH (ROWLOCK, FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId))) WHERE PeriodKey = @uPk AND TableInstanceId = @uId
+                    DELETE r
+                    FROM doc.TableRow AS r WITH (ROWLOCK, FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId)))
+                    WHERE r.PeriodKey = @uPk AND r.TableInstanceId = @uId
                     OPTION (LOOP JOIN);
                     SET @undoRows = @undoRows + @@ROWCOUNT;
 
