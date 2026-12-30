@@ -38,6 +38,7 @@ vi.mock('@/features/permits/history/api', async (importOriginal) => ({
 
 const Former = 10;
 const Now = 11;
+const Later = 12;
 const refusal = new EcrApiError({
   type: 'about:blank', title: 'Conflict', status: 409, errorCode: 'ECR-DOC-4091', correlationId: 'c',
   extensions2: { messageKey: 'err.ECR-DOC-4091.structureChanged' },
@@ -58,7 +59,7 @@ afterEach(() => {
   sent.mockReset();
 });
 
-function show(ui: (version: number) => ReactNode): { readAnew: () => void } {
+function show(ui: (version: number) => ReactNode): { readAnew: (version?: number) => void } {
   const client = new QueryClient({ defaultOptions: { queries: { retry: false, staleTime: Infinity } } });
   client.setQueryData(permitHistoryKey(3, 202602), { ...history, header: [{ fieldCode: 'NO', permits: seaWaterRow().permits }] });
   client.setQueryData(queryKeys.registries.lookupTargets(), [{ id: 90, code: 'PRM', kind: 'PermitType', nameL10n: {} }]);
@@ -73,7 +74,7 @@ function show(ui: (version: number) => ReactNode): { readAnew: () => void } {
   };
   const { rerender } = render(page(Former));
 
-  return { readAnew: () => rerender(page(Now)) };
+  return { readAnew: (version = Now) => rerender(page(version)) };
 }
 
 const line = {
@@ -112,7 +113,7 @@ describe('F381: the version of a window for permits', () => {
     ['permit of a row', rowSection, pickPermit, 'permits.history.addSubmit'],
     ['permit of the header', headerSection, pickPermit, 'permits.history.addSubmit'],
   ])('%s: that of the opening; after the refusal what was typed stays, and the next press says the new one', async (_name, ui, type, save) => {
-    sent.mockRejectedValue(refusal);
+    sent.mockRejectedValueOnce(refusal).mockRejectedValue(new EcrApiError({ type: 'about:blank', title: 'Busy', status: 503, errorCode: 'ECR-SYS-0503', correlationId: 'c' } as never));
     const { readAnew } = show(ui);
     await type();
     const typed = values();
@@ -125,6 +126,12 @@ describe('F381: the version of a window for permits', () => {
 
     fireEvent.click(screen.getByRole('button', { name: save }));
     await waitFor(() => expect(versions()).toEqual([Former, Now]));
+
+    // That press was of the version shown then. A move after it is refused again, whatever the press itself was answered.
+    readAnew(Later);
+    await waitFor(() => expect(screen.getByRole('button', { name: save }).hasAttribute('disabled')).toBe(false));
+    fireEvent.click(screen.getByRole('button', { name: save }));
+    await waitFor(() => expect(versions()).toEqual([Former, Now, Now]));
   });
 
   it.each<[string, (version: number) => ReactNode]>([['row', rowSection], ['header', headerSection]])('undo of a permit of the %s says the version shown', async (_name, ui) => {

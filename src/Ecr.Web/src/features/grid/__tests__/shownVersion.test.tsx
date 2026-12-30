@@ -14,6 +14,7 @@ import { captureEdit, captureOverInFlight } from '../edits';
 import { planPastedCells } from '../pastePlan';
 import { editsToSaveAgain, markPendingRejected, openDocument, pendingRejections, pendingSlice, putPendingEdit, resetPending, sendableEdits } from '../pendingStore';
 import { seedSlice } from '../paging/__tests__/paging.fixtures';
+import { sayColumnGone } from '../paging/lateRows';
 import { computedEditsOf } from '../saveErrors';
 import { saveInParts } from '../saveInParts';
 import { onSeen, seenCellOf } from '../seenBasis';
@@ -27,15 +28,22 @@ import { useDeleteRow } from '../useDeleteRow';
  */
 const Former = 10;
 const Now = 11;
+const warned = vi.hoisted(() => vi.fn());
+vi.mock('@/shared/ui/notify', async (importOriginal) => ({ ...(await importOriginal<typeof import('@/shared/ui/notify')>()), showWarning: warned }));
+vi.mock('@/shared/i18n', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/shared/i18n')>()),
+  t: (key: string, params?: object) => (params === undefined ? key : `${key} ${JSON.stringify(params)}`),
+}));
 
 vi.mock('@revolist/react-datagrid', () => ({
-  RevoGrid: (props: { onAfteredit?: (event: { detail: unknown }) => void; onBeforeeditstart?: (event: object) => void }) => (
+  RevoGrid: (props: { columns?: { prop?: unknown }[]; onAfteredit?: (event: { detail: unknown }) => void; onBeforeeditstart?: (event: object) => void }) => (
     <>
       <button type="button" onClick={(event) => {
         props.onBeforeeditstart?.({ detail: { prop: 'C2', model: { __rowKey: 'r1' } }, preventDefault: () => undefined });
         event.currentTarget.parentElement?.querySelector('[data-editor]')?.classList.add('edit-input-wrapper');
       }}>open editor beside</button>
-      <i data-editor="" />
+      <i data-editor=""><input aria-label="editor" /></i>
+      <i data-testid="columns">{(props.columns ?? []).map((shown) => String(shown.prop)).join(' ')}</i>
       <button type="button" onClick={() => props.onAfteredit?.({ detail: { prop: 'C1', model: { __rowKey: 'r1' }, val: '7' } })}>type</button>
       <button type="button" onClick={() => props.onAfteredit?.({ detail: { prop: 'C2', model: { __rowKey: 'r1' }, val: '8' } })}>type beside</button>
     </>
@@ -60,6 +68,7 @@ const signal = { rowKey: 'r1', columnCode: 'C1', raw: '7' };
 afterEach(() => {
   cancelAutosave();
   resetPending();
+  warned.mockClear();
   vi.unstubAllGlobals();
   vi.useRealTimers();
 });
@@ -83,7 +92,10 @@ describe('F381: the version an edit was typed under', () => {
   // The version of the page may have the smaller id: a move back to an older version.
   it.each([[12, 10], [10, 12]])('of edits under %i and %i is not mixed in one request: the refused ones stay, the others are saved', async (one, other) => {
     const requests: PatchCellsRequest[] = [];
-    const outcome = await saveInParts([edit(one), edit(other, 'C2'), edit(undefined, 'C3')], async (part) => {
+    const batch = [edit(one), edit(other, 'C2'), edit(undefined, 'C3')];
+    openDocument(1);
+    for (const typed of batch) putPendingEdit(4, 202609, typed);
+    const outcome = await saveInParts(batch, async (part) => {
       const request = buildRequest(4, 202609, part);
       requests.push(request);
 
@@ -93,6 +105,25 @@ describe('F381: the version an edit was typed under', () => {
     expect(requests.map((request) => [request.templateVersionId, request.rows[0]?.cells.map((cell) => cell.columnCode)]))
       .toEqual([[one, ['C1', 'C3']], [other, ['C2']]]);
     expect(outcome).toMatchObject({ total: 3, saved: one === 10 ? 2 : 1, stoppedBy: 'refused', failedPart: one === 10 ? 1 : 0 });
+  });
+
+  it.each([
+    ['corrected', (): void => { putPendingEdit(4, 202609, { ...edit(Now, 'C2'), value: 9 }); }, { superseded: 1, stoppedBy: null }],
+    ['left behind with its document', (): void => { openDocument(2); }, { superseded: 0, stoppedBy: 'left', failedPart: 1 }],
+  ])('of the second save is not sent when it was %s during the first', async (_case, meanwhile, expected) => {
+    openDocument(1);
+    const batch = [edit(Former), edit(Now, 'C2')];
+    for (const typed of batch) putPendingEdit(4, 202609, typed);
+    const sent: (number | undefined)[] = [];
+    const outcome = await saveInParts(batch, async (part) => {
+      sent.push(buildRequest(4, 202609, part).templateVersionId);
+      meanwhile();
+
+      return 'saved';
+    }, { tableInstanceId: 4, periodKey: 202609, slice: () => undefined });
+
+    expect(sent).toEqual([Former]);
+    expect(outcome).toMatchObject({ total: 2, saved: 1, ...expected });
   });
 
   it('keeps an edit from before the move out of the batch, and the others of the row go', () => {
@@ -183,7 +214,7 @@ describe('F381: the version an edit was typed under', () => {
 describe('F381: the grid of a page left open across a move', () => {
   interface Sent { readonly templateVersionId?: number; readonly rows: { readonly cells: { readonly columnCode: string }[] }[] }
 
-  function open(moved: boolean, added: unknown[] = [], client = createQueryClient()): Sent[] {
+  function open(moved: boolean, added: unknown[] = [], client = createQueryClient(), renewed = sliceOf(Now)): Sent[] {
     const sent: Sent[] = [];
     let served = Former;
     vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
@@ -204,7 +235,7 @@ describe('F381: the grid of a page left open across a move', () => {
         return json({ rowKey: 'new' });
       }
 
-      return json(String(input).includes('/tables/4') ? sliceOf(served) : []);
+      return json(String(input).includes('/tables/4') ? (served === Now ? renewed : sliceOf(Former)) : []);
     }));
     openDocument(1);
     render(
@@ -275,5 +306,42 @@ describe('F381: the grid of a page left open across a move', () => {
     await waitFor(() => expect(pendingRejections(4, 202609).get('r1:C2')?.former).toBe(true), { timeout: 5_000 });
     expect(sent.map((request) => request.templateVersionId)).toEqual([Former]);
     expect(pendingSlice(4, 202609).get('r1:C2')?.value).toBe('8');
+  });
+
+  // The columns wait for the editor to close as the rows do: the grid finds the edited cell by its place, so the number would go into the neighbour.
+  it.each<[string, TableSliceDto]>([
+    ['is gone', { ...sliceOf(Now), columns: [column('C1', 1)] } as TableSliceDto],
+    ['is closed for editing', { ...sliceOf(Now), columns: [column('C1', 1), { ...column('C2', 2), isReadOnly: true }] } as TableSliceDto],
+  ])('says what was typed when the column %s since the editor was opened', async (_case, renewed) => {
+    const client = createQueryClient();
+    const sent = open(true, [], client, renewed);
+    fireEvent.click(await screen.findByRole('button', { name: 'open editor beside' }));
+    fireEvent.click(screen.getByRole('button', { name: 'type' }));
+    await waitFor(() => expect(pendingRejections(4, 202609).get('r1:C1')?.former).toBe(true), { timeout: 5_000 });
+    void client.invalidateQueries();
+    await waitFor(() => expect(screen.getByRole('button', { name: /grid\.undo/ }).hasAttribute('disabled')).toBe(true), { timeout: 5_000 });
+    expect(screen.getByTestId('columns').textContent).toContain('C1 C2');
+
+    fireEvent.focusIn(screen.getByLabelText('editor'));
+    fireEvent.input(screen.getByLabelText('editor'), { target: { value: '8' } });
+    fireEvent.click(screen.getByRole('button', { name: 'type beside' }));
+    await waitFor(() => expect(warned.mock.calls.map(([text]) => String(text)).filter((text) => text.includes('typedColumnGone')))
+      .toEqual(['grid.typedColumnGone {"value":"8","column":"C2"}']), { timeout: 5_000 });
+    expect(pendingSlice(4, 202609).has('r1:C2')).toBe(false);
+    expect(sent).toHaveLength(1);
+
+    document.querySelector('.edit-input-wrapper')?.classList.remove('edit-input-wrapper');
+    if (renewed.columns.length === 1) await waitFor(() => expect(screen.getByTestId('columns').textContent).not.toContain('C2'), { timeout: 5_000 });
+  });
+
+  it('says nothing about a value that was left as it was', () => {
+    const seen = seenCellOf(sliceOf(Former), 'r1', 'C2', undefined);
+    const gone = { ...sliceOf(Now), columns: [column('C1', 1)] } as TableSliceDto;
+    sayColumnGone(gone, { rowKey: 'r1', columnCode: 'C2', raw: '2.000', seen });
+    sayColumnGone(sliceOf(Now), { rowKey: 'r1', columnCode: 'C2', raw: '9', seen });
+    expect(warned).not.toHaveBeenCalled();
+
+    sayColumnGone(gone, { rowKey: 'r1', columnCode: 'C2', raw: '', seen });
+    expect(warned).toHaveBeenCalledTimes(1);
   });
 });

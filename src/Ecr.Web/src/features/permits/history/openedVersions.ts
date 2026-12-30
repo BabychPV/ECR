@@ -26,7 +26,13 @@ export function useOpenedVersions(shown: ReadonlyMap<number, Version>): {
   });
 
   return {
-    of: (table) => shownVersion(told.current ? shown.get(table) : opened.current.get(table)),
+    of: (table) => {
+      // This press is of what is shown now, and only this version: a move after it is refused again.
+      if (told.current) for (const [id, version] of shown) if (version != null) opened.current.set(id, version);
+      told.current = false;
+
+      return shownVersion(opened.current.get(table));
+    },
     onRefused: (error) => {
       if (isStructureChanged(error)) told.current = true;
     },

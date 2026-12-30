@@ -2480,6 +2480,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       // ⛔ #1473: over a value the person never saw (the table was re-read under the editor) - on the one he did.
       const captured = typed === null ? null : onSeen(data, typed, signal.seen);
       if (typed !== null && captured === null) return null;
+      if (typed === null && signal.untouched !== true) void loadQueryModule().then((module) => module.sayColumnGone(data, signal), showApiError);
       // ⚠ `X2-01`: the unsaved value of a cell is what the person currently sees.
       const held = pendingSlice(tableInstanceId, periodKey).get(pendingCellKey(signal));
       if (captured === null) {
@@ -3675,6 +3676,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ⛔ integ-fx-grid-freshness AC-3 (tester A-03: "100" saved as "10"): new slice rows do not reach RevoGrid in the middle of typing.
   const gridContainerOf = useCallback(() => gridContainer.current, []);
   const sourceRows = useHeldWhileEditing(rows, gridContainerOf);
+  // ⛔ F381: the grid finds the edited cell by its place, so columns read anew under an open editor would put the number into a neighbour.
+  const shownColumns = useHeldWhileEditing(gridColumnData, gridContainerOf);
   // The new rows are on the screen (they are held while an editor is open): what stood under the last editor is history.
   useEffect(() => {
     if (!editorOpenIn(gridContainer.current)) openedCell.current = undefined;
@@ -4463,7 +4466,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           rowSize={rowSize}
           range
           resize
-          columns={gridColumnData}
+          columns={shownColumns}
           source={sourceRows}
           pinnedBottomSource={pinnedTotals}
           readonly={readOnly}

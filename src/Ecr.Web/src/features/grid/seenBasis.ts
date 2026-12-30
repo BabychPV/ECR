@@ -1,4 +1,4 @@
-import type { TableSliceDto } from '@/api/types';
+import type { ColumnDto, TableSliceDto } from '@/api/types';
 import type { PendingEdit } from './cellPatchRequest';
 import { sameColumnValue } from './cellValue';
 import type { CapturedEdit } from './edits';
@@ -23,6 +23,8 @@ export interface SeenCell {
   readonly shown: unknown;
   /** F381: version of the titles of that moment. The columns are read anew under an open editor, and the number belongs to the former ones. */
   readonly templateVersionId: number | null | undefined;
+  /** The column of that moment: it may be gone when the editor closes, and the person is told by its name. */
+  readonly column: ColumnDto | undefined;
 }
 
 const valueOfEdit = (edit: PendingEdit): unknown => (edit.isEmpty ? null : edit.value);
@@ -33,7 +35,7 @@ export function seenCellOf(slice: TableSliceDto, rowKey: string, columnCode: str
   if (row === undefined) return undefined;
   const value: unknown = row.cells[columnCode] ?? null;
 
-  return { rowKey, columnCode, value, version: row.rowVersion, shown: held === undefined ? value : valueOfEdit(held), templateVersionId: slice.templateVersionId };
+  return { rowKey, columnCode, value, version: row.rowVersion, shown: held === undefined ? value : valueOfEdit(held), templateVersionId: slice.templateVersionId, column: columnIndexOf(slice).get(columnCode) };
 }
 
 /**

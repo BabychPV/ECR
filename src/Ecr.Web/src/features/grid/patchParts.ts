@@ -3,10 +3,10 @@ import { notifications } from '@mantine/notifications';
 import { formatNumber } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { notificationCloseButtonProps } from '@/shared/ui/notify';
-import type { PendingEdit } from './cellPatchRequest';
+import { byVersion, type PendingEdit } from './cellPatchRequest';
 import { withKnownVersions } from './knownVersions';
 import { cellKey, currentDocumentId, pendingSlice, subscribePending, wasSent } from './pendingStore';
-import { PatchCellsMaxCells, stopOf, type PartResult, type PartsOutcome, type SaveInPartsOptions } from './saveInParts';
+import { PatchCellsMaxCells, saveInParts, stopOf, type PartResult, type PartsOutcome, type SaveInPartsOptions } from './saveInParts';
 
 /*
  * ⛔ PSS-17 (human decision #12, 20.11): a batch of edits larger than the server ceiling is SPLIT into parts instead of being
@@ -158,6 +158,39 @@ export async function sendParts(
 
   const outcome = finish(total, saved, superseded, parts.length, null, null);
   report.finished(outcome);
+
+  return outcome;
+}
+
+/**
+ * F381: a batch of numbers typed under different versions of the template: one save per version, one after the other. Like a part, the next one
+ * goes only while the document is still open, and only with the cells that nobody has corrected or cancelled meanwhile.
+ */
+export async function sendByVersion(
+  edits: readonly PendingEdit[],
+  send: (part: PendingEdit[]) => Promise<PartResult>,
+  options: SaveInPartsOptions,
+  document: number | null,
+): Promise<PartsOutcome> {
+  let outcome = finish(edits.length, 0, 0, 0, null, null);
+  const sentRows = new Set<string>();
+  for (let left = byVersion(edits); left.first.length > 0; left = byVersion(left.others)) {
+    if (currentDocumentId() !== document) return { ...outcome, failedPart: outcome.failedPart ?? outcome.parts, stoppedBy: outcome.stoppedBy ?? 'left' };
+    const still = stillPending(left.first, options.tableInstanceId, options.periodKey);
+    // The versions of the rows are those the save before this one has left.
+    const versionOverrides = withoutRows(options.versionOverrides, sentRows);
+    const part = sentRows.size === 0 ? still : withKnownVersions(still, options.slice(), versionOverrides);
+    for (const edit of part) sentRows.add(edit.rowKey);
+    const own = await saveInParts(part, send, { ...options, versionOverrides });
+    outcome = {
+      total: outcome.total,
+      saved: outcome.saved + own.saved,
+      superseded: outcome.superseded + own.superseded + left.first.length - still.length,
+      parts: outcome.parts + own.parts,
+      failedPart: outcome.failedPart ?? (own.failedPart === null ? null : outcome.parts + own.failedPart),
+      stoppedBy: outcome.stoppedBy ?? own.stoppedBy,
+    };
+  }
 
   return outcome;
 }
