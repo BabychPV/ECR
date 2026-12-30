@@ -1,18 +1,30 @@
 /*
  * Column group headers (up to 3 levels). Logic - `headerGroups.ts`.
  *
- * The column row is 45 px (see `cell-states.css`, UI-24: name and unit). Group rows are COMPACT,
+ * The column row is `--ecr-hg-row` high (see `cell-states.css`, UI-24: name and unit). Group rows are COMPACT,
  * 32 px (data row height; they hold only a single-line label). A column without a group (or with less
  * depth) has no rowspan in RevoGrid, so its cell is lifted by N group rows and
- * covers the empty group cells above it: `top: -N*32px; height: N*32px + 45px`.
+ * covers the empty group cells above it: `top: -N*32px; height: N*32px + the column row`.
  *
  * No color literals: the same tokens as the header (`--ecr-sunken`, `--ecr-border-strong`).
  * Specificity `:root revo-grid[theme] …` - as in `cell-states.css`, so the package rules do not
  * win by insertion order.
  */
+/*
+ * F394: the head is as high as the tallest heading there can be: a name of two lines (15 px of text) with a line of 11 px under it, or name, month
+ * state and unit. All of them grow with the text of the page («A+», «A++»), so the head grows with it; the package's fixed 45 px cut the unit and
+ * let it lie on the first row. ⛔ One height for every table and column, not measured by what is on the screen: columns come and go while a wide
+ * table is scrolled, and the rows would jump.
+ */
 :root revo-grid[theme] {
-  --ecr-hg-row: 45px;
+  --ecr-hg-row: calc(48px * var(--ecr-fs, 1));
   --ecr-hg-group-row: 32px;
+}
+
+/* `line-height`: a heading that is a name alone has no box of its own and stands in the middle by it. */
+:root revo-grid[theme] revogr-header .header-rgRow:not(.group) {
+  height: var(--ecr-hg-row);
+  line-height: var(--ecr-hg-row);
 }
 
 /* Group rows are compact: the package gives them the column row height (45 px). */
