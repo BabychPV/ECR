@@ -10,8 +10,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
     /// </summary>
     /// <remarks>
     /// No data is changed. <c>ONLINE</c> only where the edition has it (<c>EngineEdition</c> 3, 5, 8); an index that is already there stays. The way back
-    /// removes the index and loses nothing. The search for the permits to renew asks for it by <c>FORCESEEK</c> without naming it, and does not answer
-    /// without it: the program of this version needs this migration, the former program does not.
+    /// removes the index and loses nothing. The search for the permits to renew asks for it by <c>FORCESEEK</c> without naming it; without it
+    /// the key of the table is sought by the documents, which is slower and gives the same answer.
     /// ⚠ It is filtered: whoever writes to <c>doc.DocumentHeaderValue</c> needs <c>QUOTED_IDENTIFIER ON</c> (<c>sqlcmd -I</c>), as the program has it.
     /// </remarks>
     public partial class HV01HeaderEntryIndex : Migration
