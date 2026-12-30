@@ -377,11 +377,9 @@ public sealed partial class CollectionJob(
     /// </summary>
     private async Task PassTheRequestOnAsync(CollectionJobRequest request, string queuedJobId, IJobProgress progress, CancellationToken ct)
     {
-        if (request.Manual == true && progress is IJobIdentity identity
-            && await jobs.GetCreatedByUserIdAsync(identity.JobId, ct).ConfigureAwait(false) is { } person
-            && await jobs.WasAskedByAsync(identity.JobId, person, ct).ConfigureAwait(false))
+        if (request.Manual == true && progress is IJobIdentity identity && !string.IsNullOrEmpty(queuedJobId))
         {
-            await jobs.MarkAskedAsync(queuedJobId, person, ct).ConfigureAwait(false);
+            await jobs.PassRequestsOnAsync(identity.JobId, queuedJobId, ct).ConfigureAwait(false);
         }
     }
 

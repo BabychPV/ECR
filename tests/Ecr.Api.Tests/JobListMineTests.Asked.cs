@@ -209,10 +209,9 @@ public sealed partial class JobListMineTests
         finally
         {
             await using var db = Context();
+            await db.JobRequests.Where(r => r.UserId == author.UserId).ExecuteDeleteAsync().ConfigureAwait(true);
             await db.JobProgresses.Where(p => p.JobCode == _tag).ExecuteDeleteAsync().ConfigureAwait(true);
         }
-
-        Assert.Equal(0, await RequestsOfAsync(author.UserId).ConfigureAwait(true));
     }
 
     private async Task AskAsync(int userId, string jobId)

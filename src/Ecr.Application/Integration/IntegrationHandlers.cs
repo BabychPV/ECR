@@ -279,20 +279,30 @@ public sealed class GetJobStatusHandler(
             }
         }
 
-        // Of a job whose document the person may no longer read only the state is told. The author is asked about it at the end: the
-        // progress of a running job is polled, and it names nothing.
-        if (createdByUserId != userId || status.State is not ("Queued" or "Running"))
+        // ⛔ Розклад на дочірні задачі (P4): батько `Succeeded` = «розкладено», не «пораховано».
+        // Похідний стан — при читанні, без схеми; для задачі без дочірніх не змінюється.
+        // Розкладає лише проєктна задача (без DocumentId): документна дітей не має, і без цієї відсічки
+        // кожне опитування її статусу скановувало б журнал (вимір 2026-10-01).
+        var fanOut = progressStore is null || status.State is not ("Succeeded" or "Running") || status.DocumentId is > 0
+            ? null
+            : await progressStore.GetFanOutAsync(jobId, ct).ConfigureAwait(false);
+
+        // Of a job whose document or project the person may no longer read only the state is told, as in the list.
+        var content = new JobContentByRight(access, profile);
+        await content.ReadAsync([status.DocumentId], ct).ConfigureAwait(false);
+        var projectId = status.DocumentId is null && progressStore is not null && !PermissionCheck.IsGranted(profile, Permission)
+            ? JobListKinds.ProjectIdOfTarget((await progressStore.GetErrorDetailsAsync(jobId, ct).ConfigureAwait(false))?.TargetKey)
+              ?? JobListKinds.ProjectIdOfTarget(jobId)
+            : null;
+        if (content.Hides(status.DocumentId, projectId))
         {
-            var content = new JobContentByRight(access, profile);
-            await content.ReadAsync([status.DocumentId], ct).ConfigureAwait(false);
-            if (content.Hides(status.DocumentId, projectId: null))
+            return status with
             {
-                return status with
-                {
-                    Message = null, Error = null, ResultUrl = null, CreatedByUserId = createdByUserId,
-                    EffectiveState = JobCompletionWarning.EffectiveStateOf(status.State, status.Message),
-                };
-            }
+                Message = null, Error = null, ResultUrl = null, FanOut = null, WrittenCount = null, WrittenPeriods = null,
+                EventRemovalBlocked = null, CreatedByUserId = createdByUserId,
+                EffectiveState = JobContentByRight.StateOf(status.State, status.Message, fanOut),
+                WaitsForPerson = JobGivenUp.Is(status.State, status.Error) ? true : null,
+            };
         }
 
         // Months outside the role are not named; what is computed from the message below still reads it as it is stored.
@@ -303,14 +313,6 @@ public sealed class GetJobStatusHandler(
                 catalog, currentUser.Language, await months.MessageAsync(status.Message, status.DocumentId, ct).ConfigureAwait(false), ct,
                 periodKind: await kinds.OfAsync(status.Message, status.DocumentId, ct).ConfigureAwait(false))
             .ConfigureAwait(false);
-
-        // ⛔ Розклад на дочірні задачі (P4): батько `Succeeded` = «розкладено», не «пораховано».
-        // Похідний стан — при читанні, без схеми; для задачі без дочірніх не змінюється.
-        // Розкладає лише проєктна задача (без DocumentId): документна дітей не має, і без цієї відсічки
-        // кожне опитування її статусу скановувало б журнал (вимір 2026-10-01).
-        var fanOut = progressStore is null || status.State is not ("Succeeded" or "Running") || status.DocumentId is > 0
-            ? null
-            : await progressStore.GetFanOutAsync(jobId, ct).ConfigureAwait(false);
 
         // ✎ PERF-10 (D-564c): задача, що чекає в черзі перерахунку, — місце й орієнтовний старт.
         var position = queuePosition is not null && string.Equals(status.State, "Queued", StringComparison.Ordinal)
@@ -343,8 +345,7 @@ public sealed class GetJobStatusHandler(
                 profile, jobId, null, status.State, status.Message, status.DocumentId),
             CreatedByUserId = createdByUserId,
             FanOut = fanOut,
-            EffectiveState = fanOut?.EffectiveStateOf(status.State)
-                             ?? JobCompletionWarning.EffectiveStateOf(status.State, status.Message),
+            EffectiveState = JobContentByRight.StateOf(status.State, status.Message, fanOut),
             // ⚠ AN-108 / P2-02: з СИРОГО конверта — `Message` вище вже перекладений, `written` із нього не дістати.
             WrittenCount = FormulaRecalcOutcome.WrittenCountOf(status.State, status.Message),
             // L3: періоди, де задача формул документа справді записала; порожньо = невідомо -> null.
@@ -696,8 +697,7 @@ public sealed class ListJobsHandler(
                 EstimatedStartAt = positions.GetValueOrDefault(item.JobId)?.EstimatedStartAt,
 
                 // ⛔ P4: батько розкладу `Succeeded` = «розкладено», не «пораховано» — як у `GetJobStatusHandler`.
-                EffectiveState = item.FanOut?.EffectiveStateOf(item.State)
-                                 ?? JobCompletionWarning.EffectiveStateOf(item.State, item.Message),
+                EffectiveState = item.EffectiveState ?? JobContentByRight.StateOf(item.State, item.Message, item.FanOut),
                 ResultUrl = JobResultUrl.For(
                     profile, item.JobId, item.JobCode, item.State, item.Message, item.DocumentId),
                 CanRepeat = string.Equals(item.State, "Failed", StringComparison.Ordinal) && RestartJobHandler.Offers(profile, userId, item),

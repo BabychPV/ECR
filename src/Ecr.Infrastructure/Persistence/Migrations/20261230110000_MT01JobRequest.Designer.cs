@@ -7531,6 +7531,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "FanOutParentJobId" }, "IX_JobProgress_FanOutParent"), new[] { "State" });
 
+                    b.HasIndex(new[] { "CreatedByUserId", "UpdatedAt" }, "IX_JobProgress_Own_Failed")
+                        .IsDescending(false, true)
+                        .HasFilter("[State] = N'Failed'");
+
                     b.HasIndex(new[] { "State", "UpdatedAt" }, "IX_JobProgress_State_UpdatedAt");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "State", "UpdatedAt" }, "IX_JobProgress_State_UpdatedAt"), new[] { "Message" });
@@ -7569,7 +7573,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasKey("UserId", "JobId")
                         .HasName("PK_JobRequest");
 
-                    b.HasIndex(new[] { "JobId" }, "IX_JobRequest_Job");
+                    b.HasIndex("JobId")
+                        .HasDatabaseName("IX_JobRequest_Job");
+
+                    b.HasIndex("UserId", "RequestedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("IX_JobRequest_Latest");
 
                     b.ToTable("JobRequest", "itg");
                 });
@@ -11375,16 +11384,6 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_CRun_Entity");
-                });
-
-            modelBuilder.Entity("Ecr.Domain.Entities.Integration.JobRequest", b =>
-                {
-                    b.HasOne("Ecr.Domain.Entities.Integration.JobProgress", null)
-                        .WithMany()
-                        .HasForeignKey("JobId")
-                        .OnDelete(DeleteBehavior.Cascade)
-                        .IsRequired()
-                        .HasConstraintName("FK_JobRequest_Job");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Notifications.NotificationChannelRole", b =>

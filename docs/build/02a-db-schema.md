@@ -3342,16 +3342,17 @@ CREATE INDEX IX_JobProgress_Claim
     WHERE Lane IS NOT NULL AND State IN ('Queued', 'Running');
 GO
 
--- F390: хто просив про задачу (кнопка, F9, меню). Міграція MT01JobRequest; рядок зникає разом із задачею.
+-- F390: хто просив про задачу (кнопка, F9, меню). Міграція MT01JobRequest; рядок прибирає те саме чищення журналу, що й задачу (каскадів немає).
 CREATE TABLE itg.JobRequest
 (
     UserId      int           NOT NULL,
     JobId       nvarchar(100) NOT NULL,
     RequestedAt datetime2(3)  NOT NULL,
-    CONSTRAINT PK_JobRequest PRIMARY KEY CLUSTERED (UserId, JobId),
-    CONSTRAINT FK_JobRequest_Job FOREIGN KEY (JobId) REFERENCES itg.JobProgress (JobId) ON DELETE CASCADE
+    CONSTRAINT PK_JobRequest PRIMARY KEY CLUSTERED (UserId, JobId)
 );
 CREATE INDEX IX_JobRequest_Job ON itg.JobRequest (JobId);
+CREATE INDEX IX_JobRequest_Latest ON itg.JobRequest (UserId, RequestedAt DESC);
+CREATE INDEX IX_JobProgress_Own_Failed ON itg.JobProgress (CreatedByUserId, UpdatedAt DESC) WHERE [State] = N'Failed';
 GO
 
 -- «Мої задачі» (JobProgressStore.ListRecentAsync; шапка опитує кожні 3–30 с):

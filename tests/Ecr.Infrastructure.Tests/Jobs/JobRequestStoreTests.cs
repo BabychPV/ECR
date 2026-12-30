@@ -4,6 +4,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
 
@@ -11,7 +12,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage5)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
-public sealed class JobRequestStoreTests(SqlServerFixture sql) : DbJobQueueTestsBase(sql)
+public sealed class JobRequestStoreTests(SqlServerFixture sql, ITestOutputHelper output) : DbJobQueueTestsBase(sql)
 {
     private const int Person = 910_001;
     private const int Other = 910_002;
@@ -76,6 +77,183 @@ public sealed class JobRequestStoreTests(SqlServerFixture sql) : DbJobQueueTests
         Assert.Equal([Person, Other], await AskedAsync(behind));
     }
 
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_superseded_job_hands_its_requests_to_the_new_one_through_a_chain(bool batch)
+    {
+        var target = Target();
+        await using var worker = NewHost();
+        var store = new JobProgressStore(worker.Db);
+        var superseding = Request(target) with { SupersedeRunning = true };
+        async Task<string> SupersedeAsync()
+            => (batch
+                ? (await worker.Queue.EnqueueManyAsync([superseding], CancellationToken.None))[0]
+                : await worker.Queue.EnqueueAsync(superseding, CancellationToken.None)).JobId;
+
+        // One person asks, another joins, and the job runs.
+        var first = await EnqueueAsync(target);
+        await store.MarkAskedAsync(first, Person, CancellationToken.None);
+        Assert.Equal(first, await EnqueueAsync(target));
+        await store.MarkAskedAsync(first, Other, CancellationToken.None);
+        var claim = (await worker.ClaimAsync())!.Claim;
+
+        var second = await SupersedeAsync();
+        Assert.NotEqual(first, second);
+        Assert.Equal([Person, Other], await AskedAsync(second));
+
+        // Again while the second one waits: it stays, and nobody is there twice.
+        Assert.Equal(second, await SupersedeAsync());
+        Assert.Equal([Person, Other], await AskedAsync(second));
+        await store.MarkAskedAsync(second, Person + 2, CancellationToken.None);
+
+        Assert.True(await worker.Queue.AcknowledgeCancelAsync(claim, CancellationToken.None));
+        Assert.Equal(second, (await worker.ClaimAsync())!.Claim.JobId);
+        var third = await SupersedeAsync();
+        Assert.NotEqual(second, third);
+        Assert.Equal([Person, Other, Person + 2], await AskedAsync(third));
+    }
+
+    [Fact]
+    public async Task Requests_of_a_superseded_job_go_back_with_the_transaction()
+    {
+        var target = Target();
+        var first = await EnqueueAsync(target);
+        await using var host = NewHost();
+        await new JobProgressStore(host.Db).MarkAskedAsync(first, Person, CancellationToken.None);
+        await host.ClaimAsync();
+        string second;
+        await using (var tx = await host.Db.Database.BeginTransactionAsync())
+        {
+            second = (await host.Queue.EnqueueAsync(Request(target) with { SupersedeRunning = true }, CancellationToken.None)).JobId;
+            await tx.RollbackAsync();
+        }
+
+        Assert.Empty(await AskedAsync(second));
+        Assert.Equal([Person], await AskedAsync(first));
+        Assert.False(await host.Queue.IsCancelRequestedAsync(first, CancellationToken.None));
+    }
+
+    [Fact]
+    public async Task Requests_are_passed_on_by_a_job_that_runs_or_is_cancelled_and_not_by_one_that_has_ended()
+    {
+        var at = DateTime.UtcNow;
+        var ids = new Dictionary<string, string>();
+        await using var db = Sql.CreateContext();
+        foreach (var state in new[] { "Running", "Cancelled", "Failed", "Succeeded" })
+        {
+            var job = new JobProgress(ids[state] = $"{state}-{Guid.NewGuid():N}", Code, at, null);
+            if (state != "Running")
+            {
+                job.Finish(state, null, at);
+            }
+
+            db.JobProgresses.Add(job);
+        }
+
+        await db.SaveChangesAsync();
+        var store = new JobProgressStore(db);
+        var person = Person;
+        foreach (var id in ids.Values)
+        {
+            await store.MarkAskedAsync(id, person++, CancellationToken.None);
+        }
+
+        var next = await EnqueueAsync();
+        await store.PassRequestsOnAsync([.. ids.Values], next, CancellationToken.None);
+        await store.PassRequestsOnAsync([.. ids.Values], next, CancellationToken.None);
+        Assert.Equal([Person, Person + 1], await AskedAsync(next));
+    }
+
+    /// <summary>M3: a poll of "My tasks" reads as much for 100 000 jobs of a person as for 1 000.</summary>
+    [Fact]
+    public async Task A_poll_does_not_read_all_jobs_of_the_person()
+    {
+        var formula = typeof(IFormulaRecalculationJob).FullName!;
+        var drawer = new JobListFilter(CreatedByUserId: Person, HideRoutine: true, HideChildren: true);
+        var mine = new JobListFilter(CreatedByUserId: Person);
+        await using var db = Sql.CreateContext();
+        db.Database.SetCommandTimeout(300);
+        var store = new JobProgressStore(db);
+        try
+        {
+            var pages = new List<(long Before, long Drawer, long Mine)>();
+            var from = 0;
+            foreach (var to in new[] { 1_000, 100_000 })
+            {
+                // One in 100 was asked for, one in 1 000 failed, one in ten of those asked for is of another person; the rest are saves.
+                await db.Database.ExecuteSqlAsync($"""
+                    WITH n AS (SELECT TOP ({to}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b)
+                    INSERT INTO itg.JobProgress (JobId, JobCode, [State], [Percent], StartedAt, UpdatedAt, HeartbeatAt, CreatedAt, CreatedByUserId, Payload)
+                    SELECT CONCAT(N'pages-of-poll-', i), IIF(i % 5 = 0, {Code}, {formula}), IIF(i % 1000 = 7, N'Failed', N'Succeeded'), 100, t.At, t.At, t.At, t.At,
+                           IIF(i % 1000 = 0, {Other}, {Person}), CONCAT(N'{"{"}"documentId":', i, N'{"}"}')
+                      FROM n CROSS APPLY (SELECT DATEADD(SECOND, i, CAST('2026-11-01' AS datetime2(3))) AS At) AS t
+                     WHERE i > {from};
+                    """);
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT INTO itg.JobRequest (UserId, JobId, RequestedAt)
+                    SELECT {Person}, p.JobId, p.StartedAt FROM itg.JobProgress AS p
+                     WHERE p.JobId LIKE N'pages-of-poll-%00' AND NOT EXISTS (SELECT 1 FROM itg.JobRequest AS r WHERE r.JobId = p.JobId);
+                    """);
+                await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS itg.JobProgress; UPDATE STATISTICS itg.JobRequest;");
+                from = to;
+
+                var before = await CostAsync(db, () => BeforeAsync(db, formula));
+                var poll = await CostAsync(db, () => store.ListRecentAsync(drawer, 51, CancellationToken.None));
+                var all = await CostAsync(db, () => store.ListRecentAsync(mine, 51, CancellationToken.None));
+                var count = await CostAsync(db, () => store.CountAsync(drawer, CancellationToken.None));
+                output.WriteLine($"{to} jobs, pages and CPU ms of 20 calls: before {before}; poll {poll}; mine {all}; count {count}");
+                pages.Add((before.Pages, poll.Pages, all.Pages));
+
+                var shown = await store.ListRecentAsync(drawer, 51, CancellationToken.None);
+                Assert.Equal(to == 1_000 ? 11 : 51, shown.Count);
+                Assert.Equal(shown.OrderByDescending(j => j.UpdatedAt).Select(j => j.JobId), shown.Select(j => j.JobId));
+                Assert.Contains(shown, j => j.State == "Failed");
+                Assert.Contains(shown, j => j.CreatedByUserId == Other);
+                Assert.Equal((to / 100) + (to / 1_000), await store.CountAsync(drawer, CancellationToken.None));
+                Assert.Equal(to, await store.CountAsync(mine, CancellationToken.None));
+            }
+
+            var text = string.Join("; ", pages);
+            Assert.True(pages[1].Drawer <= 1_500, text);
+        }
+        finally
+        {
+            await db.JobRequests.Where(r => r.JobId.StartsWith("pages-of-poll-")).ExecuteDeleteAsync();
+            await db.JobProgresses.Where(p => p.JobId.StartsWith("pages-of-poll-")).ExecuteDeleteAsync();
+        }
+    }
+
+    /// <summary>The page as it was read before F390: queued in the name of the person, without successful formula jobs.</summary>
+    private static Task<List<string>> BeforeAsync(EcrDbContext db, string formula)
+        => db.JobProgresses.AsNoTracking()
+            .Where(p => p.CreatedByUserId == Person && !(p.JobCode == formula && p.State == "Succeeded") && p.FanOutParentJobId == null)
+            .OrderByDescending(p => p.UpdatedAt).ThenBy(p => p.JobId).Take(51)
+            .Select(p => p.JobId + p.Message + p.ErrorCode + p.TargetKey + p.CorrelationId).ToListAsync();
+
+    private static async Task<(long Pages, int CpuMs)> CostAsync<T>(EcrDbContext db, Func<Task<T>> call)
+    {
+        var (pages, _) = await PagesOf.SmallestAsync(db, call);
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            var start = await CpuAsync(db);
+            for (var i = 0; i < 20; i++)
+            {
+                await call();
+            }
+
+            return (pages, await CpuAsync(db) - start);
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
+        }
+    }
+
+    private static Task<int> CpuAsync(EcrDbContext db)
+        => db.Database.SqlQueryRaw<int>("SELECT cpu_time AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+
     [Fact]
     public async Task The_daily_clean_up_leaves_what_was_asked_for_and_the_monthly_one_takes_both()
     {
@@ -94,6 +272,7 @@ public sealed class JobRequestStoreTests(SqlServerFixture sql) : DbJobQueueTests
         await db.SaveChangesAsync();
         var store = new JobProgressStore(db);
         await store.MarkAskedAsync(asked, Person, CancellationToken.None);
+        await db.JobRequests.Where(r => r.JobId == asked).ExecuteUpdateAsync(s => s.SetProperty(r => r.RequestedAt, at));
 
         await store.PurgeRoutineSucceededAsync(at.AddDays(1), 100_000, CancellationToken.None);
         Assert.NotNull(await RowAsync(asked));

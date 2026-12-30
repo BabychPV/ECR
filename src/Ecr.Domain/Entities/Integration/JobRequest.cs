@@ -4,7 +4,7 @@ namespace Ecr.Domain.Entities.Integration;
 /// <remarks>
 /// <see cref="JobProgress.CreatedByUserId"/> does not say it: a save queues a job in the name of the editor too, and a request that joins a
 /// job already waiting leaves its first author. One job may be asked for by several persons.
-/// The row goes away together with the job.
+/// The clean-up that removes the job removes the row.
 /// </remarks>
 public sealed class JobRequest
 {

@@ -3388,7 +3388,7 @@ dotnet ef migrations script $from $back --idempotent `
 
 | Міграція | Що зникає | Що лишається |
 |---|---|---|
-| `MT01JobRequest` | Таблиця `itg.JobRequest`: хто просив про яке завдання. Попередня версія її не знає й показує «Мої завдання» за автором завдання, як і раніше | Усі дані, також журнал завдань |
+| `MT01JobRequest` | Таблиця `itg.JobRequest`: хто просив про яке завдання, і індекс `IX_JobProgress_Own_Failed` журналу завдань. Попередня версія її не знає й показує «Мої завдання» за автором завдання, як і раніше | Усі дані, також журнал завдань |
 | `CR01ColumnRenameProjectIndex` | Індекси `IX_ColumnRenameProject_Project` на `cfg.ColumnRenameProject` та `IX_ColumnRename_LegacyGlobal` на `cfg.ColumnRename`; індекс чатів `IX_TableDiscussionMessage_Chat` на `doc.TableDiscussionMessage` повертається до попереднього складу (без `EditedAt`). Попередня версія працює без них, як і раніше | Усі дані |
 | `DS01DocumentSheetIndex` | Індекс `IX_DocumentSheet_Document` на `doc.DocumentSheet`. Попередня версія працює без нього, як і раніше | Усі дані |
 | `SP01ReadIndexes` | Шість індексів для читання: `IX_ColumnDef_CascadeFromColumnId`, `IX_ColumnDef_TableLookup`, `IX_RowWindowValue_Map`, `IX_ApprovalState_NotApproved`, `IX_ApprovalState_WithoutBindings`, `IX_CalculationRun_CurrentMonth`; індекси `IX_Document_Template` та `IX_CalculationRun_Running` повертаються до попереднього складу (без проєкту). Попередня версія працює без них, як і раніше | Усі дані. Індекс `IX_SecurityEvent_Document` на `aud.SecurityEvent` і його копія на `arc.AuditSecurityEvent` лишаються: вони не заважають попередній версії. Видаляти їх можна лише обидва разом, інакше перенесення аудиту в архів зупиниться |

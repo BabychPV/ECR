@@ -343,7 +343,8 @@ function Problem({
         {...(failed ? { tone: 'danger' as const } : {})}
         data-source-entity-problem={failed ? 'failed' : entity.removalBlocked === true ? 'removal' : 'gap'}
         action={
-          mayCollect && from !== null && readerOf(entity) !== null ? (
+          // A calculation is read for the months of its projects, not from a date: "Read now" at the top is its button.
+          mayCollect && from !== null && readerOf(entity)?.kind === 'Collection' ? (
             <Button
               size="xs"
               variant="default"

@@ -350,6 +350,12 @@ public interface IBackgroundJobScheduler
     /// </remarks>
     public Task MarkAskedAsync(string jobId, int? userId, CancellationToken ct) => Task.CompletedTask;
 
+    /// <summary>Whoever asked for the running job has asked for the one it queues to do the work.</summary>
+    /// <param name="fromJobId">The running job.</param>
+    /// <param name="toJobId">The job it has queued.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task PassRequestsOnAsync(string fromJobId, string toJobId, CancellationToken ct) => Task.CompletedTask;
+
     /// <summary>Whether the person asked for this job (<see cref="MarkAskedAsync"/>).</summary>
     /// <param name="jobId">The job.</param>
     /// <param name="userId">The person.</param>

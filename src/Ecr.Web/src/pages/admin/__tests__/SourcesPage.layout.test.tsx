@@ -292,6 +292,15 @@ describe('Sources: reading', () => {
       expect(document.querySelector('[data-entity-reads-nothing="ITEM_1"]')?.textContent).toBe('⟦sources.readNow.nothing⟧');
     });
 
+    it('with a gap offers no reading "from ...": the calculation takes no date', async () => {
+      serve({ connections: [A], items: [view({ oldestGap: DayAgo(20) })], permissions: Binder });
+      openSources('?entity=1');
+
+      await waitFor(() => expect(document.querySelector('[data-source-entity-problem="gap"]')).not.toBeNull(), { timeout: 10_000 });
+      expect(document.querySelector('[data-read-from]')).toBeNull();
+      expect(button().disabled).toBe(false);
+    });
+
     it('with events or mapped columns is collected as before', async () => {
       const asked = serve({ connections: [A], items: [view({ collectsNothing: false })], permissions: Binder });
       openSources();

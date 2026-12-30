@@ -452,6 +452,28 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
             ct);
 
     /// <inheritdoc />
+    /// <remarks>What has failed or succeeded has its own end to show; the rest is cancelled in favour of the new job, or runs and queues it.</remarks>
+    public async Task PassRequestsOnAsync(IReadOnlyCollection<string> fromJobIds, string toJobId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(fromJobIds);
+
+        foreach (var from in fromJobIds)
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO itg.JobRequest (UserId, JobId, RequestedAt)
+                SELECT r.UserId, n.JobId, r.RequestedAt
+                  FROM itg.JobRequest AS r
+                  JOIN itg.JobProgress AS p ON p.JobId = r.JobId AND p.[State] IN (N'Queued', N'Running', N'Cancelled')
+                  JOIN itg.JobProgress AS n ON n.JobId = {toJobId}
+                 WHERE r.JobId = {from} AND r.JobId <> n.JobId
+                   AND NOT EXISTS (SELECT 1 FROM itg.JobRequest AS b WITH (UPDLOCK, HOLDLOCK) WHERE b.UserId = r.UserId AND b.JobId = {toJobId});
+                """,
+                ct).ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
     public Task<bool> WasAskedByAsync(string jobId, int userId, CancellationToken ct)
         => db.JobRequests.AsNoTracking().AnyAsync(r => r.UserId == userId && r.JobId == jobId, ct);
 
@@ -466,50 +488,77 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
     {
         ArgumentNullException.ThrowIfNull(filter);
 
-        return Matching(filter).CountAsync(ct);
+        return Matching(filter, latest: false).Aggregate((all, part) => all.Concat(part)).CountAsync(ct);
     }
+
+    /// <summary>
+    /// How many of the latest requests of a person "My tasks" looks at. The finished jobs in it are the newest of these; what waits, runs or
+    /// has failed in the name of the person is shown whatever its age. Without the limit a poll would read every job ever asked for.
+    /// </summary>
+    internal const int LatestRequests = 100;
 
     /// <summary>
     /// The jobs of a person: what they asked for and what was queued in their name (<see cref="JobRequest"/>).
     /// </summary>
     /// <remarks>
-    /// A union of two sets of identifiers, each sought by its own index; with an "or" between two tables the server reads all jobs.
+    /// Parts that have no job in common, each with an index of its own; a page takes its newest from each. One condition with an "or"
+    /// between the two tables reads and sorts all jobs of the person on every poll.
     /// </remarks>
-    private IQueryable<JobProgress> OwnOf(IQueryable<JobProgress> query, int author, bool askedOnly, string? parentJobId)
+    private IReadOnlyList<IQueryable<JobProgress>> OwnOf(IQueryable<JobProgress> jobs, int author, bool askedOnly, bool latest)
     {
-        // Who asked for the recalculation of a project may see which of its documents failed, whoever the first author of the schedule was.
-        if (parentJobId is { Length: > 0 } parent)
+        var requests = db.JobRequests.Where(r => r.UserId == author);
+        if (!askedOnly)
         {
-            return query.Where(p => p.CreatedByUserId == author || db.JobRequests.Any(r => r.UserId == author && r.JobId == parent));
+            return
+            [
+                jobs.Where(p => p.CreatedByUserId == author),
+                jobs.Where(p => p.CreatedByUserId != author && requests.Any(r => r.JobId == p.JobId)),
+            ];
         }
 
-        var queued = db.JobProgresses.Where(p => p.CreatedByUserId == author);
-        if (askedOnly)
-        {
-            queued = queued.Where(p => p.State == "Queued" || p.State == "Running" || p.State == "Failed");
-        }
-
-        var own = db.JobRequests.Where(r => r.UserId == author).Select(r => r.JobId).Union(queued.Select(p => p.JobId));
-        return query.Where(p => own.Contains(p.JobId));
+        var asked = latest
+            ? requests.OrderByDescending(r => r.RequestedAt).ThenBy(r => r.JobId).Take(LatestRequests).Select(r => r.JobId)
+            : requests.Select(r => r.JobId);
+        return
+        [
+            jobs.Where(p => p.CreatedByUserId == author && (p.State == "Queued" || p.State == "Running")),
+            jobs.Where(p => p.CreatedByUserId == author && p.State == "Failed"),
+            jobs.Where(p => asked.Contains(p.JobId)
+                            && (p.CreatedByUserId != author || (p.State != "Queued" && p.State != "Running" && p.State != "Failed"))),
+        ];
     }
 
-    /// <summary>Jobs that match the filter: one predicate for the list and for its total.</summary>
-    private IQueryable<JobProgress> Matching(JobListFilter filter)
+    /// <summary>
+    /// Jobs that match the filter, in parts without a job in common: one set of conditions for the list and for its total.
+    /// </summary>
+    /// <param name="filter">The filter.</param>
+    /// <param name="latest">Only the first page of "My tasks" is wanted (<see cref="LatestRequests"/>).</param>
+    private IReadOnlyList<IQueryable<JobProgress>> Matching(JobListFilter filter, bool latest)
     {
-        var query = db.JobProgresses.AsNoTracking();
+        var query = Conditions(filter);
 
-        // ⛔ Три предикати, і кожен — КОН'ЮНКЦІЯ з рештою. «Мої провалені»
-        // мусить означати саме це, а не «мої або провалені»: об'єднання
-        // віддало б чужі задачі тому, хто права на них не має.
-        //
         // ⚠ Автор — це `filter.CreatedByUserId`, який обробник бере з
         // `ICurrentUser`. Жодного шляху сюди з рядка запиту немає за
         // побудовою: тип не має іншого джерела.
-        if (filter.CreatedByUserId is { } author)
+        if (filter.CreatedByUserId is not { } author)
         {
-            query = OwnOf(query, author, filter.HideRoutine, filter.ParentJobId);
+            return [query];
         }
 
+        // Who asked for the recalculation of a project may see which of its documents failed, whoever the first author of the schedule was.
+        return filter.ParentJobId is { Length: > 0 } parent
+            ? [query.Where(p => p.CreatedByUserId == author || db.JobRequests.Any(r => r.UserId == author && r.JobId == parent))]
+            : OwnOf(query, author, filter.HideRoutine, latest);
+    }
+
+    /// <summary>The conditions of the filter except whose the jobs are.</summary>
+    private IQueryable<JobProgress> Conditions(JobListFilter filter)
+    {
+        var query = db.JobProgresses.AsNoTracking();
+
+        // ⛔ Кожен предикат — КОН'ЮНКЦІЯ з рештою. «Мої провалені»
+        // мусить означати саме це, а не «мої або провалені»: об'єднання
+        // віддало б чужі задачі тому, хто права на них не має.
         if (filter.State is { Length: > 0 } state)
         {
             query = query.Where(p => p.State == state);
@@ -593,26 +642,36 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         // Jobs of one moment need a fixed order, or a page could repeat one and miss another. The direction of JobId
         // follows the index that serves the filter (JobId is its last, hidden column), so the order costs no sort:
         // CreatedBy + UpdatedAt DESC is read forward, State + UpdatedAt is read backward.
-        var after = Matching(filter);
-        if (filter.Before is { } last)
+        var own = filter.CreatedByUserId is not null;
+        IQueryable<JobProgress> NewestOf(IQueryable<JobProgress> jobs)
         {
-            // "<=" first: the index is sought from the place, so a deep page reads as much as the newest one.
-            var (at, id) = (last.UpdatedAt, last.JobId);
-            after = after.Where(p => p.UpdatedAt <= at);
-            after = filter.CreatedByUserId is null
-                ? after.Where(p => p.UpdatedAt < at || p.JobId.CompareTo(id) < 0)
-                : after.Where(p => p.UpdatedAt < at || p.JobId.CompareTo(id) > 0);
+            var newest = jobs.OrderByDescending(p => p.UpdatedAt);
+            return (own ? newest.ThenBy(p => p.JobId) : newest.ThenByDescending(p => p.JobId)).Take(limit);
         }
 
-        var newest = after.OrderByDescending(p => p.UpdatedAt);
-        IQueryable<JobProgress> page = filter.CreatedByUserId is null
-            ? newest.ThenByDescending(p => p.JobId)
-            : newest.ThenBy(p => p.JobId);
+        IQueryable<JobProgress> After(IQueryable<JobProgress> jobs)
+        {
+            if (filter.Before is not { } last)
+            {
+                return jobs;
+            }
+
+            // "<=" first: the index is sought from the place, so a deep page reads as much as the newest one.
+            var (at, id) = (last.UpdatedAt, last.JobId);
+            jobs = jobs.Where(p => p.UpdatedAt <= at);
+            return own
+                ? jobs.Where(p => p.UpdatedAt < at || p.JobId.CompareTo(id) > 0)
+                : jobs.Where(p => p.UpdatedAt < at || p.JobId.CompareTo(id) < 0);
+        }
+
+        // A narrower question may be about an old job, so it looks at all requests.
+        var latest = filter with { CreatedByUserId = null, HideRoutine = false, HideChildren = false } == JobListFilter.None;
+        var parts = Matching(filter, latest).Select(part => NewestOf(After(part))).ToList();
+        var page = parts.Count == 1 ? parts[0] : NewestOf(parts.Aggregate((all, part) => all.Concat(part)));
 
         // ⚠ Лівий join: системна задача (автор null) чи видалений автор
         // лишаються в переліку з CreatedByDisplayName = null.
         var rows = await page
-            .Take(limit)
             .Select(p => new
             {
                 Summary = new JobSummary(
@@ -717,7 +776,7 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         var scope = db.JobProgresses.AsNoTracking();
         if (createdByUserId is { } author)
         {
-            scope = OwnOf(scope, author, askedOnly: false, parentJobId: null);
+            scope = OwnOf(scope, author, askedOnly: false, latest: false).Aggregate((all, part) => all.Concat(part));
         }
 
         // Активні рахуються без вікна (довга задача, що стартувала вчора, досі
@@ -913,10 +972,18 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
             .Take(batch)
             .Select(p => p.JobId);
 
-        return await db.JobProgresses
+        var purged = await db.JobProgresses
             .Where(p => victims.Contains(p.JobId))
             .ExecuteDeleteAsync(ct)
             .ConfigureAwait(false);
+
+        // Who asked for them goes with them; what a clean-up that stopped here has left goes with the next one.
+        await db.JobRequests
+            .Where(r => r.RequestedAt < olderThan && !db.JobProgresses.Any(p => p.JobId == r.JobId))
+            .ExecuteDeleteAsync(ct)
+            .ConfigureAwait(false);
+
+        return purged;
     }
 
     /// <inheritdoc />

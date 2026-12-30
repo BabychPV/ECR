@@ -406,6 +406,9 @@ public sealed class DbBackgroundJobScheduler(
     public Task MarkAskedAsync(string jobId, int? userId, CancellationToken ct) => cron.MarkAskedAsync(jobId, userId, ct);
 
     /// <inheritdoc />
+    public Task PassRequestsOnAsync(string fromJobId, string toJobId, CancellationToken ct) => cron.PassRequestsOnAsync(fromJobId, toJobId, ct);
+
+    /// <inheritdoc />
     public Task<bool> WasAskedByAsync(string jobId, int userId, CancellationToken ct) => cron.WasAskedByAsync(jobId, userId, ct);
 
     /// <inheritdoc />

@@ -140,6 +140,12 @@ public interface IJobProgressStore
     /// <param name="ct">Cancellation.</param>
     public Task MarkAskedAsync(string jobId, int userId, CancellationToken ct);
 
+    /// <summary>Whoever asked for one of the first jobs has asked for the second one too: it does their work.</summary>
+    /// <param name="fromJobIds">Jobs whose work goes over; a failed or succeeded one hands nothing on.</param>
+    /// <param name="toJobId">The job that does it.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task PassRequestsOnAsync(IReadOnlyCollection<string> fromJobIds, string toJobId, CancellationToken ct);
+
     /// <summary>Whether the person asked for the job.</summary>
     /// <param name="jobId">Job identifier.</param>
     /// <param name="userId">The person.</param>

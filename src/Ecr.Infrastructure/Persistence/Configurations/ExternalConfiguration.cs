@@ -571,10 +571,12 @@ public sealed class JobRequestConfiguration : IEntityTypeConfiguration<JobReques
         builder.Property(x => x.JobId).HasMaxLength(100);
         builder.Property(x => x.RequestedAt).HasColumnType("datetime2(3)");
 
-        // The clean-up of jobs takes the requests with them; without this index every deleted job would scan the table.
-        builder.HasIndex(x => x.JobId, "IX_JobRequest_Job");
-        builder.HasOne<JobProgress>().WithMany().HasForeignKey(x => x.JobId)
-               .OnDelete(DeleteBehavior.Cascade).HasConstraintName("FK_JobRequest_Job");
+        // No foreign key: a cascade is not used here, and a request without its job is shown nowhere; the clean-up of the jobs takes it along
+        // (JobProgressStore.PurgeFinishedAsync), by this index.
+        builder.HasIndex(x => x.JobId).HasDatabaseName("IX_JobRequest_Job");
+
+        // The poll of "my tasks" reads the latest requests only.
+        builder.HasIndex(x => new { x.UserId, x.RequestedAt }).IsDescending(false, true).HasDatabaseName("IX_JobRequest_Latest");
     }
 }
 
@@ -626,6 +628,11 @@ public sealed class JobProgressConfiguration : IEntityTypeConfiguration<JobProgr
         builder.HasIndex(x => new { x.CreatedByUserId, x.UpdatedAt }, "IX_JobProgress_CreatedBy_UpdatedAt")
                .IsDescending(false, true)
                .IncludeProperties(x => new { x.State, x.JobCode });
+
+        // The failed jobs of a person, whatever their age, among many that succeeded; those never enter this index.
+        builder.HasIndex(x => new { x.CreatedByUserId, x.UpdatedAt }, "IX_JobProgress_Own_Failed")
+               .IsDescending(false, true)
+               .HasFilter("[State] = N'Failed'");
 
         // Вимір 2026-10-01 (docs/build/perf/jobs-stale-health-2026-10-01.md, 500 тис. рядків):
         // `/health/ready` (анонімний) рахує `Message LIKE '%"key"%'` за State + UpdatedAt. Без

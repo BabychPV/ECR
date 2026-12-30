@@ -11,7 +11,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
     /// The jobs that are there already are taken over only where nothing but a request of a person queues them: the kinds of
     /// <see cref="FillSql"/>, and a recalculation whose payload has the fields of the button and names its author as the one who pressed.
     /// A recalculation of formulas is never taken over: a save queues it in the name of the editor. One statement over <c>itg.JobProgress</c>,
-    /// which holds 30 days; readers do not wait for it. Run again it changes nothing. The way back drops the table and nothing else.
+    /// which holds 30 days; readers do not wait for it. Run again it changes nothing. The way back drops the table and the index and nothing else.
+    /// One case is not certain: a press that joined a year recalculation the system had queued in the name of somebody left its fields there, so
+    /// that somebody is recorded. They saw the job before as well, and it is gone with the job in 30 days.
+    /// The index holds the failed jobs only: a job that succeeds never enters it, so a save writes no more than before.
     /// </remarks>
     public partial class MT01JobRequest : Migration
     {
@@ -24,11 +27,13 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     UserId int NOT NULL,
                     JobId nvarchar(100) NOT NULL,
                     RequestedAt datetime2(3) NOT NULL,
-                    CONSTRAINT PK_JobRequest PRIMARY KEY CLUSTERED (UserId, JobId),
-                    CONSTRAINT FK_JobRequest_Job FOREIGN KEY (JobId) REFERENCES itg.JobProgress (JobId) ON DELETE CASCADE
+                    CONSTRAINT PK_JobRequest PRIMARY KEY CLUSTERED (UserId, JobId)
                 );
                 CREATE NONCLUSTERED INDEX IX_JobRequest_Job ON itg.JobRequest (JobId);
+                CREATE NONCLUSTERED INDEX IX_JobRequest_Latest ON itg.JobRequest (UserId, RequestedAt DESC);
             END;
+            IF INDEXPROPERTY(OBJECT_ID(N'itg.JobProgress'), N'IX_JobProgress_Own_Failed', 'IndexID') IS NULL
+                CREATE NONCLUSTERED INDEX IX_JobProgress_Own_Failed ON itg.JobProgress (CreatedByUserId, UpdatedAt DESC) WHERE [State] = N'Failed';
             """;
 
         /// <summary>The jobs already there that a person has certainly asked for.</summary>
@@ -59,6 +64,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
         /// <inheritdoc />
         protected override void Down(MigrationBuilder migrationBuilder)
-            => migrationBuilder.Sql("DROP TABLE IF EXISTS itg.JobRequest;");
+            => migrationBuilder.Sql(
+                """
+                DROP INDEX IF EXISTS IX_JobProgress_Own_Failed ON itg.JobProgress;
+                DROP TABLE IF EXISTS itg.JobRequest;
+                """);
     }
 }

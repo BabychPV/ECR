@@ -37,12 +37,26 @@ internal sealed class JobContentByRight(IAccessDecisionService access, AccessPro
         => documentId is { } document
             ? _closed.Contains(document)
             : projectId is { } project && !SeesAll && !profile.SeesDocumentsOf(project)
-              && !PermissionCheck.IsGrantedIn(profile, Calculations.RunCalculationHandler.Permission, project);
+              && !PermissionCheck.IsGrantedIn(profile, Calculations.RunCalculationHandler.Permission, project)
+              && !PermissionCheck.IsGrantedIn(profile, Projects.Archive.UnarchiveProjectHandler.ManagePermission, project);
+
+    /// <summary>The state a person is told, with the warning or the parts still running behind it.</summary>
+    /// <param name="state">Stored state.</param>
+    /// <param name="message">Stored message.</param>
+    /// <param name="fanOut">The jobs this one has queued.</param>
+    public static string? StateOf(string state, string? message, FanOutStatus? fanOut)
+        => fanOut?.EffectiveStateOf(state) ?? JobCompletionWarning.EffectiveStateOf(state, message);
 
     /// <summary>The job of a list without what the person may not see.</summary>
     /// <param name="job">Job of the list.</param>
     public JobSummary Shown(JobSummary job)
         => Hides(job.DocumentId, job.ProjectId)
-            ? job with { CreatedByDisplayName = null, Message = null, DocumentKey = null, DocumentNameL10n = null, ProjectCode = null }
+            ? job with
+            {
+                CreatedByDisplayName = null, Message = null, DocumentKey = null, DocumentNameL10n = null, ProjectCode = null, FanOut = null,
+
+                // The state is told in full: "with warnings" and "parts still run" are read from what is taken away here.
+                EffectiveState = StateOf(job.State, job.Message, job.FanOut),
+            }
             : job;
 }

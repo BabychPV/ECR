@@ -72,16 +72,15 @@ public sealed class MT01JobRequestMigrationTests(ITestOutputHelper output)
             await RunAsync(fixture.ConnectionString, MT01JobRequest.CreateSql);
             Assert.Equal(["7 button", "7 export"], await RequestsAsync(db));
 
-            // The clean-up of the jobs takes the requests along.
             await db.JobProgresses.Where(p => p.JobId == "export").ExecuteDeleteAsync();
-            Assert.Equal(["7 button"], await RequestsAsync(db));
-
             var jobs = await db.JobProgresses.CountAsync();
             await migrator.MigrateAsync(names[index - 1]);
             Assert.Null(await db.Database.SqlQueryRaw<int?>("SELECT OBJECT_ID(N'itg.JobRequest', N'U') AS Value").SingleAsync());
             Assert.Equal(jobs, await db.JobProgresses.CountAsync());
+            Assert.Equal(0, await FailedIndexesAsync(db));
             await migrator.MigrateAsync(names[index]);
             Assert.Equal(["7 button"], await RequestsAsync(db));
+            Assert.Equal(1, await FailedIndexesAsync(db));
         }
         finally
         {
@@ -98,6 +97,9 @@ public sealed class MT01JobRequestMigrationTests(ITestOutputHelper output)
         command.CommandTimeout = 120;
         return await command.ExecuteNonQueryAsync();
     }
+
+    private static Task<int> FailedIndexesAsync(EcrDbContext db)
+        => db.Database.SqlQueryRaw<int>("SELECT COUNT(*) AS Value FROM sys.indexes WHERE name = N'IX_JobProgress_Own_Failed'").SingleAsync();
 
     private static async Task<List<string>> RequestsAsync(EcrDbContext db)
         => [.. (await db.JobRequests.AsNoTracking().ToListAsync()).Select(r => $"{r.UserId} {r.JobId}").Order(StringComparer.Ordinal)];
