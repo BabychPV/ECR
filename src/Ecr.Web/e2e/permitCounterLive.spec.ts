@@ -38,7 +38,7 @@ const section = (page: Page) => page.getByTestId('my-tasks-permits');
 
 test.describe('The number of the permits to renew', () => {
   test.skip(!Enabled, 'ECR_E2E_OPTIONAL: no stand. Stand: tools/e2e-stand.ps1.');
-  test.describe.configure({ mode: 'serial', timeout: 240_000 });
+  test.describe.configure({ timeout: 240_000 });
 
   let admin: Page;
   let world: OwnWorld;
