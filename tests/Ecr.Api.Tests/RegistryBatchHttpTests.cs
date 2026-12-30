@@ -31,7 +31,7 @@ namespace Ecr.Api.Tests;
 /// </list>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class RegistryBatchHttpTests(SqlServerFixture sql)
+public sealed partial class RegistryBatchHttpTests(SqlServerFixture sql)
 {
     private const string Password = "Api-Registry-Batch-2026!";
 
