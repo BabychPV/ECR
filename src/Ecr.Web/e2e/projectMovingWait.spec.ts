@@ -29,7 +29,7 @@ test('F380: refusals held in the browser - one plain line, few questions, and th
       contentType: 'application/problem+json',
       body: JSON.stringify({
         title: 'Conflict', status: 409, errorCode: 'ECR-DOC-4091', correlationId: 'held-in-the-browser',
-        messageKey: 'err.ECR-DOC-4091.structureChanging',
+        messageKey: 'err.ECR-DOC-4091.structureChanging', projectId: '1', documentId: DocumentId,
       }),
     });
   };

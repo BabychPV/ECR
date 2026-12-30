@@ -19,6 +19,7 @@ import {
 } from '@mantine/core';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
+import { refuseWhileMoving } from '@/shared/polling/movingReads';
 import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
 import type { RegistryEntryDto, UnitRef } from '@/api/types';
@@ -138,11 +139,12 @@ function documentHeader(documentId: number): Promise<DocumentHeaderDto> {
  * server rejects with `422`, and with a stale one — `409 ECR-DOC-0409`: two header
  * edits no longer silently overwrite each other.
  */
-function patchDocumentHeader(
+async function patchDocumentHeader(
   documentId: number,
   fields: readonly PatchHeaderField[],
   baseVersion: string,
 ): Promise<DocumentHeaderDto> {
+  refuseWhileMoving(documentId);
   return apiFetch<DocumentHeaderDto>(`/api/v1/documents/${String(documentId)}/header`, {
     method: 'PATCH',
     body: JSON.stringify({
