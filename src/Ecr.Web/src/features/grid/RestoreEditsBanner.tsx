@@ -20,6 +20,7 @@ import {
 } from './lostEdits';
 import {
   applyRestorePlan,
+  dropRetypedEdits,
   dropSavedEdits,
   overCurrent,
   planRestore,
@@ -172,7 +173,7 @@ export function RestoreEditsBanner({ documentId, userId }: RestoreEditsBannerPro
       if (onScreen.current !== `${String(documentId)}:${String(owner)}`) return;
 
       // ⚠ A request may have arrived after the offer was shown: what is saved by now is not a conflict.
-      const plan = planRestore(dropSavedEdits(current.slices, sliceOf), sliceOf);
+      const plan = planRestore(dropRetypedEdits(dropSavedEdits(current.slices, sliceOf)), sliceOf);
       const applied = applyRestorePlan(plan);
 
       // ⛔ Only the restored edits leave the trace. A conflict waits for the person's decision in the panel, an unread
