@@ -15,8 +15,8 @@ import { planPastedCells } from '../pastePlan';
 import { editsToSaveAgain, markPendingRejected, openDocument, pendingRejections, pendingSlice, putPendingEdit, resetPending, sendableEdits } from '../pendingStore';
 import { seedSlice } from '../paging/__tests__/paging.fixtures';
 import { computedEditsOf } from '../saveErrors';
-import { sendCellStyles } from '../cellStylesMutation';
 import { useAddRow } from '../useAddRow';
+import { useCellStyles } from '../useCellStyles';
 import { useDeleteRow } from '../useDeleteRow';
 
 /**
@@ -110,11 +110,14 @@ describe('F381: the version an edit was typed under', () => {
     await waitFor(() => expect(add.current.isSuccess).toBe(true));
     remove.current.mutate({ rowKey: 'r1', shownVersion: Former });
     await waitFor(() => expect(remove.current.isSuccess).toBe(true));
-    await sendCellStyles('/api/v1/styles', 202609, { cells: [{ rowKey: 'r1', columnCode: 'C1', backgroundHex: '#FFEE00' }] as never }, Former);
+    seedSlice(client, sliceOf(Former));
+    const colour = renderHook(() => useCellStyles(1, 4, 202609), { wrapper }).result;
+    colour.current.mutate({ cells: [{ rowKey: 'r1', columnCode: 'C1', backgroundHex: '#ffee00', foregroundHex: null, isBold: null }] as never });
+    await waitFor(() => expect(colour.current.isSuccess).toBe(true));
 
     const bodyOf = (part: string): unknown => JSON.parse(String(calls.find(([url]) => url.endsWith(part))?.[1].body));
     expect(bodyOf('/documents/1/rows')).toMatchObject({ templateVersionId: Former });
-    expect(bodyOf('/styles')).toMatchObject({ templateVersionId: Former });
+    expect(bodyOf('/cell-styles')).toMatchObject({ templateVersionId: Former });
     expect(calls.map(([url]) => url)).toContain(`/api/v1/documents/1/tables/4/rows/r1?templateVersionId=${String(Former)}`);
   });
 
@@ -143,7 +146,7 @@ describe('F381: the version an edit was typed under', () => {
 describe('F381: the grid of a page left open across a move', () => {
   interface Sent { readonly templateVersionId?: number; readonly rows: { readonly cells: { readonly columnCode: string }[] }[] }
 
-  function open(): Sent[] {
+  function open(moved: boolean, added: unknown[] = []): Sent[] {
     const sent: Sent[] = [];
     let served = Former;
     vi.stubGlobal('fetch', vi.fn(async (input: unknown, init?: RequestInit) => {
@@ -152,10 +155,16 @@ describe('F381: the grid of a page left open across a move', () => {
       if (init?.method === 'PATCH' && String(input).endsWith('/cells')) {
         const body = JSON.parse(String(init.body)) as Sent;
         sent.push(body);
-        if (body.templateVersionId === Now) return json({ appliedCells: 1, rowVersions: { r1: 'v2' }, recalculationJobId: null, outOfWindow: [] });
+        if (!moved || body.templateVersionId === Now) return json({ appliedCells: 1, rowVersions: { r1: 'v2' }, recalculationJobId: null, outOfWindow: [], validation: [] });
         served = Now;
 
         return json({ title: 'Conflict', status: 409, errorCode: 'ECR-DOC-4091', correlationId: 'c-1', messageKey: 'err.ECR-DOC-4091.structureChanged' }, 409);
+      }
+
+      if (init?.method === 'POST' && String(input).endsWith('/rows')) {
+        added.push(JSON.parse(String(init.body)));
+
+        return json({ rowKey: 'new' });
       }
 
       return json(String(input).includes('/tables/4') ? sliceOf(served) : []);
@@ -172,8 +181,22 @@ describe('F381: the grid of a page left open across a move', () => {
     return sent;
   }
 
+  it('says the version also with a step back and with the button of a new row', async () => {
+    const added: unknown[] = [];
+    const sent = open(false, added);
+    fireEvent.click(await screen.findByRole('button', { name: 'type' }));
+    await waitFor(() => expect([sent.length, pendingSlice(4, 202609).size]).toEqual([1, 0]), { timeout: 5_000 });
+
+    fireEvent.click(screen.getByRole('button', { name: /grid\.undo/ }));
+    await waitFor(() => expect(sent).toHaveLength(2), { timeout: 5_000 });
+    expect(sent.map((request) => request.templateVersionId)).toEqual([Former, Former]);
+
+    fireEvent.click(screen.getAllByRole('button', { name: /grid\.addRow/ })[0]!);
+    await waitFor(() => expect(added).toMatchObject([{ templateVersionId: Former }]), { timeout: 5_000 });
+  });
+
   it('is refused, holds the number, reads the new version by itself, and sends it only after «save again»', async () => {
-    const sent = open();
+    const sent = open(true);
     fireEvent.click(await screen.findByRole('button', { name: 'type' }));
 
     const undo = (): HTMLElement => screen.getByRole('button', { name: /grid\.undo/ });
