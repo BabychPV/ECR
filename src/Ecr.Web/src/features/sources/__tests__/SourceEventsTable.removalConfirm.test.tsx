@@ -22,7 +22,7 @@ function json(body: unknown, status = 200): Response {
   return new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
 }
 
-function serve(): void {
+function serve(more: Record<string, unknown> = {}): void {
   posts.length = 0;
   vi.stubGlobal(
     'fetch',
@@ -45,7 +45,8 @@ function serve(): void {
             candidates: 57,
             limit: 30,
             linked: 150,
-            perMap: [{ mapId: 7, candidates: 57 }],
+            perMap: [{ mapId: 7, candidates: 57, rows: 'Ab3dE9_x' }],
+            ...more,
           },
         });
       }
@@ -92,6 +93,7 @@ describe('SourceEventsTable — ліміт масового видалення (
     expect(banner.textContent).toContain('57');
     expect(banner.textContent).toContain('30');
     expect(banner.textContent).toContain('150');
+    expect(banner.textContent).not.toContain('removalChanged');
     expect(posts).toEqual(['']);
 
     fireEvent.click(screen.getByRole('button', { name: /removalConfirmAction|Confirm removal/ }));
@@ -102,10 +104,48 @@ describe('SourceEventsTable — ліміт масового видалення (
       )!,
     );
 
-    // ✎ Audit 31.10 (G3): the body carries exactly what was shown: mapping 7, 57 candidates.
+    // ✎ Audit 31.10 (G3): the body carries exactly what was shown: mapping 7, 57 candidates, and which rows (F373).
     await waitFor(() =>
-      expect(posts).toEqual(['', JSON.stringify({ confirmRemovals: [{ mapId: 7, candidates: 57 }] })]),
+      expect(posts).toEqual(['', JSON.stringify({ confirmRemovals: [{ mapId: 7, candidates: 57, rows: 'Ab3dE9_x' }] })]),
     );
     await waitFor(() => expect(screen.queryByTestId('source-events-removal-blocked')).toBeNull());
+  });
+
+  it('F373: says why a removal that was confirmed is asked again', async () => {
+    serve({ changed: true });
+    renderTable(true);
+
+    fireEvent.click(document.querySelector('[data-source-events-sync]')!);
+
+    const banner = await screen.findByTestId('source-events-removal-blocked');
+    expect(banner.textContent).toContain('sourceEvents.removalChanged');
+    expect(banner.textContent).toContain('57');
+    expect(banner.textContent).not.toContain('removalMore');
+  });
+
+  it.each([
+    ['withoutRows', 'removalWithoutRows'],
+    ['notConfirmed', 'removalNotConfirmed'],
+  ])('F373: names the other reasons too: %s', async (flag, key) => {
+    serve({ [flag]: true });
+    renderTable(true);
+
+    fireEvent.click(document.querySelector('[data-source-events-sync]')!);
+
+    const banner = await screen.findByTestId('source-events-removal-blocked');
+    expect(banner.textContent).toContain(`sourceEvents.${key}`);
+    expect(banner.textContent).not.toContain('removalChanged');
+  });
+
+  it('F373: the summary names one mapping of four: says how many follow, and the button counts only what it confirms', async () => {
+    serve({ maps: 4, candidates: 200 });
+    renderTable(true);
+
+    fireEvent.click(document.querySelector('[data-source-events-sync]')!);
+
+    const banner = await screen.findByTestId('source-events-removal-blocked');
+    expect(banner.textContent).toContain('sourceEvents.removalMore');
+    expect(banner.textContent).toContain('200');
+    expect(screen.getByRole('button', { name: /removalConfirmAction|Confirm removal/ }).textContent).not.toContain('200');
   });
 });

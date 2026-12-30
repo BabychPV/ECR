@@ -252,7 +252,7 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServer
         {
             await using var db = Context(target.ConnectionString);
 
-            // The two tables of the statement with their indexes (and the sequence of the queue) as the model has them; of the document
+            // The tables of the statement with their indexes (and the sequence of the queue) as the model has them; of the document
             // the statement reads only its project, of a run only what says whether the whole month was calculated.
             await ExecuteAsync(target.ConnectionString, "CREATE SCHEMA itg;");
             await ExecuteAsync(target.ConnectionString, "CREATE SCHEMA doc;");
@@ -265,6 +265,7 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServer
                 """);
             foreach (var batch in SqlBatches.Split(db.Database.GenerateCreateScript())
                          .Where(b => b.Contains("[itg].[RecalcOutbox]", StringComparison.Ordinal)
+                                     || b.Contains("[itg].[PendingDelayedJob]", StringComparison.Ordinal)
                                      || b.Contains("[itg].[JobProgress", StringComparison.Ordinal)))
             {
                 await ExecuteAsync(target.ConnectionString, batch);

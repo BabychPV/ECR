@@ -127,8 +127,8 @@ export function fetchSourceEvents(
  *
  * D-464: confirm the bulk removal of events that disappeared from PI, which the previous run blocked by the limit
  * (`JobStatus.eventRemovalBlocked`); the same right, the trace is in the structural change log.
- * ✎ Audit 31.10 (G3): the confirmation is not a bare flag but what was SHOWN to the person (`eventRemovalBlocked.perMap`: mapping and
- * candidates) in the `confirmRemovals` body; the server deletes beyond the limit only in these mappings and no more than was shown.
+ * ✎ Audit 31.10 (G3): the confirmation is not a bare flag but what was SHOWN to the person (`eventRemovalBlocked.perMap`: mapping,
+ * candidates and `rows`, the name of exactly these rows) in the `confirmRemovals` body; the server deletes beyond the limit only them.
  */
 export function syncSourceEvents(
   sourceEntityId: number,

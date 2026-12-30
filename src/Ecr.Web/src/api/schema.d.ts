@@ -52576,6 +52576,11 @@ export interface components {
             /** @description Стан. */
             state: string;
             /**
+             * @description The service does not start this failed job again by itself, because its process has ended too often while it ran. It is kept until a person
+             *     starts it again or cancels it; `null` - any other job.
+             */
+            waitsForPerson?: null | boolean;
+            /**
              * Format: int32
              * @description Скільки комірок записав `Succeeded` перерахунок формул після правки (`0` — нічого,
              *     клієнт не перечитує зрізи); `null` — інша задача, ще не завершена або число невідоме
@@ -63605,6 +63610,8 @@ export interface components {
              * @description Скільки рядків було б видалено (сума за заблокованими мапінгами).
              */
             candidates: number;
+            /** @description A removal was confirmed for this run, but the events have changed since: that is why it is asked again. */
+            changed?: null | boolean;
             /**
              * Format: int32
              * @description Дозволено без підтвердження (сума меж заблокованих мапінгів).
@@ -63620,16 +63627,20 @@ export interface components {
              * @description Скільки мапінгів прогону заблоковано.
              */
             maps: number;
+            /** @description A removal was confirmed for this run, but not in all the mappings that need it: it is asked for the others. */
+            notConfirmed?: null | boolean;
             /**
-             * @description ✎ Аудит 31.10 (G3): заблоковані мапінги поіменно — саме їх (і не більше кандидатів) підтверджує людина
-             *     (`POST …/source-events/sync` з `confirmRemovals`); `null` — конверт до цієї правки.
+             * @description The blocked mappings a person can confirm: exactly the rows shown in each. Fewer than `maps` when the summary has no room for all; the next
+             *     run asks about the others (`POST …/source-events/sync` with `confirmRemovals`); `null` - a summary written before they were named.
              */
             perMap?: null | components["schemas"]["SourceEventRemovalConfirmation"][];
+            /** @description A removal was confirmed for this run without `rows`, so nobody can tell which events were meant: it is asked again. */
+            withoutRows?: null | boolean;
         };
         /**
          * @description ✎ Аудит 31.10 (G3): підтвердження масового видалення, прив'язане до того, що людина бачила: мапінг і скільки
-         *     кандидатів на видалення в ньому було заблоковано. Задача видаляє понад ліміт лише в цьому мапінгу й лише якщо
-         *     кандидатів зараз не більше; інакше — звичайні межі й новий банер.
+         *     кандидатів на видалення в ньому було заблоковано. The job removes beyond the limit only in this mapping, and only
+         *     exactly the rows that were shown; otherwise the ordinary limits hold and it asks again.
          */
         SourceEventRemovalConfirmation: {
             /**
@@ -63642,6 +63653,8 @@ export interface components {
              * @description Мапінг подій.
              */
             mapId: number;
+            /** @description Which rows these are, as it came with the block; without it nothing beyond the limit is removed. */
+            rows?: null | string;
         };
         /** @description Рядок таблиці подій: зв'язок «подія джерела ↔ рядок документа» зі станом (HSE301 A6). */
         SourceEventRowDto: {

@@ -263,13 +263,14 @@ public sealed partial class RegistryUseCompletionBackfillTests(SqlServerFixture 
         Assert.Equal(1, await RunAsync([], [version], revision: RegistryUseCompletionBackfill.CurrentRevision + 1));
     }
 
-    /// <summary>⛔ Whatever happens, the application starts.</summary>
+    /// <summary>F374: not the answer «nothing to do»: the caller must repeat the step.</summary>
     [Fact]
-    public async Task Failure_of_the_step_does_not_stop_the_start()
+    public async Task Failure_of_the_step_is_told()
     {
         await using var services = new ServiceCollection().BuildServiceProvider();
 
-        Assert.False(await RegistryUseCompletionBackfill.QueueAtStartAsync(services, NullLogger.Instance, CancellationToken.None));
+        await Assert.ThrowsAsync<InvalidOperationException>(
+            () => RegistryUseCompletionBackfill.QueueAtStartAsync(services, NullLogger.Instance, CancellationToken.None));
     }
 
     /// <summary>The start queues the job while something is left: nothing read yet, a new revision, a stopped run, a failed version.</summary>

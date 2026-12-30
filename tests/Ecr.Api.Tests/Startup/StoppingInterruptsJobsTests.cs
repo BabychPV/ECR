@@ -4,7 +4,9 @@ using System.Diagnostics;
 using Ecr.Api.Startup;
 using Ecr.Application.Ports;
 using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
@@ -41,7 +43,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class StoppingInterruptsJobsTests
+public sealed class StoppingInterruptsJobsTests(SqlServerFixture sql)
 {
     private const string RunKey = "test.runId";
 
@@ -86,6 +88,41 @@ public sealed class StoppingInterruptsJobsTests
             cancelled,
             "Зупинка застосунку не надіслала скасування задачі, що виконується (InterruptAllAsync не викликано).");
         Assert.True(elapsed < TimeSpan.FromSeconds(10), $"Зупинка забрала {elapsed}.");
+    }
+
+    /// <summary>
+    /// F372: a delayed job this process runs is one that waits again as soon as the service stops: the next start must not take it for one that has ended
+    /// the process. That of another process does not change.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F372")]
+    public async Task The_stop_gives_its_running_delayed_jobs_back()
+    {
+        var code = typeof(IRowWindowFetchJob).FullName!;
+        var now = new DateTime(2026, 10, 1, 8, 0, 0, DateTimeKind.Utc);
+        var (mine, other) = ($"stop-{Guid.NewGuid():N}", $"stop-{Guid.NewGuid():N}");
+        await using var db = sql.CreateContext();
+        foreach (var id in new[] { mine, other })
+        {
+            await new JobProgressStore(db).QueueAsync(id, code, now, CancellationToken.None);
+            await new JobProgressStore(db).StartAsync(id, code, now, CancellationToken.None);
+            await new QuartzDelayedJobStore(db).SaveAsync(id, code, "{}", now, null, now, CancellationToken.None);
+        }
+
+        await db.JobProgresses.Where(p => p.JobId == other).ExecuteUpdateAsync(s => s.SetProperty(p => p.InstanceId, "other-server/api/1"));
+
+        await StopRunningJobAsync("ecr-stopping-delayed", (services, factory) => services
+            .AddScoped<IBackgroundJobScheduler>(_ => new QuartzJobScheduler(factory))
+            .AddScoped(_ => sql.CreateContext())
+            .AddScoped<QuartzDelayedJobStore>());
+
+        var rows = await db.JobProgresses.AsNoTracking().Where(p => p.JobId == mine || p.JobId == other)
+            .ToDictionaryAsync(p => p.JobId, p => $"{p.State}/{p.Attempt}");
+        await db.PendingDelayedJobs.Where(p => p.JobId == mine || p.JobId == other).ExecuteDeleteAsync();
+        await db.JobProgresses.Where(p => p.JobId == mine || p.JobId == other).ExecuteDeleteAsync();
+        Assert.Equal("Queued/", rows[mine]);
+        Assert.Equal("Running/1", rows[other]);
     }
 
     /// <summary>

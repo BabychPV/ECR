@@ -1406,6 +1406,12 @@ public sealed partial class QuartzJobScheduler(
         if (!executingHere && progress is not null && clock is not null)
         {
             await progress.CancelActiveAsync(jobId, clock.UtcNow, ct).ConfigureAwait(false);
+
+            // F372: a job that waits for a person lies in the database only.
+            if (delayed is not null)
+            {
+                await delayed.DiscardAsync(jobId, clock.UtcNow, ct).ConfigureAwait(false);
+            }
         }
     }
 
@@ -1419,6 +1425,11 @@ public sealed partial class QuartzJobScheduler(
     /// ⛔ Без цього періодичне прибирання позначало б <c>Failed</c> задачі, які
     /// просто довго чекають вільного потоку чи ретраю: у черзі биття не б'є
     /// ніхто. Розклади сюди не входять — їхній рядок б'є лише прогін, що йде.
+    /// <para>
+    /// F372: a job without a trigger that does not run is over, also when its end could not be written: nobody confirms it, so its row is closed like any
+    /// abandoned one and a person can start it again. The pause before the next attempt and a manual start have a trigger. A waiting job whose row another
+    /// server has closed meanwhile gets it back.
+    /// </para>
     /// </remarks>
     public async Task<int> KeepAliveLocalJobsAsync(CancellationToken ct)
     {
@@ -1434,19 +1445,56 @@ public sealed partial class QuartzJobScheduler(
         }
 
         var held = new List<string>();
+        var idle = new HashSet<string>(StringComparer.Ordinal);
 
         foreach (var key in await instance.GetJobKeys(GroupMatcher<JobKey>.AnyGroup(), ct).ConfigureAwait(false))
         {
-            if (!IsRecurring(await instance.GetJobDetail(key, ct).ConfigureAwait(false)))
+            if (IsRecurring(await instance.GetJobDetail(key, ct).ConfigureAwait(false)))
+            {
+                continue;
+            }
+
+            if ((await instance.GetTriggersOfJob(key, ct).ConfigureAwait(false)).Count > 0)
             {
                 held.Add(key.Name);
             }
+            else
+            {
+                idle.Add(key.Name);
+            }
         }
 
-        return held.Count == 0
-            ? 0
-            : await progress.KeepAliveAsync(held, clock.UtcNow, ct).ConfigureAwait(false);
+        // After the triggers: one that has fired in between is seen here.
+        held.AddRange((await instance.GetCurrentlyExecutingJobs(ct).ConfigureAwait(false)).Select(e => e.JobDetail.Key.Name).Where(idle.Contains));
+        if (held.Count == 0)
+        {
+            return 0;
+        }
+
+        var reopened = 0;
+        if (delayed is not null)
+        {
+            foreach (var stored in held.Where(QuartzDelayedJobStore.IsTracked).Chunk(ReopenChunk))
+            {
+                reopened += await delayed.ReopenAsync(stored, Persistence.JobProgressStore.CurrentInstanceId, clock.UtcNow, ct).ConfigureAwait(false);
+            }
+
+            if (reopened > 0 && logger is not null)
+            {
+                LogReopened(logger, reopened);
+            }
+        }
+
+        return await progress.KeepAliveAsync(held, clock.UtcNow, ct).ConfigureAwait(false);
     }
+
+    /// <summary>So many jobs in one statement (<see cref="QuartzDelayedJobStore.ReopenAsync"/>).</summary>
+    private const int ReopenChunk = 500;
+
+    [Microsoft.Extensions.Logging.LoggerMessage(
+        Level = Microsoft.Extensions.Logging.LogLevel.Warning,
+        Message = "{Count} waiting jobs were closed as those of a process that is gone, but they wait here. Their rows are open again.")]
+    private static partial void LogReopened(Microsoft.Extensions.Logging.ILogger logger, int count);
 
     /// <summary>Whether the service stops (<see cref="StandbyAsync"/>). A scheduler that is paused or not started for another reason is not meant.</summary>
     /// <param name="scheduler">The scheduler of the job.</param>
@@ -1471,6 +1519,47 @@ public sealed partial class QuartzJobScheduler(
             instance.Context[StoppingKey] = true;
             await instance.Standby(ct).ConfigureAwait(false);
         }
+    }
+
+    /// <summary>Whether this process will still run the job, or runs it now.</summary>
+    /// <param name="jobId">The job.</param>
+    /// <param name="ct">Cancellation.</param>
+    internal async Task<bool> HoldsAsync(string jobId, CancellationToken ct)
+    {
+        if (schedulerFactory is null)
+        {
+            return false;
+        }
+
+        var instance = await schedulerFactory.GetScheduler(ct).ConfigureAwait(false);
+        return !instance.IsShutdown
+               && ((await instance.GetTriggersOfJob(new JobKey(jobId), ct).ConfigureAwait(false)).Count > 0
+                   || (await instance.GetCurrentlyExecutingJobs(ct).ConfigureAwait(false)).Any(e => string.Equals(e.JobDetail.Key.Name, jobId, StringComparison.Ordinal)));
+    }
+
+    /// <summary>
+    /// F372: a job that is not queued again by itself (<see cref="QuartzDelayedJobRecovery.ProcessEndsTooOftenKey"/>) lies in the database only: the process
+    /// that had it is gone. A person starts it, and it is the same job.
+    /// </summary>
+    /// <returns><c>false</c> - there is no such job.</returns>
+    private async Task<bool> TakeStoredAsync(IScheduler instance, string jobId, CancellationToken ct)
+    {
+        if (delayed is null || await delayed.GivenUpAsync(jobId, ct).ConfigureAwait(false) is not { } stored)
+        {
+            return false;
+        }
+
+        var detail = JobBuilder.Create<QuartzJobAdapter>()
+            .WithIdentity(jobId)
+            .UsingJobData(PayloadKey, QuartzDelayedJobRecovery.WithProcessEnds(stored.Payload, 0))
+            .UsingJobData(JobCodeKey, stored.JobCode)
+            .UsingJobData(CorrelationKey, NewCorrelationId())
+            .StoreDurably()
+            .Build();
+        CoalescedRequeueListener.Of(instance, logger);
+        await instance.AddJob(detail, replace: true, ct).ConfigureAwait(false);
+        QuartzDelayedJobStore.Take(jobId);
+        return true;
     }
 
     /// <summary>
@@ -1541,7 +1630,7 @@ public sealed partial class QuartzJobScheduler(
         var instance = await scheduler.GetScheduler(ct).ConfigureAwait(false);
 
         var jobKey = new JobKey(jobId);
-        if (!await instance.CheckExists(jobKey, ct).ConfigureAwait(false))
+        if (!await instance.CheckExists(jobKey, ct).ConfigureAwait(false) && !await TakeStoredAsync(instance, jobId, ct).ConfigureAwait(false))
         {
             return false;
         }
@@ -1613,7 +1702,15 @@ public sealed partial class QuartzJobScheduler(
 
         var instance = await Scheduler(jobId).GetScheduler(ct).ConfigureAwait(false);
         var detail = await instance.GetJobDetail(new JobKey(jobId), ct).ConfigureAwait(false);
-        return detail is not null && detail.JobDataMap.ContainsKey(PayloadKey) ? detail.JobDataMap.GetString(PayloadKey) : null;
+        if (detail is null)
+        {
+            // F372: a job that waits for a person lies in the database only.
+            return delayed is not null && await delayed.GivenUpAsync(jobId, ct).ConfigureAwait(false) is { } stored
+                ? QuartzDelayedJobRecovery.WithProcessEnds(stored.Payload, 0)
+                : null;
+        }
+
+        return detail.JobDataMap.ContainsKey(PayloadKey) ? detail.JobDataMap.GetString(PayloadKey) : null;
     }
 
     /// <inheritdoc />

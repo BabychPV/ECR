@@ -78,6 +78,9 @@ const posted: string[] = [];
 /** Whether to hold the cancel response "in flight" (L9-37). */
 let holdCancel = false;
 
+/** The second job has failed and is kept until a person starts or cancels it (F372). */
+let waiting = false;
+
 function mockFetch(): void {
   posted.length = 0;
 
@@ -94,6 +97,15 @@ function mockFetch(): void {
         return Promise.resolve(
           new Response(JSON.stringify({ jobId: RunningJobId }), {
             status: 202,
+            headers: { 'Content-Type': 'application/json' },
+          }),
+        );
+      }
+
+      if (waiting && url.endsWith('/api/v1/jobs/IExcelExportJob-0123456789abcdef0123456789abcdef')) {
+        return Promise.resolve(
+          new Response(JSON.stringify({ ...jobs[1], state: 'Failed', message: null, error: 'stopped', waitsForPerson: true }), {
+            status: 200,
             headers: { 'Content-Type': 'application/json' },
           }),
         );
@@ -133,6 +145,7 @@ afterEach(() => {
   vi.unstubAllGlobals();
   posted.length = 0;
   holdCancel = false;
+  waiting = false;
   permissions = ['System.ViewHealth', 'System.RunJob'];
   delete jobs[0]?.createdByUserId;
 });
@@ -184,6 +197,15 @@ describe('JobsPage: скасування задачі зі шторки', () => 
 
     // ⚠ There are no action buttons in the list row any more (UI-28).
     expect(within(rowOfState('Running')).queryByRole('button', { name: '⟦jobs.cancel⟧' })).toBeNull();
+  });
+
+  it('F372: a failed job that waits for a person can be cancelled', async () => {
+    waiting = true;
+    mockFetch();
+    show();
+
+    const job = await openDrawerOf('Succeeded');
+    expect(await within(job).findByRole('button', { name: '⟦jobs.cancel⟧' })).toBeTruthy();
   });
 
   it('S-2: чужа й системна задача з самим System.ViewHealth — кнопки скасування немає', async () => {

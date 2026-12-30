@@ -53,6 +53,22 @@ public sealed partial class QuartzJobAdapter(
     {
         ArgumentNullException.ThrowIfNull(context);
 
+        var started = false;
+        try
+        {
+            await RunAsync(context, () => started = true).ConfigureAwait(false);
+        }
+        catch (Exception ex) when (!started)
+        {
+            if (!await ComesBackAsync(context, ex).ConfigureAwait(false))
+            {
+                throw;
+            }
+        }
+    }
+
+    private async Task RunAsync(IJobExecutionContext context, Action started)
+    {
         var jobId = context.JobDetail.Key.Name;
         var typeName = context.JobDetail.JobDataMap.GetString(QuartzJobScheduler.JobCodeKey);
 
@@ -233,11 +249,24 @@ public sealed partial class QuartzJobAdapter(
             return;
         }
 
-        // ✎ D-582: задача стартує — її відкладена постановка виконана, після перезапуску вона не повторюється.
-        await ForgetDelayedAsync(provider, jobId).ConfigureAwait(false);
+        // F372: another server has queued the job while the database was away here. What was asked of the job here since then is only here: then it runs.
+        if (!isRecurring
+            && string.Equals(payload, context.JobDetail.JobDataMap.GetString(QuartzJobScheduler.PayloadKey), StringComparison.Ordinal)
+            && await IsLeftToAnotherAsync(context, jobId, typeName).ConfigureAwait(false))
+        {
+            return;
+        }
+
+        // ✎ D-582: the next process repeats a recalculation by its open row (LostRecalculations). F372: nothing else repeats any other job, so its
+        // stored row stays until the run is over.
+        if (LostRecalculations.IsRecalculation(typeName))
+        {
+            await ForgetDelayedAsync(provider, jobId).ConfigureAwait(false);
+        }
 
         await StartAsync(progress, jobId, typeName!, attemptNumber, correlationId, clock, stop.Token)
             .ConfigureAwait(false);
+        started();
 
         // ⚠ Власний токен задачі — зв'язаний із токеном Quartz. Quartz скасовує
         // свій на `Interrupt` (скасування на цьому інстансі, зупинка хоста), а
@@ -254,7 +283,7 @@ public sealed partial class QuartzJobAdapter(
         // як до виправлення. Насос живе в СВОЄМУ scope: `DbContext` scoped і
         // не потокобезпечний, а задача в цю мить користується своїм.
         using var heartbeatStop = new CancellationTokenSource();
-        var heartbeat = HeartbeatLoopAsync(jobId, jobCancel, heartbeatStop.Token);
+        var heartbeat = HeartbeatLoopAsync(jobId, typeName, jobCancel, heartbeatStop.Token);
 
         try
         {
@@ -265,8 +294,17 @@ public sealed partial class QuartzJobAdapter(
 
             // ✎ Огляд b11-2 (H): злита під час прогону робота — у чергу ДО кінцевого стану (без шпарини для F5).
             await QuartzJobScheduler.RequeueDirtyBeforeFinishAsync(context.Scheduler, jobId).ConfigureAwait(false);
-            await FinishAsync(progress, jobId, "Succeeded", null, clock, stop.Token)
-                .ConfigureAwait(false);
+            if (await IsTakenAsync(jobId, typeName).ConfigureAwait(false))
+            {
+                LogTaken(logger, jobId, typeName ?? "—");
+            }
+            else
+            {
+                await FinishAsync(progress, jobId, "Succeeded", null, clock, stop.Token)
+                    .ConfigureAwait(false);
+            }
+
+            await RunIsOverAsync(jobId).ConfigureAwait(false);
 
             // ⚠ Дурабельність (QuartzJobScheduler.EnqueueCoreAsync) існує
             // ЛИШЕ заради ручного перезапуску провалу — успіх її не потребує,
@@ -300,7 +338,8 @@ public sealed partial class QuartzJobAdapter(
 
             await QuartzJobScheduler.RequeueDirtyBeforeFinishAsync(context.Scheduler, jobId).ConfigureAwait(false);
             await MarkReadersOfNotDoneAsync(jobId, typeName, payload).ConfigureAwait(false);
-            if (context.Get(QuartzJobScheduler.StaysOpenKey) is true)
+            if (context.Get(QuartzJobScheduler.StaysOpenKey) is true
+                || (QuartzJobScheduler.IsStopping(context.Scheduler) && QuartzDelayedJobStore.IsTracked(jobId)))
             {
                 LogRowStaysOpen(logger, jobId, typeName ?? "—");
                 throw;
@@ -308,6 +347,7 @@ public sealed partial class QuartzJobAdapter(
 
             await FinishAsync(progress, jobId, CancelledState, null, clock, CancellationToken.None)
                 .ConfigureAwait(false);
+            await RunIsOverAsync(jobId).ConfigureAwait(false);
 
             // ⛔ Скасовано ПОТОЧНИЙ прогін, а не розклад — див. гілку успіху.
             if (!isRecurring)
@@ -322,6 +362,11 @@ public sealed partial class QuartzJobAdapter(
         }
         catch (JobDeferredException deferred)
         {
+            if (await IsLeftToAnotherAsync(context, jobId, typeName).ConfigureAwait(false))
+            {
+                return;
+            }
+
             // ⛔ O1 (I2 ФВ-9.8): ресурс зайнятий — новий триґер через відступ з ТИМ
             // САМИМ лічильником спроби, і потік пулу вільний одразу. Очікування лока
             // всередині задачі тримало б потік: у I2 так стояли всі 10 потоків Quartz.
@@ -344,23 +389,26 @@ public sealed partial class QuartzJobAdapter(
                 await RequeueExhaustedAsync(context, jobId, typeName, payload, progress, clock).ConfigureAwait(false);
                 await MarkReadersOfNotDoneAsync(jobId, typeName, payload).ConfigureAwait(false);
 
-                if (progress is not null)
-                {
-                    await WriteProgressAsync(
-                            jobId,
-                            async () =>
+                await StopHeartbeatAsync(heartbeatStop, heartbeat).ConfigureAwait(false);
+                await FailedAsync(
+                        provider,
+                        jobId,
+                        async () =>
+                        {
+                            if (progress is not null)
                             {
                                 await progress.ReportAsync(
                                         jobId, 0, JobDeferral.Envelope(deferred, waited), now, CancellationToken.None)
                                     .ConfigureAwait(false);
-                                await FinishAsync(
-                                        progress, jobId, "Failed",
-                                        JobDeferral.ErrorText(deferred, waited),
-                                        clock, CancellationToken.None)
-                                    .ConfigureAwait(false);
-                            })
-                        .ConfigureAwait(false);
-                }
+                            }
+
+                            await FinishAsync(
+                                    progress, jobId, "Failed",
+                                    JobDeferral.ErrorText(deferred, waited),
+                                    clock, CancellationToken.None)
+                                .ConfigureAwait(false);
+                        })
+                    .ConfigureAwait(false);
 
                 QuartzPayloadMerges.MarkFailed(jobId);
                 QuartzDocumentFifo.Forget(context.Scheduler.SchedulerName, jobId);
@@ -404,6 +452,10 @@ public sealed partial class QuartzJobAdapter(
             // запис `Failed` падав на тому самому дублікаті - задача лишалась `Running` назавжди. Після збою
             // незбережені зміни задачі не потрібні нікому: скидаємо трекер до запису статусу.
             provider.GetService<EcrDbContext>()?.ChangeTracker.Clear();
+            if (await IsLeftToAnotherAsync(context, jobId, typeName).ConfigureAwait(false))
+            {
+                return;
+            }
 
             var attempt = CurrentAttempt(context);
 
@@ -428,7 +480,10 @@ public sealed partial class QuartzJobAdapter(
             //
             // ⚠ І вкорочений до межі стовпця: `Error` тримає 2000 символів, а
             // `ex.Message` не обмежений нічим.
-            await WriteProgressAsync(
+            // The heartbeat first: it opens a row that somebody else has closed, and must not see this one closed.
+            await StopHeartbeatAsync(heartbeatStop, heartbeat).ConfigureAwait(false);
+            await FailedAsync(
+                    provider,
                     jobId,
                     () => FinishAsync(
                         progress,
@@ -515,9 +570,10 @@ public sealed partial class QuartzJobAdapter(
     /// вплинути хоч на щось. Помилка не ковтається мовчки: вона йде в лог.
     /// </remarks>
     /// <param name="jobId">Задача.</param>
+    /// <param name="typeName">Its type, for the log.</param>
     /// <param name="jobCancel">Токен задачі — скасовується, коли рядок закрили ззовні як <c>Cancelled</c>.</param>
     /// <param name="ct">Зупинка самого насоса.</param>
-    private async Task HeartbeatLoopAsync(string jobId, CancellationTokenSource jobCancel, CancellationToken ct)
+    private async Task HeartbeatLoopAsync(string jobId, string? typeName, CancellationTokenSource jobCancel, CancellationToken ct)
     {
         using var timer = new PeriodicTimer(
             services.GetService<JobHeartbeatSettings>()?.Interval ?? IJobProgressStore.HeartbeatInterval);
@@ -551,14 +607,21 @@ public sealed partial class QuartzJobAdapter(
                 // де цієї задачі в пам'яті немає). `Failed` від прибирання після
                 // довгого збою БД — не прохання: задача жива, доробить і
                 // запише справжній результат.
-                if (!alive
-                    && await store.FindAsync(jobId, CancellationToken.None).ConfigureAwait(false)
+                if (alive)
+                {
+                    continue;
+                }
+
+                if (await store.FindAsync(jobId, CancellationToken.None).ConfigureAwait(false)
                         is { State: CancelledState })
                 {
                     LogJobCancelledElsewhere(logger, jobId);
                     await jobCancel.CancelAsync().ConfigureAwait(false);
                     return;
                 }
+
+                // F372: closed by another server, which would queue it again after a longer silence.
+                await IsTakenAsync(jobId, typeName).ConfigureAwait(false);
             }
             catch (Exception ex)
             {
