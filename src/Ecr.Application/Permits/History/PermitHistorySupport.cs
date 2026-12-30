@@ -29,7 +29,7 @@ internal sealed record PermitHistoryRow(
     public static async Task<PermitHistoryRow> ResolveAsync(
         long documentId, long tableInstanceId, string rowKey, string columnCode,
         IRowStore rows, ICellStore cells, IMetadataCache metadata, IAccessDecisionService access, ICurrentUser currentUser,
-        IPermitRegistryIndex? permitTargets, CancellationToken ct,
+        IPermitRegistryIndex? permitTargets, int? shownVersionId, CancellationToken ct,
         IDocumentStore? documents = null, IColumnPathMapper? columnMapper = null)
     {
         var profile = await Periods.OpenDocumentPeriodReopenHandler.ProfileAsync(access, currentUser, ct).ConfigureAwait(false);
@@ -40,6 +40,7 @@ internal sealed record PermitHistoryRow(
         var instance = await DocumentVisibility.ResolveInDocumentAsync(rows, documentId, tableInstanceId, ct).ConfigureAwait(false);
         await DocumentVisibility.RequireTableVisibleAsync(
             access, profile, documentId, instance.TableInstanceId, instance.TableDefId, instance.PeriodKey, ct).ConfigureAwait(false);
+        DocumentStructure.EnsureShown(shownVersionId, instance.TemplateVersionId, documentId);
 
         var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
         var table = snapshot.Sheets.SelectMany(s => s.Tables).FirstOrDefault(t => t.Id == instance.TableDefId)
@@ -236,7 +237,7 @@ internal sealed record PermitHistoryHeader(
     public static async Task<PermitHistoryHeader> ResolveAsync(
         long documentId, string fieldCode, IDocumentStore documents, IDocumentHeaderStore headers, IMetadataCache metadata,
         IPeriodStore periods, IAccessDecisionService access, ICurrentUser currentUser, IPermitRegistryIndex? permitTargets,
-        CancellationToken ct)
+        int? shownVersionId, CancellationToken ct)
     {
         var profile = await Periods.OpenDocumentPeriodReopenHandler.ProfileAsync(access, currentUser, ct).ConfigureAwait(false);
         var document = await documents.FindAsync(documentId, new PeriodKeyFilter(null), ct).ConfigureAwait(false);
@@ -265,6 +266,7 @@ internal sealed record PermitHistoryHeader(
         PatchDocumentHeaderHandler.EnsureEditable(profile, project, DocumentStatus.Draft, document.OwnerUserId);
 
         var templateVersionId = await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
+        DocumentStructure.EnsureShown(shownVersionId, templateVersionId, documentId);
         var snapshot = await metadata.GetAsync(templateVersionId, ct).ConfigureAwait(false);
         var field = snapshot.HeaderFields.FirstOrDefault(f => !f.IsDeleted && string.Equals(f.Code, fieldCode, StringComparison.Ordinal));
         var isPermitTarget = permitTargets is null

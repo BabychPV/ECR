@@ -8132,6 +8132,17 @@ export interface paths {
                         "text/plain": components["schemas"]["ProblemDetails"];
                     };
                 };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
                 /** @description Unprocessable Entity */
                 422: {
                     headers: {
@@ -8202,6 +8213,17 @@ export interface paths {
                 };
                 /** @description Not Found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -8296,6 +8318,17 @@ export interface paths {
                         "text/plain": components["schemas"]["ProblemDetails"];
                     };
                 };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
                 /** @description Unprocessable Entity */
                 422: {
                     headers: {
@@ -8369,6 +8402,17 @@ export interface paths {
                 };
                 /** @description Not Found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -42794,6 +42838,12 @@ export interface components {
              */
             registryEntryId: number;
             /**
+             * Format: int32
+             * @description Version of the template whose fields the page shows (`templateVersionId` of the header). Another version now — `409 ECR-DOC-4091`
+             *     (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
+            /**
              * Format: date
              * @description First day the new permit is in force for the document.
              */
@@ -42815,6 +42865,12 @@ export interface components {
              * @description A table instance of the document (any period of the row).
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`
+             *     (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
             /**
              * Format: date
              * @description First day the new permit is in force for the row.
@@ -46269,6 +46325,12 @@ export interface components {
              * @description A table instance of the document.
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`
+             *     (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
         };
         /** @description One month cell of a shared month. */
         CellSplitValueDto: {
@@ -66611,6 +66673,12 @@ export interface components {
         UndoHeaderPermitRequest: {
             /** @description Header field code. */
             fieldCode: string;
+            /**
+             * Format: int32
+             * @description Version of the template whose fields the page shows (`templateVersionId` of the header). Another version now — `409 ECR-DOC-4091`
+             *     (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
         };
         /** @description Undo the latest permit added to a row's permit cell. */
         UndoRowPermitRequest: {
@@ -66623,6 +66691,12 @@ export interface components {
              * @description A table instance of the document.
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`
+             *     (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
         };
         /** @description Одиниця для форми редагування — з усім, що форма показує, і версією. */
         UnitDetail: {

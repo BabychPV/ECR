@@ -245,6 +245,14 @@
             "format": "int64",
             "type": "integer"
           },
+          "templateVersionId": {
+            "description": "Version of the template whose fields the page shows (`templateVersionId` of the header). Another version now — `409 ECR-DOC-4091`\n(`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "validFrom": {
             "description": "First day the new permit is in force for the document.",
             "format": "date",
@@ -279,6 +287,14 @@
             "description": "A table instance of the document (any period of the row).",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`\n(`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "validFrom": {
             "description": "First day the new permit is in force for the row.",
@@ -7633,6 +7649,14 @@
             "description": "A table instance of the document.",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`\n(`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -51556,6 +51580,14 @@
           "fieldCode": {
             "description": "Header field code.",
             "type": "string"
+          },
+          "templateVersionId": {
+            "description": "Version of the template whose fields the page shows (`templateVersionId` of the header). Another version now — `409 ECR-DOC-4091`\n(`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -51578,6 +51610,14 @@
             "description": "A table instance of the document.",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`\n(`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -65652,6 +65692,26 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -65773,6 +65833,26 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -65897,6 +65977,26 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -66019,6 +66119,26 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {

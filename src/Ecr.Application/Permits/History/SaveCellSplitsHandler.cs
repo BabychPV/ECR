@@ -267,6 +267,7 @@ public sealed class SaveCellSplitsHandler(
         var instance = await DocumentVisibility.ResolveInDocumentAsync(rows, documentId, item.TableInstanceId, ct).ConfigureAwait(false);
         await DocumentVisibility.RequireTableVisibleAsync(
             access, profile, documentId, instance.TableInstanceId, instance.TableDefId, instance.PeriodKey, ct).ConfigureAwait(false);
+        DocumentStructure.EnsureShown(item.TemplateVersionId, instance.TemplateVersionId, documentId);
         var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
         var table = snapshot.Sheets.SelectMany(s => s.Tables).First(t => t.Id == instance.TableDefId);
         var column = table.Columns.FirstOrDefault(c => !c.IsDeleted && string.Equals(c.Code, item.ColumnCode, StringComparison.Ordinal)
