@@ -1,5 +1,6 @@
 using System.Diagnostics;
 using System.Globalization;
+using Ecr.Application.Documents.VersionMigration;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
@@ -20,12 +21,13 @@ public sealed partial class DocumentVersionMigrationTests
     /// </summary>
     /// <remarks>MUTATION: any statement of a range over its bounds again - the range waits for the other project, red by the time limit.</remarks>
     [Theory]
-    [InlineData(SmallRange)]
-    [InlineData(DocumentVersionMigrationStore.DefaultRangeCells)]
+    [InlineData(SmallRange, false)]
+    [InlineData(DocumentVersionMigrationStore.DefaultRangeCells, false)]
+    [InlineData(DocumentVersionMigrationStore.DefaultRangeCells, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
-    public async Task A_range_does_not_wait_for_what_another_project_holds(int rangeCells)
+    public async Task A_range_does_not_wait_for_what_another_project_holds(int rangeCells, bool monthColumn)
     {
         var (a, rowsA) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
         var (b, _) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
@@ -34,6 +36,17 @@ public sealed partial class DocumentVersionMigrationTests
         await RunAsync(other, IndexAroundSql(a, b)).ConfigureAwait(true);
         var before = await AggregatesAsync(a).ConfigureAwait(true);
         var plan = OnlyLabelsPlan(a, rowsA, (TurnRows * 3L) + 2);
+        if (monthColumn)
+        {
+            // The third column goes to a column of the month, so the statements for those have work as well.
+            var third = plan.Columns[2];
+            plan = plan with
+            {
+                Columns = [.. plan.Columns.Take(2)],
+                MonthColumns = [new VersionMigrationMonthColumn(third.SourceColumnDefId, a.Doc.PeriodKey.Value % 100, third.TargetColumnDefId, third.TargetTableDefId)],
+            };
+        }
+
         await BeginAsync(a, plan).ConfigureAwait(true);
 
         await RunAsync(other, string.Create(CultureInfo.InvariantCulture, $"""
