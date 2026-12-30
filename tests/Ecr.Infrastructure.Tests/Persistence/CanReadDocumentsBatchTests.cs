@@ -519,6 +519,36 @@ public sealed class CanReadDocumentsBatchTests(SqlServerFixture sql) : IDisposab
             Assert.True(one is > 0 && one <= most, $"one document: {one} commands");
             Assert.True(ten == one, $"one document: {one} commands, ten: {ten}");
 
+            // A check names one source: with ten of them around the reader the question about it costs what it costs with one, and a second one nothing.
+            var (single, alone) = await ArrangeAsync([Way.Assignment, way], permission);
+            var other = await service.BuildProfileAsync(single, CancellationToken.None);
+            _ = await AskOneAsync(profile, ids[0], times: 1);
+            _ = await AskOneAsync(other, alone[1].DocumentId, times: 1);
+            var amongTen = await AskOneAsync(profile, ids[0], times: 1);
+            Assert.InRange(amongTen, 1, most);
+            Assert.Equal(await AskOneAsync(other, alone[1].DocumentId, times: 1), amongTen);
+            Assert.Equal(amongTen, await AskOneAsync(profile, ids[0], times: 2));
+
+            async Task<int> AskOneAsync(AccessProfile who, long document, int times)
+            {
+                var ask = SourceDocumentNames.For(service, who);
+                counter.Tally.Reset();
+                Measuring.Value = true;
+                try
+                {
+                    for (var i = 0; i < times; i++)
+                    {
+                        Assert.Equal(named > 0, await ask(document, CancellationToken.None));
+                    }
+                }
+                finally
+                {
+                    Measuring.Value = false;
+                }
+
+                return counter.Tally.Snapshot().Total;
+            }
+
             async Task<int> CountAsync(long[] asked, int expected)
             {
                 counter.Tally.Reset();

@@ -1136,11 +1136,9 @@ public sealed class AccessDecisionService(
         return grants.TryGetValue(documentId, out var active) && active.Count > 0;
     }
 
-    /// <summary>
-    /// Those of the documents that an assignment opens to the person. The rule of <see cref="ParticipatesAsync"/>, which keeps its own
-    /// statement: one document is asked on every read.
-    /// </summary>
-    private async Task<IReadOnlyList<long>> ParticipatingAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    /// <inheritdoc />
+    /// <remarks>The rule of <see cref="ParticipatesAsync"/>, which keeps its own statement: one document is asked on every read.</remarks>
+    public async Task<IReadOnlyList<long>> ParticipatingAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
     {
         var found = await ParticipatedDocumentsAsync(profile, documentIds, ct).ConfigureAwait(false);
         if (found.Count == 0)

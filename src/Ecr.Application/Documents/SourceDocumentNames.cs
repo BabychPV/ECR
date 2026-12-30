@@ -11,12 +11,23 @@ public static class SourceDocumentNames
     /// <summary>The right to view a document.</summary>
     public const string Permission = "Document.View";
 
-    /// <summary>The question for one document.</summary>
+    /// <summary>The question for one document: a check names one source. The answer is kept, so it is for one request.</summary>
     /// <param name="access">Access decisions.</param>
     /// <param name="profile">Rights of the reader.</param>
     public static Func<long, CancellationToken, Task<bool>> For(IAccessDecisionService access, AccessProfile profile)
-        => async (documentId, ct) => (await access.CanReadDocumentAsync(profile, documentId, ct).ConfigureAwait(false)).IsAllowed
-            && (await ViewedAsync(access, profile, [documentId], ct).ConfigureAwait(false)).Contains(documentId);
+    {
+        var known = new Dictionary<long, bool>();
+        return async (documentId, ct) =>
+        {
+            if (!known.TryGetValue(documentId, out var isNamed))
+            {
+                known[documentId] = isNamed = (await access.CanReadDocumentAsync(profile, documentId, ct).ConfigureAwait(false)).IsAllowed
+                    && (await ViewedAsync(access, profile, [documentId], ct).ConfigureAwait(false)).Contains(documentId);
+            }
+
+            return isNamed;
+        };
+    }
 
     /// <summary>Those of the documents that may be named: asked together, not one by one.</summary>
     /// <param name="access">Access decisions.</param>
@@ -53,10 +64,9 @@ public static class SourceDocumentNames
         if (profile.HasDocumentParticipations)
         {
             long[] rest = [.. projects.Where(d => !viewed.Contains(d.Key) && !profile.DeniesProject(d.Value)).Select(d => d.Key)];
-            if (rest.Length > 0 && (await access.ParticipatedDocumentsAsync(profile, rest, ct).ConfigureAwait(false)).Count > 0)
+            if (rest.Length > 0)
             {
-                var assigned = await access.ActiveParticipationsAsync(profile, ct).ConfigureAwait(false);
-                viewed.UnionWith(rest.Where(assigned.ContainsKey));
+                viewed.UnionWith(await access.ParticipatingAsync(profile, rest, ct).ConfigureAwait(false));
             }
         }
 
