@@ -4,6 +4,7 @@ using Ecr.Application.Calculations;
 using Ecr.Application.Documents;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
+using Ecr.Application.Templates;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Jobs;
@@ -235,11 +236,16 @@ internal static partial class ApprovedReadsMark
         return metadata.GetDerivedAsync(
             versionId,
             ofYear ? kind : kind + "-periods",
-            async token => FormulasOfVersion.Of(
-                await metadata.GetAsync(versionId, token).ConfigureAwait(false),
-                await graph.ListFormulaDependenciesAsync(versionId, token).ConfigureAwait(false),
-                router,
-                ofYear),
+            async token =>
+            {
+                var snapshot = await metadata.GetAsync(versionId, token).ConfigureAwait(false);
+                return FormulasOfVersion.Of(
+                    snapshot,
+                    await graph.ListFormulaDependenciesAsync(versionId, token).ConfigureAwait(false),
+                    snapshot.HasActiveRollupOrCheck ? await graph.ListTableRelationsAsync(versionId, token).ConfigureAwait(false) : [],
+                    router,
+                    ofYear);
+            },
             ct);
     }
 
@@ -306,17 +312,24 @@ internal static partial class ApprovedReadsMark
         public static ReaderPage Of(Target target, bool routed) => new(target.PeriodKey % 100, target.SheetCopyId is not null, routed);
     }
 
+    /// <summary>Where the rows of a table are to be found in another one.</summary>
+    /// <param name="Tables">Tables whose rows are in a number elsewhere.</param>
+    /// <param name="Made">What formulas and relations fill, by the table and the column they take it from; column 0 - any of the table.</param>
+    /// <param name="Totals">Those of the filled columns that are totals of the year.</param>
+    /// <param name="IsUnknown">There are formulas, and nothing says what any of them reads.</param>
+    private sealed record RowsElsewhere(HashSet<int> Tables, ILookup<(int TableDefId, int ColumnDefId), int> Made, HashSet<int> Totals, bool IsUnknown);
+
     /// <summary>The columns that the formulas of a version read of another month, by the sheet of the formula. Only what may be read at all is kept.</summary>
     private sealed class FormulasOfVersion
     {
         private readonly Dictionary<int, Dictionary<int, ColumnRead>> _sheets;
         private readonly Dictionary<(int SheetDefId, ReaderPage Page), (int All, int Calculated, int Typed)> _months = [];
 
-        private readonly HashSet<int> _readOutside;
+        private readonly RowsElsewhere _elsewhere;
 
-        private FormulasOfVersion(Dictionary<int, Dictionary<int, ColumnRead>> sheets, HashSet<int> readOutside)
+        private FormulasOfVersion(Dictionary<int, Dictionary<int, ColumnRead>> sheets, RowsElsewhere elsewhere)
         {
-            _readOutside = readOutside;
+            _elsewhere = elsewhere;
             _sheets = [];
             foreach (var (sheet, columns) in sheets)
             {
@@ -365,8 +378,18 @@ internal static partial class ApprovedReadsMark
         public ColumnRead? Of(int sheetDefId, int columnDefId)
             => _sheets.TryGetValue(sheetDefId, out var columns) ? columns.GetValueOrDefault(columnDefId) : null;
 
-        /// <summary>Whether a formula of another table reads this one, or a formula reads it in another month: its rows are in a number elsewhere.</summary>
-        public bool IsReadOutside(int tableDefId) => _readOutside.Contains(tableDefId);
+        /// <summary>
+        /// Whether the rows of the table are in a number elsewhere: a formula of another table reads it, a formula reads it in another month, or a relation
+        /// sums it up. Also where that is not known: the version has formulas, and nothing says what they read.
+        /// </summary>
+        public bool IsReadOutside(int tableDefId) => _elsewhere.IsUnknown || _elsewhere.Tables.Contains(tableDefId);
+
+        /// <summary>The columns that formulas and sums of relations fill from the column.</summary>
+        public IEnumerable<int> MadeOf(ColumnDef column)
+            => _elsewhere.Made[(column.TableDefId, column.Id)].Concat(_elsewhere.Made[(column.TableDefId, 0)]);
+
+        /// <summary>A total of the year: no approved month is out of date for one (<see cref="YearTotals"/>).</summary>
+        public bool IsTotalOfYear(int columnDefId) => _elsewhere.Totals.Contains(columnDefId);
 
         /// <summary>Whether a row of the table that is gone from the month may be missing in what the approved sheet reads.</summary>
         /// <param name="target">The approved sheet.</param>
@@ -384,15 +407,18 @@ internal static partial class ApprovedReadsMark
         }
 
         public static FormulasOfVersion Of(
-            TemplateVersionSnapshot snapshot, IReadOnlyList<FormulaDependency> dependencies, IMonthColumnRouter? router, bool mayBeOfYear)
+            TemplateVersionSnapshot snapshot, IReadOnlyList<FormulaDependency> dependencies, IReadOnlyList<TableRelationDef> relations,
+            IMonthColumnRouter? router, bool mayBeOfYear)
         {
             var tables = snapshot.Sheets.SelectMany(s => s.Tables).Where(t => !t.IsDeleted).ToDictionary(t => t.Id);
             var formulas = tables.Values
                 .SelectMany(t => t.Formulas.Where(f => f is { IsDeleted: false, IsSnapshot: false }))
                 .ToDictionary(f => f.Id);
-            var cells = new FilledCells(snapshot, YearTotals.Of(snapshot, dependencies));
+            var totals = YearTotals.Of(snapshot, dependencies);
+            var cells = new FilledCells(snapshot, totals);
             var sheets = new Dictionary<int, Dictionary<int, ColumnRead>>();
             var readOutside = new HashSet<int>();
+            var made = new HashSet<(int TableDefId, int ColumnDefId, int Into)>();
             foreach (var dependency in dependencies)
             {
                 if (dependency.FormulaDefId is not { } formulaId || !formulas.TryGetValue(formulaId, out var formula)
@@ -404,6 +430,11 @@ internal static partial class ApprovedReadsMark
                 if (formula.TableDefId != tableId || dependency.PeriodOffset is not (null or 0))
                 {
                     readOutside.Add(tableId);
+                }
+
+                foreach (var into in tables[formula.TableDefId].Columns.Where(c => formula.ColumnDefId is null || formula.ColumnDefId == c.Id))
+                {
+                    made.Add((tableId, dependency.ReadsWholeTable() ? 0 : dependency.ColumnDefId ?? 0, into.Id));
                 }
 
                 var sheet = tables[formula.TableDefId].SheetDefId;
@@ -424,13 +455,26 @@ internal static partial class ApprovedReadsMark
                 }
             }
 
+            foreach (var sum in relations.Where(r => r is { IsActive: true, RelationKind: TableRelationKind.Rollup }))
+            {
+                readOutside.Add(sum.SourceTableDefId);
+                var code = RelationSpecParser.ParseRollup(sum.MapJson) is { IsOk: true, Value.TargetColumn: { } column } ? column : null;
+                foreach (var into in tables.GetValueOrDefault(sum.TargetTableDefId)?.Columns.Where(c => code is null || c.Code == code) ?? [])
+                {
+                    made.Add((sum.SourceTableDefId, 0, into.Id));
+                }
+            }
+
+            var elsewhere = new RowsElsewhere(
+                readOutside, made.ToLookup(m => (m.TableDefId, m.ColumnDefId), m => m.Into),
+                [.. made.Select(m => m.Into).Distinct().Where(c => totals.IsRead(c, null))], formulas.Count > 0 && dependencies.Count == 0);
             var rows = new Dictionary<HashSet<string>, HashSet<string>>(HashSet<string>.CreateSetComparer());
             foreach (var read in sheets.Values.SelectMany(columns => columns.Values))
             {
                 read.ShareRows(rows);
             }
 
-            return new FormulasOfVersion(sheets, readOutside);
+            return new FormulasOfVersion(sheets, elsewhere);
         }
 
         /// <summary>Every month, the original and a copy, with the setting and without it.</summary>
