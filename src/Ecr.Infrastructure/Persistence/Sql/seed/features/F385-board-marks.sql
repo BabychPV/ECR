@@ -15,6 +15,18 @@ SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
        ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO
+-- F385: "2 more in the document" read as two more; the words are short, so that the mark is one line of a card.
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'documents.issuesMoreInDocument', N'en', N'more in the document', N'not all counted'),
+    (N'documents.issuesMoreInDocument', N'ru', N'в документе есть ещё', N'это не все'),
+    (N'documents.issuesMoreInDocument', N'kz', N'құжатта тағы бар', N'бәрі емес'),
+    (N'documents.issuesNeedCheck', N'ru', N'нужна новая проверка', N'проверьте'),
+    (N'documents.issuesNeedCheck', N'kz', N'қайта тексеру керек', N'тексеріңіз')
+       ) AS v ([Key], Lang, OldVal, NewVal)
+OPTION (RECOMPILE);
+GO
 -- F385: a mark on a card has no heading above it, so it names itself.
 INSERT INTO #I18N ([Key], Lang, Val)
 SELECT v.[Key], v.Lang, v.Val

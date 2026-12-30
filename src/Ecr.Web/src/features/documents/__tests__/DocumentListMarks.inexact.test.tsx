@@ -71,8 +71,8 @@ describe('F385: the mark says what it counts', () => {
     );
 
   it('a number with words beside it is named: "2 more in the document" read as two more', () => {
-    expect(show({ ...base, issuesAtLeast: true, sourceChangedPeriods: [202601] }).all).toMatch(/^⟦documents\.issuesLabel⟧49⟦documents\.issuesMoreInDocument⟧/);
-    expect(show({ ...base, issuesAtLeast: true }).all).toMatch(/^⟦documents\.issuesLabel⟧49⟦documents\.issuesNeedCheck⟧/);
+    expect(show({ ...base, issuesAtLeast: true, sourceChangedPeriods: [202601] }).all).toMatch(/^⟦documents\.issuesLabel⟧49·⟦documents\.issuesMoreInDocument⟧/);
+    expect(show({ ...base, issuesAtLeast: true }).all).toMatch(/^⟦documents\.issuesLabel⟧49·⟦documents\.issuesNeedCheck⟧/);
   });
 
   it('a card has no heading above the number, so it is always named', () => {

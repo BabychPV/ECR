@@ -261,6 +261,15 @@ describe('масовий вибір колонок', () => {
 });
 
 describe('швидкодія на 532 колонках', () => {
+  it('the row that adds a column: an empty cell under the ticks, as many cells as the heading, a line above', async () => {
+    await show(<Harness count={3} />);
+    const row = document.querySelector<HTMLTableRowElement>('tfoot tr') as HTMLTableRowElement;
+    expect(row.cells[0]?.childElementCount).toBe(0);
+    expect(row.cells[1]?.querySelector('input')).not.toBeNull();
+    expect([...row.cells].reduce((sum, cell) => sum + cell.colSpan, 0)).toBe(document.querySelectorAll('thead th').length);
+    expect(row.style.borderTop).toContain('1px solid');
+  });
+
   it('видалення, переміщення й вибір однієї колонки не малюють решту рядків', async () => {
     await show(<Harness count={532} />);
     expect(codesNow()).toHaveLength(532);

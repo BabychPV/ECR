@@ -78,6 +78,7 @@ test('reportDatasetColumnsBar: the row that adds a column stands under the headi
   const heading = '[data-dataset-matrix] thead th';
   expect.soft(await place('[data-dataset-matrix] tfoot input', 0), 'the name under "Dataset column"').toEqual(await place(heading, 1));
   expect.soft(await place('[data-dataset-matrix] tfoot input:visible', 1), 'the type under "Type"').toEqual(await place(heading, 2));
+  expect.soft(await add.evaluate((row) => getComputedStyle(row).borderTopWidth), 'a line above the row').toBe('1px');
   expect.soft((await place('[data-dataset-matrix] tfoot button:visible', 0)).right, 'the row ends with the table').toBe((await place(heading, 4)).right);
 });
 
