@@ -403,6 +403,12 @@ public sealed class DbBackgroundJobScheduler(
         => cron.GetCreatedByUserIdAsync(jobId, ct);
 
     /// <inheritdoc />
+    public Task MarkAskedAsync(string jobId, int? userId, CancellationToken ct) => cron.MarkAskedAsync(jobId, userId, ct);
+
+    /// <inheritdoc />
+    public Task<bool> WasAskedByAsync(string jobId, int userId, CancellationToken ct) => cron.WasAskedByAsync(jobId, userId, ct);
+
+    /// <inheritdoc />
     /// <remarks>✎ BL-4: рядок черги в базі — його payload; інакше задача Quartz (деталь у планувальнику).</remarks>
     public async Task<string?> GetPayloadJsonAsync(string jobId, CancellationToken ct)
         => await queue.FindPayloadAsync(jobId, ct).ConfigureAwait(false)

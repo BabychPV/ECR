@@ -134,6 +134,18 @@ public interface IJobProgressStore
     /// <summary>Хто поставив задачу; <c>null</c> — системна, або такої немає (Q-156).</summary>
     public Task<int?> GetCreatedByUserIdAsync(string jobId, CancellationToken ct);
 
+    /// <summary>Records that the person asked for the job; again, or for a job that is not there, it changes nothing.</summary>
+    /// <param name="jobId">Job identifier.</param>
+    /// <param name="userId">Who asked.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task MarkAskedAsync(string jobId, int userId, CancellationToken ct);
+
+    /// <summary>Whether the person asked for the job.</summary>
+    /// <param name="jobId">Job identifier.</param>
+    /// <param name="userId">The person.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<bool> WasAskedByAsync(string jobId, int userId, CancellationToken ct);
+
     /// <summary>Latest jobs, newest first.</summary>
     /// <param name="filter">
     /// Narrowing of the list (BE-08). <see cref="JobListFilter.CreatedByUserId"/>

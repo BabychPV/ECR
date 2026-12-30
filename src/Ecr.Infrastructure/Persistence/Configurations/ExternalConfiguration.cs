@@ -556,6 +556,28 @@ public sealed class DocumentRecalcMarkConfiguration : IEntityTypeConfiguration<D
     }
 }
 
+/// <summary>Configuration of <see cref="JobRequest"/>.</summary>
+public sealed class JobRequestConfiguration : IEntityTypeConfiguration<JobRequest>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<JobRequest> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.ToTable("JobRequest", "itg");
+
+        // The key begins with the person: the list of "my tasks" seeks it, and it admits one request of a person for a job.
+        builder.HasKey(x => new { x.UserId, x.JobId }).HasName("PK_JobRequest");
+        builder.Property(x => x.JobId).HasMaxLength(100);
+        builder.Property(x => x.RequestedAt).HasColumnType("datetime2(3)");
+
+        // The clean-up of jobs takes the requests with them; without this index every deleted job would scan the table.
+        builder.HasIndex(x => x.JobId, "IX_JobRequest_Job");
+        builder.HasOne<JobProgress>().WithMany().HasForeignKey(x => x.JobId)
+               .OnDelete(DeleteBehavior.Cascade).HasConstraintName("FK_JobRequest_Job");
+    }
+}
+
 /// <summary>Конфігурація <see cref="JobProgress"/>.</summary>
 public sealed class JobProgressConfiguration : IEntityTypeConfiguration<JobProgress>
 {

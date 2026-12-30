@@ -1132,6 +1132,17 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
 
     private const string AbsorbedMarker = "@@behind@@";
 
+    /// <summary>
+    /// The persons who asked for the job <c>@id</c> have asked for <c>@behind</c>, which takes its work over: they see its result, not
+    /// only that the first one was cancelled.
+    /// </summary>
+    private const string PassRequestsOnSql = """
+        INSERT INTO itg.JobRequest (UserId, JobId, RequestedAt)
+                SELECT r.UserId, @behind, r.RequestedAt FROM itg.JobRequest AS r
+                WHERE r.JobId = @id
+                  AND NOT EXISTS (SELECT 1 FROM itg.JobRequest AS b WITH (UPDLOCK, HOLDLOCK) WHERE b.UserId = r.UserId AND b.JobId = @behind);
+        """;
+
     // Бази, для яких RCSI уже підтверджено: «сервер|база» → 0. Лише ON (див. EnsureRcsiAsync).
     private static readonly ConcurrentDictionary<string, byte> RcsiConfirmed = new(StringComparer.OrdinalIgnoreCase);
 
@@ -1692,6 +1703,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                 DECLARE @chainOwn nvarchar(max) = CASE WHEN ISJSON(@addPayload) = 1 AND LEFT(LTRIM(@addPayload), 1) = NCHAR(123)
                                                        THEN JSON_MODIFY(@addPayload, '{SincePath}', NULL) END;
                 {AbsorbChainSql("@chainOwn")}
+                {PassRequestsOnSql}
                 UPDATE itg.JobProgress
                 SET AvailableAt = {RevivedAvailableAt("@available")},
                     [Message] = CASE WHEN AvailableAt = {ParkedAt} THEN NULL ELSE [Message] END,
@@ -1793,6 +1805,7 @@ public sealed class DbJobQueue(EcrDbContext db, IClock clock, QuartzJobTypeLimit
                     [Message] = REPLACE(@absorbed, N'{AbsorbedMarker}', STRING_ESCAPE(@behind, 'json'))
                 {OwnedBy};
                 {AbsorbChainSql("@nextPayload")}
+                {PassRequestsOnSql}
                 UPDATE itg.JobProgress
                 SET AvailableAt = {RevivedAvailableAt("SYSUTCDATETIME()")},
                     [Message] = CASE WHEN AvailableAt = {ParkedAt} THEN NULL ELSE [Message] END,

@@ -435,6 +435,26 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// One statement in the current transaction of the context. The range lock makes two presses at once wait for each other
+    /// instead of failing on the key.
+    /// </remarks>
+    public Task MarkAskedAsync(string jobId, int userId, CancellationToken ct)
+        => db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO itg.JobRequest (UserId, JobId, RequestedAt)
+            SELECT {userId}, p.JobId, SYSUTCDATETIME()
+              FROM itg.JobProgress AS p
+             WHERE p.JobId = {jobId}
+               AND NOT EXISTS (SELECT 1 FROM itg.JobRequest AS r WITH (UPDLOCK, HOLDLOCK) WHERE r.UserId = {userId} AND r.JobId = {jobId});
+            """,
+            ct);
+
+    /// <inheritdoc />
+    public Task<bool> WasAskedByAsync(string jobId, int userId, CancellationToken ct)
+        => db.JobRequests.AsNoTracking().AnyAsync(r => r.UserId == userId && r.JobId == jobId, ct);
+
     /// <summary>Код рутинної задачі, яку <see cref="JobListFilter.HideRoutine"/> відсікає (F4-01).</summary>
     private static readonly string FormulaRecalculationJobCode = typeof(IFormulaRecalculationJob).FullName!;
 
@@ -447,6 +467,30 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         ArgumentNullException.ThrowIfNull(filter);
 
         return Matching(filter).CountAsync(ct);
+    }
+
+    /// <summary>
+    /// The jobs of a person: what they asked for and what was queued in their name (<see cref="JobRequest"/>).
+    /// </summary>
+    /// <remarks>
+    /// A union of two sets of identifiers, each sought by its own index; with an "or" between two tables the server reads all jobs.
+    /// </remarks>
+    private IQueryable<JobProgress> OwnOf(IQueryable<JobProgress> query, int author, bool askedOnly, string? parentJobId)
+    {
+        // Who asked for the recalculation of a project may see which of its documents failed, whoever the first author of the schedule was.
+        if (parentJobId is { Length: > 0 } parent)
+        {
+            return query.Where(p => p.CreatedByUserId == author || db.JobRequests.Any(r => r.UserId == author && r.JobId == parent));
+        }
+
+        var queued = db.JobProgresses.Where(p => p.CreatedByUserId == author);
+        if (askedOnly)
+        {
+            queued = queued.Where(p => p.State == "Queued" || p.State == "Running" || p.State == "Failed");
+        }
+
+        var own = db.JobRequests.Where(r => r.UserId == author).Select(r => r.JobId).Union(queued.Select(p => p.JobId));
+        return query.Where(p => own.Contains(p.JobId));
     }
 
     /// <summary>Jobs that match the filter: one predicate for the list and for its total.</summary>
@@ -463,7 +507,7 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         // побудовою: тип не має іншого джерела.
         if (filter.CreatedByUserId is { } author)
         {
-            query = query.Where(p => p.CreatedByUserId == author);
+            query = OwnOf(query, author, filter.HideRoutine, filter.ParentJobId);
         }
 
         if (filter.State is { Length: > 0 } state)
@@ -492,7 +536,7 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         // `isShownInMyTasks`) не рятує: 50 свіжіших успішних перерахунків формул витісняли
         // готовий експорт із відповіді ще до того, як клієнт міг їх сховати. State/JobCode — у
         // INCLUDE `IX_JobProgress_CreatedBy_UpdatedAt`, тож предикат перевіряється в індексі.
-        if (filter.HideRoutine)
+        if (filter.HideRoutine && filter.CreatedByUserId is null)
         {
             query = query.Where(p => !(p.JobCode == FormulaRecalculationJobCode && p.State == SucceededState));
         }
@@ -673,7 +717,7 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         var scope = db.JobProgresses.AsNoTracking();
         if (createdByUserId is { } author)
         {
-            scope = scope.Where(p => p.CreatedByUserId == author);
+            scope = OwnOf(scope, author, askedOnly: false, parentJobId: null);
         }
 
         // Активні рахуються без вікна (довга задача, що стартувала вчора, досі
@@ -885,7 +929,8 @@ public sealed class JobProgressStore(EcrDbContext db) : IJobProgressStore
         // `State = Succeeded`; `UpdatedAt < межа` — щоб щойно закрита рутина не зникала раніше межі.
         var code = FormulaRecalculationJobCode;
         var victims = db.JobProgresses
-            .Where(p => p.State == SucceededState && p.JobCode == code && p.UpdatedAt < olderThan)
+            .Where(p => p.State == SucceededState && p.JobCode == code && p.UpdatedAt < olderThan
+                        && !db.JobRequests.Any(r => r.JobId == p.JobId)) // what a person asked for is no routine
             .OrderBy(p => p.HeartbeatAt)
             .Take(batch)
             .Select(p => p.JobId);

@@ -7551,6 +7551,26 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.Integration.JobRequest", b =>
+                {
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("JobId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.HasKey("UserId", "JobId")
+                        .HasName("PK_JobRequest");
+
+                    b.HasIndex(new[] { "JobId" }, "IX_JobRequest_Job");
+
+                    b.ToTable("JobRequest", "itg");
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.Integration.JobRunHistory", b =>
                 {
                     b.Property<long>("Id")
@@ -11352,6 +11372,16 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_CRun_Entity");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Integration.JobRequest", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.Integration.JobProgress", null)
+                        .WithMany()
+                        .HasForeignKey("JobId")
+                        .OnDelete(DeleteBehavior.Cascade)
+                        .IsRequired()
+                        .HasConstraintName("FK_JobRequest_Job");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Notifications.NotificationChannelRole", b =>

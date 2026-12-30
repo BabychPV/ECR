@@ -1724,6 +1724,19 @@ public sealed partial class QuartzJobScheduler(
     }
 
     /// <inheritdoc />
+    public Task MarkAskedAsync(string jobId, int? userId, CancellationToken ct)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(jobId);
+
+        // The job is queued: a browser that has gone in the meantime must not leave it without its record.
+        return progress is null || userId is not { } person ? Task.CompletedTask : progress.MarkAskedAsync(jobId, person, CancellationToken.None);
+    }
+
+    /// <inheritdoc />
+    public Task<bool> WasAskedByAsync(string jobId, int userId, CancellationToken ct)
+        => progress is null ? Task.FromResult(false) : progress.WasAskedByAsync(jobId, userId, ct);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<JobSummary>> ListRecentAsync(
         JobListFilter filter, int limit, CancellationToken ct)
         => progress is null
