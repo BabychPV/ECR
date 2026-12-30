@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { apiFetch, isSessionClosed, sessionUserHeaders } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
+import { refuseWhileMoving } from '@/shared/polling/movingReads';
 import type { PatchCell, PatchCellsRequest, PatchCellsResponse, TableSliceDto } from '@/api/types';
 import { updatePagesWithRows } from './paging/pagedRows';
 import { noteOwnEdits } from './paging/ownEdits';
@@ -164,6 +165,8 @@ export async function patchCells(
   documentId: number,
   request: PatchCellsRequest,
 ): Promise<PatchCellsResponse> {
+  // F380: not while the page still shows the structure from before a move of the project.
+  refuseWhileMoving(documentId);
   const body = JSON.stringify(request);
 
   // ⛔ fx-e2e-grid-unload-leave: without `keepalive` the browser cuts the request off together with the page, and
@@ -389,6 +392,11 @@ export function sendPatchBeacon(documentId: number, request: PatchCellsRequest):
   // belongs to the owner of these edits. The beacon does not bypass `apiFetch`, so the check here is its own; edits remain in the
   // `lostEdits` trail under their owner.
   if (isSessionClosed()) return false;
+  try {
+    refuseWhileMoving(documentId);
+  } catch {
+    return false;
+  }
 
   const body = JSON.stringify(request);
   const release = takeKeepalive(body);

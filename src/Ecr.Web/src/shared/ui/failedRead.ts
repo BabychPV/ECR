@@ -1,6 +1,6 @@
-import { useContext } from 'react';
+import { useContext, useEffect, useReducer } from 'react';
 import { QueryClientContext } from '@tanstack/react-query';
-import { EcrApiError } from '@/api/client';
+import { awaitedSince, isAwaitedMove, LongMoveMs, saysNothing } from '@/shared/polling/movingReads';
 
 /** What is needed of a query to join it with others on one page. */
 export interface Read {
@@ -11,13 +11,10 @@ export interface Read {
 
 /**
  * The server is ill or unreachable now, so the former answer is still the best one known. Any other refusal (401, 403, 404, 400...) is an
- * answer about this person or this thing: what was read before must not stay on the screen.
+ * answer about this person or this thing: what was read before must not stay on the screen. F380: except a move of the project, it passes too.
  */
 export function mayPass(error: unknown): boolean {
-  if (!(error instanceof EcrApiError)) return true;
-  const { status } = error.problem;
-
-  return status >= 500 || status === 408 || status === 429;
+  return saysNothing(error) || isAwaitedMove(error);
 }
 
 /**
@@ -48,4 +45,18 @@ export function joinedError(...reads: readonly Read[]): unknown {
   const oldest = failed.sort((a, b) => a.dataUpdatedAt - b.dataUpdatedAt)[0];
 
   return (lasting ?? oldest)?.error ?? null;
+}
+
+/** F380: the move this reading waits for goes on for so long that it may have broken off; turns `true` by itself when the time has come. */
+export function useLongMove(error: unknown): boolean {
+  const since = awaitedSince(error);
+  const [, look] = useReducer((turn: number) => turn + 1, 0);
+  useEffect(() => {
+    const left = since === null ? 0 : since + LongMoveMs - Date.now();
+    if (left <= 0) return undefined;
+    const timer = setTimeout(look, left);
+    return () => clearTimeout(timer);
+  }, [since]);
+
+  return since !== null && Date.now() - since >= LongMoveMs;
 }

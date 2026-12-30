@@ -3,6 +3,10 @@ import { Alert, Button, Code, Group, Stack, Text } from '@mantine/core';
 import { EcrApiError } from '@/api/client';
 import { logSuppressedDetail, problemText } from './problemText';
 import { t } from '@/shared/i18n';
+import { isAwaitedMove } from '@/shared/polling/movingReads';
+import { Banner } from './Banner';
+import { useLongMove } from './failedRead';
+import { MovingText } from './MovingText';
 
 /**
  * Technical detail - collapsed, under a disclosure (`X-04`, `X-27`).
@@ -57,7 +61,13 @@ export function ErrorAlert({
   error: unknown;
   onRetry?: (() => void) | undefined;
 }): JSX.Element | null {
+  const longMove = useLongMove(error);
   if (error === null || error === undefined) return null;
+
+  // F380: nothing has failed and nothing is to be done, the page is filled when the move is over (`followMovingReads`). A move that goes on
+  // for minutes may have broken off: then the code, the correlation id and «Retry» below are what the person takes to support.
+  const moving = isAwaitedMove(error);
+  if (moving && !longMove) return <Banner text={<MovingText error={error} />} testId="project-moving" />;
 
   const apiError = error instanceof EcrApiError ? error : null;
   const shown = problemText(error);
@@ -81,7 +91,8 @@ export function ErrorAlert({
           drawn). A stub («no details») would take up space and say nothing,
           and the problem name in the heading is already there - also from the catalog.
         */}
-        {shown.detail !== null && <Text size="sm">{shown.detail}</Text>}
+        {moving && <Text size="sm"><MovingText error={error} /></Text>}
+        {!moving && shown.detail !== null && <Text size="sm">{shown.detail}</Text>}
 
         {apiError !== null && (
           // ⚠ The code and correlation are ALWAYS shown: with them a support request

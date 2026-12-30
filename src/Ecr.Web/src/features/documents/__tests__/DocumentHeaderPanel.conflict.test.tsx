@@ -3,6 +3,7 @@ import { fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { DocumentHeaderPanel } from '@/features/documents/DocumentHeaderPanel';
+import { showWarning } from '@/shared/ui/notify';
 import { unsavedCount } from '@/shared/ui/unsavedSources';
 import { testTheme } from '@/test/render';
 
@@ -21,6 +22,7 @@ import { testTheme } from '@/test/render';
 vi.mock('@/shared/ui/notify', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/ui/notify')>()),
   showDone: vi.fn(),
+  showWarning: vi.fn(),
 }));
 
 const DocumentId = 12;
@@ -132,6 +134,14 @@ afterEach(() => {
 });
 
 describe('AN-104 / D1-04: 409 на шапці не стирає чернетку', () => {
+  it('a typed field that the header no longer has is named with its value', async () => {
+    show(fields('1', '2').slice(0, 1));
+    await editBAndHitConflict();
+
+    await waitFor(() => expect(showWarning).toHaveBeenCalledWith(expect.stringContaining('Field B: 5'), 'header-gone-12'));
+    expect(screen.queryByLabelText('Field B')).toBeNull();
+  });
+
   it('чужа правка ІНШОГО поля: чинне значення приходить, набране лишається, зберегти можна з новою версією', async () => {
     show(fields('9', '2'));
     const { a, b } = await editBAndHitConflict();

@@ -19,6 +19,7 @@ import {
 } from '@mantine/core';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
+import { refuseWhileMoving } from '@/shared/polling/movingReads';
 import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
 import type { RegistryEntryDto, UnitRef } from '@/api/types';
@@ -39,7 +40,7 @@ import { ComparedValue, sentenceWithValues } from '@/shared/ui/ComparedValue';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { keptRead } from '@/shared/ui/keptRead';
 import { partFilter } from '@/shared/ui/listPart';
-import { showDone } from '@/shared/ui/notify';
+import { showDone, showWarning } from '@/shared/ui/notify';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 import { headerFieldRefusal } from './headerFieldRefusal';
 import { HeaderPermitSection } from '@/features/permits/history/HeaderPermitSection';
@@ -138,11 +139,12 @@ function documentHeader(documentId: number): Promise<DocumentHeaderDto> {
  * server rejects with `422`, and with a stale one — `409 ECR-DOC-0409`: two header
  * edits no longer silently overwrite each other.
  */
-function patchDocumentHeader(
+async function patchDocumentHeader(
   documentId: number,
   fields: readonly PatchHeaderField[],
   baseVersion: string,
 ): Promise<DocumentHeaderDto> {
+  refuseWhileMoving(documentId);
   return apiFetch<DocumentHeaderDto>(`/api/v1/documents/${String(documentId)}/header`, {
     method: 'PATCH',
     body: JSON.stringify({
@@ -231,7 +233,7 @@ function mergeAfterConflict(
   base: readonly DocumentHeaderField[],
   fresh: readonly DocumentHeaderField[],
   mine: Draft,
-): { draft: Draft; conflicts: HeaderConflict[] } {
+): { draft: Draft; conflicts: HeaderConflict[]; gone: DocumentHeaderField[] } {
   const baseByCode = new Map(base.map((field) => [field.code, field] as const));
   const freshDraft = draftOf(fresh);
   const draft: Draft = { ...freshDraft };
@@ -254,7 +256,11 @@ function mergeAfterConflict(
     }
   }
 
-  return { draft, conflicts };
+  // Changed by the person, but the header has no such field any more (the project was moved to another version): it has no place in the form.
+  const kept = new Set(fresh.map((field) => field.code));
+  const gone = base.filter((field) => !kept.has(field.code) && !sameHeaderValue(field, effectiveValueOf(field, mine[field.code]), field.value));
+
+  return { draft, conflicts, gone };
 }
 
 /** /** A field value in a conflict row: empty — as a word, not as an empty space. */
@@ -713,6 +719,10 @@ export function DocumentHeaderPanel({
         setSeed({ documentId, dto: fresh.data });
         setDraft(merged.draft);
         setHeaderConflict(merged.conflicts);
+        if (merged.gone.length > 0) {
+          const values = merged.gone.map((field) => `${localized(field.label)}: ${conflictValueText(field, draft[field.code], readable)}`);
+          showWarning(t('document.header.goneFields', { fields: values.join('; ') }), `header-gone-${String(documentId)}`);
+        }
       }
     },
   });
