@@ -68,7 +68,7 @@ public sealed partial class RestoreYearTests
             var first = await Task.WhenAny(restore, Task.Delay(TimeSpan.FromSeconds(60)));
             var waited = first != restore;
             var waitsFor = waited
-                ? await ScalarAsync<string>($"SELECT ISNULL((SELECT TOP (1) SUBSTRING(t.text, r.statement_start_offset / 2 + 1, 90) FROM sys.dm_exec_requests r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) t WHERE r.blocking_session_id = {editor.ServerProcessId}), N'?')")
+                ? await ScalarAsync<string>($"SELECT ISNULL((SELECT TOP (1) CONCAT(OBJECT_NAME(p.object_id), N', index ', p.index_id, N', ', r.wait_type) FROM sys.dm_exec_requests r LEFT JOIN sys.partitions p ON r.wait_resource LIKE CONCAT(N'KEY: ', DB_ID(), N':', p.hobt_id, N' (%') WHERE r.blocking_session_id = {editor.ServerProcessId}), N'?')")
                 : string.Empty;
             await RunAsync(editor, "COMMIT;");
             var failure = await Assert.ThrowsAsync<SqlException>(() => restore);
