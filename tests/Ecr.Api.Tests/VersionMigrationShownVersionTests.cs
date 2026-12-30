@@ -165,6 +165,7 @@ public sealed class VersionMigrationShownVersionTests(SqlServerFixture sql)
         var row = await RowVersionAsync(client, s, "ADDED").ConfigureAwait(true);
 
         await MigrateFromAsync(app, s, later.PeriodKey.Value, renames: null).ConfigureAwait(true);
+        await WaitReadableAsync(client, s).ConfigureAwait(true);
 
         using var kept = await SaveCellAsync(client, s, "ADDED", row, 7m, s.Doc.TemplateVersionId).ConfigureAwait(true);
         Assert.True(kept.StatusCode == HttpStatusCode.OK, await kept.Content.ReadAsStringAsync().ConfigureAwait(true));
@@ -306,6 +307,28 @@ public sealed class VersionMigrationShownVersionTests(SqlServerFixture sql)
     {
         using var moved = await PostAsync(client, s, "Safe", dryRun: false).ConfigureAwait(false);
         Assert.True(moved.StatusCode == HttpStatusCode.OK, $"Move: {moved.StatusCode}: {await moved.Content.ReadAsStringAsync().ConfigureAwait(false)}");
+
+        await WaitReadableAsync(client, s).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// Waits until the document can be read after a move: the set of the projects being moved is refreshed every two seconds
+    /// (<c>MigratingProjectsRefresher</c>), so a request right after the move may still be refused as «being changed».
+    /// </summary>
+    private static async Task WaitReadableAsync(HttpClient client, Scenario s)
+    {
+        var header = Address(s, "header");
+        for (var left = 50; ; left--)
+        {
+            using var read = await client.GetAsync(header).ConfigureAwait(false);
+            if (read.StatusCode != HttpStatusCode.Conflict)
+            {
+                return;
+            }
+
+            Assert.True(left > 0, $"Still refused after the move: {await read.Content.ReadAsStringAsync().ConfigureAwait(false)}");
+            await Task.Delay(200).ConfigureAwait(false);
+        }
     }
 
     /// <summary>The save of C2 as the page sends it; without <paramref name="shown"/> — as a client that knows nothing about versions.</summary>
