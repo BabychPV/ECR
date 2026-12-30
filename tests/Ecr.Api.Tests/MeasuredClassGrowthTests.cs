@@ -40,7 +40,8 @@ public sealed class MeasuredClassGrowthTests(SqlServerFixture sql)
         }
         finally
         {
-            await using var shrink = new SqlCommand("DBCC SHRINKFILE (@file, 8) WITH NO_INFOMSGS", connection);
+            const string Shrink = "DECLARE @sql nvarchar(max) = N'DBCC SHRINKFILE (' + QUOTENAME(@file) + N', 8) WITH NO_INFOMSGS'; EXEC (@sql);";
+            await using var shrink = new SqlCommand(Shrink, connection);
             shrink.Parameters.AddWithValue("@file", file);
             await shrink.ExecuteNonQueryAsync();
         }
