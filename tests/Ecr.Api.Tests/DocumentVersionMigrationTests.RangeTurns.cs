@@ -67,7 +67,7 @@ public sealed partial class DocumentVersionMigrationTests
         }
         else
         {
-            var lost = await Assert.ThrowsAsync<SqlException>(() => move).ConfigureAwait(true);
+            var lost = await Assert.ThrowsAsync<SqlException>(() => move.WaitAsync(TimeSpan.FromSeconds(30))).ConfigureAwait(true);
             Assert.Equal(1205, lost.Number);
             await RunAsync(other, "ROLLBACK").ConfigureAwait(true);
         }
@@ -272,7 +272,7 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>The connection of the ranges goes back to the pool with the usual priority: the next request on it is a person's.</summary>
-    /// <remarks>MUTATION: no <c>PriorityReset</c> - a session with -5 is left in the pool, red.</remarks>
+    /// <remarks>MUTATION: the priority set on the connection, not in the command of the range - a session with -5 is left in the pool, red.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

@@ -1257,7 +1257,6 @@ public sealed partial class DocumentVersionMigrationStore(
             await using (var heavy = new SqlConnection(connectionString))
             {
                 await heavy.OpenAsync(ct).ConfigureAwait(false);
-                await using var priority = new PriorityReset(heavy); // left before the connection goes back to the pool
 
                 // ⛔ Взаємне виключення важкої частини: оренда в маркері (власник + строк). Другий запуск тієї ж цілі (реклейм
                 // задачі, синхронний шлях) не входить, доки оренда не минула; після збою оренда знімається одразу
@@ -1473,7 +1472,8 @@ public sealed partial class DocumentVersionMigrationStore(
     /// UPDATE takes a U lock on each key that it reads. Two migrations of one period at once each kept own keys and asked for a key of the
     /// other (error 1205). The lock is taken before any key and ends with the transaction of the range, so nobody waits for it while
     /// holding a key of a range. In a deadlock with any other writer (a person's edit) the range is the victim, whatever it has written,
-    /// and is repeated (<see cref="RangeDeadlockRepeats"/>). <see cref="PriorityReset"/> takes the priority back.
+    /// and is repeated (<see cref="RangeDeadlockRepeats"/>). The priority is set in
+    /// the command itself, a parameterised one, so it ends with the command and never reaches the pool.
     /// </remarks>
     private const string RangeTurnSql = """
         SET DEADLOCK_PRIORITY LOW;
@@ -1506,24 +1506,6 @@ public sealed partial class DocumentVersionMigrationStore(
         if (await command.ExecuteNonQueryAsync(ct).ConfigureAwait(false) == 0)
         {
             throw MigrationRunning(projectId);
-        }
-    }
-
-    /// <summary>Gives the connection of the ranges its usual deadlock priority back, after an error too.</summary>
-    private sealed class PriorityReset(SqlConnection connection) : IAsyncDisposable
-    {
-        public async ValueTask DisposeAsync()
-        {
-            try
-            {
-                await using var command = connection.CreateCommand();
-                command.CommandText = "SET DEADLOCK_PRIORITY NORMAL;";
-                await command.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
-            }
-            catch (Exception e) when (e is SqlException or InvalidOperationException)
-            {
-                // The connection is broken: the pool drops it, and the first error must not be hidden.
-            }
         }
     }
 
