@@ -177,6 +177,65 @@ public sealed class SourceCascadePendingGateQuartzTests(SqlServerFixture sql)
         Assert.False(await PendingAsync(w, w.Consumer));
     }
 
+    /// <summary>
+    /// The table of the delayed jobs is not nearly empty: a big change leaves hundreds in it. One more waiting recalculation of another document costs the
+    /// gate the reading of its stored row, not a search for its job. (Every live job is opened once anyway, some ten pages each, as before the stored rows.)
+    /// </summary>
+    /// <param name="closed">Their process is gone, and their rows are closed.</param>
+    /// <remarks>Mutation: the job of every stored recalculation is sought, as before - some 3,000 pages for a thousand: red.</remarks>
+    [Theory]
+    [Trait("Finding", "F374")]
+    [InlineData(false)]
+    [InlineData(true)]
+    public async Task A_thousand_waiting_recalculations_of_others_cost_the_gate_little(bool closed)
+    {
+        const int count = 1000;
+        var w = await ArrangeAsync();
+        await using var db = Context();
+        await db.PendingDelayedJobs.ExecuteDeleteAsync();
+        var state = closed ? "Failed" : "Queued";
+        var start = $"{nameof(IRecalculationJob)}~doc{w.Other.DocumentId}-p202601-auto~";
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO itg.JobProgress (JobId, JobCode, [State], [Percent], DocumentId, CreatedAt, UpdatedAt, StartedAt, HeartbeatAt)
+            SELECT TOP ({count}) {start} + REPLACE(LOWER(CONVERT(nvarchar(36), NEWID())), N'-', N''), {JobListKinds.RecalculationJobCode}, {state}, 0, {w.Other.DocumentId}, SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME() FROM sys.all_columns;
+            """);
+        try
+        {
+            await CostAsync();
+            var (before, _) = await CostAsync();
+            Assert.Equal(count, await db.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO itg.PendingDelayedJob (JobId, JobCode, Payload, DueAt, Revision, CreatedAt)
+                SELECT JobId, JobCode, REPLICATE(N'x', 300), SYSUTCDATETIME(), 0, SYSUTCDATETIME()
+                  FROM itg.JobProgress WHERE DocumentId = {w.Other.DocumentId} AND JobId LIKE {start + "%"};
+                """));
+            await CostAsync();
+            var (pages, elapsed) = await CostAsync();
+            Assert.True(
+                pages - before < 400,
+                $"{pages - before} pages more for {count} stored recalculations ({before} without them), {elapsed.TotalMilliseconds:F1} ms.");
+        }
+        finally
+        {
+            await db.PendingDelayedJobs.ExecuteDeleteAsync();
+            await db.JobProgresses.Where(p => p.DocumentId == w.Other.DocumentId).ExecuteDeleteAsync();
+        }
+
+        async Task<(long Pages, TimeSpan Elapsed)> CostAsync()
+        {
+            await db.Database.OpenConnectionAsync();
+            var from = await PagesAsync();
+            var clock = System.Diagnostics.Stopwatch.StartNew();
+            Assert.False(await PendingAsync(w, w.Consumer, context: db));
+            var elapsed = clock.Elapsed;
+            return (await PagesAsync() - from, elapsed);
+        }
+
+        Task<long> PagesAsync()
+            => db.Database.SqlQueryRaw<long>("SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").SingleAsync();
+    }
+
     // ───────────────────────────── допоміжне ─────────────────────────────
 
     private sealed record World(TestDocument Consumer, TestDocument Other, TestDocument Source, int EdgeKey, int ConsumerTemplateId, int SourceTemplateId, int Year);
@@ -232,7 +291,7 @@ public sealed class SourceCascadePendingGateQuartzTests(SqlServerFixture sql)
             consumer.PeriodKey.Value / 100);
     }
 
-    private async Task<bool> PendingAsync(World w, TestDocument document, IReadOnlyCollection<int>? autoBindings = null)
+    private async Task<bool> PendingAsync(World w, TestDocument document, IReadOnlyCollection<int>? autoBindings = null, EcrDbContext? context = null)
     {
         var graph = Substitute.For<IDependencyGraphProvider>();
         graph.GetAsync(Arg.Any<CancellationToken>()).Returns(new DependencyGraphSnapshot(
@@ -240,7 +299,8 @@ public sealed class SourceCascadePendingGateQuartzTests(SqlServerFixture sql)
             [new TemplateDependency(w.SourceTemplateId, w.ConsumerTemplateId, new PeriodScope(PeriodScopeKind.Year, 0), true, false)],
             [], [], []));
 
-        await using var db = Context();
+        await using var own = Context();
+        var db = context ?? own;
         var bindings = autoBindings ?? [w.EdgeKey];
         var gate = new SourceCascadePendingGate(db, gateCache: null, graph)
         {

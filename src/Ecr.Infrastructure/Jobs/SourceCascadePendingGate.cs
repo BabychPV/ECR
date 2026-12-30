@@ -113,15 +113,16 @@ public sealed partial class SourceCascadePendingGate(
         """;
 
     // The delayed recalculations whose process is gone, as rows `q` (F374): their rows are closed first and queued again after it, and in between the
-    // month still waits. Read in the same statement as the live jobs, so none is missed on its way from here to there. The table is empty nearly always.
-    private const string LostJobsSql = """
+    // month still waits. Read in the same statement as the live jobs, so none is missed on its way from here to there. The table holds every delayed job of
+    // the queue in memory, hundreds after a big change: `jobs` says which rows are looked at before the row of any job is sought.
+    private static string LostJobsSql(string jobs) => """
         (SELECT j.JobId, j.JobCode, j.TargetKey, j.Lane, N'Queued' AS [State], w.Payload, j.DocumentId
            FROM itg.PendingDelayedJob AS w
           CROSS APPLY (SELECT TOP (1) p.JobId, p.JobCode, p.TargetKey, p.Lane, p.DocumentId
                          FROM itg.JobProgress AS p WITH (FORCESEEK (PK_JobProgress (JobId)))
                         WHERE p.JobId = w.JobId AND p.[State] = 'Failed' AND p.Attempt IS NULL) AS j
-          WHERE w.JobCode = @recalcCode)
-        """;
+          WHERE w.JobCode = @recalcCode AND
+        """ + " " + jobs + ")";
 
     // ✎ Огляд b11-2 (A, урок 498: звужуємо лише БУДІННЯ, ТРИМАННЯ — завжди консервативне): УСІ живі задачі перерахунку й
     // формул документа — будь-яка ціль (каскад, залежні, натискання, -auto, -dependents-approved, прохід читача, задача формул
@@ -145,7 +146,7 @@ public sealed partial class SourceCascadePendingGate(
            AND (q.JobCode IN (@recalcCode, @formulaCode) OR e.Tk LIKE @recalcLike OR e.Tk LIKE @formulaLike
                 OR (e.Tk LIKE @refreshLike AND q.CreatedAt > DATEADD(MINUTE, -@refreshMinutes, SYSUTCDATETIME())))
         """ + (inMemory
-            ? "\nUNION ALL\nSELECT N'R', e.Tk, q.[State], q.Payload, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL\n  FROM " + LostJobsSql + " AS q\n"
+            ? "\nUNION ALL\nSELECT N'R', e.Tk, q.[State], q.Payload, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL\n  FROM " + LostJobsSql("w.JobId LIKE @recalcLike") + " AS q\n"
                 + EffectiveTarget + "\n WHERE q.DocumentId = @doc"
             : "") + "\n" + """
         UNION ALL
@@ -288,25 +289,31 @@ public sealed partial class SourceCascadePendingGate(
         .Replace(
             "{lost}",
             inMemory
-                ? " UNION ALL SELECT l.JobId, l.JobCode, l.TargetKey, l.Lane, l.[State], l.Payload, l.DocumentId FROM " + LostJobsSql + " AS l WHERE l.DocumentId = sd.Id"
+                ? " UNION ALL SELECT l.JobId, l.JobCode, l.TargetKey, l.Lane, l.[State], l.Payload, l.DocumentId FROM "
+                    + LostJobsSql("w.JobId LIKE CONCAT(N'{recalcOf}', sd.Id, N'-%')") + " AS l WHERE l.DocumentId = sd.Id"
                 : "",
             StringComparison.Ordinal)
         .Replace("{effective}", EffectiveTarget, StringComparison.Ordinal)
+        .Replace("{recalcOf}", AnyRecalcLike[..^1], StringComparison.Ordinal)
         .Replace("{recalc}", AnyRecalcLike, StringComparison.Ordinal)
         .Replace("{formula}", AnyFormulaLike, StringComparison.Ordinal);
 
     // `V` - some other document between the first and the last possible source has a live job: then the chosen sources are found and asked for
     // (DocumentLinksSql). The range may hold documents that are no source; that costs a second reading, never an answer.
-    private const string AnyDocumentJobSql = """
+    private static string AnyDocumentJobSql(bool inMemory) => """
         SELECT N'V', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL
          WHERE @t IS NOT NULL
-           AND EXISTS (SELECT 1 FROM itg.JobProgress AS q WITH (INDEX(IX_JobProgress_Document_Active), FORCESEEK)
+           AND (EXISTS (SELECT 1 FROM itg.JobProgress AS q WITH (INDEX(IX_JobProgress_Document_Active), FORCESEEK)
                         WHERE q.DocumentId BETWEEN @firstSource AND @lastSource AND q.DocumentId IS NOT NULL AND q.DocumentId <> @doc
                           AND q.[State] IN ('Queued', 'Running'))
-        """;
+        """ + (inMemory
+            ? "\n                OR EXISTS (SELECT 1 FROM " + LostJobsSql(MayBeOfASourceSql) + " AS q WHERE q.DocumentId BETWEEN @firstSource AND @lastSource AND q.DocumentId <> @doc)"
+            : "") + ")";
 
-    private const string AnyLostJobSql = "SELECT N'V', NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL\n WHERE @t IS NOT NULL AND EXISTS (SELECT 1 FROM "
-        + LostJobsSql + " AS q WHERE q.DocumentId BETWEEN @firstSource AND @lastSource AND q.DocumentId <> @doc)";
+    // The document in the name of the job, `{type}~doc{id}-...`; a name without one is not decided here.
+    private static readonly string MayBeOfASourceSql = string.Create(
+        System.Globalization.CultureInfo.InvariantCulture,
+        $"(w.JobId NOT LIKE N'{AnyRecalcLike}' OR ISNULL(TRY_CAST(SUBSTRING(w.JobId, {AnyRecalcLike.Length}, NULLIF(CHARINDEX(N'-', w.JobId, {AnyRecalcLike.Length}), 0) - {AnyRecalcLike.Length}) AS bigint), @firstSource) BETWEEN @firstSource AND @lastSource)");
 
     // The possible sources: documents of the project with a template of their own that is a source in the graph, and those without one when
     // the template of the project is. The index of the templates has the project in its key and the document at its end: only the documents asked for are
@@ -367,7 +374,7 @@ public sealed partial class SourceCascadePendingGate(
                 "IX_JobProgress_State_UpdatedAt",
                 "q.[State] IN ('Queued', 'Running') AND q.TargetKey IS NULL AND q.Lane IS NULL AND e.Tk IS NOT NULL", inMemory: true) + "\nUNION ALL\n"
             : "")
-        + AnyDocumentJobSql + (inMemory ? "\nUNION ALL\n" + AnyLostJobSql : "")
+        + AnyDocumentJobSql(inMemory)
 
         // Kind K: keys of live project jobs (JobId in the payload column); their payload is read only when the consumer has sources.
         + "\nUNION ALL\nSELECT N'K', keys.TargetKey, keys.[State], keys.JobId, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL, NULL\n  FROM (\n"
