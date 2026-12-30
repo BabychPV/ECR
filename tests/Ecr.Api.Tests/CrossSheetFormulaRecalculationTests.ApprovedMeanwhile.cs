@@ -38,6 +38,9 @@ public sealed partial class CrossSheetFormulaRecalculationTests
         using var app = new EcrApiFactory(sql) { ExtraServices = services => StepAtSheetLock.Register(services, step) };
         using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
         await CalculateSumReadByCAsync(app, client, s, c, ofHeader.Id).ConfigureAwait(true);
+
+        // The numbers are there before the job of the edit has ended, and while it is open the submission is refused for that (ownRecalculationPending).
+        await DocumentRecalculationWait.UntilSettledAsync(app, s.Document.DocumentId, s.PeriodKey).ConfigureAwait(true);
         await ChangeInputUnseenAsync(s, from: 10m, to: 20m).ConfigureAwait(true);
 
         step.Arm(() => ApproveSheetBAsync(s));
