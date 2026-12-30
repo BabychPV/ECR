@@ -79,6 +79,7 @@ public sealed partial class DocumentVersionMigrationTests
         await CompleteMoveAsync(a, plan).ConfigureAwait(true);
         Assert.Equal(a.TargetVersionId, await ProjectVersionAsync(a).ConfigureAwait(true));
         Assert.Equal(before, await AggregatesAsync(a).ConfigureAwait(true));
+        await FreeRowsAsync(a, b).ConfigureAwait(true);
     }
 
     /// <summary>
@@ -122,6 +123,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.True(edits >= 20, $"Only {edits} edits.");
         Assert.True(watch.Seen >= 1, "The watch saw no range.");
         Assert.Equal(a.TargetVersionId, await ProjectVersionAsync(a).ConfigureAwait(true));
+        await FreeRowsAsync(a, b).ConfigureAwait(true);
     }
 
     /// <summary>Ten rows of another project lie before each own one: a range reads only the cells of its own rows, whether it moves rows or removes them.</summary>
@@ -160,6 +162,7 @@ public sealed partial class DocumentVersionMigrationTests
         var changes = plans.Steps.Where(x => x.Table == "TableRow" && x.Statement.StartsWith("UPDATE", StringComparison.Ordinal)).ToList();
         Assert.Contains(changes, x => x.Rows == range);
         Assert.All(changes, x => Assert.True(x.Rows <= range, x.ToString()));
+        await FreeRowsAsync(a, b).ConfigureAwait(true);
     }
 
     /// <summary>The values of the search index of other documents between the own ones are not read either.</summary>
@@ -250,6 +253,32 @@ public sealed partial class DocumentVersionMigrationTests
         }
 
         public void Dispose() => _subscriptions.ForEach(s => s.Dispose());
+    }
+
+    /// <summary>
+    /// Deletes the rows of the documents with all they hold: the tests here write tens of thousands, and the files of the shared
+    /// database have a limit (<see cref="SharedDataCleanup"/>).
+    /// </summary>
+    private async Task FreeRowsAsync(params Scenario[] scenarios)
+    {
+        await using var connection = await OpenAsync().ConfigureAwait(false);
+        foreach (var s in scenarios)
+        {
+            await RunAsync(connection, string.Create(CultureInfo.InvariantCulture, $"""
+                DECLARE @some TABLE (Id bigint NOT NULL PRIMARY KEY);
+                WHILE 1 = 1
+                BEGIN
+                    DELETE @some;
+                    INSERT @some (Id) SELECT TOP (5000) Id FROM doc.TableRow WHERE PeriodKey = {s.Doc.PeriodKey.Value} AND TableInstanceId = {s.Doc.TableInstanceId};
+                    IF @@ROWCOUNT = 0 BREAK;
+                    DELETE x FROM @some i JOIN doc.CellStyle x ON x.PeriodKey = {s.Doc.PeriodKey.Value} AND x.TableRowId = i.Id OPTION (RECOMPILE);
+                    DELETE x FROM @some i JOIN doc.CellFormulaOverride x ON x.PeriodKey = {s.Doc.PeriodKey.Value} AND x.TableRowId = i.Id OPTION (RECOMPILE);
+                    DELETE x FROM @some i JOIN doc.CellValue x ON x.PeriodKey = {s.Doc.PeriodKey.Value} AND x.TableRowId = i.Id OPTION (RECOMPILE);
+                    DELETE x FROM @some i JOIN doc.TableRow x ON x.PeriodKey = {s.Doc.PeriodKey.Value} AND x.Id = i.Id OPTION (RECOMPILE);
+                    CHECKPOINT;
+                END;
+                """)).ConfigureAwait(false);
+        }
     }
 
     /// <summary>Own rows of two row definitions in turn and ten times as many of the other project, two cells in each row.</summary>

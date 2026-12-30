@@ -90,6 +90,7 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(before, await TableLocksAsync().ConfigureAwait(true));
         Assert.True(stats.Where(x => x.Kind == "cells").Sum(x => x.Rows) >= rows * 4L, "The ranges moved too little.");
         Assert.True(stats.Where(x => x.Kind == "index").Sum(x => x.Rows) >= 3_000, "The ranges of the index moved too little.");
+        await FreeRowsAsync(s).ConfigureAwait(true);
     }
 
     /// <summary>A move that began with bounds of another size goes on from its watermark: nothing is moved twice, nothing is left out.</summary>

@@ -123,6 +123,7 @@ public sealed partial class DocumentVersionMigrationTests
             Assert.Equal(before, (await AggregatesAsync(a).ConfigureAwait(true), await AggregatesAsync(b).ConfigureAwait(true)));
             Assert.Equal(a.TargetVersionId, await ProjectVersionAsync(a).ConfigureAwait(true));
             Assert.Equal(b.TargetVersionId, await ProjectVersionAsync(b).ConfigureAwait(true));
+            await FreeRowsAsync(a, b).ConfigureAwait(true);
         }
 
         Assert.True(watch.Seen >= rounds * 2 * (rowsOfEach / rangeCells), $"The watch saw {watch.Seen} ranges.");
