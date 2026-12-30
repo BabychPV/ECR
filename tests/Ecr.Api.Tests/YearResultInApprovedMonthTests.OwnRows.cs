@@ -96,6 +96,12 @@ public sealed partial class YearResultInApprovedMonthTests
 
         /// <summary>As <see cref="Script"/>, and formulas make a number of May and the total of the year of what the methodologies of the months show.</summary>
         ScriptUnderTotals,
+
+        /// <summary>
+        /// As <see cref="Script"/>, and a table of the sheet in which each month has rows of its own adds up what methodologies make of the rows for January and
+        /// for May.
+        /// </summary>
+        ScriptAndSumInOwnTable,
     }
 
     /// <summary>
@@ -158,7 +164,7 @@ public sealed partial class YearResultInApprovedMonthTests
     /// <summary>
     /// The other side: the months share the rows, or May comes by them another way. May stays named. Mutation: <c>KeepsRowsByMonth</c> doesn't ask for
     /// the layout, or <c>SeesOtherMonthsAsync</c> doesn't follow what is made of the rows (by methodologies, formulas, relations), or takes a formula of
-    /// which nothing is known for one that reads nothing - red.
+    /// which nothing is known for one that reads nothing, or a sum in a table with rows of each month for a total of the year - red.
     /// </summary>
     /// <remarks>Rows that the months share and a formula of an approved month reads can be neither deleted nor changed over HTTP: nothing to mark.</remarks>
     /// <param name="layout">Layout of the table.</param>
@@ -181,6 +187,7 @@ public sealed partial class YearResultInApprovedMonthTests
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughFormulaOfYear, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptAndFormulaOfYear, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptAndFormulaOfMonth, OfJanuary.Added)]
+    [InlineData(TableLayoutKind.Static, Way.ScriptAndSumInOwnTable, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptAndFormulaOfRelation, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptAndTwoRelations, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughRelation, OfJanuary.Added)]
@@ -587,6 +594,27 @@ public sealed partial class YearResultInApprovedMonthTests
                 await context.SaveChangesAsync();
                 await AddFormulaOfRowsAsync(
                     context, w, ofOther, $"SUM([{sheetCode}].[{first}].[WHERE [OFMAY] >= 0].[OFMAY])", w.Doc.TableDefId, other.Id, kind: 0, month: null);
+                goto default;
+            case Way.ScriptAndSumInOwnTable:
+                var sums = await w.Builder.AddTableAsync(w.Doc with { SheetDefId = sheetId }, TableLayoutKind.Static, monthColumns: 0, columnCount: 1, rowCount: 1);
+                for (var m = 2; m <= Months; m++)
+                {
+                    await w.Builder.AddPeriodInstanceAsync(sums, new PeriodKey(Period(m)));
+                }
+
+                var (x1, x5) = (new ColumnDef(w.Doc.TableDefId, EcrCode.Create("W_M01"), Name("W"), 65, CellDataType.Calculated),
+                    new ColumnDef(w.Doc.TableDefId, EcrCode.Create("W_M05"), Name("W"), 66, CellDataType.Calculated));
+                x1.SetMonth(true, 1);
+                x5.SetMonth(true, 5);
+                var sumOfBoth = new ColumnDef(sums.TableDefId, EcrCode.Create("BOTH"), Name("Both"), 20, CellDataType.Formula);
+                context.ColumnDefs.AddRange(x1, x5, sumOfBoth);
+                await context.SaveChangesAsync();
+                await PublishAsync(context, $"rows from {first};\ntable Src = {code};\noutput A: kg = {made};", "A", x1);
+                await PublishAsync(context, $"rows from {first};\ntable Src = {code};\noutput B: kg = {made};", "B", x5);
+                var ofFirstTable = $"[{sheetCode}].[{first}].[WHERE";
+                await AddFormulaOfRowsAsync(
+                    context, w, sumOfBoth, $"SUM({ofFirstTable} [W_M01] >= 0].[W_M01]) + SUM({ofFirstTable} [W_M05] >= 0].[W_M05])", w.Doc.TableDefId, x1.Id,
+                    kind: 0, month: null, alsoColumnDefId: x5.Id);
                 goto default;
             case Way.ScriptThroughRelation:
             case Way.ScriptAndFormulaOfRelation:
