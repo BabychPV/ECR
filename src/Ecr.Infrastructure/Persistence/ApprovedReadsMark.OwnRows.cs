@@ -19,9 +19,8 @@ internal static partial class ApprovedReadsMark
     /// another month counts (<see cref="YearApprovalsAsync"/>).
     /// </summary>
     /// <param name="table">Table in the version of the approved month.</param>
-    /// <param name="approvals">Which sheets are of a year.</param>
-    private static bool KeepsRowsByMonth(TableDef table, RowApprovals approvals)
-        => table.LayoutKind == TableLayoutKind.Static && approvals.YearSheets.Contains(table.SheetDefId);
+    /// <param name="ofYear">The version keeps one table for the year.</param>
+    private static bool KeepsRowsByMonth(TableDef table, bool ofYear) => ofYear && table.LayoutKind == TableLayoutKind.Static;
 
     /// <summary><see cref="KeepsRowsByMonth"/> for a changed column.</summary>
     /// <param name="version">Version of the approved month.</param>
@@ -31,7 +30,7 @@ internal static partial class ApprovedReadsMark
     /// <returns>Its table; <c>null</c> - the months share the rows, or it is not known.</returns>
     private static TableDef? TableWithRowsByMonth(VersionReads version, int columnDefId, bool sinceChange, RowApprovals approvals)
         => sinceChange && version.Columns.Find(c => c.Id == columnDefId) is { } column
-           && version.Tables.Find(t => t.Id == column.TableDefId) is { } table && KeepsRowsByMonth(table, approvals)
+           && version.Tables.Find(t => t.Id == column.TableDefId) is { } table && KeepsRowsByMonth(table, approvals.IsOfYear(table))
             ? table
             : null;
 

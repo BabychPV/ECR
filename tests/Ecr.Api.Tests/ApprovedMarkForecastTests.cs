@@ -9,6 +9,7 @@ using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -63,14 +64,7 @@ public sealed partial class ApprovedMarkForecastTests(SqlServerFixture sql)
 
         var named = await NamedAsync(w).ConfigureAwait(true);
         await MigrateFromMonthAsync(w).ConfigureAwait(true);
-        await using (var scope = w.App.Services.CreateAsyncScope())
-        {
-            var service = scope.ServiceProvider.GetRequiredService<RecalculationService>();
-            foreach (var month in new[] { March, April })
-            {
-                await service.RecalculateAllAsync(w.DocumentId, new PeriodKey(month), CancellationToken.None, writeSubmitted: true).ConfigureAwait(true);
-            }
-        }
+        await CalculateAsync(w, new[] { March, April }).ConfigureAwait(true);
 
         Assert.Equal(expected, string.Join(';', named.Select(m => $"{m.Sheet}|{m.PeriodKey}")));
         var marked = await MarkedAsync(w).ConfigureAwait(true);
@@ -133,6 +127,23 @@ public sealed partial class ApprovedMarkForecastTests(SqlServerFixture sql)
         return [.. named.Select(m => (m.Sheet == w.S.Doc.SheetCode ? "MAIN" : m.Sheet, m.PeriodKey))];
     }
 
+    /// <summary>Calculates the months. The move has queued a calculation of its own: with the lock of the document the two do not write at once.</summary>
+    private static async Task CalculateAsync(FromMonthWorld w, IEnumerable<int> months)
+    {
+        await using var scope = w.App.Services.CreateAsyncScope();
+        var held = await RecalculationDocumentLock
+            .AcquireAsync(scope.ServiceProvider.GetRequiredService<EcrDbContext>(), w.DocumentId, TimeSpan.FromMinutes(1), CancellationToken.None).ConfigureAwait(false);
+        Assert.NotNull(held);
+        await using (held.ConfigureAwait(false))
+        {
+            var service = scope.ServiceProvider.GetRequiredService<RecalculationService>();
+            foreach (var month in months)
+            {
+                await service.RecalculateAllAsync(w.DocumentId, new PeriodKey(month), CancellationToken.None, writeSubmitted: true).ConfigureAwait(false);
+            }
+        }
+    }
+
     /// <summary>The approved months that are out of date: what they read has changed, or a number of theirs would be another one today.</summary>
     private async Task<IEnumerable<int>> MarkedAsync(FromMonthWorld w)
     {
@@ -165,7 +176,10 @@ public sealed partial class ApprovedMarkForecastTests(SqlServerFixture sql)
         return $"reads: {string.Join("; ", reads)}\nown: {string.Join("; ", own)}\njournal: {string.Join("; ", journal)}";
     }
 
-    private async Task AddCalculationAsync(FromMonthWorld w, bool otherFormula, int mainApproved, int readerApproved)
+    private Task AddCalculationAsync(FromMonthWorld w, bool otherFormula, int mainApproved, int readerApproved)
+        => AddCalculationAsync(w, otherFormula, mainApproved == 0 ? [] : [mainApproved], [readerApproved], [March, April]);
+
+    private async Task AddCalculationAsync(FromMonthWorld w, bool otherFormula, int[] mainApproved, int[] readerApproved, int[] readerMonths)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var source = await AddToVersionAsync(db, w.SourceVersionId, w.S.Doc.SheetDefId, w.S.Doc.TableDefId, w.S.Doc.ColumnDefIds[1], "6 * 7")
@@ -193,15 +207,19 @@ public sealed partial class ApprovedMarkForecastTests(SqlServerFixture sql)
         var document = await db.Documents.Include(d => d.Sheets).SingleAsync(d => d.Id == w.DocumentId).ConfigureAwait(false);
         document.IncludeSheet(source.Sheet);
         await db.SaveChangesAsync().ConfigureAwait(false);
-        foreach (var month in new[] { March, April })
+        foreach (var month in readerMonths)
         {
             await PutSharedAsync(db, w.DocumentId, source, month, [new SharedCell(month, ReaderRow, null, Calculated: 3m)]).ConfigureAwait(false);
         }
 
-        Approve(db, w, source.Sheet, readerApproved);
-        if (mainApproved != 0)
+        foreach (var month in readerApproved)
         {
-            Approve(db, w, w.S.Doc.SheetDefId, mainApproved);
+            Approve(db, w, source.Sheet, month);
+        }
+
+        foreach (var month in mainApproved)
+        {
+            Approve(db, w, w.S.Doc.SheetDefId, month);
         }
 
         await db.SaveChangesAsync().ConfigureAwait(false);

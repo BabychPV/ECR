@@ -294,7 +294,7 @@ internal static partial class ApprovedReadsMark
                 && (change.PeriodKey != target.PeriodKey || table.SheetDefId != target.SheetDefId)
                 && (change.SheetCopyId is not { } copy || copy == (table.SheetDefId == target.SheetDefId ? target.SheetCopyId ?? 0 : 0))
                 && ShowsOtherRows(change, table, target.PeriodKey, approvals)
-                && formulas.ReadsRows(target, table.Id, change.PeriodKey % 100, routed, change.ByMonth && KeepsRowsByMonth(table, approvals)))
+                && formulas.ReadsRows(target, table.Id, change.PeriodKey % 100, routed, change.ByMonth && KeepsRowsByMonth(table, approvals.IsOfYear(table))))
             {
                 first = change.At;
             }
