@@ -83,7 +83,8 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>
-    /// A person edits another project without a pause while the project moves, the row and then its cells: neither side ever loses a deadlock.
+    /// A person changes filled cells of another project without a pause while the project moves, the row and then its cells: neither side loses a
+    /// deadlock. Filling EMPTY cells is another matter, see <see cref="Empty_cells_filled_next_to_moved_rows_are_all_there"/>.
     /// </summary>
     /// <remarks>MUTATION: the statements over the bounds of the range again - victims, red.</remarks>
     [Theory]
@@ -92,7 +93,7 @@ public sealed partial class DocumentVersionMigrationTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "ФВ-7.5")]
-    public async Task An_edit_in_another_project_and_a_range_never_meet_in_a_deadlock(int rangeCells)
+    public async Task An_edit_of_filled_cells_in_another_project_meets_no_range_in_a_deadlock(int rangeCells)
     {
         var (a, rowsA) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
         var (b, _) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
@@ -157,6 +158,7 @@ public sealed partial class DocumentVersionMigrationTests
         await new DocumentVersionMigrationStore(db) { RangeCells = range * 2 }
             .MoveDataAsync(a.Doc.ProjectId, a.TargetVersionId, plan, null, CancellationToken.None).ConfigureAwait(true);
 
+        Assert.DoesNotContain(plans.Steps, x => x.Statement.StartsWith("INSERT @instances", StringComparison.Ordinal)); // the tables of the whole move
         Assert.Contains(plans.Steps, x => x is { Table: "CellValue", Rows: range * 2 });
         Assert.All(plans.Steps.Where(x => x.Table is "CellValue" or "CellStyle" or "CellFormulaOverride"), x => Assert.True(x.Rows <= range * 2, x.ToString()));
         var changes = plans.Steps.Where(x => x.Table == "TableRow" && x.Statement.StartsWith("UPDATE", StringComparison.Ordinal)).ToList();
@@ -190,6 +192,7 @@ public sealed partial class DocumentVersionMigrationTests
         await MoveRangesAsync(a, rowsA, stats).ConfigureAwait(true);
 
         Assert.Equal(2, Assert.Single(stats, x => x.Kind == "index").Rows);
+        Assert.DoesNotContain(plans.Steps, x => x.Table is "TableInstance" or "Period");
         Assert.Contains(plans.Steps, x => x is { Table: "DocumentIndexValue", Rows: 2 });
         Assert.All(plans.Steps.Where(x => x.Table == "DocumentIndexValue"), x => Assert.True(x.Rows <= 10, x.ToString()));
     }

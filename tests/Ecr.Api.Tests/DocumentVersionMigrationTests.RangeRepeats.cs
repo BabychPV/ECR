@@ -1,4 +1,6 @@
+using System.Diagnostics;
 using System.Globalization;
+using Ecr.Api.Tests.Errors;
 using Ecr.Application.Documents.VersionMigration;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
@@ -255,6 +257,83 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Contains("\"wmIndexHi\"", await ProjectJsonAsync(s).ConfigureAwait(true), StringComparison.Ordinal);
         await CompleteMoveAsync(s, plan).ConfigureAwait(true);
         Assert.Equal(s.TargetVersionId, await ProjectVersionAsync(s).ConfigureAwait(true));
+    }
+
+    /// <summary>The claim of the lease before a repeat can lose a deadlock itself: it is asked again, and the move goes on.</summary>
+    /// <remarks>MUTATION: the claim without its own repeat - the move ends with error 1205, red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-7.5")]
+    public async Task A_claim_that_loses_a_deadlock_before_a_repeat_is_repeated()
+    {
+        var (s, targetRows) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
+        var before = await AggregatesAsync(s).ConfigureAwait(true);
+        var plan = OnlyLabelsPlan(s, targetRows, (TurnRows * 3L) + 2);
+        await BeginAsync(s, plan).ConfigureAwait(true);
+        var row = await LastRowAsync(s).ConfigureAwait(true);
+        await using var other = await OpenAsync().ConfigureAwait(true);
+        await HoldRowAsync(other, s, row).ConfigureAwait(true);
+        await using var db = Context();
+        var move = Task.Run(() => new DocumentVersionMigrationStore(db) { RangeRepeatPauses = ShortPauses }
+            .MoveDataAsync(s.Doc.ProjectId, s.TargetVersionId, plan, null, CancellationToken.None));
+        await StandsBehindAsync(other, move).ConfigureAwait(true);
+        using var claims = new LostClaims(s.Doc.ProjectId, times: 2);
+        await AskCellAsync(other, s, row).ConfigureAwait(true);
+        await StandsBehindAsync(other, move).ConfigureAwait(true); // the repeat of the range, after the claims
+        await RunAsync(other, "ROLLBACK").ConfigureAwait(true);
+        await move.ConfigureAwait(true);
+
+        Assert.Equal(2, claims.Lost);
+        await CompleteMoveAsync(s, plan).ConfigureAwait(true);
+        Assert.Equal(before, await AggregatesAsync(s).ConfigureAwait(true));
+    }
+
+    /// <summary>The next claims of the lease of one project fail with error 1205 before they are sent.</summary>
+    private sealed class LostClaims : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
+    {
+        private readonly int _project;
+        private readonly int _times;
+        private readonly List<IDisposable> _subscriptions = [];
+
+        public LostClaims(int project, int times)
+        {
+            (_project, _times) = (project, times);
+            _subscriptions.Add(DiagnosticListener.AllListeners.Subscribe(this));
+        }
+
+        public int Lost { get; private set; }
+
+        public void OnNext(DiagnosticListener value)
+        {
+            if (value.Name == "SqlClientDiagnosticListener")
+            {
+                _subscriptions.Add(value.Subscribe(this));
+            }
+        }
+
+        public void OnNext(KeyValuePair<string, object?> value)
+        {
+            if (Lost < _times
+                && value.Key == "Microsoft.Data.SqlClient.WriteCommandBefore"
+                && value.Value?.GetType().GetProperty("Command")?.GetValue(value.Value) is SqlCommand command
+                && command.CommandText.Contains("AS datetime2) < SYSUTCDATETIME()", StringComparison.Ordinal)
+                && command.Parameters.Contains("@projectId") && Equals(command.Parameters["@projectId"].Value, _project))
+            {
+                Lost++;
+                throw TransientDatabaseFailureMappingTests.Sql(1205);
+            }
+        }
+
+        public void OnCompleted()
+        {
+        }
+
+        public void OnError(Exception error)
+        {
+        }
+
+        public void Dispose() => _subscriptions.ForEach(s => s.Dispose());
     }
 
     private EcrDbContext Context() => new(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);

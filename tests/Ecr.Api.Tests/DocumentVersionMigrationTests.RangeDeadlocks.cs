@@ -8,7 +8,7 @@ using Xunit;
 
 namespace Ecr.Api.Tests;
 
-/// <summary>A range of a migration next to other writers of the same keys: it never meets a writer of another project, and a lost deadlock repeats it.</summary>
+/// <summary>A range of a migration next to other writers of the same keys: a lost deadlock repeats it, and the writer of another project loses nothing.</summary>
 public sealed partial class DocumentVersionMigrationTests
 {
     private const int TurnRows = 50; // one range
