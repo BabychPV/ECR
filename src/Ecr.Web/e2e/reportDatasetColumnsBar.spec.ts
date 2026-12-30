@@ -64,6 +64,23 @@ for (const columns of [5, 60]) {
   });
 }
 
+test('reportDatasetColumnsBar: the row that adds a column stands under the headings', async ({ page }, info) => {
+  await page.setViewportSize({ width: 1366, height: 700 });
+  await openDataset(page, 5);
+  const add = page.locator('[data-dataset-matrix] tfoot tr');
+  await add.scrollIntoViewIfNeeded();
+  await page.screenshot({ path: info.outputPath('add-row-1366.png') });
+  const place = (selector: string, nth: number): Promise<{ left: number; right: number }> => page.locator(selector).nth(nth).evaluate((node) => {
+    const { left, right } = (node.closest('th, td') ?? node).getBoundingClientRect();
+
+    return { left: Math.round(left), right: Math.round(right) };
+  });
+  const heading = '[data-dataset-matrix] thead th';
+  expect.soft(await place('[data-dataset-matrix] tfoot input', 0), 'the name under "Dataset column"').toEqual(await place(heading, 1));
+  expect.soft(await place('[data-dataset-matrix] tfoot input:visible', 1), 'the type under "Type"').toEqual(await place(heading, 2));
+  expect.soft((await place('[data-dataset-matrix] tfoot button:visible', 0)).right, 'the row ends with the table').toBe((await place(heading, 4)).right);
+});
+
 test('reportDatasetColumnsBar: one source with its periods is one line', async ({ page }, info) => {
   await openDataset(page, 5);
   const block = page.locator('[data-dataset-range-check]');
