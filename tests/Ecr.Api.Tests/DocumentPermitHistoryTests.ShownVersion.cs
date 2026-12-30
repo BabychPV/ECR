@@ -15,6 +15,7 @@ namespace Ecr.Api.Tests;
 public sealed partial class DocumentPermitHistoryTests
 {
     private static readonly decimal?[] NoPartsYet = [null, null];
+    private static readonly decimal[] TwoParts = [5m, 9m];
 
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -74,7 +75,7 @@ public sealed partial class DocumentPermitHistoryTests
                     new
                     {
                         tableInstanceId = s.TableInstanceId, rowKey = s.RowKey, columnCode = s.DataColumnCode,
-                        baseVersion = await RowVersionAsync(s).ConfigureAwait(false), parts = new[] { 5m, 9m }, expectedParts = NoPartsYet,
+                        baseVersion = await RowVersionAsync(s).ConfigureAwait(false), parts = TwoParts, expectedParts = NoPartsYet,
                         templateVersionId,
                     },
                 },
