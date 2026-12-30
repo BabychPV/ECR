@@ -339,7 +339,22 @@ public sealed class PermitTaskPlacesCacheTests
 
         static PermitTaskPart Part(long permit, params (long Document, int? Owner, int Template)[] places) => new(
             [new PermitTaskPermit(permit, 1, "P", Day, [])],
-            [.. places.Select(p => new PermitTaskPartPlace(permit, new PermitTaskPlaceKind(1, p.Document, 202601, 5, p.Owner), p.Template))]);
+            [.. places.Select(p => new PermitTaskPartPlace(permit, new PermitTaskPlaceKind(1, p.Document, 202601, 5, p.Owner ?? 0, p.Owner is not null), p.Template))]);
+    }
+
+    /// <summary>One document stands for all, but which one holds the permit is kept for each: that one may get another owner alone.</summary>
+    [Fact]
+    public void The_holder_of_a_permit_stays_its_holder_in_all_parts()
+    {
+        var index = new PermitTaskIndex.Builder();
+        foreach (var (permit, document) in new[] { (1L, 10L), (2L, 11L), (3L, 12L) })
+        {
+            index.AddPart(new PermitTaskPart(
+                [new PermitTaskPermit(permit, 1, "P", Day, [])],
+                [new PermitTaskPartPlace(permit, new PermitTaskPlaceKind(1, document, 202601, 5, 7, IsShared: true, document), 1)]));
+        }
+
+        Assert.Equal([(10L, 10L), (10L, 11L), (10L, 12L)], index.Build().Kinds.Select(k => (k.DocumentId, k.HolderId)));
     }
 
     [Fact]
@@ -368,6 +383,135 @@ public sealed class PermitTaskPlacesCacheTests
 
         Assert.Same(shared, await SharedAsync(cache));
         Assert.InRange(cache.BytesHeld, 100 * 120, 100 * 200);
+    }
+
+    /// <summary>Shared places that are larger than the whole memory leave the looks a tenth of it: an exact answer is kept, the oldest go first.</summary>
+    [Fact]
+    public async Task Shared_places_that_fill_the_memory_leave_room_for_the_exact_answer_of_a_reader()
+    {
+        var one = await SizeAsync(1);
+        var clock = new Clock();
+        using var cache = new PermitTaskPlacesCache(clock, maxBytes: one * 25) { Patience = Long };
+        await SharedAsync(cache, search: new Search(100));
+        var shared = cache.BytesHeld;
+        Assert.True(shared > one * 25);
+
+        var exact = Look(1);
+        cache.Replace("a", State, exact, clock.Now);
+        Assert.Same(exact, await OwnAsync(cache, "a"));
+
+        cache.Replace("huge", State, Look(3), clock.Now);
+        cache.Replace("b", State, Look(1), clock.Now);
+        Assert.Same(exact, await OwnAsync(cache, "a"));
+        cache.Replace("c", State, Look(1), clock.Now);
+        Assert.Null(await OwnAsync(cache, "a"));
+        Assert.Equal(shared + (one * 2), cache.BytesHeld);
+    }
+
+    /// <summary>
+    /// The shared places are larger than their limit: the search stops at the part that is one too many, nothing of it is kept, the log says so once, every reader
+    /// has the look of their own however many ask, and there is no new search for five minutes.
+    /// </summary>
+    [Fact]
+    public async Task Shared_places_over_their_limit_are_not_kept_and_not_searched_for_again_for_five_minutes()
+    {
+        var clock = new Clock();
+        var log = new HeardLog();
+        using var cache = new PermitTaskPlacesCache(clock, maxSharedBytes: 10_000, logger: log) { Patience = Long };
+        var search = new Search(100);
+        Assert.Null(await SharedAsync(cache, search: search));
+        Assert.InRange(search.Searched, 2, 40);
+        Assert.Equal(0, cache.BytesHeld);
+        var searched = search.Searched;
+
+        clock.Now += PermitTaskPlacesCache.Lifetime - TimeSpan.FromSeconds(1);
+        for (var i = 0; i < PermitTaskPlacesCache.SetsForShared * 2; i++)
+        {
+            Assert.NotNull(await OwnAsync(cache, $"q{i}"));
+        }
+
+        Assert.Null(await SharedAsync(cache, search: search));
+        Assert.Equal(searched, search.Searched);
+        Assert.Contains("more than", Assert.Single(log.Lines), StringComparison.Ordinal);
+
+        clock.Now += TimeSpan.FromSeconds(1);
+        Assert.NotNull(await SharedAsync(cache, search: new Search(2)));
+    }
+
+    /// <summary>
+    /// The limit counts what the search really takes, also when nearly every place is another one: the collection, the answer made of it and one as large that
+    /// serves until then fit into it. Counted as the answer alone, they would take four times the limit.
+    /// </summary>
+    [Theory]
+    [InlineData(int.MaxValue)]
+    [InlineData(1_000)]
+    public void The_limit_counts_what_the_search_really_takes(int kinds)
+    {
+        const long Limit = 50_000_000;
+        var before = GC.GetTotalMemory(forceFullCollection: true);
+        var builder = new PermitTaskIndex.Builder();
+        for (var permit = 1; permit <= 1_000; permit++)
+        {
+            builder.AddPermit(permit, 1, "P", Day);
+        }
+
+        for (var i = 0; builder.BytesAtMost < Limit; i++)
+        {
+            builder.AddPlace((i % 1_000) + 1, new PermitTaskPlaceKind(1, i % kinds, 202601, 5));
+        }
+
+        var (serving, next) = (builder.Build(), builder.Build());
+        var taken = GC.GetTotalMemory(forceFullCollection: true) - before;
+        Assert.InRange(taken, Limit / 2, Limit * 11 / 10);
+        Assert.True(next.Bytes * 2 < taken);
+        GC.KeepAlive(serving);
+        GC.KeepAlive(builder);
+    }
+
+    /// <summary>A part is there as a whole while it is added: the same place a hundred thousand times is one place in the answer, and its part takes megabytes.</summary>
+    [Fact]
+    public void The_limit_counts_the_part_that_is_being_added()
+    {
+        var kind = new PermitTaskPlaceKind(1, 10, 202601, 5);
+        var (large, small) = (new PermitTaskIndex.Builder(), new PermitTaskIndex.Builder());
+        small.AddPart(new PermitTaskPart([new PermitTaskPermit(1, 1, "P", Day, [])], [new PermitTaskPartPlace(1, kind, 1)]));
+        large.AddPart(new PermitTaskPart([new PermitTaskPermit(1, 1, "P", Day, [])], Enumerable.Repeat(new PermitTaskPartPlace(1, kind, 1), 100_000).ToArray()));
+        Assert.InRange(small.BytesAtMost, 1, 5_000);
+        Assert.InRange(large.BytesAtMost - (100_000 * sizeof(int) * 3), 3_000_000, 8_000_000);
+    }
+
+    /// <summary>The limit in the program is the one of the settings.</summary>
+    [Fact]
+    public void The_limit_of_the_shared_places_is_the_one_of_the_settings()
+    {
+        var folder = AppContext.BaseDirectory;
+        while (!File.Exists(Path.Combine(folder, "Ecr.sln")))
+        {
+            folder = Path.GetDirectoryName(folder)!;
+        }
+
+        using var settings = System.Text.Json.JsonDocument.Parse(File.ReadAllText(Path.Combine(folder, "src", "Ecr.Api", "appsettings.json")));
+        Assert.Equal(
+            PermitTaskPlacesCache.DefaultMaxSharedMegabytes, settings.RootElement.GetProperty("Cache").GetProperty("PermitTaskPlacesMaxMegabytes").GetInt32());
+    }
+
+    /// <summary>Nobody asks any more: what has ended leaves the memory, and what has not stays until its end.</summary>
+    [Fact]
+    public async Task What_has_ended_leaves_the_memory_when_nobody_asks()
+    {
+        var clock = new Clock();
+        using var cache = new PermitTaskPlacesCache(clock) { Patience = Long };
+        await SharedAsync(cache, search: new Search(10));
+        clock.Now += TimeSpan.FromMinutes(1);
+        cache.Replace("a", State, Look(1), clock.Now);
+        var all = cache.BytesHeld;
+
+        clock.Now += PermitTaskPlacesCache.Lifetime - TimeSpan.FromMinutes(1);
+        clock.Fire();
+        Assert.InRange(cache.BytesHeld, 1, all - 1);
+        clock.Now += TimeSpan.FromMinutes(1);
+        clock.Fire();
+        Assert.Equal(0, cache.BytesHeld);
     }
 
     /// <summary>A thousand permits in a thousand documents each: a million places are kept as numbers.</summary>
@@ -501,5 +645,36 @@ public sealed class PermitTaskPlacesCacheTests
         public DateTimeOffset Now { get; set; } = new(2026, 1, 1, 0, 0, 0, TimeSpan.Zero);
 
         public override DateTimeOffset GetUtcNow() => Now;
+
+        /// <summary>The timer that was set last is due.</summary>
+        public void Fire() => _due!();
+
+        public override ITimer CreateTimer(TimerCallback callback, object? state, TimeSpan dueTime, TimeSpan period)
+        {
+            _due = () => callback(state);
+            return new Timer(_ => { }, null, Timeout.Infinite, Timeout.Infinite);
+        }
+
+        private Action? _due;
+    }
+
+    private sealed class HeardLog : Microsoft.Extensions.Logging.ILogger<PermitTaskPlacesCache>
+    {
+        public List<string> Lines { get; } = [];
+
+        public IDisposable? BeginScope<TState>(TState state)
+            where TState : notnull => null;
+
+        public bool IsEnabled(Microsoft.Extensions.Logging.LogLevel logLevel) => true;
+
+        public void Log<TState>(
+            Microsoft.Extensions.Logging.LogLevel logLevel, Microsoft.Extensions.Logging.EventId eventId, TState state, Exception? exception,
+            Func<TState, Exception?, string> formatter)
+        {
+            lock (Lines)
+            {
+                Lines.Add(formatter(state, exception));
+            }
+        }
     }
 }

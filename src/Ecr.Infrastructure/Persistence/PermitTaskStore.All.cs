@@ -28,6 +28,7 @@ public sealed partial class PermitTaskStore
     /// <summary>
     /// The permits, then for each of them only what the rights are decided by. The document that stands for the others is the same for all permits, so the
     /// limits of a reader are asked for few documents. A document with an assignment stands for itself alone: who takes part in it has limits of their own.
+    /// Where people work with their own documents, a document that holds the permit is named too: it may be handed over while the one that stands for it stays.
     /// </summary>
     private const string PermitsAndPlaces = """
         SELECT CAST(u.Id AS bigint), u.RegistryDefId, u.Number, u.EndsOn
@@ -36,12 +37,14 @@ public sealed partial class PermitTaskStore
          ORDER BY u.EndsOn, u.Number, u.Id;
         SELECT CAST(g.PermitId AS bigint), g.ProjectId, g.PeriodKey, g.ColumnDefId,
                MIN(MIN(g.DocumentId)) OVER (PARTITION BY g.ProjectId, g.TemplateId, g.CreatedByUserId, g.Own),
-               CASE WHEN g.Own IS NULL THEN g.CreatedByUserId END, g.TemplateId
+               g.CreatedByUserId, CASE WHEN g.Own IS NULL THEN 1 ELSE 0 END, g.TemplateId,
+               CASE WHEN pr.DocumentAccessMode = @ownerScoped THEN MIN(g.DocumentId) ELSE CAST(0 AS bigint) END
           FROM (SELECT pl.PermitId, pl.PeriodKey, pl.ColumnDefId, d.Id AS DocumentId, d.ProjectId, d.TemplateId, d.CreatedByUserId,
                        CASE WHEN EXISTS (SELECT 1 FROM doc.EditAssignment AS a WHERE a.DocumentId = d.Id) THEN d.Id END AS Own
                   FROM @place AS pl
                   JOIN doc.Document AS d ON d.Id = pl.DocumentId) AS g
-         GROUP BY g.PermitId, g.ProjectId, g.TemplateId, g.CreatedByUserId, g.Own, g.PeriodKey, g.ColumnDefId
+          JOIN doc.Project AS pr ON pr.Id = g.ProjectId
+         GROUP BY g.PermitId, g.ProjectId, pr.DocumentAccessMode, g.TemplateId, g.CreatedByUserId, g.Own, g.PeriodKey, g.ColumnDefId
         OPTION (RECOMPILE);
         """;
 
@@ -106,8 +109,9 @@ public sealed partial class PermitTaskStore
             {
                 places.Add(new PermitTaskPartPlace(
                     reader.GetInt64(0),
-                    new PermitTaskPlaceKind(reader.GetInt32(1), reader.GetInt64(4), Number(reader, 2), Number(reader, 3), Number(reader, 5)),
-                    Number(reader, 6)));
+                    new PermitTaskPlaceKind(
+                        reader.GetInt32(1), reader.GetInt64(4), Number(reader, 2), Number(reader, 3), reader.GetInt32(5), reader.GetInt32(6) == 1, reader.GetInt64(8)),
+                    Number(reader, 7)));
             }
 
             return new PermitTaskPart(found, places);
@@ -154,6 +158,7 @@ public sealed partial class PermitTaskStore
                 command.Parameters.Add("@most", SqlDbType.Int).Value = int.MaxValue;
                 command.Parameters.Add("@today", SqlDbType.Date).Value = question.Today;
                 command.Parameters.Add("@lastEnd", SqlDbType.Date).Value = question.LastEnd;
+                command.Parameters.AddWithValue("@ownerScoped", (byte)DocumentAccessMode.OwnerScoped);
                 command.Parameters.AddRange(Constants());
                 await using var reader = await command.ExecuteReaderAsync(token).ConfigureAwait(false);
                 return await read(reader, token).ConfigureAwait(false);

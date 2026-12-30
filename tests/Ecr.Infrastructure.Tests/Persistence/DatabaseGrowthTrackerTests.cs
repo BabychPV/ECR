@@ -175,6 +175,17 @@ public sealed class DatabaseGrowthTrackerTests(SqlServerFixture sql)
             Assert.Equal(name, grown.File);
             Assert.Equal(20, grown.ToMb);
             Assert.True(grown.FromMb < 20, $"початковий розмір {grown.FromMb} МБ");
+
+            // What tests that nobody measured let the file grow is not the growth of the first measured test after them; its own is.
+            await ExecuteAsync(admin, $"ALTER DATABASE [{name}] MODIFY FILE (NAME = N'{name}', SIZE = 40MB);");
+            tracker.StartWith("ProbeTests.First", percent: 100);
+            Assert.Null(tracker.SampleAndJudge("ProbeTests.First", maxGrowthMb: 10, maxFileMb: 192));
+            Assert.Equal((20, 40), (tracker.Events[^1].FromMb, tracker.Events[^1].ToMb));
+            Assert.DoesNotContain(tracker.Events, e => e.Test == "ProbeTests.First");
+
+            tracker.StartWith("ProbeTests.Second", percent: 100);
+            await ExecuteAsync(admin, $"ALTER DATABASE [{name}] MODIFY FILE (NAME = N'{name}', SIZE = 60MB);");
+            Assert.Contains("ProbeTests.Second let", tracker.SampleAndJudge("ProbeTests.Second", maxGrowthMb: 10, maxFileMb: 192), StringComparison.Ordinal);
         }
         finally
         {

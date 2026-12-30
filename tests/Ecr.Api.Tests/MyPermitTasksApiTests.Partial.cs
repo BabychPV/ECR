@@ -72,6 +72,34 @@ public sealed partial class MyPermitTasksApiTests
         }
     }
 
+    /// <summary>The places of all projects are larger than their limit: the number is the one of the list all the same, from a look at this reader alone.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F376")]
+    public async Task Without_room_for_the_shared_places_the_number_is_still_whole(bool isOwner)
+    {
+        var kit = await Kit.CreateAsync(sql).ConfigureAwait(true);
+        var (owner, _, _) = await kit.OwnersAsync().ConfigureAwait(true);
+        var reader = isOwner ? owner : await kit.UserAsync(["Registry.View", "Registry.EditData", "Document.View", "Document.ViewAll"], project: true).ConfigureAwait(true);
+        using var kept = new PermitTaskPlacesCache(TimeProvider.System, maxSharedBytes: 1) { Patience = TimeSpan.FromMinutes(1) };
+        using var app = new EcrApiFactory(sql);
+        using var small = app.WithWebHostBuilder(b => b.ConfigureTestServices(s => s.AddSingleton<IPermitTaskPlacesCache>(kept)));
+        using var client = await Kit.SignInAsync(app, reader, small).ConfigureAwait(true);
+        for (var i = 0; i < PermitTaskPlacesCache.SetsForShared; i++)
+        {
+            await kept.GetOwnAsync(
+                $"others {i}", string.Empty, _ => Task.FromResult(new PermitTaskLook(new PermitTaskIndex([], []), [], [])), CancellationToken.None).ConfigureAwait(true);
+        }
+
+        var number = await client.GetFromJsonAsync<JsonElement>(new Uri(Route + "?counter=true&limit=200", UriKind.Relative)).ConfigureAwait(true);
+        Assert.False(number.GetProperty("isPartial").GetBoolean());
+        var list = await NumbersAsync(client, "?limit=200", kit.TypeCode).ConfigureAwait(true);
+        Assert.NotEmpty(list);
+        Assert.Equal(list, await NumbersAsync(client, "?counter=true&limit=200", kit.TypeCode).ConfigureAwait(true));
+    }
+
     /// <summary>The real search, disturbed until <see cref="Calm"/>.</summary>
     private sealed class DisturbedSearch(IPermitTaskSearch search, string how) : IPermitTaskSearch
     {
@@ -96,7 +124,7 @@ public sealed partial class MyPermitTasksApiTests
 
             var part = await search.SearchAsync(question, permits, ct).ConfigureAwait(false);
             return how == "of other owners" && !isCalm
-                ? part with { Places = [.. part.Places.Select(p => p with { Kind = p.Kind with { SharedOwnerId = -1 } })] }
+                ? part with { Places = [.. part.Places.Select(p => p with { Kind = p.Kind with { OwnerId = -1 } })] }
                 : part;
         }
     }

@@ -34,7 +34,8 @@ public sealed record PermitTaskItemDto(
 /// </summary>
 /// <remarks>
 /// ⚠ A partial answer ("N+" on the button) may hint that there is a permit the reader does not see: that something may exist, never its number or name.
-/// ⚠ The number may be up to five minutes older than the documents; the list is always exact.
+/// ⚠ The number may be up to five minutes older than the documents; the list is always exact. It never counts what a document that the reader has handed over
+/// needs: then the number is what the list says.
 /// </remarks>
 public sealed class ListMyPermitTasksHandler(
     IPermitTypeStore types,
@@ -82,7 +83,10 @@ public sealed class ListMyPermitTasksHandler(
         }
 
         var projects = ListDocumentsHandler.ReadableProjects(profile, GetPermitUsagesHandler.DocumentPermission);
-        if (mine.Count == 0 || projects.Count == 0)
+
+        // Where people see only their own documents, the owner of a document is told of the permits in it; who takes part in it is not.
+        var owned = ListDocumentsHandler.OwnedProjects(profile, GetPermitUsagesHandler.DocumentPermission);
+        if (mine.Count == 0 || (projects.Count == 0 && owned.Count == 0))
         {
             return new PermitTasksDto([], false);
         }
@@ -96,39 +100,40 @@ public sealed class ListMyPermitTasksHandler(
         var question = string.Create(
             CultureInfo.InvariantCulture,
             $"{today:yyyyMMdd}|{(each ? 1 : 0)}|{string.Join(',', mine.Keys.Order())}|{string.Join(',', projects.Order())}");
+        PermitTaskOwn? own = null;
+        if (owned.Count > 0)
+        {
+            own = new PermitTaskOwn(profile.UserId, owned);
+            question += string.Create(CultureInfo.InvariantCulture, $"|{own.OwnerId}:{string.Join(',', owned.Order())}");
+        }
+
         var startedAt = new DateTimeOffset(DateTime.SpecifyKind(clock.UtcNow, DateTimeKind.Utc));
         Task<PermitTaskPlaces> SearchAsync(IReadOnlyCollection<long>? only, CancellationToken token)
-            => store.LookAsync(mine.Keys, projects, today, lastEnd, each, only, token);
+            => store.LookAsync(mine.Keys, projects, own, today, lastEnd, each, only, token);
 
         if (!counter)
         {
-            var exact = await ExactAsync().ConfigureAwait(false);
-
-            // Who has just seen the exact list must not find an older number on the button.
-            kept.Replace(question, state, exact.Look, startedAt);
-            return Answer(exact.Seen);
+            return await AnswerExactlyAsync().ConfigureAwait(false);
         }
 
         // F354: the look at these projects alone, while few ask; then, or when it is not enough for this reader, the places shared by everybody.
-        var own = await kept.GetOwnAsync(
-            question,
-            state,
-            async token =>
-            {
-                var found = await SearchAsync(only: null, token).ConfigureAwait(false);
-                return new PermitTaskLook(PermitTaskIndex.Of(found.Places), found.Unfinished, found.Order);
-            },
-            ct).ConfigureAwait(false);
+        var look = await LookAsync().ConfigureAwait(false);
         PermitTaskView? certain = null;
-        if (own is not null)
+        if (look is not null)
         {
             var ofOwn = NewView();
             certain = ofOwn;
-            if (!await ofOwn.AddAsync(own.Index, own.Order, take, ct).ConfigureAwait(false))
+            var isCurrent = await ofOwn.AddAsync(look.Index, look.Order, take, ct).ConfigureAwait(false);
+            if (ofOwn.IsOwnOutdated)
             {
-                kept.Forget(own.Index);
+                return await AnswerExactlyAsync().ConfigureAwait(false);
             }
-            else if (ofOwn.Missing(own.Unfinished, own.Order, take).Count == 0)
+
+            if (!isCurrent)
+            {
+                kept.Forget(look.Index);
+            }
+            else if (ofOwn.Missing(look.Unfinished, look.Order, take).Count == 0)
             {
                 return Answer(ofOwn);
             }
@@ -140,11 +145,25 @@ public sealed class ListMyPermitTasksHandler(
             var shared = await kept.GetSharedAsync(new PermitTaskQuestion(registries, today, lastEnd), state, search, outdated, ct).ConfigureAwait(false);
             if (shared is null)
             {
+                // The shared search has just given up: from then on each reader has a look of their own, this one too.
+                if (look is null && await LookAsync().ConfigureAwait(false) is { } alone)
+                {
+                    var ofAlone = NewView();
+                    var isAll = await ofAlone.AddAsync(alone.Index, alone.Order, take, ct).ConfigureAwait(false)
+                                && ofAlone.Missing(alone.Unfinished, alone.Order, take).Count == 0;
+                    return ofAlone.IsOwnOutdated ? await AnswerExactlyAsync().ConfigureAwait(false) : Answer(ofAlone, isPartial: !isAll);
+                }
+
                 return Answer(certain ?? NewView(), isPartial: true);
             }
 
             var ofShared = NewView();
             var isWhole = await ofShared.AddAsync(shared, [.. shared.Permits.Select(p => p.Id)], take, ct).ConfigureAwait(false);
+            if (ofShared.IsOwnOutdated)
+            {
+                return await AnswerExactlyAsync().ConfigureAwait(false);
+            }
+
             if (isWhole || outdated is not null)
             {
                 return Answer(ofShared, isPartial: !isWhole);
@@ -153,7 +172,26 @@ public sealed class ListMyPermitTasksHandler(
             (certain, outdated) = (ofShared, shared);
         }
 
-        PermitTaskView NewView() => new(profile, access, mine.Keys.ToHashSet(), projects);
+        PermitTaskView NewView() => new(profile, access, mine.Keys.ToHashSet(), projects, owned);
+
+        Task<PermitTaskLook?> LookAsync() => kept.GetOwnAsync(
+            question,
+            state,
+            async token =>
+            {
+                var found = await SearchAsync(only: null, token).ConfigureAwait(false);
+                return new PermitTaskLook(PermitTaskIndex.Of(found.Places), found.Unfinished, found.Order);
+            },
+            ct);
+
+        // The list; the number too, when a document of the reader has been handed over since the places were found. That is one look, and it is kept: whoever has
+        // seen the exact answer must not find an older number on the button.
+        async Task<PermitTasksDto> AnswerExactlyAsync()
+        {
+            var exact = await ExactAsync().ConfigureAwait(false);
+            kept.Replace(question, state, exact.Look, startedAt);
+            return Answer(exact.Seen);
+        }
 
         async Task<(PermitTaskView Seen, PermitTaskLook Look)> ExactAsync()
         {
