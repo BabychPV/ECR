@@ -25,6 +25,9 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
     /// <summary>Задачі цього процесу, що мають рядок (статично: планувальник scoped, а черга Quartz — на процес).</summary>
     private static readonly ConcurrentDictionary<string, byte> Tracked = new(StringComparer.Ordinal);
 
+    /// <summary>Where the table is.</summary>
+    internal string ConnectionString => db.Database.GetConnectionString() ?? throw new InvalidOperationException("The context has no connection string.");
+
     /// <summary>Чи має задача рядок, записаний цим процесом.</summary>
     /// <param name="jobId">Задача.</param>
     public static bool IsTracked(string jobId) => Tracked.ContainsKey(jobId);
@@ -47,7 +50,8 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
         await db.Database.ExecuteSqlAsync(
                 $"""
                 INSERT INTO itg.PendingDelayedJob (JobId, JobCode, Payload, DueAt, CreatedByUserId, Revision, CreatedAt)
-                VALUES ({jobId}, {jobCode}, {payload}, {dueAt}, {createdByUserId}, 0, {utcNow});
+                SELECT {jobId}, {jobCode}, {payload}, {dueAt}, {createdByUserId}, 0, {utcNow}
+                WHERE NOT EXISTS (SELECT 1 FROM itg.PendingDelayedJob WHERE JobId = {jobId});
                 """,
                 ct)
             .ConfigureAwait(false);
@@ -101,10 +105,10 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
     }
 
     /// <summary>
-    /// Постановки, чий процес-власник зник, не стартувавши задачі; кожну забирає <see cref="ClaimAsync"/>.
+    /// Постановки, чий процес-власник зник, не стартувавши задачі; поставлену знову знімає <see cref="ReplaceAsync"/>.
     /// </summary>
     /// <param name="ct">Скасування.</param>
-    /// <returns>Задачі, які треба поставити знову.</returns>
+    /// <returns>Постановки, які треба поставити знову.</returns>
     /// <remarks>
     /// <para>
     /// ⚠ Власника видно з <c>itg.JobProgress</c> тієї самої задачі (рядок-дзеркало пишеться ДО цього рядка):
@@ -117,11 +121,11 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
     /// </list>
     /// </para>
     /// <para>
-    /// F347: only the keys, and each row is taken right before its job is queued. All rows used to be taken at once, so when the database went away
-    /// in the middle, the rest was in no table and in no queue.
+    /// F347: the rows stay in the table. They used to be taken out of it before their jobs were queued, so when the database went away in the middle, they
+    /// were in no table and in no queue.
     /// </para>
     /// </remarks>
-    public async Task<IReadOnlyList<string>> OrphansAsync(CancellationToken ct)
+    public async Task<IReadOnlyList<PendingDelayedJobRow>> OrphansAsync(CancellationToken ct)
     {
         await db.Database.ExecuteSqlAsync(
                 $"""
@@ -133,59 +137,41 @@ public sealed class QuartzDelayedJobStore(EcrDbContext db)
                 ct)
             .ConfigureAwait(false);
 
-        return await db.Database
-            .SqlQuery<string>(
+        var orphans = await db.Database
+            .SqlQuery<PendingDelayedJobRow>(
                 $"""
-                SELECT p.JobId AS [Value] FROM itg.PendingDelayedJob AS p
+                SELECT p.JobId, p.JobCode, p.Payload, p.DueAt, p.CreatedByUserId
+                FROM itg.PendingDelayedJob AS p
                 WHERE NOT EXISTS (SELECT 1 FROM itg.JobProgress AS j
                                   WHERE j.JobId = p.JobId AND j.[State] IN (N'Queued', N'Running'))
                 """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
-    }
-
-    /// <summary>Takes one orphan (deletes and returns it).</summary>
-    /// <param name="jobId">The job, from <see cref="OrphansAsync"/>.</param>
-    /// <param name="ct">Cancellation.</param>
-    /// <returns>The row; <c>null</c> - another instance that starts at the same time has taken it (<c>DELETE … OUTPUT</c> is atomic).</returns>
-    public async Task<PendingDelayedJobRow?> ClaimAsync(string jobId, CancellationToken ct)
-    {
-        var claimed = await db.Database
-            .SqlQuery<PendingDelayedJobRow>(
-                $"""
-                DELETE p
-                OUTPUT deleted.JobId, deleted.JobCode, deleted.Payload, deleted.DueAt, deleted.CreatedByUserId
-                FROM itg.PendingDelayedJob AS p
-                WHERE p.JobId = {jobId}
-                  AND NOT EXISTS (SELECT 1 FROM itg.JobProgress AS j
-                                  WHERE j.JobId = p.JobId AND j.[State] IN (N'Queued', N'Running'));
-                """)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
 
         // ⚠ L3-01: SqlQuery в ad-hoc тип оминає конвертер UTC — строк приходить Unspecified.
-        return claimed.Count == 0 ? null : claimed[0] with { DueAt = DateTime.SpecifyKind(claimed[0].DueAt, DateTimeKind.Utc) };
+        return [.. orphans.Select(r => r with { DueAt = DateTime.SpecifyKind(r.DueAt, DateTimeKind.Utc) }).OrderBy(r => r.DueAt)];
     }
 
-    /// <summary>Повертає рядок, який не вдалося поставити знову (наступний старт спробує ще раз).</summary>
-    /// <param name="row">Забраний рядок.</param>
-    /// <param name="utcNow">Зараз, UTC.</param>
-    /// <param name="ct">Скасування.</param>
-    public async Task RestoreAsync(PendingDelayedJobRow row, DateTime utcNow, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(row);
-
-        await db.Database.ExecuteSqlAsync(
+    /// <summary>Deletes the row of an orphan, if the job it became has a row of its own.</summary>
+    /// <param name="jobId">The job of the process that is gone.</param>
+    /// <param name="newJobId">The job in the queue of this process.</param>
+    /// <param name="ct">Cancellation.</param>
+    /// <returns><c>false</c> - the row stays.</returns>
+    public async Task<bool> ReplaceAsync(string jobId, string newJobId, CancellationToken ct)
+        => await db.Database.ExecuteSqlAsync(
                 $"""
-                INSERT INTO itg.PendingDelayedJob (JobId, JobCode, Payload, DueAt, CreatedByUserId, Revision, CreatedAt)
-                VALUES ({row.JobId}, {row.JobCode}, {row.Payload}, {row.DueAt}, {row.CreatedByUserId}, 0, {utcNow});
+                DELETE FROM itg.PendingDelayedJob
+                WHERE JobId = {jobId} AND EXISTS (SELECT 1 FROM itg.PendingDelayedJob AS n WHERE n.JobId = {newJobId});
                 """,
                 ct)
-            .ConfigureAwait(false);
-    }
+            .ConfigureAwait(false) > 0
+        || !await db.PendingDelayedJobs.AnyAsync(p => p.JobId == jobId, ct).ConfigureAwait(false);
+
+    /// <summary>Forgets what a failed attempt to queue left in the context: the next save would write it.</summary>
+    internal void Forget() => db.ChangeTracker.Clear();
 }
 
-/// <summary>Забрана відкладена постановка (<see cref="QuartzDelayedJobStore.ClaimAsync"/>).</summary>
+/// <summary>Осиротіла відкладена постановка (<see cref="QuartzDelayedJobStore.OrphansAsync"/>).</summary>
 /// <param name="JobId">Задача процесу, що зник.</param>
 /// <param name="JobCode">Код задачі.</param>
 /// <param name="Payload">Злите тіло.</param>

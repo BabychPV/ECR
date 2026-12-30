@@ -1,7 +1,6 @@
 using Ecr.Application.Errors;
 using Ecr.Application.Permits.AirLimits;
 using Ecr.Domain.Abstractions;
-using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Api.Startup;
 
@@ -44,8 +43,7 @@ internal static partial class AirTypeStartupStep
                     await AdoptRolesAsync(services, logger, ct).ConfigureAwait(false);
                 }
             }
-            catch (Exception ex) when (ex is BusinessRuleException or ConcurrencyConflictException or NotFoundException
-                                           or DbUpdateException or Microsoft.Data.SqlClient.SqlException or InvalidOperationException)
+            catch (Exception ex) when (ex is not OperationCanceledException)
             {
                 repeat |= Passes(ex);
                 LogNaeSkipped(logger, ex.GetType().Name, ex.Message);
@@ -58,8 +56,7 @@ internal static partial class AirTypeStartupStep
             var report = await scope.ServiceProvider.GetRequiredService<AirTypeSystemProvisioner>().RunAsync(ct).ConfigureAwait(false);
             LogDone(logger, report.TypeCode, report.Version, report.Published);
         }
-        catch (Exception ex) when (ex is BusinessRuleException or ConcurrencyConflictException or NotFoundException
-                                       or DbUpdateException or Microsoft.Data.SqlClient.SqlException or InvalidOperationException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             repeat |= Passes(ex);
             LogSkipped(logger, ex.GetType().Name, ex.Message);
@@ -95,7 +92,7 @@ internal static partial class AirTypeStartupStep
                 LogRolesAdopted(logger, adopted);
             }
         }
-        catch (Exception ex) when (ex is DbUpdateException or Microsoft.Data.SqlClient.SqlException or InvalidOperationException)
+        catch (Exception ex) when (ex is not OperationCanceledException)
         {
             LogNaeSkipped(logger, ex.GetType().Name, ex.Message);
         }

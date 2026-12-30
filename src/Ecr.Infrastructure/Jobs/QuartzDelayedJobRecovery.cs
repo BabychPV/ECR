@@ -1,6 +1,8 @@
 // src/Ecr.Infrastructure/Jobs/QuartzDelayedJobRecovery.cs
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Microsoft.Extensions.Logging;
@@ -18,41 +20,47 @@ namespace Ecr.Infrastructure.Jobs;
 /// </para>
 /// <para>
 /// ⚠ Постановка — тим самим шляхом, що й до перезапуску (<see cref="IBackgroundJobScheduler.EnqueueCoalescedDelayedAsync{TJob}"/>
-/// на ту саму ціль, решта вікна; минуле — одразу): злиття з будь-якою новою постановкою на ціль іде тими самими правилами
+/// на ту саму ціль, решта вікна; минуле — за кілька секунд): злиття з будь-якою новою постановкою на ціль іде тими самими правилами
 /// (<see cref="QuartzRecalculationMerge"/>), що й у пам'яті.
 /// </para>
 /// </remarks>
 public static partial class QuartzDelayedJobRecovery
 {
-    /// <summary>How many times a taken row is put back, each after a pause; EF has its own repeats inside each.</summary>
-    private const int RestoreAttempts = 5;
+    /// <summary>Lock that lets one instance at a time do it: two that start together would queue the same rows.</summary>
+    internal const string LockName = "Ecr.DelayedJobRecovery";
 
-    private static readonly TimeSpan RestorePause = TimeSpan.FromSeconds(3);
+    /// <summary>
+    /// F347: a job that is overdue waits this long too. One that is queued without a delay gets no row of its own, and Quartz runs nothing before the start
+    /// is over: a later step that throws would take it along.
+    /// </summary>
+    private static readonly TimeSpan ShortestDelay = TimeSpan.FromSeconds(3);
 
-    /// <summary>Ставить знову забрані постановки.</summary>
+    /// <summary>
+    /// Ставить знову осиротілі постановки. F347: a row goes only when the job it became has a row of its own, which stays until that job starts. Whatever
+    /// fails before that, the row is there for the next time: at worst a job runs twice, it is never lost. While the first one waits there is no second:
+    /// the target is the same, and the queue merges them.
+    /// </summary>
     /// <param name="store">Сховище сліду.</param>
     /// <param name="scheduler">Планувальник цього процесу.</param>
     /// <param name="clock">Годинник застосунку.</param>
     /// <param name="logger">Журнал; <c>null</c> — без журналу.</param>
     /// <param name="ct">Скасування.</param>
-    /// <param name="pause">How to wait before a row is put back once more; <c>null</c> - by the clock.</param>
     /// <returns>Скільки постановок відновлено.</returns>
+    /// <exception cref="Exception">A row could not be queued or deleted: it stays stored, and the caller tries again later. The same when another instance is at it.</exception>
     public static async Task<int> RecoverAsync(
-        QuartzDelayedJobStore store, IBackgroundJobScheduler scheduler, IClock clock, ILogger? logger, CancellationToken ct,
-        Func<TimeSpan, Task>? pause = null)
+        QuartzDelayedJobStore store, IBackgroundJobScheduler scheduler, IClock clock, ILogger? logger, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(store);
         ArgumentNullException.ThrowIfNull(scheduler);
         ArgumentNullException.ThrowIfNull(clock);
 
-        var recovered = 0;
-        foreach (var orphan in await store.OrphansAsync(ct).ConfigureAwait(false))
-        {
-            if (await store.ClaimAsync(orphan, ct).ConfigureAwait(false) is not { } row)
-            {
-                continue;
-            }
+        await using var one = await SqlDistributedLock.TryAcquireAsync(store.ConnectionString, LockName, ct).ConfigureAwait(false)
+            ?? throw new TimeoutException("Another instance queues the delayed jobs again at this moment.");
 
+        var recovered = 0;
+        Exception? failure = null;
+        foreach (var row in await store.OrphansAsync(ct).ConfigureAwait(false))
+        {
             var target = TargetOf(row.JobId);
             var type = JobTypeOf(row.JobCode);
             if (target is null || type is null)
@@ -65,23 +73,24 @@ public static partial class QuartzDelayedJobRecovery
                 continue;
             }
 
+            string jobId;
             try
             {
                 var delay = row.DueAt - clock.UtcNow;
-                using var payload = JsonDocument.Parse(row.Payload);
+                using var payload = JsonDocument.Parse(type == typeof(ISourceEventSyncJob) ? WithoutConfirmedRemoval(row.Payload) : row.Payload);
                 var enqueue = EnqueueMethod.MakeGenericMethod(type);
                 var task = (Task<string>)enqueue.Invoke(
                     scheduler,
-                    [target, payload.RootElement.Clone(), delay > TimeSpan.Zero ? delay : TimeSpan.Zero, ct, row.CreatedByUserId])!;
-                var jobId = await task.ConfigureAwait(false);
+                    [target, payload.RootElement.Clone(), delay > ShortestDelay ? delay : ShortestDelay, ct, row.CreatedByUserId])!;
+                jobId = await task.ConfigureAwait(false);
                 recovered++;
                 if (logger is not null)
                 {
                     LogRecovered(logger, row.JobId, jobId);
                 }
             }
-#pragma warning disable CA1031 // Один невдалий рядок не зупиняє старт: він повертається і чекає наступного.
-            catch (Exception ex)
+#pragma warning disable CA1031 // Один невдалий рядок не зупиняє решти: він лишається в таблиці.
+            catch (Exception ex) when (!ct.IsCancellationRequested)
 #pragma warning restore CA1031
             {
                 if (logger is not null)
@@ -89,44 +98,46 @@ public static partial class QuartzDelayedJobRecovery
                     LogRecoverFailed(logger, row.JobId, ex);
                 }
 
-                await PutBackAsync(store, row, clock, logger, pause).ConfigureAwait(false);
+                store.Forget();
+                failure ??= ex;
+                if (MaterializeCollectedDataJob.IsDatabaseAway(ex))
+                {
+                    break; // the others would only wait for the same database
+                }
+
+                continue;
             }
+
+            if (!await store.ReplaceAsync(row.JobId, jobId, ct).ConfigureAwait(false))
+            {
+                // It joined a job that has no row, or one that runs and may have read the data before: neither outlives this process.
+                failure ??= new InvalidOperationException($"The delayed job {row.JobId} joined {jobId}, which is not stored; its row stays until the next attempt.");
+            }
+        }
+
+        if (failure is not null)
+        {
+            ExceptionDispatchInfo.Throw(failure);
         }
 
         return recovered;
     }
 
     /// <summary>
-    /// F347: the row is in no table and in no queue now, so it is put back again and again while the database does not answer. After the last attempt
-    /// the error goes on: the rows after this one are still stored, and the log names the one that is lost.
+    /// A person has confirmed the removal of the rows seen then. The job may have run already, and by now other rows may be gone from the source: the
+    /// second run asks again.
     /// </summary>
-    private static async Task PutBackAsync(
-        QuartzDelayedJobStore store, PendingDelayedJobRow row, IClock clock, ILogger? logger, Func<TimeSpan, Task>? pause)
+    /// <param name="payload">Payload of the stored job.</param>
+    private static string WithoutConfirmedRemoval(string payload)
     {
-        for (var attempt = 1; ; attempt++)
+        if (JsonNode.Parse(payload, new JsonNodeOptions { PropertyNameCaseInsensitive = true }) is not JsonObject request)
         {
-            try
-            {
-                await store.RestoreAsync(row, clock.UtcNow, CancellationToken.None).ConfigureAwait(false);
-                return;
-            }
-#pragma warning disable CA1031 // Whatever the reason, the row must not be lost at the first failure.
-            catch (Exception ex)
-#pragma warning restore CA1031
-            {
-                if (attempt == RestoreAttempts)
-                {
-                    if (logger is not null)
-                    {
-                        LogLost(logger, row.JobId, row.Payload, ex);
-                    }
-
-                    throw;
-                }
-
-                await (pause ?? Task.Delay)(RestorePause).ConfigureAwait(false);
-            }
+            return payload;
         }
+
+        request.Remove(nameof(SourceEventSyncRequest.ConfirmRemoval));
+        request.Remove(nameof(SourceEventSyncRequest.ConfirmedRemovals));
+        return request.ToJsonString();
     }
 
     /// <summary>Ціль із ключа задачі <c>Тип~ціль~GUID</c>; <c>null</c> — ключ без цілі.</summary>
@@ -156,13 +167,9 @@ public static partial class QuartzDelayedJobRecovery
     [LoggerMessage(Level = LogLevel.Information, Message = "Delayed enqueue {JobId}, lost by a restart, re-enqueued as {NewJobId}.")]
     private static partial void LogRecovered(ILogger logger, string jobId, string newJobId);
 
-    [LoggerMessage(Level = LogLevel.Warning, Message = "Delayed enqueue {JobId} ({JobCode}) not recovered: unknown job or key without a target.")]
+    [LoggerMessage(Level = LogLevel.Warning, Message = "Delayed enqueue {JobId} ({JobCode}) not recovered: this version does not know the job, or its key has no target. Its row stays.")]
     private static partial void LogUnrecoverable(ILogger logger, string jobId, string jobCode);
 
-    [LoggerMessage(Level = LogLevel.Error,
-        Message = "Delayed enqueue {JobId} is lost: it was neither queued nor stored again. Recalculate by hand what it names: {Payload}")]
-    private static partial void LogLost(ILogger logger, string jobId, string payload, Exception ex);
-
-    [LoggerMessage(Level = LogLevel.Error, Message = "Could not re-enqueue delayed enqueue {JobId}; retry on the next startup.")]
+    [LoggerMessage(Level = LogLevel.Error, Message = "Could not re-enqueue delayed enqueue {JobId}. Its row stays, and the service tries again.")]
     private static partial void LogRecoverFailed(ILogger logger, string jobId, Exception ex);
 }

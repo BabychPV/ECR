@@ -2119,7 +2119,7 @@
   "src/Ecr.Infrastructure/Jobs/ProjectAutoArchiveJob.cs|comment": 10,
   "src/Ecr.Infrastructure/Jobs/ProjectRolloverJob.cs|comment": 32,
   "src/Ecr.Infrastructure/Jobs/QuartzDelayedJobRecovery.cs|comment": 19,
-  "src/Ecr.Infrastructure/Jobs/QuartzDelayedJobStore.cs|comment": 47,
+  "src/Ecr.Infrastructure/Jobs/QuartzDelayedJobStore.cs|comment": 43,
   "src/Ecr.Infrastructure/Jobs/QuartzDocumentFifo.cs|comment": 76,
   "src/Ecr.Infrastructure/Jobs/QuartzJobAdapter.cs|comment": 237,
   "src/Ecr.Infrastructure/Jobs/QuartzJobAdapter.cs|literal": 5,
