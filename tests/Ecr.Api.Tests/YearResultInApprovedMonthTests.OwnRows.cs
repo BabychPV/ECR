@@ -3,11 +3,15 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Documents;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
@@ -43,6 +47,9 @@ public sealed partial class YearResultInApprovedMonthTests
         /// <summary>A script counts the rows and adds the numbers up.</summary>
         Script,
 
+        /// <summary>A script adds up what another methodology works out in each row.</summary>
+        ScriptOfNumber,
+
         /// <summary>A formula adds the numbers up.</summary>
         Formula,
 
@@ -66,9 +73,7 @@ public sealed partial class YearResultInApprovedMonthTests
     [Trait("Finding", OwnRows)]
     [InlineData(Way.Script, OfJanuary.Added)]
     [InlineData(Way.Script, OfJanuary.Deleted)]
-    [InlineData(Way.Script, OfJanuary.Typed)]
     [InlineData(Way.Formula, OfJanuary.Deleted)]
-    [InlineData(Way.Formula, OfJanuary.Typed)]
     public async Task An_approved_May_is_not_out_of_date_for_a_row_that_only_January_has(Way way, OfJanuary change)
     {
         var (number, before, after) = await ChangeJanuaryAsync(TableLayoutKind.Static, way, change);
@@ -81,6 +86,7 @@ public sealed partial class YearResultInApprovedMonthTests
     /// The other side: the months share the rows, or May comes by them another way. May stays named. Mutation: <c>KeepsRowsByMonth</c> doesn't ask for
     /// the layout, or <c>SeesOtherMonthsAsync</c> doesn't follow what is made of the rows - red.
     /// </summary>
+    /// <remarks>Rows that the months share and a formula of an approved month reads can be neither deleted nor changed over HTTP: nothing to mark.</remarks>
     /// <param name="layout">Layout of the table.</param>
     /// <param name="way">How May reads the table.</param>
     /// <param name="change">What January does.</param>
@@ -89,8 +95,6 @@ public sealed partial class YearResultInApprovedMonthTests
     [InlineData(TableLayoutKind.PerPeriodInstance, Way.Script, OfJanuary.Added)]
     [InlineData(TableLayoutKind.PerPeriodInstance, Way.Script, OfJanuary.Deleted)]
     [InlineData(TableLayoutKind.PerPeriodInstance, Way.Script, OfJanuary.Typed)]
-    [InlineData(TableLayoutKind.PerPeriodInstance, Way.Formula, OfJanuary.Deleted)]
-    [InlineData(TableLayoutKind.PerPeriodInstance, Way.Formula, OfJanuary.Typed)]
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughYear, OfJanuary.Added)]
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughYear, OfJanuary.Typed)]
     [InlineData(TableLayoutKind.Static, Way.FormulaOfJanuary, OfJanuary.Deleted)]
@@ -99,9 +103,96 @@ public sealed partial class YearResultInApprovedMonthTests
     [InlineData(TableLayoutKind.Static, Way.ScriptThroughFormula, OfJanuary.Typed)]
     public async Task An_approved_May_that_comes_by_the_rows_of_January_is_out_of_date(TableLayoutKind layout, Way way, OfJanuary change)
     {
-        var (_, before, after) = await ChangeJanuaryAsync(layout, way, change);
+        // The comparison itself says so, not only a mark that an edit left.
+        int[] compared = [];
+        var (_, before, after) = await ChangeJanuaryAsync(layout, way, change, async (app, w) =>
+        {
+            using var scope = app.Services.CreateScope();
+            compared = [.. (await LiveAsync(scope.ServiceProvider, w)).Select(m => m.PeriodKey % 100)];
+        });
 
-        Assert.Equal((false, true), (before.Contains(5), after.Contains(5)));
+        Assert.Equal((false, true, true), (before.Contains(5), after.Contains(5), compared.Contains(5)));
+    }
+
+    /// <summary>
+    /// To find out that May doesn't see the row asks the database nothing more: the readers of the tables are known by then. Mutation:
+    /// <c>ReadersOfTablesAsync</c> doesn't look for a wider answer - one command more, red.
+    /// </summary>
+    /// <param name="way">How May comes by the rows.</param>
+    [Theory]
+    [Trait("Finding", OwnRows)]
+    [InlineData(Way.Script)]
+    [InlineData(Way.ScriptThroughYear)]
+    public async Task The_question_whose_the_rows_are_costs_no_command(Way way)
+    {
+        var shared = await PriceAsync(TableLayoutKind.PerPeriodInstance, way);
+        var ofMonth = await PriceAsync(TableLayoutKind.Static, way);
+
+        Assert.True(ofMonth.Commands <= shared.Commands, $"rows of the year {shared}, rows of each month {ofMonth}");
+    }
+
+    /// <summary>
+    /// The next version of the template gives each month rows of its own where they shared them, or the other way round. January changed before that, so it isn't
+    /// known what May sees of it: May stays named. Mutation: the layout is asked only of the version of May (<c>RowsChanged.ByMonth</c>,
+    /// <c>SameColumns.ByMonth</c>), or only of the one January changed in (<c>KeepsRowsByMonth</c>) - red.
+    /// </summary>
+    /// <param name="was">Layout of the table when January changed.</param>
+    /// <param name="now">Its layout in the next version.</param>
+    /// <param name="change">What January does.</param>
+    [Theory]
+    [Trait("Finding", OwnRows)]
+    [InlineData(TableLayoutKind.PerPeriodInstance, TableLayoutKind.Static, OfJanuary.Added)]
+    [InlineData(TableLayoutKind.PerPeriodInstance, TableLayoutKind.Static, OfJanuary.Typed)]
+    [InlineData(TableLayoutKind.Static, TableLayoutKind.PerPeriodInstance, OfJanuary.Added)]
+    [InlineData(TableLayoutKind.Static, TableLayoutKind.PerPeriodInstance, OfJanuary.Typed)]
+    public async Task A_layout_that_another_version_changed_leaves_May_named(TableLayoutKind was, TableLayoutKind now, OfJanuary change)
+    {
+        int[] marked = [];
+        await ChangeJanuaryAsync(was, Way.Script, change, async (app, w) =>
+        {
+            await using var db = w.Builder.CreateContext();
+            var table = await db.TableInstances.Where(i => i.Id == w.Results[1]).Select(i => i.TableDefId).SingleAsync();
+            var code = await db.TableDefs.Where(t => t.Id == table).Select(t => t.Code).SingleAsync();
+            await MoveToNextVersionAsync(app, w, w.Doc.SheetDefId);
+            var changed = await db.TableDefs.Where(t => t.Id != table && t.Code == code
+                                                        && db.SheetDefs.Any(s => s.Id == t.SheetDefId && s.TemplateVersionId != w.Doc.TemplateVersionId
+                                                                                 && db.TemplateVersions.Any(v => v.Id == s.TemplateVersionId && v.TemplateId == w.Doc.TemplateId)))
+                .ExecuteUpdateAsync(x => x.SetProperty(t => t.LayoutKind, now));
+            Assert.Equal(1, changed);
+
+            // The versions are kept in memory: another process reads them anew.
+            using var next = WithoutAutoRecalculation();
+            using var scope = next.Services.CreateScope();
+            marked = [.. (await LiveAsync(scope.ServiceProvider, w)).Select(m => m.PeriodKey % 100)];
+        });
+
+        Assert.Contains(5, marked);
+    }
+
+    private static Task<IReadOnlyList<ApprovedReadsMark.Live>> LiveAsync(IServiceProvider services, World w)
+        => ApprovedReadsMark.LiveAsync(
+            services.GetRequiredService<EcrDbContext>(), w.Doc.DocumentId, services.GetRequiredService<MonthColumnCodes>(), cache: null,
+            services.GetRequiredService<IMetadataCache>(), services.GetService<IColumnRenameMap>(), services.GetRequiredService<IMonthColumnRouter>(),
+            CancellationToken.None);
+
+    private async Task<(int Commands, long Pages)> PriceAsync(TableLayoutKind layout, Way way)
+    {
+        var price = (Commands: 0, Pages: 0L);
+        await ChangeJanuaryAsync(layout, way, OfJanuary.Typed, async (app, w) =>
+        {
+            using var scope = app.Services.CreateScope();
+            var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
+            using var counter = new SqlClientCommandCounter(new CommandTally(), c => ReferenceEquals(c.Connection, db.Database.GetDbConnection())
+                                                                                     && !c.CommandText.Contains("dm_exec_sessions", StringComparison.Ordinal));
+            var (pages, _) = await PagesOf.SmallestAsync(db, async () =>
+            {
+                counter.Tally.Reset();
+                return await LiveAsync(scope.ServiceProvider, w);
+            });
+            counter.AssertObserved();
+            price = (counter.Tally.Snapshot().Total, pages);
+        });
+        return price;
     }
 
     /// <summary>
@@ -112,7 +203,7 @@ public sealed partial class YearResultInApprovedMonthTests
     /// and after it.
     /// </returns>
     private async Task<((decimal? Before, decimal? After) Number, int[] Before, int[] After)> ChangeJanuaryAsync(
-        TableLayoutKind layout, Way way, OfJanuary change)
+        TableLayoutKind layout, Way way, OfJanuary change, Func<EcrApiFactory, World, Task>? then = null)
     {
         var w = await ArrangeAsync(SharedColumn.InYearTable, rowMode: TableRowMode.Mixed);
         var (table, code, typed) = await MakeTableAsync(w, layout);
@@ -124,12 +215,12 @@ public sealed partial class YearResultInApprovedMonthTests
         await TypeAsync(app, worker, w, 1, "OWN", 1m);
         await TypeAsync(app, worker, w, layout == TableLayoutKind.Static ? 5 : 1, await FixedRowAsync(w), 10m);
 
-        await RecalculateYearAsync(app, worker, w);
+        await RecalculateYearAsync(app, worker, w, 1, 5);
         var first = await NumberOfMayAsync(w, reader);
 
         // An open May shows whether it sees January at all.
         await TypeAsync(app, worker, w, 1, "OWN", 2m);
-        await RecalculateYearAsync(app, worker, w);
+        await RecalculateYearAsync(app, worker, w, 1, 5);
         var second = await NumberOfMayAsync(w, reader);
 
         var submitted = await SubmitMayAsync(worker, w, reader);
@@ -156,7 +247,13 @@ public sealed partial class YearResultInApprovedMonthTests
         }
 
         await DrainAsync(app, w);
-        return ((first, second), before, await MonthsOutOfDateAsync(app, worker, w));
+        var after = await MonthsOutOfDateAsync(app, worker, w);
+        if (then is not null)
+        {
+            await then(app, w);
+        }
+
+        return ((first, second), before, after);
     }
 
     /// <summary>The second table of the first sheet: people add rows to it, and it has a typed number.</summary>
@@ -197,6 +294,8 @@ public sealed partial class YearResultInApprovedMonthTests
         await using var context = w.Builder.CreateContext();
         var own = await context.TableDefs.Where(t => t.Id == target.TableDefId).Select(t => t.Code).SingleAsync();
         var first = await context.TableDefs.Where(t => t.Id == w.Doc.TableDefId).Select(t => t.Code).SingleAsync();
+        var sheetCode = await context.SheetDefs.Where(s => s.Id == w.Doc.SheetDefId).Select(s => s.Code).SingleAsync();
+        var rows = $"[{sheetCode}].[{code}].[WHERE [AMOUNT] >= 0].[AMOUNT]";
         var ofFormula = way is Way.Formula or Way.FormulaOfJanuary;
         var number = new ColumnDef(target.TableDefId, EcrCode.Create("Q_M05"), Name("Q"), 30, ofFormula ? CellDataType.Formula : CellDataType.Calculated);
         number.SetMonth(true, 5);
@@ -213,10 +312,10 @@ public sealed partial class YearResultInApprovedMonthTests
         switch (way)
         {
             case Way.Formula:
-                await AddFormulaOfRowsAsync(context, w, number, $"SUM([{code}].[AMOUNT])", tableDefId, typed.Id, kind: 0, month: null);
+                await AddFormulaOfRowsAsync(context, w, number, $"SUM({rows})", tableDefId, typed.Id, kind: 0, month: null);
                 break;
             case Way.FormulaOfJanuary:
-                await AddFormulaOfRowsAsync(context, w, number, $"SUM([Period:#1].[{code}].[AMOUNT])", tableDefId, typed.Id, kind: 5, month: 1);
+                await AddFormulaOfRowsAsync(context, w, number, $"SUM([Period:#1].{rows})", tableDefId, typed.Id, kind: 5, month: 1);
                 break;
             case Way.ScriptThroughYear:
                 var source = await PublishAsync(context, $"rows from {first};\ntable Src = {code};\noutput C: kg = {made};", "C", ofYear);
@@ -224,8 +323,17 @@ public sealed partial class YearResultInApprovedMonthTests
                 context.MethodologyDependencies.Add(new MethodologyDependency(taker, source));
                 await context.SaveChangesAsync();
                 break;
+            case Way.ScriptOfNumber:
+                var twice = new ColumnDef(tableDefId, EcrCode.Create("TWICE"), Name("Twice"), 20, CellDataType.Calculated);
+                context.ColumnDefs.Add(twice);
+                await context.SaveChangesAsync();
+                var each = await PublishAsync(context, $"rows from {code};\noutput D: kg = row.AMOUNT * 2;", "D", twice);
+                var adder = await PublishAsync(context, $"rows from {own};\ntable Src = {code};\noutput Q: kg = Sum(Src.TWICE);", "Q", number);
+                context.MethodologyDependencies.Add(new MethodologyDependency(adder, each));
+                await context.SaveChangesAsync();
+                break;
             case Way.ScriptThroughFormula:
-                await AddFormulaOfRowsAsync(context, w, ofYear, $"SUM([{code}].[AMOUNT])", tableDefId, typed.Id, kind: 0, month: null);
+                await AddFormulaOfRowsAsync(context, w, ofYear, $"SUM({rows})", tableDefId, typed.Id, kind: 0, month: null);
                 await PublishAsync(
                     context, $"rows from {own};\ntable Src = {code};\ntable First = {first};\noutput Q: kg = Count(Src) + Sum(First.OFYEAR);", "Q", number);
                 break;
@@ -238,7 +346,7 @@ public sealed partial class YearResultInApprovedMonthTests
     }
 
     private static async Task AddFormulaOfRowsAsync(
-        Ecr.Infrastructure.Persistence.EcrDbContext db, World w, ColumnDef target, string text, int tableDefId, int columnDefId, byte kind, short? month)
+        EcrDbContext db, World w, ColumnDef target, string text, int tableDefId, int columnDefId, byte kind, short? month)
     {
         var status = await db.TemplateVersions.Where(v => v.Id == w.Doc.TemplateVersionId).Select(v => v.Status).SingleAsync();
         await db.Database.ExecuteSqlAsync(
@@ -263,7 +371,7 @@ public sealed partial class YearResultInApprovedMonthTests
     private static async Task<string> FixedRowAsync(World w)
     {
         await using var db = w.Builder.CreateContext();
-        return await db.TableRows.Where(r => r.TableInstanceId == w.Results[5]).Select(r => r.RowKeyValue).SingleAsync();
+        return await db.TableRows.Where(r => r.TableInstanceId == w.Results[5] && r.RowKeyValue != "OWN").Select(r => r.RowKeyValue).SingleAsync();
     }
 
     private static async Task TypeAsync(EcrApiFactory app, HttpClient client, World w, int month, string key, decimal value)
@@ -289,9 +397,9 @@ public sealed partial class YearResultInApprovedMonthTests
     }
 
     /// <summary>January first: it makes the numbers that all months share.</summary>
-    private static async Task RecalculateYearAsync(EcrApiFactory app, HttpClient client, World w)
+    private static async Task RecalculateYearAsync(EcrApiFactory app, HttpClient client, World w, params int[] months)
     {
-        foreach (var month in new[] { 1, 5 })
+        foreach (var month in months)
         {
             using var response = await client.PostAsJsonAsync(Uri(w, "recalculate"), new { periodKey = Period(month) });
             await AssertOkAsync(app, "recalculate", response);

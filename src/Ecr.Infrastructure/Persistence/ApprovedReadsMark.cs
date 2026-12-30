@@ -827,7 +827,8 @@ internal static partial class ApprovedReadsMark
                 marks.Add(new Live(target.PeriodKey, changed.Min(c => c.PublishedAt), changed));
             }
 
-            if (!isCopy && await RowsReadAsync(db, runtime, edges, version, target, rows, approvals, rowReads, ct).ConfigureAwait(false)
+            if (!isCopy && await RowsReadAsync(db, runtime, edges, version, target, rows, approvals, formulas?.GetValueOrDefault(target.TemplateVersionId), rowReads, ct)
+                    .ConfigureAwait(false)
                 is { } rowsSince)
             {
                 marks.Add(new Live(target.PeriodKey, rowsSince));
@@ -849,7 +850,8 @@ internal static partial class ApprovedReadsMark
                     if (!lateColumns.IsOlderThanRead(target, own))
                     {
                         formulaReads.Add(
-                            n, column, target, ofFormulas.Of(target.SheetDefId, own), routed, RowMarkOf(version, own, target.PeriodKey, approvals));
+                            n, column, target, ofFormulas.Of(target.SheetDefId, own), routed, RowMarkOf(version, own, target.PeriodKey, approvals),
+                            byMonth: false);
                     }
                 }
 
@@ -973,6 +975,9 @@ internal static partial class ApprovedReadsMark
         /// <summary>Methodologies that read a table by name, per set of tables.</summary>
         public Dictionary<string, IReadOnlyList<ReadTableReader>> Readers { get; } = new(StringComparer.Ordinal);
 
+        /// <summary>Where the numbers made of a table with rows of each month go to (<see cref="MadeOutsideAsync"/>), by the changed columns.</summary>
+        public Dictionary<string, IReadOnlyList<ColumnDef>> MadeOutside { get; } = new(StringComparer.Ordinal);
+
         /// <summary>The columns a bound methodology takes from a table it reads by name; <c>null</c> - not known.</summary>
         public Dictionary<(int MethodologyId, string TableCode), IReadOnlySet<string>?> TableColumns { get; } = [];
 
@@ -1085,12 +1090,7 @@ internal static partial class ApprovedReadsMark
             var currentTables = current.Select(c => c.TableDefId).ToHashSet();
             var codeOf = version.Tables.Where(t => currentTables.Contains(t.Id)).ToDictionary(t => t.Id, t => t.Code);
             string[] codes = [.. codeOf.Values.Distinct().Order(StringComparer.Ordinal)];
-            var key = string.Join('\n', codes);
-            if (!version.Readers.TryGetValue(key, out var ofTables))
-            {
-                version.Readers[key] = ofTables = await runtime.GetReadersOfTablesAsync(codes, ct).ConfigureAwait(false);
-            }
-
+            var ofTables = await ReadersOfTablesAsync(runtime, version, codes, ct).ConfigureAwait(false);
             var readers = await ReadersOfAsync(
                     runtime, version, ofTables, current.ToLookup(c => codeOf[c.TableDefId], StringComparer.OrdinalIgnoreCase), ct)
                 .ConfigureAwait(false);
