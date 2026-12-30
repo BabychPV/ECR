@@ -1,4 +1,4 @@
-using System.Collections.Concurrent;
+using System.Diagnostics;
 using System.Globalization;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -111,11 +111,11 @@ public sealed partial class DocumentVersionMigrationTests
         Assert.Equal(a.TargetVersionId, await ProjectVersionAsync(a).ConfigureAwait(true));
     }
 
-    /// <summary>
-    /// The same number of rows of another project, once before the rows of this one and once between them: a range in the middle reads the
-    /// same pages. One case moves its rows, one removes half of them.
-    /// </summary>
-    /// <remarks>MUTATION: the statements over the bounds of the range again - ten foreign rows are read for each own one, red.</remarks>
+    /// <summary>Ten rows of another project lie before each own one: a range reads only the cells of its own rows, whether it moves rows or removes them.</summary>
+    /// <remarks>
+    /// Rows by the actual plan, not pages: a scan of the bounds may cost fewer pages than the seeks.
+    /// MUTATION: the statements over the bounds of the range again - the foreign cells are read, red.
+    /// </remarks>
     [Theory]
     [InlineData(false)]
     [InlineData(true)]
@@ -124,79 +124,125 @@ public sealed partial class DocumentVersionMigrationTests
     [Trait("Requirement", "ФВ-7.5")]
     public async Task A_range_reads_no_cells_of_another_project(bool removes)
     {
-        var apart = await PagesOfMiddleRangesAsync(removes, between: false).ConfigureAwait(true);
-        var between = await PagesOfMiddleRangesAsync(removes, between: true).ConfigureAwait(true);
-
-        Assert.True(between.Changed >= 1_000 && between.Changed == apart.Changed, $"Changed {apart.Changed} and {between.Changed}.");
-        Assert.True(between.Pages <= apart.Pages * 1.5, $"Pages {apart.Pages} apart, {between.Pages} between.");
-    }
-
-    /// <summary>The values of the search index of other documents between the own ones are not read either.</summary>
-    /// <remarks>MUTATION: the list of the own ids by a scan of the bounds - red.</remarks>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage8)]
-    [Trait(TestCategories.Category, TestCategories.Integration)]
-    [Trait("Requirement", "ФВ-7.5")]
-    public async Task A_range_of_the_index_reads_no_values_of_another_project()
-    {
-        var pages = new long[2];
-        for (var i = 0; i < 2; i++)
-        {
-            var (a, rowsA) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
-            var (b, _) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
-            await using (var connection = await OpenAsync().ConfigureAwait(true))
-            {
-                await RunAsync(connection, IndexAroundSql(a, b)).ConfigureAwait(true);
-                if (i == 1)
-                {
-                    await RunAsync(connection, ForeignIndexSql(b)).ConfigureAwait(true);
-                    await RunAsync(connection, IndexAroundSql(a, b)).ConfigureAwait(true); // one own value after them
-                }
-
-                await RunAsync(connection, "UPDATE STATISTICS doc.DocumentIndexValue;").ConfigureAwait(true);
-            }
-
-            var stats = new List<MigrationRangeStat>();
-            await MoveRangesAsync(a, rowsA, stats).ConfigureAwait(true);
-            var range = Assert.Single(stats, x => x.Kind == "index");
-            Assert.Equal(2, range.Rows);
-            pages[i] = range.LogicalReads;
-        }
-
-        Assert.True(pages[1] <= pages[0] + 300, $"Pages {pages[0]} alone, {pages[1]} with the others.");
-    }
-
-    private async Task<(long Pages, long Changed)> PagesOfMiddleRangesAsync(bool removes, bool between)
-    {
-        const int own = 2_000;
-        var (a, rowsA) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(false);
-        var (b, _) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(false);
-        await using var connection = await OpenAsync().ConfigureAwait(false);
-        await RunAsync(connection, MixedRowsSql(a, b, own, between)).ConfigureAwait(false);
-        await RunAsync(connection, "UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.CellValue;").ConfigureAwait(false);
+        const int range = 2_000;
+        var (a, rowsA) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
+        var (b, _) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
+        await using var connection = await OpenAsync().ConfigureAwait(true);
+        await RunAsync(connection, MixedRowsSql(a, b, range * 3)).ConfigureAwait(true);
+        await RunAsync(connection, "UPDATE STATISTICS doc.TableRow; UPDATE STATISTICS doc.CellValue;").ConfigureAwait(true);
         var plan = OnlyLabelsPlan(a, rowsA, (TurnRows * 3L) + 2);
         if (removes)
         {
             plan = plan with { Rows = new Dictionary<int, int> { [a.Doc.RowDefIds[0]] = rowsA[0] } };
         }
 
-        var stats = new ConcurrentQueue<MigrationRangeStat>();
-        await BeginAsync(a, plan).ConfigureAwait(false);
+        await BeginAsync(a, plan).ConfigureAwait(true);
+        using var plans = new RangePlans(sql.ConnectionString, "DECLARE @removedRows", skip: 1); // the second range: own rows of two cells each
         await using var db = Context();
-        await new DocumentVersionMigrationStore(db) { RangeRows = 500, RangeObserver = stats.Enqueue }
-            .MoveDataAsync(a.Doc.ProjectId, a.TargetVersionId, plan, null, CancellationToken.None).ConfigureAwait(false);
-        var middle = stats.Where(x => x is { Kind: "cells", Index: 1 or 2 }).ToList();
-        Assert.Equal(2, middle.Count);
-        return (middle.Sum(x => x.LogicalReads), middle.Sum(x => x.Rows));
+        await new DocumentVersionMigrationStore(db) { RangeRows = range }
+            .MoveDataAsync(a.Doc.ProjectId, a.TargetVersionId, plan, null, CancellationToken.None).ConfigureAwait(true);
+
+        Assert.Contains(plans.Steps, x => x is { Table: "CellValue", Rows: range * 2 });
+        Assert.All(plans.Steps.Where(x => x.Table is "CellValue" or "CellStyle" or "CellFormulaOverride"), x => Assert.True(x.Rows <= range * 2, x.ToString()));
+        var changes = plans.Steps.Where(x => x.Table == "TableRow" && x.Statement.StartsWith("UPDATE", StringComparison.Ordinal)).ToList();
+        Assert.Contains(changes, x => x.Rows == range);
+        Assert.All(changes, x => Assert.True(x.Rows <= range, x.ToString()));
+    }
+
+    /// <summary>The values of the search index of other documents between the own ones are not read either.</summary>
+    /// <remarks>MUTATION: the statements over the bounds of the range again - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-7.5")]
+    public async Task A_range_of_the_index_reads_no_values_of_another_project()
+    {
+        var (a, rowsA) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
+        var (b, _) = await ArrangeRangeVolumeAsync(TurnRows).ConfigureAwait(true);
+        await using (var connection = await OpenAsync().ConfigureAwait(true))
+        {
+            await RunAsync(connection, ForeignIndexSql(b)).ConfigureAwait(true);
+            await RunAsync(connection, IndexAroundSql(a, b)).ConfigureAwait(true); // one own value after them
+            await RunAsync(connection, "UPDATE STATISTICS doc.DocumentIndexValue;").ConfigureAwait(true);
+        }
+
+        using var plans = new RangePlans(sql.ConnectionString, "SET    x.ColumnDefId = m.n", skip: 0);
+        var stats = new List<MigrationRangeStat>();
+        await MoveRangesAsync(a, rowsA, stats).ConfigureAwait(true);
+
+        Assert.Equal(2, Assert.Single(stats, x => x.Kind == "index").Rows);
+        Assert.Contains(plans.Steps, x => x is { Table: "DocumentIndexValue", Rows: 2 });
+        Assert.All(plans.Steps.Where(x => x.Table == "DocumentIndexValue"), x => Assert.True(x.Rows <= 10, x.ToString()));
+    }
+
+    /// <summary>
+    /// Runs one range on a connection of its own just before the migration does, keeps its actual plans and rolls it back: the plans are those
+    /// of the real work, not of a range that has nothing left to do.
+    /// </summary>
+    private sealed class RangePlans : IObserver<DiagnosticListener>, IObserver<KeyValuePair<string, object?>>, IDisposable
+    {
+        private readonly string _connectionString;
+        private readonly string _watched;
+        private readonly List<IDisposable> _subscriptions = [];
+        private int _skip;
+
+        public RangePlans(string connectionString, string watched, int skip)
+        {
+            (_connectionString, _watched, _skip) = (connectionString, watched, skip);
+            _subscriptions.Add(DiagnosticListener.AllListeners.Subscribe(this));
+        }
+
+        public List<PlanStep> Steps { get; } = [];
+
+        public void OnNext(DiagnosticListener value)
+        {
+            if (value.Name == "SqlClientDiagnosticListener")
+            {
+                _subscriptions.Add(value.Subscribe(this));
+            }
+        }
+
+        public void OnNext(KeyValuePair<string, object?> value)
+        {
+            if (value.Key != "Microsoft.Data.SqlClient.WriteCommandBefore"
+                || value.Value?.GetType().GetProperty("Command")?.GetValue(value.Value) is not SqlCommand command
+                || !command.CommandText.Contains(_watched, StringComparison.Ordinal)
+                || command.CommandText.StartsWith("SET STATISTICS", StringComparison.Ordinal)
+                || _skip-- != 0)
+            {
+                return;
+            }
+
+            var recorder = new PlanRecorder();
+            recorder.Commands.Add((command.CommandText, [.. command.Parameters.Cast<SqlParameter>().Select(p => (SqlParameter)((ICloneable)p).Clone())]));
+            Task.Run(async () =>
+            {
+                await using var connection = new SqlConnection(_connectionString);
+                await connection.OpenAsync().ConfigureAwait(false);
+                await using var transaction = (SqlTransaction)await connection.BeginTransactionAsync().ConfigureAwait(false);
+                Steps.AddRange(await PlanStep.ReplayAsync(connection, transaction, recorder).ConfigureAwait(false));
+                await transaction.RollbackAsync().ConfigureAwait(false);
+            }).Wait(TimeSpan.FromMinutes(2));
+        }
+
+        public void OnCompleted()
+        {
+        }
+
+        public void OnError(Exception error)
+        {
+        }
+
+        public void Dispose() => _subscriptions.ForEach(s => s.Dispose());
     }
 
     /// <summary>Own rows of two row definitions in turn and ten times as many of the other project, two cells in each row.</summary>
-    private static string MixedRowsSql(Scenario a, Scenario b, int own, bool between)
+    private static string MixedRowsSql(Scenario a, Scenario b, int own)
         => string.Create(CultureInfo.InvariantCulture, $"""
             DECLARE @new TABLE (Id bigint NOT NULL PRIMARY KEY, Own bit NOT NULL);
             DECLARE @n TABLE (I int NOT NULL PRIMARY KEY, Own bit NOT NULL);
             INSERT @n (I, Own)
-            SELECT i, IIF({(between ? "i % 11 = 0" : $"i > {own * 10}")}, 1, 0)
+            SELECT i, IIF(i % 11 = 0, 1, 0)
             FROM   (SELECT TOP ({own * 11}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS i FROM sys.all_columns x CROSS JOIN sys.all_columns y) z;
             DECLARE @first bigint, @value sql_variant;
             EXEC sys.sp_sequence_get_range @sequence_name = N'doc.TableRowSeq', @range_size = {own * 11}, @range_first_value = @value OUTPUT;
@@ -223,7 +269,7 @@ public sealed partial class DocumentVersionMigrationTests
             INSERT doc.DocumentIndexValue (DocumentId, ColumnDefId, ValueString) VALUES ({a.Doc.DocumentId}, {a.Doc.ColumnDefIds[1]}, N'after');
             """);
 
-    /// <summary>Thirty thousand wide values of the index in ten thousand documents of the other project.</summary>
+    /// <summary>Three thousand values of the index in a thousand documents of the other project.</summary>
     private static string ForeignIndexSql(Scenario b)
         => string.Create(CultureInfo.InvariantCulture, $"""
             DECLARE @new TABLE (Id bigint NOT NULL PRIMARY KEY);
@@ -231,10 +277,10 @@ public sealed partial class DocumentVersionMigrationTests
             OUTPUT inserted.Id INTO @new (Id)
             SELECT d.ProjectId, CONCAT(d.BusinessKey, N'-', n.i), d.NameL10n, d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
             FROM   doc.Document d
-            CROSS JOIN (SELECT TOP (10000) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS i FROM sys.all_columns x CROSS JOIN sys.all_columns y) n
+            CROSS JOIN (SELECT TOP (1000) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS i FROM sys.all_columns x CROSS JOIN sys.all_columns y) n
             WHERE  d.Id = {b.Doc.DocumentId};
             INSERT doc.DocumentIndexValue (DocumentId, ColumnDefId, ValueString)
-            SELECT n.Id, c.Id, REPLICATE(N'x', 300)
+            SELECT n.Id, c.Id, N'x'
             FROM   @new n CROSS JOIN cfg.ColumnDef c
             WHERE  c.Id IN ({b.Doc.ColumnDefIds[0]}, {b.Doc.ColumnDefIds[1]}, {b.Doc.ColumnDefIds[2]});
             """);
