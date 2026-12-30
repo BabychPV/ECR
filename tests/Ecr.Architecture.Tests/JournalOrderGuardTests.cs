@@ -15,7 +15,7 @@ public sealed class JournalOrderGuardTests
     private static readonly Dictionary<string, (int Inserts, string Reason)> Exceptions = new(StringComparer.Ordinal)
     {
         ["src/Ecr.Infrastructure/Jobs/RegistryMonthMarks.cs"] =
-            (1, "written by a job after the change of the registry is committed: a run that starts later has read it"),
+            (1, "dated by the change of the registry, whose order with a run is kept by RegistrySaves, not by the moment of the marking"),
         ["src/Ecr.Infrastructure/Jobs/UnlockedMonthRecalculation.cs"] =
             (1, "an added row is journalled with the time of the row; the entry of its table, which is in order, marks the month"),
         ["src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs"] =

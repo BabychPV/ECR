@@ -1,7 +1,9 @@
 // tests/Ecr.Api.Tests/RegistryEditOnlyMonthStaleTests.RunGoingOn.cs
 using Ecr.Application.Calculations;
+using Ecr.Application.Documents;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Workflow;
+using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -85,7 +87,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         await BumpRegistryAsync(s).ConfigureAwait(true);
         await Task.Delay(500).ConfigureAwait(true);
         var began = around == Around.RunRightAfterTheChange
-            ? (await db.RegistryDefs.AsNoTracking().Where(r => r.Id == s.RegistryId).Select(r => r.DataChangedAt).SingleAsync().ConfigureAwait(true))!.Value.AddMilliseconds(100)
+            ? (await db.RegistryDefs.AsNoTracking().Where(r => r.Id == s.RegistryId).Select(r => r.DataChangedAt).SingleAsync().ConfigureAwait(true))!.Value.AddMilliseconds(RegistryMonthMarks.ClockMargin)
             : DateTime.UtcNow;
         await Apart().ConfigureAwait(true);
         if (around is not (Around.RunBeganBefore or Around.RunRowAfterTheMark))
@@ -139,5 +141,36 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
 
         // The moments are compared in whole milliseconds.
         static Task Apart() => Task.Delay(30);
+    }
+
+    /// <summary>A second change so soon after the first that the mark of the first is later than it: it has a mark of its own, and a repeated job adds none.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-registry-change-month-without-run")]
+    public async Task A_change_right_after_another_one_is_not_hidden_by_the_mark_of_the_first()
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var client = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        await PublishFormulasAsync(app, client, s).ConfigureAwait(true);
+        await PatchAsync(app, client, s, 0, s.InputCode, 21m).ConfigureAwait(true);
+        await ExpectFormulaAsync(app, client, s, 0, s.FormulaCode, 42m).ConfigureAwait(true);
+        await BumpRegistryAsync(s).ConfigureAwait(true);
+        await MarkRegistryMonthsAsync(s).ConfigureAwait(true);
+        await using var db = s.Builder.CreateContext();
+        var first = Assert.Single(await MarksAsync().ConfigureAwait(true));
+
+        var second = first.AddMilliseconds(-RegistryMonthMarks.ClockMargin / 2);
+        await db.RegistryDefs.Where(r => r.Id == s.RegistryId)
+            .ExecuteUpdateAsync(u => u.SetProperty(r => r.DataChangedAt, (DateTime?)second)).ConfigureAwait(true);
+        await MarkRegistryMonthsAsync(s).ConfigureAwait(true);
+        await MarkRegistryMonthsAsync(s).ConfigureAwait(true);
+        Assert.Equal([first, second.AddMilliseconds(RegistryMonthMarks.ClockMargin)], await MarksAsync().ConfigureAwait(true));
+
+        Task<List<DateTime>> MarksAsync()
+            => db.Database.SqlQuery<DateTime>(
+                    $"SELECT ChangedAt AS Value FROM aud.RowChange WHERE DocumentId = {s.Document.DocumentId} AND Origin = {CellChangeOrigins.RegistryChanged}")
+                .OrderBy(at => at).ToListAsync();
     }
 }

@@ -8,7 +8,6 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
-using Ecr.Infrastructure;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Security;
@@ -201,7 +200,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests(SqlServerFixture sql
             .SqlQuery<int>($"SELECT COUNT(*) AS Value FROM itg.RecalcOutbox WHERE Kind = {RecalcIntents.RegistryMonthMark} AND DedupKey = {"registry" + s.RegistryId.ToString(CultureInfo.InvariantCulture)}")
             .SingleAsync().ConfigureAwait(false);
         Assert.True(waiting + await DispatchedAsync(db, s.RegistryId).ConfigureAwait(false) >= 1, "the change of the registry writes the intent to mark the months");
-        var handler = new RegistryMonthMarkIntentHandler(db, new SystemClock());
+        var handler = new RegistryMonthMarkIntentHandler(db);
         _ = await handler.DispatchAsync(JsonSerializer.Serialize(new RecalcIntents.RegistryMonthMarkPayload(s.RegistryId), JsonSerializerOptions.Web), CancellationToken.None)
             .ConfigureAwait(false);
     }

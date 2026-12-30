@@ -291,7 +291,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         await using (var db = arranged.Builder.CreateContext())
         {
             var changed = await db.RegistryDefs.Where(r => r.Code == registry).Select(r => r.Id).SingleAsync();
-            Assert.Equal(1, await RegistryMonthMarks.WriteAsync(db, new TestClock(Now.AddMinutes(1)), changed, CancellationToken.None));
+            Assert.Equal(1, await RegistryMonthMarks.WriteAsync(db, changed, CancellationToken.None));
         }
 
         Assert.Equal([registry], await ChangedRegistriesAsync(arranged));
