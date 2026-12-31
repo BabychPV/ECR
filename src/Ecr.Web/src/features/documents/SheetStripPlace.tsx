@@ -35,6 +35,7 @@ export function useStripNodes(): StripNodes {
         nodes.waiting?.();
         nodes.waiting = null;
       },
+      // The place cannot be held from the first paint: the height of the grid is measured after it has come, in steps (`gridFitHeight.ts`).
       true,
     );
     nodes.pressed = press.down;

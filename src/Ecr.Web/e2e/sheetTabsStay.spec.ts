@@ -72,6 +72,7 @@ test.describe('The tabs of the sheets when the grid appears (F397)', () => {
       // The grid above pushes the strip away from under the pointer, which has not moved.
       const now = await tab(page, 2).boundingBox();
       const slid = `the tab has slid by ${String(Math.round((now?.x ?? 0) - box.x))}, ${String(Math.round((now?.y ?? 0) - box.y))} px`;
+      console.log(`run ${String(i + 1)}: ${slid}`);
       await page.mouse.up();
 
       await expect(tab(page, 2), `run ${String(i + 1)}: the click is lost, ${slid}`).toHaveAttribute('aria-selected', 'true');
