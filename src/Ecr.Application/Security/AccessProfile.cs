@@ -292,6 +292,18 @@ public sealed class AccessProfile
     public IReadOnlyList<StandInRight> StandIns { get; private init; } = [];
 
     /// <summary>
+    /// Whether single documents of other people are open to this person: as an executor or participant, or in place of their owner.
+    /// Without it no list asks the database for such documents.
+    /// </summary>
+    public bool HasDocumentsOfOthers => HasDocumentParticipations || StandIns.Count > 0;
+
+    /// <summary>Whether the person works in place of an owner in the project: then they know the project itself (its calendar, its versions).</summary>
+    /// <param name="projectId">Project.</param>
+    public bool StandsInWithin(int projectId)
+        => !IsIntegrationWriter && IsOwnerScoped(projectId) && !DeniesProject(projectId)
+           && StandIns.Any(s => s.ProjectId == projectId && s.Owner.MayOwnDocumentsIn(projectId));
+
+    /// <summary>
     /// The owner whose choice in registries this person has in one document (<see cref="WithChoiceOf"/>), beside the own one; <c>null</c> - only the own.
     /// </summary>
     public AccessProfile? AlsoChoosesAs { get; private init; }

@@ -390,7 +390,7 @@ public sealed class GetCampaignDocumentsHandler(
             .Where(d => !open.Contains(d.Fact.DocumentId) && !profile.DeniesProject(d.Fact.ProjectId))
             .Select(d => d.Fact.DocumentId)
             .ToList();
-        if (profile.HasDocumentParticipations && participations.Count > 0)
+        if (profile.HasDocumentsOfOthers && participations.Count > 0)
         {
             open.UnionWith(await access.ParticipatedDocumentsAsync(profile, participations, ct).ConfigureAwait(false));
         }

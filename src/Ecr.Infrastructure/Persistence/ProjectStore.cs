@@ -24,8 +24,14 @@ public sealed class ProjectStore(
         => ListAsync(page, visibleIds, [], userId: 0, ct);
 
     /// <inheritdoc />
-    public async Task<PagedResult<ProjectSummary>> ListAsync(
+    public Task<PagedResult<ProjectSummary>> ListAsync(
         CursorRequest page, IReadOnlyCollection<int> visibleIds, IReadOnlyCollection<int> ownOnlyIds, int userId, CancellationToken ct)
+        => ListAsync(page, visibleIds, ownOnlyIds, userId, [], ct);
+
+    /// <inheritdoc />
+    public async Task<PagedResult<ProjectSummary>> ListAsync(
+        CursorRequest page, IReadOnlyCollection<int> visibleIds, IReadOnlyCollection<int> ownOnlyIds, int userId,
+        IReadOnlyCollection<long> alsoDocumentIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(visibleIds);
@@ -56,7 +62,7 @@ public sealed class ProjectStore(
                     p.CurrentPeriodId,
                     db.Periods.Count(period => period.ProjectId == p.Id),
                     db.Documents.Count(document => document.ProjectId == p.Id
-                                                   && (!ownOnlyIds.Contains(p.Id) || document.CreatedByUserId == userId)),
+                                                   && (!ownOnlyIds.Contains(p.Id) || document.CreatedByUserId == userId || alsoDocumentIds.Contains(document.Id))),
                     p.DocumentAccessMode),
 
                 // ✎ b29 AC-5: JSON тягнеться лише коли в ньому є маркер «видалення не завершено».

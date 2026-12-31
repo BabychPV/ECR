@@ -134,7 +134,7 @@ internal sealed class PermitTaskView(
     /// the one that holds the permit; one that is not known has the number 0 and is not found.
     /// </summary>
     private (long Document, bool ForOthers) KeyOf(PermitTaskPlaceKind kind)
-        => (kind.IsShared && owned.Contains(kind.ProjectId) ? kind.HolderId : kind.DocumentId, kind.IsShared && profile.HasDocumentParticipations);
+        => (kind.IsShared && owned.Contains(kind.ProjectId) ? kind.HolderId : kind.DocumentId, kind.IsShared && profile.HasDocumentsOfOthers);
 
     private static bool IsHeader(PermitTaskPlaceKind kind) => kind.ColumnDefId is null || kind.PeriodKey is null;
 

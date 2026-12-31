@@ -103,6 +103,14 @@ public interface ISheetWorkflowMailStore
     public Task<IReadOnlyList<int>> CurrentDeputiesAsync(long documentId, CancellationToken ct);
 
     /// <summary>
+    /// Active people who work today (by the days of the project) in the document in place of its owner. Only a first choice: whether the person sees the
+    /// sheet is decided by <c>SheetWorkflowNotifier</c>.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<DocumentStandIn>> CurrentStandInsAsync(long documentId, CancellationToken ct);
+
+    /// <summary>
     /// ✎ b50: документ проєкту в режимі власника — ЧИННІ супервізори: носії ролі <c>DocumentSupervisor</c> (як
     /// <see cref="CurrentDeputiesAsync"/>). Legacy — порожньо.
     /// </summary>

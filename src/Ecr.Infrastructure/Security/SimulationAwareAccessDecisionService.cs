@@ -167,6 +167,10 @@ public sealed class SimulationAwareAccessDecisionService(
     public StandInRight? StandInIn(AccessProfile profile, long documentId) => inner.StandInIn(profile, documentId);
 
     /// <inheritdoc />
+    public Task<IReadOnlyDictionary<long, StandInRight>> StandInDocumentsAsync(AccessProfile profile, CancellationToken ct)
+        => inner.StandInDocumentsAsync(profile, ct);
+
+    /// <inheritdoc />
     public Task<bool> ParticipatesAsync(AccessProfile profile, long documentId, CancellationToken ct)
         => inner.ParticipatesAsync(profile, documentId, ct);
 

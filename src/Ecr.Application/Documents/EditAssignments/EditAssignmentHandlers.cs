@@ -1345,7 +1345,12 @@ public sealed class ListMyEditAssignmentsHandler(
         var reviewed = wantOwner
             ? profile.OwnerScopedProjectIds.Where(p => profile.ApprovesAnyIn(p) && !profile.DeniesProject(p)).Order().ToList()
             : [];
-        var rows = reviewed.Count == 0
+        long[] inPlace = wantOwner && profile.StandIns.Any(s => s.MayApprove)
+            ? [.. (await access.StandInDocumentsAsync(profile, ct).ConfigureAwait(false)).Where(d => d.Value.MayApprove).Select(d => d.Key)]
+            : [];
+        var rows = inPlace.Length > 0
+            ? await store.ListMineAsync(userId, documentId, reviewed, inPlace, ct).ConfigureAwait(false)
+            : reviewed.Count == 0
             ? await store.ListMineAsync(userId, documentId, ct).ConfigureAwait(false)
             : await store.ListMineAsync(userId, documentId, reviewed, ct).ConfigureAwait(false);
 
@@ -1399,14 +1404,15 @@ public sealed class ListMyEditAssignmentsHandler(
 
         var awaiting = wantOwner
             ? visible
-                .Where(r => (r.IsOwnerOf || profile.ApprovesAnyIn(r.ProjectId))
+                .Where(r => (r.IsOwnerOf || profile.ApprovesAnyIn(r.ProjectId) || AcceptsInPlace(profile, r))
                     // ✎ P-1129-ACCESS (порція 4): власну роботу виконавець не валідує (RequireReviewer), тож і в черзі її немає.
                     && !(r.MyStatus is not null && profile.IsOwnerScoped(r.ProjectId) && !profile.AdministersAll)
                     // ✎ P-1129-ACCESS (3a, AC-12): у режимі власника валідує лише власник документа або суперкористувач
                     // (CanReview); делегатор-не-власник (B3) — ні. Legacy — як було.
                     && (!profile.IsOwnerScoped(r.ProjectId)
                         || r.DocumentOwnerUserId == profile.UserId
-                        || profile.ApprovesAnyIn(r.ProjectId))
+                        || profile.ApprovesAnyIn(r.ProjectId)
+                        || AcceptsInPlace(profile, r))
                     && r.Level == GrantLevel.Write
                     && r.ValidationStatus == EditAssignmentValidationStatus.NotValidated
                     && r.RecipientCount > 0 && r.FilledCount == r.RecipientCount)
@@ -1426,6 +1432,9 @@ public sealed class ListMyEditAssignmentsHandler(
 
         return new MyEditAssignmentsDto(assigned, awaiting, sent);
     }
+
+    private static bool AcceptsInPlace(AccessProfile profile, MyEditAssignmentRow row)
+        => profile.StandInFor(row.ProjectId, row.DocumentOwnerUserId, row.DocumentId) is { MayApprove: true };
 
     /// <summary>
     /// ✎ P-1129-ACCESS (AC-12): моя незавершена передача, строк якої минув, — лише в режимі власника (Legacy — як було). Доступу

@@ -135,6 +135,35 @@ public sealed class SheetWorkflowNotifierTests
         await _uow.Received(1).SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// 60 may approve in place of the owner and does; 61 may not and is told; 62 has an entry, but the sheet is closed to them; 63 acts themselves.
+    /// </summary>
+    [Fact]
+    [Trait("Requirement", "F384")]
+    public async Task Who_works_in_place_of_the_owner_gets_the_letters_of_the_owner_about_sheets_they_see()
+    {
+        _access.CanReadDocumentAsync(Arg.Is<AccessProfile>(p => p.UserId == 62), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(EditDecision.Deny(EditDenyReason.NoGrant));
+        _store.RoleHoldersAsync(StepRoleId, Arg.Any<CancellationToken>()).Returns<IReadOnlyList<int>>([]);
+        _store.CurrentStandInsAsync(DocumentId, Arg.Any<CancellationToken>()).Returns<IReadOnlyList<DocumentStandIn>>(
+        [
+            new(DocumentId, 60, "A", MayApprove: true), new(DocumentId, 61, "B", MayApprove: false),
+            new(DocumentId, 62, "C", MayApprove: false), new(DocumentId, 63, "D", MayApprove: true),
+        ]);
+
+        await Notifier().SubmittedAsync(DocumentId, SheetId, Period, 63, At, CancellationToken.None);
+        Assert.Equal("u60@x.kz,u61@x.kz", Assert.Single(_queued).Recipients);
+        var asked = _access.ReceivedCalls()
+            .Where(c => c.GetMethodInfo().Name == nameof(IAccessDecisionService.CanApproveManyAsync))
+            .SelectMany(c => (IReadOnlyList<AccessProfile>)c.GetArguments()[0]!).Select(p => p.UserId).ToList();
+        Assert.Contains(60, asked);
+        Assert.DoesNotContain(61, asked);
+
+        _queued.Clear();
+        await Notifier().ReturnedAsync(DocumentId, SheetId, Period, 63, At, "check the total", CancellationToken.None);
+        Assert.Equal(["u60@x.kz", "u61@x.kz", $"u{Owner}@x.kz"], Assert.Single(_queued).Recipients.Split(',').Order(StringComparer.Ordinal));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait("Requirement", "D-451")]

@@ -260,6 +260,14 @@ public interface IAccessDecisionService
     /// <param name="documentId">Document.</param>
     public StandInRight? StandInIn(AccessProfile profile, long documentId);
 
+    /// <summary>
+    /// The documents that the person works in today in place of their owners, with the entry of each; one statement for any number of entries and
+    /// documents, none for a person without entries.
+    /// </summary>
+    /// <param name="profile">Rights of the person.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyDictionary<long, StandInRight>> StandInDocumentsAsync(AccessProfile profile, CancellationToken ct);
+
     /// <summary>Of the documents, those where <see cref="ParticipatesAsync"/> says yes.</summary>
     /// <param name="profile">Rights of the person.</param>
     /// <param name="documentIds">Documents.</param>

@@ -1227,6 +1227,11 @@ public sealed class AccessDecisionService(
     {
         ArgumentNullException.ThrowIfNull(profile);
 
+        if (await StandsInAsync(profile, documentId, ct).ConfigureAwait(false))
+        {
+            return true;
+        }
+
         if (!profile.HasDocumentParticipations || profile.IsIntegrationWriter)
         {
             return false;
@@ -1255,6 +1260,45 @@ public sealed class AccessDecisionService(
 
         var (projectId, ownerUserId) = await ProjectAndOwnerAsync(documentId, ct).ConfigureAwait(false);
         return profile.StandInFor(projectId, ownerUserId, documentId) is not null;
+    }
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<long, StandInRight>> StandInDocumentsAsync(AccessProfile profile, CancellationToken ct)
+        => StandInDocumentsAsync(profile, among: null, ct);
+
+    private static readonly IReadOnlyDictionary<long, StandInRight> NoStandInDocuments = new Dictionary<long, StandInRight>();
+
+    /// <summary>The documents of the entries in force, at most those of <paramref name="among"/>; each is asked by the one question of the profile.</summary>
+    private async Task<IReadOnlyDictionary<long, StandInRight>> StandInDocumentsAsync(AccessProfile profile, long[]? among, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        var entries = profile.StandIns.Where(s => profile.StandsInWithin(s.ProjectId)).ToList();
+        if (entries.Count == 0 || among is { Length: 0 })
+        {
+            return NoStandInDocuments;
+        }
+
+        var chosen = entries.SelectMany(s => s.DocumentIds ?? Enumerable.Empty<long>()).Distinct().ToArray();
+        var whole = entries.FindAll(s => s.DocumentIds is null);
+        var projects = whole.Select(s => s.ProjectId).Distinct().ToArray();
+        var owners = whole.Select(s => s.OwnerUserId).Distinct().ToArray();
+        var asked = db.Documents.AsNoTracking();
+        if (among is not null)
+        {
+            asked = asked.Where(d => among.Contains(d.Id));
+        }
+
+        var rows = await asked
+            .Where(d => chosen.Contains(d.Id) || (projects.Contains(d.ProjectId) && owners.Contains(d.CreatedByUserId)))
+            .Select(d => new { d.Id, d.ProjectId, d.CreatedByUserId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return rows
+            .Select(d => (d.Id, Right: profile.StandInFor(d.ProjectId, d.CreatedByUserId, d.Id)))
+            .Where(d => d.Right is not null)
+            .ToDictionary(d => d.Id, d => d.Right!);
     }
 
     private readonly StandInGate standInGate = new(db);
@@ -1288,14 +1332,18 @@ public sealed class AccessDecisionService(
     /// <remarks>The rule of <see cref="ParticipatesAsync"/>, which keeps its own statement: one document is asked on every read.</remarks>
     public async Task<IReadOnlyList<long>> ParticipatingAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
     {
-        var found = await ParticipatedDocumentsAsync(profile, documentIds, ct).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        var ids = documentIds.Distinct().ToArray();
+        var inPlace = await StandInDocumentsAsync(profile, ids, ct).ConfigureAwait(false);
+        var found = await ExecutorDocumentsAsync(profile, ids, ct).ConfigureAwait(false);
         if (found.Count == 0)
         {
-            return [];
+            return [.. inPlace.Keys];
         }
 
         var grants = await ParticipationGrantsAsync(profile, found, ct).ConfigureAwait(false);
-        return [.. found.Where(id => grants.TryGetValue(id, out var active) && active.Count > 0)];
+        return [.. found.Where(id => grants.TryGetValue(id, out var active) && active.Count > 0).Union(inPlace.Keys)];
     }
 
     /// <inheritdoc />
@@ -1305,12 +1353,21 @@ public sealed class AccessDecisionService(
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(documentIds);
 
-        if (!profile.HasDocumentParticipations || profile.IsIntegrationWriter || documentIds.Count == 0)
+        var ids = documentIds.Distinct().ToArray();
+        var inPlace = await StandInDocumentsAsync(profile, ids, ct).ConfigureAwait(false);
+        var found = await ExecutorDocumentsAsync(profile, ids, ct).ConfigureAwait(false);
+        found.UnionWith(inPlace.Keys);
+        return found;
+    }
+
+    /// <summary>Of the documents, those handed over to the person who enters or approves data in them.</summary>
+    private async Task<HashSet<long>> ExecutorDocumentsAsync(AccessProfile profile, long[] ids, CancellationToken ct)
+    {
+        if (!profile.HasDocumentParticipations || profile.IsIntegrationWriter || ids.Length == 0)
         {
-            return new HashSet<long>();
+            return [];
         }
 
-        var ids = documentIds.Distinct().ToArray();
         var found = await EditAssignmentFactsReader.ParticipatedDocuments(db, profile.UserId, clock.UtcNow)
             .Where(id => ids.Contains(id))
             .Distinct()
@@ -1324,6 +1381,11 @@ public sealed class AccessDecisionService(
     public async Task<bool> ParticipatesInProjectAsync(AccessProfile profile, int projectId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(profile);
+
+        if (profile.StandsInWithin(projectId))
+        {
+            return true;
+        }
 
         if (!profile.HasDocumentParticipations || profile.IsIntegrationWriter || profile.DeniesProject(projectId))
         {
