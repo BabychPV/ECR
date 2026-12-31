@@ -4,6 +4,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { queryKeys } from '@/api/queryKeys';
+import { ensureRows, findLoadedRow } from '@/features/grid/paging/pageCache';
 
 /**
  * The stand page of the grid is its own server. A read it does not answer goes to the real API of the e2e stand, comes back as 401 and takes
@@ -42,4 +43,32 @@ it('a long table on the stand page: every read of the grid is answered by the pa
   expect((await window.fetch('/api/v1/missing')).status).toBe(404);
   expect(page.__standUnanswered).toEqual(['GET /api/v1/missing']);
   expect(await (await window.fetch('/api/v1/texts')).json()).toEqual({ a: 1 });
+});
+
+/** Run 52880508267: a save that met the refresh after a recalculation read its row by key, and the page had no answer for it. */
+it('a small table on the stand page: a stale row is read by its key, and the loaded page stays', { timeout: 60_000 }, async () => {
+  window.history.replaceState(null, '', '/_key-commit-gate/document?calc=1');
+  vi.stubGlobal('fetch', async () => new Response('{}', { status: 401 }));
+  const page = window as unknown as { __standFetchInstalled?: boolean; __standUnanswered?: string[] };
+  page.__standFetchInstalled = false;
+  page.__standUnanswered = [];
+  const { DocumentGridGateStandPage } = await import('../DocumentGridGateStandPage');
+  const client = new QueryClient();
+  const at = { tableInstanceId: 9_001, periodKey: 202_609 };
+  const { unmount } = render(
+    <MantineProvider><QueryClientProvider client={client}><MemoryRouter><DocumentGridGateStandPage /></MemoryRouter></QueryClientProvider></MantineProvider>,
+  );
+  await waitFor(() => expect(findLoadedRow(client, at, 'R8')).toBeDefined(), { timeout: 30_000 });
+  const frame = client.getQueryData(queryKeys.slices.frame(9_001, 202_609));
+
+  await client.invalidateQueries({ queryKey: queryKeys.slices.one(9_001, 202_609), refetchType: 'none' });
+  expect(findLoadedRow(client, at, 'R2', true)).toBeUndefined();
+  await ensureRows(client, 9_001, at, ['R2']);
+
+  expect(page.__standUnanswered).toEqual([]);
+  expect(findLoadedRow(client, at, 'R2', true)?.row.cells['CODE']).toBe('R2');
+  expect(findLoadedRow(client, at, 'R3', true)).toBeUndefined();
+  expect(findLoadedRow(client, at, 'R8')).toBeDefined();
+  expect(client.getQueryData(queryKeys.slices.frame(9_001, 202_609))).toBe(frame);
+  unmount();
 });
