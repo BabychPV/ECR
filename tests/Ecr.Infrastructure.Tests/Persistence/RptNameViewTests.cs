@@ -42,7 +42,7 @@ public sealed class RptNameViewTests(RptNameWorld world) : IClassFixture<RptName
         Add<RowKind>("RowKind");
         Add<CalculationResultKind>("ResultKind");
         expected.AddRange(["RowKind||Total", "ColumnKind||Month", "ColumnKind||YearOfMonths", "ColumnKind||Common"]);
-        expected.AddRange(["Permit||Draft", "Permit||Active", "Permit||Expired"]);
+        expected.AddRange(["Permit||Draft", "Permit||Active", "Permit||Expired", "Permit||NotStarted"]);
 
         foreach (var language in Languages)
         {

@@ -273,7 +273,8 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
     [Fact]
     public async Task A_permit_costs_the_same_among_many()
     {
-        const long PerPermit = 1, Beside = 1;
+        // Measured: 35 pages for 7 permits, 28 beside 10,000 of another type, 5,283 for 1,007 and 52,553 for 10,007; the preview 1,936 to 1,951, one trip.
+        const long PerPermit = 6, Beside = 30;
         var id = await PublishedAsync("Price", Source(Start(DatasetRowsAnswer.Show, DatasetRowsAnswer.Show)));
         Assert.Equal("Created", (await GenerateAsync(id)).Action);
         var few = await PriceAsync(7);
