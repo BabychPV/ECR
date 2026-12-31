@@ -26,29 +26,30 @@ internal static class KeptYearNumbers
         var before = await db.Database
             .SqlQuery<DateTime>(
                 FormattableStringFactory.Create(
+                    // Once for each formula, not for each of its cells. TOP keeps it so: as MIN needs no DISTINCT, the server may leave that out.
                     $$"""
-                    -- Read by its key, not by OUTPUT of the change: that one read 606 pages where 350 are allowed.
-                    DECLARE @before datetime2(3) = (SELECT {{FullCalculation.SinceOrAssumed("r")}} FROM calc.CalculationRun AS r WHERE r.Id = {2});
                     UPDATE r
                        SET FullAsOfUtc = CASE WHEN r.FullAsOfUtc < kept.Since THEN r.FullAsOfUtc ELSE kept.Since END
+                    OUTPUT {{FullCalculation.SinceOrAssumed("deleted")}} AS [Value]
                       FROM calc.CalculationRun AS r
                      CROSS APPLY (SELECT MIN(later.ApprovedAt) AS Since
-                                    FROM calc.FormulaError AS e WITH (FORCESEEK (IX_FormulaError_Document (DocumentId, PeriodKey)))
+                                    FROM (SELECT TOP (2147483647) k.TableDefId, k.SheetCopyId, k.FormulaDefId
+                                            FROM (SELECT DISTINCT fe.TableDefId, fe.SheetCopyId, fe.FormulaDefId
+                                                    FROM calc.FormulaError AS fe WITH (FORCESEEK (IX_FormulaError_Document (DocumentId, PeriodKey)))
+                                                   WHERE fe.DocumentId = r.DocumentId AND fe.PeriodKey = r.PeriodKey AND fe.ErrorCode = {1}) AS k) AS e
                                     JOIN cfg.TableDef AS td ON td.Id = e.TableDefId
                                     JOIN wf.ApprovalState AS later WITH (FORCESEEK (IX_ApprovalState_Document (DocumentId, PeriodKey)))
-                                      ON later.DocumentId = e.DocumentId AND later.PeriodKey > r.PeriodKey AND later.PeriodKey < (r.PeriodKey / 100 + 1) * 100
+                                      ON later.DocumentId = r.DocumentId AND later.PeriodKey > r.PeriodKey AND later.PeriodKey < (r.PeriodKey / 100 + 1) * 100
                                      AND later.SheetDefId = td.SheetDefId AND later.Status = {0}
                                      AND (later.SheetCopyId = e.SheetCopyId OR (later.SheetCopyId IS NULL AND e.SheetCopyId IS NULL))
                                     JOIN cfg.RegistryUse AS u ON u.SourceKind = 0 AND u.SourceId = e.FormulaDefId
                                     JOIN cfg.RegistryDef AS rd ON rd.Id = u.RegistryDefId AND rd.DataChangedAt > later.ApprovedAt
-                                   WHERE e.DocumentId = r.DocumentId AND e.PeriodKey = r.PeriodKey AND e.ErrorCode = {1}
-                                     AND NOT EXISTS (SELECT 1
+                                   WHERE NOT EXISTS (SELECT 1
                                                        FROM wf.ApprovalState AS own WITH (FORCESEEK (IX_ApprovalState_Document (DocumentId, PeriodKey)))
-                                                      WHERE own.DocumentId = e.DocumentId AND own.PeriodKey = e.PeriodKey AND own.SheetDefId = td.SheetDefId
+                                                      WHERE own.DocumentId = r.DocumentId AND own.PeriodKey = r.PeriodKey AND own.SheetDefId = td.SheetDefId
                                                         AND own.Status = {0}
                                                         AND (own.SheetCopyId = e.SheetCopyId OR (own.SheetCopyId IS NULL AND e.SheetCopyId IS NULL)))) AS kept
-                     WHERE r.Id = {2} AND kept.Since IS NOT NULL;
-                    SELECT @before AS [Value] WHERE @@ROWCOUNT > 0;
+                     WHERE r.Id = {2} AND kept.Since IS NOT NULL
                     """,
                     (byte)DocumentStatus.Approved, FormulaError.YearApprovedCode, runId))
             .ToListAsync(ct)
