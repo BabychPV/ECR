@@ -52,7 +52,7 @@ import { captureRange, isRangeEdit, type RangeEditDetail } from './rangeEdit';
 import type { editsOverTheirs, OpenConflict } from './conflictModel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
 import { isMissingColumns, isSliceEmpty } from './emptiness';
-import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, TightTotalClass, totalIsTight, wholeNumberMinWidth, widthsFromEvent } from './columnWidths';
+import { columnWidth, fitRowLabelWidth, headerMarksWidth, headerWordMinWidth, stepRowLabelWidth, TightTotalClass, totalIsTight, wholeNumberMinWidth, widthsFromEvent } from './columnWidths';
 import { CopiedEntriesType, copiedEntries, copiedTextOf, unnamedColumnOf, type ListNames } from './listClipboard';
 import { createLookupCellEditor, lookupCellDisplay, NameOnItsWay } from './LookupCellEditor';
 import { lateColumnMark } from './lateColumn';
@@ -4721,7 +4721,13 @@ export function gridColumns(
     const isNumeric = isNumericColumn(column);
     // `P2`: value format — with per-column memoization (twice per cell + every scroll).
     const display = cellDisplayMemo(column);
-    const size = columnWidth(widths[column.code], column.widthPx, column.header, wholeNumberMinWidth(column, slice.rows.length), textScale);
+    const size = columnWidth(
+      widths[column.code],
+      column.widthPx,
+      column.header,
+      Math.max(wholeNumberMinWidth(column, slice.rows.length), headerWordMinWidth(column.header, headerMarksWidth(isRequired, !readOnly && needsHeader !== undefined))),
+      textScale,
+    );
     const numericClass = isNumeric ? 'ecr-cell-numeric' : null;
 
     const headerStyled = headerStyleProps(slice.headerStyle);
@@ -4791,68 +4797,66 @@ export function gridColumns(
       // the template only lays the same markup out into two lines, and the comma for
       // the screen reader stays hidden, so "Name, unit" is announced.
       // ✎ D-441: the monthly column period state ("Submitted"/"Approved") — in the name row, after it; the screen reader
-      // hears "Name, Submitted". A column without a mark and without a unit stays an ordinary header.
+      // hears "Name, Submitted".
+      // ✎ F412: a name alone has the same markup. As bare text it stood on ONE line and was cut («Runnin…»), while the width of the column
+      // (`headerWordMinWidth`) is that of its longest word and counts on the second line.
       // ✎ DOCUX L2 (§4.3): the asterisk is a separate "value needed" colour sign (`aria-hidden`: the requirement is told to the screen reader by
       // the header's `aria-required` and the tooltip), next to it — the number of empty required cells of the column (a button — to the first).
-      ...(column.unitSymbol === null && monthState === null && !isRequired && endsAt === undefined && late === null
-        ? {}
-        : {
-            columnTemplate: (h) =>
-              h('span', { class: 'ecr-header-two-line' }, [
-                monthState === null
-                  ? h('span', { class: 'ecr-header-name', title: column.header, 'data-truncation-clamp': '' }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader, endsAt))
-                  : h('span', { class: 'ecr-header-name' }, [
-                      h('span', { title: column.header }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader, endsAt)),
-                      h('span', { class: 'ecr-header-sr' }, ', '),
-                      decisionKind === undefined || monthPeriod === null || monthDecision === undefined
-                        ? h(
-                            'span',
-                            {
-                              class: `ecr-header-month-status ecr-header-month-status--${monthState.toLowerCase()}`,
-                              'data-month-status': monthState,
-                            },
-                            monthState === 'Approved' ? t('status.sheet.Approved') : t('status.sheet.Submitted'),
-                          )
-                        : // ✎ D-6: a real button — Enter/Space trigger it; the click does not reach the grid header (sorting, focus).
-                          h(
-                            'button',
-                            {
-                              type: 'button',
-                              class: `ecr-header-month-status ecr-header-month-status--${monthState.toLowerCase()} ecr-header-month-status--action`,
-                              'data-month-status': monthState,
-                              // ⛔ WCAG 2.5.3: the accessible name starts with the visible text of the mark ("Submitted — …").
-                              'aria-label':
-                                decisionKind === 'Approved'
-                                  ? t('grid.monthMakeReturn', {
-                                      status: t('status.sheet.Approved'),
-                                      period: formatPeriodKey(monthPeriod) || String(monthPeriod),
-                                    })
-                                  : t('grid.monthMakeDecision', {
-                                      status: t('status.sheet.Submitted'),
-                                      period: formatPeriodKey(monthPeriod) || String(monthPeriod),
-                                    }),
-                              'aria-pressed': targetKind === decisionKind ? 'true' : 'false',
-                              onClick: (event: Event) => {
-                                event.stopPropagation();
-                                monthDecision.choose(monthPeriod, decisionKind);
-                              },
-                              onKeyDown: (event: Event) => event.stopPropagation(),
-                              onMouseDown: (event: Event) => event.stopPropagation(),
-                            },
-                            monthState === 'Approved' ? t('status.sheet.Approved') : t('status.sheet.Submitted'),
-                          ),
-                    ]),
-                ...(column.unitSymbol === null
-                  ? []
-                  : [
-                      h('span', { class: 'ecr-header-sr' }, ', '),
-                      h('span', { class: 'ecr-header-unit' }, column.unitSymbol),
-                    ]),
-                ...(late === null
-                  ? []
-                  : [h('span', { class: 'ecr-header-sr' }, ', '), h('span', { class: 'ecr-header-late', 'data-late-column': column.code }, late.text)]),
+      columnTemplate: (h) =>
+        h('span', { class: 'ecr-header-two-line' }, [
+          monthState === null
+            ? h('span', { class: 'ecr-header-name', title: column.header, 'data-truncation-clamp': '' }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader, endsAt))
+            : h('span', { class: 'ecr-header-name' }, [
+                h('span', { title: column.header }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader, endsAt)),
+                h('span', { class: 'ecr-header-sr' }, ', '),
+                decisionKind === undefined || monthPeriod === null || monthDecision === undefined
+                  ? h(
+                      'span',
+                      {
+                        class: `ecr-header-month-status ecr-header-month-status--${monthState.toLowerCase()}`,
+                        'data-month-status': monthState,
+                      },
+                      monthState === 'Approved' ? t('status.sheet.Approved') : t('status.sheet.Submitted'),
+                    )
+                  : // ✎ D-6: a real button — Enter/Space trigger it; the click does not reach the grid header (sorting, focus).
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        class: `ecr-header-month-status ecr-header-month-status--${monthState.toLowerCase()} ecr-header-month-status--action`,
+                        'data-month-status': monthState,
+                        // ⛔ WCAG 2.5.3: the accessible name starts with the visible text of the mark ("Submitted — …").
+                        'aria-label':
+                          decisionKind === 'Approved'
+                            ? t('grid.monthMakeReturn', {
+                                status: t('status.sheet.Approved'),
+                                period: formatPeriodKey(monthPeriod) || String(monthPeriod),
+                              })
+                            : t('grid.monthMakeDecision', {
+                                status: t('status.sheet.Submitted'),
+                                period: formatPeriodKey(monthPeriod) || String(monthPeriod),
+                              }),
+                        'aria-pressed': targetKind === decisionKind ? 'true' : 'false',
+                        onClick: (event: Event) => {
+                          event.stopPropagation();
+                          monthDecision.choose(monthPeriod, decisionKind);
+                        },
+                        onKeyDown: (event: Event) => event.stopPropagation(),
+                        onMouseDown: (event: Event) => event.stopPropagation(),
+                      },
+                      monthState === 'Approved' ? t('status.sheet.Approved') : t('status.sheet.Submitted'),
+                    ),
               ]),
-          }),
+          ...(column.unitSymbol === null
+            ? []
+            : [
+                h('span', { class: 'ecr-header-sr' }, ', '),
+                h('span', { class: 'ecr-header-unit' }, column.unitSymbol),
+              ]),
+          ...(late === null
+            ? []
+            : [h('span', { class: 'ecr-header-sr' }, ', '), h('span', { class: 'ecr-header-late', 'data-late-column': column.code }, late.text)]),
+        ]),
 
       // Saved width of this column for this user (FR-14.29, D-201).
       size,

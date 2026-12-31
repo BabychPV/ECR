@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { ColumnDto } from '@/api/types';
-import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, headerWordMinWidth, wholeNumberMinWidth } from '../columnWidths';
+import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, headerMarksWidth, headerWordMinWidth, wholeNumberMinWidth } from '../columnWidths';
 
 describe('columnWidth: header word minimum (doc-header-1366-3)', () => {
   it('a month name fits a template width of 80 px: the column grows to the longest word', () => {
@@ -20,6 +20,15 @@ describe('columnWidth: header word minimum (doc-header-1366-3)', () => {
     expect(columnWidth(undefined, 260, 'Running total', 0, 1.3)).toBe(338);
     expect(columnWidth(undefined, null, undefined, 0, 1.3)).toBe(182);
     expect(columnWidth(90, 80, 'Running total', 0, 1.3)).toBe(90);
+  });
+
+  it('an asterisk and a counter have room beside the word, also beside the longest one; nothing for a column that is not required', () => {
+    expect(headerMarksWidth(false, true)).toBe(0);
+    expect(headerMarksWidth(true, false)).toBeGreaterThan(0);
+    expect(headerMarksWidth(true, true)).toBeGreaterThanOrEqual(headerMarksWidth(true, false) + 28);
+    expect(headerWordMinWidth('Hours', 39)).toBe(headerWordMinWidth('Hours') + 39);
+    expect(headerWordMinWidth('x'.repeat(80), 39)).toBe(199);
+    expect(headerWordMinWidth('', 39)).toBe(0);
   });
 
   it('a very long word is capped', () => {

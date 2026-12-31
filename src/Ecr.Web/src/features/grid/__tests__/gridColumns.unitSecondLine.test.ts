@@ -87,10 +87,13 @@ describe('gridColumns — одиниця другим рядком у загол
     expect(textOf(((node as Node).children as Node[])[0])).toBe('Fuel gas *');
   });
 
-  it('без одиниці шаблону немає — заголовок той самий, що й був, висота не змінюється', () => {
+  it('a name alone has the same markup, so it takes a second line and is not cut in a column as wide as its longest word (F412)', () => {
     const columns = gridColumns(slice([column()]), false, NoLocalFlags, {}, noRequiredInput);
+    const node = header(columns);
 
-    expect(header(columns)).toBeNull();
+    expect(node?.cls).toBe('ecr-header-two-line');
+    expect((node?.children as Node[]).map((part) => part.cls)).toEqual(['ecr-header-name']);
+    expect(textOf(node as Node)).toBe('Fuel gas');
     expect(String(columns.find((c) => c.prop === 'C1')?.name)).toBe('Fuel gas');
   });
 });
