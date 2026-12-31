@@ -22,7 +22,7 @@ public sealed partial class OwnerModeApiTests
     [Trait("Requirement", "F384")]
     public async Task Lists_counters_and_search_show_the_documents_of_the_entry_and_no_others(bool hasRole)
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeOpenAsync().ConfigureAwait(true);
         var who = hasRole ? s.OtherAuthor : s.Executor;
         var token = $"SI{Guid.NewGuid():N}"[..12].ToUpperInvariant();
         long own;
@@ -100,7 +100,7 @@ public sealed partial class OwnerModeApiTests
     [Trait("Requirement", "F384")]
     public async Task The_tasks_of_the_owner_are_the_tasks_of_who_works_in_their_place(bool mayApprove)
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeOpenAsync().ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
         using var owner = await SignedInAsync(app, s.Owner).ConfigureAwait(true);

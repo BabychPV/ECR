@@ -18,7 +18,7 @@ public sealed partial class OwnerModeApiTests
     [Trait("Requirement", "F384")]
     public async Task An_owner_sets_changes_and_the_person_ends_and_the_journal_keeps_all_three()
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeOpenAsync().ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
         using var owner = await SignedInAsync(app, s.Owner).ConfigureAwait(true);
@@ -106,7 +106,7 @@ public sealed partial class OwnerModeApiTests
     [Trait("Requirement", "F384")]
     public async Task Who_may_set_a_person_and_who_may_let_them_approve()
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeOpenAsync().ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
         using var managerBefore = await SignedInAsync(app, s.Manager).ConfigureAwait(true);
@@ -178,7 +178,7 @@ public sealed partial class OwnerModeApiTests
     [Trait("Requirement", "F384")]
     public async Task Terms_that_do_not_fit_are_refused_and_nothing_is_saved(string what, string key)
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeOpenAsync().ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
         Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
@@ -219,7 +219,7 @@ public sealed partial class OwnerModeApiTests
     [Trait("Requirement", "F384")]
     public async Task The_usual_access_mode_ends_every_entry_for_good()
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeOpenAsync().ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
         using var person = await SignedInAsync(app, s.Executor).ConfigureAwait(true);
@@ -233,7 +233,8 @@ public sealed partial class OwnerModeApiTests
         Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "Legacy").ConfigureAwait(true)).StatusCode);
         Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
 
-        Assert.Equal(HttpStatusCode.NotFound, (await person.GetAsync(Card(s)).ConfigureAwait(true)).StatusCode);
+        // Without the entry the person has no role at all, so no document is asked about.
+        Assert.Equal(HttpStatusCode.Forbidden, (await person.GetAsync(Card(s)).ConfigureAwait(true)).StatusCode);
         var page = await JsonAsync(await admin.GetAsync(Project(s, "stand-ins")).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
         Assert.Equal(
             ["Cancelled", "EndedEarly"],

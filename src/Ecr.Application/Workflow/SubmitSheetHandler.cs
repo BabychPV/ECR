@@ -884,7 +884,7 @@ public sealed class SubmitSheetHandler(
         // (`UnitOfWork.cs:174-178`), тож це обгортка, а не переробка.
         await uow.ExecuteInTransactionAsync(
             innerCt => SubmitCoreAsync(
-                documentId, sheetDefId, periodKey, key, profile, templateVersionId, instances, headerFieldCodes,
+                documentId, sheetDefId, periodKey, key, userId, profile, templateVersionId, instances, headerFieldCodes,
                 shownWarnings, sheetCopyId, readAt, innerCt),
             ct).ConfigureAwait(false);
 
@@ -914,6 +914,7 @@ public sealed class SubmitSheetHandler(
         int sheetDefId,
         int periodKey,
         PeriodKey key,
+        int userId,
         AccessProfile profile,
         int templateVersionId,
         IReadOnlyList<TableInstanceRef> instances,
@@ -923,7 +924,6 @@ public sealed class SubmitSheetHandler(
         DateTime readAt,
         CancellationToken ct)
     {
-        var userId = profile.UserId;
         var state = await workflow.GetOrCreateOfAsync(documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false);
 
         // ⚠ Іммутабельний зріз створюється ДО зміни стану: якщо зріз не

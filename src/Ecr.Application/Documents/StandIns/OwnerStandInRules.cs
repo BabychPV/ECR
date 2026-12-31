@@ -18,7 +18,7 @@ internal static class OwnerStandInRules
            && !profile.IsSimulation
            && (profile.AdministersAll
                || (PermissionCheck.IsGrantedIn(profile, AccessProfile.ViewAllPermission, projectId)
-                   && profile.LevelFor(ResourceKind.Project, projectId) >= GrantLevel.Manage));
+                   && profile.ProjectLevelForDocument(projectId, ownerUserId: null) >= GrantLevel.Manage));
 
     /// <summary>The reader may set or change a person for this owner.</summary>
     public static bool MaySet(AccessProfile profile, int projectId, int ownerUserId)
@@ -89,25 +89,37 @@ internal static class OwnerStandInRules
 
     /// <summary>There is no such entry for this reader.</summary>
     public static NotFoundException NotFound()
-        => new(ErrorCodes.DocumentNotFound, "The stand-in entry was not found.", Details("err.ECR-DOC-0404.standIn"));
+        => new(
+            ErrorCodes.DocumentNotFound, "The stand-in entry was not found.",
+            new Dictionary<string, object?> { ["messageKey"] = "err.ECR-DOC-0404.standIn" });
 
     /// <summary>The reader decides neither for this owner nor for all.</summary>
     public static AccessDeniedException Forbidden()
-        => new(ErrorCodes.AccessDenied, "Only the owner or who manages the project may do it.", Details("err.ECR-ACCS-0403.standInForbidden"));
+        => new(
+            ErrorCodes.AccessDenied, "Only the owner or who manages the project may do it.",
+            new Dictionary<string, object?> { ["messageKey"] = "err.ECR-ACCS-0403.standInForbidden" });
 
     /// <summary>The reader may not let the person approve.</summary>
     public static AccessDeniedException ApprovalForbidden()
         => new(
             ErrorCodes.AccessDenied, "Only the owner or who may approve in the project may allow the approval.",
-            Details("err.ECR-ACCS-0403.standInApprovalForbidden"));
+            new Dictionary<string, object?> { ["messageKey"] = "err.ECR-ACCS-0403.standInApprovalForbidden" });
 
     /// <summary>The terms or the people do not fit.</summary>
     public static BusinessRuleException Refused(string key, string text, params (string Name, string Value)[] details)
-        => new(ErrorCodes.DocumentCompositionInvalid, text, Details(key, details));
+    {
+        var named = new Dictionary<string, object?> { ["messageKey"] = key };
+        Add(named, details);
+        return new BusinessRuleException(ErrorCodes.DocumentCompositionInvalid, text, named);
+    }
 
     /// <summary>Another change came first, or another person works in these documents on these days.</summary>
     public static ConcurrencyConflictException Conflict(string key, string text, params (string Name, string Value)[] details)
-        => new(ErrorCodes.DocumentSubmitted, text, Details(key, details));
+    {
+        var named = new Dictionary<string, object?> { ["messageKey"] = key };
+        Add(named, details);
+        return new ConcurrencyConflictException(ErrorCodes.DocumentSubmitted, text, named);
+    }
 
     /// <summary>A day as it is written in letters and refusals.</summary>
     public static string Day(DateOnly day) => day.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture);
@@ -123,14 +135,11 @@ internal static class OwnerStandInRules
             mayApprove = entry.MayApprove,
         };
 
-    private static Dictionary<string, object?> Details(string key, params (string Name, string Value)[] details)
+    private static void Add(Dictionary<string, object?> named, (string Name, string Value)[] details)
     {
-        var result = new Dictionary<string, object?> { ["messageKey"] = key };
         foreach (var (name, value) in details)
         {
-            result[name] = value;
+            named[name] = value;
         }
-
-        return result;
     }
 }

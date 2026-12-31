@@ -24,7 +24,7 @@ public sealed partial class OwnerModeApiTests
     [Trait("Requirement", "F384")]
     public async Task An_own_right_to_approve_names_nobody_else_in_the_log(bool mayApprove)
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeOpenAsync().ConfigureAwait(true);
         await GiveAsync(s.Supervisor, "Document.Reopen").ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
@@ -49,7 +49,7 @@ public sealed partial class OwnerModeApiTests
     [Trait("Requirement", "F384")]
     public async Task Who_has_no_own_right_to_submit_submits_in_place_of_the_owner()
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeOpenAsync().ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
         using var person = await SignedInAsync(app, s.Supervisor).ConfigureAwait(true);
@@ -69,7 +69,7 @@ public sealed partial class OwnerModeApiTests
     [Trait("Requirement", "F384")]
     public async Task The_answer_to_an_executor_names_the_owner_only_when_given_in_their_place(string answer, bool inPlace)
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeOpenAsync().ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
         using var owner = await SignedInAsync(app, s.Owner).ConfigureAwait(true);
@@ -84,7 +84,7 @@ public sealed partial class OwnerModeApiTests
 
         var client = inPlace ? person : owner;
         var version = (await JsonAsync(await client.GetAsync(Assignments(s)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true))
-            .GetProperty("items").EnumerateArray().Single(i => i.GetProperty("id").GetInt64() == id).GetProperty("version").GetString();
+            .GetProperty("assignments").EnumerateArray().Single(i => i.GetProperty("id").GetInt64() == id).GetProperty("version").GetString();
         using var answered = await client.PostAsJsonAsync(
             Action(s, id, answer), new { baseVersion = version, reason = "check the total" }).ConfigureAwait(true);
         Assert.True(
@@ -105,7 +105,7 @@ public sealed partial class OwnerModeApiTests
     [Trait("Requirement", "F384")]
     public async Task The_history_of_cells_names_the_owner_for_the_time_of_the_entry_alone()
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeOpenAsync().ConfigureAwait(true);
         await GiveAsync(s.Admin, "Security.ViewAudit").ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
@@ -153,8 +153,8 @@ public sealed partial class OwnerModeApiTests
     [Trait("Requirement", "F384")]
     public async Task The_history_of_cells_names_the_owner_in_the_chosen_documents_alone(bool archived)
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
-        var other = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeOpenAsync().ConfigureAwait(true);
+        var other = await ArrangeOpenAsync().ConfigureAwait(true);
         await GiveAsync(s.Admin, "Security.ViewAudit").ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
@@ -210,7 +210,7 @@ public sealed partial class OwnerModeApiTests
     [Trait("Requirement", "F384")]
     public async Task A_recalculation_that_runs_after_the_entry_finishes_and_opens_nothing()
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeOpenAsync().ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
         using var person = await SignedInAsync(app, s.OtherAuthor).ConfigureAwait(true);
@@ -243,7 +243,7 @@ public sealed partial class OwnerModeApiTests
     [Trait("Requirement", "F384")]
     public async Task A_workbook_is_given_out_only_while_the_entry_lasts()
     {
-        var s = await ArrangeAsync().ConfigureAwait(true);
+        var s = await ArrangeOpenAsync().ConfigureAwait(true);
         await GiveAsync(s.OtherAuthor, "Document.Export").ConfigureAwait(true);
         using var app = new EcrApiFactory(sql);
         using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);

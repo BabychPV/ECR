@@ -115,24 +115,26 @@ public sealed class OwnerStandInQuery(EcrDbContext db, IClock clock) : IOwnerSta
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<StandInOwnerRow>> ListOwnersAsync(int projectId, int? ownerUserId, CancellationToken ct)
-        => await (from d in db.Documents.AsNoTracking()
-                  where d.ProjectId == projectId && (ownerUserId == null || d.CreatedByUserId == ownerUserId)
-                  group d by d.CreatedByUserId into g
-                  join u in db.Users.AsNoTracking() on g.Key equals u.Id
+        => await (from owned in db.Documents.AsNoTracking()
+                      .Where(d => d.ProjectId == projectId && (ownerUserId == null || d.CreatedByUserId == ownerUserId))
+                      .GroupBy(d => d.CreatedByUserId)
+                      .Select(g => new { OwnerId = g.Key, Count = g.Count() })
+                  join u in db.Users.AsNoTracking() on owned.OwnerId equals u.Id
                   orderby u.DisplayName, u.Id
-                  select new StandInOwnerRow(u.Id, u.DisplayName, g.Count()))
+                  select new StandInOwnerRow(u.Id, u.DisplayName, owned.Count))
             .ToListAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<StandInOwnProject>> ListOwnProjectsAsync(int userId, CancellationToken ct)
-        => await (from d in db.Documents.AsNoTracking()
-                  where d.CreatedByUserId == userId
-                  group d by d.ProjectId into g
-                  join p in db.Projects.AsNoTracking() on g.Key equals p.Id
+        => await (from owned in db.Documents.AsNoTracking()
+                      .Where(d => d.CreatedByUserId == userId)
+                      .GroupBy(d => d.ProjectId)
+                      .Select(g => new { ProjectId = g.Key, Count = g.Count() })
+                  join p in db.Projects.AsNoTracking() on owned.ProjectId equals p.Id
                   where p.DocumentAccessMode == DocumentAccessMode.OwnerScoped
                   orderby p.Code, p.Id
                   select new StandInOwnProject(
-                      new StandInProject(p.Id, p.Code, p.DocumentAccessMode, p.Status, p.IsArchiving, p.TimeZoneId), g.Count()))
+                      new StandInProject(p.Id, p.Code, p.DocumentAccessMode, p.Status, p.IsArchiving, p.TimeZoneId), owned.Count))
             .ToListAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />
