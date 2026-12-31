@@ -8,6 +8,11 @@ namespace Ecr.Infrastructure.Persistence;
 /// <summary><see cref="IOwnerStandInStore"/> over EF Core.</summary>
 public sealed class OwnerStandInStore(EcrDbContext db) : IOwnerStandInStore
 {
+    private static readonly string LockRowsSql = LockWaitGuard.LimitedWait + """
+        SELECT s.CreatedAt AS Value FROM doc.OwnerStandIn AS s WITH (XLOCK, ROWLOCK)
+         WHERE s.ProjectId = {0} AND s.EndedAt IS NULL AND ({1} = 0 OR s.OwnerUserId = {1})
+        """;
+
     /// <inheritdoc />
     /// <remarks>
     /// One lock for a project, not for an owner: the access mode concerns all the owners of a project, and these actions are short and rare. The rows are
@@ -22,15 +27,11 @@ public sealed class OwnerStandInStore(EcrDbContext db) : IOwnerStandInStore
 
         var resource = "ecr:owner-stand-in:" + projectId.ToString(CultureInfo.InvariantCulture);
         await db.Database.ExecuteSqlAsync($"""
-            SET LOCK_TIMEOUT {LockWaitGuard.LockTimeoutMs};
             DECLARE @got int;
             EXEC @got = sys.sp_getapplock @Resource = {resource}, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = {LockWaitGuard.LockTimeoutMs};
             IF @got < 0 THROW 51222, N'The entries of the project are being changed.', 1;
             """, ct).ConfigureAwait(false);
-        await db.Database.SqlQuery<DateTime>($"""
-            SELECT s.CreatedAt AS Value FROM doc.OwnerStandIn AS s WITH (XLOCK, ROWLOCK)
-             WHERE s.ProjectId = {projectId} AND s.EndedAt IS NULL AND ({ownerUserId} IS NULL OR s.OwnerUserId = {ownerUserId})
-            """).ToListAsync(ct).ConfigureAwait(false);
+        await db.Database.SqlQueryRaw<DateTime>(LockRowsSql, projectId, ownerUserId ?? 0).ToListAsync(ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />

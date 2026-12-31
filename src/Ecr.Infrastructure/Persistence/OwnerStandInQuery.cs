@@ -145,4 +145,29 @@ public sealed class OwnerStandInQuery(EcrDbContext db, IClock clock) : IOwnerSta
             : await db.Documents.AsNoTracking()
                 .CountAsync(d => ids.Contains(d.Id) && d.ProjectId == projectId && d.CreatedByUserId == ownerUserId, ct).ConfigureAwait(false);
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<StandInTime>> ListTimesAsync(
+        IReadOnlyCollection<int> userIds, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(userIds);
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        var users = userIds.ToArray();
+        var documents = documentIds.ToArray();
+        return users.Length == 0 || documents.Length == 0
+            ? []
+            : await (from s in db.OwnerStandIns.AsNoTracking()
+                     where users.Contains(s.StandInUserId)
+                     join d in db.Documents.AsNoTracking() on new { s.ProjectId, OwnerUserId = s.OwnerUserId }
+                         equals new { d.ProjectId, OwnerUserId = d.CreatedByUserId }
+                     where documents.Contains(d.Id)
+                           && (s.AllDocuments || db.OwnerStandInDocuments.Any(c => c.StandInId == s.Id && c.DocumentId == d.Id))
+                     join p in db.Projects.AsNoTracking() on s.ProjectId equals p.Id
+                     join o in db.Users.AsNoTracking() on s.OwnerUserId equals o.Id
+                     orderby s.Id
+                     select new StandInTime(
+                         d.Id, s.StandInUserId, o.DisplayName, s.FirstDay, s.LastDay, s.CreatedAt, s.EndedAt, p.TimeZoneId))
+                .ToListAsync(ct).ConfigureAwait(false);
+    }
 }

@@ -49,6 +49,12 @@ public static class LockWaitGuard
     /// </summary>
     public const int LockTimeoutMs = 15_000;
 
+    /// <summary>
+    /// The limit as the first statement of a command, before the statement that waits. ⛔ It takes no parameter, so it is part of the text; and in a command
+    /// with parameters it holds to the end of that command alone.
+    /// </summary>
+    internal static readonly string LimitedWait = string.Create(CultureInfo.InvariantCulture, $"SET LOCK_TIMEOUT {LockTimeoutMs};\n");
+
     /// <summary>Ключ каталогу відмови «блокування не дочекалися».</summary>
     public const string MessageKey = "err.ECR-DOC-4091.lockTimeout";
 

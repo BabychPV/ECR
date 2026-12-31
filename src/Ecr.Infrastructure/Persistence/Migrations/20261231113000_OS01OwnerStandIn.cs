@@ -128,7 +128,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 table: "OwnerStandIn",
                 columns: new[] { "StandInUserId", "LastDay" },
                 filter: "[EndedAt] IS NULL")
-                .Annotation("SqlServer:Include", new[] { "FirstDay" });
+                .Annotation("SqlServer:Include", new[] { "FirstDay", "EndedAt" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_OwnerStandInDocument_Document",

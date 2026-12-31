@@ -36,7 +36,7 @@ public sealed class OwnerStandInConfiguration : IEntityTypeConfiguration<OwnerSt
 
         builder.HasIndex(x => new { x.StandInUserId, x.LastDay })
                .HasFilter("[EndedAt] IS NULL")
-               .IncludeProperties(x => x.FirstDay)
+               .IncludeProperties(x => new { x.FirstDay, x.EndedAt })   // EndedAt too: without it "IS NULL" reads the table, not this index
                .HasDatabaseName("IX_OwnerStandIn_Person");
 
         builder.HasIndex(x => new { x.ProjectId, x.OwnerUserId, x.LastDay })
