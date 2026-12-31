@@ -273,7 +273,7 @@ public sealed class QuarterProjectMonthColumnsApiTests(SqlServerFixture sql) : I
 
     private async Task<Scenario> ArrangeAsync()
     {
-        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var builder = new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) };
         var withMonths = await builder.BuildAsync(monthColumns: 3);
         var plain = await builder.BuildAsync();
 

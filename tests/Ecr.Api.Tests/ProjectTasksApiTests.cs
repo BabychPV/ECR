@@ -177,8 +177,7 @@ public sealed class ProjectTasksApiTests(SqlServerFixture sql)
         var admin = await NewUserAsync(doc.ProjectId, GrantLevel.Read, SourceRights).ConfigureAwait(true);
         var reader = await NewUserAsync(doc.ProjectId, GrantLevel.Manage, LifecycleRights).ConfigureAwait(true);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
-        // The year of the site: it begins five hours before the one of UTC.
-        var lastYear = (short)TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Asia/Atyrau")).Year;
+        var lastYear = (short)DateTime.UtcNow.Year;
         var newYear = (short)(lastYear + 1);
 
         int subjectId;
@@ -199,6 +198,9 @@ public sealed class ProjectTasksApiTests(SqlServerFixture sql)
             db.CalcSubjectSourceProjects.Add(new CalcSubjectSourceProject(subject.Id, lastYear, doc.ProjectId));
             await db.SaveChangesAsync().ConfigureAwait(true);
             subjectId = subject.Id;
+
+            // The new year begins at the site: with the zone of the site the last year of UTC would be over five hours earlier.
+            await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET TimeZoneId = N'UTC' WHERE Id = {doc.ProjectId}").ConfigureAwait(true);
         }
 
         using var app = new EcrApiFactory(sql);
