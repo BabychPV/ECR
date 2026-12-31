@@ -80,6 +80,48 @@ public sealed class ReportDatasetPermitSourceTests
         await _views.DidNotReceiveWithAnyArgs().GenerateAsync(default, default);
     }
 
+    /// <summary>The joined types are checked like the base.</summary>
+    [Fact]
+    public async Task Joined_types_are_checked_like_the_base()
+    {
+        var spec = Spec("TYPE_A");
+        spec = spec with
+        {
+            Sources =
+            [
+                spec.Sources[0] with
+                {
+                    Joins = [new DatasetJoinSpec("other", ReportDatasetJoinKind.PermitHeader, new DatasetJoinTarget(PermitType: "TYPE_B"), [new("Number", "Number")])],
+                },
+            ],
+        };
+        Use("right", spec);
+        _views.DescribeJoinAsync(ReportDatasetJoinKind.PermitHeader, "TYPE_B", null, Arg.Any<CancellationToken>()).Returns(
+            new DatasetSourceSchema("pt_TYPE_B", Exists: true, [new DatasetSourceColumn("Number", "nvarchar", ReportDatasetColumnKind.Text, false, false)]));
+        var checker = new ReportDatasetChecker(_store, _views, new ReportDatasetLimits());
+
+        var said = Assert.Single(
+            await checker.CheckAsync(spec, null, Profile("right"), CancellationToken.None), d => d.Level == DatasetDiagnosticLevel.Error);
+        Assert.Equal(("rds.check.joinTargetMissing", "other"), (said.MessageKey, Assert.Single(said.MessageParams!).Value));
+        var preview = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => new PreviewReportDatasetHandler(_store, _views, Substitute.For<IAuditWriter>(), _access, _user, Substitute.For<IClock>())
+                .HandleAsync(5, new PreviewReportDatasetRequest(1, null, null, null, null), CancellationToken.None));
+        var publish = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => new PublishReportDatasetHandler(_store, _views, checker, Substitute.For<IAuditWriter>(), _access, _user, Substitute.For<IClock>())
+                .HandleAsync(5, new PublishReportDatasetRequest(Convert.ToBase64String(Version), "first"), CancellationToken.None));
+        var count = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => new ReportDatasetQueries(_store, _views, checker, new ReportDatasetCoverage(_store), _access, _user)
+                .CheckJoinAsync(5, new CheckReportDatasetJoinRequest(1, "other"), CancellationToken.None));
+        foreach (var refusal in new[] { preview, publish, count })
+        {
+            Assert.Equal(
+                JsonSerializer.Serialize(said),
+                JsonSerializer.Serialize(Assert.Single((IReadOnlyList<DatasetDiagnostic>)refusal.Details!["diagnostics"]!)));
+        }
+
+        await _views.DidNotReceive().DescribeJoinAsync(ReportDatasetJoinKind.PermitHeader, "TYPE_B", null, Arg.Any<CancellationToken>());
+    }
+
     [Theory]
     [InlineData(ReportDatasetSourceShape.Permit, false)]
     [InlineData(ReportDatasetSourceShape.PermitTable, true)]
@@ -131,7 +173,8 @@ public sealed class ReportDatasetPermitSourceTests
 
     private static AccessProfile Profile(string rule)
     {
-        var profile = new AccessBuilder { UserId = UserId }.Permission(PreviewReportDatasetHandler.Permission).Permission(PublishReportDatasetHandler.Permission);
+        var profile = new AccessBuilder { UserId = UserId }.Permission(PreviewReportDatasetHandler.Permission).Permission(PublishReportDatasetHandler.Permission)
+            .Permission(SaveReportDatasetHandler.Permission);
         profile = rule is "right" or "deny" ? profile.Permission("Registry.View") : profile;
         profile = rule == "grant" ? profile.Grant(ResourceKind.Registry, Registry, GrantLevel.Read) : profile;
         return (rule == "deny" ? profile.Deny(ResourceKind.Registry, Registry) : profile).Build();

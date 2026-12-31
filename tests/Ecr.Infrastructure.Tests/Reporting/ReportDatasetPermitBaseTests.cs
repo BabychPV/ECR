@@ -141,11 +141,13 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
         Assert.Equal("Created", (await GenerateAsync(id)).Action);
         var before = await QueryAsync("SELECT Code FROM rpt.ds_Shared ORDER BY Code");
 
-        // Another type whose code gives the same name of a view: the rows could be of either.
+        // Another type whose code gives the same name of a view: once it is published, the rows could be of either; a draft has no view.
         await ExecuteAsync("""
-            INSERT INTO cfg.PermitTypeDef (Code, NameL10n, Category, HeaderRegistryDefId, Status, PublishedAt)
-            SELECT N'W-1-x', N'{"en":"x"}', 1, Id, 1, SYSUTCDATETIME() FROM cfg.RegistryDef WHERE Code = N'PRM_TWO';
+            INSERT INTO cfg.PermitTypeDef (Code, NameL10n, Category, HeaderRegistryDefId, Status)
+            SELECT N'W-1-x', N'{"en":"x"}', 1, Id, 0 FROM cfg.RegistryDef WHERE Code = N'PRM_TWO';
             """);
+        Assert.Equal("Unchanged", (await GenerateAsync(id)).Action);
+        await ExecuteAsync("UPDATE cfg.PermitTypeDef SET Status = 1, PublishedAt = SYSUTCDATETIME() WHERE Code = N'W-1-x';");
         var again = await GenerateAsync(id);
         Assert.False(again.IsCurrent);
         Assert.Contains("shared", again.Warning, StringComparison.Ordinal);
@@ -161,6 +163,48 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
 
         Assert.Equal(2, found.Count);
         Assert.NotEqual(found["TWO"], found[HostileType]);
+    }
+
+    [Fact]
+    public async Task Months_bound_the_rows_of_a_template_and_leave_the_permits_beside_them()
+    {
+        await ExecuteAsync("""
+            CREATE VIEW rpt.v_T_S_Fact AS
+            SELECT v.p AS _ProjectId, CAST(N'P' AS nvarchar(64)) AS _ProjectCode, CAST(10 AS bigint) AS _DocumentId, CAST(N'D' AS nvarchar(200)) AS _DocumentKey,
+                   v.pk AS _PeriodKey, CAST(2 AS tinyint) AS _Status, CAST(v.pk AS bigint) AS _RowId, CAST(N'r' AS nvarchar(100)) AS _RowKey, 1 AS _RowOrdinal,
+                   CAST(N'1' AS nvarchar(20)) AS _TemplateVersion, CAST(0 AS smallint) AS _SheetCopyOrdinal, CAST(N's' AS nvarchar(4000)) AS _SheetDisplayName,
+                   CAST(0 AS bit) AS _IsArchived, CAST(0 AS tinyint) AS _WorkflowMode, CAST(0 AS tinyint) AS _RecalculatedAfterSubmission,
+                   CAST(v.name AS nvarchar(1000)) AS Name
+              FROM (VALUES (1, 202512, N'before'), (1, 202602, N'inside'), (1, 202604, N'after'), (2, 202602, N'elsewhere')) AS v (p, pk, name);
+            """);
+        var permits = Source(Start(DatasetRowsAnswer.LeaveOut, DatasetRowsAnswer.LeaveOut, DatasetInForceDay.Date, new DateOnly(2026, 7, 1)));
+        var joined = permits.Map.ToDictionary(m => m.Key, m => m.Value);
+        joined["Number"] = new(ReportDatasetMapKind.Column, Column: "Permit_Number", Join: "same");
+        var spec = Spec("Both", permits) with
+        {
+            Sources =
+            [
+                new DatasetSourceSpec(
+                    "rows", "T", "S", "Fact", ReportDatasetSourceShape.Wide, null, null, null, null, null,
+                    new Dictionary<string, DatasetMapSpec> { ["Code"] = new(ReportDatasetMapKind.Column, Column: "Name") }),
+                permits with
+                {
+                    Map = joined,
+                    Joins = [new DatasetJoinSpec("same", ReportDatasetJoinKind.PermitHeader, new DatasetJoinTarget(PermitType: HostileType), [new("_EntryId", "_EntryId")])],
+                },
+            ],
+        };
+        await using var db = _sql.CreateContext();
+        var store = new ReportDatasetStore(db);
+        var id = (await store.CreateAsync(spec, Now, default))!.Value;
+        var revision = (await store.GetDraftAsync(id, default))!.RevisionId;
+
+        var preview = await new ReportDatasetViewGenerator(db).PreviewAsync(revision, projectId: 1, 202601, 202603, null, top: 100, default);
+
+        var (code, number) = (preview.Columns.ToList().IndexOf("Code"), preview.Columns.ToList().IndexOf("Number"));
+        Assert.Equal(
+            ["current|No'current", "inside|", "openStart|No'openStart"],
+            preview.Rows.Select(r => Line([r[code], r[number]])).Order(StringComparer.Ordinal));
     }
 
     private async Task RefusedAsync(string code, DatasetSourceSpec source, string said)
