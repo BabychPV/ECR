@@ -12502,6 +12502,111 @@
         ],
         "type": "object"
       },
+      "DatasetBaseSpec": {
+        "description": "What a source starts from when it is not a table of a document or a calculation: by codes, the gas composition by its level.",
+        "properties": {
+          "drafts": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DatasetRowsAnswer",
+                "description": "What to do with drafts; asked of the owner of a row too. `null` - not answered."
+              }
+            ]
+          },
+          "gasLevel": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DatasetGasLevel",
+                "description": "Level of the gas composition."
+              }
+            ]
+          },
+          "inForce": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DatasetInForceDay",
+                "description": "The day \"in force\" is asked for; needed when the rows not in force are left out."
+              }
+            ]
+          },
+          "inForceFrom": {
+            "description": "The day, or the first day of the range.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "inForceTo": {
+            "description": "The last day of the range, included.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "notInForce": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DatasetRowsAnswer",
+                "description": "What to do with rows that are not in force; asked of the owner too. `null` - not answered."
+              }
+            ]
+          },
+          "permitType": {
+            "description": "Code of the permit type; for a permit and a table of a permit.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "registry": {
+            "description": "Code of the registry.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "table": {
+            "description": "Code of the table of the permit type.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "time": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DatasetBaseTime",
+                "description": "One row as it is (also when `null`) or one row for every month in force."
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "DatasetBaseTime": {
+        "description": "How a permit or an entry, which has no month, stands in the dataset.",
+        "enum": [
+          "AsIs",
+          "EachMonth"
+        ]
+      },
       "DatasetCalcSubject": {
         "description": "Потік розрахунку для джерела «зовнішній розрахунок» (вибір у редакторі й перевірка опису).",
         "properties": {
@@ -12635,6 +12740,22 @@
           "Info",
           "Warning",
           "Error"
+        ]
+      },
+      "DatasetGasLevel": {
+        "description": "Level of the gas composition one row of a source is about; the registries of the levels are found by their roles.",
+        "enum": [
+          "Flow",
+          "Variant",
+          "Component"
+        ]
+      },
+      "DatasetInForceDay": {
+        "description": "The day \"in force\" is asked for.",
+        "enum": [
+          "Today",
+          "Date",
+          "Range"
         ]
       },
       "DatasetJoinCardinality": {
@@ -13007,6 +13128,13 @@
         ],
         "type": "object"
       },
+      "DatasetRowsAnswer": {
+        "description": "The answer of the author to \"drafts\" and to \"not in force\". There is no default: without an answer the source is not complete.",
+        "enum": [
+          "LeaveOut",
+          "Show"
+        ]
+      },
       "DatasetSourceColumn": {
         "description": "Колонка стабільної вʼюхи-джерела.",
         "properties": {
@@ -13079,6 +13207,17 @@
       "DatasetSourceSpec": {
         "description": "Джерело набору.",
         "properties": {
+          "base": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DatasetBaseSpec",
+                "description": "F399: what a source of the shapes permit, table of a permit, registry and gas composition starts from; `null` for the others. A description without\nit is read as before."
+              }
+            ]
+          },
           "calcSubjectCode": {
             "description": "Для ReportDatasetSourceShape.CalcSubject: код потоку розрахунку, вʼюха `rpt.cs_&lt;Код&gt;`; тоді\nTemplateCode, SheetCode, TableCode порожні. Для решти форм —\n`null`. Необовʼязкове поле: описи без нього (до integ-calc-pi-3) читаються як раніше.",
             "type": [
@@ -36997,7 +37136,11 @@
           "Wide",
           "MonthRows",
           "PermitFact",
-          "CalcSubject"
+          "CalcSubject",
+          "Permit",
+          "PermitTable",
+          "Registry",
+          "GasComposition"
         ]
       },
       "ReportDatasetSpec": {

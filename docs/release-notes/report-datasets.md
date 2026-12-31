@@ -166,3 +166,16 @@ reason and the restart, and the next start of the program builds what is missing
 the views of older template versions last. The job writes how long each step took: `ReportViewsJob: template10: stable views took 41.0 s.`
 
 No new rights: the new function `rpt.fn_ReportViewRebuilds` is read through `db_datareader`. SSRS views are not changed.
+
+## Sources that start from a permit, a registry or the gas composition (F399, portion 1)
+
+- The description of a dataset can keep four more kinds of source: a permit, a table of a permit, a registry, and the gas composition by flow,
+  variant or component. They are kept by codes, exported and read from a file with the rest.
+- Two things are always asked and never guessed: what to do with drafts, and what to do with rows not in force (and on which day). A draft of a
+  dataset may wait for the answers; the check says which one is missing.
+- Such rows have no month and no project. Bounds of months on them are refused when the dataset is saved or read from a file, because the rows would
+  vanish without a word.
+- This version does not read the rows of such sources yet, and the editor does not offer them: a draft that has one is kept, and the check, the
+  preview and the publication say so. Datasets and files made before are not changed.
+- **Migration `RDS04DatasetBases`** adds the column `cfg.ReportDatasetSource.BaseJson` and widens the checks of the table; no row is changed. The way back
+  refuses while a dataset has such a source and names the datasets.

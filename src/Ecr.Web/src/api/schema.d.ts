@@ -48484,6 +48484,35 @@ export interface components {
             transport: components["schemas"]["ExternalTransport"];
             userName: null | string;
         };
+        /** @description What a source starts from when it is not a table of a document or a calculation: by codes, the gas composition by its level. */
+        DatasetBaseSpec: {
+            drafts?: null | components["schemas"]["DatasetRowsAnswer"];
+            gasLevel?: null | components["schemas"]["DatasetGasLevel"];
+            inForce?: null | components["schemas"]["DatasetInForceDay"];
+            /**
+             * Format: date
+             * @description The day, or the first day of the range.
+             */
+            inForceFrom?: null | string;
+            /**
+             * Format: date
+             * @description The last day of the range, included.
+             */
+            inForceTo?: null | string;
+            notInForce?: null | components["schemas"]["DatasetRowsAnswer"];
+            /** @description Code of the permit type; for a permit and a table of a permit. */
+            permitType?: null | string;
+            /** @description Code of the registry. */
+            registry?: null | string;
+            /** @description Code of the table of the permit type. */
+            table?: null | string;
+            time?: null | components["schemas"]["DatasetBaseTime"];
+        };
+        /**
+         * @description How a permit or an entry, which has no month, stands in the dataset.
+         * @enum {unknown}
+         */
+        DatasetBaseTime: "AsIs" | "EachMonth";
         /** @description Потік розрахунку для джерела «зовнішній розрахунок» (вибір у редакторі й перевірка опису). */
         DatasetCalcSubject: {
             /** @description Код потоку — частина імені вʼюхи `rpt.cs_&lt;Код&gt;`. */
@@ -48536,6 +48565,16 @@ export interface components {
          * @enum {unknown}
          */
         DatasetDiagnosticLevel: "Info" | "Warning" | "Error";
+        /**
+         * @description Level of the gas composition one row of a source is about; the registries of the levels are found by their roles.
+         * @enum {unknown}
+         */
+        DatasetGasLevel: "Flow" | "Variant" | "Component";
+        /**
+         * @description The day "in force" is asked for.
+         * @enum {unknown}
+         */
+        DatasetInForceDay: "Today" | "Date" | "Range";
         /** @description Скільки записів приєднання відповідає рядкам джерела. */
         DatasetJoinCardinality: {
             /**
@@ -48700,6 +48739,11 @@ export interface components {
             /** @description Значення для `eq` / `in`. */
             values?: null | string[];
         };
+        /**
+         * @description The answer of the author to "drafts" and to "not in force". There is no default: without an answer the source is not complete.
+         * @enum {unknown}
+         */
+        DatasetRowsAnswer: "LeaveOut" | "Show";
         /** @description Колонка стабільної вʼюхи-джерела. */
         DatasetSourceColumn: {
             /** @description Супутник довідника чи одиниці (`_Id` / `_Text`). */
@@ -48729,6 +48773,7 @@ export interface components {
         };
         /** @description Джерело набору. */
         DatasetSourceSpec: {
+            base?: null | components["schemas"]["DatasetBaseSpec"];
             /**
              * @description Для ReportDatasetSourceShape.CalcSubject: код потоку розрахунку, вʼюха `rpt.cs_&lt;Код&gt;`; тоді
              *     TemplateCode, SheetCode, TableCode порожні. Для решти форм —
@@ -60321,7 +60366,7 @@ export interface components {
          * @description Форма джерела: яку зі стабільних вʼюх таблиці читає гілка.
          * @enum {unknown}
          */
-        ReportDatasetSourceShape: "Wide" | "MonthRows" | "PermitFact" | "CalcSubject";
+        ReportDatasetSourceShape: "Wide" | "MonthRows" | "PermitFact" | "CalcSubject" | "Permit" | "PermitTable" | "Registry" | "GasComposition";
         /**
          * @description Опис звітного набору як значення: одна форма для API, файла обміну й перевірки. Посилання на шаблон — кодами, тож
          *     опис переноситься між базами.
