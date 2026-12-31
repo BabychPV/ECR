@@ -8,6 +8,7 @@ using System.Runtime.CompilerServices;
 using System.Runtime.ExceptionServices;
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -62,6 +63,65 @@ public sealed partial class MonthColumnRoutedWriteApiTests
         Assert.False((await ChangesAsync(app, other, s, view, marker).ConfigureAwait(true)).GetProperty("changed").GetBoolean());
         Assert.Equal([(owner, 5m)], await StoredAsync(s, alias).ConfigureAwait(true));
         Assert.Equal([owner], await AuditPeriodsAsync(s, alias).ConfigureAwait(true));
+    }
+
+    /// <summary>
+    /// Values no journal knows of, kept in two other months, are saved again at once: only the save itself could be told of, and it has no name. A real change
+    /// beside them leaves the rows of the months it does not touch alone, and the page of every month names the person.
+    /// </summary>
+    /// <remarks>Mutation: touch the rows of the owners without a look at what they hold - the version of November and the message without a name are red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", NoChange)]
+    public async Task Unchanged_cells_of_two_other_months_tell_nobody_and_a_real_change_names_the_person()
+    {
+        var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
+        await HoldAsync(s, 202611, "M11", 7m).ConfigureAwait(true);
+        await HoldAsync(s, 202601, "PLAIN", 5m).ConfigureAwait(true);
+        using var app = Routed();
+        using var me = await EnterAsync(app, s.UserName).ConfigureAwait(true);
+        using var other = await EnterAsync(app, await ColleagueAsync(s).ConfigureAwait(true)).ConfigureAwait(true);
+        int[] months = [202601, Oct, 202611];
+        var before = await VersionsAsync().ConfigureAwait(true);
+        var markers = new Dictionary<int, string>();
+        foreach (var month in months)
+        {
+            markers[month] = await MarkerAsync(app, other, s, month).ConfigureAwait(true);
+        }
+
+        await SavedAsync(app, me, s, Oct, new Put("M11", "7"), new Put("PLAIN", "5")).ConfigureAwait(true);
+
+        Assert.Equal(before, await VersionsAsync().ConfigureAwait(true));
+        Assert.Empty(await AuditPeriodsAsync(s, "M11").ConfigureAwait(true));
+        foreach (var month in months)
+        {
+            var told = await ChangesAsync(app, other, s, month, markers[month]).ConfigureAwait(true);
+            Assert.False(told.GetProperty("changed").GetBoolean(), $"{month}: {told}");
+        }
+
+        await SavedAsync(app, me, s, Oct, new Put("M10", "3"), new Put("M11", "7")).ConfigureAwait(true);
+
+        var after = await VersionsAsync().ConfigureAwait(true);
+        Assert.Equal((before[0], before[2]), (after[0], after[2]));
+        Assert.NotEqual(before[1], after[1]);
+        foreach (var month in months)
+        {
+            var told = await ChangesAsync(app, other, s, month, markers[month]).ConfigureAwait(true);
+            Assert.True(told.GetProperty("changed").GetBoolean(), $"{month}: {told}");
+            Assert.Equal(s.UserName, told.GetProperty("lastChangedBy").GetString());
+        }
+
+        async Task<string[]> VersionsAsync()
+        {
+            var versions = new List<string>();
+            foreach (var month in months)
+            {
+                versions.Add(await RowVersionAsync(s, month).ConfigureAwait(false));
+            }
+
+            return [.. versions];
+        }
     }
 
     /// <summary>A clearing of a cell that is empty in its month, with and without a row there, changes nothing either.</summary>
@@ -212,7 +272,9 @@ public sealed partial class MonthColumnRoutedWriteApiTests
     private async Task<(List<string> Changed, List<string> Same)> CommandsAsync(int rows)
     {
         var s = await ArrangeAsync(instanceMonths: [1, 10, 11], rowCount: rows).ConfigureAwait(false);
-        using var app = Routed();
+        // Neither the session nor the draft template is read again on the clock of the machine while the saves are counted.
+        using var app = Routed(lasting: true);
+        app.Server.PreserveExecutionContext = true;
         using var me = await EnterAsync(app, s.UserName).ConfigureAwait(false);
         var texts = new ConcurrentQueue<string>();
         using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
@@ -250,8 +312,21 @@ public sealed partial class MonthColumnRoutedWriteApiTests
 
     // ───────────────────────────── helpers ─────────────────────────────
 
-    private EcrApiFactory Routed(Action<IServiceCollection>? services = null)
-        => new(sql) { Settings = new Dictionary<string, string> { ["Collection:MonthColumnRouting"] = "true" }, ExtraServices = services };
+    /// <summary>A stored value that no journal knows of.</summary>
+    private static async Task HoldAsync(Scenario s, int period, string alias, decimal value)
+    {
+        await using var db = s.Builder.CreateContext();
+        db.CellValues.Add(new CellValue(
+            new CellAddress(new PeriodKey(period), s.Others[period].RowIds[0], s.ColumnIds[alias]), s.Doc.TableDefId, new CellValueData { ValueNumeric = value }));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
+    private EcrApiFactory Routed(Action<IServiceCollection>? services = null, bool lasting = false)
+        => new(sql, stampCacheSeconds: lasting ? 300 : 0, revisionWindow: lasting ? TimeSpan.FromMinutes(5) : null)
+        {
+            Settings = new Dictionary<string, string> { ["Collection:MonthColumnRouting"] = "true" },
+            ExtraServices = services,
+        };
 
     private static async Task<HttpClient> EnterAsync(EcrApiFactory app, string userName)
     {
