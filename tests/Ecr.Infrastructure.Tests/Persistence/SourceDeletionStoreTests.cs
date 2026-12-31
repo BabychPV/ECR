@@ -25,7 +25,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// <see cref="StreamImpactProvider"/> — червоніє «погоджений місяць блокує».
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class SourceDeletionStoreTests(SqlServerFixture sql)
+public sealed partial class SourceDeletionStoreTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 12, 17, 9, 0, 0, DateTimeKind.Utc);
 

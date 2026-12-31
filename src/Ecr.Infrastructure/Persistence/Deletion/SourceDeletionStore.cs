@@ -335,12 +335,14 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
         // Ті самі документи, що в переліку й у стиранні (SourceDeletionDocuments): мапи + рядки плану з екземпляром таблиці чи
         // документом. UQ_ApprovalState починається з DocumentId — HOLDLOCK тримає діапазон документа: ні новий стан аркуша, ні
         // погодження наявного не пройдуть до кінця транзакції.
+        // F424: SUM of the status and not COUNT(*): a count is answered by an index without the status, and an approval, which changes
+        // only the status, does not touch that index and did not wait. Read here, the status is locked where it is changed.
         var docs = (await SourceDeletionDocuments.TouchesAsync(db, scope, ct).ConfigureAwait(false))
             .Select(t => t.DocumentId).Distinct().Order().ToList();
         if (docs.Count > 0)
         {
             // Текст — з моделі EF (ім'я таблиці), значення — лише параметрами.
-            var lockStates = "SELECT COUNT_BIG(*) FROM " + SourceDeletionDocuments.Table<ApprovalState>(db)
+            var lockStates = "SELECT SUM(CAST([Status] AS bigint)) FROM " + SourceDeletionDocuments.Table<ApprovalState>(db)
                              + " WITH (UPDLOCK, HOLDLOCK) WHERE [DocumentId] IN (SELECT CAST([value] AS bigint) FROM OPENJSON(@docs));";
             await db.Database.ExecuteSqlRawAsync(lockStates, [new SqlParameter("@docs", JsonSerializer.Serialize(docs))], ct).ConfigureAwait(false);
         }
@@ -348,7 +350,7 @@ public sealed class SourceDeletionStore(EcrDbContext db, IClock? clock = null) :
         if (scope.StreamIds.Count > 0)
         {
             // Місяці потоків (погодження потоку) і опубліковані скриптові версії методологій (STREAMVALUE).
-            var lockStreams = "SELECT COUNT_BIG(*) FROM " + SourceDeletionDocuments.Table<CalcSubjectPeriod>(db)
+            var lockStreams = "SELECT SUM(CAST([Status] AS bigint)) FROM " + SourceDeletionDocuments.Table<CalcSubjectPeriod>(db)
                               + " WITH (UPDLOCK, HOLDLOCK) WHERE [CalcSubjectId] IN (SELECT CAST([value] AS int) FROM OPENJSON(@s));"
                               + " SELECT COUNT_BIG(*) FROM " + SourceDeletionDocuments.Table<MethodologyVersion>(db)
                               + " WITH (UPDLOCK, HOLDLOCK) WHERE [Status] = @published;";
