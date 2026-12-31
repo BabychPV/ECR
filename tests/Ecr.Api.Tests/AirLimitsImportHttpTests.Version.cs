@@ -127,24 +127,23 @@ public sealed partial class AirLimitsImportHttpTests
     {
         await PrepareAsync();
         using var app = new EcrApiFactory(sql);
+        app.Server.PreserveExecutionContext = true;
         using var client = await SignedInAsync(app, Admin);
-        using var counter = new SqlClientCommandCounter();
+        using var commands = new CommandsOfRequest();
         _ = await RefusedAsync(1);
         var one = await RefusedAsync(1);
         var many = await RefusedAsync(100);
 
-        counter.AssertObserved();
-        Assert.True(one == many, $"1 source: {one} commands, 100: {many}");
+        commands.AssertSame(one, many);
 
-        async Task<int> RefusedAsync(int sources)
+        async Task<IReadOnlyList<string>> RefusedAsync(int sources)
         {
             var file = Small(Synthetic.Bytes, sources);
             var (permit, region) = await ImportedAsync(app, client, file, otherType: false);
             var options = await CheckedAsync(app, client, permit, region, file);
             await ChangeAsync(app, client, permit, (await CardAsync(app, client, permit)).GetProperty("sources")[0], ofSource: true, otherType: false);
-            counter.Tally.Reset();
-            await AssertErrorAsync(app, await PostFileAsync(client, Apply(permit), file, options), HttpStatusCode.Conflict, RegistryImportKeys.RowsChanged);
-            return counter.Tally.Snapshot().Total;
+            return await commands.OfAsync(async () => await AssertErrorAsync(
+                app, await PostFileAsync(client, Apply(permit), file, options), HttpStatusCode.Conflict, RegistryImportKeys.RowsChanged));
         }
     }
 

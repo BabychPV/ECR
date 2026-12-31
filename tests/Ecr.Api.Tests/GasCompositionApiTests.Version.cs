@@ -130,54 +130,21 @@ public sealed partial class GasCompositionApiTests
         using var client = await SignedInAsync(app, MayEdit);
         var small = await NewStreamAsync(app, client, "North", ("2026-01-01", 97m), ("2026-02-01", 98m));
         var large = await NewStreamAsync(app, client, "South", [.. Enumerable.Range(1, 12).Select(m => ($"2026-{m:00}-01", 80m + m))]);
-        // Only what the request itself sends: the recalculation queued by the save before runs in this process too.
-        var sent = new System.Collections.Concurrent.ConcurrentQueue<string>();
-        using var counter = new SqlClientCommandCounter(new CommandTally(), command =>
-        {
-            if (Measuring.Value is not { Value: true })
-            {
-                return false;
-            }
+        using var commands = new CommandsOfRequest();
 
-            sent.Enqueue(command.CommandText);
-            return true;
-        });
-
-        // What is read once for the process is not counted.
+        // The first save of a composition changes its temperature too, and what is read once for the process is not counted.
         small = await SavedAsync(small, 1);
-        var two = await CommandsAsync(small, 1);
-        var many = await CommandsAsync(large, 11);
-
-        counter.AssertObserved();
-        var more = many.CountBy(c => c).Where(c => c.Value > two.Count(t => t == c.Key)).Select(c => $"{c.Value} x {c.Key}");
-        Assert.True(two.Count == many.Count, $"2 compositions: {two.Count} commands, 12: {many.Count}. More of: {string.Join(" | ", more)}");
+        large = await SavedAsync(large, 11);
+        var two = await commands.OfAsync(() => SavedAsync(small, 1));
+        var many = await commands.OfAsync(() => SavedAsync(large, 11));
+        commands.AssertSame(two, many);
 
         async Task<JsonElement> SavedAsync(JsonElement opened, int index)
         {
             await OkAsync(await SendAsync(client, change, opened, index), app);
             return await StreamAsync(app, client, Id(opened));
         }
-
-        async Task<List<string>> CommandsAsync(JsonElement opened, int index)
-        {
-            sent.Clear();
-            var flag = new System.Runtime.CompilerServices.StrongBox<bool>(true);
-            Measuring.Value = flag;
-            try
-            {
-                await OkAsync(await SendAsync(client, change, opened, index), app);
-            }
-            finally
-            {
-                flag.Value = false;
-                Measuring.Value = null;
-            }
-
-            return [.. sent];
-        }
     }
-
-    private static readonly AsyncLocal<System.Runtime.CompilerServices.StrongBox<bool>?> Measuring = new();
 
     /// <summary>The change with the version of what the person has seen (<paramref name="opened"/>).</summary>
     private static Task<HttpResponseMessage> SendAsync(HttpClient client, string change, JsonElement opened, int index = 1)
