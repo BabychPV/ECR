@@ -3,6 +3,7 @@ import { localized } from '@/shared/i18n/localized';
 import type { ScriptCompletionBase } from './ScriptEditor';
 import type { ScriptFunctionInfo, ScriptInputColumn, ScriptInputTable } from './scriptCompletion';
 import type { ScriptOutlineDto, ScriptTableDto } from './types';
+import type { ScriptCatalogueEntry } from './scriptCatalogue';
 import type { SourceTemplateOption } from '../expressions/sourceArguments';
 
 /**
@@ -105,6 +106,8 @@ export function inputTablesFromDtos(tables: readonly ScriptTableDto[]): ScriptIn
         isMonthColumn: (known?.isMonthColumn ?? false) || column.isMonthColumn,
         monthNumber: known?.monthNumber ?? column.monthNumber,
         monthName: known?.monthName ?? column.monthName,
+        // Two templates may have the column in different units: then none is told.
+        unitCode: known === undefined || known.unitCode === column.unitCode ? column.unitCode : null,
       });
     }
     for (const alias of table.monthAliases) entry.aliases.add(alias);
@@ -183,6 +186,8 @@ export function assembleCompletionBase(parts: {
   readonly liveTables?: readonly ScriptInputTable[];
   /** ✎ hse400-direct-ref P1 (AC-5): `DOCVALUE` source templates from expression metadata. */
   readonly sourceTemplates?: readonly SourceTemplateOption[];
+  /** F400: what the system has. */
+  readonly catalogue?: readonly ScriptCatalogueEntry[];
 }): ScriptCompletionBase {
   return {
     outline: parts.outline,
@@ -192,5 +197,6 @@ export function assembleCompletionBase(parts: {
         : inputTablesFor(parts.outline, parts.sources),
     functions: parts.functions.map(functionInfo),
     sourceTemplates: parts.sourceTemplates ?? [],
+    catalogue: parts.catalogue ?? [],
   };
 }

@@ -46,6 +46,7 @@ import type {
   ScriptOutlineDto,
 } from '@/features/methodologyScript/types';
 import { useScriptCompletionData } from '@/features/methodologyScript/useScriptCompletionData';
+import { nearestNames } from '@/features/methodologyScript/scriptHover';
 import { useScriptValidation } from '@/features/methodologyScript/useScriptValidation';
 import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
@@ -219,6 +220,11 @@ export function MethodologyScriptPage(): JSX.Element {
   const completionBase = useScriptCompletionData(outline, versionId);
   const completionRef = useRef<ScriptCompletionBase>(completionBase);
   completionRef.current = completionBase;
+  // After a mistake in a name: the names of the editor's own list that are close to it.
+  const hinted = useMemo(
+    () => (diagnostics.length === 0 ? diagnostics : diagnostics.map((d) => ({ ...d, nearest: nearestNames(d, state.text, completionBase) }))),
+    [diagnostics, state.text, completionBase],
+  );
 
   // ── Saving ────────────────────────────────────────────────────────────
   const stateRef = useRef(state);
@@ -544,7 +550,7 @@ export function MethodologyScriptPage(): JSX.Element {
             onChange={(text) => dispatch({ type: 'edited', text })}
             onSave={() => saveNowRef.current()}
             onCursorChange={setCursor}
-            diagnostics={diagnostics}
+            diagnostics={hinted}
             completion={() => completionRef.current}
             ariaLabel={t('methodologyScript.editorLabel')}
             readOnly={readOnly}
@@ -652,7 +658,7 @@ export function MethodologyScriptPage(): JSX.Element {
 
             <Tabs.Panel value="problems" pt="sm">
               <ScriptProblemsList
-                diagnostics={diagnostics}
+                diagnostics={hinted}
                 onJump={(line, column) => editor.current?.reveal(line, column)}
               />
             </Tabs.Panel>

@@ -1,4 +1,4 @@
-import { Alert, Box, useComputedColorScheme } from '@mantine/core';
+import { Alert, Box, Text, useComputedColorScheme } from '@mantine/core';
 import {
   useEffect,
   useImperativeHandle,
@@ -17,8 +17,11 @@ import {
   type ScriptCompletionKind,
 } from './scriptCompletion';
 import { registerScriptLanguage, ScriptLanguageId } from './scriptLanguage';
-import { scriptMarkers } from './scriptMarkers';
-import type { ScriptDiagnosticDto } from './types';
+import { scriptMarkers, type HintedDiagnosticDto } from './scriptMarkers';
+import { scriptHoverAt } from './scriptHover';
+import { docMarkdown } from '../expressions/describe';
+import { keepCardOpen, tabLeavesAfterEscape } from './scriptEditorKeys';
+import './scriptEditor.css';
 
 /**
  * Methodology script editor on Monaco.
@@ -47,7 +50,7 @@ export interface ScriptEditorHandle {
 export interface ScriptEditorProps {
   readonly value: string;
   readonly onChange: (value: string) => void;
-  readonly diagnostics: readonly ScriptDiagnosticDto[];
+  readonly diagnostics: readonly HintedDiagnosticDto[];
   /** Read at the moment completion is requested, so it can change without recreating the editor. */
   readonly completion: () => ScriptCompletionBase;
   /** ⛔ Required: Monaco renders the field without a label (FR-14.16). */
@@ -115,9 +118,12 @@ function registerProvider(monaco: MonacoModule): void {
 
       return {
         suggestions: items.map((item) => ({
-          label: item.label,
+          label: item.name === undefined ? item.label : { label: item.label, detail: `  ${item.name}` },
           kind: kindOf(monaco, item.kind),
-          insertText: item.insertText,
+          // ⛔ What cannot be used leaves the text as it is: an empty text would take away what is typed.
+          insertText: item.unusable === true ? word.word : item.insertText,
+          ...(item.filterText === undefined ? {} : { filterText: item.filterText }),
+          ...(item.unusable === true ? { tags: [monaco.languages.CompletionItemTag.Deprecated] } : {}),
           ...(item.isSnippet
             ? { insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet }
             : {}),
@@ -126,6 +132,22 @@ function registerProvider(monaco: MonacoModule): void {
           ...(item.sortText === undefined ? {} : { sortText: item.sortText }),
           range,
         })),
+      };
+    },
+  });
+
+  monaco.languages.registerHoverProvider(ScriptLanguageId, {
+    provideHover(model, position) {
+      const base = sources.get(model.uri.toString())?.();
+      const found = base === undefined ? null : scriptHoverAt(model.getValue(), model.getOffsetAt(position), base);
+      if (found === null) return null;
+
+      const from = model.getPositionAt(found.from);
+      const to = model.getPositionAt(found.to);
+      const { label, detail, documentation, name } = found.item;
+      return {
+        range: { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column },
+        contents: [{ value: docMarkdown({ title: label, lines: (documentation ?? detail ?? name ?? '').split('\n') }) }],
       };
     },
   });
@@ -240,6 +262,7 @@ export function ScriptEditor(props: ScriptEditorProps): JSX.Element {
           quickSuggestions: { other: true, comments: false, strings: false },
           suggestOnTriggerCharacters: true,
           wordBasedSuggestions: 'off',
+          hover: { enabled: 'on', delay: 300 },
         });
         editor.current = created;
 
@@ -262,6 +285,9 @@ export function ScriptEditor(props: ScriptEditorProps): JSX.Element {
         created.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
           onSaveRef.current?.();
         });
+
+        keepCardOpen(created);
+        tabLeavesAfterEscape(created, monaco.KeyCode.Escape);
 
         setReady(true);
       } catch {
@@ -334,5 +360,14 @@ export function ScriptEditor(props: ScriptEditorProps): JSX.Element {
     );
   }
 
-  return <Box ref={host} h={height} style={{ minHeight: 160 }} data-testid="script-editor" />;
+  return (
+    <Box h={height} className="ecr-script-editor">
+      <Box ref={host} className="ecr-script-editor-text" data-testid="script-editor" />
+      {!readOnly && (
+        <Text size="xs" c="dimmed" pt={4} data-testid="script-editor-keys">
+          {t('methodologyScript.editorKeys')}
+        </Text>
+      )}
+    </Box>
+  );
 }

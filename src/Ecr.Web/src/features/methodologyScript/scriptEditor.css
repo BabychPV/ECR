@@ -1,0 +1,15 @@
+.ecr-script-editor {
+  display: flex;
+  flex-direction: column;
+  min-height: 160px;
+}
+
+.ecr-script-editor-text {
+  flex: 1 1 0;
+  min-height: 0;
+}
+
+/* What a script cannot use yet is grey, not struck out: it is not obsolete. The reason is on the card. */
+.ecr-script-editor .monaco-editor .suggest-widget .monaco-list .monaco-list-row .monaco-icon-label.deprecated > .monaco-icon-label-container > .monaco-icon-name-container {
+  text-decoration: none;
+}

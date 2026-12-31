@@ -20,6 +20,7 @@ import {
   type ScriptTemplateSource,
 } from './scriptInputTables';
 import type { ScriptOutlineDto } from './types';
+import { useScriptCatalogue } from './useScriptCatalogue';
 
 const StaleMs = 5 * 60_000;
 
@@ -117,6 +118,7 @@ export function useScriptCompletionData(
 
   // ✎ hse400-direct-ref P1 (AC-5): DOCVALUE source templates come from the same metadata.
   const sourceTemplates = metadata.data?.sources;
+  const catalogue = useScriptCatalogue();
 
   return useMemo(
     () =>
@@ -126,7 +128,8 @@ export function useScriptCompletionData(
         functions: functions ?? [],
         liveTables,
         sourceTemplates: sourceTemplates ?? [],
+        catalogue,
       }),
-    [outline, sources, functions, liveTables, sourceTemplates],
+    [outline, sources, functions, liveTables, sourceTemplates, catalogue],
   );
 }
