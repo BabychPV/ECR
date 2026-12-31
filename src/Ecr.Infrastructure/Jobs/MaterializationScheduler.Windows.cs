@@ -151,27 +151,31 @@ public sealed partial class MaterializationScheduler
 
         var tables = new HashSet<(long TableInstanceId, int PeriodKey)>();
         var off = new List<(int PeriodKey, long Id)>();
-        var rows = db.Database
-            .SqlQueryRaw<OpenedRow>(OpenedSql, OpenedParameters(projectId, periodKeys, mapped.Select(m => (m.TableDefId, m.Before))))
-            .AsAsyncEnumerable();
-        await foreach (var row in rows.WithCancellation(ct).ConfigureAwait(false))
+        foreach (var month in periodKeys.Distinct().Order())
         {
-            RowWindowMap? map = null;
-            if (row.MapId is { } mapId && !maps.TryGetValue(mapId, out map))
+            // One month at a time: EF holds the whole answer in memory, and a year of a large project is opened in one go.
+            var rows = db.Database
+                .SqlQueryRaw<OpenedRow>(OpenedSql, OpenedParameters(projectId, [month], mapped.Select(m => (m.TableDefId, m.Before))))
+                .AsAsyncEnumerable();
+            await foreach (var row in rows.WithCancellation(ct).ConfigureAwait(false))
             {
-                // Switched off between the two reads.
-                continue;
-            }
+                RowWindowMap? map = null;
+                if (row.MapId is { } mapId && !maps.TryGetValue(mapId, out map))
+                {
+                    // Switched off between the two reads.
+                    continue;
+                }
 
-            var opening = RowWindowFetch.WhenOpened(row.Record(), map, row.Selector, row.StartLocal, row.EndLocal, zone);
-            if (opening != RowWindowOpening.Nothing || map is null)
-            {
-                tables.Add((row.TableInstanceId, row.PeriodKey));
-            }
+                var opening = RowWindowFetch.WhenOpened(row.Record(), map, row.Selector, row.StartLocal, row.EndLocal, zone);
+                if (opening != RowWindowOpening.Nothing || map is null)
+                {
+                    tables.Add((row.TableInstanceId, row.PeriodKey));
+                }
 
-            if (opening == RowWindowOpening.LoadWithoutRecord && row.RecordId is { } record)
-            {
-                off.Add((row.PeriodKey, record));
+                if (opening == RowWindowOpening.LoadWithoutRecord && row.RecordId is { } record)
+                {
+                    off.Add((row.PeriodKey, record));
+                }
             }
         }
 

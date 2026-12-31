@@ -221,6 +221,19 @@ public sealed partial class RowWindowFetchJobTests
               JOIN doc.TableInstance AS t ON t.PeriodKey = 202601 AND t.DocumentId = n.Id
              CROSS JOIN ext.RowWindowValue AS v
              WHERE v.PeriodKey = 202601 AND v.TableInstanceId = {stand.InstanceId};
+            INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+            SELECT r.PeriodKey, NEXT VALUE FOR doc.TableRowSeq, t.Id, r.RowKey, r.Ordinal, 0, 0, r.ModifiedAt
+              FROM @new AS n
+              JOIN doc.TableInstance AS t ON t.PeriodKey = 202601 AND t.DocumentId = n.Id
+             CROSS JOIN doc.TableRow AS r
+             WHERE r.PeriodKey = 202601 AND r.TableInstanceId = {stand.InstanceId};
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueDate, IsCalculated, IsEmpty)
+            SELECT m.PeriodKey, m.Id, c.ColumnDefId, c.TableDefId, c.ValueDate, 0, 0
+              FROM @new AS n
+              JOIN doc.TableInstance AS t ON t.PeriodKey = 202601 AND t.DocumentId = n.Id
+              JOIN doc.TableRow AS m ON m.PeriodKey = t.PeriodKey AND m.TableInstanceId = t.Id
+              JOIN doc.TableRow AS r ON r.PeriodKey = 202601 AND r.TableInstanceId = {stand.InstanceId} AND r.RowKey = m.RowKey
+              JOIN doc.CellValue AS c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.ValueDate IS NOT NULL;
             """);
 
         Assert.Equal(one, await CommandsAsync(stand, tables: 10));
@@ -246,6 +259,25 @@ public sealed partial class RowWindowFetchJobTests
 
         Assert.Empty(await OpenedAsync(stand));
         Assert.True(Assert.Single(await ValuesAsync(stand)).IsCurrent);
+    }
+
+    /// <summary>Several months opened in one go are read one after another; a table that waits is queued once.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(2)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F417")]
+    public async Task Months_opened_in_one_go_queue_a_table_once(int? monthOfTarget)
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId), monthOfTarget);
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, Answering(RowWindowValueStatus.NoData));
+
+        var queued = await QueuedAsync(stand, s => s.EnqueueAfterTransitionAsync(stand.ProjectId, [202602, 202601, 202602], CancellationToken.None));
+
+        Assert.Equal([stand.InstanceId], queued);
+        Assert.False(Assert.Single(await ValuesAsync(stand)).IsCurrent);
     }
 
     /// <summary>The month is opened, the source has nothing again, and it is opened a second time; also twice in a row without a load between.</summary>
