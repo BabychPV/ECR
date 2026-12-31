@@ -184,7 +184,7 @@ public sealed partial class SourceEventSyncJobTests
         {
             write.Transaction = edit;
             write.CommandText = $"""
-                SELECT Id FROM doc.TableRow WITH (REPEATABLEREAD, ROWLOCK, FORCESEEK (PK_TableRow (PeriodKey, Id))) WHERE PeriodKey = 202601 AND Id = {rowId};
+                UPDATE doc.TableRow SET ModifiedAt = SYSUTCDATETIME() WHERE PeriodKey = 202601 AND Id = {rowId};
                 INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
                 VALUES (SYSUTCDATETIME(), 202601, {stand.DocumentId}, {rowId}, N'EF-E1', {stand.VolumeColumn}, N'10', N'42', {stand.HumanId}, N'UserEdit');
                 """;
