@@ -6706,6 +6706,12 @@ public sealed class NotFoundException(string errorCode, string message)
 > The condition in the request is ignored for such a rule, also while the rule is off; a `tolerance` that is not a number from zero up is refused, and so is an
 > `incompleteBelow` (optional, no part of the condition) that is not above zero and below `target`. A stored
 > `childSum` rule sent with `parametersJson = null`: with the same condition its parameters stay, with another one - `422 sumRuleParametersMissing` (`ruleCode`).
+>
+> ✎ 2026-12-31 (F404, F405): версія запису довідника — номер бази (`RowVer`), а не початок транзакції; рядок непрозорий, виданий до
+> оновлення відповідає `ECR-REG-4093 entryChanged`. `POST …/entries/import?dryRun=true` віддає `baseVersions`; застосування приймає його
+> полем форми `baseVersions`: рядок, чий запис хтось змінив, створив чи видалив після перевірки, не пишеться й названий у `conflicts`, решта
+> пишеться. Без поля — як раніше. Синхронізація так само лишає змінений тим часом запис і називає його в журналі запуску
+> (`err.ECR-REG-4093.syncEntryChanged`).
 
 > ✎ 2026-09-21: `GET /sources/{id}/mapping/preview` — `fields[].isActive`
 > (обов'язкове; `false` — мапінг призупинений, `BE-27`, і його точки адрес не

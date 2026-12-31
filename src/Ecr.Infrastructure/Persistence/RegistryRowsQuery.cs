@@ -11,8 +11,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// або <c>FOR SYSTEM_TIME AS OF</c> момент (RT-13, <c>D-158</c>).
 /// </summary>
 /// <remarks>
-/// ⚠ Версія рядка — найпізніший <c>PeriodStart</c> запису та його значень (<c>D-166</c>): правка
-/// значення не змінює рядка запису, і версія лише запису її не помітила б.
+/// ⚠ The version of a record is the newest <c>RowVer</c> of the entry AND of its values (<c>D-166</c>, F405): a change of a value leaves the row of the
+/// entry alone. The column is not in the model: the snapshots of calculations read whole entities and do not need it.
 /// </remarks>
 public sealed class RegistryRowsQuery(EcrDbContext db) : IRegistryRowsQuery
 {
@@ -45,37 +45,18 @@ public sealed class RegistryRowsQuery(EcrDbContext db) : IRegistryRowsQuery
         ArgumentNullException.ThrowIfNull(registryEntryIds);
         if (registryEntryIds.Count == 0)
         {
-            return new RegistryRowsSlice([], new Dictionary<long, DateTime>(), []);
+            return new RegistryRowsSlice([], new Dictionary<long, RegistryRowStamp>(), []);
         }
 
         var ids = registryEntryIds.Distinct().ToList();
 
-        // ⛔ F403: each statement sees its own moment (RCSI), so a version is read BEFORE what it stands for: the starts of the values, then the entries
-        // with their own starts, the values last. A save that commits in between leaves an old version beside new values, and the next save is compared
-        // or refused. The other way round it was a new version beside old values: the save after it replaced a change nobody had seen.
-        var valueStarts = await Values(asOfUtc)
-            .Where(v => ids.Contains(v.RegistryEntryId))
-            .GroupBy(v => v.RegistryEntryId)
-            .Select(g => new { Id = g.Key, Start = g.Max(v => EF.Property<DateTime>(v, RegistryEntryConfiguration.PeriodStart)) })
-            .ToListAsync(ct).ConfigureAwait(false);
-
-        var entries = await Entries(asOfUtc)
-            .Where(e => ids.Contains(e.Id))
-            .Select(e => new { Entry = e, Start = EF.Property<DateTime>(e, RegistryEntryConfiguration.PeriodStart) })
-            .ToListAsync(ct).ConfigureAwait(false);
-
+        // ⛔ F403: each statement sees its own moment (RCSI), so a version is read BEFORE what it stands for, the entries and the values after it. A save
+        // that commits in between leaves an old version beside new values, and the next save is compared or refused. The other way round it was a new
+        // version beside old values: the save after it replaced a change nobody had seen.
+        var versions = await StampsAsync(ids, asOfUtc, ct).ConfigureAwait(false);
+        var entries = await Entries(asOfUtc).Where(e => ids.Contains(e.Id)).ToListAsync(ct).ConfigureAwait(false);
         var values = await Project(Values(asOfUtc).Where(v => ids.Contains(v.RegistryEntryId)))
             .ToListAsync(ct).ConfigureAwait(false);
-
-        var versions = entries.ToDictionary(e => e.Entry.Id, e => DateTime.SpecifyKind(e.Start, DateTimeKind.Utc));
-        foreach (var value in valueStarts)
-        {
-            var start = DateTime.SpecifyKind(value.Start, DateTimeKind.Utc);
-            if (!versions.TryGetValue(value.Id, out var current) || start > current)
-            {
-                versions[value.Id] = start;
-            }
-        }
 
         // Назви цілей Lookup — того самого моменту, що й значення.
         var targets = values.Where(v => v.RefEntryId is not null).Select(v => v.RefEntryId!.Value).Distinct().ToList();
@@ -83,8 +64,97 @@ public sealed class RegistryRowsQuery(EcrDbContext db) : IRegistryRowsQuery
             ? []
             : await Entries(asOfUtc).Where(e => targets.Contains(e.Id)).ToListAsync(ct).ConfigureAwait(false);
 
-        return new RegistryRowsSlice(values, versions, referenced, entries.ToDictionary(e => e.Entry.Id, e => e.Entry));
+        return new RegistryRowsSlice(values, versions, referenced, entries.ToDictionary(e => e.Id));
     }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<long, RegistryRowStamp>> ReadVersionsAsync(
+        IReadOnlyCollection<long> registryEntryIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(registryEntryIds);
+        return registryEntryIds.Count == 0
+            ? new Dictionary<long, RegistryRowStamp>()
+            : await StampsAsync([.. registryEntryIds.Distinct()], asOfUtc: null, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<long, RegistryRowStamp>> ReadVersionsByCodesAsync(
+        int registryDefId, IReadOnlyCollection<string> codes, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        if (codes.Count == 0)
+        {
+            return new Dictionary<long, RegistryRowStamp>();
+        }
+
+        var json = System.Text.Json.JsonSerializer.Serialize(codes.Distinct(StringComparer.OrdinalIgnoreCase));
+        return await StampsOfAsync(
+            $"""
+             WITH wanted AS (
+                 SELECT e.Id, e.RowVer, e.PeriodStart
+                   FROM [dic].[RegistryEntry] AS e
+                  WHERE e.RegistryDefId = {registryDefId}
+                    AND e.Code IN (SELECT j.Code FROM OPENJSON({json}) WITH (Code nvarchar(400) '$') AS j))
+             SELECT CAST(x.Id AS bigint) AS Id, MAX(CAST(x.RowVer AS bigint)) AS Number, MAX(x.PeriodStart) AS SinceUtc
+               FROM (SELECT w.Id, w.RowVer, w.PeriodStart FROM wanted AS w
+                     UNION ALL
+                     SELECT v.RegistryEntryId, v.RowVer, v.PeriodStart
+                       FROM wanted AS w JOIN [dic].[RegistryValue] AS v ON v.RegistryEntryId = w.Id) AS x
+              GROUP BY x.Id
+             """,
+            ct).ConfigureAwait(false);
+    }
+
+    /// <summary>The newest number and the newest start over the entry and its values.</summary>
+    /// <remarks>
+    /// One parameter with all ids and one statement: the version of a record is of one moment. A row of the history from before the numbers has none, and
+    /// a record with such a row has no version then: nobody was given one.
+    /// </remarks>
+    private async Task<Dictionary<long, RegistryRowStamp>> StampsAsync(List<long> ids, DateTime? asOfUtc, CancellationToken ct)
+    {
+        var json = System.Text.Json.JsonSerializer.Serialize(ids);
+        if (asOfUtc is not { } asOf)
+        {
+            return await StampsOfAsync(NowSql(json), ct).ConfigureAwait(false);
+        }
+
+        return await StampsOfAsync(
+            $"""
+               SELECT CAST(x.Id AS bigint) AS Id, MAX(CAST(x.RowVer AS bigint)) AS Number, MAX(x.PeriodStart) AS SinceUtc
+                 FROM (SELECT e.Id, e.RowVer, e.PeriodStart
+                         FROM [dic].[RegistryEntry] FOR SYSTEM_TIME AS OF {asOf} AS e
+                        WHERE e.Id IN (SELECT CAST(j.value AS int) FROM OPENJSON({json}) AS j)
+                       UNION ALL
+                       SELECT v.RegistryEntryId, v.RowVer, v.PeriodStart
+                         FROM [dic].[RegistryValue] FOR SYSTEM_TIME AS OF {asOf} AS v
+                        WHERE v.RegistryEntryId IN (SELECT CAST(j.value AS int) FROM OPENJSON({json}) AS j)) AS x
+                GROUP BY x.Id
+               HAVING COUNT(x.RowVer) = COUNT(*)
+               """,
+            ct).ConfigureAwait(false);
+    }
+
+    private static FormattableString NowSql(string json)
+        => $"""
+               SELECT CAST(x.Id AS bigint) AS Id, MAX(CAST(x.RowVer AS bigint)) AS Number, MAX(x.PeriodStart) AS SinceUtc
+                 FROM (SELECT e.Id, e.RowVer, e.PeriodStart
+                         FROM [dic].[RegistryEntry] AS e
+                        WHERE e.Id IN (SELECT CAST(j.value AS int) FROM OPENJSON({json}) AS j)
+                       UNION ALL
+                       SELECT v.RegistryEntryId, v.RowVer, v.PeriodStart
+                         FROM [dic].[RegistryValue] AS v
+                        WHERE v.RegistryEntryId IN (SELECT CAST(j.value AS int) FROM OPENJSON({json}) AS j)) AS x
+                GROUP BY x.Id
+               """;
+
+    private async Task<Dictionary<long, RegistryRowStamp>> StampsOfAsync(FormattableString text, CancellationToken ct)
+    {
+        var rows = await db.Database.SqlQuery<StampRow>(text).ToListAsync(ct).ConfigureAwait(false);
+        return rows.ToDictionary(r => r.Id, r => new RegistryRowStamp(r.Number, Utc(r.SinceUtc)));
+    }
+
+    /// <summary>One row of an answer with versions.</summary>
+    private sealed record StampRow(long Id, long Number, DateTime SinceUtc);
 
     /// <inheritdoc />
     public async Task<RegistryEntryHistorySlice> ReadEntryHistoryAsync(long registryEntryId, CancellationToken ct)
@@ -159,10 +229,6 @@ public sealed class RegistryRowsQuery(EcrDbContext db) : IRegistryRowsQuery
 
         return new RegistryEntryHistorySlice(entries, values, names, referenced);
     }
-
-    /// <inheritdoc />
-    public Task<RegistryEntry?> FindEntryAsOfAsync(long registryEntryId, DateTime asOfUtc, CancellationToken ct)
-        => Entries(asOfUtc).SingleOrDefaultAsync(e => e.Id == registryEntryId, ct);
 
     /// <inheritdoc />
     public async Task<VisibleEntryPage> PageVisibleEntriesAsync(

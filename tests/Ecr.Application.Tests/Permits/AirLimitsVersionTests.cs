@@ -25,7 +25,7 @@ public sealed class AirLimitsVersionTests
     {
         const long Id = 5;
         var def = new RegistryDef(EcrCode.Create("AIR_ROWS"), Text("Rows"), isTemporal: false);
-        var changedAt = new DateTime(2026, 6, 1, 10, 0, 0, DateTimeKind.Utc);
+        var version = new RegistryRowStamp(17, new DateTime(2026, 6, 1, 10, 0, 0, DateTimeKind.Utc));
         var listed = RegistryEntry.ForSnapshot(Id, def.Id, EcrCode.Create("R1"), Text("Before"), 1);
         var changed = RegistryEntry.ForSnapshot(Id, def.Id, EcrCode.Create("R1"), Text("After"), 1);
         changed.SetValidity(null, new DateOnly(2027, 1, 1));
@@ -35,12 +35,12 @@ public sealed class AirLimitsVersionTests
         rows.ListEntriesAsync(def.Id, null, Arg.Any<CancellationToken>()).Returns([listed]);
         rows.ReadRowsAsync(Arg.Any<IReadOnlyCollection<long>>(), null, Arg.Any<CancellationToken>()).Returns(
             new RegistryRowsSlice(
-                values, new Dictionary<long, DateTime> { [Id] = changedAt }, [], new Dictionary<long, RegistryEntry> { [Id] = changed }));
+                values, new Dictionary<long, RegistryRowStamp> { [Id] = version }, [], new Dictionary<long, RegistryEntry> { [Id] = changed }));
         var data = new AirLimitsData(Substitute.For<IPermitTypeStore>(), Substitute.For<IRegistryStore>(), rows, AirTestSettings.Air);
 
         var row = (await data.ReadAsync(def, [Id], CancellationToken.None))[Id];
 
-        Assert.Equal(changedAt, row.Version);
+        Assert.Equal(version, row.Version);
         Assert.Equal("After", row.Entry.DisplayL10n.Values["en"]);
         Assert.Equal(new DateOnly(2027, 1, 1), row.Entry.ValidTo);
     }

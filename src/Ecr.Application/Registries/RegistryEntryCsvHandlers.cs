@@ -76,6 +76,17 @@ public sealed record RegistryEntryImportReport(
 
     /// <summary>Codes of every field the file changes in existing records, also of the changes not shown in <c>Changes</c>.</summary>
     public IReadOnlyList<string> ChangedFields { get; init; } = [];
+
+    /// <summary>
+    /// Rows that were left out because somebody else changed, created or deleted their record after the check of the file (F404). They do not stop the other
+    /// rows, unlike <c>Errors</c>.
+    /// </summary>
+    public IReadOnlyList<RegistryEntryImportError> Conflicts { get; init; } = [];
+
+    /// <summary>
+    /// Only from the check (<c>dryRun</c>): the versions of the records the file leads to. Applying the file sends it back as <c>baseVersions</c>.
+    /// </summary>
+    public string? BaseVersions { get; init; }
 }
 
 /// <summary>Зміна значення поля наявного запису довідника, яку приносить файл (Y5-07).</summary>
@@ -118,7 +129,8 @@ public sealed class ImportRegistryEntriesHandler(
     Rules.IRegistryRuleEngine? rules = null,
     IUnitStore? units = null,
     IRegistryKeyStore? keyStore = null,
-    FlaringRegistryLock? flaring = null)
+    FlaringRegistryLock? flaring = null,
+    IRegistryRowsQuery? rows = null)
 {
     // ⚠ `units` (RT-16) — код одиниці в полі типу Unit: так його пише експорт. Без порту (тести, що
     // будують обробник руками) поле приймає лише Id, як і досі.
@@ -129,6 +141,12 @@ public sealed class ImportRegistryEntriesHandler(
     /// <summary>Код одиниці → Id у межах одного файлу: кожен код читається один раз (B-10).</summary>
     /// <remarks>By the text as written: <c>Mg</c> and <c>mg</c> are two units.</remarks>
     private readonly Dictionary<string, int?> _unitIds = new(StringComparer.Ordinal);
+
+    /// <summary>Key of a row whose record is not the one the check of the file has seen (F404).</summary>
+    public const string RowChangedKey = "err.ECR-REG-4093.importRowChanged";
+
+    /// <summary>Versions of the records of the file, read before their values (F404).</summary>
+    private readonly Dictionary<long, RegistryRowStamp> _versions = [];
 
     // ⚠ `uow` і `rules` (RT-17a) необов'язкові лише для тестів, що будують обробник руками: контейнер
     // підставляє обидва, і файл проходить ті самі правила, що й ручний upsert і пакет.
@@ -167,8 +185,12 @@ public sealed class ImportRegistryEntriesHandler(
     /// <param name="dryRun">Лише звіт, без запису.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <param name="contentNotUtf8">Файл не декодується як UTF-8 (контролер) — відмова 422 після перевірки права.</param>
+    /// <param name="baseVersions">
+    /// <c>BaseVersions</c> of the check of this file: a record changed since is left out and named (F404). <c>null</c> - applied without a check.
+    /// </param>
     public async Task<RegistryEntryImportReport> HandleAsync(
-        string registryCode, string content, long sizeBytes, int maxBytes, bool dryRun, CancellationToken ct, bool contentNotUtf8 = false)
+        string registryCode, string content, long sizeBytes, int maxBytes, bool dryRun, CancellationToken ct, bool contentNotUtf8 = false,
+        string? baseVersions = null)
     {
         ArgumentNullException.ThrowIfNull(content);
 
@@ -337,6 +359,11 @@ public sealed class ImportRegistryEntriesHandler(
         var seenCodes = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var (added, updated, unchanged) = (0, 0, 0);
 
+        // F404: what the check of the file has seen, and the rows that lead to something else now.
+        var seen = dryRun ? null : RegistryImportBase.Decode(baseVersions);
+        var toSee = new RegistryImportBase();
+        var conflicts = new List<RegistryEntryImportError>();
+
         // RT-12 (D-157): коди нових рядків без коду — одним зверненням на файл, через writer (та
         // сама точка, що в ручного upsert і пакета). Рядок без коду й без збігу за ключем — новий.
         // ⚠ Прев'ю (dryRun) послідовність не витрачає: запис не зберігається, і код-заглушка
@@ -401,6 +428,19 @@ public sealed class ImportRegistryEntriesHandler(
 
             var byCode = code.Length == 0 ? null : prefetched.EntriesByCode.GetValueOrDefault(code);
             var byKey = keyMatch.EntriesByRow.GetValueOrDefault(i);
+
+            // ⛔ F404: the file was checked against other records than there are now. A row that leads to one record still may go on: it is left out below,
+            // and only if it would write something. The checks between here and there would refuse the whole file for what somebody else has done.
+            var matched = byKey ?? byCode;
+
+            // A deleted record is never the one of the check, also when it was deleted after its version was read.
+            var number = matched is null or { IsDeleted: true } ? 0 : _versions.GetValueOrDefault(matched.Id).Number;
+            var isOther = seen?.IsOther(rowNumber, matched?.Id, number) ?? false;
+            if (isOther && (matched is null or { IsDeleted: true } || (byKey is not null && !ReferenceEquals(byKey, byCode) && code.Length > 0)))
+            {
+                conflicts.Add(new RegistryEntryImportError(rowNumber, code, null, RowChangedKey));
+                continue;
+            }
 
             // ⛔ Аудит 2026-10-03 (L5-01): код логічно видаленого запису зайнятий назавжди
             // (UQ_RegistryEntry), а пакет «за кодами» його повертає. Без цієї перевірки рядок мовчки
@@ -476,6 +516,26 @@ public sealed class ImportRegistryEntriesHandler(
                 continue;
             }
 
+            // ⚠ Запис, знайдений за ключем, міг не потрапити в пакет «за кодами» — його значення
+            // прочитав пошук за ключем. Порожній список тут означав би «полів немає», і кожне
+            // значення вставилося б удруге.
+            var existingValues = entry is null
+                ? null
+                : prefetched.ValuesByEntry.GetValueOrDefault(entry.Id)
+                  ?? keyMatch.ValuesByEntry.GetValueOrDefault(entry.Id)
+                  ?? [];
+
+            if (isOther && Writes(fieldsByCode, values, existingValues ?? []))
+            {
+                conflicts.Add(new RegistryEntryImportError(rowNumber, code, null, RowChangedKey));
+                continue;
+            }
+
+            if (entry is not null)
+            {
+                toSee.Add(rowNumber, entry.Id, _versions.GetValueOrDefault(entry.Id).Number);
+            }
+
             // ⚠ Спершу Add (writer.AddEntry), лише потім ApplyValuesAsync. Навпаки — EF довантажує
             // запис у чергу вставки каскадом через навігацію RegistryValue.Entry, і подвійне
             // додавання дало `IDENTITY_INSERT`.
@@ -487,15 +547,6 @@ public sealed class ImportRegistryEntriesHandler(
                     [UiStringResolver.DefaultLanguage] = code.Length == 0 ? ecrCode.Value : code,
                 }),
                 userId);
-
-            // ⚠ Запис, знайдений за ключем, міг не потрапити в пакет «за кодами» — його значення
-            // прочитав пошук за ключем. Порожній список тут означав би «полів немає», і кожне
-            // значення вставилося б удруге.
-            var existingValues = isNew
-                ? null
-                : prefetched.ValuesByEntry.GetValueOrDefault(entry.Id)
-                  ?? keyMatch.ValuesByEntry.GetValueOrDefault(entry.Id)
-                  ?? [];
 
             IReadOnlyList<RegistryValueFieldChange> changes;
             try
@@ -628,6 +679,8 @@ public sealed class ImportRegistryEntriesHandler(
                 Changes = reportedChanges,
                 ChangesTruncated = truncated,
                 ChangedFields = changedCodes,
+                Conflicts = conflicts,
+                BaseVersions = dryRun ? toSee.Encode() : null,
             };
         }
 
@@ -670,8 +723,13 @@ public sealed class ImportRegistryEntriesHandler(
                 Changes = reportedChanges,
                 ChangesTruncated = truncated,
                 ChangedFields = changedCodes,
+                Conflicts = conflicts,
             };
         }
+
+        // F404: what is written is what was read, or the file is looked through once more (RegistryWriteRetry). A record that came after the versions
+        // were read has none, and is looked at again too.
+        var read = touched.Where(e => e.IsPersisted).DistinctBy(e => e.Id).ToDictionary(e => e.Id, e => _versions.GetValueOrDefault(e.Id));
 
         // ⛔ RT-17a (§6): правила — після збереження, у тій самій транзакції; Error відкочує файл
         // цілком (усе або нічого, як і помилка рядка), Warning — у звіт.
@@ -679,6 +737,11 @@ public sealed class ImportRegistryEntriesHandler(
         await uow.ExecuteInTransactionAsync(
             async token =>
             {
+                if (rows is not null && read.Count > 0)
+                {
+                    await RegistryEntryVersionCheck.EnsureStillAsync(rows, registries, definition, read, token).ConfigureAwait(false);
+                }
+
                 await SaveAsync(token).ConfigureAwait(false);
                 check = await rules.EvaluateAsync(definition, [.. touched.Select(e => e.Id)], [], businessDate: null, token).ConfigureAwait(false);
                 check.ThrowIfErrors();
@@ -691,7 +754,35 @@ public sealed class ImportRegistryEntriesHandler(
             Changes = reportedChanges,
             ChangesTruncated = truncated,
             ChangedFields = changedCodes,
+            Conflicts = conflicts,
         };
+    }
+
+    /// <summary>Whether the row brings a value that is not stored already.</summary>
+    private static bool Writes(
+        Dictionary<string, RegistryFieldDef> fields, Dictionary<string, object?> values, IReadOnlyList<RegistryValue> existing)
+    {
+        var stored = existing.ToDictionary(v => v.RegistryFieldDefId);
+        return values.Any(v =>
+        {
+            var field = fields[v.Key];
+            var value = stored.TryGetValue(field.Id, out var held) ? RegistryEntryWriter.RawValue(held, field.DataType) : null;
+            return !UpsertRegistryEntryHandler.IsTyped(field, v.Value, value);
+        });
+    }
+
+    /// <summary>Reads the versions of the records before the records and their values (F403, F404): a deletion in between is a change too.</summary>
+    private async Task ReadVersionsAsync(int registryDefId, IReadOnlyCollection<string> codes, CancellationToken ct)
+    {
+        if (rows is null)
+        {
+            return;
+        }
+
+        foreach (var (id, version) in await rows.ReadVersionsByCodesAsync(registryDefId, codes, ct).ConfigureAwait(false))
+        {
+            _versions[id] = version;
+        }
     }
 
     /// <summary>
@@ -826,6 +917,7 @@ public sealed class ImportRegistryEntriesHandler(
             }
         }
 
+        await ReadVersionsAsync(registryDefId, ownCodes, ct).ConfigureAwait(false);
         var entriesByCode = (await registries.FindEntriesByCodesAsync(registryDefId, ownCodes, ct).ConfigureAwait(false))
             .ToDictionary(e => e.Code, StringComparer.OrdinalIgnoreCase);
 
@@ -1071,6 +1163,7 @@ public sealed class ImportRegistryEntriesHandler(
         var missing = codeByRow.Values
             .Where(c => !prefetched.EntriesByCode.ContainsKey(c))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        await ReadVersionsAsync(definition.Id, missing, ct).ConfigureAwait(false);
         IReadOnlyList<RegistryEntry> extra = missing.Count == 0
             ? []
             : await registries.FindEntriesByCodesAsync(definition.Id, missing, ct).ConfigureAwait(false);
