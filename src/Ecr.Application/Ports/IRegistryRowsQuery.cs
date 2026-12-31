@@ -166,6 +166,10 @@ public sealed record RegistryRowValue(
     string? UnitCode);
 
 /// <summary>Дані сторінки рядків.</summary>
+/// <remarks>
+/// ⚠ A version is the start of the transaction that wrote the row. A writer that sends no version (import, synchronisation) and waited for the lock
+/// can end up with an older start than the save it waited for: then the next save that is compared doesn't see its change.
+/// </remarks>
 /// <param name="Values">Значення полів записів сторінки.</param>
 /// <param name="Versions">
 /// Запис → найпізніший початок системного періоду запису та його значень (<c>PeriodStart</c>) —
