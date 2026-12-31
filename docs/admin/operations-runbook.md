@@ -95,6 +95,10 @@ Api й воркер на **одному** хості — різні ролі й 
 `Restart-Service EcrWorker`. Недійсне значення `Database:*`/`Calculations:*` зупиняє службу з ім'ям
 ключа (код виходу 3), як і Api (U19).
 
+F429: типові значення розділів `Jobs:Recalculation`, `Recalculation` і `Calculations` — одні для обох процесів:
+їх вбудовано у `Ecr.Worker` під час збірки з `appsettings.json` Api. Вони найслабші: усе, що сказано вище,
+їх перекриває. Файлів у теці застосунку для цього не потрібно.
+
 ⛔ **Секрети (рядок підключення, паролі, `Secrets:*`) задаються лише змінними
 оточення служби**, ніколи у файлі.
 
@@ -512,7 +516,7 @@ IF @@ROWCOUNT = 0
 | `Jobs:Recalculation:QueryMaxDop` | ні | `1` | Ціле число, не менше 0. |
 | `Jobs:Recalculation:SourceStateCacheCompactionPercent` | ні | `25` | Ціле число, не менше 1. |
 | `Jobs:Recalculation:SourceStateCacheLimit` | ні | `4096` | Ціле число, не менше 1. |
-| `Jobs:Recalculation:StepBudgetMs` | ні | `30000` | Ціле число, не менше 0. |
+| `Jobs:Recalculation:StepBudgetMs` | ні | `30000` | Ціле число, не менше 0. how long the months of a document are calculated in one step; 0 - every month is a step and reads the configuration anew; the service EcrWorker reads it |
 | `Jobs:Recalculation:YieldToQueuedAfterMs` | ні | `1` | Ціле число, не менше 0. how long a person's work waits before a running chain stops for it; 0 - never |
 | `Jobs:Recalculation:YieldToStartedAfterMs` | ні | `600000` | Ціле число, не менше 0. the same for a system chain between its steps; as short as YieldToSystemAfterMs, chains stop each other every month; 0 - never |
 | `Jobs:Recalculation:YieldToSystemAfterMs` | ні | `30000` | Ціле число, не менше 0. how long a system job waits before a running chain stops for it; shorter - more stops in a batch; 0 - never |
