@@ -158,7 +158,8 @@ public sealed class SystemCatalogueHandlerTests
     {
         var code = address[(address.LastIndexOf('/') + 1)..];
         return new CatalogueEntry(
-            new CatalogueItemDto(address, kind, code, new CatalogueNames(code, code, code), null, CatalogueGrains.Entry, CatalogueTimes.None),
+            new CatalogueItemDto(address, kind, code, new CatalogueNames(code, code, code), null, CatalogueGrains.Entry, CatalogueTimes.None, null,
+                new CatalogueUseDto(CatalogueUses.NotYet, null, CatalogueUseReasons.NoReader), new CatalogueUseDto(CatalogueUses.NotYet, null, CatalogueUseReasons.NoReader)),
             registries.FirstOrDefault(), registries);
     }
 

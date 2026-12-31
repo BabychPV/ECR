@@ -6256,6 +6256,10 @@
             "description": "Its own code.",
             "type": "string"
           },
+          "dataset": {
+            "$ref": "#/components/schemas/CatalogueUseDto",
+            "description": "Use in a dataset."
+          },
           "grain": {
             "description": "What one row is, one of CatalogueGrains.",
             "type": "string"
@@ -6279,6 +6283,17 @@
               }
             ]
           },
+          "registryCode": {
+            "description": "Code of the registry the thing is kept in, for the functions of registries (`REGSUM`, `REGFIND`); `null` - it is not kept in one.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "script": {
+            "$ref": "#/components/schemas/CatalogueUseDto",
+            "description": "Use in the script of a methodology."
+          },
           "time": {
             "description": "One of CatalogueTimes.",
             "type": "string"
@@ -6291,7 +6306,10 @@
           "names",
           "ownerNames",
           "grain",
-          "time"
+          "time",
+          "registryCode",
+          "script",
+          "dataset"
         ],
         "type": "object"
       },
@@ -6379,6 +6397,35 @@
           "total",
           "notShown",
           "incomplete"
+        ],
+        "type": "object"
+      },
+      "CatalogueUseDto": {
+        "description": "Use of a thing.",
+        "properties": {
+          "insert": {
+            "description": "Text that compiles today; `null` - nothing to insert.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "description": "One of CatalogueUseReasons; `null` - it can be used.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "state": {
+            "description": "One of CatalogueUses.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "insert",
+          "reason"
         ],
         "type": "object"
       },

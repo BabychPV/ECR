@@ -176,6 +176,12 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
     /// <summary>With the definition in it: a newly published version of the same address has other fields.</summary>
     private static string Key(CatalogueEntry entry) => FormattableString.Invariant($"detail:{entry.DefinitionId}:{entry.Item.Address}");
 
+    private static readonly CatalogueUseDto Join = new(CatalogueUses.Join, null, null);
+
+    private static CatalogueUseDto Yes(string? insert) => new(CatalogueUses.Yes, insert, null);
+
+    private static CatalogueUseDto NotYet(string reason) => new(CatalogueUses.NotYet, null, reason);
+
     private async Task<Kept> KeptAsync(CancellationToken ct)
     {
         if (kept.Get<Kept>(IndexKey) is { } known)
@@ -193,8 +199,10 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
         var entries = new Dictionary<string, CatalogueEntry>(StringComparer.OrdinalIgnoreCase);
         var byRegistry = new Dictionary<int, string>();
         var incomplete = false;
-        void Add(string address, string kind, string code, CatalogueNames names, CatalogueNames? owner, string grain, string time, int id, params int[] registries)
-            => entries.TryAdd(address, new CatalogueEntry(new CatalogueItemDto(address, kind, code, names, owner, grain, time), id, registries));
+        void Add(string address, string kind, string code, CatalogueNames names, CatalogueNames? owner, string grain, string time, int id, string? registry, CatalogueUseDto script,
+            CatalogueUseDto dataset, params int[] registries)
+            => entries.TryAdd(
+                address, new CatalogueEntry(new CatalogueItemDto(address, kind, code, names, owner, grain, time, registry, script, dataset), id, registries));
         async Task<List<T>> UpToLimitAsync<T>(IQueryable<T> query)
         {
             var rows = await query.Take(MaxPerKind + 1).ToListAsync(ct).ConfigureAwait(false);
@@ -204,7 +212,7 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
 
         // The live version of a template is the last published one, as in MethodologyStore.LiveTablesAsync.
         var published = db.TemplateVersions.AsNoTracking().Where(v => v.Status == TemplateVersionStatus.Published);
-        foreach (var t in await UpToLimitAsync(
+        var tables = await UpToLimitAsync(
                      from table in db.TableDefs.AsNoTracking()
                      join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
                      join version in published on sheet.TemplateVersionId equals version.Id
@@ -214,11 +222,14 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
                                                   && (n.PublishedAt > version.PublishedAt || (n.PublishedAt == version.PublishedAt && n.Id > version.Id)))
                      orderby table.Id
                      select new { table.Id, table.Code, table.NameL10n, table.LayoutKind, Sheet = sheet.Code, Template = template.Code, Owner = template.NameL10n })
-                     .ConfigureAwait(false))
+                     .ConfigureAwait(false);
+        var single = tables.CountBy(t => (t.Template, t.Code)).Where(c => c.Value == 1).Select(c => c.Key).ToHashSet();
+        foreach (var t in tables)
         {
             Add($"template/{t.Template}/{t.Sheet}/{t.Code}", CatalogueKinds.Table, t.Code, CatalogueNames.Of(t.NameL10n, t.Code),
                 CatalogueNames.Of(t.Owner, t.Template), CatalogueGrains.TableRow,
-                t.LayoutKind == TableLayoutKind.Static ? CatalogueTimes.None : CatalogueTimes.Month, t.Id);
+                t.LayoutKind == TableLayoutKind.Static ? CatalogueTimes.None : CatalogueTimes.Month, t.Id, null,
+                single.Contains((t.Template, t.Code)) ? Yes($"rows from {t.Template}.{t.Code};") : NotYet(CatalogueUseReasons.CodeNotSingle), Yes(null));
         }
 
         var registries = await UpToLimitAsync(
@@ -230,6 +241,7 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
                         .Where(f => f.RegistryDefId == r.Id && f.RelationKind == RegistryRelationKind.Composition && f.RefRegistryDefId != null)
                         .OrderBy(f => f.Id).Select(f => f.RefRegistryDefId).FirstOrDefault(),
                 })).ConfigureAwait(false);
+        var byId = registries.ToDictionary(r => r.Id);
         var types = await UpToLimitAsync(
             db.PermitTypeDefs.AsNoTracking().OrderBy(t => t.Id)
                 .Select(t => new { t.Id, t.Code, t.NameL10n, t.HeaderRegistryDefId, t.Status })).ConfigureAwait(false);
@@ -247,18 +259,18 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
             var names = CatalogueNames.Of(type.NameL10n, type.Code);
             var address = $"permit/{type.Code}";
             Add(address, CatalogueKinds.Permit, type.Code, names, null, CatalogueGrains.Permit, CatalogueTimes.InForce,
-                type.HeaderRegistryDefId, type.HeaderRegistryDefId);
+                type.HeaderRegistryDefId, byId.GetValueOrDefault(type.HeaderRegistryDefId)?.Code, NotYet(CatalogueUseReasons.NoReader), Join, type.HeaderRegistryDefId);
             byRegistry[type.HeaderRegistryDefId] = address;
             foreach (var table in permitTables.Where(t => t.PermitTypeDefId == type.Id))
             {
                 var own = $"{address}/{table.Code}";
                 Add(own, CatalogueKinds.PermitTable, table.Code, CatalogueNames.Of(table.NameL10n, table.Code), names,
-                    CatalogueGrains.PermitTableRow, CatalogueTimes.InForce, table.RegistryDefId, table.RegistryDefId, type.HeaderRegistryDefId);
+                    CatalogueGrains.PermitTableRow, CatalogueTimes.InForce, table.RegistryDefId,
+                    byId.GetValueOrDefault(table.RegistryDefId)?.Code, NotYet(CatalogueUseReasons.NoReader), Join, table.RegistryDefId, type.HeaderRegistryDefId);
                 byRegistry[table.RegistryDefId] = own;
             }
         }
 
-        var byId = registries.ToDictionary(r => r.Id);
         (bool IsTemporal, int? Owner)? Known(int id) => byId.TryGetValue(id, out var r) ? (r.IsTemporal, r.Owner) : null;
         foreach (var r in registries.Where(r => !behind.Contains(r.Id)))
         {
@@ -266,7 +278,8 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
             var (role, level, grain) = GasLevels.FirstOrDefault(g => string.Equals(g.Role, r.SystemRole, StringComparison.Ordinal));
             var address = role is null ? $"registry/{r.Code}" : $"gas/{level}";
             Add(address, role is null ? CatalogueKinds.Registry : CatalogueKinds.Gas, r.Code, names, null, role is null ? CatalogueGrains.Entry : grain,
-                role is not null || ListRegistriesHandler.RequiresAsOf(r.Id, Known) ? CatalogueTimes.InForce : CatalogueTimes.None, r.Id, r.Id);
+                role is not null || ListRegistriesHandler.RequiresAsOf(r.Id, Known) ? CatalogueTimes.InForce : CatalogueTimes.None, r.Id, r.Code,
+                Yes($"REGCOUNT(\"{r.Code}\", true)"), Join, r.Id);
             byRegistry[r.Id] = address;
         }
 
@@ -276,13 +289,20 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
                          .Select(s => new
                          {
                              s.Id, s.Code, s.Name, s.Grain, s.RowKeyColumns, s.MethodologyId,
+                             FirstInput = db.CalcSubjectViewColumns
+                                 .Where(v => v.CalcSubjectId == s.Id && v.Kind == CalcSubjectViewColumnKind.Input && v.IsVisible)
+                                 .OrderBy(v => v.Ordinal).Select(v => v.SourceName).FirstOrDefault(),
                              Others = db.CalcSubjectMethodologyRules.Any(r => r.CalcSubjectId == s.Id && r.MethodologyId != s.MethodologyId),
                          })).ConfigureAwait(false))
         {
             calculations[c.Id] = new PiCalculation(c.RowKeyColumns, c.Others ? null : c.MethodologyId);
             Add($"pi/{c.Code}", CatalogueKinds.Pi, c.Code, new CatalogueNames(c.Name, c.Name, c.Name), null,
                 c.Grain switch { CalcSubjectGrain.Event => CatalogueGrains.PiEvent, CalcSubjectGrain.Day => CatalogueGrains.PiDay, _ => CatalogueGrains.PiMonth },
-                CatalogueTimes.Month, c.Id);
+                CatalogueTimes.Month, c.Id, null,
+                c.FirstInput is { } input && input.IndexOfAny(['"', '\\']) < 0
+                    ? Yes($"STREAMVALUE(\"{c.Code}\", \"{input}\", period.End)")
+                    : NotYet(CatalogueUseReasons.NoInput),
+                Yes(null));
         }
 
         var today = DateOnly.FromDateTime(clock.UtcNow);
@@ -306,7 +326,8 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
         {
             live[m.MethodologyId] = m.Id;
             Add($"result/{m.Code}", CatalogueKinds.MethodologyResult, m.Code, CatalogueNames.Of(m.NameL10n, m.Code), null,
-                m.PerSubstance ? CatalogueGrains.SubstanceResult : CatalogueGrains.MethodologyResult, CatalogueTimes.Month, m.Id);
+                m.PerSubstance ? CatalogueGrains.SubstanceResult : CatalogueGrains.MethodologyResult, CatalogueTimes.Month, m.Id,
+                null, NotYet(CatalogueUseReasons.NoReader), NotYet(CatalogueUseReasons.NoReader));
         }
 
         return new Kept(new CatalogueIndex(entries, incomplete), byRegistry, calculations, live);

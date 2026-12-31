@@ -9,6 +9,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Scripting;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -86,6 +87,24 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
         Assert.NotNull(ofPi[1].GetProperty("unitCode").GetString());
         Assert.Equal([("input", "EventNo"), ("result", "Y")], ofPi.Select(f => (f.GetProperty("role").GetString()!, f.GetProperty("sourceName").GetString()!)));
         Assert.Equal("piEvent", described[7].GetProperty("item").GetProperty("grain").GetString());
+
+        // What a script gets inserted compiles today, for every kind that says yes; a permit gives the code of its registry instead.
+        var uses = described.Select(d => d.GetProperty("item").GetProperty("script")).ToList();
+        Assert.Equal(
+            ["yes", "yes", "notYet", "notYet", "yes", "yes", "yes", "yes", "notYet"], uses.Select(u => u.GetProperty("state").GetString()));
+        foreach (var use in uses.Where(u => u.GetProperty("state").GetString() == "yes"))
+        {
+            var insert = use.GetProperty("insert").GetString()!;
+            var script = insert.StartsWith("rows ", StringComparison.Ordinal) ? $"{insert}\noutput Y: kg = 1;" : $"rows from T1;\nvar a = {insert};\noutput Y: kg = a;";
+            var compiled = ScriptCompiler.Compile(script, new ScriptCompileOptions(NumericMode.Strict, IsLibrary: false));
+            Assert.True(compiled.IsSuccess, $"{script}: {string.Join("; ", compiled.Diagnostics)}");
+        }
+
+        Assert.All(uses, u => Assert.Equal(u.GetProperty("state").GetString() == "yes", u.GetProperty("reason").ValueKind == JsonValueKind.Null));
+        Assert.All(described.Skip(1).Take(6), d => Assert.False(string.IsNullOrEmpty(d.GetProperty("item").GetProperty("registryCode").GetString())));
+        Assert.Equal(
+            ["yes", "join", "join", "join", "join", "join", "join", "yes", "notYet"],
+            described.Select(d => d.GetProperty("item").GetProperty("dataset").GetProperty("state").GetString()));
 
         // Codes come in any case; a page of one kind has only this kind.
         Assert.True((await DescribeAsync(client, pi.ToLowerInvariant()).ConfigureAwait(true))[0].GetProperty("found").GetBoolean());
@@ -308,6 +327,7 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
 
     private static bool IsDetail(string command)
         => !command.Contains("[TemplateVersion]", StringComparison.Ordinal) && !command.Contains("[cfg].[RegistryDef]", StringComparison.Ordinal)
+           && !command.Contains("[calc].[CalcSubject] ", StringComparison.Ordinal)
            && (command.Contains("[cfg].[ColumnDef]", StringComparison.Ordinal) || command.Contains("[cfg].[RegistryFieldDef]", StringComparison.Ordinal)
                || command.Contains("[calc].[CalcSubjectViewColumn]", StringComparison.Ordinal)
                || (command.Contains("[calc].[MethodologyOutput]", StringComparison.Ordinal) && !command.Contains("[calc].[Methodology]", StringComparison.Ordinal)));

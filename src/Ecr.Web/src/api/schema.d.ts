@@ -45810,6 +45810,8 @@ export interface components {
             address: string;
             /** @description Its own code. */
             code: string;
+            /** @description Use in a dataset. */
+            dataset: components["schemas"]["CatalogueUseDto"];
             /** @description What one row is, one of CatalogueGrains. */
             grain: string;
             /** @description One of CatalogueKinds. */
@@ -45817,6 +45819,10 @@ export interface components {
             /** @description Names. */
             names: components["schemas"]["CatalogueNames"];
             ownerNames: null | components["schemas"]["CatalogueNames"];
+            /** @description Code of the registry the thing is kept in, for the functions of registries (`REGSUM`, `REGFIND`); `null` - it is not kept in one. */
+            registryCode: null | string;
+            /** @description Use in the script of a methodology. */
+            script: components["schemas"]["CatalogueUseDto"];
             /** @description One of CatalogueTimes. */
             time: string;
         };
@@ -45857,6 +45863,15 @@ export interface components {
              * @description How many things fit the request, on all pages.
              */
             total: number;
+        };
+        /** @description Use of a thing. */
+        CatalogueUseDto: {
+            /** @description Text that compiles today; `null` - nothing to insert. */
+            insert: null | string;
+            /** @description One of CatalogueUseReasons; `null` - it can be used. */
+            reason: null | string;
+            /** @description One of CatalogueUses. */
+            state: string;
         };
         /** @description Підсумок перевірки однієї колонки запиту (`D-603`). */
         CellBindingColumnCheckDto: {

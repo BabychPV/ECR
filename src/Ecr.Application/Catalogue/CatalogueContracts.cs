@@ -108,6 +108,38 @@ public sealed record CatalogueNames(string En, string Ru, string Kz)
            || Kz.Contains(text, StringComparison.OrdinalIgnoreCase);
 }
 
+/// <summary>Whether a thing can be used today.</summary>
+public static class CatalogueUses
+{
+    /// <summary>Yes; for a dataset - as a source of rows.</summary>
+    public const string Yes = "yes";
+
+    /// <summary>In a dataset only: joined to a source, it adds columns and no rows.</summary>
+    public const string Join = "join";
+
+    /// <summary>Not yet, see the reason.</summary>
+    public const string NotYet = "notYet";
+}
+
+/// <summary>Why a thing cannot be used yet.</summary>
+public static class CatalogueUseReasons
+{
+    /// <summary>Nothing reads this kind of thing by its address yet; what is kept in a registry is read by the code of the registry.</summary>
+    public const string NoReader = "noReader";
+
+    /// <summary>Its template has several tables with this code, so the code alone does not name it: give the table a code of its own.</summary>
+    public const string CodeNotSingle = "codeNotSingle";
+
+    /// <summary>The calculation has no column of the source that a script could read: add one to its view.</summary>
+    public const string NoInput = "noInput";
+}
+
+/// <summary>Use of a thing.</summary>
+/// <param name="State">One of <see cref="CatalogueUses"/>.</param>
+/// <param name="Insert">Text that compiles today; <c>null</c> - nothing to insert.</param>
+/// <param name="Reason">One of <see cref="CatalogueUseReasons"/>; <c>null</c> - it can be used.</param>
+public sealed record CatalogueUseDto(string State, string? Insert, string? Reason);
+
 /// <summary>A thing in the list.</summary>
 /// <param name="Address">Stable address by codes (<c>permit/TYPE/TABLE</c>); gas by level.</param>
 /// <param name="Kind">One of <see cref="CatalogueKinds"/>.</param>
@@ -116,8 +148,12 @@ public sealed record CatalogueNames(string En, string Ru, string Kz)
 /// <param name="OwnerNames">Names of what it belongs to (template, type of permit); <c>null</c> - nothing.</param>
 /// <param name="Grain">What one row is, one of <see cref="CatalogueGrains"/>.</param>
 /// <param name="Time">One of <see cref="CatalogueTimes"/>.</param>
+/// <param name="RegistryCode">Code of the registry the thing is kept in, for the functions of registries (<c>REGSUM</c>, <c>REGFIND</c>); <c>null</c> - it is not kept in one.</param>
+/// <param name="Script">Use in the script of a methodology.</param>
+/// <param name="Dataset">Use in a dataset.</param>
 public sealed record CatalogueItemDto(
-    string Address, string Kind, string Code, CatalogueNames Names, CatalogueNames? OwnerNames, string Grain, string Time);
+    string Address, string Kind, string Code, CatalogueNames Names, CatalogueNames? OwnerNames, string Grain, string Time, string? RegistryCode,
+    CatalogueUseDto Script, CatalogueUseDto Dataset);
 
 /// <summary>A page of the catalogue.</summary>
 /// <param name="Items">Things, by address.</param>
