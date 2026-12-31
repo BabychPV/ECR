@@ -377,6 +377,7 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
     {
         await using var w = await WindowsAsync();
         var open = await w.Db.Periods.Where(p => p.State == PeriodState.Open || p.State == PeriodState.Grace).Select(p => p.PeriodKeyValue).Distinct().CountAsync();
+        Assert.True(open > 0, "Without an open month the look reads nothing, and its price says nothing.");
         await CompareAsync(
             w, "ext.RowWindowValue", 100, 19_900, freshStatistics,
             n => WindowValuesAsync(w.Db, n, map: 1_000_002, 201901),
