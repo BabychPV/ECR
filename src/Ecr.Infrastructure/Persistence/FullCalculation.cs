@@ -136,6 +136,16 @@ internal static class FullCalculation
            """;
 
     /// <summary>
+    /// SQL condition: the change is named only because a number was kept for an approved later month (<see cref="NumbersSince.BeforeKept"/>). Without that
+    /// number the run vouches for every sheet of the month up to it.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    /// <param name="at">Moment of the change as it is written in the statement.</param>
+    public static string OnlyForKept(string run, string at)
+        => $"{at} <= TRY_CONVERT(datetime2(3), JSON_VALUE(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1 THEN {run}.ModulesProfileJson END, "
+           + $"'$.{NumbersSince.ProfileKey}.{NumbersSince.BeforeKeptKey}'), 126)";
+
+    /// <summary>
     /// SQL expression: when the sheet was calculated before a month of the approved sheet was approved (<see cref="NumbersBeforeApproval"/>), <c>NULL</c> -
     /// the run has not taken it over. A part of the record that is no object is left out, as <see cref="NumbersBeforeApproval.Read"/> does.
     /// </summary>

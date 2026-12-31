@@ -448,7 +448,9 @@ internal static class StaleFormulaRegistries
                                          AND (ev.SheetCopyId = {table}.SheetCopyId OR (ev.SheetCopyId IS NULL AND {table}.SheetCopyId IS NULL))
                                          AND ev.At <= COALESCE(lr.FinishedAt, lr.StartedAt)
                                        ORDER BY ev.At DESC, ev.Id DESC) = 2)
-                             AND CASE WHEN st.Status = 2 AND {FullCalculation.NotLeftBehindByFirst("lr", "st", at)} THEN 0 ELSE 1 END = 1) THEN 1
+                             AND CASE WHEN st.Status = 2 AND {FullCalculation.NotLeftBehindByFirst("lr", "st", at)} THEN 0
+                                      WHEN {FullCalculation.OnlyForKept("lr", at)} THEN 0
+                                      ELSE 1 END = 1) THEN 1
              ELSE 0 END = 1
         """;
 

@@ -188,15 +188,20 @@ public sealed class ModuleProfile
     }
 
     /// <summary>
-    /// F419: the run kept a number all months share for an approved month. Only a run of the whole month needs a record of it, the others have one. Said anew by
-    /// each attempt to make the run the current one.
+    /// F419: the run kept a number all months share for an approved month. A run of the whole month gets a record of its own, a partial one adds to its record.
+    /// Said anew by each attempt to make the run the current one.
     /// </summary>
-    /// <param name="wholeMonthAt">Start of a run of the whole month; <c>null</c> - nothing kept.</param>
-    public void RecordKeptNumbers(DateTime? wholeMonthAt)
+    /// <param name="startedAt">Start of the run; <c>null</c> - nothing kept.</param>
+    /// <param name="before">Of a partial run: since when it vouched for the month before the kept number moved that back.</param>
+    public void RecordKeptNumbers(DateTime? startedAt, DateTime? before = null)
     {
         if (_numbersSince is null or { Kept: true })
         {
-            _numbersSince = wholeMonthAt is { } at ? NumbersSince.OfWholeMonthWithKept(at) : null;
+            _numbersSince = startedAt is { } at ? NumbersSince.OfWholeMonthWithKept(at) : null;
+        }
+        else if (before is { } moment)
+        {
+            _numbersSince = _numbersSince.WithKept(moment);
         }
     }
 

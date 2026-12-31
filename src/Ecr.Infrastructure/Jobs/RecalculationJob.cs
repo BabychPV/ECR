@@ -946,7 +946,7 @@ public sealed partial class RecalculationJob(
                     var previous = await db.CalculationRuns.AsNoTracking()
                         .Where(r => r.ProjectId == projectId && r.DocumentId == request.DocumentId && r.PeriodKey == periodKey
                                     && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
-                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, r.FinishedAt, r.FullAsOfUtc, r.ModulesProfileJson })
+                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, r.FinishedAt, r.InputsAsOfUtc, r.FullAsOfUtc, r.ModulesProfileJson })
                         .FirstOrDefaultAsync(ct)
                         .ConfigureAwait(false);
                     previousInputsWatermarks[periodKey] = previous?.InputsCellChangeWatermark;
@@ -956,7 +956,7 @@ public sealed partial class RecalculationJob(
                         : new(
                             previous.StartedAt, previous.ModulesProfileJson,
                             Persistence.FullCalculation.ByItself(previous.StartedAt, previous.FullAsOfUtc, previous.ModulesProfileJson),
-                            previous.FinishedAt);
+                            previous.FinishedAt, previous.InputsAsOfUtc);
                     // ✎ Огляд b11 №5: попереднього документного прогону немає — числа, яких неповний прогін не чіпав, невідомо звідки.
                     previousSourceStates[periodKey] = previous is null ? DocumentSourceIssues.UnknownState : previous.SourceStateJson;
                     if (LaterMonths != UnreadChanges.Off)
@@ -1729,9 +1729,10 @@ public sealed partial class RecalculationJob(
                                     await HoldMonthOnceAsync(token).ConfigureAwait(false);
 
                                     // F419: a number of the year that stays for an approved month keeps the mark of its registry.
-                                    var keptBehind = formulaOutputs is { KeptYearNumbers: true }
-                                        && await Persistence.KeptYearNumbers.HoldBackAsync(db, run.Id, token).ConfigureAwait(false);
-                                    profile.RecordKeptNumbers(keptBehind ? run.StartedAt : null);
+                                    var beforeKept = formulaOutputs is { KeptYearNumbers: true }
+                                        ? await Persistence.KeptYearNumbers.HoldBackAsync(db, run.Id, token).ConfigureAwait(false)
+                                        : null;
+                                    profile.RecordKeptNumbers(beforeKept is null ? null : run.StartedAt, beforeKept);
 
                                     // ✎ B79: після воріт (стан аркушів уже під блокуванням) і ДО переносу й перемикання —
                                     // поки є з чим порівнювати.

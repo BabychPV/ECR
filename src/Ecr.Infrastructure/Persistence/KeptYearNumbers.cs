@@ -1,3 +1,4 @@
+using System.Runtime.CompilerServices;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Microsoft.EntityFrameworkCore;
@@ -19,30 +20,37 @@ internal static class KeptYearNumbers
     /// <param name="db">Context of the job, in the transaction of the switch.</param>
     /// <param name="runId">The run.</param>
     /// <param name="ct">Cancellation.</param>
-    /// <returns>Whether a number is behind a registry.</returns>
-    public static async Task<bool> HoldBackAsync(EcrDbContext db, long runId, CancellationToken ct)
-        => await db.Database.ExecuteSqlAsync(
-                $"""
-                UPDATE r
-                   SET FullAsOfUtc = CASE WHEN r.FullAsOfUtc < kept.Since THEN r.FullAsOfUtc ELSE kept.Since END
-                  FROM calc.CalculationRun AS r
-                 CROSS APPLY (SELECT MIN(later.ApprovedAt) AS Since
-                                FROM calc.FormulaError AS e WITH (FORCESEEK (IX_FormulaError_Document (DocumentId, PeriodKey)))
-                                JOIN cfg.TableDef AS td ON td.Id = e.TableDefId
-                                JOIN wf.ApprovalState AS later WITH (FORCESEEK (IX_ApprovalState_Document (DocumentId, PeriodKey)))
-                                  ON later.DocumentId = e.DocumentId AND later.PeriodKey > r.PeriodKey AND later.PeriodKey < (r.PeriodKey / 100 + 1) * 100
-                                 AND later.SheetDefId = td.SheetDefId AND later.Status = {(byte)DocumentStatus.Approved}
-                                 AND (later.SheetCopyId = e.SheetCopyId OR (later.SheetCopyId IS NULL AND e.SheetCopyId IS NULL))
-                                JOIN cfg.RegistryUse AS u ON u.SourceKind = 0 AND u.SourceId = e.FormulaDefId
-                                JOIN cfg.RegistryDef AS rd ON rd.Id = u.RegistryDefId AND rd.DataChangedAt > later.ApprovedAt
-                               WHERE e.DocumentId = r.DocumentId AND e.PeriodKey = r.PeriodKey AND e.ErrorCode = {FormulaError.YearApprovedCode}
-                                 AND NOT EXISTS (SELECT 1
-                                                   FROM wf.ApprovalState AS own WITH (FORCESEEK (IX_ApprovalState_Document (DocumentId, PeriodKey)))
-                                                  WHERE own.DocumentId = e.DocumentId AND own.PeriodKey = e.PeriodKey AND own.SheetDefId = td.SheetDefId
-                                                    AND own.Status = {(byte)DocumentStatus.Approved}
-                                                    AND (own.SheetCopyId = e.SheetCopyId OR (own.SheetCopyId IS NULL AND e.SheetCopyId IS NULL)))) AS kept
-                 WHERE r.Id = {runId} AND kept.Since IS NOT NULL
-                """,
-                ct)
-            .ConfigureAwait(false) > 0;
+    /// <returns>Since when the run vouched for the month before that; <c>null</c> - no number is behind a registry, nothing was moved.</returns>
+    public static async Task<DateTime?> HoldBackAsync(EcrDbContext db, long runId, CancellationToken ct)
+    {
+        var before = await db.Database
+            .SqlQuery<DateTime>(
+                FormattableStringFactory.Create(
+                    $$"""
+                    UPDATE r
+                       SET FullAsOfUtc = CASE WHEN r.FullAsOfUtc < kept.Since THEN r.FullAsOfUtc ELSE kept.Since END
+                    OUTPUT {{FullCalculation.SinceOrAssumed("deleted")}} AS [Value]
+                      FROM calc.CalculationRun AS r
+                     CROSS APPLY (SELECT MIN(later.ApprovedAt) AS Since
+                                    FROM calc.FormulaError AS e WITH (FORCESEEK (IX_FormulaError_Document (DocumentId, PeriodKey)))
+                                    JOIN cfg.TableDef AS td ON td.Id = e.TableDefId
+                                    JOIN wf.ApprovalState AS later WITH (FORCESEEK (IX_ApprovalState_Document (DocumentId, PeriodKey)))
+                                      ON later.DocumentId = e.DocumentId AND later.PeriodKey > r.PeriodKey AND later.PeriodKey < (r.PeriodKey / 100 + 1) * 100
+                                     AND later.SheetDefId = td.SheetDefId AND later.Status = {0}
+                                     AND (later.SheetCopyId = e.SheetCopyId OR (later.SheetCopyId IS NULL AND e.SheetCopyId IS NULL))
+                                    JOIN cfg.RegistryUse AS u ON u.SourceKind = 0 AND u.SourceId = e.FormulaDefId
+                                    JOIN cfg.RegistryDef AS rd ON rd.Id = u.RegistryDefId AND rd.DataChangedAt > later.ApprovedAt
+                                   WHERE e.DocumentId = r.DocumentId AND e.PeriodKey = r.PeriodKey AND e.ErrorCode = {1}
+                                     AND NOT EXISTS (SELECT 1
+                                                       FROM wf.ApprovalState AS own WITH (FORCESEEK (IX_ApprovalState_Document (DocumentId, PeriodKey)))
+                                                      WHERE own.DocumentId = e.DocumentId AND own.PeriodKey = e.PeriodKey AND own.SheetDefId = td.SheetDefId
+                                                        AND own.Status = {0}
+                                                        AND (own.SheetCopyId = e.SheetCopyId OR (own.SheetCopyId IS NULL AND e.SheetCopyId IS NULL)))) AS kept
+                     WHERE r.Id = {2} AND kept.Since IS NOT NULL
+                    """,
+                    (byte)DocumentStatus.Approved, FormulaError.YearApprovedCode, runId))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return before.Count == 0 ? null : before[0];
+    }
 }
