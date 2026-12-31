@@ -67,6 +67,9 @@ public sealed partial class GasCompositionService(
     /// <summary>Ключ: версію не знайдено.</summary>
     public const string VersionNotFoundKey = "err.ECR-REG-0404.gasCompositionVersion";
 
+    /// <summary>No case of this name in the stream: renamed or deleted (404).</summary>
+    public const string CaseNotFoundKey = "err.ECR-REG-0404.gasCompositionCase";
+
     /// <summary>Ключ: потік із такою назвою й розташуванням уже є.</summary>
     public const string StreamNameTakenKey = "err.ECR-REG-0409.gasCompositionStreamNameTaken";
 
@@ -554,8 +557,9 @@ public sealed partial class GasCompositionService(
                 var timeline = versions.Where(v => SameCase(v.CaseName, request.From)).ToList();
                 if (timeline.Count == 0)
                 {
-                    // The stream may still be there: only the case is gone.
-                    throw NotFound(VersionNotFoundKey, $"Case '{request.From}' does not exist in stream {streamEntryId}.", streamEntryId);
+                    // A case is found by its name, so a renamed one and a deleted one look the same here.
+                    throw new NotFoundException(ErrorCodes.RegistryEntryNotFound, $"Case '{request.From}' is not in stream {streamEntryId}.",
+                        new Dictionary<string, object?> { ["messageKey"] = CaseNotFoundKey, ["caseName"] = request.From });
                 }
 
                 if (string.Equals(timeline[0].CaseName, to, StringComparison.Ordinal))

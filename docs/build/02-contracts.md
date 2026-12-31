@@ -6726,7 +6726,8 @@ public sealed class NotFoundException(string errorCode, string message)
 > `DELETE …/streams/{id}` (`contentVersion`) and `DELETE …/versions/{versionId}` as `?baseVersion=`: changed since - `409 ECR-REG-4093` `gasStreamChanged`
 > (`stream`), `gasCaseChanged` (`caseName`), `gasVersionChanged` (`caseName`, `from`), nothing is written. The preview of an import gives `baseVersion`, the
 > apply takes it in `request`: rows it replaces that were changed, created or deleted since are named, `409 ECR-REG-4093 importRowsReplaced` (`count`, `keys`:
-> the first 20), nothing is written. Without `baseVersion` the last save wins, as before; the import still refuses a change made while it is being applied.
+> the first 20), nothing is written. Renaming a case whose name is not in the stream (renamed or deleted since) - `404 ECR-REG-0404 gasCompositionCase`
+> (`caseName`). Without `baseVersion` the last save wins, as before; the import still refuses a change made while it is being applied.
 
 > ✎ 2026-09-21: `GET /sources/{id}/mapping/preview` — `fields[].isActive`
 > (обов'язкове; `false` — мапінг призупинений, `BE-27`, і його точки адрес не

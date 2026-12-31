@@ -246,8 +246,8 @@ describe('D-610: редактор версії складу газу', () => {
     expect(sent[1]).toMatchObject({ temperatureC: '25' });
   });
 
-  // F418. ⛔ Proof: without `closeIfGone` the form stays open on a version that is not there and the list is not read again.
-  it('deleted by someone else meanwhile: the form closes and everything read before is read again', async () => {
+  // F418. ⛔ Proof: without `setGone` nothing says so and saving stays on; closing the form instead loses the typed value.
+  it('deleted by someone else meanwhile: the typed value stays, saving is off and everything read before is read again', async () => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -263,9 +263,13 @@ describe('D-610: редактор версії складу газу', () => {
     const onClose = vi.fn();
     const onSaved = show({ kind: 'edit', caseName: 'SOR', version: version(7, '2022-01-01', null, [['Methane', '100']]), previous: undefined, readOnly: false }, vi.fn(), Check, onClose, client);
 
+    fireEvent.change(input('Methane'), { target: { value: '99.5' } });
     fireEvent.click(saveButton());
 
-    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect((await screen.findByTestId('gas-gone-meanwhile')).textContent).toBe(Catalog['gasComposition.goneMeanwhile']);
+    expect(input('Methane').value).toBe('99.5');
+    expect(saveButton().disabled).toBe(true);
+    expect(onClose).not.toHaveBeenCalled();
     expect(client.getQueryState(['gasComposition', 'streams'])?.isInvalidated).toBe(true);
     expect(client.getQueryState(['gasComposition', 'stream', 5])?.isInvalidated).toBe(true);
     expect(onSaved).not.toHaveBeenCalled();

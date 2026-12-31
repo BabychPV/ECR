@@ -51,6 +51,28 @@ public sealed partial class GasCompositionApiTests
         await OkAsync(await SendAsync(other, second, stored), app);
     }
 
+    /// <summary>A case is found by its name: renamed or deleted by someone else, the refusal names it and says that it may be either.</summary>
+    /// <remarks>Mutation: answer with the key of a missing version.</remarks>
+    [Theory]
+    [InlineData("rename")]
+    [InlineData("deleteVersion")]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F418")]
+    public async Task A_case_renamed_or_deleted_meanwhile_is_named(string first)
+    {
+        using var app = new EcrApiFactory(sql);
+        using var one = await SignedInAsync(app, MayEdit);
+        using var other = await SignedInAsync(app, MayEdit);
+        var opened = await NewStreamAsync(app, one, "North", ("2026-01-01", 97m));
+        await OkAsync(await SendAsync(one, first, opened), app);
+
+        var refused = await SendAsync(other, "rename", opened);
+        await AssertProblemAsync(refused, HttpStatusCode.NotFound, "err.ECR-REG-0404.gasCompositionCase");
+        var text = await refused.Content.ReadAsStringAsync();
+        Assert.Contains("North", text, StringComparison.Ordinal);
+    }
+
     /// <summary>What someone else changed beside it does not stand in the way: another case, another stream, the attributes.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]

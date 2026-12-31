@@ -1,4 +1,4 @@
-import { useState, type JSX } from 'react';
+import { useEffect, useState, type JSX } from 'react';
 import { Badge, Button, Group, Modal, Stack, Table, Text, TextInput, Title, Tooltip, VisuallyHidden } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
@@ -20,7 +20,8 @@ import {
   type GasSumCheck,
   type GasVersion,
 } from './api';
-import { isChangedMeanwhile, useCloseIfGone, useRereadStream } from './changedMeanwhile';
+import { isChangedMeanwhile, useRereadIfGone, useRereadStream } from './changedMeanwhile';
+import { GoneMeanwhile } from './GoneMeanwhile';
 import { rounded, sumText } from './sumText';
 import { VersionEditorModal, type VersionEditorTarget } from './VersionEditorModal';
 
@@ -30,6 +31,8 @@ interface Props {
   /** How Σ is compared with 100 %; `null` — not known. */
   readonly sumCheck: GasSumCheck | null;
   readonly onChanged: (result: GasChangeResult) => void;
+  /** The stream in which a form with typed values is open, `undefined` — none: the page keeps the drawer while it is. */
+  readonly onTyping?: (streamId: number | undefined) => void;
 }
 
 const yesNo = (value: boolean): string => (value ? t('gasComposition.yes') : t('gasComposition.no'));
@@ -52,14 +55,21 @@ function deleteText(deleting: { version: GasVersion; previous: GasVersion | unde
  * Stream drawer (D-610): attributes and cases, each — a version scale "from → to" (current, closed, Σ). Actions: new version
  * (a copy of the previous), open/change, delete (the previous one is extended), new case, rename case.
  */
-export default function StreamDetailBody({ stream, components, sumCheck, onChanged }: Props): JSX.Element {
+export default function StreamDetailBody({ stream, components, sumCheck, onChanged, onTyping }: Props): JSX.Element {
   const [editor, setEditor] = useState<VersionEditorTarget | null>(null);
   const [deleting, setDeleting] = useState<{ version: GasVersion; previous: GasVersion | undefined } | null>(null);
   const [renaming, setRenaming] = useState<GasCase | null>(null);
   const [newName, setNewName] = useState('');
+  const [caseGone, setCaseGone] = useState(false);
+
+  const typingIn = editor !== null || renaming !== null ? stream.id : undefined;
+  useEffect(() => {
+    onTyping?.(typingIn);
+    return () => onTyping?.(undefined);
+  }, [onTyping, typingIn]);
 
   const reread = useRereadStream();
-  const closeIfGone = useCloseIfGone();
+  const rereadIfGone = useRereadIfGone();
 
   const remove = useMutation({
     mutationFn: (version: GasVersion) => deleteVersion(version.id, version.version),
@@ -69,9 +79,11 @@ export default function StreamDetailBody({ stream, components, sumCheck, onChang
     },
     onError: async (error) => {
       showApiError(error);
-      if (closeIfGone(error, () => setDeleting(null)) || !isChangedMeanwhile(error)) return;
+      const gone = rereadIfGone(error);
+      if (!gone && !isChangedMeanwhile(error)) return;
       // Deleting is asked again from the values stored now.
       setDeleting(null);
+      if (gone) return;
       await reread(stream.id);
     },
   });
@@ -84,10 +96,17 @@ export default function StreamDetailBody({ stream, components, sumCheck, onChang
     },
     onError: async (error) => {
       showApiError(error);
-      if (closeIfGone(error, () => setRenaming(null)) || !isChangedMeanwhile(error)) return;
+      if (rereadIfGone(error)) {
+        setCaseGone(true);
+        return;
+      }
+      if (!isChangedMeanwhile(error)) return;
       // The new name stays; the case it belongs to is the one stored now.
-      const now = (await reread(stream.id))?.cases.find((c) => c.name === renaming?.name);
-      setRenaming((shown) => (shown === null ? null : (now ?? null)));
+      const read = await reread(stream.id);
+      if (read === null) return;
+      const now = read.cases.find((c) => c.name === renaming?.name);
+      if (now === undefined) setCaseGone(true);
+      else setRenaming((shown) => (shown === null ? null : now));
     },
   });
   const renameLoading = usePendingLoading(rename.isPending);
@@ -142,6 +161,7 @@ export default function StreamDetailBody({ stream, components, sumCheck, onChang
                       variant="subtle"
                       onClick={() => {
                         setNewName(item.name);
+                        setCaseGone(false);
                         setRenaming(item);
                       }}
                     >
@@ -301,15 +321,16 @@ export default function StreamDetailBody({ stream, components, sumCheck, onChang
             data-autofocus
             onChange={(event) => setNewName(event.currentTarget.value)}
           />
+          <GoneMeanwhile shown={caseGone} />
           <Group justify="flex-end">
             <Button variant="default" onClick={() => setRenaming(null)}>
               {t('common.cancel')}
             </Button>
             <Button
-              disabled={newName.trim().length === 0 || rename.isPending}
+              disabled={caseGone || newName.trim().length === 0 || rename.isPending}
               loading={renameLoading}
               onClick={() => {
-                if (renaming === null || rename.isPending) return;
+                if (caseGone || renaming === null || rename.isPending) return;
                 rename.mutate();
               }}
             >

@@ -121,8 +121,8 @@ describe('D-610: шторка потоку', () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
-  // F418. ⛔ Proof: without `closeIfGone` in the two `onError` the dialog stays open on what is not there.
-  it.each(['deleteVersion', 'renameCase'])('%s of what someone else deleted: the dialog closes', async (action) => {
+  // F418. ⛔ Proof: without `rereadIfGone` in the two `onError` the question stays open, and the new name can be saved again and again.
+  it.each(['deleteVersion', 'renameCase'])('%s of what someone else deleted: the question closes, a typed name stays and cannot be saved', async (action) => {
     vi.stubGlobal(
       'fetch',
       vi.fn(async () =>
@@ -136,9 +136,16 @@ describe('D-610: шторка потоку', () => {
     fireEvent.click(screen.getByRole('button', { name: Catalog[`gasComposition.${action}`]! }));
     const dialog = await screen.findByRole('dialog');
     if (action === 'renameCase') fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Other' } });
-    fireEvent.click(within(dialog).getByRole('button', { name: Catalog[action === 'renameCase' ? 'gasComposition.editor.save' : 'common.delete']! }));
+    const act = within(dialog).getByRole<HTMLButtonElement>('button', { name: Catalog[action === 'renameCase' ? 'gasComposition.editor.save' : 'common.delete']! });
+    fireEvent.click(act);
 
-    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    if (action === 'renameCase') {
+      expect((await within(dialog).findByTestId('gas-gone-meanwhile')).textContent).toBe(Catalog['gasComposition.goneMeanwhile']);
+      expect(within(dialog).getByRole<HTMLInputElement>('textbox').value).toBe('Other');
+      expect(act.disabled).toBe(true);
+    } else {
+      await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    }
     expect(onChanged).not.toHaveBeenCalled();
   });
 
