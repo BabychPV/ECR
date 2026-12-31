@@ -18,12 +18,15 @@ public sealed class WorkerSharedDefaultsTests
 {
     private static readonly string Root = RepositoryRoot();
 
+    // Written out, not taken from the worker: a section it stops sharing is red here.
+    private static readonly string[] Shared = ["Jobs:Recalculation", "Recalculation", "Calculations", "Collection"];
+
     [Fact]
     public void The_worker_has_every_recalculation_setting_of_the_Api_with_the_same_value()
     {
         var api = new ConfigurationBuilder().AddJsonFile(Path.Combine(Root, "src", "Ecr.Api", "appsettings.json")).Build();
         var worker = Worker(Path.Combine(Root, "src", "Ecr.Worker"));
-        var shipped = new[] { "Jobs:Recalculation", "Recalculation", "Calculations", "Collection" }
+        var shipped = Shared
             .SelectMany(section => api.GetSection(section).AsEnumerable())
             .Where(pair => pair.Value is not null && pair.Key != "Jobs:Recalculation:Executor")
             .ToList();

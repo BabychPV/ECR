@@ -343,6 +343,9 @@ public sealed partial class RecalculationJob(
         }
     }
 
+    /// <summary>Tag of the one small question a claim asks after every month: was a methodology published meanwhile.</summary>
+    internal const string PublishedVersionsTag = "published-versions-between-months";
+
     /// <summary>What a publication of any methodology changes: how many versions are published and when the last one was.</summary>
     private async Task<(int Count, DateTime? Last)> PublishedVersionsAsync(CancellationToken ct)
     {
@@ -350,6 +353,7 @@ public sealed partial class RecalculationJob(
             .Where(v => v.Status != TemplateVersionStatus.Draft)
             .GroupBy(_ => 1)
             .Select(g => new { Count = g.Count(), Last = g.Max(v => v.PublishedAt) })
+            .TagWith(PublishedVersionsTag)
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
         return (published?.Count ?? 0, published?.Last);
