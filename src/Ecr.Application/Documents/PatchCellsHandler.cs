@@ -497,7 +497,8 @@ public sealed partial class PatchCellsHandler(
 
         // ✎ Q-17: запис у стовпці з іншим власником — насіння ГРУПУЄТЬСЯ за фізичним періодом (екземпляром):
         // адреса (рядок власника, колонка) осмислена лише разом з екземпляром власника.
-        if (applied.Routed is { Count: > 0 } groups)
+        // Without groups nothing has changed in any month: the way below would calculate the opened month for a cell it does not keep.
+        if (applied.Routed is { } groups)
         {
             foreach (var group in groups)
             {
@@ -906,7 +907,7 @@ public sealed partial class PatchCellsHandler(
         RequestContext context, CellChangeLists changes, CancellationToken ct)
     {
         // Запис у стовпці з іншим власником (Q-17) ішов у чужі екземпляри - перегляд для таких не рахуємо.
-        if (preview is null || changes.Routed is { Count: > 0 } || changes.Touched.Count == 0)
+        if (preview is null || changes.Routed is not null || changes.Touched.Count == 0)
         {
             return null;
         }
@@ -971,13 +972,10 @@ public sealed partial class PatchCellsHandler(
         CellChangeLists changes, IReadOnlyDictionary<CellAddress, CellValueData> previous, HashSet<string> createdRowKeys,
         FormulaOverridePlan? marks)
     {
-        bool Marked(CellAddress address)
-            => marks is not null && KeyOf(changes, address) is { } key && (marks.Reasons.ContainsKey(key) || marks.Restores.Contains(key));
-
         var changed = new HashSet<long>();
         foreach (var u in changes.Upserts)
         {
-            if (Marked(u.Address) || !(previous.TryGetValue(u.Address, out var was) && was == u.Value))
+            if (IsChange(changes, u.Address, u.Address, u.Value, previous, marks))
             {
                 changed.Add(u.Address.TableRowId);
             }
@@ -985,12 +983,37 @@ public sealed partial class PatchCellsHandler(
 
         foreach (var d in changes.Deletes)
         {
-            if (Marked(d) || previous.ContainsKey(d))
+            if (IsChange(changes, d, d, value: null, previous, marks))
             {
                 changed.Add(d.TableRowId);
             }
         }
 
+        return OnlyRows(changes, changed, createdRowKeys);
+    }
+
+    /// <summary>Whether a cell of the batch changes anything (<see cref="WithoutNoOpRows"/>): its value or its mark of a manual value.</summary>
+    /// <param name="changes">The batch.</param>
+    /// <param name="address">The cell in the opened month.</param>
+    /// <param name="keptAt">Where it is kept: the same address, or that of another month.</param>
+    /// <param name="value">The new value; <c>null</c> - a clearing.</param>
+    /// <param name="previous">Values by the addresses the cells are kept at.</param>
+    /// <param name="marks">Marks of manual values the batch sets or takes away.</param>
+    private static bool IsChange(
+        CellChangeLists changes, CellAddress address, CellAddress keptAt, CellValueData? value,
+        IReadOnlyDictionary<CellAddress, CellValueData> previous, FormulaOverridePlan? marks)
+    {
+        if (marks is not null && KeyOf(changes, address) is { } key && (marks.Reasons.ContainsKey(key) || marks.Restores.Contains(key)))
+        {
+            return true;
+        }
+
+        return previous.TryGetValue(keptAt, out var was) ? was != value : value is not null;
+    }
+
+    /// <summary>The batch without the rows that neither change nor are created by it.</summary>
+    private static CellChangeLists OnlyRows(CellChangeLists changes, HashSet<long> changed, HashSet<string> createdRowKeys)
+    {
         bool Real(long id)
             => id < 0 || changed.Contains(id)
                || (changes.RowKeyById.TryGetValue(id, out var key) && createdRowKeys.Contains(key));
@@ -1004,13 +1027,12 @@ public sealed partial class PatchCellsHandler(
     }
 
     /// <summary>
-    /// The versions for the answer: of the write, and for a row that was only checked (<see cref="WithoutNoOpRows"/>) the one that was sent. ⛔ Never the version
+    /// The versions for the answer: of the write, and for a row that was only checked (<see cref="OnlyRows"/>) the one that was sent. ⛔ Never the version
     /// of now for such a row: it may be of another person's save, and the next edit would go over a value that nobody here has seen.
     /// </summary>
-    private static CellChangeLists WithVersions(PatchItem item, IReadOnlyDictionary<long, string> ofWrite)
+    private static CellChangeLists WithVersions(CellChangeLists applied, CellChangeLists? real, IReadOnlyDictionary<long, string> ofWrite)
     {
-        var applied = item.Applied!;
-        if (item.Written is not { } written || written.Touched.Count == applied.Touched.Count)
+        if (real is not { } written || written.Touched.Count == applied.Touched.Count)
         {
             return applied with { NewRowVersions = ofWrite };
         }
@@ -3908,7 +3930,7 @@ public sealed partial class PatchCellsHandler(
             {
                 writing.Item = plain[0];
                 var newVersions = await cellStore.ApplyAsync(sets[0], innerCt).ConfigureAwait(false);
-                plain[0].Applied = WithVersions(plain[0], newVersions);
+                plain[0].Applied = WithVersions(plain[0].Applied!, plain[0].Written, newVersions);
             }
             else if (sets.Count > 1)
             {
@@ -3917,7 +3939,8 @@ public sealed partial class PatchCellsHandler(
                 foreach (var item in plain)
                 {
                     item.Applied = WithVersions(
-                        item, written.TryGetValue(item.Request.TableInstanceId, out var own) ? own : new Dictionary<long, string>());
+                        item.Applied!, item.Written,
+                        written.TryGetValue(item.Request.TableInstanceId, out var own) ? own : new Dictionary<long, string>());
                 }
             }
 
@@ -3929,12 +3952,10 @@ public sealed partial class PatchCellsHandler(
                 var routed = item.Routed!;
                 var batch = await cellStore.ApplyBatchAsync([routed.ViewSet, .. routed.OwnerSets], innerCt).ConfigureAwait(false);
                 routed.ForgetAlreadyHeld();
-                item.Applied = item.Applied! with
-                {
-                    NewRowVersions = batch.TryGetValue(item.Request.TableInstanceId, out var own)
-                        ? own
-                        : new Dictionary<long, string>(),
-                };
+                item.Written = routed.Written;
+                item.Applied = WithVersions(
+                    item.Applied!, item.Written,
+                    batch.TryGetValue(item.Request.TableInstanceId, out var own) ? own : new Dictionary<long, string>());
                 item.Context.OutOfWindow.UnionWith(routed.OutOfWindowPhysical);
             }
 
@@ -3950,7 +3971,9 @@ public sealed partial class PatchCellsHandler(
                 // ✎ Feature (j) P2: a cleared month cell of a row with permit history takes its split parts with it — the
                 // same transaction (no parts without the value they split). A source has seen no parts: it takes only those of the cells it has really emptied.
                 var bySource = item.Context.Profile.IsIntegrationWriter;
-                bool HeldValue(CellAddress address) => previous.TryGetValue(address, out var was) && !was.IsEmpty;
+                bool HeldValue(CellAddress address) => item.Routed is { } months
+                    ? months.HeldValue.Contains(address)
+                    : previous.TryGetValue(address, out var was) && !was.IsEmpty;
                 await ClearPartsOfClearedCellsAsync(
                         item.Context, bySource && item.Written is { } real
                             ? real with

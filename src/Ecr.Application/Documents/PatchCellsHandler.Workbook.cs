@@ -873,11 +873,10 @@ public sealed partial class PatchCellsHandler
 
         foreach (var item in active)
         {
-            item.Applied = item.Applied! with
-            {
-                NewRowVersions = written.GetValueOrDefault(item.Id),
-                Routed = routedItems.TryGetValue(item.Id, out var routed) ? routed.Groups : null,
-            };
+            var ofWrite = written.GetValueOrDefault(item.Id);
+            item.Applied = routedItems.TryGetValue(item.Id, out var routed)
+                ? WithVersions(item.Applied!, routed.Written, ofWrite ?? new Dictionary<long, string>()) with { Routed = routed.Groups }
+                : item.Applied! with { NewRowVersions = ofWrite, Routed = null };
         }
 
         await documents.TouchAsync(documentId, userId, now, ct).ConfigureAwait(false);

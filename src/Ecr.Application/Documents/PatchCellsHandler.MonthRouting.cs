@@ -53,13 +53,15 @@ public sealed partial class PatchCellsHandler
         long TableInstanceId, int PeriodKey, IReadOnlyList<RecalculationSeed> Seeds, IReadOnlyList<int> InputColumnDefIds);
 
     /// <summary>Розкладка батчу по фізичних екземплярах.</summary>
-    /// <param name="ViewSet">Набір екземпляра запиту (власні комірки + claim усіх його рядків батчу).</param>
+    /// <param name="ViewSet">Набір екземпляра запиту (власні комірки + claim його рядків, у яких щось змінюється в будь-якому місяці).</param>
     /// <param name="OwnerSets">Набори екземплярів власників, по одному на екземпляр, за зростанням періоду.</param>
     /// <param name="Physical">Ті самі зміни на фізичних адресах (для аудиту).</param>
     /// <param name="PreviousPhysical">Попередні значення на фізичних адресах.</param>
     /// <param name="OutOfWindowPhysical">Позначки «поза вікном» на фізичних адресах.</param>
     /// <param name="Groups">Насіння перерахунку по фізичних екземплярах.</param>
     /// <param name="OwnerInstances">Owner's period → its instance of the table.</param>
+    /// <param name="Written">The batch at the addresses of the opened month, without the rows in which nothing changes in any month.</param>
+    /// <param name="HeldValue">Cells of the batch (addresses of the opened month) that held a value, an explicit blank not being one.</param>
     /// <param name="AlreadyHeld">Cells that turned out to hold the written value already (<see cref="CellChangeSet.AlreadyHeld"/>).</param>
     private sealed record RoutedWrite(
         CellChangeSet ViewSet,
@@ -69,6 +71,8 @@ public sealed partial class PatchCellsHandler
         IReadOnlyCollection<CellAddress> OutOfWindowPhysical,
         IReadOnlyList<RecalcGroup> Groups,
         IReadOnlyDictionary<int, long> OwnerInstances,
+        CellChangeLists Written,
+        HashSet<CellAddress> HeldValue,
         HashSet<CellAddress> AlreadyHeld)
     {
         /// <summary>
@@ -500,8 +504,7 @@ public sealed partial class PatchCellsHandler
         }
 
         // ── 3. Розкладка по екземплярах ──────────────────────────────────
-        var ownUpserts = new List<CellRecord>();
-        var ownDeletes = new List<CellAddress>();
+        var cells = new List<RoutedCell>(changes.Upserts.Count + changes.Deletes.Count);
         var physUpserts = new List<CellRecord>();
         var physDeletes = new List<CellAddress>();
         var ownerUpserts = new Dictionary<int, List<CellRecord>>();
@@ -509,9 +512,9 @@ public sealed partial class PatchCellsHandler
         var outOfWindow = new List<CellAddress>();
         var physRowKeys = new Dictionary<long, string>(changes.RowKeyById);
 
-        bool TryMap(CellAddress logical, out CellAddress physical, out int ownerPeriod)
+        bool TryMap(CellAddress logical, out CellAddress physical)
         {
-            ownerPeriod = ownerOf[logical.ColumnDefId].Value;
+            var ownerPeriod = ownerOf[logical.ColumnDefId].Value;
             physical = logical;
             if (ownerPeriod == context.PeriodKey.Value)
             {
@@ -533,62 +536,35 @@ public sealed partial class PatchCellsHandler
 
         foreach (var upsert in changes.Upserts)
         {
-            if (!TryMap(upsert.Address, out var physical, out var ownerPeriod))
+            if (!TryMap(upsert.Address, out var physical))
             {
                 continue;
             }
 
-            var record = upsert with { Address = physical };
-            physUpserts.Add(record);
+            cells.Add(new RoutedCell(upsert.Address, physical, upsert with { Address = physical }));
             if (context.OutOfWindow.Contains(upsert.Address))
             {
                 outOfWindow.Add(physical);
-            }
-
-            if (ownerPeriod == context.PeriodKey.Value)
-            {
-                ownUpserts.Add(upsert);
-            }
-            else
-            {
-                (ownerUpserts.TryGetValue(ownerPeriod, out var list) ? list : ownerUpserts[ownerPeriod] = []).Add(record);
             }
         }
 
         foreach (var delete in changes.Deletes)
         {
-            if (!TryMap(delete, out var physical, out var ownerPeriod))
+            if (!TryMap(delete, out var physical))
             {
                 continue;
             }
 
-            physDeletes.Add(physical);
+            cells.Add(new RoutedCell(delete, physical, Upsert: null));
             if (context.OutOfWindow.Contains(delete))
             {
                 outOfWindow.Add(physical);
             }
-
-            if (ownerPeriod == context.PeriodKey.Value)
-            {
-                ownDeletes.Add(delete);
-            }
-            else
-            {
-                (ownerDeletes.TryGetValue(ownerPeriod, out var list) ? list : ownerDeletes[ownerPeriod] = []).Add(physical);
-            }
         }
-
-        // Власний набір: claim ВСІХ рядків запиту (версії клієнта), навіть коли власних комірок немає.
-        // The period is named explicitly: every row here is a row of the request instance (its ids were read by this very
-        // period), and without cells the store cannot tell the partition - the claim read every document's rows.
-        var viewSet = new CellChangeSet(
-            context.Instance.TableInstanceId, ownUpserts, ownDeletes, changes.Touched,
-            context.UserId, isLateEdit, changes.ExpectedRowVersions, context.PeriodKey);
 
         // ── Previous values at the PHYSICAL addresses of the owners ──────
         var previousPhysical = new Dictionary<CellAddress, CellValueData>(previous);
-        var ownerAddresses = physUpserts.Select(u => u.Address).Concat(physDeletes)
-            .Where(a => a.PeriodKey != context.PeriodKey).Distinct().ToList();
+        var ownerAddresses = cells.Select(c => c.KeptAt).Where(a => a.PeriodKey != context.PeriodKey).Distinct().ToList();
         if (ownerAddresses.Count > 0)
         {
             foreach (var (address, value) in await cellStore.ReadCellsAsync(ownerAddresses, ct).ConfigureAwait(false))
@@ -599,9 +575,57 @@ public sealed partial class PatchCellsHandler
 
         // Of a person only: he saw a value on the page or in the import preview. The integration has no screen.
         var expected = origin is UserEditOrigin or CellChangeOrigins.Import
-            ? await EnsureOwnersHoldSeenValuesAsync(context, physUpserts, physDeletes, physRowKeys, previousPhysical, ct)
+            ? await EnsureOwnersHoldSeenValuesAsync(
+                    context, [.. cells.Where(c => c.Upsert is not null).Select(c => c.Upsert!)],
+                    [.. cells.Where(c => c.Upsert is null).Select(c => c.KeptAt)], physRowKeys, previousPhysical, ct)
                 .ConfigureAwait(false)
             : null;
+
+        // Only now is it known what changes. A row in which nothing does is neither claimed nor touched nor written, by the rules of
+        // `WithoutNoOpRows` and in each month for itself. A row of the opened month is claimed also for a change that is kept in another
+        // month: its version is what the client declares for the whole row.
+        var changedRows = new HashSet<long>();
+        var changedKeptRows = new HashSet<(int Period, long RowId)>();
+        foreach (var cell in cells)
+        {
+            if (IsChange(changes, cell.Address, cell.KeptAt, cell.Upsert?.Value, previousPhysical, context.OverridePlan))
+            {
+                changedRows.Add(cell.Address.TableRowId);
+                changedKeptRows.Add((cell.KeptAt.PeriodKey.Value, cell.KeptAt.TableRowId));
+            }
+        }
+
+        var real = OnlyRows(changes, changedRows, context.Creations.Select(c => c.RowKey).ToHashSet(StringComparer.Ordinal));
+        var realRows = real.Touched.ToHashSet();
+        var ownUpserts = new List<CellRecord>();
+        var ownDeletes = new List<CellAddress>();
+        foreach (var cell in cells)
+        {
+            var (_, keptAt, upsert) = cell;
+            var period = keptAt.PeriodKey.Value;
+            var own = keptAt.PeriodKey == context.PeriodKey;
+            if (!(own ? realRows.Contains(keptAt.TableRowId) : changedKeptRows.Contains((period, keptAt.TableRowId))))
+            {
+                continue;
+            }
+
+            if (upsert is not null)
+            {
+                physUpserts.Add(upsert);
+                (own ? ownUpserts : ownerUpserts.TryGetValue(period, out var list) ? list : ownerUpserts[period] = []).Add(upsert);
+            }
+            else
+            {
+                physDeletes.Add(keptAt);
+                (own ? ownDeletes : ownerDeletes.TryGetValue(period, out var list) ? list : ownerDeletes[period] = []).Add(keptAt);
+            }
+        }
+
+        // The period is named explicitly: every row here is a row of the request instance (its ids were read by this very
+        // period), and without cells the store cannot tell the partition - the claim read every document's rows.
+        var viewSet = new CellChangeSet(
+            context.Instance.TableInstanceId, ownUpserts, ownDeletes, real.Touched,
+            context.UserId, isLateEdit, real.ExpectedRowVersions, context.PeriodKey);
 
         var alreadyHeld = new HashSet<CellAddress>();
         var ownerSets = new List<CellChangeSet>();
@@ -642,7 +666,8 @@ public sealed partial class PatchCellsHandler
             // Очікуваних версій немає (див. примітку класу); «дотик» рядків власника — сховищем.
             ownerSets.Add(new CellChangeSet(
                 instance.TableInstanceId, upserts, deletes, touched, context.UserId, isLateEdit, ExpectedRowVersions: null,
-                ExpectedCells: expected?.Where(e => e.Key.PeriodKey.Value == period).ToDictionary(e => e.Key, e => e.Value),
+                ExpectedCells: expected?
+                    .Where(e => e.Key.PeriodKey.Value == period && changedKeptRows.Contains((period, e.Key.TableRowId))).ToDictionary(e => e.Key, e => e.Value),
                 AlreadyHeld: alreadyHeld));
 
             var shadowSeeds = NewRowDefaultSeeds(shadowRowIds.GetValueOrDefault(period), defaultColumns).ToList();
@@ -660,6 +685,13 @@ public sealed partial class PatchCellsHandler
             physUpserts, physDeletes, changes.Touched, physRowKeys, changes.ExpectedRowVersions);
 
         return new RoutedWrite(viewSet, ownerSets, physical2, previousPhysical, outOfWindow, groups,
-            ownerInstance.ToDictionary(p => p.Key, p => p.Value.TableInstanceId), alreadyHeld);
+            ownerInstance.ToDictionary(p => p.Key, p => p.Value.TableInstanceId), real,
+            [.. cells.Where(c => previousPhysical.TryGetValue(c.KeptAt, out var was) && !was.IsEmpty).Select(c => c.Address)], alreadyHeld);
     }
+
+    /// <summary>A cell of the batch.</summary>
+    /// <param name="Address">Its address in the opened month.</param>
+    /// <param name="KeptAt">Where it is kept.</param>
+    /// <param name="Upsert">What is written there; <c>null</c> - a clearing.</param>
+    private sealed record RoutedCell(CellAddress Address, CellAddress KeptAt, CellRecord? Upsert);
 }
