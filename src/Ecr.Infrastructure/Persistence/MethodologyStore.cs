@@ -16,7 +16,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// лише щоб тест міг перевірити відмову на малій стелі; продукт іде через
 /// конструктор з одним параметром і бере <see cref="MaxChildren"/>.
 /// </param>
-public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) : IMethodologyStore, IApprovedResultBindings
+public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) : IMethodologyStore, IApprovedResultBindings, IRunSwitchReader
 {
     /// <summary>The newest publications of a methodology that one answer carries, each with the text of its differences.</summary>
     private const int MaxPublications = 500;

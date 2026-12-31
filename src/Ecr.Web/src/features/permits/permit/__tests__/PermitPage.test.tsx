@@ -8,7 +8,7 @@ import { apiFetch, EcrApiError } from '@/api/client';
 import { PermitPage } from '@/pages/admin/PermitPage';
 import * as rowsApi from '@/features/registries/rows/api';
 import type { RegistryBatchResult } from '@/features/registries/rows/api';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { Catalog, catalogText } from '@/test/__tests__/a11yFixtures';
 import { TestProviders } from '@/test/render';
 import { hasUnsavedChanges } from '@/shared/ui/unsavedSources';
 import * as permitsApi from '../../api/permitsApi';
@@ -34,10 +34,7 @@ import { LimitsRegistry, page, permit, permitType, PlacesRegistry, rowsFor } fro
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
@@ -975,7 +972,7 @@ describe('вставка з Excel', () => {
     const check = within(dialog).getByRole('button', { name: 'Check rows' });
     await waitFor(() => expect(check).toHaveProperty('disabled', false));
     fireEvent.click(check);
-    expect(await within(dialog).findByText('0 rows pass the check, 1 are rejected by the server')).toBeTruthy();
+    expect(await within(dialog).findByText('0 rows pass the check, 1 is rejected by the server')).toBeTruthy();
     expect(within(dialog).getByText('Row 1: Required')).toBeTruthy();
     expect(within(dialog).getByText('Nothing is added while there are problems. Fix them and check the rows again.')).toBeTruthy();
 

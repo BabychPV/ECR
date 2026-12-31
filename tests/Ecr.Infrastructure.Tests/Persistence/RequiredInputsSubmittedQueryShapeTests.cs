@@ -55,9 +55,13 @@ public sealed class RequiredInputsSubmittedQueryShapeTests(SqlServerFixture sql)
         Assert.Contains("ApprovalState", list, StringComparison.Ordinal);
         Assert.Contains("PeriodKey", list[list.IndexOf("ApprovalState", StringComparison.Ordinal)..], StringComparison.Ordinal);
 
-        // 2. The results of the year of an approved first month (LateRowYearResults, OutdatedYearResults): it looks into the issues at one
-        // place, to leave out a column that has an entry of a held number. An issue is never returned from there, so no missing input either.
-        var ofYear = Assert.Single(recorder.Texts, t => t.Contains("@lateDocuments", StringComparison.Ordinal));
+        // 2. Which first months of the year are approved: none, so their results are not asked about.
+        var approved = Assert.Single(recorder.Texts, t => t.Contains("@lateDocuments", StringComparison.Ordinal));
+        Assert.DoesNotContain("CalculationIssue", approved, StringComparison.Ordinal);
+
+        // The question about them (LateRowYearResults, OutdatedYearResults) looks into the issues at one place, to leave out a column that has
+        // an entry of a held number. An issue is never returned from there, so no missing input either.
+        var ofYear = LateRowYearResults.ListWithOutdatedSql;
         Assert.Single(Regex.Matches(ofYear, "CalculationIssue"));
         Assert.Matches(
             $@"NOT EXISTS \(SELECT 1 FROM calc\.CalculationIssue h\s+WHERE [^()]*h\.Kind = N'{CalculationIssue.YearResultHeldKind}'[^()]*\)", ofYear);

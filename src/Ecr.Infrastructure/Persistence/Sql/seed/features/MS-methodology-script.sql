@@ -361,7 +361,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'methodologyScript.outline.perSubstance', N'en', N'per substance', 1),
     (N'methodologyScript.outline.noColumn', N'en', N'no column', 1),
     (N'methodologyScript.preview.empty', N'en', N'Nothing to show for this document and period.', 1),
-    (N'methodologyScript.preview.summary', N'en', N'{total} rows, {selected} selected, {inactive} inactive', 1),
+    (N'methodologyScript.preview.summary', N'en', N'{total} {total|row|rows}, {selected} selected, {inactive} inactive', 1),
     (N'methodologyScript.preview.col.row', N'en', N'Row', 1),
     (N'methodologyScript.preview.col.state', N'en', N'State', 1),
     (N'methodologyScript.preview.col.issue', N'en', N'Issue', 1),

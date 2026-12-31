@@ -30,7 +30,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'tablePreview.noRows', N'kz', N'Кестеде алдын ала берілген жолдар жоқ: жолдар құжатта қосылады.'),
     (N'tablePreview.hiddenColumns', N'ru', N'Скрытые столбцы не показаны: {count}'),
     (N'tablePreview.hiddenColumns', N'kz', N'Жасырын бағандар көрсетілмеген: {count}'),
-    (N'tablePreview.truncated', N'ru', N'Показаны только первые {shown} строк; ещё {more} не показаны.'),
+    (N'tablePreview.truncated', N'ru', N'Показаны только первые {shown} {shown|строка|строки|строк}; ещё {more} не показаны.'),
     (N'tablePreview.truncated', N'kz', N'Тек алғашқы {shown} жол көрсетілген; тағы {more} жол көрсетілмеген.'),
     (N'tablePreview.ignoredRules', N'ru', N'Правила этой таблицы, которые не показаны (скрытый столбец, неизвестный оператор или неполное правило): {count}'),
     (N'tablePreview.ignoredRules', N'kz', N'Осы кестенің көрсетілмеген ережелері (жасырын баған, белгісіз оператор немесе толық емес ереже): {count}'),
@@ -61,7 +61,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'tablePreview.noColumns', N'en', N'The table has no visible columns yet.', 1),
     (N'tablePreview.noRows', N'en', N'The table has no predefined rows: rows are added in the document.', 1),
     (N'tablePreview.hiddenColumns', N'en', N'Hidden columns not shown: {count}', 1),
-    (N'tablePreview.truncated', N'en', N'Only the first {shown} rows are shown; {more} more are not.', 1),
+    (N'tablePreview.truncated', N'en', N'Only the first {shown} {shown|row|rows} {shown|is|are} shown; {more} more {more|is|are} not.', 1),
     (N'tablePreview.ignoredRules', N'en', N'Rules of this table not shown (hidden column, unknown operator or incomplete rule): {count}', 1),
     (N'tablePreview.monthsInColumns', N'en', N'In a document these columns repeat for every month of the period.', 1),
     (N'tablePreview.monthsInRows', N'en', N'In a document these rows repeat for every month of the period.', 1)

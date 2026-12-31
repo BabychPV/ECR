@@ -1369,6 +1369,7 @@ CREATE TABLE dic.RegistryEntry
     PeriodEnd       datetime2(3)  GENERATED ALWAYS AS ROW END   HIDDEN NOT NULL
         CONSTRAINT DF_RegEntry_PE DEFAULT CONVERT(datetime2(3), '9999-12-31 23:59:59.999'),
     PERIOD FOR SYSTEM_TIME (PeriodStart, PeriodEnd),
+    RowVer              rowversion     NULL,        -- RG01 (F405): the version a save is compared with; not in the EF model
     CONSTRAINT PK_RegistryEntry PRIMARY KEY (Id),
     CONSTRAINT UQ_RegistryEntry UNIQUE (RegistryDefId, Code),
     CONSTRAINT FK_RegEntry_Def    FOREIGN KEY (RegistryDefId) REFERENCES cfg.RegistryDef (Id),
@@ -1408,6 +1409,7 @@ CREATE TABLE dic.RegistryValue
     PeriodEnd           datetime2(3)   GENERATED ALWAYS AS ROW END   HIDDEN NOT NULL
         CONSTRAINT DF_RegValue_PE DEFAULT CONVERT(datetime2(3), '9999-12-31 23:59:59.999'),
     PERIOD FOR SYSTEM_TIME (PeriodStart, PeriodEnd),
+    RowVer              rowversion     NULL,        -- RG01 (F405): the version a save is compared with; not in the EF model
     CONSTRAINT PK_RegistryValue PRIMARY KEY (Id),
     CONSTRAINT UQ_RegistryValue UNIQUE (RegistryEntryId, RegistryFieldDefId),
     CONSTRAINT FK_RegValue_Entry FOREIGN KEY (RegistryEntryId)    REFERENCES dic.RegistryEntry (Id),
@@ -1444,7 +1446,8 @@ CREATE TABLE dic.RegistryEntryHistory
     CreatedByUserId int           NOT NULL,
     ChangedByUserId int           NULL,
     PeriodStart     datetime2(3)  NOT NULL,
-    PeriodEnd       datetime2(3)  NOT NULL
+    PeriodEnd       datetime2(3)  NOT NULL,
+    RowVer              rowversion     NULL         -- the number the row had; NULL - a row from before RG01
 );
 CREATE CLUSTERED INDEX ix_RegistryEntryHistory ON dic.RegistryEntryHistory (PeriodEnd, PeriodStart);
 ALTER TABLE dic.RegistryEntry SET (SYSTEM_VERSIONING = ON (HISTORY_TABLE = dic.RegistryEntryHistory));
@@ -1463,7 +1466,8 @@ CREATE TABLE dic.RegistryValueHistory
     ValueUnitId         int            NULL,
     ChangedByUserId     int            NULL,
     PeriodStart         datetime2(3)   NOT NULL,
-    PeriodEnd           datetime2(3)   NOT NULL
+    PeriodEnd           datetime2(3)   NOT NULL,
+    RowVer              rowversion     NULL         -- the number the row had; NULL - a row from before RG01
 );
 CREATE CLUSTERED INDEX ix_RegistryValueHistory ON dic.RegistryValueHistory (PeriodEnd, PeriodStart);
 ALTER TABLE dic.RegistryValue SET (SYSTEM_VERSIONING = ON (HISTORY_TABLE = dic.RegistryValueHistory));

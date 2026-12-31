@@ -60,6 +60,7 @@ import {
   yearAnchors,
 } from '@/features/documents/yearLayout';
 import { SheetStrip } from '@/features/documents/SheetStrip';
+import { SheetStripHome, SheetStripInPanel, StripScrollPlace, useStripNodes } from '@/features/documents/SheetStripPlace';
 import { instanceInMonth, isByMonth, monthOfInstance, useTablesByMonth, type PageTable } from '@/features/documents/tablesByMonth';
 import { copyFieldsOf, sheetTabKey } from '@/features/documents/sheetCopies/sheetCopyTypes';
 import {
@@ -988,6 +989,7 @@ function DocumentPageBody(): JSX.Element {
   // ⚠ Викликається БЕЗУМОВНО і до будь-якого розгалуження показу: правило
   // хуків не знає про `AsyncBoundary` нижче.
   const gridModule = useSheetTablesModule();
+  const stripNodes = useStripNodes();
   useClearCellNavigationOnUnmount();
 
   /*
@@ -1850,25 +1852,19 @@ function DocumentPageBody(): JSX.Element {
                     ) : undefined
                   }
                   // ✎ ui-sheet-bottom: смуга аркушів — у нижньому рядку панелі таблиці, поруч із її прокруткою.
-                  bottomBar={(scroll) => (
-                    <SheetStrip sheets={stripItems(document.sheetStates)} activeCode={active.key} onSelect={setSheet}>
-                      {scroll}
-                    </SheetStrip>
-                  )}
+                  bottomBar={(scroll) => <SheetStripInPanel nodes={stripNodes} scroll={scroll} />}
                 />
               )}
             </Stack>
           </Tabs.Panel>
         )}
 
-        {/* Поки чанк сітки вантажиться (або аркуша немає) — смуга окремо, як раніше. */}
-        {(gridModule.component === null || active === undefined) && (
-          <SheetStrip
-            sheets={stripItems(document.sheetStates)}
-            activeCode={active?.key}
-            onSelect={setSheet}
-          />
-        )}
+        {/* The strip itself: under the page while the grid loads (or there is no sheet), then in the panel of the grid - the same elements (F397). */}
+        <SheetStripHome nodes={stripNodes}>
+          <SheetStrip sheets={stripItems(document.sheetStates)} activeCode={active?.key} onSelect={setSheet}>
+            {gridModule.component !== null && active !== undefined ? <StripScrollPlace nodes={stripNodes} /> : null}
+          </SheetStrip>
+        </SheetStripHome>
       </Tabs>
 
       {/* ⚠ Без аркушів панелі немає, а відмова чанка має лишатися видимою —

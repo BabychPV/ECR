@@ -285,7 +285,7 @@ test.describe('Permit import mapping', () => {
     await pickOption(page, importDialog.getByRole('textbox', { name: 'Table column for «NAE number»' }), 'NAE *');
     await expect(importDialog.getByText('Rows that can be added to Sources (NAE): 1. To be fixed before anything is added: 0.')).toBeVisible({ timeout: 30_000 });
     await importDialog.getByRole('button', { name: 'Check rows' }).click();
-    await expect(importDialog.getByText('1 rows pass the check, 0 are rejected by the server')).toBeVisible({ timeout: 30_000 });
+    await expect(importDialog.getByText('1 row passes the check, 0 are rejected by the server')).toBeVisible({ timeout: 30_000 });
     await importDialog.getByRole('button', { name: 'Add rows: 1' }).click();
     await expect(importDialog).toBeHidden({ timeout: 30_000 });
     await expect(page.getByRole('row', { name: /Xlsx stack/ })).toBeVisible({ timeout: 30_000 });

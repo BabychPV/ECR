@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { fireEvent, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { Catalog, catalogText } from '@/test/__tests__/a11yFixtures';
 import { testTheme } from '@/test/render';
 import { SheetCopyBar, type SheetCopyTarget } from '../SheetCopyBar';
 import { chatMessageCountOf } from '../sheetGroups';
@@ -13,10 +13,7 @@ import { chatMessageCountOf } from '../sheetGroups';
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 
 const Copy: SheetCopyTarget = {

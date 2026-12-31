@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { PermitGroupsPage } from '@/pages/admin/PermitGroupsPage';
-import { Catalog, Shell, Themes } from '@/test/__tests__/a11yFixtures';
+import { Catalog, catalogText, Shell, Themes } from '@/test/__tests__/a11yFixtures';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
 import type { PermitGroupDto } from '../groupsApi';
 
@@ -14,10 +14,7 @@ import type { PermitGroupDto } from '../groupsApi';
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 vi.mock('@/shared/session/useSession', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/session/useSession')>()),
@@ -141,7 +138,7 @@ describe('Групи пермітів - доступність', { timeout: 120_
       );
       fireEvent.click(await screen.findByText('Air used'));
       const used = await screen.findByRole('dialog');
-      await within(used).findByText(/Used in 1 templates/);
+      await within(used).findByText(/Used in 1 template \(/);
 
       expect(used.textContent).not.toContain('⟦');
       const usedViolations = await findViolations(used);

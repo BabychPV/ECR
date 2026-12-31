@@ -69,7 +69,7 @@ GO
 INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
 SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
   FROM (VALUES
-    (N'piBinding.boundCount', N'en', N'{bound} of {total} months bound', N'{bound} of {total} cells bound'),
+    (N'piBinding.boundCount', N'en', N'{bound} of {total} months bound', N'{bound} of {total} {total|cell|cells} bound'),
     (N'piBinding.boundCount', N'ru', N'Привязано месяцев: {bound} из {total}', N'Привязано ячеек: {bound} из {total}'),
     (N'piBinding.boundCount', N'kz', N'Байланысқан айлар: {total} ішінен {bound}', N'Байланысқан ұяшықтар: {total} ішінен {bound}'),
     (N'piBinding.noMonthColumns', N'en', N'The table has no month columns (M1..M12): there is nothing to bind to PI.', N'There is nothing to bind to PI: the table has no month columns (M1..M12) that a PI tag could fill. Add them on the tab "{tab}" in a draft version of the template, or enter the numbers in the document.'),

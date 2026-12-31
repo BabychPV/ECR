@@ -1,5 +1,6 @@
 import { useState, type JSX } from 'react';
 import { vi } from 'vitest';
+import { withForms } from '@/shared/i18n';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
 import type { PermitTypeColumn } from '../../../api/types';
 import { HeaderEditor, type HeaderEditorProps } from '../HeaderEditor';
@@ -90,7 +91,7 @@ export function manyFields(count: number): PermitTypeColumn[] {
 /** The real texts of the seed plus the fixtures above, as the project's `t`. */
 export function fakeT(key: string, params?: Record<string, string | number>): string {
   const text = Texts[key] ?? Catalog[key] ?? `⟦${key}⟧`;
-  return text.replace(/\{(\w+)\}/g, (match, name: string) => (params !== undefined && name in params ? String(params[name]) : match));
+  return withForms(text, params ?? {}, 'en').replace(/\{(\w+)\}/g, (match, name: string) => (params !== undefined && name in params ? String(params[name]) : match));
 }
 
 export interface HarnessProps extends Partial<Omit<HeaderEditorProps, 'columns' | 'onChange'>> {

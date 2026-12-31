@@ -42,6 +42,19 @@ public sealed record RowWindowFold(
     decimal? Factor,
     string? ErrorCode);
 
+/// <summary>What the opening of a month does for a row (<see cref="RowWindowFetch.WhenOpened"/>).</summary>
+public enum RowWindowOpening
+{
+    /// <summary>Everything is answered.</summary>
+    Nothing = 0,
+
+    /// <summary>The load reads the row by itself.</summary>
+    Load = 1,
+
+    /// <summary>The window may be too old for the load: it reads the row once its record is taken off.</summary>
+    LoadWithoutRecord = 2,
+}
+
 /// <summary>
 /// Чисті правила підтягування значення за вікном рядка (HSE301 A1, §4.4): вікно з комірок у часі
 /// проєкту й перетворення відповіді джерела на статус і число для комірки.
@@ -53,6 +66,78 @@ public sealed record RowWindowFold(
 /// </remarks>
 public static class RowWindowFetch
 {
+    /// <summary>Stands in a record for a start and an end that are both empty: these columns take no NULL.</summary>
+    public static readonly DateTime NoBound = new(1900, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
+
+    /// <summary>The source of a row: by the value of its selector, else the one for all rows (§4.4, step 2).</summary>
+    /// <param name="map">Mapping with its sources.</param>
+    /// <param name="selector">Value of the selector: the code of the registry entry, else the text.</param>
+    public static RowWindowSource? SourceOf(RowWindowMap map, string? selector)
+    {
+        ArgumentNullException.ThrowIfNull(map);
+
+        var wanted = selector?.Trim();
+        return (string.IsNullOrEmpty(wanted)
+                   ? null
+                   : map.Sources.FirstOrDefault(s => s.SelectorValue is not null && string.Equals(s.SelectorValue, wanted, StringComparison.OrdinalIgnoreCase)))
+               ?? map.Sources.FirstOrDefault(s => s.SelectorValue is null);
+    }
+
+    /// <summary>The record says already that this start and this end are no window.</summary>
+    public static bool IsSameInvalid(RowWindowValue? current, DateTime? start, DateTime? end)
+        => current is { Status: RowWindowValueStatus.InvalidWindow }
+           && current.FromUtc == (start ?? end ?? NoBound)
+           && current.ToUtc == (end ?? start ?? NoBound);
+
+    /// <summary>
+    /// What a row needs when its month is opened again (F417): the rule of the load (<see cref="NeedsFetch"/>), only that the age of the window does not
+    /// count. A closed month was passed over, whatever was changed in the mapping meanwhile.
+    /// </summary>
+    /// <param name="current">Current record of the cell; <c>null</c> - none.</param>
+    /// <param name="map">Mapping with its sources; <c>null</c> - it names the columns of another version, the record is judged alone.</param>
+    /// <param name="selector">Value of the selector.</param>
+    /// <param name="startLocal">Start in the time of the project.</param>
+    /// <param name="endLocal">End in the time of the project.</param>
+    /// <param name="zone">Time zone of the project.</param>
+    public static RowWindowOpening WhenOpened(
+        RowWindowValue? current, RowWindowMap? map, string? selector, DateTime? startLocal, DateTime? endLocal, TimeZoneInfo zone)
+    {
+        RowWindowSpan span;
+        RowWindowProvenance? expected = null;
+        if (map is null)
+        {
+            if (current is null or { Status: RowWindowValueStatus.NotApplicable })
+            {
+                return RowWindowOpening.Nothing;
+            }
+
+            span = new RowWindowSpan(current.FromUtc, current.ToUtc);
+        }
+        else if (!TryResolveWindow(startLocal, endLocal, zone, out span))
+        {
+            var known = current is null || IsSameInvalid(current, startLocal, endLocal)
+                        || (current.Status is RowWindowValueStatus.InvalidWindow && startLocal is null && endLocal is null);
+            return known ? RowWindowOpening.Nothing : RowWindowOpening.Load;
+        }
+        else if (SourceOf(map, selector) is { } source)
+        {
+            expected = new RowWindowProvenance(map.Id, source.SourceEntityId, source.SourceField, map.Summary, map.TargetUnitId);
+        }
+        else
+        {
+            // The load records once that the row has no source any more.
+            return current is null or { Status: RowWindowValueStatus.NotApplicable } ? RowWindowOpening.Nothing : RowWindowOpening.Load;
+        }
+
+        // The two ends of time: a window that is never too old, and one that always is.
+        if (!NeedsFetch(current, span, 0, DateTime.MinValue, expected))
+        {
+            return RowWindowOpening.Nothing;
+        }
+
+        return NeedsFetch(current, span, 0, DateTime.MaxValue, expected) ? RowWindowOpening.Load : RowWindowOpening.LoadWithoutRecord;
+    }
+
     /// <summary>Найдовше вікно, доби (§4.4 крок 1): довше — <c>InvalidWindow</c>, до PI не йдемо.</summary>
     public const int MaxWindowDays = 32;
 

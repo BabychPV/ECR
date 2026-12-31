@@ -43,7 +43,7 @@ public sealed class RegistryRowsNoFullScanTests
         _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>())
             .Returns(new AccessBuilder { UserId = UserId }.Permission("Registry.View").Build());
         _rows.ReadRowsAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
-            .Returns(new RegistryRowsSlice([], new Dictionary<long, DateTime>(), []));
+            .Returns(new RegistryRowsSlice([], new Dictionary<long, RegistryRowStamp>(), []));
     }
 
     [Fact]

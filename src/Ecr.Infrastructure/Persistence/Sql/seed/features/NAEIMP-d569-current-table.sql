@@ -99,7 +99,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.air.import.changes.otherPermit', N'en', N'(permit {permit}, replaced with your confirmation)', 1),
     (N'permits.air.import.changes.wholeSource', N'en', N'whole source', 1),
     (N'permits.air.import.changes.none', N'en', N'No row changes: the permit already holds exactly these rows.', 1),
-    (N'permits.air.import.changes.dropped', N'en', N'{count} more changes are not listed.', 1),
+    (N'permits.air.import.changes.dropped', N'en', N'{count} more {count|change|changes} {count|is|are} not listed.', 1),
     (N'permits.air.import.changes.aria', N'en', N'Row changes of the import', 1),
     (N'permits.air.import.changes.emptiedTitle', N'en', N'Columns not in this file', 1),
     (N'permits.air.import.changes.emptiedText', N'en', N'These columns are not read from this file. After the import they are empty in every row of the permit: {columns}.', 1)

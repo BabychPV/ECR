@@ -6,6 +6,7 @@ using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Expressions;
 using Ecr.TestKit;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -213,8 +214,11 @@ public sealed class RecalculationLimitsTests
 
             Interlocked.Decrement(ref _current);
 
-            // Контекст модулю-лічильнику не потрібен: ExecuteAsync його не читає.
-            return null!;
+            // The counter reads nothing of it, the orchestrator does: a module always gives a context.
+            return new CalculationBindingContext(
+                methodology, documentId, periodKey, [], [], [],
+                new PeriodContext(new DateOnly(2026, 1, 1), new DateOnly(2026, 1, 31), CalendarMode.Actual, 2026, 1),
+                new Dictionary<string, byte?>(), new Dictionary<string, IReadOnlyList<MethodologyConstant>>());
         }
 
         public Task<CalculationOutput> ExecuteAsync(

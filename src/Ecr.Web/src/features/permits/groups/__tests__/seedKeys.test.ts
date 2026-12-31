@@ -76,7 +76,9 @@ describe('каталог екрана Groups', () => {
 
   it('жоден ключ секції не повторює ключ з іншого місця сіду (дубль у MERGE)', () => {
     const begin = seed.indexOf(marker.en);
-    const outside = seed.slice(0, begin) + seed.slice(seed.indexOf(marker.end, begin));
+    // The list of changed texts names a key with its former text: that is no second row of the catalogue.
+    const outside = (seed.slice(0, begin) + seed.slice(seed.indexOf(marker.end, begin)))
+      .replace(/INSERT INTO #UiChanged[\s\S]*?;\r?\n/g, '');
     expect([...en.keys()].filter((key) => outside.includes(`N'${key}', N'en'`))).toEqual([]);
   });
 

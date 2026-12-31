@@ -145,7 +145,10 @@ public sealed class ListRegistriesHandler(
                 UpdatedByDisplayName: d.DefinitionUpdatedByUserId is { } updater
                     ? updaterNames?.GetValueOrDefault(updater)
                     : null,
-                AsOfRequired: RequiresAsOf(d, byId),
+                AsOfRequired: RequiresAsOf(d.Id, id => byId.TryGetValue(id, out var found)
+                    ? (found.IsTemporal, found.Fields.FirstOrDefault(f => f.RelationKind == RegistryRelationKind.Composition
+                                                                         && f.RefRegistryDefId is not null)?.RefRegistryDefId)
+                    : null),
                 DescriptionL10n: groupBriefs.TryGetValue(d.Id, out var brief) ? brief.DescriptionL10n : null,
                 Kind: brief is not null
                     ? RegistryDefKind.PermitGroup
@@ -163,27 +166,17 @@ public sealed class ListRegistriesHandler(
     /// темпоральним батьком читається лише з датою, і піцкер без неї отримував <c>422</c>. Цикл композицій опис
     /// забороняє, але обхід зупиняється на баченому довіднику.
     /// </remarks>
-    private static bool RequiresAsOf(RegistryDef definition, Dictionary<int, RegistryDef> byId)
+    /// <param name="registryDefId">Registry.</param>
+    /// <param name="find">Whether a registry is temporal, and the one it is composed into; <c>null</c> - no such registry.</param>
+    public static bool RequiresAsOf(int registryDefId, Func<int, (bool IsTemporal, int? Owner)?> find)
     {
-        if (definition.IsTemporal)
+        var seen = new HashSet<int>();
+        for (int? id = registryDefId; id is { } current && seen.Add(current) && find(current) is { } known; id = known.Owner)
         {
-            return true;
-        }
-
-        var seen = new HashSet<int> { definition.Id };
-        var child = definition;
-
-        while (child.Fields.FirstOrDefault(f => f.RelationKind == RegistryRelationKind.Composition
-                                                && f.RefRegistryDefId is not null) is { } field
-               && seen.Add(field.RefRegistryDefId!.Value)
-               && byId.TryGetValue(field.RefRegistryDefId.Value, out var parent))
-        {
-            if (parent.IsTemporal)
+            if (known.IsTemporal)
             {
                 return true;
             }
-
-            child = parent;
         }
 
         return false;

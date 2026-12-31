@@ -94,7 +94,7 @@ public sealed class UpdatePermitHandler(
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             // Блокування запису, потім звірка токена: читання версії - новим оператором, тож бачить уже закомічену чужу правку.
-            await rows.LockEntriesAsync([permitId], innerCt).ConfigureAwait(false);
+            await PermitLock.TakeAsync(registries, rows, view.Header, permitId, innerCt).ConfigureAwait(false);
             await reader.RequireVersionAsync(permitId, current.Number, request.RowVersion, innerCt).ConfigureAwait(false);
 
             // ⛔ PA-A-07 (клас «створення»): зміна номера чи початку на значення, яке паралельно займає інший запит, проходила

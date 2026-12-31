@@ -829,6 +829,8 @@ public sealed partial class EndpointCoverageTests
         new("features/jobs/JobFacts.tsx", "errorKey(errorCode)", 1, null, [], "errorCode провалу фонової задачі — код каталогу помилок сервера."),
         new("shared/ui/problemText.ts", "key", 1, null, [],
             "errorCodeText (X-04): errorCode провалу задачі — код каталогу помилок сервера; без рядка — запасний текст викликача."),
+        new("features/registries/RegistryImportPanel.tsx", "conflict.messageKey", 1, null, [],
+            "F404: why a row was left out of an import (RegistryEntryImportReport.Conflicts): messageKey from the server."),
         new("features/registries/RegistryImportPanel.tsx", "error.messageKey", 1, null, [],
             "messageKey рядка звіту імпорту записів довідника (BE-24, RegistryEntryImportError) — "
             + "реюзить відкритий набір ключів валідації UpsertRegistryEntryHandler, клієнт його не перелічує."),
@@ -1611,6 +1613,11 @@ public sealed partial class EndpointCoverageTests
         "GET /api/v1/calc-subjects/{p}/sync-state",
         "GET /api/v1/calc-subjects/{p}/pipeline",
         "GET /api/v1/sources/{p}/views/{p}/preview",
+
+        // F400 portion 3: the catalogue comes first, consumer comes with F400 portion 4 / F399 portion 1.
+        // TEMPORARY: remove each line in the commit that adds the client call.
+        "GET /api/v1/catalogue",
+        "POST /api/v1/catalogue/describe",
 
         // ✎ integ-archive-test-trigger (рішення власника 16.12): ручний запуск нічного диригента перенесення — ЛИШЕ ТЕСТОВІ
         // СТЕНДИ (ключ `Testing:ArchiveTransferManualRun`, типово 404). Кнопки свідомо немає: виклик — curl/PowerShell з

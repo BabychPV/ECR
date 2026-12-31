@@ -101,11 +101,10 @@ export function entryReferenceKinds(error: unknown): readonly EntryReferenceKind
 /**
  * Imports registry entries from CSV (`BE-24`, step 3).
  *
- * ⚠ One endpoint for both the preview and the apply call: the contract does NOT
- * carry a preview token, unlike `ImportPanel.tsx` (that document import), and
- * distinguishes the intent by the boolean `dryRun` itself. The second call confirms the intent
- * by re-reading THE SAME file — there is no token here at all that could be presented
- * instead of the file.
+ * ⚠ One endpoint for both the preview and the apply call: the intent is told by the
+ * boolean `dryRun`, and the second call sends THE SAME file again. `baseVersions` of the
+ * first report goes with it: not instead of the file, only so that a record changed in
+ * between is not written over.
  *
  * ⛔ The response is ALWAYS `200`: row errors (`RegistryEntryImportReport.errors`)
  * are data for whoever imports, not an HTTP refusal. `EcrApiError` arises here
@@ -116,12 +115,16 @@ export function importRegistryEntries(
   code: string,
   file: File,
   dryRun: boolean,
+  baseVersions?: string | null,
 ): Promise<RegistryEntryImportReport> {
   const form = new FormData();
 
   // ⚠ The field name is `file`, as in `ImportPanel.tsx`: the controller accepts
   // `IFormFile file`, and any other name gives 400 with an empty body.
   form.append('file', file);
+
+  // F404: what the check has seen. The server leaves out and names the records that were changed since.
+  if (baseVersions) form.append('baseVersions', baseVersions);
 
   return apiFetch<RegistryEntryImportReport>(
     `/api/v1/registries/${encodeURIComponent(code)}/entries/import?dryRun=${dryRun ? 'true' : 'false'}`,

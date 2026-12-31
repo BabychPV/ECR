@@ -1,6 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
-import { describe, expect, it, vi } from 'vitest';
+import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
+import { loadCatalog, setLanguage } from '@/shared/i18n';
 import { seedDir } from '@/test/seedSql';
 import { headerTypeHint } from '../headerTypeHint';
 
@@ -9,17 +10,26 @@ import { headerTypeHint } from '../headerTypeHint';
  *
  * Mutations: `use.permits >= permitCount` gone - "all" is red; the `null` line gone - "says nothing" is red.
  */
-const lang = vi.hoisted(() => ({ now: 'en' }));
 const sql = readFileSync(path.join(seedDir, 'features', 'PERMITS-header-values.sql'), 'utf8');
 const texts = new Map([...sql.matchAll(/\(N'([\w.]+)', N'(en|ru|kz)', N'([^']*)'/g)].map((m) => [`${m[2]!}:${m[1]!}`, m[3]!]));
-vi.mock('@/shared/i18n', async (importOriginal) => ({
-  ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params: Record<string, string | number> = {}) =>
-    (texts.get(`${lang.now}:${key}`) ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) => String(params[name] ?? match)),
-}));
+
+/** The real `t()` puts the sentence together: the word beside a number has its forms in the text. */
+beforeAll(async () => {
+  vi.stubGlobal('fetch', vi.fn((input: RequestInfo | URL) => {
+    const code = /ui-strings\/(\w+)/.exec(String(input))?.[1] ?? 'en';
+    const strings = Object.fromEntries([...texts].filter(([key]) => key.startsWith(`${code}:`)).map(([key, text]) => [key.slice(3), text]));
+    return Promise.resolve(new Response(JSON.stringify({ languageCode: code, revision: 1, strings }), { status: 200, headers: { 'Content-Type': 'application/json' } }));
+  }));
+  for (const code of ['en', 'ru', 'kz']) await loadCatalog(code, 'private');
+});
+
+afterAll(() => {
+  setLanguage('en');
+  vi.unstubAllGlobals();
+});
 
 const hint = (language: string, permits: number | null, total: number): string | null => {
-  lang.now = language;
+  setLanguage(language);
   return headerTypeHint('Date', { permits }, total);
 };
 
@@ -56,7 +66,7 @@ describe('headerTypeHint', () => {
   });
 
   it('a field that is only in the draft has no values, and a flag says what it is for', () => {
-    lang.now = 'en';
+    setLanguage('en');
     expect(headerTypeHint('Date', undefined, 42)).toBe('No values yet.');
     expect(headerTypeHint('Bool', { permits: 9 }, 42)).toBe('A Yes / No field is a flag: rules can use it by its code.');
     expect(headerTypeHint('Bool', { permits: null }, 0)).toBe('A Yes / No field is a flag: rules can use it by its code.');

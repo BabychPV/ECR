@@ -128,4 +128,31 @@ public interface IRegistrySnapshot
     /// <param name="entryId">Entry.</param>
     /// <returns>Code of the registry; <c>null</c> - not known, or the snapshot has no such entry.</returns>
     public string? RegistryOf(long entryId) => null;
+
+    /// <summary>Why an entry is not in the snapshot; a part of a composition answers for the owner that hides it.</summary>
+    /// <param name="entryId">Entry.</param>
+    /// <returns><c>null</c> - the entry is in the snapshot, or there is no such entry.</returns>
+    public RegistryHidden? HiddenAs(long entryId) => null;
+
+    /// <summary>Whether the registry has entries that are not in the snapshot.</summary>
+    /// <param name="registryCode">Code of the registry.</param>
+    public bool HasHidden(string registryCode) => false;
+
+    /// <summary>Whether the field is the link that makes a row part of its owner.</summary>
+    /// <param name="registryCode">Code of the registry of the rows.</param>
+    /// <param name="fieldCode">Code of the field.</param>
+    public bool IsOwnerField(string registryCode, string fieldCode) => false;
+
+    /// <summary>The registry a link points to.</summary>
+    /// <param name="registryCode">Code of the registry of the rows.</param>
+    /// <param name="fieldCode">Code of the field.</param>
+    /// <returns><c>null</c> - not a link, or its registry is not in the snapshot.</returns>
+    public string? TargetOf(string registryCode, string fieldCode) => null;
+
+    /// <summary>The parts of an entry that are not in the snapshot.</summary>
+    /// <param name="ownerId">Owner.</param>
+    public IReadOnlyList<RegistryHidden> HiddenPartsOf(long ownerId) => [];
+
+    /// <summary>Who listens to the reasons; <c>null</c> - nobody (formulas of cells, rules of registries): the answers are as they always were.</summary>
+    public IRegistryReasons? Reasons => null;
 }

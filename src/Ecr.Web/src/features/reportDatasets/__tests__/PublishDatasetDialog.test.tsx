@@ -4,7 +4,7 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import { TestProviders } from '@/test/render';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { Catalog, catalogText } from '@/test/__tests__/a11yFixtures';
 import { addColumn, removeColumn, specFromTable, updateColumn, type DatasetSourceSchema, type DatasetSpec } from '../draftModel';
 import { contractChanged, PublishDatasetDialog } from '../PublishDatasetDialog';
 
@@ -13,10 +13,7 @@ import { contractChanged, PublishDatasetDialog } from '../PublishDatasetDialog';
  * seeds `RDS-report-datasets-ui.sql` and `RDS-report-dataset-checks.sql`.
  */
 vi.mock('@/shared/i18n', async (importOriginal) => {
-  const text = (key: string, params?: Record<string, string | number>): string =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    );
+  const text = (key: string, params?: Record<string, string | number>): string => catalogText(key, params);
   return {
     ...(await importOriginal<typeof import('@/shared/i18n')>()),
     t: text,
@@ -111,7 +108,7 @@ describe('PublishDatasetDialog', () => {
   it('перша публікація називає кількість колонок і джерел', () => {
     open(published, null);
 
-    expect(screen.getByText('First publication: the view is created with 2 columns from 1 sources.')).toBeTruthy();
+    expect(screen.getByText('First publication: the view is created with 2 columns from 1 source.')).toBeTruthy();
   });
 
   it('називає додані, прибрані й перетиповані колонки і застерігає про прибрані', () => {
