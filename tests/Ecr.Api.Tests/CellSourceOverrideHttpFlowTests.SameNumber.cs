@@ -3,6 +3,7 @@ using System.Globalization;
 using System.Net;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.Application.Security;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -73,7 +74,15 @@ public sealed partial class CellSourceOverrideHttpFlowTests
         using var other = await SignInAsync(app, theirs).ConfigureAwait(true);
         var row = s.RowKeys[0];
         var same = StoredPi.ToString(CultureInfo.InvariantCulture);
-        if (!first)
+        if (first)
+        {
+            // The collection has put the value of PI into the cell.
+            await using var collected = s.Builder.CreateContext();
+            collected.CellValues.Add(new CellValue(
+                new CellAddress(new PeriodKey(s.PeriodKey), s.Document.RowIds[0], s.ColumnId), s.Document.TableDefId, new CellValueData { ValueNumeric = StoredPi }));
+            await collected.SaveChangesAsync().ConfigureAwait(true);
+        }
+        else
         {
             await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(me, s, row, same, "first", await VersionAsync(me, s, row).ConfigureAwait(true)))
                 .ConfigureAwait(true);

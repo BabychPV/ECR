@@ -3950,9 +3950,14 @@ public sealed partial class PatchCellsHandler(
                 // ✎ Feature (j) P2: a cleared month cell of a row with permit history takes its split parts with it — the
                 // same transaction (no parts without the value they split). A source has seen no parts: it takes only those of the cells it has really emptied.
                 var bySource = item.Context.Profile.IsIntegrationWriter;
+                bool HeldValue(CellAddress address) => previous.TryGetValue(address, out var was) && !was.IsEmpty;
                 await ClearPartsOfClearedCellsAsync(
                         item.Context, bySource && item.Written is { } real
-                            ? real with { Deletes = [.. real.Deletes.Where(previous.ContainsKey)] }
+                            ? real with
+                            {
+                                Upserts = [.. real.Upserts.Where(u => HeldValue(u.Address))],
+                                Deletes = [.. real.Deletes.Where(HeldValue)],
+                            }
                             : item.Applied, seenByPerson: !bySource, innerCt).ConfigureAwait(false);
             }
 
