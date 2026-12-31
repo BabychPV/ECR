@@ -50,6 +50,16 @@ internal static class WorkerConfigurationValidation
 
         // ✎ CALC-ENGINE-PERF (крок 4): резерв місць стелі для інтерактиву (0 — як було).
         ("Jobs:Recalculation:InteractiveReserved", 0),
+
+        // F429: the steps of a whole-document recalculation, as in the Api.
+        ("Jobs:Recalculation:StepBudgetMs", 0),
+        ("Jobs:Recalculation:YieldToQueuedAfterMs", 0),
+        ("Jobs:Recalculation:YieldToSystemAfterMs", 0),
+        ("Jobs:Recalculation:YieldToStartedAfterMs", 0),
+        ("Jobs:Recalculation:OwnerPrefetchMaxCells", 1),
+        ("Jobs:Recalculation:CellChangeSkewSeconds", 60),
+        ("Jobs:Recalculation:SourceStateCacheLimit", 1),
+        ("Jobs:Recalculation:SourceStateCacheCompactionPercent", 1),
     ];
 
     /// <summary>Ключі з переліком допустимих значень (без урахування регістру).</summary>

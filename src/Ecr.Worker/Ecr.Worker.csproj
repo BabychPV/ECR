@@ -29,6 +29,8 @@
 
   <ItemGroup>
     <None Update="worker.settings.json" CopyToOutputDirectory="PreserveNewest" />
+    <!-- F429: the recalculation settings of the build have one source; WorkerSharedDefaults takes its sections from here. -->
+    <EmbeddedResource Include="..\Ecr.Api\appsettings.json" LogicalName="Ecr.Worker.shared-defaults.json" />
   </ItemGroup>
 
   <ItemGroup>
