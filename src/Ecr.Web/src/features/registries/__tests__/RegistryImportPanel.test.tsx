@@ -112,9 +112,10 @@ beforeEach(() => {
       // незалежно від `dryRun` приховав би дефект «забули передати
       // dryRun=false вдруге» — обидва виклики виглядали б застосованими.
       const dryRun = !url.includes('dryRun=false');
-      const { conflicts = [], ...checked } = report;
+      const { conflicts = [], applyErrors = report.errors, ...checked } = report;
       if (dryRun) return json({ ...checked, applied: false, baseVersions: 'AQID' });
-      return json({ ...checked, conflicts, applied: report.errors.length === 0 && report['added'] !== 0 });
+      const errors = applyErrors as unknown[];
+      return json({ ...checked, conflicts, errors, applied: errors.length === 0 && report['added'] !== 0 });
     }
 
     if (url.includes('/value-readers')) {
@@ -313,6 +314,28 @@ describe('RegistryImportPanel: імпорт записів довідника з
 
       fireEvent.click(screen.getByText('Close'));
       await waitFor(() => expect(screen.queryByText('Left out: 1')).toBeNull(), { timeout: SlowEnvTimeout });
+    },
+    SlowEnvTimeout,
+  );
+
+  it(
+    'F404: with an error beside the changed record, the error is why nothing was written',
+    async () => {
+      report = reportOf({
+        conflicts: [{ row: 4, key: 'P3', field: null, messageKey: 'err.ECR-REG-4093.importRowChanged' }],
+        applyErrors: [{ row: 5, key: 'P4', field: null, messageKey: 'err.ECR-REG-0422.duplicateCode' }],
+      });
+      await show();
+      fireEvent.click(await screen.findByRole('button', { name: 'Import from CSV' }));
+      pick('permits.csv');
+      fireEvent.click(await applyButton());
+
+      expect(await screen.findByText('Left out: 1', {}, { timeout: SlowEnvTimeout })).toBeTruthy();
+      expect(screen.getByText('This file cannot be applied as it is')).toBeTruthy();
+      expect(screen.getByText('P3')).toBeTruthy();
+      expect(screen.getByText('P4')).toBeTruthy();
+      expect(screen.queryByText('Nothing was written.')).toBeNull();
+      expect(screen.queryByText('The other rows were written.')).toBeNull();
     },
     SlowEnvTimeout,
   );

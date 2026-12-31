@@ -83,6 +83,45 @@ public sealed partial class RegistryBatchHttpTests
         Assert.Equal(0, report.GetProperty("changes").GetArrayLength());
     }
 
+    /// <summary>The record is deleted in every gap between two questions of the import, one after another: no value gets into it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_record_deleted_while_the_file_is_read_gets_no_value()
+    {
+        var between = new BetweenRegistryReads();
+        using var app = Watched(between);
+        using var client = await SignedInAsync(app, "Registry.View", "Registry.EditData");
+        var fixture = await SeedAsync(RegistryCodeModeManual);
+        var written = new List<string>();
+        var question = 1;
+        for (; question < 20; question++)
+        {
+            var code = $"D{question}";
+            var stream = $"{question}";
+            var id = await CreateAsync(client, fixture, code, stream);
+            await SetTemperatureAsync(client, fixture, id, "1");
+            var file = File(fixture, (code, stream, "20"));
+            var check = await ImportAsync(client, fixture, file, dryRun: true, null);
+            between.Before(question, async () =>
+                Assert.Equal(HttpStatusCode.OK, (await BatchAsync(client, fixture, dryRun: false, new { clientRowId = "d", op = "delete", id })).Status));
+
+            var report = await ImportAsync(client, fixture, file, dryRun: false, BaseVersions(check));
+            if (!between.Saved())
+            {
+                break;
+            }
+
+            if (await TemperatureAsync(id) != 1m || Conflicts(report, fixture) is not [var one] || one != $"2:{code}")
+            {
+                written.Add($"question {question}: {await TemperatureAsync(id)}, {report}");
+            }
+        }
+
+        Assert.True(question > 3, $"only {question - 1} gaps");
+        Assert.True(written.Count == 0, string.Join('\n', written));
+    }
+
     private static string File(Fixture fixture, params (string Code, string Stream, string Temperature)[] rows)
         => "code,STREAM,T_C\n" + string.Concat(rows.Select(r => $"{r.Code}{fixture.Tag},{r.Stream},{r.Temperature}\n"));
 

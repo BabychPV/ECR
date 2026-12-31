@@ -724,8 +724,9 @@ public sealed class ImportRegistryEntriesHandler(
             };
         }
 
-        // F404: what is written is what was read, or the file is looked through once more (RegistryWriteRetry).
-        var read = touched.Where(e => e.IsPersisted && _versions.ContainsKey(e.Id)).DistinctBy(e => e.Id).ToDictionary(e => e.Id, e => _versions[e.Id]);
+        // F404: what is written is what was read, or the file is looked through once more (RegistryWriteRetry). A record that came after the versions
+        // were read has none, and is looked at again too.
+        var read = touched.Where(e => e.IsPersisted).DistinctBy(e => e.Id).ToDictionary(e => e.Id, e => _versions.GetValueOrDefault(e.Id));
 
         // ⛔ RT-17a (§6): правила — після збереження, у тій самій транзакції; Error відкочує файл
         // цілком (усе або нічого, як і помилка рядка), Warning — у звіт.
@@ -767,15 +768,15 @@ public sealed class ImportRegistryEntriesHandler(
         });
     }
 
-    /// <summary>Reads the versions of the records before their values are read (F403, F404).</summary>
-    private async Task ReadVersionsAsync(IEnumerable<RegistryEntry> entries, CancellationToken ct)
+    /// <summary>Reads the versions of the records before the records and their values (F403, F404): a deletion in between is a change too.</summary>
+    private async Task ReadVersionsAsync(int registryDefId, IReadOnlyCollection<string> codes, CancellationToken ct)
     {
         if (rows is null)
         {
             return;
         }
 
-        foreach (var (id, version) in await rows.ReadVersionsAsync([.. entries.Select(e => e.Id)], ct).ConfigureAwait(false))
+        foreach (var (id, version) in await rows.ReadVersionsByCodesAsync(registryDefId, codes, ct).ConfigureAwait(false))
         {
             _versions[id] = version;
         }
@@ -913,6 +914,7 @@ public sealed class ImportRegistryEntriesHandler(
             }
         }
 
+        await ReadVersionsAsync(registryDefId, ownCodes, ct).ConfigureAwait(false);
         var entriesByCode = (await registries.FindEntriesByCodesAsync(registryDefId, ownCodes, ct).ConfigureAwait(false))
             .ToDictionary(e => e.Code, StringComparer.OrdinalIgnoreCase);
 
@@ -935,7 +937,6 @@ public sealed class ImportRegistryEntriesHandler(
             }
         }
 
-        await ReadVersionsAsync(entriesByCode.Values, ct).ConfigureAwait(false);
         var valuesByEntry = entriesByCode.Count == 0
             ? new Dictionary<long, IReadOnlyList<RegistryValue>>()
             : (await registries
@@ -1159,10 +1160,10 @@ public sealed class ImportRegistryEntriesHandler(
         var missing = codeByRow.Values
             .Where(c => !prefetched.EntriesByCode.ContainsKey(c))
             .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        await ReadVersionsAsync(definition.Id, missing, ct).ConfigureAwait(false);
         IReadOnlyList<RegistryEntry> extra = missing.Count == 0
             ? []
             : await registries.FindEntriesByCodesAsync(definition.Id, missing, ct).ConfigureAwait(false);
-        await ReadVersionsAsync(extra, ct).ConfigureAwait(false);
         IReadOnlyList<RegistryValue> extraValues = extra.Count == 0
             ? []
             : await registries.ListValuesForEntriesAsync([.. extra.Select(e => e.Id)], ct).ConfigureAwait(false);

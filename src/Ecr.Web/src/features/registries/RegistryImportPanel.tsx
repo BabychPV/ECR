@@ -144,6 +144,12 @@ export function RegistryImportPanel({
   // same versions would only be told the same again, so there is nothing to apply any more.
   const conflicts = reviewed?.conflicts ?? [];
   const finished = conflicts.length > 0;
+  // With an error in the file nothing was written because of the error: `blockedHint` says so.
+  const conflictsText = reviewed?.applied
+    ? t('registry.import.conflictsHint')
+    : blocked
+      ? null
+      : t('registry.import.conflictsNothing');
 
   // ⚠ The server report had no such field before Y5-07 — then we simply do not show the changes.
   const changes = reviewed?.changes ?? [];
@@ -215,7 +221,7 @@ export function RegistryImportPanel({
             {finished && (
               <>
                 <Alert color="statusWarning" title={t('registry.import.conflictsTitle', { count: conflicts.length })}>
-                  {t(reviewed.applied ? 'registry.import.conflictsHint' : 'registry.import.conflictsNothing')}
+                  {conflictsText}
                 </Alert>
                 <Table striped withTableBorder className="ecr-sticky-head">
                   <Table.Thead>

@@ -57,6 +57,13 @@ public interface IRegistryRowsQuery
     /// <remarks>⛔ Read them BEFORE the values they stand for, or after <see cref="LockEntriesAsync"/>.</remarks>
     public Task<IReadOnlyDictionary<long, RegistryRowStamp>> ReadVersionsAsync(IReadOnlyCollection<long> registryEntryIds, CancellationToken ct);
 
+    /// <summary>The same for the records of a registry with these codes: a file knows codes, and the versions are read before the records too (F404).</summary>
+    /// <param name="registryDefId">Registry.</param>
+    /// <param name="codes">Codes; one without a record is left out of the answer.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyDictionary<long, RegistryRowStamp>> ReadVersionsByCodesAsync(
+        int registryDefId, IReadOnlyCollection<string> codes, CancellationToken ct);
+
     /// <summary>
     /// Сторінка видимих записів ПЛОСКОГО довідника (без композиції) за <c>Id</c>: відбір, порядок і
     /// пагінація — у SQL (P1-4), а не над усім довідником у пам'яті.

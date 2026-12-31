@@ -199,6 +199,10 @@ public sealed class RegistryBatchConcurrencyTests(SqlServerFixture sql)
         public Task<RegistryEntryHistorySlice> ReadEntryHistoryAsync(long registryEntryId, CancellationToken ct)
             => inner.ReadEntryHistoryAsync(registryEntryId, ct);
 
+        public Task<IReadOnlyDictionary<long, RegistryRowStamp>> ReadVersionsByCodesAsync(
+            int registryDefId, IReadOnlyCollection<string> codes, CancellationToken ct)
+            => inner.ReadVersionsByCodesAsync(registryDefId, codes, ct);
+
         public async Task<IReadOnlyDictionary<long, RegistryRowStamp>> ReadVersionsAsync(
             IReadOnlyCollection<long> registryEntryIds, CancellationToken ct)
         {
