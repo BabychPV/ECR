@@ -18,6 +18,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// before was approved with the sheet, and no run could ever end a mark for it (the same rule as <c>StaleFormulaRegistries.EditOnly</c>).
 /// ⛔ Only a sheet that has a number the run has left as it was and whose formula reads a registry changed since the approval. A row added after the approval
 /// is calculated by every run (<c>LateRowRule</c>): marked for it, the month would stay so for ever.
+/// Not told: a row of the approved sheet whose formula had no stored number at the approval.
+/// ⛔ The seeks are named: without them the look read the rows of every document of the month, also with fresh statistics.
 /// </para>
 /// <para>
 /// One statement for all such columns: the next one is one more line of its <c>SET</c>. The reader of <c>FullAsOfUtc</c> is
@@ -65,9 +67,11 @@ internal static class PartialRunInheritance
                                          JOIN cfg.FormulaDef AS f ON f.TableDefId = td.Id AND f.IsDeleted = 0
                                          JOIN cfg.RegistryUse AS u ON u.SourceKind = 0 AND u.SourceId = f.Id
                                          JOIN cfg.RegistryDef AS rd ON rd.Id = u.RegistryDefId AND rd.DataChangedAt > st.ApprovedAt
-                                         JOIN doc.TableRow AS tr ON tr.PeriodKey = ti.PeriodKey AND tr.TableInstanceId = ti.Id AND tr.IsDeleted = 0
+                                         JOIN doc.TableRow AS tr WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                                           ON tr.PeriodKey = ti.PeriodKey AND tr.TableInstanceId = ti.Id AND tr.IsDeleted = 0
                                           AND (tr.RowDefId IS NOT NULL OR st.ApprovedRowMark IS NULL OR tr.Id <= st.ApprovedRowMark)
-                                         JOIN doc.CellValue AS cv ON cv.PeriodKey = tr.PeriodKey AND cv.TableRowId = tr.Id AND cv.IsCalculated = 1
+                                         JOIN doc.CellValue AS cv WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
+                                           ON cv.PeriodKey = tr.PeriodKey AND cv.TableRowId = tr.Id AND cv.IsCalculated = 1
                                           AND (f.ColumnDefId IS NULL OR cv.ColumnDefId = f.ColumnDefId)
                                         WHERE ti.PeriodKey = st.PeriodKey AND ti.DocumentId = st.DocumentId
                                           AND (ti.SheetCopyId = st.SheetCopyId OR (ti.SheetCopyId IS NULL AND st.SheetCopyId IS NULL)));
