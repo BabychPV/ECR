@@ -36,6 +36,13 @@ public interface IOwnerStandInStore
     /// <param name="ct">Cancellation token.</param>
     public Task<OwnerStandIn?> FindForChangeAsync(int projectId, int id, byte[] baseVersion, CancellationToken ct);
 
+    /// <summary>Entries of the project that were not ended and whose last day has not passed, for ending them. ⛔ Only after <see cref="EnterAsync"/>.</summary>
+    /// <param name="projectId">Project.</param>
+    /// <param name="today">Today in the project.</param>
+    /// <param name="id">Only this one; <c>null</c> - all.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<OwnerStandIn>> ListNotOverAsync(int projectId, DateOnly today, int? id, CancellationToken ct);
+
     /// <summary>Adds an entry; saved by the unit of work.</summary>
     /// <param name="entry">Entry.</param>
     public void Add(OwnerStandIn entry);

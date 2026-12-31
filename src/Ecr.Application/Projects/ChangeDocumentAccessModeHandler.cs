@@ -1,6 +1,7 @@
 using System.Globalization;
 using System.Text.Json;
 using Ecr.Application.Common;
+using Ecr.Application.Documents.StandIns;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
@@ -43,7 +44,8 @@ public sealed class ChangeDocumentAccessModeHandler(
     IAuditWriter audit,
     ICurrentUser currentUser,
     IClock clock,
-    IOwnerStandInStore standIns)
+    IOwnerStandInStore standIns,
+    OwnerStandInEnding standInEnding)
 {
     /// <summary>Право керування проєктом.</summary>
     public const string Permission = "Project.Manage";
@@ -117,6 +119,13 @@ public sealed class ChangeDocumentAccessModeHandler(
 
             var before = project.DocumentAccessMode;
             project.ChangeDocumentAccessMode(mode);
+            if (mode == DocumentAccessMode.Legacy)
+            {
+                // F384: nobody works in place of an owner here any more, also when the mode is set again.
+                await standInEnding.EndAllAsync(
+                    new StandInProject(project.Id, project.Code, mode, project.Status, project.IsArchiving, project.TimeZoneId),
+                    profile.UserId, innerCt).ConfigureAwait(false);
+            }
 
             await audit.WriteSecurityEventAsync(
                 new SecurityEventRecord(

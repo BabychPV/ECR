@@ -61,6 +61,10 @@ public sealed class SimulationAwareAccessDecisionService(
     }
 
     /// <inheritdoc />
+    public Task<AccessProfile?> BuildProfileByOwnRolesAsync(int userId, CancellationToken ct)
+        => inner.BuildProfileByOwnRolesAsync(userId, ct);
+
+    /// <inheritdoc />
     /// <remarks>⚠ Пакет — лише поза симуляцією; під симуляцією кожен профіль будується поштучно (суб'єкт симуляції — свій).</remarks>
     public async Task<IReadOnlyDictionary<int, AccessProfile>> BuildProfilesAsync(
         IReadOnlyCollection<int> userIds, CancellationToken ct)

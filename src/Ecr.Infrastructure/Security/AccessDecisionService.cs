@@ -4848,8 +4848,15 @@ public sealed class AccessDecisionService(
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<int, AccessProfile>> BuildProfilesAsync(
-        IReadOnlyCollection<int> userIds, CancellationToken ct)
+    public async Task<AccessProfile?> BuildProfileByOwnRolesAsync(int userId, CancellationToken ct)
+        => (await BuildProfilesAsync([userId], withGroups: false, ct).ConfigureAwait(false)).GetValueOrDefault(userId);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<int, AccessProfile>> BuildProfilesAsync(IReadOnlyCollection<int> userIds, CancellationToken ct)
+        => BuildProfilesAsync(userIds, withGroups: true, ct);
+
+    private async Task<IReadOnlyDictionary<int, AccessProfile>> BuildProfilesAsync(
+        IReadOnlyCollection<int> userIds, bool withGroups, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(userIds);
 
@@ -4858,7 +4865,7 @@ public sealed class AccessDecisionService(
         foreach (var id in userIds.Distinct())
         {
             // Групи беруться з токена лише для власної сесії — її профіль будується поштучно (як і в BuildProfileAsync).
-            if (GroupSidsFor(id).Count > 0)
+            if (withGroups && GroupSidsFor(id).Count > 0)
             {
                 try
                 {

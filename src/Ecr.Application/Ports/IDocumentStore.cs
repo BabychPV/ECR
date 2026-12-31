@@ -255,7 +255,17 @@ public sealed record DocumentSummary(
     /// source changed after an approval; the document's Issues panel shows all of it. <c>null</c> — no number. Only the list.
     /// </summary>
     public bool? IssuesAtLeast { get; init; }
+
+    /// <summary>The reader works in this document in place of its owner today; <c>null</c> - no. Only the card.</summary>
+    public DocumentInPlaceOf? InPlaceOf { get; init; }
 }
+
+/// <summary>In whose place the reader works in the document.</summary>
+/// <param name="StandInId">The entry.</param>
+/// <param name="OwnerDisplayName">Name of the owner.</param>
+/// <param name="LastDay">Last day, included, in the time zone of the project.</param>
+/// <param name="MayApprove">The reader may approve as well.</param>
+public sealed record DocumentInPlaceOf(int StandInId, string OwnerDisplayName, DateOnly LastDay, bool MayApprove);
 
 /// <summary>
 /// ✎ 10.11 (слово людини через координатора): закритий місяць, відкритий для ЦЬОГО документа

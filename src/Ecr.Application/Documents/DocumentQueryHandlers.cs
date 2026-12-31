@@ -993,6 +993,9 @@ public sealed class GetDocumentHandler(
                     || standIn is not null
                     || (document.OwnerUserId != profile.UserId
                         && profile.ActsAsDeputySomewhereIn(document.ProjectId, CardPeriod(periodKey)))),
+            InPlaceOf = standIn is null
+                ? null
+                : new DocumentInPlaceOf(standIn.Id, document.OwnerDisplayName ?? string.Empty, standIn.LastDay, standIn.MayApprove),
             CanReopenSheets = !profile.IsOwnerScoped(document.ProjectId)
                 ? null
                 : !profile.IsSimulation && !document.ProjectIsReadOnly && !profile.DeniesProject(document.ProjectId)

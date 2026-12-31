@@ -616,6 +616,14 @@ public interface IAccessDecisionService
     }
 
     /// <summary>
+    /// The profile by the roles given to the person directly, without the Windows groups of who is signed in: what the server knows of the person when they
+    /// are away. <c>null</c> - there is no such account, or it is off.
+    /// </summary>
+    /// <param name="userId">Person.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<AccessProfile?> BuildProfileByOwnRolesAsync(int userId, CancellationToken ct);
+
+    /// <summary>
     /// AN-59: профілі кількох користувачів одним пакетом (стала кількість звернень до бази, а не за користувача). Профіль
     /// той самий, що й <see cref="BuildProfileAsync"/>; вимкнений чи відсутній користувач у результаті відсутній.
     /// </summary>

@@ -399,6 +399,12 @@ public static class DependencyInjection
         // D-443: передача власника документа (учасники документа).
         services.AddScoped<Documents.EditAssignments.TransferDocumentOwnerHandler>();
 
+        // F384: a person who works some days in place of an owner.
+        services.AddScoped<Documents.StandIns.OwnerStandInReader>();
+        services.AddScoped<Documents.StandIns.OwnerStandInNotifier>();
+        services.AddScoped<Documents.StandIns.OwnerStandInEnding>();
+        services.AddScoped<Documents.StandIns.OwnerStandInCommands>();
+
         // Чат таблиці документа (TC): читання й запис; лише контракт у першому коміті лінії.
         services.AddScoped<Documents.Discussions.TableDiscussionQueries>();
         services.AddScoped<Documents.Discussions.TableDiscussionCommands>();

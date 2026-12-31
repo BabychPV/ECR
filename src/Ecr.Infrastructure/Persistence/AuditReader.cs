@@ -1173,11 +1173,13 @@ public sealed partial class AuditReader(
         // document or user does not hide the event itself.
         command.CommandText = $"""
             SELECT a.Id, a.At, a.Action, a.FromStatus, a.ToStatus, a.Reason, a.ByUserId, u.DisplayName,
-                   a.DocumentId, d.BusinessKey, a.SheetDefId, sd.Code, a.PeriodKey, a.StepOrdinal, a.SheetCopyId
+                   a.DocumentId, d.BusinessKey, a.SheetDefId, sd.Code, a.PeriodKey, a.StepOrdinal, a.SheetCopyId,
+                   CASE WHEN a.StoodInForUserId IS NOT NULL THEN ISNULL(o.DisplayName, CONCAT(N'#', a.StoodInForUserId)) END
               FROM (
-                    {AuditPaging.TopPage("Id, At, Action, FromStatus, ToStatus, Reason, ByUserId, DocumentId, SheetDefId, PeriodKey, StepOrdinal, SheetCopyId", "wf.ApprovalEvent", where.ToString(), order, at: "At", userColumn: "ByUserId")}
+                    {AuditPaging.TopPage("Id, At, Action, FromStatus, ToStatus, Reason, ByUserId, DocumentId, SheetDefId, PeriodKey, StepOrdinal, SheetCopyId, StoodInForUserId", "wf.ApprovalEvent", where.ToString(), order, at: "At", userColumn: "ByUserId")}
                    ) AS a
               LEFT JOIN sec.[User] AS u ON u.Id = a.ByUserId
+              LEFT JOIN sec.[User] AS o ON o.Id = a.StoodInForUserId
               LEFT JOIN doc.Document AS d ON d.Id = a.DocumentId
               LEFT JOIN cfg.SheetDef AS sd ON sd.Id = a.SheetDefId
              ORDER BY {outerOrder}{AuditPaging.Hint(outerOrder)};
@@ -1206,7 +1208,8 @@ public sealed partial class AuditReader(
                         StringOrNull(reader, 11),
                         reader.GetInt32(12),
                         reader.IsDBNull(13) ? null : reader.GetInt32(13),
-                        reader.IsDBNull(14) ? null : reader.GetInt64(14))));
+                        reader.IsDBNull(14) ? null : reader.GetInt64(14),
+                        InPlaceOfDisplayName: StringOrNull(reader, 15))));
             }
         }
 

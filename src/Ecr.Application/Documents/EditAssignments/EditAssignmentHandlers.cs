@@ -1246,15 +1246,8 @@ public sealed class ListEditAssignmentCandidatesHandler(
     IAccessDecisionService access,
     Common.ICurrentUser currentUser)
 {
-    /// <summary>Межа відповіді.</summary>
-    public const int MaxResults = 20;
-
-    /// <summary>Мінімальна довжина запиту.</summary>
-    public const int MinQueryLength = 2;
-
-    private const int PageSize = 60;
-
-    private const int MaxPages = 10;
+    /// <summary>The most people in one answer.</summary>
+    public const int MaxResults = EditAssignmentCandidateSearch.MaxResults;
 
     /// <summary>Повертає кандидатів.</summary>
     public async Task<EditAssignmentCandidatesDto> HandleAsync(
@@ -1272,46 +1265,8 @@ public sealed class ListEditAssignmentCandidatesHandler(
             EditAssignmentAccess.RequireManager(profile, document);
         }
 
-        var q = query?.Trim();
-        if (string.IsNullOrEmpty(q) || q.Length < MinQueryLength)
-        {
-            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentQueryTooShort", "The query must contain at least two characters.");
-        }
-
-        // ✎ D-443: учасником може стати користувач БЕЗ ролі на проєкт (надання саме дає видимість), тож кандидати —
-        // усі активні облікові записи за частиною імені. Межі аудиту S3 лишаються: ≥ 2 символи, ≤ 20 відповідей, без
-        // email і SID, ліміт частоти на користувача; невидимість облікового запису (профіль не будується) — пропуск.
-        var result = new List<EditAssignmentCandidateDto>();
-
-        // Сторінки по MaxResults*3 доти, доки не набрано MaxResults або кандидати не скінчились (межа сторінок —
-        // захист від скану всіх облікових записів): хто має Read, не витісняється тими, хто його не має.
-        // One more than is given tells that the answer is a part; so does the last page when others follow it.
-        var pagesOver = true;
-        for (var page = 0; page < MaxPages; page++)
-        {
-            var batch = await store
-                .SearchCandidatesAsync(q, page * PageSize, PageSize, ct).ConfigureAwait(false);
-            foreach (var u in batch.Where(u => u.Id != userId && u.Id != document.CreatedByUserId))
-            {
-                if (u.IsActive)
-                {
-                    if (result.Count == MaxResults)
-                    {
-                        return new EditAssignmentCandidatesDto(result, Common.ListPart.Open(MaxResults, more: true));
-                    }
-
-                    result.Add(new EditAssignmentCandidateDto(u.Id, u.DisplayName));
-                }
-            }
-
-            if (batch.Count < PageSize)
-            {
-                pagesOver = false;
-                break;
-            }
-        }
-
-        return new EditAssignmentCandidatesDto(result, Common.ListPart.Open(result.Count, pagesOver));
+        // A person without a role in the project may be chosen: the assignment itself opens the document.
+        return await EditAssignmentCandidateSearch.FindAsync(store, query, [userId, document.CreatedByUserId], ct).ConfigureAwait(false);
     }
 }
 

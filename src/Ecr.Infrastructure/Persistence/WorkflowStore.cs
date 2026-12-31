@@ -603,7 +603,9 @@ public sealed class WorkflowStore(
                     .Select(s => s.ByUserId)
                     .FirstOrDefault() == e.ByUserId,
                 e.Id,
-                e.SheetCopyId);
+                e.SheetCopyId,
+                e.StoodInForUserId,
+                db.Users.Where(o => o.Id == e.StoodInForUserId).Select(o => o.DisplayName).FirstOrDefault());
 
         return await query.Take(limit).ToListAsync(ct).ConfigureAwait(false);
     }

@@ -525,6 +525,8 @@ public sealed record SubmissionSnapshotRecord(
 /// </param>
 /// <param name="Id">Ідентифікатор події (порядок вставки; другий складник курсора журналу аркуша).</param>
 /// <param name="SheetCopyId">Копія аркуша (RS); <c>null</c> — оригінал.</param>
+/// <param name="StoodInForUserId">The owner in whose place it was done; <c>null</c> - by an own right.</param>
+/// <param name="StoodInForDisplayName">Name of that owner; <c>null</c> - nobody, or the account is gone.</param>
 public sealed record ApprovalEventRecord(
     string SheetCode,
     Ecr.Domain.Enums.DocumentStatus FromStatus,
@@ -537,7 +539,9 @@ public sealed record ApprovalEventRecord(
     int? StepOrdinal,
     bool ApprovedBySubmitter = false,
     long Id = 0,
-    long? SheetCopyId = null);
+    long? SheetCopyId = null,
+    int? StoodInForUserId = null,
+    string? StoodInForDisplayName = null);
 
 /// <summary>✎ B155: поданий аркуш (копія) з областю вибору маршруту.</summary>
 /// <param name="StateId">Ключ стану.</param>

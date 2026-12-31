@@ -66,5 +66,12 @@ public sealed class OwnerStandInStore(EcrDbContext db) : IOwnerStandInStore
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<OwnerStandIn>> ListNotOverAsync(int projectId, DateOnly today, int? id, CancellationToken ct)
+        => await db.OwnerStandIns.Include(s => s.Documents)
+            .Where(s => s.ProjectId == projectId && s.EndedAt == null && s.LastDay >= today && (id == null || s.Id == id))
+            .OrderBy(s => s.Id)
+            .ToListAsync(ct).ConfigureAwait(false);
+
+    /// <inheritdoc />
     public void Add(OwnerStandIn entry) => db.OwnerStandIns.Add(entry);
 }
