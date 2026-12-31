@@ -5,6 +5,7 @@ import { useMyStandIns, type StandIn } from '@/features/standIns/api';
 import { EndStandInDialog } from '@/features/standIns/EndStandInDialog';
 import { documentsText, rightsText, standInDay } from '@/features/standIns/model';
 import { t } from '@/shared/i18n';
+import { ListPartNote } from '@/shared/ui/ListPartNote';
 import { MyTasksSection } from './MyTasksSection';
 
 /** "My tasks": in whose place the reader works now or will. The tasks themselves are in the other sections, as the owner's own would be. */
@@ -60,6 +61,7 @@ export function StandInTasksSection({ opened, onNavigate }: { readonly opened: b
           </Stack>
         </Card>
       ))}
+      <ListPartNote part={mine.data?.byMePart} />
       {ending === null ? null : <EndStandInDialog entry={ending} onClose={() => setEnding(null)} />}
     </MyTasksSection>
   );

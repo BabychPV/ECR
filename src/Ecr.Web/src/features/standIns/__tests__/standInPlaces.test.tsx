@@ -42,6 +42,13 @@ describe('where people see a stand-in', () => {
     expect(screen.getAllByRole('link').map((a) => a.getAttribute('href'))).toEqual(['/documents?projectId=7']);
   });
 
+  it('the tasks say when not all entries are given', async () => {
+    answer([], { mine: mine({ byMe: [standIn()], byMePart: { shown: 1, total: null } }) });
+    show(<StandInTasksSection opened onNavigate={vi.fn()} />);
+
+    expect((await screen.findByRole('note')).textContent).toContain('1');
+  });
+
   it('the tasks ask nothing while closed', () => {
     const sent: Sent[] = [];
     answer(sent);

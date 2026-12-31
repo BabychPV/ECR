@@ -22,7 +22,7 @@ export function standIn(over: Partial<StandIn> = {}): StandIn {
 }
 
 export function mine(over: Partial<MyStandIns> = {}): MyStandIns {
-  return { projects: [{ projectId: 7, projectCode: 'NORTH2027', today: '2027-03-01', documentCount: 6 }], forMe: [], byMe: [], part: null, ...over };
+  return { projects: [{ projectId: 7, projectCode: 'NORTH2027', today: '2027-03-01', documentCount: 6 }], forMe: [], byMe: [], part: null, byMePart: null, ...over };
 }
 
 export interface Answers {
