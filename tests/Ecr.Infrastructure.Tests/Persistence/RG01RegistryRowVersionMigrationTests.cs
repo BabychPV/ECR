@@ -83,9 +83,16 @@ public sealed class RG01RegistryRowVersionMigrationTests(ITestOutputHelper outpu
                 CREATE STATISTICS ST_RG01 ON dic.RegistryValue (RowVer);
                 CREATE STATISTICS ST_RG01 ON dic.RegistryValueHistory (RowVer);
                 """);
-            await migrator.MigrateAsync(names[index - 1]);
-            Assert.Equal(0, await ColumnsAsync(db));
-            Assert.Equal(data, await DataAsync(db));
+            // As an administrator runs it: a script, where the statements share a batch. Run again it changes nothing.
+            var back = migrator.GenerateScript(names[index], names[index - 1], MigrationsSqlGenerationOptions.Idempotent);
+            for (var run = 0; run < 2; run++)
+            {
+                await RunAsync(db, back);
+                Assert.Equal(0, await ColumnsAsync(db));
+                Assert.Equal(data, await DataAsync(db));
+                Assert.Equal(names[index - 1], (await db.Database.GetAppliedMigrationsAsync()).Last());
+            }
+
             await db.Database.ExecuteSqlRawAsync(RG01RegistryRowVersion.AddColumnsSql);
             await db.Database.ExecuteSqlRawAsync(RG01RegistryRowVersion.IndexSql("2", withVersion: true));
             await migrator.MigrateAsync(names[index]);
@@ -94,6 +101,26 @@ public sealed class RG01RegistryRowVersionMigrationTests(ITestOutputHelper outpu
         finally
         {
             await fixture.DisposeAsync();
+        }
+    }
+
+    private static async Task RunAsync(EcrDbContext db, string script)
+    {
+        // One connection for all the parts: the script opens a transaction in one of them and commits it in another.
+        await db.Database.OpenConnectionAsync();
+        try
+        {
+            foreach (var part in script.ReplaceLineEndings("\n").Split("\nGO\n", StringSplitOptions.RemoveEmptyEntries | StringSplitOptions.TrimEntries))
+            {
+                await using var command = db.Database.GetDbConnection().CreateCommand();
+                command.CommandText = part;
+                command.CommandTimeout = 300;
+                await command.ExecuteNonQueryAsync();
+            }
+        }
+        finally
+        {
+            await db.Database.CloseConnectionAsync();
         }
     }
 
