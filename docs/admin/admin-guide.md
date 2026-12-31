@@ -1199,7 +1199,7 @@ SELECT v._PeriodKey, v.[SUBSTANCE_Name_ru] AS Substance, v.[VALUE]
 
 | Вʼюха | Як приєднати |
 |---|---|
-| `rpt.v_StateName` | `Kind` і `Value`: `Sheet` (`Status`), `Period` (`State`), `Project`, `Version`, `ResultKind` (`Kind` результату). `Kind` і `Code`: `RowKind`, `ColumnKind` |
+| `rpt.v_StateName` | `Kind` і `Value`: `Sheet` (`Status`), `Period` (`State`), `Project`, `Version`, `ResultKind` (`Kind` результату). `Kind` і `Code`: `Permit` (`_PermitStatus` набору), `RowKind`, `ColumnKind` |
 | `rpt.v_RegistryEntryName`, `rpt.v_UnitName` | `Id` |
 | `rpt.v_ColumnName` | версія, аркуш, таблиця й колонка за кодом. Рядок один на всі проєкти, тож проєкт в умові не потрібен |
 
@@ -1259,6 +1259,7 @@ SELECT v._RowKey, v.[VALUE]
 | `_ProjectId`, `_ProjectCode`, `_DocumentId`, `_DocumentKey` | проєкт і документ рядка |
 | `_PeriodKey` | період `РРРРММ`. **Фільтруйте завжди**: за ним SQL Server відсікає партиції гарячих даних і сегменти архіву. Останні дві цифри — номер періоду в році, а не завжди місяць: у проєкті кварталів `202602` — це квітень-червень. Так само `[Month]` у `rpt.v_CalculationRowStatus`. Календарний місяць — `MONTH(PeriodStart)` з `doc.Period` за `ProjectId` і `PeriodKey` |
 | `_Status` | стан подання аркуша: 0 Draft, 1 Submitted, 2 Approved, 3 Rejected. Вʼюха не фільтрує — звіт регулятору обирає `_Status = 2` сам (`D-380`) |
+| `_PermitStatus` | лише в наборах `rpt.ds_*` із джерелом-дозволом: `Draft` – чернетка, `Active` – діє або ще не почався, `Expired` – закінчився до дня, про який питає джерело (для діапазону – до його першого дня, без дня – до сьогодні). Назви мовами – `rpt.v_StateName`, `Kind` = `Permit`. `_Status` у таких рядках порожній |
 | `_RowId`, `_RowKey`, `_RowOrdinal` | рядок таблиці; у рядку, що починається з дозволу, `_RowId` – Id запису дозволу, решта порожні |
 | `_TemplateVersion` | версія шаблону, якій належить САМЕ ЦЕЙ рядок (один проєкт може мати періоди різних версій) |
 | `_SheetCopyOrdinal`, `_SheetDisplayName` | копії аркушів: 1 — оригінал, 2… — копії; звіт «лише оригінал» фільтрує `_SheetCopyOrdinal = 1` |

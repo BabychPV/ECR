@@ -94,7 +94,6 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
         }
     }
 
-    /// <remarks>Mutation: <c>_Status</c> of a permit empty again - a report could not tell a draft from an active permit.</remarks>
     [Fact]
     public async Task A_row_has_the_values_of_the_permit_and_no_project_or_month_and_the_preview_is_the_view()
     {
@@ -109,8 +108,8 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
 
         Assert.Equal(
             [
-                $"current|No'current|12.5|True|2026-01-01|{HostileText}||||||2|||{HostileType}",
-                $"draft|No'draft||False||{HostileText}||||||0|||{HostileType}",
+                $"current|No'current|12.5|True|2026-01-01|{HostileText}|||||||||{HostileType}",
+                $"draft|No'draft||False||{HostileText}|||||||||{HostileType}",
             ],
             rows.Select(Line));
         Assert.Equal(
@@ -200,6 +199,27 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
         var refusal = await Assert.ThrowsAsync<BusinessRuleException>(
             () => new ReportDatasetViewGenerator(context).PreviewAsync(draft.RevisionId, null, projectId: 1, null, null, null, top: 10, default));
         Assert.Contains("join other", (string)refusal.Details!["reason"]!, StringComparison.Ordinal);
+    }
+
+    /// <summary>The view says of every permit whether it is a draft, active or expired: in the words of the list of permits, on the day the source asks about.</summary>
+    /// <remarks>Mutation: the day of a range or a date not taken, today always.</remarks>
+    [Theory]
+    [InlineData("SToday", null, null, null, "current=Active draft=Draft ended=Expired firstDay=Active future=Active lastDay=Expired openStart=Active")]
+    [InlineData("SDate", DatasetInForceDay.Date, "2026-06-30", null, "current=Active draft=Draft ended=Active firstDay=Active future=Active lastDay=Active openStart=Active")]
+    [InlineData("SAfter", DatasetInForceDay.Date, "2026-07-01", null, "current=Active draft=Draft ended=Expired firstDay=Active future=Active lastDay=Active openStart=Active")]
+    [InlineData("SRange", DatasetInForceDay.Range, "2026-06-30", "2026-07-31", "current=Active draft=Draft ended=Active firstDay=Active future=Active lastDay=Active openStart=Active")]
+    public async Task The_state_of_a_permit_is_a_word(string code, DatasetInForceDay? day, string? from, string? to, string expected)
+    {
+        static DateOnly? Day(string? text) => text is null ? null : DateOnly.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+        var id = await PublishedAsync(code, Source(Start(DatasetRowsAnswer.Show, DatasetRowsAnswer.Show, day, Day(from), Day(to))));
+        Assert.Equal("Created", (await GenerateAsync(id)).Action);
+
+        var rows = await QueryAsync($"SELECT Code, _PermitStatus, _ValidTo = (SELECT e.ValidTo FROM dic.RegistryEntry AS e WHERE e.Id = _RowId) FROM rpt.ds_{code}");
+
+        Assert.Equal(expected, string.Join(' ', rows.Select(r => $"{r[0]}={r[1]}").Order(StringComparer.Ordinal)));
+        var asked = Day(from) ?? DateOnly.FromDateTime(DateTime.Now);
+        Assert.All(rows, r => Assert.Equal(
+            Application.Permits.PermitLifecycle.StatusOf((string)r[0]! != "draft", r[2] is DateTime end ? DateOnly.FromDateTime(end) : null, null, asked), r[1]));
     }
 
     /// <summary>A field that is no longer in the registry leaves its column empty: the reports go on and the permits stay.</summary>
@@ -327,8 +347,8 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
         Assert.NotNull(await store.PublishDraftAsync(id, (await store.GetDraftAsync(id, default))!.RowVersion, 1, "test", Now, default));
         Assert.Equal("Created", (await GenerateAsync(id)).Action);
         Assert.Equal(
-            ["after|202604|1", "before|202512|1", "current||", "elsewhere|202602|2", "inside|202602|1", "openStart||"],
-            (await QueryAsync("SELECT Code, _PeriodKey, _ProjectId FROM rpt.ds_Both")).Select(Line).Order(StringComparer.Ordinal));
+            ["after|202604|1|", "before|202512|1|", "current|||Active", "elsewhere|202602|2|", "inside|202602|1|", "openStart|||Active"],
+            (await QueryAsync("SELECT Code, _PeriodKey, _ProjectId, _PermitStatus FROM rpt.ds_Both")).Select(Line).Order(StringComparer.Ordinal));
     }
 
     /// <summary>

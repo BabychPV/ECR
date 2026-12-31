@@ -179,8 +179,9 @@ No new rights: the new function `rpt.fn_ReportViewRebuilds` is read through `db_
   it is a draft, and its days in force. Drafts and permits not in force come or not as the author said; the day is today by the clock of the database
   server, one date, or any day of a range. A permit is in force from its first day up to, and not on, the day kept as its end. Deleted permits
   never come. The preview shows these rows whatever months are chosen. If a source shows drafts, the check and the publication warn that every reader
-  of the reports will see them. The column `_Status` of the view is 0 for a draft and 2 for an active permit, so a report can tell them
-  apart. The journal of publications keeps which sources show drafts or permits not in force.
+  of the reports will see them. The column `_PermitStatus` of the view is `Draft`, `Active` or `Expired`, the words of the list of
+  permits, on the day the source asks about (today if none, the first day of a range); a permit that has not begun is `Active`. The names in every
+  language are in `rpt.v_StateName`, kind `Permit`. Only datasets with such a source have the column. The journal of publications keeps which sources show drafts or permits not in force.
   To check, preview or publish such a dataset a person must be able to view the permits of that type.
 - Before a field of a registry is retired, the published datasets that take it from a permit or from a table of a permit are named too, not only those that join the registry.
 - This version does not read the rows of the other three kinds yet, and the editor offers none of the four: such a source comes from a file. A draft

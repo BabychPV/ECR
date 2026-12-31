@@ -850,11 +850,14 @@ BEGIN
             @from int, @to int, @versions nvarchar(400), @filter nvarchar(max), @joins nvarchar(max), @joinSql nvarchar(max), @baseJoin nvarchar(max),
             @view sysname, @oid int, @missing nvarchar(400), @svcList nvarchar(max), @colList nvarchar(max),
             @where nvarchar(max), @part nvarchar(max), @branch nvarchar(max), @sql nvarchar(max) = N'',
-            @base nvarchar(max), @permitType nvarchar(100), @inForce nvarchar(max);
+            @base nvarchar(max), @permitType nvarchar(100), @inForce nvarchar(max), @statusDay nvarchar(60);
 
     -- ✎ sync-months-outside-project (AC-D): _OutdatedReason - the LAST column of a dataset that has at least one calculation stream among
     -- its sources (rpt.cs_<Code>._OutdatedReason; NULL in the branches of template tables). Datasets without a stream keep their text.
     DECLARE @hasStream bit = CASE WHEN EXISTS (SELECT 1 FROM cfg.ReportDatasetSource WHERE RevisionId = @RevisionId AND Shape = 3) THEN 1 ELSE 0 END;
+    -- F399: _PermitStatus, a word as _PeriodStatus of a stream: Draft, Active, Expired - the words of the list of permits (PermitLifecycle.StatusOf); names:
+    -- rpt.v_StateName, kind Permit. Only a dataset that starts from a permit has it (NULL in its other branches). _Status is the number of a sheet: NULL here.
+    DECLARE @hasPermit bit = CASE WHEN EXISTS (SELECT 1 FROM cfg.ReportDatasetSource WHERE RevisionId = @RevisionId AND Shape = 4) THEN 1 ELSE 0 END;
 
     DECLARE cur_src CURSOR LOCAL FAST_FORWARD FOR
         SELECT Id, Ordinal, TemplateCode, SheetCode, TableCode, Shape, FromYearMonth, ToYearMonth, TemplateVersionsJson, RowFilterJson,
@@ -893,6 +896,9 @@ BEGIN
                 SET @Error = CONCAT(N'source ', @ord, N': a permit has no month, so it has no bounds of months and no row for every month');
                 BREAK;
             END
+            -- The day of the row: the one the author asks about, the first of a range (a permit that ends within it is in force on a day of it), otherwise today.
+            SET @statusDay = CASE WHEN @day IN (N'1', N'2') AND @dayFrom IS NOT NULL THEN CONCAT(N'CAST(''', CONVERT(char(8), @dayFrom, 112), N''' AS date)')
+                                  ELSE N'CAST(SYSDATETIME() AS date)' END;
             IF @drafts = N'0'
                 SET @inForce += N' AND s.[_IsActive] = 1';
             -- In force: from ValidFrom, that day included, to ValidTo, the first day it is NOT in force (as RegistryResolver compares); an empty end is open.
@@ -948,9 +954,7 @@ BEGIN
             BREAK;
         END
         IF @shape = 4   -- no project, no document, no month; the row is the permit, so its entry is the id of the row: without a key a page of rows is not a fixed one
-                        -- The status tells a draft (0) from an active permit (2, the number of an approved sheet), whether the author maps a column for it or not.
             SET @svcList = STUFF((SELECT CASE WHEN s.Name = N'_RowId' THEN N', CAST(s.[_EntryId] AS bigint) AS [_RowId]'
-                                              WHEN s.Name = N'_Status' THEN N', CAST(CASE s.[_IsActive] WHEN 1 THEN 2 ELSE 0 END AS tinyint) AS [_Status]'
                                               ELSE N', CAST(NULL AS ' + s.SqlType + N') AS ' + QUOTENAME(s.Name) END
                                     FROM @svc AS s
                                    ORDER BY s.Ord
@@ -1407,6 +1411,11 @@ N'SELECT ', @svcList, N',
             REPLACE(CASE @shape WHEN 3 THEN @calc WHEN 4 THEN @permitType ELSE @tbl END, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTable],
        CAST(', COALESCE(N'N''' + @permitSource + N'''', N'NULL'), N' AS nvarchar(10)) AS [_PermitSource],
        ', @colList,
+            CASE WHEN @hasPermit = 0 THEN N''
+                 WHEN @shape = 4 THEN CONCAT(N',
+       CAST(CASE WHEN s.[_IsActive] = 1 THEN CASE WHEN s.[_ValidTo] <= ', @statusDay, N' THEN N''Expired'' ELSE N''Active'' END ELSE N''Draft'' END AS nvarchar(10)) AS [_PermitStatus]')
+                 ELSE N',
+       CAST(NULL AS nvarchar(10)) AS [_PermitStatus]' END,
             -- A stream view generated before the column existed: NULL until rpt.usp_GenerateCalcSubjectViews runs.
             CASE WHEN @hasStream = 0 THEN N''
                  WHEN @shape = 3 AND EXISTS (SELECT 1 FROM sys.columns AS c WHERE c.object_id = @oid AND c.name = N'_OutdatedReason')
