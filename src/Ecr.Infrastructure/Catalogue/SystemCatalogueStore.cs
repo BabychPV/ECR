@@ -75,7 +75,7 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
             {
                 read[entry].Fields.Add(new CatalogueFieldDto(
                     column.Code, CatalogueNames.Of(column.HeaderL10n, column.Code), column.DataType.ToString(), Unit(column.UnitId),
-                    column.IsBusinessKey, column.IsMonthColumn ? column.MonthNumber : null, to));
+                    column.IsBusinessKey, column.IsMonthColumn ? column.MonthNumber : null, to, null, null));
                 if (to is not null)
                 {
                     read[entry].Links.Add(new CatalogueLinkDto(to, false, column.Code));
@@ -98,7 +98,7 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
             foreach (var entry in registries[field.RegistryDefId])
             {
                 read[entry].Fields.Add(new CatalogueFieldDto(
-                    field.Code, CatalogueNames.Of(field.NameL10n, field.Code), field.DataType.ToString(), Unit(field.UnitId), field.IsKey, null, to));
+                    field.Code, CatalogueNames.Of(field.NameL10n, field.Code), field.DataType.ToString(), Unit(field.UnitId), field.IsKey, null, to, null, null));
                 if (to is not null)
                 {
                     read[entry].Links.Add(new CatalogueLinkDto(to, false, field.Code));
@@ -132,7 +132,7 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
             foreach (var entry in versions[output.MethodologyVersionId])
             {
                 read[entry].Fields.Add(new CatalogueFieldDto(
-                    output.Code, CatalogueNames.Of(null, output.Code), nameof(CellDataType.Decimal), Unit(output.UnitId), false, null, null));
+                    output.Code, CatalogueNames.Of(null, output.Code), nameof(CellDataType.Decimal), Unit(output.UnitId), false, null, null, null, null));
             }
         }
 
@@ -148,10 +148,17 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
             var unit = column.Kind == CalcSubjectViewColumnKind.Output && VersionOf(column.CalcSubjectId) is { } version
                 ? resultUnits.GetValueOrDefault((version, column.SourceName.ToUpperInvariant()))
                 : null;
+            var role = column.Kind switch
+            {
+                CalcSubjectViewColumnKind.Input => CatalogueFieldRoles.Input,
+                CalcSubjectViewColumnKind.Output => CatalogueFieldRoles.MethodologyResult,
+                CalcSubjectViewColumnKind.Permit => CatalogueFieldRoles.Permit,
+                _ => CatalogueFieldRoles.Service,
+            };
             foreach (var entry in calculations[column.CalcSubjectId])
             {
                 read[entry].Fields.Add(new CatalogueFieldDto(
-                    column.ColumnName, CatalogueNames.Of(null, column.ColumnName), column.DataType, unit, isKey, null, null));
+                    column.ColumnName, CatalogueNames.Of(null, column.ColumnName), column.DataType, unit, isKey, null, null, role, column.SourceName));
             }
         }
 

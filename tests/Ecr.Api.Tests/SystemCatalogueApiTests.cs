@@ -84,6 +84,7 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
         Assert.Equal([true, false], ofPi.Select(f => f.GetProperty("isKey").GetBoolean()));
         Assert.Equal(described[8].GetProperty("fields")[0].GetProperty("unitCode").GetString(), ofPi[1].GetProperty("unitCode").GetString());
         Assert.NotNull(ofPi[1].GetProperty("unitCode").GetString());
+        Assert.Equal([("input", "EventNo"), ("result", "Y")], ofPi.Select(f => (f.GetProperty("role").GetString()!, f.GetProperty("sourceName").GetString()!)));
         Assert.Equal("piEvent", described[7].GetProperty("item").GetProperty("grain").GetString());
 
         // Codes come in any case; a page of one kind has only this kind.
@@ -374,11 +375,11 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
         db.MethodologyVersions.Add(version);
         await db.SaveChangesAsync().ConfigureAwait(false);
         db.MethodologyOutputs.Add(new MethodologyOutput(version.Id, EcrCode.Create("Y"), unit, 1));
-        var subject = new CalcSubject($"PI{_tag}", "Events", source.Id, "SELECT 1", "EFID", null, methodology.Id, CalcSubjectGrain.Event);
+        var subject = new CalcSubject($"PI{_tag}", "Events", source.Id, "SELECT 1", "EventNo", null, methodology.Id, CalcSubjectGrain.Event);
         db.CalcSubjects.Add(subject);
         await db.SaveChangesAsync().ConfigureAwait(false);
         db.CalcSubjectViewColumns.AddRange(
-            new CalcSubjectViewColumn(subject.Id, 1, CalcSubjectViewColumnKind.Input, "EFID", "EFID", "Text", true),
+            new CalcSubjectViewColumn(subject.Id, 1, CalcSubjectViewColumnKind.Input, "EventNo", "EFID", "Text", true),
             new CalcSubjectViewColumn(subject.Id, 2, CalcSubjectViewColumnKind.Output, "Y", "Y", "Number", true),
             new CalcSubjectViewColumn(subject.Id, 3, CalcSubjectViewColumnKind.Service, "HASH", "HASH", "Text", false));
         await db.SaveChangesAsync().ConfigureAwait(false);

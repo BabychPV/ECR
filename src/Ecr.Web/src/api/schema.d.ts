@@ -45780,7 +45780,10 @@ export interface components {
             dataType: string;
             /** @description Part of the key that makes a row single. */
             isKey: boolean;
-            /** @description Address of the thing the field points to; `null` - to none, or to one the person may not see. */
+            /**
+             * @description Address of the thing the field points to; `null` - to none, to one the person may not see, or to a registry the catalogue does not list
+             *     (a group of permits, a list of one type of permit, an inactive one, one behind a type of permit that is not published).
+             */
             linksTo: null | string;
             /**
              * Format: uint8
@@ -45789,7 +45792,14 @@ export interface components {
             monthNumber: null | number;
             /** @description Names. */
             names: components["schemas"]["CatalogueNames"];
-            /** @description Unit; `null` - none. */
+            /** @description Of a PI calculation: `input` (a column of the source), `result` (of the methodology), `permit` or `service`; `null` for other things. */
+            role: null | string;
+            /** @description Of a PI calculation: the name in the source, in the methodology or in the permit. A script reads an `input` by this name, a dataset reads any of them by the code. */
+            sourceName: null | string;
+            /**
+             * @description Unit; `null` - none. Of a PI calculation only the results have one, and only when a single methodology calculates all rows: otherwise
+             *     `null` means that the unit is not known.
+             */
             unitCode: null | string;
         };
         /** @description A thing in the list. */

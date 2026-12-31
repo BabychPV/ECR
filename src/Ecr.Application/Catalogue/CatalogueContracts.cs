@@ -142,8 +142,27 @@ public sealed record CataloguePageDto(
 /// Address of the thing the field points to; <c>null</c> - to none, to one the person may not see, or to a registry the catalogue does not list
 /// (a group of permits, a list of one type of permit, an inactive one, one behind a type of permit that is not published).
 /// </param>
+/// <param name="Role">Of a PI calculation: <c>input</c> (a column of the source), <c>result</c> (of the methodology), <c>permit</c> or <c>service</c>; <c>null</c> for other things.</param>
+/// <param name="SourceName">Of a PI calculation: the name in the source, in the methodology or in the permit. A script reads an <c>input</c> by this name, a dataset reads any of them by the code.</param>
 public sealed record CatalogueFieldDto(
-    string Code, CatalogueNames Names, string DataType, string? UnitCode, bool IsKey, byte? MonthNumber, string? LinksTo);
+    string Code, CatalogueNames Names, string DataType, string? UnitCode, bool IsKey, byte? MonthNumber, string? LinksTo, string? Role,
+    string? SourceName);
+
+/// <summary>Where a field of a PI calculation comes from. Only an input is there for a script.</summary>
+public static class CatalogueFieldRoles
+{
+    /// <summary>A column of the source.</summary>
+    public const string Input = "input";
+
+    /// <summary>A result of the methodology.</summary>
+    public const string MethodologyResult = "result";
+
+    /// <summary>A field of the permit of the row.</summary>
+    public const string Permit = "permit";
+
+    /// <summary>Added by the system.</summary>
+    public const string Service = "service";
+}
 
 /// <summary>A link to another thing.</summary>
 /// <param name="To">Address of the other thing.</param>

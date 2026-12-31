@@ -9419,7 +9419,7 @@ reopened, or a person leaves the approved one.
 - `GET /api/v1/catalogue?text=&kind=&cursor=&limit=` → `CataloguePageDto { items: [{ address, kind, code, names { en, ru, kz }, ownerNames, grain, time }], nextCursor,
   total, notShown, incomplete }`: by address, `limit` 1..500 (50 by default), otherwise `pageSizeOutOfRange`. An unknown `kind` is `422 catalogueKindUnknown`.
 - `POST /api/v1/catalogue/describe` `{ addresses }` (1..50, otherwise `422 catalogueAddressCount`) → for each address, in the order asked,
-  `{ address, found, item, fields: [{ code, names, dataType, unitCode, isKey, monthNumber, linksTo }], links: [{ to, many, field }] }`.
+  `{ address, found, item, fields: [{ code, names, dataType, unitCode, isKey, monthNumber, linksTo, role, sourceName }], links: [{ to, many, field }] }`.
   `many` - following the link multiplies the rows.
 - Addresses by codes: `template/T/SHEET/TABLE`, `registry/R`, `permit/TYPE`, `permit/TYPE/TABLE`, `gas/flow`, `gas/variant`, `gas/component` (by the role of the
   registry, not by its code), `pi/CALCULATION`, `result/METHODOLOGY`. A registry behind a permit or a gas level is not shown a second time;
@@ -9429,7 +9429,8 @@ reopened, or a person leaves the approved one.
 - A table is of the last published version of its template. A result is of the version of the methodology in force today (UTC); with none in force, of the next
   one. `time = inForce` - read as of a date, also for a registry composed into a temporal one (`asOfRequired` of `GET /registries`).
 - PI: `grain` is `piEvent`, `piDay` or `piMonth`; `isKey` - a key column of the row; `unitCode` - only of results, when one methodology calculates all rows,
-  otherwise `null` = not known.
+  otherwise `null` = not known. `code` is the column of the report view (datasets); `role` is `input`, `result`, `permit` or `service`; `sourceName` is the name
+  where the value comes from: `STREAMVALUE` reads an `input` by it and none of the others.
 - Rights by kind: tables and PI calculations - either right of the endpoint; results - `Calculation.View`; registries and permits - `Registry.View` and no denial, as in
   `GET /registries` (a grant for one registry opens no list); gas - `GasComposition.View`; a denied registry hides what stands on it and the links to it. Not there and not visible give the same `found = false`.
   `notShown` counts the kinds asked for and does not depend on `text`.

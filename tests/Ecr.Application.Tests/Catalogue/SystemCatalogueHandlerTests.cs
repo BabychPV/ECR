@@ -46,7 +46,7 @@ public sealed class SystemCatalogueHandlerTests
         _store.DetailsAsync(Arg.Any<IReadOnlyCollection<CatalogueEntry>>(), Arg.Any<CancellationToken>()).Returns(new Dictionary<string, CatalogueDetail>
         {
             ["registry/R"] = new(
-                [new CatalogueFieldDto("PERMIT", new CatalogueNames("Permit", "Permit", "Permit"), "Lookup", null, false, null, "permit/P")],
+                [new CatalogueFieldDto("PERMIT", new CatalogueNames("Permit", "Permit", "Permit"), "Lookup", null, false, null, "permit/P", null, null)],
                 [new CatalogueLinkDto("permit/P", false, "PERMIT")]),
         });
         Person(new AccessBuilder().Permission("Calculation.View").Permission("Registry.View").Deny(ResourceKind.Registry, DeniedRegistry));
