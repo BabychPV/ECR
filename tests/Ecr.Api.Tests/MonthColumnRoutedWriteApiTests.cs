@@ -202,6 +202,111 @@ public sealed class MonthColumnRoutedWriteApiTests(SqlServerFixture sql)
         Assert.Equal([(202611, 4m)], await StoredAsync(s, "M11").ConfigureAwait(true));
     }
 
+    // ── F410: a cell that already holds the value is no change ──
+
+    /// <summary>
+    /// Cells of other months are saved with the value they hold: no row gets a new version, nothing is journalled, and nobody is told that the sheet was
+    /// updated. A real change beside them leaves the rows of the months it does not touch alone, and names the person.
+    /// </summary>
+    /// <remarks>Mutation: let the owner's rows be touched without a look at what they hold - the version of November and the message without a name are red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F410")]
+    public async Task An_unchanged_cell_of_another_month_is_no_change_and_a_real_one_names_the_person()
+    {
+        var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(true);
+        await HoldAsync(s, 202611, "M11", 7m).ConfigureAwait(true);
+        await HoldAsync(s, 202601, "PLAIN", 5m).ConfigureAwait(true);
+        var other = await AnotherPersonAsync(s).ConfigureAwait(true);
+        var (app, client) = await BootAsync(s, flag: true).ConfigureAwait(true);
+        using var _ = app;
+        using var __ = client;
+        using var otherClient = app.CreateClient();
+        using (var login = await otherClient.PostAsJsonAsync(
+            new Uri("/api/v1/login/local", UriKind.Relative), new { userName = other, password = Password }).ConfigureAwait(true))
+        {
+            Assert.True(login.IsSuccessStatusCode, app.ErrorsText);
+        }
+
+        int[] months = [202601, Oct, 202611];
+        var before = await VersionsAsync().ConfigureAwait(true);
+        var markers = new Dictionary<int, string>();
+        foreach (var month in months)
+        {
+            markers[month] = (await ChangesAsync(otherClient, s, month, since: null).ConfigureAwait(true)).GetProperty("marker").GetString()!;
+        }
+
+        var body = await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, Oct, ("M11", 7m), ("PLAIN", 5m))).ConfigureAwait(true);
+
+        Assert.Equal(before, await VersionsAsync().ConfigureAwait(true));
+        Assert.Contains(before[1], body, StringComparison.Ordinal);
+        Assert.Empty(await AuditPeriodsAsync(s, "M11").ConfigureAwait(true));
+        foreach (var month in months)
+        {
+            var told = await ChangesAsync(otherClient, s, month, markers[month]).ConfigureAwait(true);
+            Assert.False(told.GetProperty("changed").GetBoolean(), $"{month}: {told}");
+        }
+
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(client, s, Oct, ("M10", 3m), ("M11", 7m))).ConfigureAwait(true);
+
+        var after = await VersionsAsync().ConfigureAwait(true);
+        Assert.Equal((before[0], before[2]), (after[0], after[2]));
+        Assert.NotEqual(before[1], after[1]);
+        foreach (var month in months)
+        {
+            var told = await ChangesAsync(otherClient, s, month, markers[month]).ConfigureAwait(true);
+            Assert.True(told.GetProperty("changed").GetBoolean(), $"{month}: {told}");
+            Assert.Contains(s.UserName, told.ToString(), StringComparison.Ordinal);
+        }
+
+        async Task<string[]> VersionsAsync()
+        {
+            var versions = new List<string>();
+            foreach (var month in months)
+            {
+                versions.Add(await RowVersionAsync(s, month).ConfigureAwait(false));
+            }
+
+            return [.. versions];
+        }
+    }
+
+    /// <summary>A stored value that no journal knows of, so only the save itself can name somebody.</summary>
+    private static async Task HoldAsync(Scenario s, int period, string alias, decimal value)
+    {
+        await using var db = s.Builder.CreateContext();
+        db.CellValues.Add(new CellValue(
+            new CellAddress(new PeriodKey(period), s.Others[period].RowIds[0], s.ColumnIds[alias]), s.Doc.TableDefId, new CellValueData { ValueNumeric = value }));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
+    /// <summary>A second user with the role of the first one.</summary>
+    private static async Task<string> AnotherPersonAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        var role = await db.RoleAssignments.Where(a => db.Users.Any(u => u.Id == a.UserId && u.UserName == s.UserName))
+            .Select(a => a.RoleId).SingleAsync().ConfigureAwait(false);
+        var name = $"q17o_{Guid.NewGuid():N}"[..20];
+        var user = new User(name, name, AuthProvider.Local);
+        user.SetPassword(new PasswordHasher().Hash(Password));
+        db.Users.Add(user);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        db.RoleAssignments.Add(new RoleAssignment(role, user.Id, null));
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return name;
+    }
+
+    private static async Task<JsonElement> ChangesAsync(HttpClient client, Scenario s, int period, string? since)
+    {
+        var query = since is null ? string.Empty : $"&since={Uri.EscapeDataString(since)}";
+        using var response = await client.GetAsync(new Uri(
+            $"/api/v1/documents/{s.Doc.DocumentId}/sheets/{s.Doc.SheetDefId}/changes?periodKey={period}{query}", UriKind.Relative)).ConfigureAwait(false);
+        var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
+        Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {text}");
+        return JsonDocument.Parse(text).RootElement.Clone();
+    }
+
     // ── 18. Не-місячний з 202610 → у якорі; 202603 бачить те саме ──
 
     [Fact]
