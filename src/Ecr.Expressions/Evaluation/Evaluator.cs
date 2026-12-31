@@ -912,6 +912,11 @@ public sealed class Evaluator(
             return Ifs(node.Arguments, context, budget);
         }
 
+        if (string.Equals(node.Name, RegistryForms.IfAbsent, StringComparison.Ordinal))
+        {
+            return IfAbsent(node.Arguments, context, budget);
+        }
+
         var args = new List<ExpressionValue>(node.Arguments.Count);
         foreach (var argument in node.Arguments)
         {
@@ -930,6 +935,23 @@ public sealed class Evaluator(
         }
 
         return Functions.MethodologyFunctions.Invoke(node.Name, args, arithmetic, context);
+    }
+
+    /// <summary>
+    /// <c>IfAbsent(value, other)</c>: the other value where the source is absent for a known cause (<see cref="RegistryMiss.IsAbsence"/>). Every
+    /// other error goes on: a missing constant, two rows for one key, a broken reference, a division by zero.
+    /// </summary>
+    private ExpressionValue IfAbsent(IReadOnlyList<AstNode> args, IEvaluationContext context, EvaluationBudget budget)
+    {
+        if (args.Count != 2)
+        {
+            return ExpressionValue.Error(ExpressionErrors.BadValue);
+        }
+
+        var value = EvaluateScalar(args[0], context, ExpressionDialect.Methodology, budget);
+        return value.Miss is { IsAbsence: true }
+            ? EvaluateScalar(args[1], context, ExpressionDialect.Methodology, budget)
+            : value;
     }
 
     /// <summary>

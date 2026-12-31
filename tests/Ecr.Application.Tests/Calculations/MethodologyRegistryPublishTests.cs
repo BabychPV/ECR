@@ -866,13 +866,15 @@ public sealed partial class MethodologyRegistryPublishTests
     private static void SetId(Entity<int> entity, int id)
         => typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(entity, id);
 
-    private static AccessProfile Profile() => new()
+    private static AccessProfile Profile(bool viewsRegistries = false) => new()
     {
         OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p",
         UserId = Reviewer,
         SecurityStamp = "s",
-        Permissions = new HashSet<string>(StringComparer.Ordinal) { "Calculation.Publish" },
+        Permissions = viewsRegistries
+            ? new HashSet<string>(StringComparer.Ordinal) { "Calculation.Publish", "Registry.View" }
+            : new HashSet<string>(StringComparer.Ordinal) { "Calculation.Publish" },
         Grants = new Dictionary<string, GrantLevel>(),
         Denies = new HashSet<string>(),
         RoleIds = new HashSet<int>(),

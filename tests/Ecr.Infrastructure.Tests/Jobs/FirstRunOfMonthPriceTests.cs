@@ -28,28 +28,57 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
 
     private static readonly string[] Tables = ["doc.TableInstance", "doc.TableRow", "doc.CellValue", "wf.ApprovalState"];
 
+    /// <summary>Where the numbers of the formula are. All but the first: the run is one of May, and May itself holds nothing.</summary>
+    public enum Kept
+    {
+        /// <summary>In the month of the run.</summary>
+        InTheMonth,
+
+        /// <summary>In January, in a common column of a year template: May shows them.</summary>
+        OnceAYear,
+
+        /// <summary>In January of a template of single months: they are not of May and are not read.</summary>
+        InJanuaryAlone,
+
+        /// <summary>In the column of January of a year template: they are not of May and are not read.</summary>
+        InTheColumnOfJanuary,
+    }
+
     /// <summary>Many small documents, and a few with tables far larger than the own one.</summary>
     /// <param name="documents">Other documents with the same month, table and approval.</param>
     /// <param name="rows">Rows of each.</param>
     /// <param name="calculated">The own sheet has numbers of the formula: the look finds one. Without them it goes through all rows.</param>
+    /// <param name="kept">Where the numbers are.</param>
+    /// <param name="everyVersion">The switch of the installation: tables with months in columns keep the common columns once a year in every template.</param>
     /// <remarks>Mutation: take the seeks of the rows and the cells away - all cases but 20 documents without a match are red.</remarks>
     [Theory]
     [InlineData(2_000, 10, true)]
     [InlineData(2_000, 10, false)]
     [InlineData(20, 1_000, true)]
     [InlineData(20, 1_000, false)]
+    [InlineData(2_000, 10, true, Kept.InTheMonth, true)]
+    [InlineData(2_000, 10, false, Kept.InTheMonth, true)]
+    [InlineData(2_000, 10, true, Kept.OnceAYear)]
+    [InlineData(2_000, 10, false, Kept.OnceAYear)]
+    [InlineData(2_000, 10, true, Kept.OnceAYear, true)]
+    [InlineData(2_000, 10, false, Kept.OnceAYear, true)]
+    [InlineData(2_000, 10, true, Kept.InJanuaryAlone)]
+    [InlineData(2_000, 10, true, Kept.InJanuaryAlone, true)]
+    [InlineData(2_000, 10, true, Kept.InTheColumnOfJanuary)]
+    [InlineData(2_000, 10, true, Kept.InTheColumnOfJanuary, true)]
     [Trait("Requirement", "F398")]
-    public async Task Other_documents_of_the_month_add_nothing(int documents, int rows, bool calculated)
+    public async Task Other_documents_of_the_month_add_nothing(int documents, int rows, bool calculated, Kept kept = Kept.InTheMonth, bool everyVersion = false)
     {
         var approved = new DateTime(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync(rowCount: OwnRows);
+        await builder.AddPeriodAsync(document, new PeriodKey(document.PeriodKey.Value + 4));
         await using var db = builder.CreateContext();
         db.Database.SetCommandTimeout(300);
         try
         {
             await using var undone = await db.Database.BeginTransactionAsync();
-            var run = await SeedAsync(db, document, approved, calculated);
+            var run = await SeedAsync(db, document, approved, calculated, kept);
             await StatisticsAsync(db, "UPDATE STATISTICS {0} WITH FULLSCAN, NORECOMPUTE;");
             var alone = await PriceAsync("alone");
             await AddOthersAsync(db, document, documents, rows);
@@ -65,6 +94,11 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
                 Math.Max(old, Math.Max(fresh, wrong)) <= alone + Allowed,
                 $"alone {alone}, others: old {old}, fresh {fresh}, estimate of one row {wrong}; allowed {alone + Allowed}");
 
+            // The statement without the rows of January; with them it is at least three pages more for each row.
+            const long WithoutRows = 350;
+            var ofMay = kept is Kept.InTheMonth or Kept.OnceAYear;
+            Assert.True(ofMay || Math.Max(alone, Math.Max(old, fresh)) <= WithoutRows, $"alone {alone}, others: old {old}, fresh {fresh}; allowed {WithoutRows}");
+
             async Task<long> PriceAsync(string when)
             {
                 var watch = new Stopwatch();
@@ -72,12 +106,12 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
                 var (pages, since) = await PagesOf.SmallestAsync(db, async () =>
                 {
                     watch.Restart();
-                    await PartialRunInheritance.ApplyAsync(db, run, null, partial: true, null, null, CancellationToken.None);
+                    await PartialRunInheritance.ApplyAsync(db, run, null, partial: true, null, null, CancellationToken.None, everyVersion);
                     fastest = Math.Min(fastest, watch.Elapsed.TotalMilliseconds);
                     return await db.CalculationRuns.Where(r => r.Id == run).Select(r => r.FullAsOfUtc).SingleAsync();
                 });
-                output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{documents} x {rows}, match {calculated}, {when}: {pages} pages, {fastest:F1} ms"));
-                Assert.Equal(calculated ? approved : null, since);
+                output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{documents} x {rows}, {kept}, switch {everyVersion}, match {calculated}, {when}: {pages} pages, {fastest:F1} ms"));
+                Assert.Equal(calculated && (kept is Kept.InTheMonth or Kept.OnceAYear) ? approved : null, since);
                 return pages;
             }
         }
@@ -88,7 +122,7 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
     }
 
     /// <summary>An approved sheet with a formula that reads a registry changed after the approval, and the first run of the month.</summary>
-    private static async Task<long> SeedAsync(EcrDbContext db, TestDocument document, DateTime approved, bool calculated)
+    private static async Task<long> SeedAsync(EcrDbContext db, TestDocument document, DateTime approved, bool calculated, Kept kept)
     {
         var registry = new RegistryDef(
             EcrCode.Create($"FRP{Guid.NewGuid():N}"[..12].ToUpperInvariant()), new LocalizedText(new Dictionary<string, string> { ["en"] = "price" }), isTemporal: false);
@@ -108,13 +142,21 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
             }
         }
 
-        var state = new ApprovalState(document.DocumentId, document.SheetDefId, document.PeriodKey.Value);
+        var month = document.PeriodKey.Value + (kept == Kept.InTheMonth ? 0 : 4);
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Layout = {kept is Kept.OnceAYear or Kept.InTheColumnOfJanuary} WHERE Id = {document.TemplateVersionId}");
+        if (kept == Kept.InTheColumnOfJanuary)
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET LayoutKind = {(byte)TableLayoutKind.MonthsInColumns} WHERE Id = {document.TableDefId}");
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.ColumnDef SET IsMonthColumn = 1, MonthNumber = 1 WHERE Id = {document.ColumnDefIds[1]}");
+        }
+
+        var state = new ApprovalState(document.DocumentId, document.SheetDefId, month);
         state.Submit(1, approved);
         state.Approve(1, approved);
         var content = await new ApprovedContentStore(db).CaptureAsync(document.SheetDefId, CancellationToken.None);
         state.HoldApprovedContent(content.BindingSetId, content.RowMark);
         db.ApprovalStates.Add(state);
-        var run = new CalculationRun(document.ProjectId, document.PeriodKey.Value, null, approved.AddHours(2), document.DocumentId);
+        var run = new CalculationRun(document.ProjectId, month, null, approved.AddHours(2), document.DocumentId);
         db.CalculationRuns.Add(run);
         await db.SaveChangesAsync();
         return run.Id;

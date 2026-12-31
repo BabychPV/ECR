@@ -53,7 +53,8 @@ internal static class ScriptSyntax
                 }
 
                 yield break;
-            case CallExpr call when string.Equals(call.Name, "IFERROR", StringComparison.OrdinalIgnoreCase):
+            case CallExpr call when string.Equals(call.Name, "IFERROR", StringComparison.OrdinalIgnoreCase)
+                                    || string.Equals(call.Name, "IFABSENT", StringComparison.OrdinalIgnoreCase):
                 for (var i = 0; i < call.Args.Count; i++)
                 {
                     yield return new ExprSite(call.Args[i], i == 0);

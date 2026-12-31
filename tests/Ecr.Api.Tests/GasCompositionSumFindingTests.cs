@@ -157,6 +157,7 @@ public sealed partial class GasCompositionSumFindingTests(SqlServerFixture sql)
     {
         using var app = new EcrApiFactory(sql);
         using var editor = await SignedInAsync(app);
+        await NewStreamAsync(editor, app); // The first stream makes the registries: alone in a new database there are none.
         string cases, composition;
         await using (var db = Context())
         {

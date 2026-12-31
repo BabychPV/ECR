@@ -36,7 +36,7 @@ public sealed class TypeChecker(Func<string, FunctionSignature?>? signatures = n
     /// </summary>
     private static readonly FrozenSet<string> EntryRefPassThrough = new[]
     {
-        "IF", "IFERROR", "IFS", "IN",
+        "IF", "IFERROR", "IFS", "IN", "IFABSENT",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>Агрегати, фільтр яких отримує попередження 21а.</summary>
@@ -405,7 +405,7 @@ public sealed class TypeChecker(Func<string, FunctionSignature?>? signatures = n
                     "expr.type.ifNeedsCondition", null, "The first argument of IF must be a condition.");
                 return IsNull(arguments[1]) ? arguments[2] : arguments[1];
 
-            case "IFERROR" when arguments.Count == 2:
+            case "IFERROR" or "IFABSENT" when arguments.Count == 2:
                 return IsNull(arguments[0]) ? arguments[1] : arguments[0];
 
             case "SUM" or "AVERAGE" or "MIN" or "MAX" or "PRODUCT" or "ROUND" or "ABS" or "SUMIF":

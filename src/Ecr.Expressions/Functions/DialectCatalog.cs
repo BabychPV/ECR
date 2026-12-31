@@ -150,6 +150,9 @@ public static class DialectCatalog
         new("REGMAX", 3, 3, false, ExpressionValueType.Null),
         new("REGCOUNT", 2, 2, false, ExpressionValueType.Number),
 
+        // F400: the second value only where the source of the first is absent for a cause of the closed list (RegistryMissCause).
+        new(Ecr.Expressions.Evaluation.RegistryForms.IfAbsent, 2, 2, false, ExpressionValueType.Null),
+
         // ✎ hse400-direct-ref P1 (людина 30.11, P-1130-HSE400-DIRECT): значення документа-джерела свого проєкту —
         // DOCVALUE("HSE400", таблиця, рядок); рік/місяць — з періоду прогону (`period.Year`/`period.Month` скрипта).
         new(Ecr.Expressions.Evaluation.SourceDocumentForms.Name, 3, 3, false, ExpressionValueType.Number),
@@ -338,7 +341,7 @@ public static class DialectCatalog
     private static readonly HashSet<string> LegacyCompatibleRegistryFunctions = new(StringComparer.Ordinal)
     {
         "REGFIND", "REGONE", "REGFIELD", "REGSUM", "REGAVG", "REGMIN", "REGMAX", "REGCOUNT",
-        "CURRENT_SUBSTANCE", "SUBSTANCE_APPLICABLE",
+        "CURRENT_SUBSTANCE", "SUBSTANCE_APPLICABLE", Ecr.Expressions.Evaluation.RegistryForms.IfAbsent,
 
         // ✎ 2026-11-11 (AN-165): CONTAINS — текстова перевірка для вибору гілки легасі-методологій Land
         // (C11_01 — Legacy); від decimal не залежить.

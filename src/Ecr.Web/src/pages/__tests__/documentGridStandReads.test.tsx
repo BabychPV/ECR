@@ -1,10 +1,21 @@
-import { expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, expect, it, vi } from 'vitest';
 import { render, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import { queryKeys } from '@/api/queryKeys';
 import { ensureRows, findLoadedRow } from '@/features/grid/paging/pageCache';
+
+const page = window as unknown as { __standFetchInstalled?: boolean; __standUnanswered?: string[] };
+
+/** The page puts its server over `fetch` once per window. Left from the test before, the flag gives the next one no server (shuffle, seed 32727). */
+const noStandServer = () => {
+  vi.unstubAllGlobals();
+  page.__standFetchInstalled = false;
+  page.__standUnanswered = [];
+};
+beforeEach(noStandServer);
+afterEach(noStandServer);
 
 /**
  * The stand page of the grid is its own server. A read it does not answer goes to the real API of the e2e stand, comes back as 401 and takes
@@ -36,7 +47,6 @@ it('a long table on the stand page: every read of the grid is answered by the pa
   // One that is missing here is named and does not lead to the login; what the real API answers (texts) comes through.
   const login = new Response('{}', { status: 401 });
   vi.stubGlobal('fetch', async (input: string) => (input.includes('missing') ? login : new Response('{"a":1}', { status: 200 })));
-  const page = window as unknown as { __standFetchInstalled?: boolean; __standUnanswered?: string[] };
   page.__standFetchInstalled = false;
   render(<MantineProvider><QueryClientProvider client={new QueryClient()}><MemoryRouter><DocumentGridGateStandPage /></MemoryRouter></QueryClientProvider></MantineProvider>).unmount();
   page.__standUnanswered = [];
@@ -49,9 +59,6 @@ it('a long table on the stand page: every read of the grid is answered by the pa
 it('a small table on the stand page: a stale row is read by its key, and the loaded page stays', { timeout: 60_000 }, async () => {
   window.history.replaceState(null, '', '/_key-commit-gate/document?calc=1');
   vi.stubGlobal('fetch', async () => new Response('{}', { status: 401 }));
-  const page = window as unknown as { __standFetchInstalled?: boolean; __standUnanswered?: string[] };
-  page.__standFetchInstalled = false;
-  page.__standUnanswered = [];
   const { DocumentGridGateStandPage } = await import('../DocumentGridGateStandPage');
   const client = new QueryClient();
   const at = { tableInstanceId: 9_001, periodKey: 202_609 };

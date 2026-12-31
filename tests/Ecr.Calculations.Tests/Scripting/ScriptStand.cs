@@ -72,7 +72,7 @@ internal sealed class ScriptStand
         ["one"] = 4,
     };
 
-    private readonly IMethodologyStore _store = Substitute.For<IMethodologyStore>();
+    private readonly IMethodologyStore _store = Substitute.For<IMethodologyStore, IRunSwitchReader>();
     private readonly Dictionary<string, byte?> _outputScales = new(StringComparer.OrdinalIgnoreCase);
     private readonly ICalculationResultStore _results = Substitute.For<ICalculationResultStore>();
     private readonly ScriptRunContext _run = new();
@@ -81,6 +81,7 @@ internal sealed class ScriptStand
     private ScriptCalculationModule? _module;
     private IRowStore? _rows;
     private IMetadataCache? _metadata;
+    private MethodologyResolver? _resolver;
     private CalculationInputBuilder? _inputBuilder;
     private int _nextColumnId = 100;
 
@@ -89,7 +90,12 @@ internal sealed class ScriptStand
         Text = text;
         Mode = mode;
         Methodology = Descriptor(mode);
+        ((IRunSwitchReader)_store).ReadRunSwitchesAsync(Arg.Any<long>(), Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(_ => new RunSwitches([], HiddenOwners));
     }
+
+    /// <summary>What a run of the document of the stand knows about hidden owners.</summary>
+    public Ecr.Application.Calculations.HiddenOwnerRules HiddenOwners { get; set; } = Ecr.Application.Calculations.HiddenOwnerRules.Off;
 
     public string Text { get; private set; }
 
@@ -280,7 +286,7 @@ internal sealed class ScriptStand
 
         var inputBuilder = new CalculationInputBuilder(cells, metadata, rows);
         (_rows, _metadata, _inputBuilder) = (rows, metadata, inputBuilder);
-        var resolver = new MethodologyResolver(_store, cells, rows);
+        var resolver = _resolver = new MethodologyResolver(_store, cells, rows);
         Selector = new ScriptRowSelector(resolver, metadata);
 
         var registries = Substitute.For<IRegistryStore>();
@@ -366,7 +372,8 @@ internal sealed class ScriptStand
 
         return new ScriptPreviewRunner(
             drafts, [module], Selector, _inputBuilder!, _rows!, _metadata!,
-            new Ecr.Application.Calculations.Scripting.ScriptSourceCompiler(drafts, _store))
+            new Ecr.Application.Calculations.Scripting.ScriptSourceCompiler(drafts, _store),
+            _resolver!)
         {
             PreviewEvaluationSteps = previewSteps ?? ScriptPreviewRunner.MaxPreviewEvaluationSteps,
         };

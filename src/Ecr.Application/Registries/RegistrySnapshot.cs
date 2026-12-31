@@ -63,13 +63,22 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
     private readonly Dictionary<string, RegistryData> _registries;
     private readonly Dictionary<long, EntryData> _entries;
     private readonly Dictionary<string, int> _unitIdsByCode;
+    private readonly Dictionary<long, HiddenData> _hidden;
+    private readonly Dictionary<int, string> _codes;
+
+    /// <summary>Hidden parts by owner: made when a sum first finds nothing.</summary>
+    private readonly Lazy<ILookup<long, long>> _hiddenParts;
 
     private RegistrySnapshot(
         Dictionary<string, RegistryData> registries,
         Dictionary<long, EntryData> entries,
-        Dictionary<string, int> unitIdsByCode)
+        Dictionary<string, int> unitIdsByCode,
+        Dictionary<long, HiddenData> hidden)
     {
+        _hidden = hidden;
+        _hiddenParts = new(() => hidden.Where(h => h.Value.OwnerId is not null).ToLookup(h => h.Value.OwnerId!.Value, h => h.Key));
         _registries = registries;
+        _codes = registries.Values.ToDictionary(r => r.Id, r => r.Code);
         _entries = entries;
         _unitIdsByCode = unitIdsByCode;
     }
@@ -78,7 +87,8 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
     public static RegistrySnapshot Empty { get; } = new(
         new Dictionary<string, RegistryData>(StringComparer.OrdinalIgnoreCase),
         new Dictionary<long, EntryData>(),
-        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase));
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
+        new Dictionary<long, HiddenData>());
 
     /// <summary>Кількість записів, видимих у знімку (усіх довідників).</summary>
     public int EntryCount => _entries.Count;
@@ -114,12 +124,26 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
         // 1. Власна видимість запису — умова пікера.
         var resolver = new RegistryResolver();
         var candidates = new Dictionary<long, RegistryEntry>();
+        var hidden = new Dictionary<long, HiddenData>();
         foreach (var entry in entries)
         {
-            if (byId.ContainsKey(entry.RegistryDefId) && resolver.IsSelectable(entry, businessDate))
+            if (!byId.TryGetValue(entry.RegistryDefId, out var registry))
+            {
+                continue;
+            }
+
+            if (resolver.IsSelectable(entry, businessDate))
             {
                 candidates[entry.Id] = entry;
+                continue;
             }
+
+            // Only what a reason needs: of the values of a hidden entry the owner alone is kept.
+            var cause = !entry.IsActive || entry.IsDeleted ? RegistryMissCause.Draft
+                : entry.ValidFrom > businessDate ? RegistryMissCause.NotYet
+                : RegistryMissCause.Ended;
+            hidden[entry.Id] = new HiddenData(new RegistryHidden(registry.Code, entry.Code, cause, entry.ValidFrom, entry.ValidTo), null, registry.Composition?.Id);
+            registry.HasHidden = true;
         }
 
         var valuesByEntry = new Dictionary<long, Dictionary<int, RegistrySnapshotValue>>();
@@ -133,6 +157,12 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
 
             if (!candidates.ContainsKey(value.EntryId))
             {
+                // Of a hidden entry only the owner above it: that one may have been hidden earlier.
+                if (hidden.TryGetValue(value.EntryId, out var known) && value.RefEntryId is { } above && known.OwnerFieldId == value.FieldDefId)
+                {
+                    hidden[value.EntryId] = known with { OwnerId = above };
+                }
+
                 continue;
             }
 
@@ -162,6 +192,20 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
                     : null;
                 return (true, parent);
             });
+
+        // A part hidden by its owner: the owner says why.
+        foreach (var entry in candidates.Values.Where(e => !isVisible(e.Id)))
+        {
+            var registry = byId[entry.RegistryDefId];
+            registry.HasHidden = true;
+            if (registry.Composition is { } link && valuesByEntry.TryGetValue(entry.Id, out var own)
+                && own.TryGetValue(link.Id, out var value) && value.RefEntryId is { } owner)
+            {
+                // In force itself: its days count too, together with those of the owner.
+                hidden[entry.Id] = new HiddenData(
+                    new RegistryHidden(registry.Code, entry.Code, RegistryMissCause.Unknown, entry.ValidFrom, entry.ValidTo), owner, null);
+            }
+        }
 
         var visible = new Dictionary<long, EntryData>();
         foreach (var entry in candidates.Values
@@ -207,7 +251,7 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
             byCode[registry.Code] = registry;
         }
 
-        return new RegistrySnapshot(byCode, visible, unitIdsByCode);
+        return new RegistrySnapshot(byCode, visible, unitIdsByCode, hidden);
     }
 
     /// <inheritdoc />
@@ -328,6 +372,52 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
     /// <inheritdoc />
     public string? RegistryOf(long entryId) => _entries.TryGetValue(entryId, out var entry) ? entry.Registry.Code : null;
 
+    /// <inheritdoc />
+    public RegistryHidden? HiddenAs(long entryId)
+    {
+        // The chain of owners has no circle in good data; the set guards against bad data.
+        var chain = new List<RegistryHidden>();
+        var seen = new HashSet<long>();
+        for (long? next = entryId; next is { } id && seen.Add(id) && _hidden.TryGetValue(id, out var found); next = found.OwnerId)
+        {
+            chain.Add(found.Self);
+        }
+
+        if (chain.TrueForAll(link => link.Cause == RegistryMissCause.Unknown))
+        {
+            return null;
+        }
+
+        RegistryHidden? above = null;
+        for (var i = chain.Count - 1; i >= 0; i--)
+        {
+            above = chain[i] with { Above = above };
+        }
+
+        return above;
+    }
+
+    /// <inheritdoc />
+    public bool HasHidden(string registryCode) => _registries.TryGetValue(registryCode, out var registry) && registry.HasHidden;
+
+    /// <inheritdoc />
+    public bool IsOwnerField(string registryCode, string fieldCode)
+        => _registries.TryGetValue(registryCode, out var registry)
+           && registry.Fields.TryGetValue(fieldCode, out var field)
+           && field.IsComposition;
+
+    /// <inheritdoc />
+    public string? TargetOf(string registryCode, string fieldCode)
+        => _registries.TryGetValue(registryCode, out var registry)
+           && registry.Fields.TryGetValue(fieldCode, out var field)
+           && field is { DataType: CellDataType.Lookup, TargetId: { } target }
+            ? _codes.GetValueOrDefault(target)
+            : null;
+
+    /// <inheritdoc />
+    public IReadOnlyList<RegistryHidden> HiddenPartsOf(long ownerId)
+        => [.. _hiddenParts.Value[ownerId].Order().Select(HiddenAs).OfType<RegistryHidden>()];
+
     /// <summary>Значення виразу → типізована частина ключа для <see cref="RegistryKeyNormalizer"/>.</summary>
     /// <returns>
     /// <c>false</c> — тип не приводиться; <c>true</c> з <paramref name="part"/> = <c>null</c> —
@@ -368,8 +458,11 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
         }
     }
 
+    /// <summary>A hidden entry: hidden by itself, or by the owner it is a part of.</summary>
+    private sealed record HiddenData(RegistryHidden Self, long? OwnerId, int? OwnerFieldId);
+
     /// <summary>Поле довідника в знімку.</summary>
-    private sealed record FieldData(int Id, string Code, CellDataType DataType, bool IsComposition);
+    private sealed record FieldData(int Id, string Code, CellDataType DataType, bool IsComposition, int? TargetId);
 
     /// <summary>Видимий запис: код, довідник, значення за id поля.</summary>
     private sealed record EntryData(
@@ -388,13 +481,15 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
 
         public RegistryData(RegistryDef registry, RegistryKeyDef? primaryKey)
         {
+            Id = registry.Id;
             Code = registry.Code;
             Fields = registry.Fields
                 .Select(f => new FieldData(
                     f.Id,
                     f.Code,
                     f.DataType,
-                    f.DataType == CellDataType.Lookup && f.RelationKind == RegistryRelationKind.Composition))
+                    f.DataType == CellDataType.Lookup && f.RelationKind == RegistryRelationKind.Composition,
+                    f.RefRegistryDefId))
                 .ToDictionary(f => f.Code, StringComparer.OrdinalIgnoreCase);
             var byFieldId = Fields.Values.ToDictionary(f => f.Id);
 
@@ -419,7 +514,11 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
             }
         }
 
+        public int Id { get; }
+
         public string Code { get; }
+
+        public bool HasHidden { get; set; }
 
         public Dictionary<string, FieldData> Fields { get; }
 

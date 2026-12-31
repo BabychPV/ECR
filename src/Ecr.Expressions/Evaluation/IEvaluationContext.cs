@@ -86,6 +86,10 @@ public interface IEvaluationContext
     /// </remarks>
     public IRegistrySnapshot? Registries => null;
 
+    /// <summary>What a named value was given once and for all, as it is written; <c>null</c> - not known, or it was given more than once.</summary>
+    /// <param name="name">Name.</param>
+    public Ast.AstNode? StandsFor(string name) => null;
+
     /// <summary>
     /// Код речовини ПОТОЧНОГО проходу методології (<c>CURRENT_SUBSTANCE()</c>);
     /// <c>null</c> — прохід без речовини (формула рівня рядка, версія без складу речовин)

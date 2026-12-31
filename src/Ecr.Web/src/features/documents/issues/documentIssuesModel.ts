@@ -232,6 +232,8 @@ export interface IssueSources {
   readonly compositions?: readonly IssueItem[];
   /** Approved months whose inputs have changed since (`approvedMonthIssues`). */
   readonly approvedMonths?: readonly IssueItem[];
+  /** How numbers came about that were given all the same (`registryNoteIssues`). */
+  readonly registryNotes?: readonly IssueItem[];
   /**
    * ✎ P-1204-ISSUES-FINAL (issues-dedup-gates AC-4): freshness of calculation problems (`calcFreshnessOf`). `pending` — recalculation
    * is running or waiting after an edit: "results are stale" with a manual "Recalculate" is then not shown (the recalculation itself
@@ -919,12 +921,12 @@ export function buildDocumentIssues(sources: IssueSources): DocumentIssues {
     items.push({ ...item, order: order(item.sheetKey === null ? null : (sheets.get(item.sheetKey) ?? null), 'waiting', 'warning') });
   }
 
-  for (const item of [...(sources.retired ?? []), ...(sources.compositions ?? []), ...(sources.approvedMonths ?? [])]) items.push({ ...item, order: order(null, 'source', 'warning') });
+  for (const item of [...(sources.retired ?? []), ...(sources.compositions ?? []), ...(sources.approvedMonths ?? []), ...(sources.registryNotes ?? [])]) items.push({ ...item, order: order(null, 'source', 'warning') });
 
   items.sort((a, b) => a.order - b.order || a.problem.localeCompare(b.problem));
 
   // D-616: the list of documents does not count these, so the panel does not either.
-  const uncounted = new Set([...(sources.retired ?? []), ...(sources.approvedMonths ?? [])].map((item) => item.id));
+  const uncounted = new Set([...(sources.retired ?? []), ...(sources.approvedMonths ?? []), ...(sources.registryNotes ?? [])].map((item) => item.id));
   const isNoted = (item: IssueItem): boolean => item.causeKind === 'sourceChanged' || uncounted.has(item.id);
 
   // One place — nothing to expand: the item itself names the row (and column).

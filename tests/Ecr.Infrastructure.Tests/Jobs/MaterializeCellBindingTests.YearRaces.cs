@@ -258,6 +258,45 @@ public sealed partial class MaterializeCellBindingTests
     }
 
     /// <summary>
+    /// The person comes later still: the write of March has read January and is about to put its number there. The job plans again: an emptied cell is filled and
+    /// the journal says that it was empty; a number that was typed stays.
+    /// </summary>
+    /// <param name="typed">What the person types; <c>null</c> - the person empties the cell.</param>
+    /// <remarks>Mutation: no expected values for a source in <c>PatchCellsHandler.RouteForeignOwnersAsync</c> - the journal says 744 where the cell was empty.</remarks>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(5)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "coord-b25-other-month-noop")]
+    public async Task What_a_person_does_after_the_write_of_another_month_has_read_the_cell_is_seen(int? typed)
+    {
+        var stand = await YearLayoutStandAsync(yearLayout: true, documents: 1, months: 3);
+        await using var cleanup = stand;
+        var column = stand.Chain.ColumnDefIds[1];
+        var field = await stand.LegacyMapAsync(column);
+        var march = Local2026.AddMonths(2);
+        await stand.PointsAsync(march, 31 * 24, _ => 1m, field);
+        var meanwhile = new Meanwhile();
+        await using var provider = await YearProviderAsync(s => Interrupt<ICellStore>(s, nameof(ICellStore.ApplyBatchAsync), meanwhile));
+        await RunMonthAsync(provider, stand, 3);
+        Assert.Equal([(202601, column, 744m)], await NumbersAsync(stand));
+
+        await stand.PointsAsync(march.AddDays(6).AddMinutes(30), 10, _ => 1m, field);
+        meanwhile.Next = () => typed is { } number
+            ? TypeOverAsync(stand, stand.Chain.TableInstanceId, column, bindingId: null, number)
+            : EmptyAsync(stand, column, string.Empty);
+        await RunMonthAsync(provider, stand, 3);
+
+        Assert.Equal(1, meanwhile.Ran);
+        Assert.Equal([(202601, column, typed ?? 754m)], await NumbersAsync(stand));
+        var journal = await stand.Db.Database.SqlQuery<string>(
+            $"SELECT CONCAT(Origin, N' ', OldValue) AS Value FROM aud.CellChange WHERE DocumentId = {stand.Chain.DocumentId} AND ColumnDefId = {column} ORDER BY Id")
+            .ToListAsync();
+        Assert.Equal(typed is null ? "Integration" : "UserEdit 744", journal[^1].TrimEnd());
+    }
+
+    /// <summary>
     /// The same race when more than an hour goes by between the plan of the job and its commit (a queue of locks, a large batch): the person typed after the
     /// plan, but an hour and a half before the commit.
     /// </summary>

@@ -117,6 +117,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "G10: the submitted sheets a run has changed, the original and each copy with its own state and its own entry (SheetCopyId in the key)",
         ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.PermitRows.cs"] = "OriginalOnly",
+        ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.Windows.cs"] = "originals only (SheetCopyId IS NULL): row windows are not read into a copy",
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.SharedValues.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs"] =
             "огляд b11 №3: обраний документ-джерело зв'язки за рік — лише екземпляри оригіналу (SheetCopyId = NULL), як DocumentSourceStore",
@@ -146,6 +147,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "The instance comes from the task (OriginalOnly); a sheet returned to work, a copy too, only leads to one more fold",
         ["src/Ecr.Infrastructure/Jobs/RowWindowFetchJob.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/EmptiedWindowCells.cs"] = "originals only (SheetCopyId IS NULL): row windows are not read into a copy",
+        ["src/Ecr.Infrastructure/Jobs/RowWindowRefetchJob.cs"] = "originals only (SheetCopyId IS NULL): row windows are not read into a copy",
         ["src/Ecr.Infrastructure/Persistence/RowWindowMapStore.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Persistence/MonthlyEventTablesReader.cs"] =
             "F337: the months of the originals only (SheetCopyId == null): events are not written into a copy",
