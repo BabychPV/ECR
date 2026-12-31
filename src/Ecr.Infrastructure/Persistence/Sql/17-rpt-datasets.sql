@@ -948,7 +948,9 @@ BEGIN
             BREAK;
         END
         IF @shape = 4   -- no project, no document, no month; the row is the permit, so its entry is the id of the row: without a key a page of rows is not a fixed one
+                        -- The status tells a draft (0) from an active permit (2, the number of an approved sheet), whether the author maps a column for it or not.
             SET @svcList = STUFF((SELECT CASE WHEN s.Name = N'_RowId' THEN N', CAST(s.[_EntryId] AS bigint) AS [_RowId]'
+                                              WHEN s.Name = N'_Status' THEN N', CAST(CASE s.[_IsActive] WHEN 1 THEN 2 ELSE 0 END AS tinyint) AS [_Status]'
                                               ELSE N', CAST(NULL AS ' + s.SqlType + N') AS ' + QUOTENAME(s.Name) END
                                     FROM @svc AS s
                                    ORDER BY s.Ord

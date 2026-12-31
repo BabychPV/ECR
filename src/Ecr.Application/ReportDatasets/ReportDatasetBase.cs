@@ -192,8 +192,8 @@ internal static class ReportDatasetBaseRules
         result.Add(new DatasetDiagnostic(
             DatasetDiagnosticLevel.Info,
             "rds.check.baseNoProject",
-            $"Source {ordinal}: its rows belong to no project and no month and have no status and no archive mark. A report that filters by "
-            + "one of these does not show them.",
+            $"Source {ordinal}: its rows belong to no project and no month and have no archive mark; their status is 0 for a draft and 2 for an active entry. A report that filters by "
+            + "project, month or archive mark does not show them.",
             ordinal));
         return true;
     }

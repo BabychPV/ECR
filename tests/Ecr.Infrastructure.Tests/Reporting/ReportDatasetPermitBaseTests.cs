@@ -94,6 +94,7 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
         }
     }
 
+    /// <remarks>Mutation: <c>_Status</c> of a permit empty again - a report could not tell a draft from an active permit.</remarks>
     [Fact]
     public async Task A_row_has_the_values_of_the_permit_and_no_project_or_month_and_the_preview_is_the_view()
     {
@@ -108,8 +109,8 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
 
         Assert.Equal(
             [
-                $"current|No'current|12.5|True|2026-01-01|{HostileText}|||||||||{HostileType}",
-                $"draft|No'draft||False||{HostileText}|||||||||{HostileType}",
+                $"current|No'current|12.5|True|2026-01-01|{HostileText}||||||2|||{HostileType}",
+                $"draft|No'draft||False||{HostileText}||||||0|||{HostileType}",
             ],
             rows.Select(Line));
         Assert.Equal(
