@@ -12,6 +12,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -567,14 +568,27 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
     /// </summary>
     /// <param name="year">The template keeps the year in one document.</param>
     /// <param name="ofMonth">The column belongs to a month, so its number in January is the one of January.</param>
+    /// <param name="everyVersion">The switch of the installation: a table with months in columns keeps its common columns once a year in every template.</param>
+    /// <param name="layout">Layout of the table.</param>
+    /// <param name="type">Type of the column; the switch leaves a computed one of a template of single months in its own month.</param>
+    /// <param name="found">The number of January is one of May too.</param>
     [Theory]
-    [InlineData(true, false)]
-    [InlineData(true, true)]
-    [InlineData(false, false)]
+    [InlineData(true, false, false, TableLayoutKind.PerPeriodInstance, CellDataType.Decimal, true)]
+    [InlineData(true, false, true, TableLayoutKind.PerPeriodInstance, CellDataType.Decimal, true)]
+    [InlineData(true, false, true, TableLayoutKind.MonthsInColumns, CellDataType.Calculated, true)]
+    [InlineData(true, true, false, TableLayoutKind.PerPeriodInstance, CellDataType.Decimal, false)]
+    [InlineData(true, true, true, TableLayoutKind.MonthsInColumns, CellDataType.Decimal, false)]
+    [InlineData(false, false, false, TableLayoutKind.PerPeriodInstance, CellDataType.Decimal, false)]
+    [InlineData(false, false, true, TableLayoutKind.PerPeriodInstance, CellDataType.Decimal, false)]
+    [InlineData(false, false, false, TableLayoutKind.MonthsInColumns, CellDataType.Decimal, false)]
+    [InlineData(false, false, true, TableLayoutKind.MonthsInColumns, CellDataType.Decimal, true)]
+    [InlineData(false, false, true, TableLayoutKind.MonthsInColumns, CellDataType.Calculated, false)]
+    [InlineData(false, true, true, TableLayoutKind.MonthsInColumns, CellDataType.Decimal, false)]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "F406")]
-    public async Task The_first_run_finds_the_common_number_of_a_year_in_its_first_month(bool year, bool ofMonth)
+    public async Task The_first_run_finds_the_common_number_of_a_year_in_its_first_month(
+        bool year, bool ofMonth, bool everyVersion, TableLayoutKind layout, CellDataType type, bool found)
     {
         var arranged = await ArrangeAsync(submitSecondSheet: false, periodKey: 202605);
         var january = new PeriodKey(202601);
@@ -583,7 +597,8 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         var second = await AddFormulaOfFirstSheetAsync(arranged, registry);
         await using var db = arranged.Builder.CreateContext();
         await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Layout = {year} WHERE Id = {arranged.Document.TemplateVersionId}");
-        await db.Database.ExecuteSqlAsync($"UPDATE cfg.ColumnDef SET IsMonthColumn = {ofMonth}, MonthNumber = {(ofMonth ? 1 : (int?)null)} WHERE TableDefId = {second}");
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET LayoutKind = {(byte)layout} WHERE Id = {second}");
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.ColumnDef SET DataType = {(byte)type}, IsMonthColumn = {ofMonth}, MonthNumber = {(ofMonth ? 1 : (int?)null)} WHERE TableDefId = {second}");
         var column = await db.ColumnDefs.Where(c => c.TableDefId == second).Select(c => c.Id).SingleAsync();
         var instance = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
         db.TableInstances.Add(new TableInstance(january, instance, arranged.Document.DocumentId, second, Now));
@@ -594,9 +609,12 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         await AddCalculatedCellAsync(arranged, ofCopy, arranged.Document.TableDefId, arranged.Document.ColumnDefIds[1]);
 
         await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
-        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, at: Now.AddMinutes(3));
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.Enabled.Returns(year || everyVersion);
+        router.AllVersions.Returns(everyVersion);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, at: Now.AddMinutes(3), router: router);
 
-        int[] expected = year && !ofMonth ? [.. new[] { second, arranged.Document.TableDefId }.Order()] : [arranged.Document.TableDefId];
+        int[] expected = found ? [.. new[] { second, arranged.Document.TableDefId }.Order()] : [arranged.Document.TableDefId];
         Assert.Equal(expected, (await FormulaRegistriesAsync(arranged)).Select(r => r.TableDefId ?? 0).Order());
     }
 
