@@ -33,6 +33,7 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
     /// <param name="rows">Rows of each.</param>
     /// <param name="calculated">The own sheet has numbers of the formula: the look finds one. Without them it goes through all rows.</param>
     /// <param name="year">The run is one of May in a year template: the numbers are kept in the first month.</param>
+    /// <param name="later">The run is one of May in a template of single months, and only January has numbers: they are not of May and are not read.</param>
     /// <remarks>Mutation: take the seeks of the rows and the cells away - all cases but 20 documents without a match are red.</remarks>
     [Theory]
     [InlineData(2_000, 10, true)]
@@ -41,8 +42,9 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
     [InlineData(20, 1_000, false)]
     [InlineData(2_000, 10, true, true)]
     [InlineData(2_000, 10, false, true)]
+    [InlineData(2_000, 10, true, false, true)]
     [Trait("Requirement", "F398")]
-    public async Task Other_documents_of_the_month_add_nothing(int documents, int rows, bool calculated, bool year = false)
+    public async Task Other_documents_of_the_month_add_nothing(int documents, int rows, bool calculated, bool year = false, bool later = false)
     {
         var approved = new DateTime(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
         var builder = new TestDocumentBuilder(sql.ConnectionString);
@@ -53,7 +55,7 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
         try
         {
             await using var undone = await db.Database.BeginTransactionAsync();
-            var run = await SeedAsync(db, document, approved, calculated, year);
+            var run = await SeedAsync(db, document, approved, calculated, year, later);
             await StatisticsAsync(db, "UPDATE STATISTICS {0} WITH FULLSCAN, NORECOMPUTE;");
             var alone = await PriceAsync("alone");
             await AddOthersAsync(db, document, documents, rows);
@@ -69,6 +71,10 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
                 Math.Max(old, Math.Max(fresh, wrong)) <= alone + Allowed,
                 $"alone {alone}, others: old {old}, fresh {fresh}, estimate of one row {wrong}; allowed {alone + Allowed}");
 
+            // The statement without the rows of January; with them it is at least three pages more for each row.
+            const long WithoutRows = 350;
+            Assert.True(!later || Math.Max(alone, Math.Max(old, fresh)) <= WithoutRows, $"alone {alone}, others: old {old}, fresh {fresh}; allowed {WithoutRows}");
+
             async Task<long> PriceAsync(string when)
             {
                 var watch = new Stopwatch();
@@ -80,8 +86,8 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
                     fastest = Math.Min(fastest, watch.Elapsed.TotalMilliseconds);
                     return await db.CalculationRuns.Where(r => r.Id == run).Select(r => r.FullAsOfUtc).SingleAsync();
                 });
-                output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{documents} x {rows}, year {year}, match {calculated}, {when}: {pages} pages, {fastest:F1} ms"));
-                Assert.Equal(calculated ? approved : null, since);
+                output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{documents} x {rows}, year {year}, later {later}, match {calculated}, {when}: {pages} pages, {fastest:F1} ms"));
+                Assert.Equal(calculated && !later ? approved : null, since);
                 return pages;
             }
         }
@@ -92,7 +98,7 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
     }
 
     /// <summary>An approved sheet with a formula that reads a registry changed after the approval, and the first run of the month.</summary>
-    private static async Task<long> SeedAsync(EcrDbContext db, TestDocument document, DateTime approved, bool calculated, bool year)
+    private static async Task<long> SeedAsync(EcrDbContext db, TestDocument document, DateTime approved, bool calculated, bool year, bool later)
     {
         var registry = new RegistryDef(
             EcrCode.Create($"FRP{Guid.NewGuid():N}"[..12].ToUpperInvariant()), new LocalizedText(new Dictionary<string, string> { ["en"] = "price" }), isTemporal: false);
@@ -112,7 +118,7 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
             }
         }
 
-        var month = document.PeriodKey.Value + (year ? 4 : 0);
+        var month = document.PeriodKey.Value + (year || later ? 4 : 0);
         await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Layout = {year} WHERE Id = {document.TemplateVersionId}");
         var state = new ApprovalState(document.DocumentId, document.SheetDefId, month);
         state.Submit(1, approved);
