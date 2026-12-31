@@ -497,7 +497,8 @@ public sealed partial class PatchCellsHandler(
 
         // ✎ Q-17: запис у стовпці з іншим власником — насіння ГРУПУЄТЬСЯ за фізичним періодом (екземпляром):
         // адреса (рядок власника, колонка) осмислена лише разом з екземпляром власника.
-        if (applied.Routed is { Count: > 0 } groups)
+        // None: every cell held its value already.
+        if (applied.Routed is { } groups)
         {
             foreach (var group in groups)
             {
@@ -906,7 +907,7 @@ public sealed partial class PatchCellsHandler(
         RequestContext context, CellChangeLists changes, CancellationToken ct)
     {
         // Запис у стовпці з іншим власником (Q-17) ішов у чужі екземпляри - перегляд для таких не рахуємо.
-        if (preview is null || changes.Routed is { Count: > 0 } || changes.Touched.Count == 0)
+        if (preview is null || changes.Routed is not null || changes.Touched.Count == 0)
         {
             return null;
         }
@@ -1007,16 +1008,18 @@ public sealed partial class PatchCellsHandler(
     /// The versions for the answer: of the write, and for a row that was only checked (<see cref="WithoutNoOpRows"/>) the one that was sent. ⛔ Never the version
     /// of now for such a row: it may be of another person's save, and the next edit would go over a value that nobody here has seen.
     /// </summary>
-    private static CellChangeLists WithVersions(PatchItem item, IReadOnlyDictionary<long, string> ofWrite)
+    /// <param name="applied">What was asked for.</param>
+    /// <param name="touched">Its rows that were really written.</param>
+    /// <param name="ofWrite">Their versions.</param>
+    private static CellChangeLists WithVersions(CellChangeLists applied, IReadOnlyCollection<long> touched, IReadOnlyDictionary<long, string> ofWrite)
     {
-        var applied = item.Applied!;
-        if (item.Written is not { } written || written.Touched.Count == applied.Touched.Count)
+        if (touched.Count == applied.Touched.Count)
         {
             return applied with { NewRowVersions = ofWrite };
         }
 
         var versions = new Dictionary<long, string>(ofWrite);
-        foreach (var id in applied.Touched.Except(written.Touched))
+        foreach (var id in applied.Touched.Except(touched))
         {
             if (applied.ExpectedRowVersions.TryGetValue(id, out var sent))
             {
@@ -3908,7 +3911,7 @@ public sealed partial class PatchCellsHandler(
             {
                 writing.Item = plain[0];
                 var newVersions = await cellStore.ApplyAsync(sets[0], innerCt).ConfigureAwait(false);
-                plain[0].Applied = WithVersions(plain[0], newVersions);
+                plain[0].Applied = WithVersions(plain[0].Applied!, plain[0].Written!.Touched, newVersions);
             }
             else if (sets.Count > 1)
             {
@@ -3917,7 +3920,7 @@ public sealed partial class PatchCellsHandler(
                 foreach (var item in plain)
                 {
                     item.Applied = WithVersions(
-                        item, written.TryGetValue(item.Request.TableInstanceId, out var own) ? own : new Dictionary<long, string>());
+                        item.Applied!, item.Written!.Touched, written.TryGetValue(item.Request.TableInstanceId, out var own) ? own : new Dictionary<long, string>());
                 }
             }
 
@@ -3929,12 +3932,9 @@ public sealed partial class PatchCellsHandler(
                 var routed = item.Routed!;
                 var batch = await cellStore.ApplyBatchAsync([routed.ViewSet, .. routed.OwnerSets], innerCt).ConfigureAwait(false);
                 routed.ForgetAlreadyHeld();
-                item.Applied = item.Applied! with
-                {
-                    NewRowVersions = batch.TryGetValue(item.Request.TableInstanceId, out var own)
-                        ? own
-                        : new Dictionary<long, string>(),
-                };
+                item.Applied = WithVersions(
+                    item.Applied!, routed.ViewSet.TouchedRowIds,
+                    batch.TryGetValue(item.Request.TableInstanceId, out var own) ? own : new Dictionary<long, string>());
                 item.Context.OutOfWindow.UnionWith(routed.OutOfWindowPhysical);
             }
 
