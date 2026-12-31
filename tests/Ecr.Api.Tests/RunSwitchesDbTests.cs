@@ -3,6 +3,8 @@ using Ecr.Application.Calculations;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Security;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -46,12 +48,14 @@ public sealed class RunSwitchesDbTests(SqlServerFixture sql)
         var registry = new RegistryDef(EcrCode.Create($"F400_{Guid.NewGuid():N}"[..20]), Name("Owners"), isTemporal: false);
         db.RegistryDefs.Add(registry);
         await db.SaveChangesAsync();
-        var entry = new RegistryEntry(registry.Id, EcrCode.Create("N-1"), Name("N-1"));
+        var entry = new RegistryEntry(registry.Id, EcrCode.Create("N_1"), Name("N_1"));
         db.RegistryEntries.Add(entry);
         await db.SaveChangesAsync();
-        var user = await db.Users.Select(u => u.Id).FirstAsync();
+        var user = new User($"f400-{Guid.NewGuid():N}", "Writer", AuthProvider.Local);
+        db.Users.Add(user);
+        await db.SaveChangesAsync();
         db.PermitSegments.AddRange(Enumerable.Range(1, rows).Select(i => PermitSegment.ForRow(
-            document.DocumentId, document.TableDefId, null, $"R{i}", document.ColumnDefIds[0], new DateOnly(2099, 6, 16), entry.Id, user, DateTime.UtcNow)));
+            document.DocumentId, document.TableDefId, null, $"R{i}", document.ColumnDefIds[0], new DateOnly(2099, 6, 16), entry.Id, user.Id, DateTime.UtcNow)));
         await db.SaveChangesAsync();
 
         counter.Tally.Reset();
