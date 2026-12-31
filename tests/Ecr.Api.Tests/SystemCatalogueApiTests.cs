@@ -79,10 +79,69 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
         Assert.Equal(["EFID", "Y"], Fields(described[7]));
         Assert.Equal(["Y"], Fields(described[8]));
 
+        // The key and the unit of a PI calculation: from its key columns and from the results of its methodology.
+        var ofPi = described[7].GetProperty("fields").EnumerateArray().ToList();
+        Assert.Equal([true, false], ofPi.Select(f => f.GetProperty("isKey").GetBoolean()));
+        Assert.Equal(described[8].GetProperty("fields")[0].GetProperty("unitCode").GetString(), ofPi[1].GetProperty("unitCode").GetString());
+        Assert.NotNull(ofPi[1].GetProperty("unitCode").GetString());
+        Assert.Equal("piEvent", described[7].GetProperty("item").GetProperty("grain").GetString());
+
         // Codes come in any case; a page of one kind has only this kind.
         Assert.True((await DescribeAsync(client, pi.ToLowerInvariant()).ConfigureAwait(true))[0].GetProperty("found").GetBoolean());
         var ofKind = await GetAsync(client, "?kind=pi").ConfigureAwait(true);
         Assert.All(ofKind.GetProperty("items").EnumerateArray(), i => Assert.Equal("pi", i.GetProperty("kind").GetString()));
+    }
+
+    /// <summary>The version in force today; with none in force the next one, so that a new methodology is not missing without a word.</summary>
+    [Fact]
+    public async Task A_methodology_that_comes_into_force_later_is_described_by_its_next_version()
+    {
+        var kit = await MyPermitTasksApiTests.Kit.CreateAsync(sql).ConfigureAwait(true);
+        var later = await MethodologyAsync("LATER", (2091, "FAR"), (2090, "NEXT")).ConfigureAwait(true);
+        var today = await MethodologyAsync("TODAY", (2024, "OLD"), (2025, "NOW"), (2090, "NEXT")).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignInAsync(app, kit, AllRights).ConfigureAwait(true);
+
+        var described = await DescribeAsync(client, $"result/{later}", $"result/{today}").ConfigureAwait(true);
+
+        Assert.Equal(["NEXT"], Fields(described[0]));
+        Assert.Equal(["NOW"], Fields(described[1]));
+    }
+
+    /// <summary>As the list of registries says it: a part of a registry with dates is read as of a date too, at any depth.</summary>
+    [Fact]
+    public async Task A_registry_composed_into_a_temporal_one_is_bound_to_time()
+    {
+        var kit = await MyPermitTasksApiTests.Kit.CreateAsync(sql).ConfigureAwait(true);
+        var plain = (await RegistriesAsync(1).ConfigureAwait(true)).Single();
+        var codes = new[] { $"TOP{_tag}", $"PART{_tag}", $"DEEP{_tag}" };
+        await using (var db = sql.CreateContext())
+        {
+            RegistryDef? owner = null;
+            foreach (var code in codes)
+            {
+                var registry = new RegistryDef(EcrCode.Create(code), Text(code), isTemporal: owner is null);
+                db.RegistryDefs.Add(registry);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                if (owner is not null)
+                {
+                    var field = new RegistryFieldDef(registry.Id, EcrCode.Create("OWNER"), Text("Owner"), CellDataType.Lookup, 1);
+                    field.PointTo(owner.Id);
+                    field.ComposeInto(ParentDeletePolicy.Restrict);
+                    db.RegistryFieldDefs.Add(field);
+                    await db.SaveChangesAsync().ConfigureAwait(true);
+                }
+
+                owner = registry;
+            }
+        }
+
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignInAsync(app, kit, AllRights).ConfigureAwait(true);
+        var described = await DescribeAsync(client, [.. codes.Select(c => $"registry/{c}"), plain]).ConfigureAwait(true);
+
+        Assert.Equal(
+            ["inForce", "inForce", "inForce", "none"], described.Select(d => d.GetProperty("item").GetProperty("time").GetString()));
     }
 
     /// <summary>One person's view never answers another, although the definitions are read once for both.</summary>
@@ -324,6 +383,28 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
             new CalcSubjectViewColumn(subject.Id, 3, CalcSubjectViewColumnKind.Service, "HASH", "HASH", "Text", false));
         await db.SaveChangesAsync().ConfigureAwait(false);
         return ($"pi/{subject.Code}", $"result/{methodology.Code}");
+    }
+
+    /// <summary>A methodology with a published version for each year, each with one result of its own; returns its code.</summary>
+    private async Task<string> MethodologyAsync(string name, params (int Year, string Result)[] versions)
+    {
+        await using var db = sql.CreateContext();
+        var now = DateTime.UtcNow;
+        var unit = await db.Units.AsNoTracking().OrderBy(u => u.Id).Select(u => u.Id).FirstAsync().ConfigureAwait(false);
+        var methodology = new Methodology(EcrCode.Create($"{name}{_tag}"), Text(name));
+        db.Methodologies.Add(methodology);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        foreach (var (year, result) in versions)
+        {
+            var version = new MethodologyVersion(methodology.Id, $"{year}.0", CalculationLevel.Configuration, 1, now);
+            version.Publish(2, "test", new DateOnly(year, 1, 1), testsPassed: true, now);
+            db.MethodologyVersions.Add(version);
+            await db.SaveChangesAsync().ConfigureAwait(false);
+            db.MethodologyOutputs.Add(new MethodologyOutput(version.Id, EcrCode.Create(result), unit, 1));
+        }
+
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        return methodology.Code;
     }
 
     /// <summary>The registries of the three roles, those of the shared database or new ones.</summary>
