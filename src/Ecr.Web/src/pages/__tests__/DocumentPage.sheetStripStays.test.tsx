@@ -50,10 +50,12 @@ it(
     expect(strip.closest('.doc-sheet-bar')?.contains(screen.getByTestId('grid-scroll'))).toBe(true);
     expect(document.activeElement).toBe(second);
 
-    fireEvent.pointerUp(second);
-    fireEvent.mouseUp(second);
-    fireEvent.click(second);
-    expect(second.getAttribute('aria-selected')).toBe('true');
+    // The grid has pushed the strip away from under the pointer: the release falls on the grid, and the browser gives no click.
+    fireEvent.pointerUp(panel);
+    fireEvent.mouseUp(panel);
+    await waitFor(() => {
+      expect(second.getAttribute('aria-selected')).toBe('true');
+    });
     expect(screen.getByTestId('grid-panel').getAttribute('data-table')).toBe('T2');
     await waitFor(() => {
       expect(screen.getByTestId('grid-panel').contains(strip)).toBe(true);

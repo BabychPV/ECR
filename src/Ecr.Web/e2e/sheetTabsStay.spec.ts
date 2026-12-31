@@ -69,9 +69,12 @@ test.describe('The tabs of the sheets when the grid appears (F397)', () => {
       await page.mouse.down();
       release();
       await expect(page.getByTestId('grid-hscroll')).toBeVisible({ timeout: 60_000 });
+      // The grid above pushes the strip away from under the pointer, which has not moved.
+      const now = await tab(page, 2).boundingBox();
+      const slid = `the tab has slid by ${String(Math.round((now?.x ?? 0) - box.x))}, ${String(Math.round((now?.y ?? 0) - box.y))} px`;
       await page.mouse.up();
 
-      await expect(tab(page, 2), `run ${String(i + 1)}: the click is lost`).toHaveAttribute('aria-selected', 'true');
+      await expect(tab(page, 2), `run ${String(i + 1)}: the click is lost, ${slid}`).toHaveAttribute('aria-selected', 'true');
       await expect(page).toHaveURL(/[?&]sheet=S2(&|$)/);
       await expectInPanel(page);
     }
