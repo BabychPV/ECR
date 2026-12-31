@@ -100,6 +100,10 @@ public sealed class LateRowYearResultsPlanTests(ITestOutputHelper output)
     }
 
     /// <summary>The approved sheets are read first and asked about after that. A sheet returned in between is not approved any more and gives no entry.</summary>
+    /// <remarks>
+    /// The return clears the mark of the rows (<c>CK_ApprState_Content</c>), so a late row drops out by itself. A late column has a record of its own;
+    /// the program removes it in the return, here it stays, so that only the state of the sheet decides.
+    /// </remarks>
     [Fact]
     public async Task Sheet_returned_between_the_two_reads_drops_out()
     {
@@ -110,6 +114,14 @@ public sealed class LateRowYearResultsPlanTests(ITestOutputHelper output)
             var (few, _, _) = await ArrangeAsync(own, TemplateLayout.YearWithMonthColumns);
             await using (var untouched = own.CreateContext())
             {
+                Assert.Equal(1, await untouched.Database.ExecuteSqlAsync($"""
+                    INSERT wf.ApprovedLateColumn (ApprovalStateId, ColumnDefId)
+                    SELECT a.Id, c.Id
+                    FROM wf.ApprovalState a
+                    JOIN cfg.TableDef t ON t.SheetDefId = a.SheetDefId
+                    JOIN cfg.ColumnDef c ON c.TableDefId = t.Id AND c.Code = N'Z1'
+                    WHERE a.DocumentId = {few}
+                    """));
                 Assert.Equal(FewRows, await AskAsync(untouched, few, Year));
             }
 
@@ -117,7 +129,8 @@ public sealed class LateRowYearResultsPlanTests(ITestOutputHelper output)
             {
                 await using var other = own.CreateContext();
                 Assert.Equal(1, await other.ApprovalStates.Where(a => a.DocumentId == few)
-                    .ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, DocumentStatus.Rejected)));
+                    .ExecuteUpdateAsync(u => u
+                        .SetProperty(a => a.Status, DocumentStatus.Draft).SetProperty(a => a.ApprovedRowMark, (long?)null)));
             });
             await using var db = own.CreateContext(between);
 
