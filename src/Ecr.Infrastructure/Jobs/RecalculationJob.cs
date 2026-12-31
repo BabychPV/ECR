@@ -1089,7 +1089,17 @@ public sealed partial class RecalculationJob(
                 _projectOf = (request.DocumentId, projectId);
                 if (LaterMonths != UnreadChanges.Off && (request.Year ?? request.PeriodKey / 100) is { } setupYear)
                 {
-                    _ = await SetupAsync(request.DocumentId, setupYear, ct, request.PeriodKey).ConfigureAwait(false);
+                    var setup = await SetupAsync(request.DocumentId, setupYear, ct, request.PeriodKey).ConfigureAwait(false);
+                    if (await jobCache.Cache.ForgetOtherSetupAsync(setup, ct).ConfigureAwait(false))
+                    {
+                        // What the setup itself keeps for the job (the switch of the reasons) went too: read with the rest, not against it.
+                        _setup = null;
+                        _ = await SetupAsync(request.DocumentId, setupYear, ct, request.PeriodKey).ConfigureAwait(false);
+                    }
+                }
+                else
+                {
+                    _ = await jobCache.Cache.ForgetOtherSetupAsync(null, ct).ConfigureAwait(false);
                 }
             }
 

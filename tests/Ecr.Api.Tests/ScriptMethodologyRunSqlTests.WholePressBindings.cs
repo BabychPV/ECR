@@ -1,5 +1,6 @@
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
@@ -57,6 +58,96 @@ public sealed partial class ScriptMethodologyRunSqlTests
     [Trait("Finding", "F429")]
     public async Task Version_published_during_a_whole_document_press_counts_for_the_later_months()
     {
+        var f = await ArrangeNextVersionAsync(fromMonth: 4);
+        var progress = new AfterFirstMonth(f, PublishNextVersionSql);
+        await PressWholeDocumentAsync(f, budget: 600_000, progress: progress);
+
+        Assert.True(progress.Fired);
+        var results = await CurrentResultsAsync(f);
+        Assert.Equal(["30.0000000000000000", "15.0000000000000000"], ThirdOf(results, 1));
+        Assert.Equal(["120.0000000000000000", "240.0000000000000000"], ThirdOf(results, 4));
+    }
+
+    /// <summary>
+    /// F429: the same publication, but it comes after the claim has looked for one and before February begins (it waited for the document lock).
+    /// The claim ends only after February, so February itself has to be calculated with the new version.
+    /// </summary>
+    /// <remarks>Mutation: the claim keeps what it read under the setup before - February has the numbers of the version before, 6 and 12.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F429")]
+    public async Task Version_published_while_the_next_month_waits_counts_for_that_month()
+    {
+        var f = await ArrangeNextVersionAsync(fromMonth: 2);
+        var setups = 0;
+        using var listener = new SqlClientCommandCounter(new CommandTally(), command =>
+        {
+            // The second setup read is February's; the change is committed before the server gets it.
+            if (MeasuringCommands.Value && command.CommandText?.Contains("bound AS (", StringComparison.Ordinal) == true
+                && Interlocked.Increment(ref setups) == 2)
+            {
+                using var db = f.Builder.CreateContext();
+                Assert.Equal(1, db.Database.ExecuteSqlRaw(PublishNextVersionSql, ThirdBinding(f)));
+            }
+
+            return false;
+        });
+
+        var press = await PressWholeDocumentAsync(f, budget: 600_000, measure: true);
+
+        Assert.Equal(2, press.Claims);
+        Assert.True(setups >= 2, "the version was not published");
+        var results = await CurrentResultsAsync(f);
+        Assert.Equal(["30.0000000000000000", "15.0000000000000000"], ThirdOf(results, 1));
+        Assert.Equal(["120.0000000000000000", "60.0000000000000000"], ThirdOf(results, 2).OrderBy(v => v, StringComparer.Ordinal));
+    }
+
+    /// <summary>
+    /// F429: a second result of a methodology in use, in t, is connected to a column in kg once January is ready. April has to store it in kg.
+    /// </summary>
+    /// <remarks>Mutation: the claim keeps the units it read for January - April stores 8 and 16 t in the column in kg.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F429")]
+    public async Task Column_in_another_unit_connected_during_a_whole_document_press_gets_its_unit_in_the_later_months()
+    {
+        var f = await ArrangeYearAsync(4);
+        var first = await AddCalculatedColumnAsync(f, $"UA_{f.Tag}", ordinal: 71);
+        var second = await AddCalculatedColumnAsync(f, $"UB_{f.Tag}", ordinal: 72);
+        await SetColumnUnitAsync(f, second, "kg");
+        var (methodologyId, versionId) = await PublishScriptAsync(
+            f, "UC", $"rows from {f.TableCode} where row.{f.C1} == \"gas\";\noutput UA: kg = row.{f.C2};\noutput UB: t = row.{f.C2} * 2;", [("UA", first)]);
+        int kilograms;
+        await using (var db = f.Builder.CreateContext())
+        {
+            kilograms = await db.Units.Where(u => u.Code == "kg").Select(u => u.Id).SingleAsync();
+            var output = new MethodologyOutput(versionId, EcrCode.Create("UB"), await db.Units.Where(u => u.Code == "t").Select(u => u.Id).SingleAsync(), 2);
+            output.SetPerSubstance(false);
+            db.MethodologyOutputs.Add(output);
+            db.CalculationBindings.Add(new CalculationBinding(f.Document.TableDefId, second, methodologyId, "UB", "{}"));
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.CalculationBinding SET IsActive = 0 WHERE ColumnDefId = {second}");
+        }
+
+        var results = await PressWithChangeAsync(f, "UPDATE cfg.CalculationBinding SET IsActive = 1 WHERE TableDefId = @table AND OutputCode = N'UB';");
+
+        var april = results[(PressYear * 100) + 4].Where(l => l.StartsWith("UB|", StringComparison.Ordinal))
+            .Select(l => l.Split('|')).Select(p => (decimal.Parse(p[2], System.Globalization.CultureInfo.InvariantCulture), int.Parse(p[3], System.Globalization.CultureInfo.InvariantCulture)))
+            .Order();
+        Assert.Equal([(8000m, kilograms), (16000m, kilograms)], april);
+    }
+
+    private const string PublishNextVersionSql = """
+        UPDATE v SET Status = 1 FROM calc.MethodologyVersion AS v
+          JOIN cfg.CalculationBinding AS b ON b.MethodologyId = v.MethodologyId AND b.TableDefId = @table AND b.OutputCode = @output
+         WHERE v.Status = 0;
+        """;
+
+    /// <summary>Four months, and a version of the third methodology in force from the month given that is not published yet.</summary>
+    private async Task<Fixture> ArrangeNextVersionAsync(int fromMonth)
+    {
         var f = await ArrangeYearAsync(4);
         await using (var db = f.Builder.CreateContext())
         {
@@ -66,7 +157,7 @@ public sealed partial class ScriptMethodologyRunSqlTests
             var next = new MethodologyVersion(methodology, "2.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
             next.SetModes(NumericMode.Strict, CalendarMode.Actual, TraceLevel.Full);
             next.SetScript(text, Ecr.Scripting.ScriptCompiler.Hash(text));
-            next.Publish(2, "test", new DateOnly(PressYear, 4, 1), testsPassed: true, Now);
+            next.Publish(2, "test", new DateOnly(PressYear, fromMonth, 1), testsPassed: true, Now);
             db.MethodologyVersions.Add(next);
             await db.SaveChangesAsync();
             db.MethodologyOutputs.Add(new MethodologyOutput(next.Id, EcrCode.Create("V3"), f.UnitId, 1));
@@ -74,17 +165,7 @@ public sealed partial class ScriptMethodologyRunSqlTests
             await db.Database.ExecuteSqlAsync($"UPDATE calc.MethodologyVersion SET Status = 0 WHERE Id = {next.Id}");
         }
 
-        var progress = new AfterFirstMonth(f, """
-            UPDATE v SET Status = 1 FROM calc.MethodologyVersion AS v
-              JOIN cfg.CalculationBinding AS b ON b.MethodologyId = v.MethodologyId AND b.TableDefId = @table AND b.OutputCode = @output
-             WHERE v.Status = 0;
-            """);
-        await PressWholeDocumentAsync(f, budget: 600_000, progress: progress);
-
-        Assert.True(progress.Fired);
-        var results = await CurrentResultsAsync(f);
-        Assert.Equal(["30.0000000000000000", "15.0000000000000000"], ThirdOf(results, 1));
-        Assert.Equal(["120.0000000000000000", "240.0000000000000000"], ThirdOf(results, 4));
+        return f;
     }
 
     private static IEnumerable<string> ThirdOf(SortedDictionary<int, List<string>> results, int month)
