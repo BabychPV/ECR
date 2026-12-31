@@ -1,6 +1,7 @@
 using System.Collections.Concurrent;
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
+using Ecr.Expressions.Evaluation;
 
 namespace Ecr.Calculations;
 
@@ -40,6 +41,7 @@ internal sealed class MethodologyPhaseReadCache(long maxRetainedCells)
     private readonly ConcurrentDictionary<long, Lazy<Task<TableRead>>> _tables = new();
     private readonly ConcurrentDictionary<(long Document, int Period), Lazy<Task<IReadOnlyList<TableInstanceRef>>>> _documentInstances = new();
     private readonly ConcurrentDictionary<(long Document, int Period), Lazy<Task<IReadOnlySet<long>>>> _lateRows = new();
+    private readonly ConcurrentDictionary<long, Lazy<Task<IReadOnlyDictionary<string, ExpressionValue>>>> _headers = new();
 
     // By document and period of the instances the call reads: one or a few entries, a line per late column.
     private readonly ConcurrentDictionary<(long Document, int Period), Lazy<Task<IReadOnlyList<Application.Security.LateColumnOfMonth>>>> _lateColumns = new();
@@ -181,6 +183,11 @@ internal sealed class MethodologyPhaseReadCache(long maxRetainedCells)
     internal Task<IReadOnlyList<TableInstanceRef>> DocumentInstancesAsync(
         long documentId, PeriodKey period, Func<Task<IReadOnlyList<TableInstanceRef>>> load)
         => GetAsync(_documentInstances, (documentId, period.Value), load, static _ => 0);
+
+    /// <summary>The filled fields of the header of a document: asked once in a run, however many methodologies read it.</summary>
+    internal Task<IReadOnlyDictionary<string, ExpressionValue>> HeaderAsync(
+        long documentId, Func<Task<IReadOnlyDictionary<string, ExpressionValue>>> load)
+        => GetAsync(_headers, documentId, load, static _ => 0);
 
     /// <summary>The rows added after the approval of their sheet, of all tables of the month: asked once in a run.</summary>
     internal Task<IReadOnlySet<long>> LateRowsAsync(long documentId, PeriodKey period, Func<Task<IReadOnlySet<long>>> load)

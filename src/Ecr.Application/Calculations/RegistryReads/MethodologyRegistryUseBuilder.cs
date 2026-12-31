@@ -93,12 +93,25 @@ public static class MethodologyRegistryUseBuilder
         var bound = await bindings.ListAsync(methodologyId, ct).ConfigureAwait(false);
         var tables = bound.Select(b => b.TableDefId).Concat(rowTables.Select(t => t.TableDefId)).Distinct().ToList();
         IReadOnlyList<LookupColumn> columns = tables.Count == 0 ? [] : await bindings.ListLookupColumnsAsync(tables, ct).ConfigureAwait(false);
+        columns = [.. columns, .. await HeaderLookupsAsync(methodologyId, script, tables, bindings, ct).ConfigureAwait(false)];
         var shapes = RegistryShapeCatalog.From(
             script.NeedsRegistries ? await registries.ListDefinitionsAsync(ct).ConfigureAwait(false) : [],
             new Dictionary<int, IReadOnlyList<RegistryKeyDef>>());
         var (reads, unproven) = RegistryReadResolver.Resolve(RegistryReadScopeBuilder.Of(script), columns, shapes, script.IsLibrary);
         return new([.. MethodologyRegistryChecks.WithReads(versionId, uses, reads, columns, shapes)], unproven);
     }
+
+    /// <summary>Header fields a script can take an entry from; nothing is asked when neither it nor its libraries read the header.</summary>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="script">Script compiled together with its libraries.</param>
+    /// <param name="tables">Tables of the methodology, also those not bound yet.</param>
+    /// <param name="bindings">Bindings of methodologies to tables.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<IReadOnlyList<LookupColumn>> HeaderLookupsAsync(
+        int methodologyId, CompiledScript script, IReadOnlyCollection<int> tables, ICalculationBindingStore bindings, CancellationToken ct)
+        => ReadsHeader(script) ? await bindings.ListHeaderLookupsAsync(methodologyId, tables, ct).ConfigureAwait(false) ?? [] : [];
+
+    private static bool ReadsHeader(CompiledScript script) => script.HeaderFields.Count > 0 || script.Libraries.Values.Any(ReadsHeader);
 
     /// <summary>Lookup column code → its registry in the tables the methodology is bound to; empty - no bindings.</summary>
     /// <param name="methodologyId">Methodology.</param>

@@ -166,6 +166,17 @@ public interface ICalculationBindingStore
         => Task.FromResult<IReadOnlyList<Calculations.RegistryReads.LookupColumn>>([]);
 
     /// <summary>
+    /// Header fields that hold an entry of a registry, in the template versions of the tables a methodology is bound to and of the given
+    /// ones. The code of a field is the one of <see cref="Templates.TemplateRegistryUses.HeaderColumnCode"/>: a header field and a column may share a name.
+    /// </summary>
+    /// <param name="methodologyId">Methodology.</param>
+    /// <param name="tableDefIds">Tables that are not bound yet.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<Calculations.RegistryReads.LookupColumn>> ListHeaderLookupsAsync(
+        int methodologyId, IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+        => Task.FromResult<IReadOnlyList<Calculations.RegistryReads.LookupColumn>>([]);
+
+    /// <summary>
     /// Columns of a template VERSION to which an active methodology output is bound —
     /// for the publication check "a computed column has a source"
     /// (<c>ECR-TMPL-4226</c>).

@@ -194,7 +194,7 @@ primary     := Number | String | "true" | "false" | "null" | "(" expr ")"
 | `period.Days\|Hours\|Seconds\|Start\|End\|Year` | `PeriodPropertyNode(властивість, 0)` |
 | `period.Month` | `PeriodPropertyNode("Sequence", 0)` |
 | `period.EndKey` | `FunctionNode("$periodEndKey", [])` → число `yyyymmdd` дати кінця періоду |
-| `header.Name` | `SymbolReferenceNode(Header, "Name")`; ✎ 2026-12-28 (F333): розбирається, але збереження показує, а публікація відхиляє — `headerNotAvailable` |
+| `header.Name` | `SymbolReferenceNode(Header, "Name")`; ~~✎ 2026-12-28 (F333): розбирається, але збереження показує, а публікація відхиляє — `headerNotAvailable`~~ ✎ 2026-12-31 (F400): шапка документа, що рахується; поля немає — `unknownHeaderField`, рядки — події PI — `headerNotAvailable` |
 | `entry("REG","CODE")` | `FunctionNode("$entry", [LiteralNode("REG"), LiteralNode("CODE")])` → Number(id запису) |
 | `S.code` | `SymbolReferenceNode(Formula, "S.code")` → Text(код речовини) |
 

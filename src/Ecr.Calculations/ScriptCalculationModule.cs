@@ -76,7 +76,8 @@ public sealed class ScriptCalculationModule(
     CalculationLimits? limits = null,
     IMonthColumnRouter? monthRouter = null,
     ISourceDocumentValues? sourceDocuments = null,
-    ICalcSubjectReferenceRows? referenceRows = null) : ICalculationModule
+    ICalcSubjectReferenceRows? referenceRows = null,
+    IDocumentHeaderStore? headers = null) : ICalculationModule
 {
     private readonly ScriptProgramLoader _loader = new(methodologies, programs);
     private readonly Evaluator _strict = evaluator.WithArithmetic(EvaluationArithmetics.For(NumericMode.Strict));
@@ -221,7 +222,7 @@ public sealed class ScriptCalculationModule(
 
         var runtime = new ScriptRuntime(
             program,
-            new ScriptDataAccess(rows, cells, metadata, inputBuilder, methodologies, results, scriptStore, runContext, _limits, monthRouter),
+            new ScriptDataAccess(rows, cells, metadata, inputBuilder, methodologies, results, scriptStore, runContext, _limits, monthRouter, headers),
             methodology,
             documentId,
             periodKey,
@@ -232,6 +233,9 @@ public sealed class ScriptCalculationModule(
             entries)
         {
             DatedRegistries = dated,
+
+            // An event of PI has no document, so no header either.
+            HasDocument = options?.PeriodBounds is null && documentId > 0,
         };
 
         return new CalculationBindingContext(
@@ -371,6 +375,7 @@ public sealed class ScriptCalculationModule(
             }
         }
 
+        var header = await runtime.HeaderAsync(instance, ct).ConfigureAwait(false);
         var trace = new TraceRecorder(version.TraceLevel);
         var values = new List<CalculationOutputValue>();
         var detail = collectDetail ? new List<ScriptValue>() : null;
@@ -387,6 +392,8 @@ public sealed class ScriptCalculationModule(
         {
             context.SetAliasRows(owner, alias, read.Rows, read.Tables);
         }
+
+        context.Header = header;
 
         new ScriptRowRun(context, runtime, binding, input, numeric, trace, values, detail, limits, MaxRowEvaluationSteps, ct).Run();
 
@@ -408,7 +415,7 @@ public sealed class ScriptCalculationModule(
             // (вихід не зв'язаний статично з полями, а змінні — з полями, які вони читали), тож поле, прочитане для вже
             // порахованого виходу, теж названо (у формул — лише поля відсутнього виходу, GenericCalculationModule).
             MissingArguments = script.Outputs.Count > 0 && AnyOutputAbsent(script.Outputs.Select(o => o.Code), values)
-                ? MissingArgumentsOf(runtime.Program, arguments, context.ReadFields)
+                ? MissingArgumentsOf(runtime.Program, arguments, context.ReadFields, context.EmptyHeaderFields)
                 : null,
             StepError = trace.FirstFailure is { } failure
                 ? new CalculationStepError(failure.Code, failure.Error, trace.FailedStepCount, trace.AllFailuresAreMissingArgument)
@@ -580,7 +587,8 @@ public sealed class ScriptCalculationModule(
     }
 
     private static List<string>? MissingArgumentsOf(
-        LoadedProgram program, Dictionary<string, CalculationArgument> arguments, IReadOnlySet<string> read)
+        LoadedProgram program, Dictionary<string, CalculationArgument> arguments, IReadOnlySet<string> read,
+        IReadOnlyCollection<string> emptyHeaderFields)
     {
         var missing = new List<string>();
         var seen = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -603,6 +611,7 @@ public sealed class ScriptCalculationModule(
             }
         }
 
+        missing.AddRange(emptyHeaderFields.Order(StringComparer.OrdinalIgnoreCase).Select(DocumentHeader.NameOf));
         return missing.Count == 0 ? null : missing;
     }
 
@@ -746,6 +755,8 @@ public sealed class ScriptCalculationModule(
         return entries;
     }
 
+    private static bool ReadsHeader(IEnumerable<CompiledScript> scripts) => scripts.Any(s => s.HeaderFields.Count > 0);
+
     private static List<string> RegistryCodesOf(IEnumerable<CompiledScript> scripts)
         => [.. scripts
             .SelectMany(s => s.RegistryCodes)
@@ -753,7 +764,8 @@ public sealed class ScriptCalculationModule(
             .Order(StringComparer.OrdinalIgnoreCase)];
 
     /// <summary>Id довідників знімка: названі кодами й довідники колонок Lookup методології.</summary>
-    private async Task<IReadOnlyList<int>> ResolveRegistryIdsAsync(int methodologyId, List<string> codes, CancellationToken ct)
+    private async Task<IReadOnlyList<int>> ResolveRegistryIdsAsync(
+        int methodologyId, List<string> codes, bool readsHeader, CancellationToken ct)
     {
         IEnumerable<int> named = codes.Count == 0
             ? []
@@ -762,7 +774,12 @@ public sealed class ScriptCalculationModule(
         // REGFIELD(row.Lookup, 'NAME') читає запис, що прийшов Lookup-колонкою, — довідники цих колонок
         // ідуть у той самий знімок (аудит L7-06).
         var lookups = await JobBatchedReads.LookupRegistryIdsAsync(bindingStore, methodologyId, ct).ConfigureAwait(false);
-        return [.. named.Concat(lookups).Distinct().Order()];
+
+        // The same for an entry out of the header: REGFIELD(header.X, 'NAME').
+        var ofHeader = readsHeader
+            ? (await bindingStore.ListHeaderLookupsAsync(methodologyId, [], ct).ConfigureAwait(false) ?? []).Select(c => c.RegistryDefId)
+            : [];
+        return [.. named.Concat(lookups).Concat(ofHeader).Distinct().Order()];
     }
 
     /// <summary>
@@ -775,7 +792,7 @@ public sealed class ScriptCalculationModule(
         var scripts = ScriptRuntime.AllScripts(program).ToList();
 
         IReadOnlyList<int> registryIds = scripts.Any(s => s.NeedsRegistries) && registryStore is not null && registryLoader is not null
-            ? await ResolveRegistryIdsAsync(methodologyId, RegistryCodesOf(scripts), ct).ConfigureAwait(false)
+            ? await ResolveRegistryIdsAsync(methodologyId, RegistryCodesOf(scripts), ReadsHeader(scripts), ct).ConfigureAwait(false)
             : [];
 
         string[] templates = [.. scripts.SelectMany(s => s.SourceTemplates).Distinct(StringComparer.OrdinalIgnoreCase)];
@@ -831,14 +848,14 @@ public sealed class ScriptCalculationModule(
 
         var codes = RegistryCodesOf(scripts);
 
-        Task<IReadOnlyList<int>> ResolveAsync() => ResolveRegistryIdsAsync(methodologyId, codes, ct);
+        Task<IReadOnlyList<int>> ResolveAsync() => ResolveRegistryIdsAsync(methodologyId, codes, ReadsHeader(scripts), ct);
 
         var ids = cache is null
             ? await ResolveAsync().ConfigureAwait(false)
             : await cache.GetOrResolveRegistryIdsAsync(
                     string.Create(
                         CultureInfo.InvariantCulture,
-                        $"{methodologyId}|script|{string.Join(',', codes.Select(c => c.ToUpperInvariant()))}"),
+                        $"{methodologyId}|script{(ReadsHeader(scripts) ? "+header" : "")}|{string.Join(',', codes.Select(c => c.ToUpperInvariant()))}"),
                     ResolveAsync)
                 .ConfigureAwait(false);
         if (ids.Count == 0)

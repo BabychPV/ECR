@@ -75,6 +75,7 @@ internal sealed class ScriptStand
     private readonly IMethodologyStore _store = Substitute.For<IMethodologyStore, IRunSwitchReader>();
     private readonly Dictionary<string, byte?> _outputScales = new(StringComparer.OrdinalIgnoreCase);
     private readonly ICalculationResultStore _results = Substitute.For<ICalculationResultStore>();
+    private readonly Dictionary<string, decimal?> _header = new(StringComparer.OrdinalIgnoreCase);
     private readonly ScriptRunContext _run = new();
     private readonly ScriptProgramCache _cache = new();
     private readonly List<ColumnResultBinding> _bindings = [];
@@ -158,6 +159,22 @@ internal sealed class ScriptStand
         var table = new StandTable(instanceId ?? 500 + index, tableDefId ?? 10 + index, code, sheetCopyId);
         _tables.Add(table);
         return table;
+    }
+
+    /// <summary>What answers about the header of the document.</summary>
+    public IDocumentHeaderStore Headers { get; } = Substitute.For<IDocumentHeaderStore>();
+
+    /// <summary>The resolver over the same stores as <see cref="Module"/> (after the module is built).</summary>
+    public MethodologyResolver Resolver => _resolver!;
+
+    /// <summary>A field of the header of the document; <c>null</c> - the template has it, the document holds nothing.</summary>
+    public ScriptStand WithHeader(string field, decimal? value)
+    {
+        _header[field] = value;
+        Headers.GetExpressionValuesAsync(DocumentId, Arg.Any<CancellationToken>())
+            .Returns((IReadOnlyDictionary<string, ExpressionValue>)_header.Where(h => h.Value is not null)
+                .ToDictionary(h => h.Key, h => ExpressionValue.Number(h.Value!.Value), StringComparer.OrdinalIgnoreCase));
+        return this;
     }
 
     public ScriptStand WithSubstances(params (string Code, int Id)[] substances)
@@ -346,7 +363,8 @@ internal sealed class ScriptStand
             scriptStore: null,
             limits: Limits,
             sourceDocuments: SourceDocuments,
-            referenceRows: ReferenceRows);
+            referenceRows: ReferenceRows,
+            headers: Headers);
     }
 
     /// <summary>
@@ -528,6 +546,8 @@ internal sealed class ScriptStand
             TemplateVersionId, 1, sheets, columnsById, new Dictionary<(int, string), RowDef>())
         {
             MonthInputAliases = Aliases,
+            HeaderFields = [.. _header.Keys.Select((f, i) => new HeaderFieldDef(
+                TemplateVersionId, EcrCode.Create(f), Text1(f), i, CellDataType.Decimal))],
         };
         return SnapshotFilter?.Invoke(snapshot) ?? snapshot;
     }

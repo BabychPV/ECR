@@ -1,4 +1,5 @@
 using Ecr.Application.Calculations.RegistryReads;
+using Ecr.Application.Templates;
 using Ecr.Application.Tests.Calculations.Scripting;
 using Ecr.Domain.Enums;
 using Ecr.TestKit;
@@ -128,6 +129,27 @@ public sealed class RegistryReadResolverTests
 
         Assert.Equal(["KEYED.D", "KEYED.OTHER", "KEYED.PART"], reads
             .Select(r => r.RegistryCode + "." + string.Join('.', r.Path ?? [])).Distinct().Order(StringComparer.Ordinal));
+    }
+
+    /// <summary>An entry out of the header of the document is proven by the field of the header, not by a column of the same name.</summary>
+    [Theory]
+    [Trait("Requirement", "F400-7")]
+    [InlineData("header.FUEL", false)]
+    [InlineData("header.Fuel", false)]
+    [InlineData("header.OTHER", true)]
+    [InlineData("row.FUEL", true)]
+    public void An_entry_of_the_header_belongs_to_the_registry_of_the_field(string source, bool unproven)
+    {
+        var script = Compile($"rows from T1; output O : kg = REGFIELD(key({source}), \"A.C\");", false);
+
+        var (reads, unknown) = RegistryReadResolver.Resolve(
+            RegistryReadScopeBuilder.Of(script), [new(TemplateRegistryUses.HeaderColumnCode("FUEL"), "FUEL", 1, HasDefault: false)], Shapes());
+
+        Assert.Equal(unproven, unknown);
+        if (!unproven)
+        {
+            Assert.Equal(["FUEL", "RA"], reads.Select(r => r.RegistryCode));
+        }
     }
 
     private static readonly LookupColumn[] Columns = [new("FUEL", "FUEL", 1, HasDefault: false)];

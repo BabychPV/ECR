@@ -873,14 +873,14 @@ public sealed partial class MethodologyScriptApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// F333: saving a script that reads the document header keeps the text and says it, publication refuses with the same words. The way
-    /// round is shown end to end by <see cref="HeaderChangeWithoutResultTests"/>: header, template formula, methodology.
+    /// F400: saving a script that reads a header field the template does not have keeps the text and says it, publication refuses with the
+    /// same words. A field it has: <see cref="HeaderReadByScriptTests"/>.
     /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F333")]
-    public async Task A_script_that_reads_the_document_header_is_saved_with_a_finding_and_not_published()
+    public async Task A_script_that_reads_an_unknown_header_field_is_saved_with_a_finding_and_not_published()
     {
         var stand = await ArrangeAsync().ConfigureAwait(true);
         using var baseApp = new EcrApiFactory(sql);
@@ -894,7 +894,7 @@ public sealed partial class MethodologyScriptApiTests(SqlServerFixture sql)
             await PutAsync(author, Script(created.MethodologyId, created.VersionId), new { text }).ConfigureAwait(true),
             HttpStatusCode.OK).ConfigureAwait(true);
         var finding = Assert.Single(saved.RootElement.GetProperty("diagnostics").EnumerateArray());
-        Assert.Equal("script.headerNotAvailable", finding.GetProperty("messageKey").GetString());
+        Assert.Equal("script.unknownHeaderField", finding.GetProperty("messageKey").GetString());
 
         using var response = await PostAsync(
             publisher, $"/api/v1/methodologies/{created.MethodologyId}/versions/{created.VersionId}/publish",
@@ -902,7 +902,7 @@ public sealed partial class MethodologyScriptApiTests(SqlServerFixture sql)
         using var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
         Assert.Contains(
             problem.RootElement.GetProperty("problems").EnumerateArray(),
-            p => p.GetProperty("messageKey").GetString() == "script.headerNotAvailable");
+            p => p.GetProperty("messageKey").GetString() == "script.unknownHeaderField");
     }
 }
 

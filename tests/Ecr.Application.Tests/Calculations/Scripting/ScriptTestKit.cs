@@ -126,6 +126,19 @@ internal static class ScriptTestKit
     }
 
     public static ScriptEnvironmentChecker Checker(
-        IMethodologyStore store, IMethodologyDraftStore? drafts = null, IRegistryStore? registries = null)
-        => new(store, drafts ?? Substitute.For<IMethodologyDraftStore>(), Catalog(), registries ?? EmptyRegistries());
+        IMethodologyStore store, IMethodologyDraftStore? drafts = null, IRegistryStore? registries = null, IMetadataCache? templates = null)
+        => new(store, drafts ?? Substitute.For<IMethodologyDraftStore>(), Catalog(), registries ?? EmptyRegistries(), templates: templates);
+
+    /// <summary>Template version 10 (<see cref="Table"/>) with these fields in the header of the document.</summary>
+    public static IMetadataCache Header(params string[] fields)
+    {
+        var templates = Substitute.For<IMetadataCache>();
+        templates.GetAsync(10, Arg.Any<CancellationToken>()).Returns(new TemplateVersionSnapshot(
+            10, 1, [], new Dictionary<int, ColumnDef>(), new Dictionary<(int, string), RowDef>())
+        {
+            HeaderFields = [.. fields.Select((f, i) => new HeaderFieldDef(
+                10, EcrCode.Create(f), new LocalizedText(new Dictionary<string, string> { ["en"] = f }), i, CellDataType.Decimal))],
+        });
+        return templates;
+    }
 }

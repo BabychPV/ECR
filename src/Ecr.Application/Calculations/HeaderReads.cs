@@ -5,8 +5,8 @@ using Ecr.Expressions.Parsing;
 namespace Ecr.Application.Calculations;
 
 /// <summary>
-/// F333: a methodology does not get the header of the document: <c>HDR.X</c> in a formula and <c>header.X</c> in a script give
-/// <c>#REF</c> in every row. So such a read is refused, with the way that works: a column of the template whose formula reads the header.
+/// F333: a methodology of formulas does not get the header of the document: <c>HDR.X</c> gives <c>#REF</c> in every row. So such a read is
+/// refused, with the way that works: a column of the template whose formula reads the header. A script does get it (F400): <c>header.X</c>.
 /// </summary>
 /// <remarks>
 /// ⚠ Checked where a version is saved and published, not in the compiler: a version published before keeps being compiled and calculated.
@@ -63,7 +63,7 @@ public static class HeaderReads
     /// <summary>What to do instead; the same words in every place.</summary>
     /// <param name="field">The header field.</param>
     internal static string Text(string field)
-        => $"A methodology does not get the document header, so it cannot read \"{field}\". "
+        => $"A methodology of formulas does not get the document header, so it cannot read \"{field}\". "
            + $"Add a column to the template with the formula HDR.{field} and read that column.";
 
     /// <summary>The problems of the formulas of a version that is being published: one for each formula and field.</summary>

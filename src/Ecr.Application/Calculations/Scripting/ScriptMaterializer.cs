@@ -544,6 +544,11 @@ public sealed class ScriptMaterializer(
         var bound = await bindings.ListAsync(methodologyId, ct).ConfigureAwait(false) ?? [];
         var tables = bound.Select(b => b.TableDefId).Concat(rowTables.Select(t => t.TableDefId)).Distinct().ToList();
         IReadOnlyList<LookupColumn> columns = tables.Count == 0 ? [] : await bindings.ListLookupColumnsAsync(tables, ct).ConfigureAwait(false);
+        columns =
+        [
+            .. columns,
+            .. await MethodologyRegistryUseBuilder.HeaderLookupsAsync(methodologyId, script, tables, bindings, ct).ConfigureAwait(false),
+        ];
         var reader = (await methodologies.FindByVersionAsync(versionId, ct).ConfigureAwait(false))?.Code ?? "script";
         await RetiredFieldGuard.RefuseAsync(
             registries!,

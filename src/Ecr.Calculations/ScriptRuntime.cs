@@ -8,6 +8,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
+using Ecr.Expressions.Evaluation;
 using Ecr.Scripting;
 
 namespace Ecr.Calculations;
@@ -23,7 +24,8 @@ internal sealed record ScriptDataAccess(
     IScriptRuntimeStore? Templates,
     ScriptRunContext? Run,
     CalculationLimits Limits,
-    IMonthColumnRouter? MonthRouter = null);
+    IMonthColumnRouter? MonthRouter = null,
+    IDocumentHeaderStore? Headers = null);
 
 /// <summary>Екземпляр таблиці, який читає скрипт: структура, карти місячних колонок, результати інших методологій.</summary>
 internal sealed class InstanceData(
@@ -52,6 +54,24 @@ internal sealed class InstanceData(
     /// <param name="month">Місяць 1…12.</param>
     public string? MonthColumn(string name, int month)
         => monthColumns.TryGetValue((name.ToUpperInvariant(), month), out var code) ? code : null;
+}
+
+/// <summary>The header of the document as a script reads it.</summary>
+/// <param name="values">Filled fields by code.</param>
+/// <param name="fields">Fields the template version of the row has; <c>null</c> - not known, so every field counts as there.</param>
+internal sealed class DocumentHeader(IReadOnlyDictionary<string, ExpressionValue> values, IReadOnlyList<HeaderFieldDef>? fields)
+{
+    private readonly Dictionary<string, ExpressionValue> _values = new(values, StringComparer.OrdinalIgnoreCase);
+    private readonly HashSet<string>? _fields = fields?.Where(f => !f.IsDeleted).Select(f => f.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>How a field is named to a person: as in the text of the script.</summary>
+    /// <param name="field">Field code.</param>
+    public static string NameOf(string field) => "header." + field;
+
+    /// <summary>The value; empty - nothing; a field the template does not have - an error, as in a formula of the template.</summary>
+    /// <param name="field">Field code.</param>
+    public ExpressionValue Get(string field)
+        => _fields?.Contains(field) == false ? ExpressionValue.Error(ExpressionErrors.BadReference) : _values.GetValueOrDefault(field, ExpressionValue.Null);
 }
 
 /// <summary>Рядок таблиці-псевдоніма: аргументи за кодом колонки (без регістру).</summary>
@@ -89,6 +109,7 @@ public sealed class ScriptRuntime
     private readonly Dictionary<string, long> _entries;
     private readonly HashSet<string> _wantedNames;
     private readonly HashSet<string> _monthlyNames;
+    private readonly ConcurrentDictionary<long, Lazy<Task<IReadOnlyDictionary<string, ExpressionValue>>>> _headerValues = new();
     private long _aliasCells;
     private MethodologyPhaseReadCache? _phaseReads;
     private MethodologyResolver? _tables;
@@ -98,6 +119,9 @@ public sealed class ScriptRuntime
     /// немає (усі рядки бачать знімок на кінець періоду).
     /// </summary>
     internal Ecr.Application.Registries.DatedRegistrySnapshots? DatedRegistries { get; init; }
+
+    /// <summary>The binding is calculated for a document: it has a header.</summary>
+    internal bool HasDocument { get; init; }
 
     internal ScriptRuntime(
         LoadedProgram program,
@@ -222,6 +246,33 @@ public sealed class ScriptRuntime
         => _aliases.GetOrAdd(
             (script, alias, current.Reference.SheetCopyId),
             key => new Lazy<Task<AliasRows>>(() => LoadAliasAsync(key.Script, key.Alias, current, ct))).Value;
+
+    /// <summary>The header of the document; <c>null</c> - no script reads it, or there is no document.</summary>
+    /// <param name="current">The table of the row: its template version says which fields the header has.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <remarks>
+    /// One command for a document and a month, whatever the number of rows and of methodologies. ⚠ Not kept for the job: it goes on
+    /// for minutes, and a month calculated after an edit of the header must see that edit.
+    /// </remarks>
+    internal async Task<DocumentHeader?> HeaderAsync(InstanceData current, CancellationToken ct)
+    {
+        if (!HasDocument || _data.Headers is not { } headers || !AllScripts(Program).Any(s => s.HeaderFields.Count > 0))
+        {
+            return null;
+        }
+
+        var values = await _headerValues.GetOrAdd(
+            _documentId,
+            id => new Lazy<Task<IReadOnlyDictionary<string, ExpressionValue>>>(() => _phaseReads is { } reads
+                ? reads.HeaderAsync(id, () => headers.GetExpressionValuesAsync(id, ct))
+                : headers.GetExpressionValuesAsync(id, ct))).Value.ConfigureAwait(false);
+
+        // A golden case may name no table: then no template says which fields there are.
+        var fields = current.Reference.TemplateVersionId > 0
+            ? (await _data.Metadata.GetAsync(current.Reference.TemplateVersionId, ct).ConfigureAwait(false)).HeaderFields
+            : null;
+        return new DocumentHeader(values, fields);
+    }
 
     private static int[] MonthsOfYear(int periodKey)
         => [.. Enumerable.Range(1, 12).Select(m => (periodKey / 100 * 100) + m).Append(periodKey).Distinct()];

@@ -26,12 +26,14 @@ public sealed record ScriptEnvironment(
 /// <param name="units">Довідник одиниць.</param>
 /// <param name="registries">Довідники.</param>
 /// <param name="monthCodes">Naming of month columns that the template does not link.</param>
+/// <param name="templates">Template versions: which fields the header of the document has.</param>
 public sealed class ScriptEnvironmentChecker(
     IMethodologyStore methodologies,
     IMethodologyDraftStore drafts,
     IUnitCatalog units,
     IRegistryStore registries,
-    MonthColumnCodes? monthCodes = null)
+    MonthColumnCodes? monthCodes = null,
+    IMetadataCache? templates = null)
 {
     private readonly MonthColumnCodes _monthCodes = monthCodes ?? MonthColumnCodes.Default;
 
@@ -52,7 +54,6 @@ public sealed class ScriptEnvironmentChecker(
 
         CheckUnits(script, catalog, diagnostics);
         CheckOutputCodes(script, text, diagnostics);
-        CheckHeaderReads(script, text, diagnostics);
         await CheckSubstancesAsync(script, text, methodologyId, diagnostics, ct).ConfigureAwait(false);
 
         var (resolved, streams) = await ResolveTablesAsync(script, methodologyId, diagnostics, ct).ConfigureAwait(false);
@@ -61,6 +62,8 @@ public sealed class ScriptEnvironmentChecker(
             .OfType<LiveTable>()
             .DistinctBy(t => t.TableDefId)
             .ToList();
+
+        await CheckHeaderReadsAsync(script, text, rowTables, streams.Count > 0, diagnostics, ct).ConfigureAwait(false);
 
         var used = new List<UsedCalculated>();
         CheckMatchColumns(script, resolved, streams, diagnostics);
@@ -106,14 +109,46 @@ public sealed class ScriptEnvironmentChecker(
         }
     }
 
-    /// <summary>F333: <c>header.X</c> gives an error in every row; the text names the way that works.</summary>
-    private static void CheckHeaderReads(CompiledScript script, string text, List<ScriptDiagnostic> diagnostics)
-        => diagnostics.AddRange(ScriptRegistryScopes.Roots(script)
-            .SelectMany(HeaderReads.In)
-            .DistinctBy(h => (h.Position, h.Name))
-            .Select(h => ScriptDiagnostic.At(
-                ScriptEnvironmentCodes.HeaderNotAvailable, SpanAt(text, h.Position, "header.".Length + h.Name.Length),
-                HeaderReads.Text(h.Name), ("field", h.Name))));
+    /// <summary>
+    /// F400: a field the template does not have, and any field for rows that are events of PI, would be an error in every row. What a library
+    /// reads is told at its import: on its own it has no table, so nobody else can say it.
+    /// </summary>
+    private async Task CheckHeaderReadsAsync(
+        CompiledScript script, string text, List<LiveTable> rowTables, bool ofStreams, List<ScriptDiagnostic> diagnostics, CancellationToken ct)
+    {
+        List<(string Field, ScriptSpan Span)> reads =
+        [
+            .. ScriptRegistryScopes.Roots(script).SelectMany(HeaderReads.In).DistinctBy(h => (h.Position, h.Name))
+                .Select(h => (h.Name, SpanAt(text, h.Position, "header.".Length + h.Name.Length))),
+            .. script.Libraries.SelectMany(l => HeaderFieldsOf(l.Value).Distinct(StringComparer.OrdinalIgnoreCase)
+                .Select(field => (field, ScriptTextLocator.FindImport(text, l.Key)))),
+        ];
+        if (reads.Count == 0)
+        {
+            return;
+        }
+
+        if (ofStreams)
+        {
+            diagnostics.AddRange(reads.Select(r => ScriptDiagnostic.At(
+                ScriptEnvironmentCodes.HeaderNotAvailable, r.Span,
+                $"The rows of this script are events of PI, they have no document: header.{r.Field} cannot be read.", ("field", r.Field))));
+            return;
+        }
+
+        foreach (var table in templates is null ? [] : rowTables.DistinctBy(t => t.TemplateVersionId))
+        {
+            var fields = (await templates!.GetAsync(table.TemplateVersionId, ct).ConfigureAwait(false)).HeaderFields
+                .Where(f => !f.IsDeleted).Select(f => f.Code).ToHashSet(StringComparer.OrdinalIgnoreCase);
+            diagnostics.AddRange(reads.Where(r => !fields.Contains(r.Field)).Select(r => ScriptDiagnostic.At(
+                ScriptEnvironmentCodes.UnknownHeaderField, r.Span,
+                $"The header of the template {table.TemplateCode} has no field '{r.Field}'.",
+                ("field", r.Field), ("template", table.TemplateCode))));
+        }
+    }
+
+    private static IEnumerable<string> HeaderFieldsOf(CompiledScript library)
+        => library.HeaderFields.Concat(library.Libraries.Values.SelectMany(HeaderFieldsOf));
 
     private async Task CheckSubstancesAsync(
         CompiledScript script, string text, int methodologyId, List<ScriptDiagnostic> diagnostics, CancellationToken ct)

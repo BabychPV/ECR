@@ -272,6 +272,9 @@ public sealed class CompiledScript
     /// </summary>
     public IReadOnlyList<string> SourceTemplates { get; internal init; } = [];
 
+    /// <summary>Fields of the document header the text reads (<c>header.X</c>), each once; empty - the header is not asked for.</summary>
+    public IReadOnlyList<string> HeaderFields { get; internal init; } = [];
+
     /// <summary>
     /// ✎ hse400-direct-ref P2 (AC-14): усі виклики <c>DOCVALUE</c> скрипта, опущені у вирази (з позицією) — публікація
     /// перевіряє шаблон, таблицю й рядок так само, як у формулах шаблону.

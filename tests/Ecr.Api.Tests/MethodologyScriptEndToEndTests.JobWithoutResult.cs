@@ -22,7 +22,9 @@ public sealed partial class MethodologyScriptEndToEndTests
 {
     /// <summary>A value of the document header is read by a formula, the formula by a methodology; the header changes.</summary>
     /// <returns>The month after the recalculation ended so, and after the next one (<see cref="EndAndSeeAsync"/>).</returns>
-    internal async Task<(MonthSeen Ended, MonthSeen Calculated)> HeaderChangeAsync(JobEnd end)
+    /// <param name="end">How the recalculation ends.</param>
+    /// <param name="directly">The methodology reads the header itself, no formula of the template between.</param>
+    internal async Task<(MonthSeen Ended, MonthSeen Calculated)> HeaderChangeAsync(JobEnd end, bool directly = false)
     {
         const string header = "FACTOR";
         const string formula = "F_FACTOR";
@@ -36,8 +38,8 @@ public sealed partial class MethodologyScriptEndToEndTests
         await PatchHeaderAsync(app, u.Worker, s, header, "5").ConfigureAwait(true);
         await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);
 
-        var m = await CreateScriptVersionAsync(u.Author, "H").ConfigureAwait(true);
-        await SaveTextAsync(u.Author, m, $"rows from {s.TableCode};\noutput OUT_A : t = row.{formula} * 2;").ConfigureAwait(true);
+        var m = await CreateScriptVersionAsync(u.Author, directly ? "HD" : "H").ConfigureAwait(true);
+        await SaveTextAsync(u.Author, m, $"rows from {s.TableCode};\noutput OUT_A : t = {(directly ? $"header.{header}" : $"row.{formula}")} * 2;").ConfigureAwait(true);
         await AddGoldenAsync(u.Author, m, s, rowIndex: 0, value: 10m, extra: [(formula, 5m)], expected: """{"OUT_A":10}""").ConfigureAwait(true);
         await PublishAsync(u.Publisher, m).ConfigureAwait(true);
         await DrainDocumentJobsAsync(app, u.Worker, s).ConfigureAwait(true);

@@ -16,6 +16,9 @@ public enum TraceInputKind : byte
 
     /// <summary><c>[Period].X</c> — календарний контекст.</summary>
     Period = 3,
+
+    /// <summary><c>header.X</c>: a field of the header of the document.</summary>
+    Header = 4,
 }
 
 /// <summary>Одне посилання виразу, яке читає обчислення.</summary>

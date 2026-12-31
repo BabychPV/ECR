@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Ecr.Application.Templates;
 using Ecr.Domain.Enums;
 using Ecr.Expressions.Ast;
 using Ecr.Expressions.Evaluation;
@@ -72,6 +73,9 @@ public sealed partial class RegistryReadResolver
                 break;
             case SymbolReferenceNode { Kind: SymbolKind.Argument } argument:
                 proven = FromColumn(argument.Name, result);
+                break;
+            case SymbolReferenceNode { Kind: SymbolKind.Header } header:
+                proven = FromColumn(TemplateRegistryUses.HeaderColumnCode(header.Name), result);
                 break;
             case SymbolReferenceNode { Kind: SymbolKind.Formula } name:
                 var definitions = Definitions(name.Name, scope);

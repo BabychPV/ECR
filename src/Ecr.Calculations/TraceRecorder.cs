@@ -450,6 +450,7 @@ public static class TraceJson
             TraceInputKind.Argument => "arg",
             TraceInputKind.Constant => "const",
             TraceInputKind.Formula => "formula",
+            TraceInputKind.Header => "header",
             _ => "period",
         });
 

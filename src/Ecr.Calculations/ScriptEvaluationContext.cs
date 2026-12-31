@@ -257,7 +257,25 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     public ExpressionValue GetConstant(string name) => ExpressionValue.Error(ExpressionErrors.BadReference);
 
     /// <inheritdoc />
-    public ExpressionValue GetHeader(string name) => ExpressionValue.Error(ExpressionErrors.BadReference);
+    /// <remarks>Without a document (an event of PI) there is no header: an error, not an empty value.</remarks>
+    public ExpressionValue GetHeader(string name)
+    {
+        var value = Header?.Get(name) ?? ExpressionValue.Error(ExpressionErrors.BadReference);
+        if (_describing == 0 && value.Type == ExpressionValueType.Null)
+        {
+            _emptyHeaderFields.Add(name);
+        }
+
+        return value;
+    }
+
+    /// <summary>The header of the document; <c>null</c> - not read, or there is no document.</summary>
+    internal DocumentHeader? Header { get; set; }
+
+    /// <summary>Header fields this row asked for that hold nothing.</summary>
+    internal IReadOnlyCollection<string> EmptyHeaderFields => _emptyHeaderFields;
+
+    private readonly HashSet<string> _emptyHeaderFields = new(StringComparer.OrdinalIgnoreCase);
 
     /// <inheritdoc />
     public ExpressionValue GetRegistryField(long registryEntryId, string fieldCode)
@@ -1065,6 +1083,14 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
                         isConstant
                             ? _frames[^1].Script.Constants[symbol.Name].UnitCode
                             : _varUnits.GetValueOrDefault(symbol.Name)));
+                    break;
+
+                case SymbolReferenceNode { Kind: SymbolKind.Header } symbol when seen.Add((TraceInputKind.Header, symbol.Name)):
+                    inputs.Add(new TraceInput(
+                        TraceInputKind.Header,
+                        DocumentHeader.NameOf(symbol.Name),
+                        Format(Evaluate(node, new EvaluationBudget(Evaluator.MaxEvaluationSteps))),
+                        null));
                     break;
 
                 case PeriodPropertyNode period when seen.Add((TraceInputKind.Period, period.Property)):

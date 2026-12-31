@@ -46,22 +46,42 @@ public sealed class ScriptEnvironmentCheckerTests
         Assert.Equal(table.TableDefId, Assert.Single(environment.RowTables).TableDefId);
     }
 
-    /// <summary>F333: every place of the script that reads the document header, once each, with the way round.</summary>
+    /// <summary>F400: a header field the template has is read; one it does not have is told at every place, once each.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
-    [Trait("Finding", "F333")]
-    public async Task A_script_that_reads_the_document_header_is_refused_with_the_way_round()
+    [Trait("Requirement", "F400-7")]
+    public async Task A_header_field_the_template_does_not_have_is_told_where_it_is_read()
     {
         var table = ScriptTestKit.Table("T1", [ScriptTestKit.Column(1, "Hours")]);
 
         var environment = await CheckAsync(
             "rows from T1;\nfunction f(a) = a * header.Factor;\nvar h = row.Hours > 0 ? header.Region : 0;\noutput OUT_A : t = f(h);",
-            Checker(table));
+            ScriptTestKit.Checker(ScriptTestKit.Store(table), templates: ScriptTestKit.Header("FACTOR")));
 
+        var finding = Assert.Single(environment.Diagnostics);
         Assert.Equal(
-            [(ScriptEnvironmentCodes.HeaderNotAvailable, 2, "Factor"), (ScriptEnvironmentCodes.HeaderNotAvailable, 3, "Region")],
-            environment.Diagnostics.Select(d => (d.Code, d.Line, d.Params["field"])));
-        Assert.Contains("a column to the template with the formula HDR.Factor", environment.Diagnostics[0].Message, StringComparison.Ordinal);
+            (ScriptEnvironmentCodes.UnknownHeaderField, 3, "Region", "TPL"),
+            (finding.Code, finding.Line, finding.Params["field"], finding.Params["template"]));
+    }
+
+    /// <summary>F400: a library has no table of its own, so what it reads is checked where it is imported.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "F400-7")]
+    public async Task A_header_field_a_library_reads_is_told_at_its_import()
+    {
+        var library = ScriptTestKit.Compile("function share(x) = x * header.Region;", isLibrary: true);
+        const string text = "import LIB;\nrows from T1;\noutput OUT_A : t = LIB.share(row.Hours);";
+        var script = ScriptCompiler.Compile(
+            text, new ScriptCompileOptions(NumericMode.Strict, IsLibrary: false, code => code == "LIB" ? library.Script : null)).Script;
+        Assert.NotNull(script);
+        var table = ScriptTestKit.Table("T1", [ScriptTestKit.Column(1, "Hours")]);
+
+        var environment = await ScriptTestKit.Checker(ScriptTestKit.Store(table), templates: ScriptTestKit.Header("FACTOR"))
+            .CheckAsync(script, text, 1, CancellationToken.None);
+
+        var finding = Assert.Single(environment.Diagnostics);
+        Assert.Equal((ScriptEnvironmentCodes.UnknownHeaderField, 1, "Region"), (finding.Code, finding.Line, finding.Params["field"]));
     }
 
     [Fact]
@@ -586,6 +606,21 @@ public sealed class ScriptEnvironmentCheckerTests
 
         Assert.Empty(environment.Diagnostics);
         Assert.Empty(environment.RowTables);
+    }
+
+    /// <summary>F400: the rows are events of PI, there is no document and so no header.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "F400-7")]
+    public async Task A_script_over_events_does_not_read_a_header()
+    {
+        var store = ScriptTestKit.Store([Subject("EXT_FLOW_Q", methodologyId: 41)]);
+
+        var environment = await CheckAsync(
+            "rows from EXT_FLOW_Q;\noutput O : t = row.Total * header.FACTOR;", ScriptTestKit.Checker(store), methodologyId: 41);
+
+        var finding = Assert.Single(environment.Diagnostics);
+        Assert.Equal((ScriptEnvironmentCodes.HeaderNotAvailable, 2, "FACTOR"), (finding.Code, finding.Line, finding.Params["field"]));
     }
 
     [Theory]

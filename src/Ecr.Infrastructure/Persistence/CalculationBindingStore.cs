@@ -3,6 +3,7 @@ using System.Data;
 using System.Text.Json;
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Ports;
+using Ecr.Application.Templates;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Microsoft.Data.SqlClient;
@@ -269,6 +270,33 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
             .Select(c => new LookupColumn(c.Code, c.Registry, c.Id, c.HasDefault))
             .ToListAsync(ct)
             .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<LookupColumn>> ListHeaderLookupsAsync(
+        int methodologyId, IReadOnlyCollection<int> tableDefIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(tableDefIds);
+        var tables = tableDefIds.Distinct().ToList();
+        var versions =
+            from table in db.TableDefs.AsNoTracking()
+            where tables.Contains(table.Id)
+                  || (from binding in db.CalculationBindings
+                      join target in db.ColumnDefs on binding.ColumnDefId equals target.Id
+                      where binding.MethodologyId == methodologyId
+                      select target.TableDefId).Contains(table.Id)
+            join sheet in db.SheetDefs.AsNoTracking() on table.SheetDefId equals sheet.Id
+            select sheet.TemplateVersionId;
+        var fields = await (
+                from field in db.HeaderFieldDefs.AsNoTracking()
+                where !field.IsDeleted && versions.Contains(field.TemplateVersionId)
+                join registry in db.RegistryDefs.AsNoTracking() on field.LookupRegistryDefId equals (int?)registry.Id
+                select new { field.Code, Registry = registry.Code, registry.Id })
+            .Distinct()
+            .OrderBy(f => f.Code).ThenBy(f => f.Id)
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        return fields.ConvertAll(f => new LookupColumn(TemplateRegistryUses.HeaderColumnCode(f.Code), f.Registry, f.Id, HasDefault: false));
     }
 
     /// <inheritdoc />

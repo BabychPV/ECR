@@ -28,8 +28,11 @@ public static class ScriptEnvironmentCodes
     /// <summary>The same for a column of another table, read through its alias.</summary>
     public const string AliasReadByMonth = "aliasReadByMonth";
 
-    /// <summary>The script reads the document header, which a methodology does not get (<see cref="HeaderReads"/>).</summary>
+    /// <summary>The script reads the document header, and its rows are events of PI: they have no document.</summary>
     public const string HeaderNotAvailable = "headerNotAvailable";
+
+    /// <summary>The header of the template has no such field.</summary>
+    public const string UnknownHeaderField = "unknownHeaderField";
 }
 
 /// <summary>Пошук місця згадки в тексті скрипта для діагностик, у яких компілятор не дав позиції.</summary>
@@ -70,6 +73,16 @@ internal static partial class ScriptTextLocator
         }
 
         return At(text, 0, 1);
+    }
+
+    /// <summary>Where a library is imported; not found - the start of the text.</summary>
+    /// <param name="text">Text.</param>
+    /// <param name="code">Code of the library.</param>
+    public static ScriptSpan FindImport(string text, string code)
+    {
+        var match = Regex.Match(
+            text, @"\bimport\s+(" + Regex.Escape(code) + @")\b", RegexOptions.CultureInvariant, TimeSpan.FromSeconds(1));
+        return match.Success ? At(text, match.Groups[1].Index, code.Length) : At(text, 0, 1);
     }
 
     /// <summary>Місце оголошення виходу <c>output Code</c>; не знайдено — початок тексту.</summary>

@@ -62,6 +62,7 @@ internal sealed class ScriptBinder
 
     /// <summary>✎ hse400-direct-ref P1: шаблони-джерела з літералів першого аргументу <c>DOCVALUE</c>.</summary>
     private readonly List<string> sourceTemplates = [];
+    private readonly List<string> headerFields = [];
 
     /// <summary>✎ hse400-direct-ref P2 (AC-14): усі виклики <c>DOCVALUE</c> (опущені у вирази) — для перевірки публікації.</summary>
     private readonly List<AstNode> sourceCalls = [];
@@ -348,6 +349,7 @@ internal sealed class ScriptBinder
             TableColumns = tableColumnMap,
             Aggregates = aggregates,
             SourceTemplates = sourceTemplates,
+            HeaderFields = headerFields,
             SourceCalls = sourceCalls,
             ReferenceStreams = referenceStreams,
         };
@@ -1175,6 +1177,11 @@ internal sealed class ScriptBinder
             case PeriodExpr period:
                 return LowerPeriod(period);
             case HeaderExpr header:
+                if (!headerFields.Contains(header.Name, StringComparer.OrdinalIgnoreCase))
+                {
+                    headerFields.Add(header.Name);
+                }
+
                 return At(new SymbolReferenceNode(SymbolKind.Header, header.Name), header.Span);
             case EntryExpr entry:
                 AddEntry(entry.Registry, entry.Code, entry.Span);
