@@ -42,6 +42,10 @@ export interface RegistryImportHandle {
  * re-sends THE SAME file — which is why the chosen `File` stays in the
  * component state between the two calls, not the token of the first response.
  *
+ * F404: a record that somebody else changed between the two calls is not written over. The
+ * server leaves its row out, writes the others and names it in `conflicts`; the dialog then
+ * stays open with the list.
+ *
  * ⛔ All or nothing: if even one row has an error, the server writes nothing,
  * even with `dryRun=false`. The "Apply" button is unavailable while the preview
  * report has even one error (`blocked` below) — just as `ImportPanel`
@@ -104,7 +108,7 @@ export function RegistryImportPanel({
       // ⛔ THE SAME file, a second time: the contract does not carry a first-call token —
       // the intent is confirmed by re-reading the file with `dryRun=false`, not by
       // presenting a power of attorney.
-      return importRegistryEntries(target, file, false);
+      return importRegistryEntries(target, file, false, report?.baseVersions);
     },
     onSuccess: async (result) => {
       setReport(result);
@@ -117,7 +121,8 @@ export function RegistryImportPanel({
       if (result.applied) {
         await queryClient.invalidateQueries({ queryKey: queryKeys.registries.entries(code) });
         setFile(null);
-        setReport(null);
+        // F404: rows that were left out stay on the screen until the person closes them.
+        if ((result.conflicts ?? []).length === 0) setReport(null);
         showDone(
           t('registry.import.applied', {
             added: result.added,
@@ -134,6 +139,11 @@ export function RegistryImportPanel({
   // will write nothing even if "Apply" is pressed. The button below must
   // stay unavailable EXACTLY under this condition.
   const blocked = (reviewed?.errors.length ?? 0) > 0;
+
+  // F404: records somebody else changed after the check. The answer to "Apply" names them; the same file with the
+  // same versions would only be told the same again, so there is nothing to apply any more.
+  const conflicts = reviewed?.conflicts ?? [];
+  const finished = conflicts.length > 0;
 
   // ⚠ The server report had no such field before Y5-07 — then we simply do not show the changes.
   const changes = reviewed?.changes ?? [];
@@ -200,6 +210,32 @@ export function RegistryImportPanel({
               <Alert color="statusWarning" title={t('registry.import.blockedTitle')}>
                 {t('registry.import.blockedHint')}
               </Alert>
+            )}
+
+            {finished && (
+              <>
+                <Alert color="statusWarning" title={t('registry.import.conflictsTitle', { count: conflicts.length })}>
+                  {t(reviewed.applied ? 'registry.import.conflictsHint' : 'registry.import.conflictsNothing')}
+                </Alert>
+                <Table striped withTableBorder className="ecr-sticky-head">
+                  <Table.Thead>
+                    <Table.Tr>
+                      <Table.Th>{t('registry.import.row')}</Table.Th>
+                      <Table.Th>{t('registry.import.entryKey')}</Table.Th>
+                      <Table.Th>{t('registry.import.reason')}</Table.Th>
+                    </Table.Tr>
+                  </Table.Thead>
+                  <Table.Tbody>
+                    {conflicts.map((conflict) => (
+                      <Table.Tr key={conflict.row}>
+                        <Table.Td>{conflict.row}</Table.Td>
+                        <Table.Td>{conflict.key}</Table.Td>
+                        <Table.Td>{t(conflict.messageKey, { ...conflict.params })}</Table.Td>
+                      </Table.Tr>
+                    ))}
+                  </Table.Tbody>
+                </Table>
+              </>
             )}
 
             {reviewed.errors.length > 0 && (
@@ -270,15 +306,21 @@ export function RegistryImportPanel({
               </>
             )}
 
-            <ApplyImport
-              key={checkNo}
-              registryCode={registryCode}
-              changedFields={reviewed.changedFields ?? []}
-              blocked={blocked}
-              applying={apply.isPending}
-              onApply={() => apply.mutate()}
-              onCancel={close}
-            />
+            {finished ? (
+              <Group justify="flex-end">
+                <Button onClick={close}>{t('common.close')}</Button>
+              </Group>
+            ) : (
+              <ApplyImport
+                key={checkNo}
+                registryCode={registryCode}
+                changedFields={reviewed.changedFields ?? []}
+                blocked={blocked}
+                applying={apply.isPending}
+                onApply={() => apply.mutate()}
+                onCancel={close}
+              />
+            )}
           </Stack>
         )}
       </Modal>

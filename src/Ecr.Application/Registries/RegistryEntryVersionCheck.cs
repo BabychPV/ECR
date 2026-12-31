@@ -12,7 +12,7 @@ namespace Ecr.Application.Registries;
 /// D01: a save of one record that other people may have saved since it was opened. Only what this person changed is written; it is
 /// refused only when somebody else changed the same fields.
 /// </summary>
-internal static class RegistryEntryVersionCheck
+public static class RegistryEntryVersionCheck
 {
     /// <summary>
     /// Inside the transaction: the record is still the one that was compared before it. Like the batch of the grid: the definition is
@@ -29,21 +29,55 @@ internal static class RegistryEntryVersionCheck
     /// </exception>
     public static async Task EnsureStillAsync(
         IRegistryRowsQuery rows, IRegistryStore registries, RegistryDef definition, RegistryEntry entry, RegistryRowStamp seen, CancellationToken ct)
+        => await EnsureStillAsync(
+            rows, registries, definition, new Dictionary<long, RegistryRowStamp> { [entry.Id] = seen }, ct).ConfigureAwait(false);
+
+    /// <summary>The same for several records (F404): one lock and one reading, whatever their number.</summary>
+    /// <param name="rows">Reader of versions.</param>
+    /// <param name="registries">Registries.</param>
+    /// <param name="definition">Registry.</param>
+    /// <param name="seen">Records and the versions read before they were loaded.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="ConcurrencyConflictException"><c>ECR-CELL-0409</c>: one of them was saved by somebody else meanwhile.</exception>
+    public static async Task EnsureStillAsync(
+        IRegistryRowsQuery rows,
+        IRegistryStore registries,
+        RegistryDef definition,
+        IReadOnlyDictionary<long, RegistryRowStamp> seen,
+        CancellationToken ct)
+    {
+        var changed = await ChangedAsync(rows, registries, definition, seen, ct).ConfigureAwait(false);
+        if (changed.Count > 0)
+        {
+            throw new ConcurrencyConflictException(
+                Domain.Errors.ErrorCodes.CellConflict,
+                $"{changed.Count} entries of {definition.Code} were saved by somebody else at the same moment.",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-CELL-0409.concurrentChange" });
+        }
+    }
+
+    /// <summary>Inside the transaction: locks the definition, then the records, and says which of them are not the ones that were seen.</summary>
+    /// <param name="rows">Reader of versions.</param>
+    /// <param name="registries">Registries.</param>
+    /// <param name="definition">Registry.</param>
+    /// <param name="seen">Records and the versions read before they were loaded.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<IReadOnlySet<long>> ChangedAsync(
+        IRegistryRowsQuery rows,
+        IRegistryStore registries,
+        RegistryDef definition,
+        IReadOnlyDictionary<long, RegistryRowStamp> seen,
+        CancellationToken ct)
     {
         if (await registries.LockDefinitionIsStaleAsync(definition.Id, definition.DefinitionVersion, ct).ConfigureAwait(false))
         {
             throw SaveRegistryDefinitionHandler.DefinitionChanged(definition);
         }
 
-        await rows.LockEntriesAsync([entry.Id], ct).ConfigureAwait(false);
-        var versions = await rows.ReadVersionsAsync([entry.Id], ct).ConfigureAwait(false);
-        if (versions.GetValueOrDefault(entry.Id) != seen)
-        {
-            throw new ConcurrencyConflictException(
-                Domain.Errors.ErrorCodes.CellConflict,
-                $"Entry {entry.Code} was saved by somebody else at the same moment.",
-                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-CELL-0409.concurrentChange" });
-        }
+        long[] ids = [.. seen.Keys];
+        await rows.LockEntriesAsync(ids, ct).ConfigureAwait(false);
+        var now = await rows.ReadVersionsAsync(ids, ct).ConfigureAwait(false);
+        return ids.Where(id => now.GetValueOrDefault(id) != seen[id]).ToHashSet();
     }
 
     /// <summary>

@@ -405,7 +405,7 @@ public sealed class UpsertRegistryEntryHandler(
     }
 
     /// <summary>Whether the typed value is the one that is stored already, compared as it would be written.</summary>
-    private static bool IsTyped(RegistryFieldDef field, object? typed, object? stored)
+    internal static bool IsTyped(RegistryFieldDef field, object? typed, object? stored)
     {
         var value = new RegistryValue(0L, field.Id);
         try

@@ -45,7 +45,12 @@ const Strings: Record<string, string> = {
   'registry.import.newValue': 'Value from file',
   'registry.import.apply': 'Apply',
   'registry.import.applied': '{added} added, {updated} updated, {unchanged} unchanged.',
+  'registry.import.conflictsTitle': 'Left out: {count}',
+  'registry.import.conflictsHint': 'The other rows were written.',
+  'registry.import.conflictsNothing': 'Nothing was written.',
   'common.cancel': 'Cancel',
+  'common.close': 'Close',
+  'err.ECR-REG-4093.importRowChanged': 'Changed by someone else after the check.',
   'err.ECR-REG-0422.unknownColumn': 'This column is not a known field of the registry.',
   'err.ECR-REG-0422.duplicateCode': 'This code appears earlier in the same file.',
   'err.ECR-REG-0422.valueNotNumber': 'The value "{value}" is not a number for a field of type {dataType}.',
@@ -54,6 +59,8 @@ const Strings: Record<string, string> = {
 interface ImportCall {
   readonly url: string;
   readonly fileName: string;
+  /** F404: what the check has seen, sent back with the file. */
+  readonly baseVersions: string | null;
 }
 
 let imports: ImportCall[] = [];
@@ -93,14 +100,21 @@ beforeEach(() => {
       const body = init?.body as FormData | undefined;
       const sent = body?.get('file');
 
-      imports.push({ url, fileName: sent instanceof File ? sent.name : String(sent) });
+      const versions = body?.get('baseVersions');
+      imports.push({
+        url,
+        fileName: sent instanceof File ? sent.name : String(sent),
+        baseVersions: typeof versions === 'string' ? versions : null,
+      });
 
       // ⚠ `applied` — обчислюється ТУТ, як і на сервері: `!dryRun &&
       // errors.length === 0`. Мокований звіт сам по собі кажучи «застосовано»
       // незалежно від `dryRun` приховав би дефект «забули передати
       // dryRun=false вдруге» — обидва виклики виглядали б застосованими.
       const dryRun = !url.includes('dryRun=false');
-      return json({ ...report, applied: !dryRun && report.errors.length === 0 });
+      const { conflicts = [], ...checked } = report;
+      if (dryRun) return json({ ...checked, applied: false, baseVersions: 'AQID' });
+      return json({ ...checked, conflicts, applied: report.errors.length === 0 && report['added'] !== 0 });
     }
 
     if (url.includes('/value-readers')) {
@@ -270,6 +284,35 @@ describe('RegistryImportPanel: імпорт записів довідника з
       fireEvent.click(await screen.findByRole('button', { name: /registries\.readers\.saveAnyway/ }));
       await waitFor(() => expect(imports).toHaveLength(2));
       expect(imports[1]?.url).toContain('dryRun=false');
+    },
+    SlowEnvTimeout,
+  );
+
+  it.each([
+    { added: 3, updated: 2, hint: 'The other rows were written.' },
+    { added: 0, updated: 0, hint: 'Nothing was written.' },
+  ])(
+    'F404: a record changed after the check is named, and the dialog stays until it is closed ($hint)',
+    async ({ added, updated, hint }) => {
+      report = reportOf({
+        added,
+        updated,
+        conflicts: [{ row: 4, key: 'P3', field: null, messageKey: 'err.ECR-REG-4093.importRowChanged' }],
+      });
+      await show();
+      fireEvent.click(await screen.findByRole('button', { name: 'Import from CSV' }));
+      pick('permits.csv');
+      fireEvent.click(await applyButton());
+
+      expect(await screen.findByText('Left out: 1', {}, { timeout: SlowEnvTimeout })).toBeTruthy();
+      expect(imports.map((call) => call.baseVersions)).toEqual([null, 'AQID']);
+      expect(screen.getByText(hint)).toBeTruthy();
+      expect(screen.getByText('P3')).toBeTruthy();
+      expect(screen.getByText('Changed by someone else after the check.')).toBeTruthy();
+      expect(screen.queryByRole('button', { name: 'Apply' })).toBeNull();
+
+      fireEvent.click(screen.getByText('Close'));
+      await waitFor(() => expect(screen.queryByText('Left out: 1')).toBeNull(), { timeout: SlowEnvTimeout });
     },
     SlowEnvTimeout,
   );
