@@ -78,7 +78,11 @@ function EventRow({ event, sheetName }: { event: WorkflowEvent; sheetName: Sheet
       </Text>
       <StatusBadge kind="sheet" state={event.fromState} quiet />
       <StatusBadge kind="sheet" state={event.toState} />
-      <Text size="sm">{event.byDisplayName}</Text>
+      <Text size="sm">
+        {event.inPlaceOfDisplayName == null
+          ? event.byDisplayName
+          : t('standIn.history', { name: event.byDisplayName, owner: event.inPlaceOfDisplayName })}
+      </Text>
       {event.stepOrdinal !== null && (
         <Text size="sm" c="dimmed">
           {t('workflow.historyStep', { step: event.stepOrdinal })}

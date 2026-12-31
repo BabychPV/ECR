@@ -425,4 +425,49 @@ test.describe('Режим власника документа (P-1129-ACCESS)', 
     await expect(months.getByText('Approved')).toHaveCount(2, { timeout: 20_000 });
     await admin.context().close();
   });
+
+  test('the owner sets a stand-in for today, who fills in and submits; approved stays closed; ending closes the document', async ({ browser }) => {
+    const api = `/api/v1/documents/${String(world.documentId)}`;
+    const owner = await signedIn(browser, world.owner);
+    await owner.goto('/documents');
+    await owner.getByRole('button', { name: world.owner.name }).click();
+    await owner.getByTestId('stand-in-menu').click();
+    await owner.getByTestId('my-stand-ins-set').click();
+    const dialog = owner.getByRole('dialog');
+    await dialog.getByRole('textbox', { name: /^Stand-in/ }).fill(world.other.name);
+    await dialog.getByRole('button', { name: world.other.name }).click();
+    const today = new Date().toISOString().slice(0, 10);
+    const lastDay = dialog.getByRole('textbox', { name: 'Last day' });
+    await lastDay.fill(today);
+    await lastDay.press('Tab');
+    await expect(dialog.getByTestId('stand-in-summary')).toContainText(world.other.name);
+    await dialog.getByTestId('stand-in-save').click();
+    await expect(owner.getByTestId('stand-in-table')).toContainText(world.other.name, { timeout: 20_000 });
+
+    const standIn = await signedIn(browser, world.other);
+    await standIn.goto(documentUrl());
+    await expect(standIn.getByTestId('stand-in-document-banner')).toContainText(world.owner.name, { timeout: 30_000 });
+    await expect(standIn.getByRole('button', { name: /^Submit/ }).first()).toBeVisible({ timeout: 30_000 });
+    await standIn.getByRole('button', { name: /My tasks/ }).click();
+    await expect(standIn.getByTestId('my-tasks-stand-ins')).toContainText(world.owner.name, { timeout: 20_000 });
+
+    const tables = await ok<{ sheetCode: string; sheetDefId: number }[]>(
+      await standIn.request.get(`${api}/tables?periodKey=${String(world.periodKey)}`), 'tables of the stand-in');
+    const body = { sheetDefId: tables.find((x) => x.sheetCode === 'S1')?.sheetDefId, periodKey: world.periodKey };
+    await ok(await submitWhenRecalcDone(standIn.request, world.documentId, { ...body, acknowledgeWarnings: true }), 'submitted by the stand-in');
+    await ok(await postWhenRecalcDone(owner.request, `${api}/approve`, { ...body, approved: true, reason: null }), 'approved by the owner');
+
+    await standIn.goto(documentUrl());
+    await expect(standIn.getByTestId('stand-in-approved-closed')).toContainText(world.owner.name, { timeout: 30_000 });
+    await expect(standIn.getByRole('button', { name: /Reopen for edits/i })).toHaveCount(0);
+    expect((await standIn.request.post(`${api}/reopen`, { data: { ...body, reason: 'e2e' } })).status()).toBe(403);
+
+    await owner.goto('/documents');
+    await owner.getByTestId('owner-stand-in-banner').getByRole('button', { name: 'End now' }).click({ timeout: 30_000 });
+    await owner.getByTestId('stand-in-end-confirm').click();
+    await expect(owner.getByTestId('owner-stand-in-banner')).toHaveCount(0, { timeout: 20_000 });
+    expect((await standIn.request.get(api)).status()).toBe(404);
+    await standIn.context().close();
+    await owner.context().close();
+  });
 });

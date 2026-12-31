@@ -380,6 +380,11 @@ export const router = createBrowserRouter(withRootErrorElement([
             element: <ProjectTab tab="general" />,
             handle: routes.projectGeneral.handle,
           },
+          {
+            path: relativePath(routes.projectStandIns, 'projects/:id'),
+            element: <ProjectTab tab="stand-ins" />,
+            handle: routes.projectStandIns.handle,
+          },
           // ✎ 24.11: колишня вкладка Settings — закладки й посилання ведуть на Templates.
           { path: 'settings', element: <LegacyProjectTabRedirect tab="templates" /> },
         ],

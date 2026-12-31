@@ -237,6 +237,9 @@ const HeaderSplitBanner = lazyPart(async () => ({
  * завжди його код (разом із `restoreEdits`) сторінці не потрібен.
  */
 const loadRestoreEditsBanner = () => import('@/features/grid/RestoreEditsBanner');
+const StandInDocumentBanner = lazyPart(async () => ({
+  default: (await import('@/features/standIns/StandInDocumentBanner')).StandInDocumentBanner,
+}), PanelNotLoaded);
 const RestoreEditsBanner = lazyPart(async () => ({
   default: (await loadRestoreEditsBanner()).RestoreEditsBanner,
 }), PanelNotLoaded);
@@ -1520,6 +1523,12 @@ function DocumentPageBody(): JSX.Element {
       </Suspense>
 
 
+      {document.inPlaceOf == null ? null : (
+        <Suspense fallback={null}>
+          <StandInDocumentBanner inPlaceOf={document.inPlaceOf} approvedClosed={state === 'Approved'} />
+        </Suspense>
+      )}
+
       {/* `UI-42`: чому тут нічого не змінити на телефоні — тим самим місцем, що й інші блокування.
           Аркуш і так закритий (банер вище) — другий банер не потрібен. */}
       {narrow && lock === null && isEditable(state) && (
@@ -1601,7 +1610,7 @@ function DocumentPageBody(): JSX.Element {
           // AN-39/L8-13: сервер править шапку за `EditRules.CanEdit` документа цілком - не в
           // симуляції, не в архівному проєкті, не за поданого/затвердженого аркуша.
           canEdit={
-            hasProjectGrant(session.data, document.projectId, 'Write') &&
+            (hasProjectGrant(session.data, document.projectId, 'Write') || document.myAccess === 'StandIn') &&
             session.data?.isSimulation !== true &&
             lock !== 'projectArchived' &&
             !hasLockedSheet(document.sheetStates) &&
