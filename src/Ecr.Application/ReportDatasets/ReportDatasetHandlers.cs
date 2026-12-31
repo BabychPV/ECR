@@ -187,7 +187,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
     public async Task<IReadOnlyList<DatasetDiagnostic>> CheckAsync(ReportDatasetSpec spec, int? datasetId, AccessProfile profile, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        var unknown = await UnknownTargetsAsync(store, spec, profile, ct).ConfigureAwait(false);
+        var notKnown = await UnknownTargetsAsync(store, spec, profile, ct).ConfigureAwait(false);
 
         var schemas = new Dictionary<int, DatasetSourceSchema>();
         var known = new Dictionary<(string, string, string, ReportDatasetSourceShape), DatasetSourceSchema>();
@@ -260,7 +260,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
             // F399: a permit is read from the same view as a join by its type.
             if (s.Shape == ReportDatasetSourceShape.Permit && !string.IsNullOrWhiteSpace(s.Base?.PermitType))
             {
-                schemas[i + 1] = unknown.Contains((i + 1, null))
+                schemas[i + 1] = notKnown.Contains((i + 1, null))
                     ? new DatasetSourceSchema(string.Empty, Exists: false, [])
                     : await Cached(ReportDatasetJoinKind.PermitHeader, s.Base.PermitType.Trim(), null).ConfigureAwait(false);
             }
@@ -309,7 +309,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
                     continue; // про неповний опис скаже перевірка
                 }
 
-                joinSchemas[(i + 1, join.Alias)] = unknown.Contains((i + 1, join.Alias))
+                joinSchemas[(i + 1, join.Alias)] = notKnown.Contains((i + 1, join.Alias))
                     ? new DatasetSourceSchema(string.Empty, Exists: false, [])
                     : await Cached(join.Kind, code, table).ConfigureAwait(false);
             }
