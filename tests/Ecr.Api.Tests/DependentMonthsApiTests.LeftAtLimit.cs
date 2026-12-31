@@ -34,6 +34,8 @@ public sealed partial class DependentMonthsOwedStatusTests
             await UntilNothingIsOpenAsync(s).ConfigureAwait(true);
         }
 
+        await CloseWhatIsDoneAsync(s).ConfigureAwait(true);
+
         Assert.Equal([(March, 50m)], await ShownAsync(s, otherSheet: true).ConfigureAwait(true));
 
         var stubborn = new StubbornWork();
