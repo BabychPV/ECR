@@ -30,10 +30,13 @@ public sealed partial class OwnerModeApiTests
         Assert.Equal(1, project.GetProperty("documentCount").GetInt32());
         var today = DateOnly.Parse(project.GetProperty("today").GetString()!, CultureInfo.InvariantCulture);
 
-        var found = await JsonAsync(
-            await owner.GetAsync(Project(s, $"stand-ins/candidates?ownerUserId={Num(s.Owner.Id)}&q=om")).ConfigureAwait(true), HttpStatusCode.OK, app)
-            .ConfigureAwait(true);
-        Assert.DoesNotContain(s.Owner.Id, found.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("userId").GetInt32()));
+        foreach (var (who, expected) in new[] { (s.OtherAuthor, 1), (s.Owner, 0) })
+        {
+            var found = await JsonAsync(
+                await owner.GetAsync(Project(s, $"stand-ins/candidates?ownerUserId={Num(s.Owner.Id)}&q={who.UserName}")).ConfigureAwait(true),
+                HttpStatusCode.OK, app).ConfigureAwait(true);
+            Assert.Equal(expected, found.GetProperty("items").GetArrayLength());
+        }
 
         var set = await JsonAsync(await SetAsync(owner, s, today, today.AddDays(3)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);
         var id = set.GetProperty("id").GetInt32();
@@ -67,6 +70,7 @@ public sealed partial class OwnerModeApiTests
             await ChangeAsync(person, id, today, today.AddDays(2), mayApprove: false, changed.GetProperty("version").GetString()).ConfigureAwait(true),
             HttpStatusCode.UnprocessableEntity, "err.ECR-DOC-0422.standInNamesSelf").ConfigureAwait(true);
 
+        Assert.Equal(HttpStatusCode.OK, await FillAsync(person, s, "12").ConfigureAwait(true));
         await SubmitAsync(person, s, app).ConfigureAwait(true);
         var history = await JsonAsync(
             await owner.GetAsync(DocUri(s.DocumentId, $"/workflow/history?periodKey={Num(s.PeriodKey)}")).ConfigureAwait(true), HttpStatusCode.OK, app)
@@ -111,7 +115,7 @@ public sealed partial class OwnerModeApiTests
         using var stranger = await SignedInAsync(app, s.Executor).ConfigureAwait(true);
         var today = DateOnly.FromDateTime(DateTime.UtcNow);
         await RefusedAsync(
-            await SetAsync(admin, s, today, today.AddDays(3)).ConfigureAwait(true), HttpStatusCode.Forbidden, "err.ECR-ACCS-0403.standInForbidden")
+            await SetAsync(admin, s, today, today.AddDays(3)).ConfigureAwait(true), HttpStatusCode.UnprocessableEntity, "err.ECR-DOC-0422.standInNotHere")
             .ConfigureAwait(true);
         Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
 

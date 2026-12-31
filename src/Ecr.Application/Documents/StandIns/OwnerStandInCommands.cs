@@ -44,6 +44,7 @@ public sealed class OwnerStandInCommands(
 
         var profile = await ProfileAsync(ct).ConfigureAwait(false);
         await ProjectVisibility.RequireKnownAsync(access, profile, projectId, ct).ConfigureAwait(false);
+        _ = await OpenProjectAsync(projectId, ct).ConfigureAwait(false);
         RequireMaySet(profile, projectId, request.OwnerUserId);
         if (request.MayApprove)
         {
