@@ -590,7 +590,8 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
                 s.TemplateVersions is { Count: > 0 } ? JsonSerializer.Serialize(s.TemplateVersions) : null,
                 s.RowFilter is { Count: > 0 } ? JsonSerializer.Serialize(s.RowFilter, FilterJson) : null,
                 s.Succeeds);
-            source.SetJoins(s.Joins is { Count: > 0 } ? JsonSerializer.Serialize(s.Joins, FilterJson) : null);
+            var joins = ReportDatasetSource.HasBase(s.Shape) ? s.Joins?.Select(j => j with { Target = j.Target?.WithTrimmedCodes()! }).ToList() : s.Joins;
+            source.SetJoins(joins is { Count: > 0 } ? JsonSerializer.Serialize(joins, FilterJson) : null);
             db.ReportDatasetSources.Add(source);
 
             foreach (var (code, map) in s.Map ?? new Dictionary<string, DatasetMapSpec>())

@@ -119,20 +119,20 @@ BEGIN
 END;
 GO
 
--- F399: whether another PUBLISHED permit type or table gives the name of the view of this type (and of its table, when one is given). Codes that differ
+-- F399: whether another PUBLISHED permit type or table gives the name of the view of this type or, when a table is given, of that table alone. Codes that differ
 -- only in signs a view name cannot have share one name, and the view may then be the other's. A draft has no view, so it takes no name.
 CREATE OR ALTER FUNCTION rpt.fn_PermitViewShared (@Type nvarchar(100), @Table nvarchar(100))
 RETURNS bit
 AS
 BEGIN
-    DECLARE @header sysname = rpt.fn_DatasetJoinView(0, @Type, NULL), @own sysname = rpt.fn_DatasetJoinView(1, @Type, @Table);
+    DECLARE @own sysname = CASE WHEN @Table IS NULL THEN rpt.fn_DatasetJoinView(0, @Type, NULL) ELSE rpt.fn_DatasetJoinView(1, @Type, @Table) END;
     RETURN CASE WHEN EXISTS (
         SELECT 1
           FROM (SELECT t.Code AS T, N'' AS Tab, rpt.fn_DatasetJoinView(0, t.Code, NULL) AS V FROM cfg.PermitTypeDef AS t WHERE t.Status = 1
                 UNION ALL
                 SELECT t.Code, x.Code, rpt.fn_DatasetJoinView(1, t.Code, x.Code)
                   FROM cfg.PermitTypeTable AS x JOIN cfg.PermitTypeDef AS t ON t.Id = x.PermitTypeDefId WHERE t.Status = 1) AS n
-         WHERE (n.V = @header AND (n.T <> @Type OR n.Tab <> N'')) OR (n.V = @own AND (n.T <> @Type OR n.Tab <> @Table))) THEN 1 ELSE 0 END;
+         WHERE n.V = @own AND (n.T <> @Type OR n.Tab <> COALESCE(@Table, N''))) THEN 1 ELSE 0 END;
 END;
 GO
 
@@ -999,6 +999,32 @@ BEGIN
         BEGIN
             SET @Error = CONCAT(N'source ', @ord, N': a join has no alias or no target, or two joins share an alias');
             BREAK;
+        END
+
+        -- F399: a join of a source with a base is read only from the view of the code it names: the kind is one of three, the code stands in the program
+        -- sign for sign (a code with a space would name another view), and no other published code gives the same name.
+        IF @shape >= 4 AND ISJSON(@joins) = 1
+        BEGIN
+            SET @missing = NULL;
+            SELECT TOP (1) @missing = a.alias
+              FROM OPENJSON(@joins) WITH (alias nvarchar(64) N'$.alias', kind nvarchar(20) N'$.kind', permitType nvarchar(100) N'$.target.permitType',
+                                          tbl nvarchar(100) N'$.target.table', registry nvarchar(100) N'$.target.registry') AS a
+             WHERE NOT (   (a.kind = N'0' AND EXISTS (SELECT 1 FROM cfg.PermitTypeDef AS t
+                                                       WHERE t.Code = a.permitType AND DATALENGTH(t.Code) = DATALENGTH(a.permitType))
+                            AND rpt.fn_PermitViewShared(a.permitType, NULL) = 0)
+                        OR (a.kind = N'1' AND EXISTS (SELECT 1 FROM cfg.PermitTypeDef AS t JOIN cfg.PermitTypeTable AS x ON x.PermitTypeDefId = t.Id
+                                                       WHERE t.Code = a.permitType AND DATALENGTH(t.Code) = DATALENGTH(a.permitType)
+                                                         AND x.Code = a.tbl AND DATALENGTH(x.Code) = DATALENGTH(a.tbl))
+                            AND rpt.fn_PermitViewShared(a.permitType, a.tbl) = 0)
+                        OR (a.kind = N'2' AND EXISTS (SELECT 1 FROM cfg.RegistryDef AS r
+                                                       WHERE r.Code = a.registry AND DATALENGTH(r.Code) = DATALENGTH(a.registry))))
+                OR a.kind IS NULL;
+            IF @missing IS NOT NULL
+            BEGIN
+                SET @Error = LEFT(CONCAT(N'source ', @ord, N', join ', @missing, N': there is no such permit type, table or registry, or another published code ',
+                                         N'gives the same name of a view'), 2000);
+                BREAK;
+            END
         END
 
         -- У текст потрапляє лише приєднання, з якого гілка бере колонку (або яке перевіряється), і шапка — ще й тоді, коли

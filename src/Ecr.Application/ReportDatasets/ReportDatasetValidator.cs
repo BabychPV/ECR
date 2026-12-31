@@ -277,7 +277,7 @@ public static class ReportDatasetValidator
             }
             else if (schema is { NameShared: true } && ReportDatasetBaseRules.IsBase(source))
             {
-                result.Add(ReportDatasetBaseRules.ViewShared(source, ordinal));
+                result.Add(ReportDatasetBaseRules.ViewShared(source.Base?.PermitType, ordinal));
             }
             else if (schema is { Exists: false })
             {
@@ -613,6 +613,10 @@ public static class ReportDatasetValidator
 
             var columns = Columns(join.Alias, required: true);
             known[join.Alias] = columns;
+            if (isBase && joinSchemas is not null && joinSchemas.TryGetValue((ordinal, join.Alias), out var joined) && joined.NameShared)
+            {
+                result.Add(ReportDatasetBaseRules.ViewShared(join.Target!.PermitType, ordinal));
+            }
 
             if (join.Keys is null || join.Keys.Count == 0)
             {

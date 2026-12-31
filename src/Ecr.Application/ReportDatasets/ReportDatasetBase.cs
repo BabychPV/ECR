@@ -219,12 +219,12 @@ internal static class ReportDatasetBaseRules
             ordinal, parameters: ("join", alias));
 
     /// <summary>Two published codes give one name of a view, so the rows could be of either.</summary>
-    public static DatasetDiagnostic ViewShared(DatasetSourceSpec source, int ordinal)
+    public static DatasetDiagnostic ViewShared(string? permitType, int ordinal)
         => Error(
             "rds.check.permitViewShared",
-            $"Source {ordinal}: the code of permit type '{source.Base?.PermitType}' differs from another one only in signs that a name of a view cannot "
-            + "have, so its rows could be those of the other. Give one of the permit types or tables another code, then check again.",
-            ordinal, parameters: ("type", source.Base?.PermitType?.Trim() ?? string.Empty));
+            $"Source {ordinal}: the code of permit type '{permitType?.Trim()}' or of its table differs from another one only in signs that a "
+            + "name of a view cannot have, so its rows could be those of the other. Give one of the permit types or tables another code, then check again.",
+            ordinal, parameters: ("type", permitType?.Trim() ?? string.Empty));
 
     /// <summary>A key of a join that only a document has.</summary>
     public static DatasetDiagnostic JoinNeedsDocument(int ordinal, string alias)

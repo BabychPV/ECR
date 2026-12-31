@@ -311,7 +311,8 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
 
                 joinSchemas[(i + 1, join.Alias)] = notKnown.Contains((i + 1, join.Alias))
                     ? new DatasetSourceSchema(string.Empty, Exists: false, [])
-                    : await Cached(join.Kind, code, table).ConfigureAwait(false);
+                    : await Cached(join.Kind, ReportDatasetBaseRules.IsBase(s) ? code.Trim() : code, ReportDatasetBaseRules.IsBase(s) ? table?.Trim() : table)
+                        .ConfigureAwait(false);
             }
         }
 
@@ -346,6 +347,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
     {
         var types = new List<(int Ordinal, string? Alias, string Type, string? Table)>();
         var registries = new List<(int Ordinal, string? Alias, string Code)>();
+        var refused = new List<(int Ordinal, string? Alias)>();
         foreach (var (source, ordinal) in (spec.Sources ?? []).Select((s, i) => (s, i + 1)).Where(x => ReportDatasetBaseRules.IsBase(x.s)))
         {
             if (source.Shape == ReportDatasetSourceShape.Permit && !string.IsNullOrWhiteSpace(source.Base?.PermitType))
@@ -353,15 +355,25 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
                 types.Add((ordinal, null, source.Base.PermitType.Trim(), null));
             }
 
-            foreach (var join in (source.Joins ?? []).Where(j => !string.IsNullOrWhiteSpace(j.Alias)))
+            // A join is read only when it is known: one that names nothing to ask about, or is of a kind these rows cannot have, is refused.
+            foreach (var join in source.Joins ?? [])
             {
-                if (join.Kind is ReportDatasetJoinKind.PermitHeader or ReportDatasetJoinKind.PermitTable && !string.IsNullOrWhiteSpace(join.Target?.PermitType))
+                var target = join.Target?.WithTrimmedCodes();
+                switch (join.Kind)
                 {
-                    types.Add((ordinal, join.Alias, join.Target.PermitType.Trim(), join.Kind == ReportDatasetJoinKind.PermitTable ? join.Target.Table?.Trim() : null));
-                }
-                else if (join.Kind == ReportDatasetJoinKind.Registry && !string.IsNullOrWhiteSpace(join.Target?.Registry))
-                {
-                    registries.Add((ordinal, join.Alias, join.Target.Registry.Trim()));
+                    case ReportDatasetJoinKind.PermitHeader when !string.IsNullOrWhiteSpace(join.Alias) && !string.IsNullOrEmpty(target?.PermitType):
+                        types.Add((ordinal, join.Alias, target.PermitType, null));
+                        break;
+                    case ReportDatasetJoinKind.PermitTable
+                        when !string.IsNullOrWhiteSpace(join.Alias) && !string.IsNullOrEmpty(target?.PermitType) && !string.IsNullOrEmpty(target.Table):
+                        types.Add((ordinal, join.Alias, target.PermitType, target.Table));
+                        break;
+                    case ReportDatasetJoinKind.Registry when !string.IsNullOrWhiteSpace(join.Alias) && !string.IsNullOrEmpty(target?.Registry):
+                        registries.Add((ordinal, join.Alias, target.Registry));
+                        break;
+                    default:
+                        refused.Add((ordinal, join.Alias ?? string.Empty));
+                        break;
                 }
             }
         }
@@ -374,6 +386,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
         var ids = registries.Count == 0 ? null : await store.RegistryIdsAsync(Codes(registries.Select(r => r.Code)), ct).ConfigureAwait(false);
         return
         [
+            .. refused,
             .. types.Where(t => !Known(headers!.TryGetValue(t.Type, out var header) ? header : null) || (t.Table is not null && !Known(TableOf(t.Type, t.Table))))
                 .Select(t => (t.Ordinal, t.Alias)),
             .. registries.Where(r => !Known(ids!.TryGetValue(r.Code, out var id) ? id : null)).Select(r => (r.Ordinal, r.Alias)),

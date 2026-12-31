@@ -105,7 +105,13 @@ public sealed record DatasetJoinSpec(string Alias, ReportDatasetJoinKind Kind, D
 /// <param name="Table">Код таблиці типу дозволу.</param>
 /// <param name="Registry">Код реєстру.</param>
 /// <param name="Sheet">Код аркуша — для «іншої таблиці документа» (разом із <paramref name="Table"/>).</param>
-public sealed record DatasetJoinTarget(string? PermitType = null, string? Table = null, string? Registry = null, string? Sheet = null);
+public sealed record DatasetJoinTarget(string? PermitType = null, string? Table = null, string? Registry = null, string? Sheet = null)
+{
+    /// <summary>The same target with codes as a source with a base keeps them: without spaces around them.</summary>
+    /// <returns>The target to keep.</returns>
+    public DatasetJoinTarget WithTrimmedCodes()
+        => this with { PermitType = PermitType?.Trim(), Table = Table?.Trim(), Registry = Registry?.Trim(), Sheet = Sheet?.Trim() };
+}
 
 /// <summary>Ключ приєднання.</summary>
 /// <param name="Source">Колонка рядка джерела; з <paramref name="From"/> = <c>header</c> — колонка шапки документа.</param>
