@@ -8,7 +8,7 @@ namespace Ecr.Application.Calculations;
 
 /// <summary>What a run knows about hidden owners before it calculates; read with the switches of the methodologies, in the same command.</summary>
 /// <param name="GivesReason">
-/// The switch <see cref="SettingKey"/>: a sum over the rows of a hidden owner gives a reason. Off - it gives 0, as before the switch.
+/// The switch <see cref="SettingKey"/>: a sum over the rows of a hidden owner gives a reason. Off - it gives 0, as before the switch, and nothing is told.
 /// </param>
 /// <param name="Histories">The permits of the document that change: their first change.</param>
 public sealed record HiddenOwnerRules(bool GivesReason, PermitHistoryStarts Histories)
@@ -53,7 +53,7 @@ public sealed record PermitHistoryStarts(DateOnly? Header, IReadOnlyDictionary<(
 /// <summary>
 /// The hidden owners one methodology meets in one table. Not for several threads: the rows of a table go one after another.
 /// </summary>
-/// <param name="rules">The switch and the permits that change.</param>
+/// <param name="rules">The switch, on, and the permits that change.</param>
 /// <param name="monthStart">First day of the month.</param>
 /// <param name="monthEnd">Last day of the month.</param>
 public sealed class HiddenOwnerReasons(HiddenOwnerRules rules, DateOnly monthStart, DateOnly monthEnd)
@@ -67,11 +67,12 @@ public sealed class HiddenOwnerReasons(HiddenOwnerRules rules, DateOnly monthSta
     /// <summary>Everything a prepared methodology reads from registries, with a listener: a run, a preview and a comparison give the same.</summary>
     /// <param name="prepared">Prepared methodology. Outermost: what is known about a snapshot is kept by the snapshot itself, which all share.</param>
     /// <param name="rules">The switch and the permits that change.</param>
-    /// <returns>The same without a listener when the methodology reads no registries.</returns>
+    /// <returns>The same without a listener when the switch is off or the methodology reads no registries: nobody asks, nothing is told.</returns>
     public static (CalculationBindingContext Prepared, HiddenOwnerReasons? Reasons) Attach(CalculationBindingContext prepared, HiddenOwnerRules rules)
     {
         ArgumentNullException.ThrowIfNull(prepared);
-        if (prepared.Registries is not { } registries)
+        ArgumentNullException.ThrowIfNull(rules);
+        if (!rules.GivesReason || prepared.Registries is not { } registries)
         {
             return (prepared, null);
         }
@@ -112,10 +113,12 @@ public sealed class HiddenOwnerReasons(HiddenOwnerRules rules, DateOnly monthSta
         return taken;
     }
 
+    private DateOnly MonthStart => monthStart;
+
+    private DateOnly MonthEnd => monthEnd;
+
     private sealed class Listener(HiddenOwnerReasons all, DateOnly? monthStart) : IRegistryReasons
     {
-        public bool MayRead => all.GivesReason;
-
         public RegistryHidden? OwnerHidden(RegistryHidden owner, bool summed, bool ofRow)
         {
             if (all._headerChanges || (ofRow ? all._rowChanges : all._anyRowChanges))
@@ -131,7 +134,7 @@ public sealed class HiddenOwnerReasons(HiddenOwnerRules rules, DateOnly monthSta
                 return null;
             }
 
-            if (summed && all.GivesReason)
+            if (summed)
             {
                 return hidden;
             }
@@ -173,10 +176,19 @@ public sealed class HiddenOwnerReasons(HiddenOwnerRules rules, DateOnly monthSta
             return endedFirst?.ValidTo <= from ? endedFirst : null;
         }
 
+        /// <remarks>
+        /// Only what somebody switched off: a row that ended, or starts later, was most often replaced by another one, and that is how it should be.
+        /// </remarks>
+        public void PartHidden(RegistryHidden part)
+        {
+            if (part.Cause == RegistryMissCause.Draft && !(part.ValidFrom > all.MonthEnd) && !(part.ValidTo <= (monthStart ?? all.MonthStart)))
+            {
+                Tell(RegistryNote.RowsOff);
+            }
+        }
+
         public void Tell(RegistryNote note) => all._ofRow.Add(note);
     }
-
-    private bool GivesReason => rules.GivesReason;
 
     private sealed class Listened(IRegistrySnapshot inner, IRegistryReasons reasons) : IRegistrySnapshot
     {

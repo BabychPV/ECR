@@ -326,7 +326,9 @@ public sealed partial class RecalculationJob
 
                 // ✎ S1: the run whose numbers this run carries (an unchanged rerun points at the earlier one); NULL - itself.
                 Numbers = r.NumbersChangedRunId ?? r.Id,
-                GaveReason = r.ModulesProfileJson != null && r.ModulesProfileJson.Contains(ModuleProfile.HiddenGivesReasonOn),
+
+                // A large text: read only where the switch has a row. Without one it was never turned on.
+                GaveReason = setting.Any() && r.ModulesProfileJson != null && r.ModulesProfileJson.Contains(ModuleProfile.HiddenGivesReasonOn),
                 Setting = setting.FirstOrDefault(),
             })
             .ToListAsync(ct)

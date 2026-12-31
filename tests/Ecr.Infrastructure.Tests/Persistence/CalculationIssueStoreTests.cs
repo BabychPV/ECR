@@ -283,6 +283,48 @@ public sealed class CalculationIssueStoreTests(SqlServerFixture sql)
         Assert.Equal(40, Assert.Single(rows, r => r.Kind == ICalculationIssueStore.RowInactive).AffectedCount);
     }
 
+    /// <summary>
+    /// F400: notes stored while the switch of hidden owners was on are not shown once it is off, in one month and in all of them; problems stay.
+    /// </summary>
+    [Theory]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    [InlineData(null, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F400-1")]
+    public async Task Notes_about_hidden_owners_are_shown_only_while_the_switch_is_on(string? setting, bool shown)
+    {
+        var f = await PurgeKit.ArrangeAsync(sql, 202708);
+        await using var db = f.Builder.CreateContext();
+        var run = await PurgeKit.AddRunAsync(db, f, "Running", T0);
+        var store = new CalculationIssueStore(db, new TestClock(T0));
+        var table = f.Document.TableInstanceId;
+        await store.ReplaceAsync(
+            run,
+            [table],
+            [Issue(table, 1), new CalculationIssueInput(table, 2, "R2", null, ICalculationIssueStore.RegistryNote, "Ended", AffectedCount: 3)],
+            CancellationToken.None);
+        await db.SaveChangesAsync();
+
+        // Rolled back: the setting is one for the whole database.
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlAsync($"DELETE FROM sys_ecr.SystemSetting WHERE [Key] = {Ecr.Application.Calculations.HiddenOwnerRules.SettingKey}");
+        if (setting is not null)
+        {
+            await db.Database.ExecuteSqlAsync(
+                $"INSERT INTO sys_ecr.SystemSetting ([Key], Value, ModifiedAt) VALUES ({Ecr.Application.Calculations.HiddenOwnerRules.SettingKey}, {setting}, SYSUTCDATETIME())");
+        }
+
+        var month = await store.ListAsync(f.Document.DocumentId, f.Period, null, CancellationToken.None);
+        var months = await store.ListForPeriodsAsync(f.Document.DocumentId, [f.Period], null, CancellationToken.None);
+
+        int[] expected = shown ? [1, 2] : [1];
+        Assert.Equal(expected, month.Select(r => r.RowNumber).Order());
+        Assert.Equal(expected, months[f.Period].Select(r => r.RowNumber).Order());
+        await transaction.RollbackAsync();
+    }
+
     /// <remarks>
     /// ✎ b29 required-inputs-server (P-1202-REQUIRED-SUBMITTED-NO-MARKS, AC-1): «бракує входів» ПОДАНОГО/ЗАТВЕРДЖЕНОГО місяця
     /// читання не віддає (будь-який шаблон — місячний і річна розкладка); чернетка й повернений у чернетку — віддає; інші види

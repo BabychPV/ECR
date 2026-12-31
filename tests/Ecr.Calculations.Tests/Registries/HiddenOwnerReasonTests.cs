@@ -16,7 +16,7 @@ namespace Ecr.Calculations.Tests.Registries;
 
 /// <summary>
 /// F400, portion 1: the rows of an owner that is hidden in the month (a draft, ended, not in force yet) give a reason in a sum instead of a
-/// silent 0 - and with the switch off every function answers as it always did.
+/// silent 0 - and only there. With the switch off nobody listens at all: <see cref="HiddenOwnerRunTests"/>.
 /// </summary>
 /// <remarks>Invented registries: owners with parts, and parts of parts (a permit, its variants, the components of a variant).</remarks>
 public sealed class HiddenOwnerReasonTests
@@ -37,7 +37,7 @@ public sealed class HiddenOwnerReasonTests
     private static readonly string[] Filters =
     [
         "ROW.VARIANT = @Owner", "@Owner = ROW.VARIANT", "ROW.VARIANT = @Owner AND ROW.THING = 201", "ROW.THING = 299 AND ROW.VARIANT = @Owner",
-        "ROW.VARIANT = @Owner OR ROW.THING = 299", "ROW.THING = 201", "ROW.AMOUNT > 1000",
+        "ROW.VARIANT = 100 OR ROW.VARIANT = @Owner", "ROW.VARIANT = @Owner OR ROW.THING = 299", "ROW.THING = 201", "ROW.AMOUNT > 1000",
         "ROW.VARIANT.OWNER = 11", "ROW.VARIANT.OWNER = 10 AND ROW.THING = 299", "ROW.THING = 203", "NOT (ROW.VARIANT = @Owner)",
     ];
 
@@ -61,7 +61,7 @@ public sealed class HiddenOwnerReasonTests
     [InlineData(StartedAfterOwner, RegistryMissCause.Ended, "O15")]
     public void A_permit_not_in_force_on_any_day_gives_a_reason(long owner, RegistryMissCause cause, string named)
     {
-        var (value, notes) = Ask(Sum, owner, on: true);
+        var (value, notes) = Ask(Sum, owner);
 
         Assert.Equal(ExpressionErrors.NotAvailable, value.ErrorCode);
         Assert.Equal(cause, value.Miss!.Cause);
@@ -76,7 +76,7 @@ public sealed class HiddenOwnerReasonTests
     [InlineData(InsideOfInside)]
     public void A_permit_that_ended_on_the_15th_keeps_the_number_with_a_note(long owner)
     {
-        var (value, notes) = Ask(Sum, owner, on: true);
+        var (value, notes) = Ask(Sum, owner);
 
         Assert.Equal(0m, value.AsNumber());
         Assert.Equal([RegistryNote.PartOfMonth], notes);
@@ -88,7 +88,7 @@ public sealed class HiddenOwnerReasonTests
     [Trait("Requirement", "F400-1")]
     public void On_the_date_of_a_row_the_owner_is_hidden_as_a_whole()
     {
-        var reasons = Reasons(on: true);
+        var reasons = Reasons();
 
         var value = Eval(Sum, EndedInside, reasons.OfDay(Source().Build(MonthEnd)));
 
@@ -104,7 +104,7 @@ public sealed class HiddenOwnerReasonTests
     [InlineData("REGMAX('PART', ROW.VARIANT = @Owner, ROW.AMOUNT)", null)]
     public void A_count_keeps_its_zero(string expression, int? expected)
     {
-        var (value, notes) = Ask(expression, EndedBefore, on: true);
+        var (value, notes) = Ask(expression, EndedBefore);
 
         Assert.False(value.IsError);
         Assert.Equal((decimal?)expected, value.AsNumber());
@@ -129,15 +129,20 @@ public sealed class HiddenOwnerReasonTests
     [InlineData("REGSUM('PART', ROW.VARIANT.OWNER = 13, ROW.AMOUNT)", InForce, RegistryNote.PartOfMonth)]
     // A link that is no owner, to an entry in force: whether a hidden row points to it is not known.
     [InlineData("REGSUM('PART', ROW.THING = 202, ROW.AMOUNT)", InForce, RegistryNote.Unclear)]
+    // Nor when the entry itself is switched off: it is not what hides the rows, and none leads to it.
+    [InlineData("REGSUM('PART', ROW.THING = 203, ROW.AMOUNT)", InForce, RegistryNote.Unclear)]
+    // Beside an owner under OR such a link asks for rows of its own; under AND the owner decides.
+    [InlineData("REGSUM('PART', ROW.VARIANT.OWNER = 17 OR ROW.THING = 203, ROW.AMOUNT)", InForce, RegistryNote.Unclear)]
+    [InlineData("REGSUM('PART', ROW.THING = 203 AND ROW.VARIANT.OWNER = 17, ROW.AMOUNT)", InForce, RegistryNote.NoRow)]
     public void What_is_not_a_hidden_owner_keeps_0_with_a_note(string expression, long? owner, RegistryNote note)
     {
-        var (value, notes) = Ask(expression, owner, on: true);
+        var (value, notes) = Ask(expression, owner);
 
         Assert.Equal(0m, value.AsNumber());
         Assert.Equal([note], notes);
     }
 
-    /// <summary>What hides the rows is found under <c>OR</c>, two steps away and behind a link that is no owner.</summary>
+    /// <summary>What hides the rows is found under <c>OR</c> and two steps away.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Requirement", "F400-1")]
@@ -146,14 +151,108 @@ public sealed class HiddenOwnerReasonTests
     [InlineData("REGSUM('PART', 12 = ROW.VARIANT.OWNER AND ROW.THING = 201, ROW.AMOUNT)", RegistryMissCause.Draft, "O12")]
     // The owner is in force, everything between it and the rows is not.
     [InlineData("REGSUM('PART', ROW.VARIANT.OWNER = 16, ROW.AMOUNT)", RegistryMissCause.Ended, "V112")]
-    [InlineData("REGSUM('PART', ROW.THING = 203, ROW.AMOUNT)", RegistryMissCause.Draft, "GONE")]
     public void The_hidden_owner_is_found_however_the_condition_names_it(string expression, RegistryMissCause cause, string named)
     {
-        var (value, notes) = Ask(expression, EndedBefore, on: true);
+        var (value, notes) = Ask(expression, EndedBefore);
 
         Assert.Equal((cause, named), (value.Miss?.Cause, value.Miss?.KeyText()));
         Assert.Empty(notes);
-        Assert.Equal(0m, Ask(expression, EndedBefore, on: false).Value.AsNumber());
+        Assert.Equal(0m, Eval(expression, EndedBefore, Source().Build(MonthEnd)).AsNumber());
+    }
+
+    /// <summary>No row of the registry is hidden: a link that is no owner finds just nothing, whether its entry is switched off or not.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    [InlineData("ROW.THING = 203")]
+    [InlineData("ROW.THING = 202")]
+    [InlineData("ROW.VARIANT.OWNER = 17 OR ROW.THING = 203")]
+    public void In_a_registry_without_hidden_rows_a_zero_stays_a_zero(string filter)
+    {
+        var reasons = Reasons();
+        var source = Source((entries, values) =>
+        {
+            entries.RemoveAll(e => e.RegistryDefId is Variants or Parts && e.Id is not (InForce or 1001 or 1002));
+            values.RemoveAll(v => !entries.Exists(e => e.Id == v.EntryId));
+        });
+
+        var value = Eval($"REGSUM('PART', {filter}, ROW.AMOUNT)", InForce, reasons.OfMonth(source.Build(MonthEnd)));
+
+        Assert.Equal(0m, value.AsNumber());
+        Assert.Equal([RegistryNote.NoRow], reasons.TakeNew());
+    }
+
+    /// <summary>
+    /// One of the owners the condition names is in force and another is hidden: the number of the first stays, and it is told what is missing from it.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    [InlineData("REGSUM('PART', ROW.VARIANT = 100 OR ROW.VARIANT = @Owner, ROW.AMOUNT)", EndedBefore, RegistryNote.Ended, "7")]
+    [InlineData("REGSUM('PART', @Owner = ROW.VARIANT OR ROW.VARIANT = 100, ROW.AMOUNT)", Draft, RegistryNote.Draft, "7")]
+    [InlineData("REGSUM('PART', ROW.VARIANT = 100 OR ROW.VARIANT = @Owner, ROW.AMOUNT)", NotYet, RegistryNote.NotYet, "7")]
+    [InlineData("REGSUM('PART', ROW.VARIANT = 100 OR ROW.VARIANT = @Owner, ROW.AMOUNT)", EndedInside, RegistryNote.PartOfMonth, "7")]
+    [InlineData("REGSUM('PART', (ROW.VARIANT = 100 OR ROW.VARIANT = @Owner) AND ROW.THING = 201, ROW.AMOUNT)", EndedBefore, RegistryNote.Ended, "7")]
+    [InlineData("REGSUM('PART', (ROW.VARIANT = 100 AND ROW.THING = 201) OR (ROW.VARIANT = @Owner AND ROW.THING = 202), ROW.AMOUNT)", EndedBefore, RegistryNote.Ended, "7")]
+    [InlineData("REGSUM('PART', ROW.VARIANT = 100 OR ROW.VARIANT.OWNER = 12, ROW.AMOUNT)", InForce, RegistryNote.Draft, "7")]
+    [InlineData("REGCOUNT('PART', ROW.VARIANT = 100 OR ROW.VARIANT = @Owner)", EndedBefore, RegistryNote.Ended, "2")]
+    [InlineData("REGAVG('PART', ROW.VARIANT = 100 OR ROW.VARIANT = @Owner, ROW.AMOUNT)", EndedBefore, RegistryNote.Ended, "3.5")]
+    // Two steps: the owner is in force and one of its variants counts, others are switched off.
+    [InlineData("REGSUM('PART', ROW.VARIANT.OWNER = 10, ROW.AMOUNT)", InForce, RegistryNote.RowsOff, "7")]
+    public void A_part_of_the_rows_keeps_the_number_with_a_note(string expression, long owner, RegistryNote note, string number)
+    {
+        var (value, notes) = Ask(expression, owner);
+
+        Assert.Equal(number, value.AsNumber()?.ToString(System.Globalization.CultureInfo.InvariantCulture));
+        Assert.Equal([note], notes);
+    }
+
+    /// <summary>
+    /// Rows of an owner in force: those somebody switched off are told, those that ended or start later were replaced by others and are not.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    [InlineData(false, null, null, true)]
+    [InlineData(false, 5, null, false)]
+    [InlineData(false, null, 7, false)]
+    [InlineData(true, 5, null, false)]
+    [InlineData(true, null, 7, false)]
+    public void A_row_switched_off_under_an_owner_in_force_is_told(bool active, int? endedIn, int? startsIn, bool told)
+    {
+        var reasons = Reasons();
+        var off = Entry(
+            5000, Parts, "OFF", startsIn is { } from ? new DateOnly(2099, from, 1) : null, endedIn is { } to ? new DateOnly(2099, to, 15) : null, active);
+        var source = Source((entries, values) =>
+        {
+            entries.Add(off);
+            values.Add(Link(5000, PartVariant, InForce));
+        });
+
+        var value = Eval(Sum, InForce, reasons.OfMonth(source.Build(MonthEnd)));
+
+        Assert.Equal(7m, value.AsNumber());
+        Assert.Equal(told ? [RegistryNote.RowsOff] : [], reasons.TakeNew());
+    }
+
+    /// <summary>Nothing of what was asked for is hidden: no note.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    [InlineData("REGSUM('PART', ROW.VARIANT = 100 OR ROW.VARIANT = @Owner, ROW.AMOUNT)", null)]
+    [InlineData("REGSUM('PART', ROW.VARIANT = 100 OR ROW.VARIANT = @Owner, ROW.AMOUNT)", InForce)]
+    [InlineData("REGSUM('PART', ROW.VARIANT = 100 OR ROW.AMOUNT > 1000, ROW.AMOUNT)", EndedBefore)]
+    // A component that is switched off hides no row.
+    [InlineData("REGSUM('PART', ROW.VARIANT = 100 AND (ROW.THING = 201 OR ROW.THING = 203), ROW.AMOUNT)", InForce)]
+    [InlineData("REGSUM('PART', ROW.VARIANT = 100 OR ROW.THING = 203, ROW.AMOUNT)", InForce)]
+    // The way to get only what is in force.
+    [InlineData("IfAbsent(REGSUM('PART', ROW.VARIANT = 100, ROW.AMOUNT), 0) + IfAbsent(REGSUM('PART', ROW.VARIANT = @Owner, ROW.AMOUNT), 0)", EndedBefore)]
+    public void A_whole_sum_has_no_note(string expression, long? owner)
+    {
+        var (value, notes) = Ask(expression, owner);
+
+        Assert.Equal(7m, value.AsNumber());
+        Assert.Empty(notes);
     }
 
     /// <summary>
@@ -182,7 +281,7 @@ public sealed class HiddenOwnerReasonTests
             rows[(5, rowWithHistory)] = new DateOnly(2099, rowFrom, 16);
         }
 
-        var reasons = Reasons(on: true, new PermitHistoryStarts(headerFrom is { } month ? new DateOnly(2099, month, 16) : null, rows));
+        var reasons = Reasons(new PermitHistoryStarts(headerFrom is { } month ? new DateOnly(2099, month, 16) : null, rows));
         reasons.Next(5, row);
         var value = Eval(expression, EndedBefore, reasons.OfMonth(Source().Build(MonthEnd)));
 
@@ -196,7 +295,7 @@ public sealed class HiddenOwnerReasonTests
     [Trait("Requirement", "F400-1")]
     public void A_permit_with_a_history_never_gives_a_reason()
     {
-        var reasons = Reasons(on: true, new PermitHistoryStarts(new DateOnly(2099, 5, 16), new Dictionary<(int, string), DateOnly>()));
+        var reasons = Reasons(new PermitHistoryStarts(new DateOnly(2099, 5, 16), new Dictionary<(int, string), DateOnly>()));
 
         var value = Eval(Sum, EndedBefore, reasons.OfMonth(Source().Build(MonthEnd)));
 
@@ -205,30 +304,41 @@ public sealed class HiddenOwnerReasonTests
         Assert.Empty(reasons.TakeNew());
     }
 
-    /// <summary>The switch is off: every function over every owner answers exactly as without a listener, spends as much of the budget and reads nothing more.</summary>
+    /// <summary>
+    /// With the switch on only a sum that was 0 may become a reason: every other answer is the one without a listener, for the same budget.
+    /// </summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Requirement", "F400-1")]
-    public void With_the_switch_off_every_function_answers_as_today()
+    public void With_the_switch_on_only_a_zero_sum_may_become_a_reason()
     {
         var asked = Filters
-            .SelectMany(f => Valued.Select(name => $"{name}('PART', {f}, ROW.AMOUNT)")
-                .Concat([$"REGCOUNT('PART', {f})", $"REGONE('PART', {f})", $"REGSUM('PART', {f}, ROW.AMOUNT) + 1"]))
+            .SelectMany(f => Valued.Select(name => $"{name}('PART', {f}, ROW.AMOUNT)").Concat([$"REGCOUNT('PART', {f})", $"REGONE('PART', {f})"]))
             .Concat(["REGFIELD(@Owner, 'OWNER')", "REGFIND('VARIANT', 'V102')", "REGFIND('VARIANT', 'V100')", "REGFIND('THING', 'NONE')"])
             .ToList();
         var plain = Source().Build(MonthEnd);
+        var reasonsGiven = 0;
 
         foreach (var expression in asked)
         {
             foreach (var owner in AllOwners.Select(o => (long?)o).Append(null))
             {
-                var listened = Reasons(on: false).OfMonth(plain);
                 var today = Measured(expression, owner, plain);
-                var off = Measured(expression, owner, listened);
+                var on = Measured(expression, owner, Reasons().OfMonth(plain));
+                if (today == on)
+                {
+                    continue;
+                }
 
-                Assert.True(today == off, $"{expression}, owner {owner}: {today} became {off}");
+                reasonsGiven++;
+                Assert.True(
+                    expression.StartsWith("REGSUM", StringComparison.Ordinal) && today.Answer == "Number 0 " && on.Answer == $"Error  {ExpressionErrors.NotAvailable}"
+                    && today.Spent == on.Spent,
+                    $"{expression}, owner {owner}: {today} became {on}");
             }
         }
+
+        Assert.NotEqual(0, reasonsGiven);
     }
 
     /// <summary>Formulas of cells take the snapshot as it is: nobody listens, so nothing changes in any position of the switch.</summary>
@@ -251,7 +361,7 @@ public sealed class HiddenOwnerReasonTests
     [Trait("Requirement", "F400-1")]
     public void An_owner_in_force_gives_its_number_and_no_note()
     {
-        var (value, notes) = Ask(Sum, InForce, on: true);
+        var (value, notes) = Ask(Sum, InForce);
 
         Assert.Equal(7m, value.AsNumber());
         Assert.Empty(notes);
@@ -271,26 +381,9 @@ public sealed class HiddenOwnerReasonTests
     [InlineData("IfAbsent(1 / 0, 5)", InForce, "#DIV/0")]
     public void IfAbsent_decides_by_the_cause(string expression, long owner, string expected)
     {
-        var (value, _) = Ask(expression, owner, on: true);
+        var (value, _) = Ask(expression, owner);
 
         Assert.Equal(expected, value.ErrorCode ?? value.AsNumber()?.ToString(System.Globalization.CultureInfo.InvariantCulture));
-    }
-
-    /// <summary>An owner the search has not read is read only with the switch on: a read leaves a step and a missing input behind.</summary>
-    [Fact]
-    [Trait(TestCategories.Stage, TestCategories.Stage8)]
-    [Trait("Requirement", "F400-1")]
-    public void An_owner_that_was_not_read_stays_unread_with_the_switch_off()
-    {
-        const string LaterOwner = "REGSUM('PART', ROW.THING = 299 AND ROW.VARIANT = @Owner, ROW.AMOUNT)";
-        var reasons = Reasons(on: false);
-        var context = new Context(EndedBefore, reasons.OfMonth(Source().Build(MonthEnd)));
-
-        Assert.Equal(0m, Evaluate(LaterOwner, context).AsNumber());
-
-        Assert.Equal(0, context.ArgumentsRead);
-        Assert.Equal(RegistryNote.Unclear, Assert.Single(reasons.TakeNew()));
-        Assert.Equal(RegistryMissCause.Ended, Ask(LaterOwner, EndedBefore, on: true).Value.Miss?.Cause);
     }
 
     /// <summary>The number of notes is that of the causes, not of the rows.</summary>
@@ -315,12 +408,12 @@ public sealed class HiddenOwnerReasonTests
 
     internal const string Sum = "REGSUM('PART', ROW.VARIANT = @Owner, ROW.AMOUNT)";
 
-    internal static HiddenOwnerReasons Reasons(bool on, PermitHistoryStarts? histories = null)
-        => new(new HiddenOwnerRules(on, histories ?? PermitHistoryStarts.None), MonthStart, MonthEnd);
+    internal static HiddenOwnerReasons Reasons(PermitHistoryStarts? histories = null)
+        => new(new HiddenOwnerRules(true, histories ?? PermitHistoryStarts.None), MonthStart, MonthEnd);
 
-    private static (ExpressionValue Value, IReadOnlyList<RegistryNote> Notes) Ask(string expression, long? owner, bool on)
+    private static (ExpressionValue Value, IReadOnlyList<RegistryNote> Notes) Ask(string expression, long? owner)
     {
-        var reasons = Reasons(on);
+        var reasons = Reasons();
         var value = Eval(expression, owner, reasons.OfMonth(Source().Build(MonthEnd)));
         return (value, reasons.TakeNew());
     }
@@ -328,11 +421,11 @@ public sealed class HiddenOwnerReasonTests
     private static ExpressionValue Eval(string expression, long? owner, IRegistrySnapshot snapshot)
         => Evaluate(expression, new Context(owner, snapshot));
 
-    private static string Measured(string expression, long? owner, IRegistrySnapshot snapshot)
+    private static (string Answer, int Spent) Measured(string expression, long? owner, IRegistrySnapshot snapshot)
     {
         var context = new Context(owner, snapshot) { Budget = new EvaluationBudget(100_000) };
         var value = Evaluate(expression, context);
-        return $"{value.Type} {value.Value as decimal?} {value.ErrorCode} for {context.Budget.Spent}, arguments read {context.ArgumentsRead}";
+        return ($"{value.Type} {value.Value as decimal?} {value.ErrorCode}", context.Budget.Spent);
     }
 
     private static ExpressionValue Evaluate(string expression, IEvaluationContext context)
@@ -342,7 +435,9 @@ public sealed class HiddenOwnerReasonTests
         return new Evaluator(new Ecr.Expressions.Functions.FunctionRegistry()).Evaluate(parsed.Expression!.Root, context, ExpressionDialect.Methodology);
     }
 
-    internal static RegistrySnapshotSource Source()
+    /// <summary>The registries.</summary>
+    /// <param name="change">Changes the entries and their values first.</param>
+    internal static RegistrySnapshotSource Source(Action<List<RegistryEntry>, List<RegistrySnapshotValue>>? change = null)
     {
         var variants = Def(Variants, "VARIANT");
         variants.AddField(Field(Variants, VariantOwner, "OWNER", CellDataType.Lookup, Owners, owns: true));
@@ -387,6 +482,7 @@ public sealed class HiddenOwnerReasonTests
             }
         }
 
+        change?.Invoke(entries, values);
         return new RegistrySnapshotSource([Def(Owners, "OWNER"), variants, parts, Def(Things, "THING")], [], entries, values);
     }
 
@@ -436,13 +532,7 @@ public sealed class HiddenOwnerReasonTests
 
         public PeriodContext Period { get; } = new(MonthStart, MonthEnd, CalendarMode.Actual, 2099, 6);
 
-        public int ArgumentsRead { get; private set; }
-
-        public ExpressionValue GetArgument(string name)
-        {
-            ArgumentsRead++;
-            return owner is { } id ? ExpressionValue.Number(id) : ExpressionValue.Null;
-        }
+        public ExpressionValue GetArgument(string name) => owner is { } id ? ExpressionValue.Number(id) : ExpressionValue.Null;
 
         public ExpressionValue GetRegistryField(long registryEntryId, string fieldCode) => snapshot.GetField(registryEntryId, fieldCode);
 

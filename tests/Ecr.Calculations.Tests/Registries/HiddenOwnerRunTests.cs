@@ -27,8 +27,8 @@ public sealed class HiddenOwnerRunTests
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Requirement", "F400-1")]
-    // Off: 0 as today, and the run says that the owner had ended.
-    [InlineData(false, false, EndedBefore, 0, RegistryNote.Ended)]
+    // Off: 0 as today, and nothing is said about it.
+    [InlineData(false, false, EndedBefore, 0, null)]
     // On: no number; the reason belongs to the row, so there is no note.
     [InlineData(true, false, EndedBefore, null, null)]
     // The permit of the table has a history: the number stays, whatever the switch.
@@ -62,6 +62,84 @@ public sealed class HiddenOwnerRunTests
         await store.DidNotReceive().GetTraceStepMethodologyIdsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>A run of a part of a month keeps the position it is given, in what it calculates and in what it records.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_run_keeps_the_position_it_was_given(bool present, bool kept)
+    {
+        var store = Substitute.For<IMethodologyStore, IRunSwitchReader>();
+        ((IRunSwitchReader)store).ReadRunSwitchesAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new RunSwitches([], new HiddenOwnerRules(present, PermitHistoryStarts.None)));
+        var written = new List<CalculationOutput>();
+        await using var provider = Services(store, EndedBefore, written);
+        var orchestrator = new CalculationOrchestrator(
+            provider.GetRequiredService<MethodologyResolver>(),
+            provider.GetRequiredService<IPeriodStore>(),
+            provider.GetRequiredService<IServiceScopeFactory>());
+        ((ICalculationRunner)orchestrator).KeepHiddenGivesReason(1, kept);
+
+        var profile = await orchestrator.RunAsync(
+            1, Document, new PeriodKey(PeriodValue), [new CalculationBindingRef(Instance, Methodology)], Substitute.For<IJobProgress>(),
+            new DateTime(2099, 7, 1, 0, 0, 0, DateTimeKind.Utc), CancellationToken.None);
+
+        Assert.Equal(kept ? [] : [0m, 0m], written.SelectMany(o => o.Values).Where(v => v.OutputCode == "X").Select(v => v.Value));
+        Assert.Equal(kept, profile.ToJson().Contains(ModuleProfile.HiddenGivesReasonOn, StringComparison.Ordinal));
+    }
+
+    /// <summary>The switch is off: the methodology reads the registries as they are, nobody listens, so every function answers as it always did.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    public async Task With_the_switch_off_nobody_listens()
+    {
+        var stand = SumStand(EndedBefore, on: false);
+        var context = await stand.Module.PrepareAsync(
+            stand.Methodology, ScriptStand.DocumentId, new PeriodKey(ScriptStand.PeriodValue), null, CancellationToken.None);
+        var histories = new PermitHistoryStarts(MonthStart, new Dictionary<(int, string), DateOnly> { [(Table, "R1")] = MonthStart });
+
+        var (off, nobody) = HiddenOwnerReasons.Attach(context, new HiddenOwnerRules(false, histories));
+        var (on, somebody) = HiddenOwnerReasons.Attach(context, new HiddenOwnerRules(true, histories));
+
+        Assert.Same(context, off);
+        Assert.Null(nobody);
+        Assert.Null(off.Registries!.Reasons);
+        Assert.NotNull(somebody);
+        Assert.NotNull(on.Registries!.Reasons);
+    }
+
+    /// <summary>
+    /// A variable given once stands for what it was given: a permit of another row that changes takes no reason from this one. What a variable was read from
+    /// other rows is not known to be the permit of the row, so there any change of a permit counts.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    [InlineData("var o = row.O;", "o", true)]
+    [InlineData("var first = row.O;\nvar o = first;", "o", true)]
+    [InlineData("var o = row.O;", "(row.O > 0 ? o : row.O)", true)]
+    // Out of registries for the row: they hold no permit of another row.
+    [InlineData("var o = row.O + 0 * REGCOUNT(\"PART\", ROW.AMOUNT > 1000 && ROW.VARIANT == row.O);", "o", true)]
+    [InlineData("var o = row.O + 0 * Count(G where G.K == \"none\");", "o", false)]
+    [InlineData("var o = row.O;\nvar second = o + 0 * Count(G where G.K == \"none\");", "second", false)]
+    public async Task A_variable_stands_for_what_it_was_given(string variables, string owner, bool reason)
+    {
+        var stand = SumStand(EndedBefore, on: true, $"rows from T1;\ntable G = T2;\n{variables}\noutput X : t = REGSUM(\"PART\", ROW.VARIANT == {owner}, ROW.AMOUNT);\n");
+        stand.AddTable("T2").Column("K", CellDataType.String).Row("G1", ("K", "a"));
+        stand.HiddenOwners = new HiddenOwnerRules(
+            true, new PermitHistoryStarts(null, new Dictionary<(int, string), DateOnly> { [(stand.Tables[0].TableDefId, "R2")] = MonthStart }));
+
+        var preview = await stand.PreviewRunner().RunAsync(
+            new ScriptPreviewRequest(ScriptStand.VersionId, stand.Text, ScriptStand.DocumentId, ScriptStand.PeriodValue, null, 50), CancellationToken.None);
+
+        var row = Assert.Single(Assert.Single(preview.Tables).Rows);
+        var value = row.Values.Single(v => v.Name == "X");
+        Assert.Equal(reason ? ExpressionErrors.NotAvailable : "0", value.Error ?? value.Text);
+        Assert.Equal(reason ? null : ["HistoryNotRead"], row.Notes);
+    }
+
     /// <summary>One row has a history: the other one still gets its reason.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -92,7 +170,8 @@ public sealed class HiddenOwnerRunTests
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Requirement", "F400-1")]
     [InlineData(true, EndedBefore, null, null)]
-    [InlineData(false, EndedBefore, "0", "Ended")]
+    [InlineData(false, EndedBefore, "0", null)]
+    [InlineData(false, EndedInside, "0", null)]
     [InlineData(true, InForce, "7", null)]
     [InlineData(true, EndedInside, "0", "PartOfMonth")]
     public async Task A_preview_gives_what_a_run_gives(bool on, long owner, string? expected, string? note)
@@ -128,12 +207,14 @@ public sealed class HiddenOwnerRunTests
         Assert.Equal(!number, rows["R1"].HasStepError);
     }
 
-    private static ScriptStand SumStand(long owner, bool on)
+    private const string SumScript = "rows from T1;\noutput X : t = REGSUM(\"PART\", ROW.VARIANT == row.O, ROW.AMOUNT);\n";
+
+    private static ScriptStand SumStand(long owner, bool on, string script = SumScript)
     {
         var loader = Substitute.For<IRegistrySnapshotLoader>();
         loader.LoadAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<DateOnly>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
             .Returns(Source().Build(MonthEnd));
-        var stand = new ScriptStand("rows from T1;\noutput X : t = REGSUM(\"PART\", ROW.VARIANT == row.O, ROW.AMOUNT);\n")
+        var stand = new ScriptStand(script)
         {
             RegistryLoader = loader,
             Bounds = (MonthStart, MonthEnd),
@@ -155,7 +236,7 @@ public sealed class HiddenOwnerRunTests
     {
         var loader = Substitute.For<IRegistrySnapshotLoader>();
         loader.LoadAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<DateOnly>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
-            .Returns(Reasons(on).OfMonth(Source().Build(MonthEnd)));
+            .Returns(on ? Reasons().OfMonth(Source().Build(MonthEnd)) : Source().Build(MonthEnd));
         var stand = new ScriptStand(
             "rows from T1;\nvar amount = REGSUM(\"PART\", ROW.VARIANT == row.O, ROW.AMOUNT);\noutput X : t = IfAbsent(amount, 5);\n")
         {

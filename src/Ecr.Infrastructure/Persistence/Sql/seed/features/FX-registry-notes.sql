@@ -19,6 +19,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'calculation.registryNote.unclear', N'kz', N'Ештеңе табылмады, бірақ анықтамалықта күшінде жоқ жолдар бар: олар осында керек болуы мүмкін'),
     (N'calculation.registryNote.historyNotRead', N'ru', N'К этому периоду разрешение изменилось, а расчёт читает только то, что указано в ячейке'),
     (N'calculation.registryNote.historyNotRead', N'kz', N'Осы кезеңге дейін рұқсат өзгерген, ал есептеу тек ұяшықта көрсетілгенін оқиды'),
+    (N'calculation.registryNote.rowsOff', N'ru', N'У выбранной записи справочника есть выключенные строки: число посчитано без них'),
+    (N'calculation.registryNote.rowsOff', N'kz', N'Таңдалған анықтамалық жазбасында өшірілген жолдар бар: сан оларсыз есептелді'),
     (N'inspector.issues.registryNote.why', N'ru', N'Так было при последнем расчёте: числа всё равно выданы, и они могут быть занижены. Проверьте запись справочника и строки таблицы. Если что-то исправите, пересчитайте документ. Числа утверждённого периода не меняются.'),
     (N'inspector.issues.registryNote.why', N'kz', N'Соңғы есептеуде солай болған: сандар бәрібір берілді, және олар төмен болуы мүмкін. Анықтамалық жазбасын және кесте жолдарын тексеріңіз. Бірдеңені түзетсеңіз, құжатты қайта есептеңіз. Бекітілген кезеңнің сандары өзгермейді.')
        ) AS v ([Key], Lang, Val)
@@ -36,6 +38,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'calculation.registryNote.noRow', N'en', N'Counted as nothing found: the chosen registry entry has no such row', 1),
     (N'calculation.registryNote.unclear', N'en', N'Nothing was found, but the registry has rows that are not in force: they may belong here', 1),
     (N'calculation.registryNote.historyNotRead', N'en', N'The permit has changed by this period, and the calculation reads only the one in the cell', 1),
+    (N'calculation.registryNote.rowsOff', N'en', N'The chosen registry entry has rows that are switched off: the number was counted without them', 1),
     (N'inspector.issues.registryNote.why', N'en', N'So it was at the last calculation: the numbers were given all the same, and they may be too low. Check the registry entry and the rows of the table. If you correct something, recalculate the document. The numbers of an approved period do not change.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

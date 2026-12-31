@@ -61,6 +61,9 @@ public enum RegistryNote : byte
 
     /// <summary>The permit changes inside the history of the table, and the calculation does not read the history.</summary>
     HistoryNotRead = 8,
+
+    /// <summary>The owner is in force, and some of its rows are switched off: the number is without them.</summary>
+    RowsOff = 9,
 }
 
 /// <summary>An entry that is in the registry, but not in the snapshot.</summary>
@@ -77,21 +80,20 @@ public sealed record RegistryHidden(
     string RegistryCode, string EntryCode, RegistryMissCause Cause, DateOnly? ValidFrom, DateOnly? ValidTo, RegistryHidden? Above = null);
 
 /// <summary>
-/// Who listens to the reasons of one calculation. Only methodologies have a listener: without one every function answers as it always did.
+/// Who listens to the reasons of one calculation. Only methodologies have a listener, and only while the switch is on: without one every function answers as it always did.
 /// </summary>
 public interface IRegistryReasons
 {
-    /// <summary>
-    /// Whether an owner the function has not read may be read to find the reason: a read leaves a step of the trace and a missing input behind.
-    /// </summary>
-    public bool MayRead { get; }
-
     /// <summary>The owner of the rows is hidden.</summary>
     /// <param name="owner">The hidden owner, with those above it.</param>
-    /// <param name="summed">The function is a sum; every other one keeps its answer.</param>
+    /// <param name="summed">The function is a sum and no row counted; everything else keeps its answer.</param>
     /// <param name="ofRow">The owner was read from the row that is calculated, not from anywhere else.</param>
     /// <returns>The owner whose reason stands in place of the number; <c>null</c> - the number stays.</returns>
     public RegistryHidden? OwnerHidden(RegistryHidden owner, bool summed, bool ofRow);
+
+    /// <summary>The owner is in force and rows of it counted, but this part of it is hidden.</summary>
+    /// <param name="part">The hidden part.</param>
+    public void PartHidden(RegistryHidden part);
 
     /// <summary>The number stays; it is told how it came about.</summary>
     /// <param name="note">What to tell.</param>

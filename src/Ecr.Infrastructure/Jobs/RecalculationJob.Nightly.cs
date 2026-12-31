@@ -411,27 +411,7 @@ public sealed partial class RecalculationJob
         }
 
         var documentId = child.DocumentId;
-        var setting = db.Database.SqlQuery<string>($"SELECT s.Value AS [Value] FROM sys_ecr.SystemSetting AS s WHERE s.[Key] = {HiddenOwnerRules.SettingKey}");
-        var runs = await db.CalculationRuns
-            .AsNoTracking()
-            .Where(r => r.ProjectId == child.ProjectId
-                        && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus
-                        && r.PeriodKey != null
-                        && measured.Contains(r.PeriodKey.Value)
-                        && (r.DocumentId == null || r.DocumentId == documentId))
-            .OrderBy(r => r.PeriodKey)
-            .ThenByDescending(r => r.Id)
-            .Select(r => new
-            {
-                Period = r.PeriodKey!.Value,
-                r.StartedAt,
-                Inputs = r.InputsAsOfUtc ?? r.StartedAt,
-                GaveReason = r.ModulesProfileJson != null && r.ModulesProfileJson.Contains(ModuleProfile.HiddenGivesReasonOn),
-                Setting = setting.FirstOrDefault(),
-            })
-            .Take(MaxPeriods * 4)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var runs = await NightlyBaselinesAsync(db, child.ProjectId, documentId, measured, ct).ConfigureAwait(false);
 
         // Найбільший Id на період — перший у порядку вище.
         var baseline = runs.GroupBy(r => r.Period).ToDictionary(g => g.Key, g => g.First());
@@ -440,7 +420,7 @@ public sealed partial class RecalculationJob
             return new NightlyAsked(child, new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.NoBaseline), null);
         }
 
-        // F400: calculated with the other position of the switch. The baselines are of open months only.
+        // F400: calculated with the other position of the switch, wholly or in part. The baselines are of open months only.
         if (baseline.Values.Any(b => b.GaveReason != HiddenOwnerRules.IsOn(b.Setting)))
         {
             return new NightlyAsked(child, new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.Configuration), null);
@@ -489,6 +469,32 @@ public sealed partial class RecalculationJob
         int[] templateVersionIds = [.. versions.Select(v => v.TemplateVersionId).Distinct()];
         return new NightlyAsked(
             child, null, new NightlyInputProbe(child.ProjectId, documentId, since, templateVersionIds, [.. sourceDocuments]));
+    }
+
+    /// <summary>The current runs of the months of a document, its own and those of the whole project; the newest of a month first.</summary>
+    internal static Task<List<NightlyBaseline>> NightlyBaselinesAsync(
+        EcrDbContext db, int projectId, long documentId, IReadOnlyCollection<int> months, CancellationToken ct)
+    {
+        var setting = db.Database.SqlQuery<string>($"SELECT s.Value AS [Value] FROM sys_ecr.SystemSetting AS s WHERE s.[Key] = {HiddenOwnerRules.SettingKey}");
+        return db.CalculationRuns
+            .AsNoTracking()
+            .Where(r => r.ProjectId == projectId
+                        && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus
+                        && r.PeriodKey != null
+                        && months.Contains(r.PeriodKey.Value)
+                        && (r.DocumentId == null || r.DocumentId == documentId))
+            .OrderBy(r => r.PeriodKey)
+            .ThenByDescending(r => r.Id)
+            .Take(MaxPeriods * 4)
+            .Select(r => new NightlyBaseline(
+                r.PeriodKey!.Value,
+                r.StartedAt,
+                r.InputsAsOfUtc ?? r.StartedAt,
+
+                // A large text: read only where the switch has a row. Without one it was never turned on.
+                setting.Any() && r.ModulesProfileJson != null && r.ModulesProfileJson.Contains(ModuleProfile.HiddenGivesReasonOn),
+                setting.FirstOrDefault()))
+            .ToListAsync(ct);
     }
 
     /// <summary>The decisions in the order of the documents: one question about the changes for all that need it.</summary>
@@ -820,6 +826,14 @@ internal sealed record NightlyContext(int ProjectId, int Year, bool SkipUnchange
     /// <summary>Зв'язки джерел за шаблоном-споживачем (кеш на ніч).</summary>
     public Dictionary<int, IReadOnlyList<NightlySource>> SourcesByConsumer { get; } = [];
 }
+
+/// <summary>A current run a night compares with.</summary>
+/// <param name="Period">Month.</param>
+/// <param name="StartedAt">Its start.</param>
+/// <param name="Inputs">What it has read is of this moment.</param>
+/// <param name="GaveReason">Calculated with the switch of hidden owners on; <c>false</c> also when the switch has no row.</param>
+/// <param name="Setting">The present value of the switch.</param>
+internal sealed record NightlyBaseline(int Period, DateTime StartedAt, DateTime Inputs, bool GaveReason, string? Setting);
 
 /// <summary>F27: a document of the night: decided already, or with the question what changed.</summary>
 /// <param name="Child">The job of the document.</param>
