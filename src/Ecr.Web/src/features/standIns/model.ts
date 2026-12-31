@@ -23,8 +23,11 @@ export function dayBefore(day: string): string {
 }
 
 export function documentsText(entry: Pick<StandIn, 'allDocuments' | 'documents' | 'ownerDocumentCount'>): string {
-  return entry.allDocuments
-    ? t('standIn.documents.allCount', { n: entry.ownerDocumentCount })
+  if (entry.allDocuments) return t('standIn.documents.allCount', { n: entry.ownerDocumentCount ?? '' });
+
+  // Who works only in the chosen documents does not get the number of all.
+  return entry.ownerDocumentCount === null
+    ? t('standIn.documents.chosenCount', { n: entry.documents.length })
     : t('standIn.documents.someCount', { n: entry.documents.length, total: entry.ownerDocumentCount });
 }
 

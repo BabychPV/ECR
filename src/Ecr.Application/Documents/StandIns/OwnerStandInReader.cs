@@ -34,17 +34,10 @@ public sealed class OwnerStandInReader(
             [.. projects
                 .Where(p => !OwnerStandInRules.IsArchived(p.Project) && OwnerStandInRules.MaySet(profile, p.Project.Id, profile.UserId))
                 .Select(p => new MyStandInProjectDto(p.Project.Id, p.Project.Code, OwnerStandInRules.Today(p.Project, now), p.DocumentCount))],
-            [.. forMe.Take(MaxItems).Select(r => OwnerStandInRules.ToDto(r, profile, now))],
-            [.. byMe.Take(MaxItems).Select(r => OwnerStandInRules.ToDto(r, profile, now)).Where(Works)],
+            [.. forMe.Take(MaxItems).Where(r => OwnerStandInRules.SeesAsOwner(profile, r.Project.Id)).Select(r => OwnerStandInRules.ToDto(r, profile, now))],
+            [.. byMe.Take(MaxItems).Select(r => OwnerStandInRules.ToDto(r, profile, now)).Where(e => OwnerStandInRules.SeesAsStandIn(profile, e))],
             ListPart.Open(MaxItems, forMe.Count > MaxItems),
             ListPart.Open(MaxItems, byMe.Count > MaxItems));
-
-        // An entry of today opens nothing when the owner has no access any more: then it is not shown as work.
-        bool Works(OwnerStandInDto entry)
-            => entry.State == OwnerStandInState.Planned
-               || (entry.State == OwnerStandInState.OnNow
-                   && profile.StandsInWithin(entry.ProjectId)
-                   && profile.StandIns.Any(s => s.Id == entry.Id && s.Owner.MayOwnDocumentsIn(entry.ProjectId)));
     }
 
     /// <summary>The entries of a project: all of them for who manages it, their own for an owner.</summary>

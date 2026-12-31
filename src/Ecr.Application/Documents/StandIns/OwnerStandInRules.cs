@@ -44,6 +44,25 @@ internal static class OwnerStandInRules
            && !profile.IsSimulation
            && profile.MayOwnDocumentsIn(projectId);
 
+    /// <summary>The reader still owns documents in the project: only then the page shows who works or worked in their place there.</summary>
+    public static bool SeesAsOwner(AccessProfile profile, int projectId)
+        => profile.IsOwnerScoped(projectId) && (profile.AdministersAll || profile.MayOwnDocumentsIn(projectId));
+
+    /// <summary>
+    /// An entry opens something to the reader now or will: the project is not closed to them, nor to the owner as far as the reader's profile
+    /// knows it (it knows the owners of the entries of today only).
+    /// </summary>
+    public static bool SeesAsStandIn(AccessProfile profile, OwnerStandInDto entry)
+        => entry.State switch
+        {
+            OwnerStandInState.OnNow => profile.StandsInWithin(entry.ProjectId)
+                && profile.StandIns.Any(s => s.Id == entry.Id && s.Owner.MayOwnDocumentsIn(entry.ProjectId)),
+            OwnerStandInState.Planned => profile.IsOwnerScoped(entry.ProjectId)
+                && !profile.DeniesProject(entry.ProjectId)
+                && profile.StandIns.All(s => s.OwnerUserId != entry.OwnerUserId || s.Owner.MayOwnDocumentsIn(entry.ProjectId)),
+            _ => false,
+        };
+
     /// <summary>Today in the time zone of the project.</summary>
     public static DateOnly Today(StandInProject project, DateTime utcNow)
         => new RoleValidityCalendar(utcNow, [new RoleValidityProject(project.Id, project.TimeZoneId, project.Status)]).TodayIn(project.Id);
@@ -71,10 +90,12 @@ internal static class OwnerStandInRules
         var state = StateOf(row, utcNow);
         var open = state is OwnerStandInState.Planned or OwnerStandInState.OnNow;
         var parties = new StandInParties(row.Project.Id, row.OwnerUserId, row.StandInUserId);
+        var knowsAll = row.AllDocuments || row.OwnerUserId == profile.UserId || ManagesAll(profile, row.Project.Id);
         return new OwnerStandInDto(
             row.Id, row.Project.Id, row.Project.Code, row.OwnerUserId, row.OwnerDisplayName, row.StandInUserId, row.StandInDisplayName,
             row.StandInIsActive, row.FirstDay, row.LastDay, row.AllDocuments,
-            [.. row.Documents.Select(d => new OwnerStandInDocumentDto(d.Id, d.BusinessKey))], row.OwnerDocumentCount, row.MayApprove, state,
+            [.. row.Documents.Select(d => new OwnerStandInDocumentDto(d.Id, d.BusinessKey))], knowsAll ? row.OwnerDocumentCount : null,
+            row.MayApprove, state,
             row.CreatedByDisplayName, row.EndedAt, row.EndedByDisplayName,
             CanChange: open && !IsArchived(row.Project) && row.StandInUserId != profile.UserId && MaySet(profile, row.Project.Id, row.OwnerUserId),
             CanEnd: open && MayEnd(profile, parties),

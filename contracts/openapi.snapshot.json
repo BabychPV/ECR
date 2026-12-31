@@ -26334,9 +26334,12 @@
             "type": "string"
           },
           "ownerDocumentCount": {
-            "description": "How many documents the owner has in the project now.",
+            "description": "How many documents the owner has in the project now; `null` - for a person who works only in the chosen ones.",
             "format": "int32",
-            "type": "integer"
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "ownerUserId": {
             "description": "Owner.",

@@ -1,5 +1,5 @@
 import { Suspense, useRef, useState, type JSX } from 'react';
-import { Alert, Button, Checkbox, Group, Modal, MultiSelect, Radio, Select, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, Group, Modal, MultiSelect, Paper, Radio, Select, Stack, Text, TextInput } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useQuery } from '@tanstack/react-query';
 import { queryKeys } from '@/api/queryKeys';
@@ -201,7 +201,7 @@ export function StandInDialog({
             </Stack>
           </Alert>
         ) : ready ? (
-          <Alert color="brand" variant="light" data-testid="stand-in-summary">
+          <Paper withBorder p="md" bg="var(--mantine-color-brand-light)" role="status" data-testid="stand-in-summary">
             <Stack gap="xs">
               <Text size="sm">
                 {t('standIn.summary.days', {
@@ -218,7 +218,7 @@ export function StandInDialog({
               <Text size="sm">{t('standIn.summary.end', { owner: ownerName })}</Text>
               {ownerGetsLetter && !mine ? <Text size="sm">{t('standIn.summary.letter', { owner: ownerName })}</Text> : null}
             </Stack>
-          </Alert>
+          </Paper>
         ) : null}
         {save.error === null ? null : <ErrorAlert error={save.error} />}
         <Group justify="flex-end" gap="sm">

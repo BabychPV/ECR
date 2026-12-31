@@ -40,7 +40,7 @@ public sealed record OwnerStandInDocumentDto(long Id, string BusinessKey);
 /// <param name="LastDay">Last day, included.</param>
 /// <param name="AllDocuments">All documents of the owner, those that come later too.</param>
 /// <param name="Documents">The chosen documents that still belong to the owner; empty for all.</param>
-/// <param name="OwnerDocumentCount">How many documents the owner has in the project now.</param>
+/// <param name="OwnerDocumentCount">How many documents the owner has in the project now; <c>null</c> - for a person who works only in the chosen ones.</param>
 /// <param name="MayApprove">The person may approve as well.</param>
 /// <param name="State">Where the entry is in time.</param>
 /// <param name="CreatedByDisplayName">Who made it.</param>
@@ -62,7 +62,7 @@ public sealed record OwnerStandInDto(
     DateOnly LastDay,
     bool AllDocuments,
     IReadOnlyList<OwnerStandInDocumentDto> Documents,
-    int OwnerDocumentCount,
+    int? OwnerDocumentCount,
     bool MayApprove,
     OwnerStandInState State,
     string? CreatedByDisplayName,

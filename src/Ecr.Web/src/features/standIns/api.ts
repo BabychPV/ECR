@@ -89,11 +89,12 @@ export function useSaveStandIn(): UseMutationResult<StandIn, Error, SaveStandIn>
   return useMutation({
     mutationFn: (save: SaveStandIn) => ('id' in save ? changeStandIn(save.id, save.change) : setStandIn(save.projectId, save.set)),
     onSuccess: () => refresh(queries),
+    meta: { handled: true },
   });
 }
 
 export function useEndStandIn(): UseMutationResult<StandIn, Error, number> {
   const queries = useQueryClient();
 
-  return useMutation({ mutationFn: endStandIn, onSuccess: () => refresh(queries) });
+  return useMutation({ mutationFn: endStandIn, onSuccess: () => refresh(queries), meta: { handled: true } });
 }

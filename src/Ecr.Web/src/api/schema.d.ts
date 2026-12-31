@@ -55735,9 +55735,9 @@ export interface components {
             ownerDisplayName: string;
             /**
              * Format: int32
-             * @description How many documents the owner has in the project now.
+             * @description How many documents the owner has in the project now; `null` - for a person who works only in the chosen ones.
              */
-            ownerDocumentCount: number;
+            ownerDocumentCount: null | number;
             /**
              * Format: int32
              * @description Owner.

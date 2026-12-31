@@ -1,9 +1,19 @@
 import { describe, expect, it } from 'vitest';
-import { dayBefore, overlapping } from '@/features/standIns/model';
+import { dayBefore, documentsText, overlapping } from '@/features/standIns/model';
 import { standIn } from './fixture';
 
 const Owner = { projectId: 7, ownerUserId: 1 };
 const terms = (firstDay: string, lastDay: string, documentIds: readonly number[] | null = null) => ({ firstDay, lastDay, documentIds });
+
+describe('documents of a stand-in', () => {
+  it.each([
+    [{}, '⟦standIn.documents.allCount (n=6)⟧'],
+    [{ allDocuments: false, documents: [{ id: 42, businessKey: 'NORTH-A' }] }, '⟦standIn.documents.someCount (n=1, total=6)⟧'],
+    [{ allDocuments: false, documents: [{ id: 42, businessKey: 'NORTH-A' }], ownerDocumentCount: null }, '⟦standIn.documents.chosenCount (n=1)⟧'],
+  ])('says how many they are, and of how many only where the answer has it: %j', (over, text) => {
+    expect(documentsText(standIn(over))).toBe(text);
+  });
+});
 
 describe('days of a stand-in', () => {
   it('goes to the day before over the end of a month and of a year', () => {

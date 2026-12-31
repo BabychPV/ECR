@@ -48,6 +48,30 @@ describe('setting a stand-in', () => {
     ]);
   });
 
+  it('starts without the right to approve, and another owner takes a set tick away', async () => {
+    const sent: Sent[] = [];
+    answer(sent);
+    const choices = [{ ...Mine, ownerName: 'A. Example' }, { ...Mine, ownerUserId: 2, ownerName: 'D. Example' }];
+    show(<StandInDialog choices={choices} entries={[]} onClose={vi.fn()} />);
+    const chooseOwner = async (name: string): Promise<void> => {
+      fireEvent.click(screen.getByTestId('stand-in-owner'));
+      fireEvent.click(await screen.findByRole('option', { name }));
+    };
+    await chooseOwner('A. Example');
+    const tick = await screen.findByRole<HTMLInputElement>('checkbox');
+    expect(tick.checked).toBe(false);
+    fireEvent.click(tick);
+    expect(tick.checked).toBe(true);
+
+    await chooseOwner('D. Example');
+    await choosePerson();
+    await lastDay('2027-03-12');
+    fireEvent.click(save());
+
+    await waitFor(() => expect(writes(sent)).toHaveLength(1));
+    expect(writes(sent)[0]?.body).toMatchObject({ ownerUserId: 2, mayApprove: false });
+  });
+
   it('does not ask for people before two characters', async () => {
     const sent: Sent[] = [];
     answer(sent);
