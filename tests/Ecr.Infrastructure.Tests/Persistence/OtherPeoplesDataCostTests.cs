@@ -261,6 +261,7 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
     [InlineData("wf.ApprovalState", "IX_ApprovalState_NotApproved", "DocumentId,PeriodKey,SheetDefId", "([Status] IN ((0), (1), (3)))")]
     [InlineData("wf.ApprovalState", "IX_ApprovalState_WithoutBindings", "SheetDefId,DocumentId,PeriodKey", "([Status]=(2) AND [ApprovedBindingSetId] IS NULL)")]
     [InlineData("calc.CalculationRun", "IX_CalculationRun_CurrentMonth", "PeriodKey,ProjectId,DocumentId,CalcSubjectId", "([Status]='Current')")]
+    [InlineData("calc.CalculationRun", "IX_CalculationRun_Month", "ProjectId,PeriodKey,DocumentId", "")]
     [InlineData("aud.SecurityEvent", "IX_SecurityEvent_Document", "EventType,ChangedAt", "([EventType] IN (N'DocumentDeleted', N'DocumentKeyChanged', N'DocumentVersionMigrated'))")]
     [InlineData("arc.AuditSecurityEvent", "IX_SecurityEvent_Document", "EventType,ChangedAt", "([EventType] IN (N'DocumentDeleted', N'DocumentKeyChanged', N'DocumentVersionMigrated'))")]
     [Trait("Finding", "H08")]

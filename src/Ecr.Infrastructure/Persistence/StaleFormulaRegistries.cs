@@ -73,13 +73,22 @@ internal static class StaleFormulaRegistries
     /// <param name="project">SQL of the project of the document.</param>
     /// <param name="document">SQL of the document.</param>
     /// <param name="period">SQL of the month.</param>
+    /// <remarks>
+    /// ⛔ F423: the index is named with its key (<c>SR01RunMonthIndex</c>). Left to itself the server read every run ever made, once for each map of a month,
+    /// also when the month had no entry at all. The runs of the document and those of its whole project are two seeks: with one condition "or" all runs of the
+    /// project in the month were read for each entry.
+    /// </remarks>
     public static string NoRunSince(string entry, string project, string document, string period) => $"""
+        {NoRunSince("later", $"= {document}", entry, project, period)}
+           AND {NoRunSince("laterWhole", "IS NULL", entry, project, period)}
+        """;
+
+    private static string NoRunSince(string run, string ofDocument, string entry, string project, string period) => $"""
         NOT EXISTS (SELECT 1
-                      FROM calc.CalculationRun AS nr
-                     WHERE nr.ProjectId = {project} AND nr.PeriodKey = {period}
-                       AND (nr.DocumentId IS NULL OR nr.DocumentId = {document})
-                       AND nr.Status IN (N'Current', N'Superseded', N'Succeeded')
-                       AND nr.StartedAt > {entry}.ChangedAt)
+                      FROM calc.CalculationRun AS {run} WITH (FORCESEEK (IX_CalculationRun_Month (ProjectId, PeriodKey, DocumentId)))
+                     WHERE {run}.ProjectId = {project} AND {run}.PeriodKey = {period} AND {run}.DocumentId {ofDocument}
+                       AND {run}.Status IN (N'Current', N'Superseded', N'Succeeded')
+                       AND {run}.StartedAt > {entry}.ChangedAt)
         """;
 
     /// <summary>Lines "document, moment of the change" for the documents of the month: its map and the list.</summary>

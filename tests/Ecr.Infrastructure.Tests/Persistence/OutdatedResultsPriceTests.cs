@@ -255,6 +255,83 @@ public sealed class OutdatedResultsPriceTests(OutdatedResultsDatabase database, 
         Assert.Equal(expected, Sorted(await StaleResultsQuery.Documents(db, Period).ToListAsync()));
     }
 
+    /// <summary>
+    /// F423: whether a run has started since a mark is sought for the document and for its whole project. Ten times more runs, of other months and older ones of
+    /// the same month, cost not one page more, and a month without a mark reads none. The answer stays the same.
+    /// </summary>
+    /// <remarks>Mutation: take the named index from <c>StaleFormulaRegistries.NoRunSince</c>.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "outdated-results-old-statistics")]
+    public async Task Runs_that_no_mark_asks_about_cost_nothing()
+    {
+        const int Period = 202604, WithoutMarks = 202605, Marked = 20;
+        var builder = new TestDocumentBuilder(database.ConnectionString);
+        await using var db = builder.CreateContext();
+        db.Database.SetCommandTimeout(300);
+        var chain = await builder.BuildAsync(periodKey: Period, ct: CancellationToken.None);
+        await builder.AddPeriodAsync(chain, new PeriodKey(WithoutMarks), CancellationToken.None);
+        var expected = new List<StaleDocumentRow>();
+        for (var i = 0; i < Marked; i++)
+        {
+            var document = await DocumentAsync(db, chain, $"ASKED-{i}");
+            await MarkAsync(db, document, Period, Now);
+            if (i % 2 == 0)
+            {
+                await RunAsync(db, chain, Period, document, "Superseded", Now.AddHours(1));
+            }
+            else
+            {
+                expected.Add(new StaleDocumentRow(document, Now));
+            }
+        }
+
+        await OtherRunsAsync(db, chain, Period, runs: 2_000);
+        await RefreshStatisticsAsync(db);
+        var few = await RunsReadAsync(Period, expected);
+        await OtherRunsAsync(db, chain, Period, runs: 18_000);
+        await RefreshStatisticsAsync(db);
+        var many = await RunsReadAsync(Period, expected);
+        output.WriteLine($"2,000 other runs:\n{string.Join('\n', few)}\n20,000 other runs:\n{string.Join('\n', many)}");
+        Assert.Equal(few.Select(r => (r.Alias, r.Rows, r.Pages)), many.Select(r => (r.Alias, r.Rows, r.Pages)));
+        Assert.All(many, r => Assert.True(r.Rows <= Marked && r.Pages <= 4 * Marked, r.ToString()));
+
+        var none = await RunsReadAsync(WithoutMarks, []);
+        Assert.All(none, r => Assert.True(r is { Rows: 0, Pages: 0 }, r.ToString()));
+    }
+
+    /// <summary>What the map and the list of a month read of the runs, to see whether one has started since a mark; the answer of both is <paramref name="expected"/>.</summary>
+    private async Task<List<Read>> RunsReadAsync(int period, List<StaleDocumentRow> expected)
+    {
+        var found = new List<Read>();
+        foreach (var ask in new Func<EcrDbContext, IQueryable<StaleDocumentRow>>[]
+        {
+            c => StaleResultsByIdsQuery.PeriodDocuments(c, period), c => StaleResultsQuery.Documents(c, period),
+        })
+        {
+            var capture = new Capture();
+            await using var db = new EcrDbContext(
+                new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(database.ConnectionString).AddInterceptors(capture).Options);
+            db.Database.SetCommandTimeout(300);
+            Assert.Equal(expected, Sorted(await ask(db).ToListAsync()));
+            var reads = (await ReadsAsync(Assert.Single(capture.Commands))).Where(r => r.Table == "[CalculationRun]").ToList();
+            Assert.Equal(2, reads.Count(r => r.Alias is "[later]" or "[laterWhole]"));
+            found.AddRange(reads.Where(r => r.Alias is "[later]" or "[laterWhole]").OrderBy(r => r.Alias, StringComparer.Ordinal));
+        }
+
+        return found;
+    }
+
+    /// <summary>Runs that end no mark: nine of ten are of a month nobody asks about, the others replaced ones of the month from before the marks.</summary>
+    private static async Task OtherRunsAsync(EcrDbContext db, TestDocument chain, int period, int runs)
+        => await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, Status, StartedAt, FinishedAt)
+            SELECT {chain.ProjectId}, CASE WHEN n.n % 10 = 0 THEN {period} ELSE 202501 END, {chain.DocumentId}, N'Superseded', {Now.AddDays(-1)}, {Now.AddDays(-1)}
+              FROM (SELECT TOP ({runs}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n
+                      FROM sys.all_objects AS a CROSS JOIN sys.all_objects AS b) AS n;
+            """);
+
     private static List<StaleDocumentRow> Sorted(List<StaleDocumentRow> rows) => [.. rows.OrderBy(r => r.DocumentId)];
 
     /// <summary>The marks as both statements looked for them before the change, word for word: from every document there is. Kept only here.</summary>
