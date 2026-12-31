@@ -1,5 +1,6 @@
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
+using Ecr.Application.Documents.StandIns;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Projects;
@@ -70,8 +71,10 @@ public sealed class B25aFailClosedTests
         project.ChangeDocumentAccessMode(DocumentAccessMode.OwnerScoped);
         var store = Substitute.For<IDocumentAccessModeStore>();
         store.FindForUpdateAsync(ProjectId, Arg.Any<CancellationToken>()).Returns(project);
+        var standIns = Substitute.For<IOwnerStandInStore>();
         var handler = new ChangeDocumentAccessModeHandler(
-            store, AccessFor(profile), Uow(), Substitute.For<IAuditWriter>(), User(), Substitute.For<IClock>(), Substitute.For<IOwnerStandInStore>());
+            store, AccessFor(profile), Uow(), Substitute.For<IAuditWriter>(), User(), Substitute.For<IClock>(), standIns,
+            new OwnerStandInEnding(standIns, Substitute.For<IAuditWriter>(), User(), Substitute.For<IClock>()));
         await Task.CompletedTask;
         return (handler, project);
     }

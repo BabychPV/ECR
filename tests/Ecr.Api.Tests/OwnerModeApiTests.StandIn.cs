@@ -164,6 +164,6 @@ public sealed partial class OwnerModeApiTests
         var rows = await db.ApprovalEvents.AsNoTracking()
             .Where(e => e.DocumentId == s.DocumentId && e.Action == action)
             .Select(e => new { e.ByUserId, e.StoodInForUserId }).ToListAsync().ConfigureAwait(false);
-        return [.. rows.Select(e => (e.ByUserId, e.StoodInForUserId))];
+        return [.. rows.Select(e => (e.ByUserId ?? 0, e.StoodInForUserId))];
     }
 }
