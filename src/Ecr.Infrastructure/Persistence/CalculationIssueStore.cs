@@ -288,7 +288,8 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock, IRowExc
     private static bool IsApprovedValue(string? kind) => kind is ICalculationIssueStore.YearResultHeld or ICalculationIssueStore.YearResultOutdated;
 
     private static bool IsSummary(string? kind)
-        => kind is ICalculationIssueStore.RowInactive or ICalculationIssueStore.YearResultHeld or ICalculationIssueStore.CompositionSum;
+        => kind is ICalculationIssueStore.RowInactive or ICalculationIssueStore.YearResultHeld or ICalculationIssueStore.CompositionSum
+            or ICalculationIssueStore.RegistryNote;
 
     /// <summary>
     /// Names the columns of the held results of the year and leaves only the months that are still approved; no command when there are none.

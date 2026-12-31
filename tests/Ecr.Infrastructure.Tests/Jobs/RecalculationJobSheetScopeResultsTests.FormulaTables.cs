@@ -5,12 +5,14 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
@@ -493,6 +495,179 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         Assert.Empty(await ChangedRegistriesAsync(arranged));
     }
 
+    /// <summary>What the second approved sheet of <see cref="The_first_run_names_only_the_approved_sheets_it_left_behind"/> is.</summary>
+    public enum OtherApproved
+    {
+        /// <summary>Approved before the change, with a number of the formula: it is behind.</summary>
+        Behind,
+
+        /// <summary>Approved after the change: what it holds was approved with the change known.</summary>
+        AfterTheChange,
+
+        /// <summary>Approved before the change, but without a number of the formula.</summary>
+        WithoutNumber,
+    }
+
+    /// <summary>
+    /// Two approved sheets read a registry, and one of them is behind its change. The first run of the month leaves both out: the month is out of date for the
+    /// one that is behind and does not name the other, for which nobody could end the mark. The next run says the same; a later change names both.
+    /// </summary>
+    /// <param name="other">What the other approved sheet is; here a copy of the first sheet, whose original stays open.</param>
+    [Theory]
+    [InlineData(OtherApproved.Behind)]
+    [InlineData(OtherApproved.AfterTheChange)]
+    [InlineData(OtherApproved.WithoutNumber)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F406")]
+    public async Task The_first_run_names_only_the_approved_sheets_it_left_behind(OtherApproved other)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        var second = await AddFormulaOfFirstSheetAsync(arranged, registry);
+        await AddCalculatedCellOfSecondSheetAsync(arranged);
+        await SubmitSecondSheetAsync(arranged);
+        var instance = await ApprovedCopyWithTableAsync(arranged);
+        if (other != OtherApproved.WithoutNumber)
+        {
+            await AddCalculatedCellAsync(arranged, instance, arranged.Document.TableDefId, arranged.Document.ColumnDefIds[1]);
+        }
+
+        await using var db = arranged.Builder.CreateContext();
+        if (other == OtherApproved.AfterTheChange)
+        {
+            await db.ApprovalStates.Where(a => a.DocumentId == arranged.Document.DocumentId && a.SheetCopyId != null)
+                .ExecuteUpdateAsync(a => a.SetProperty(s => s.ApprovedAt, Now.AddMinutes(2)));
+        }
+
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+        int[] both = [.. new[] { second, arranged.Document.TableDefId }.Order()];
+        int[] expected = other == OtherApproved.Behind ? both : [second];
+
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, at: Now.AddMinutes(3));
+        await ExpectAsync(expected);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, at: Now.AddMinutes(4));
+        await ExpectAsync(expected);
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.Document.SheetDefId), label: 3_000m, at: Now.AddMinutes(5));
+        await ExpectAsync(expected);
+
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(6));
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 4_000m, at: Now.AddMinutes(7));
+        await ExpectAsync(both);
+
+        async Task ExpectAsync(int[] tables)
+        {
+            Assert.Equal([registry], await ChangedRegistriesAsync(arranged));
+            Assert.Equal(tables, (await FormulaRegistriesAsync(arranged)).Select(r => r.TableDefId ?? 0).Order());
+        }
+    }
+
+    /// <summary>
+    /// A year template keeps the number of a common column once, in the first month. The approved sheet of a later month shows that number and is behind the
+    /// registry with it, also when its own month holds nothing. In a template of single months the number of January says nothing of May.
+    /// </summary>
+    /// <param name="year">The template keeps the year in one document.</param>
+    /// <param name="ofMonth">The column belongs to a month, so its number in January is the one of January.</param>
+    /// <param name="everyVersion">The switch of the installation: a table with months in columns keeps its common columns once a year in every template.</param>
+    /// <param name="layout">Layout of the table.</param>
+    /// <param name="type">Type of the column; the switch leaves a computed one of a template of single months in its own month.</param>
+    /// <param name="found">The number of January is one of May too.</param>
+    [Theory]
+    [InlineData(true, false, false, TableLayoutKind.PerPeriodInstance, CellDataType.Decimal, true)]
+    [InlineData(true, false, true, TableLayoutKind.PerPeriodInstance, CellDataType.Decimal, true)]
+    [InlineData(true, false, true, TableLayoutKind.MonthsInColumns, CellDataType.Calculated, true)]
+    [InlineData(true, true, false, TableLayoutKind.PerPeriodInstance, CellDataType.Decimal, false)]
+    [InlineData(true, true, true, TableLayoutKind.MonthsInColumns, CellDataType.Decimal, false)]
+    [InlineData(false, false, false, TableLayoutKind.PerPeriodInstance, CellDataType.Decimal, false)]
+    [InlineData(false, false, true, TableLayoutKind.PerPeriodInstance, CellDataType.Decimal, false)]
+    [InlineData(false, false, false, TableLayoutKind.MonthsInColumns, CellDataType.Decimal, false)]
+    [InlineData(false, false, true, TableLayoutKind.MonthsInColumns, CellDataType.Decimal, true)]
+    [InlineData(false, false, true, TableLayoutKind.MonthsInColumns, CellDataType.Calculated, false)]
+    [InlineData(false, true, true, TableLayoutKind.MonthsInColumns, CellDataType.Decimal, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F406")]
+    public async Task The_first_run_finds_the_common_number_of_a_year_in_its_first_month(
+        bool year, bool ofMonth, bool everyVersion, TableLayoutKind layout, CellDataType type, bool found)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false, periodKey: 202605);
+        var january = new PeriodKey(202601);
+        await arranged.Builder.AddPeriodAsync(arranged.Document, january);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        var second = await AddFormulaOfFirstSheetAsync(arranged, registry);
+        await using var db = arranged.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TemplateVersion SET Layout = {year} WHERE Id = {arranged.Document.TemplateVersionId}");
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET LayoutKind = {(byte)layout} WHERE Id = {second}");
+        await db.Database.ExecuteSqlAsync($"UPDATE cfg.ColumnDef SET DataType = {(byte)type}, IsMonthColumn = {ofMonth}, MonthNumber = {(ofMonth ? 1 : (int?)null)} WHERE TableDefId = {second}");
+        var column = await db.ColumnDefs.Where(c => c.TableDefId == second).Select(c => c.Id).SingleAsync();
+        var instance = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableInstanceSeq", 1, CancellationToken.None);
+        db.TableInstances.Add(new TableInstance(january, instance, arranged.Document.DocumentId, second, Now));
+        await db.SaveChangesAsync();
+        await AddCalculatedCellAsync(arranged, instance, second, column, january);
+        await SubmitSecondSheetAsync(arranged);
+        var ofCopy = await ApprovedCopyWithTableAsync(arranged);
+        await AddCalculatedCellAsync(arranged, ofCopy, arranged.Document.TableDefId, arranged.Document.ColumnDefIds[1]);
+
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+        var router = Substitute.For<IMonthColumnRouter>();
+        router.Enabled.Returns(year || everyVersion);
+        router.AllVersions.Returns(everyVersion);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, at: Now.AddMinutes(3), router: router);
+
+        int[] expected = found ? [.. new[] { second, arranged.Document.TableDefId }.Order()] : [arranged.Document.TableDefId];
+        Assert.Equal(expected, (await FormulaRegistriesAsync(arranged)).Select(r => r.TableDefId ?? 0).Order());
+    }
+
+    /// <summary>
+    /// A sheet that the first run left behind is returned to work and approved again. What was written down of the first approval says nothing of the new one:
+    /// with a calculation in between the sheet is not named any more, without one it still holds the old number and keeps its mark.
+    /// </summary>
+    /// <param name="calculated">It was calculated while it was open.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F406")]
+    public async Task A_sheet_left_behind_that_is_approved_again_is_named_only_with_its_old_number(bool calculated)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        var second = await AddFormulaOfFirstSheetAsync(arranged, registry);
+        await AddCalculatedCellOfSecondSheetAsync(arranged);
+        await SubmitSecondSheetAsync(arranged);
+        var ofCopy = await ApprovedCopyWithTableAsync(arranged);
+        await AddCalculatedCellAsync(arranged, ofCopy, arranged.Document.TableDefId, arranged.Document.ColumnDefIds[1]);
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, at: Now.AddMinutes(3));
+        int[] both = [.. new[] { second, arranged.Document.TableDefId }.Order()];
+        Assert.Equal(both, await NamedAsync());
+
+        await ChangeStateAsync(s => s.Reopen(userId: 6, "again", Now.AddMinutes(4)));
+        if (calculated)
+        {
+            await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, at: Now.AddMinutes(5));
+        }
+
+        await ChangeStateAsync(s =>
+        {
+            s.Submit(userId: 5, Now.AddMinutes(6));
+            s.Approve(userId: 6, Now.AddMinutes(6));
+        });
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 3_000m, at: Now.AddMinutes(7));
+
+        Assert.Equal(calculated ? [arranged.Document.TableDefId] : both, await NamedAsync());
+
+        async Task<int[]> NamedAsync() => [.. (await FormulaRegistriesAsync(arranged)).Select(r => r.TableDefId ?? 0).Order()];
+
+        async Task ChangeStateAsync(Action<ApprovalState> change)
+        {
+            await using var db = arranged.Builder.CreateContext();
+            change(await db.ApprovalStates.SingleAsync(s => s.DocumentId == arranged.Document.DocumentId && s.SheetDefId == arranged.SecondSheetId));
+            await db.SaveChangesAsync();
+        }
+    }
+
     /// <summary>
     /// The last calculation was one of the whole project, from before a project was handed out to its documents. A run of one sheet after it is the first
     /// of the document, and takes over since when the month is calculated from that one.
@@ -895,6 +1070,13 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
             .Where(i => i.DocumentId == document && i.TableDefId == table && i.PeriodKeyValue == period.Value)
             .Select(i => i.Id)
             .SingleAsync();
+        await AddCalculatedCellAsync(arranged, instance, table, column);
+    }
+
+    private async Task AddCalculatedCellAsync(Arranged arranged, long instance, int table, int column, PeriodKey? month = null)
+    {
+        await using var db = arranged.Builder.CreateContext();
+        var period = month ?? arranged.Document.PeriodKey;
         var row = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None);
         db.TableRows.Add(new TableRow(period, row, instance, RowKey.Create($"R{row.ToString(CultureInfo.InvariantCulture)}"), 1, Now));
         db.CellValues.Add(new CellValue(new CellAddress(period, row, column), table, new CellValueData { ValueNumeric = 1, IsCalculated = true }));

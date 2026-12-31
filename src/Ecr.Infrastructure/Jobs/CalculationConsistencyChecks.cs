@@ -309,7 +309,8 @@ internal sealed class CalculationConsistencyChecks(
                         && !archived.Contains(r.Id)
                         && !db.CalculationResults.Any(x => x.CalculationRunId == r.Id)
                         && !db.CalculationIssues.Any(i => i.CalculationRunId == r.Id
-                                                          && i.Kind != Application.Ports.ICalculationIssueStore.CompositionSum))
+                                                          && i.Kind != Application.Ports.ICalculationIssueStore.CompositionSum
+                                                          && i.Kind != Application.Ports.ICalculationIssueStore.RegistryNote))
             .OrderBy(r => r.Id)
             .Select(r => r.Id)
             .Take(MaxConfigRows)
@@ -886,7 +887,8 @@ internal sealed class CalculationConsistencyChecks(
 
         var issues = await db.CalculationIssues.AsNoTracking()
             // A row that read a wrong gas composition was calculated: the entry does not explain a missing result.
-            .Where(i => i.CalculationRunId == run.Id && i.Kind != Application.Ports.ICalculationIssueStore.CompositionSum)
+            .Where(i => i.CalculationRunId == run.Id && i.Kind != Application.Ports.ICalculationIssueStore.CompositionSum
+                        && i.Kind != Application.Ports.ICalculationIssueStore.RegistryNote)
             .Select(i => new { i.Id, i.DocumentId, i.TableDefId, i.SheetCopyId, i.RowKey, i.MethodologyId })
             .OrderBy(i => i.Id)
             .Take(MaxRowsPerDocumentPeriod)
