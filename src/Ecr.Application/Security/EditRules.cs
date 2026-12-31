@@ -645,7 +645,7 @@ public static class EditRules
         // ✎ P-1129-ACCESS: у режимі власника повертає в роботу той, хто погоджує, — власник або суперкористувач.
         if (profile.IsOwnerScoped(context.ProjectId))
         {
-            return OwnerModeDecision(profile, context, "повернути в роботу");
+            return InPlaceOfOwnerReopens(profile, context) ?? OwnerModeDecision(profile, context, "повернути в роботу");
         }
 
         // ⛔ P2-4: роль кроку — НА ДОДАЧУ до гранта, як у CanApprove (ролі з областю/звуженням — теж ті самі).
@@ -669,6 +669,31 @@ public static class EditRules
         }
 
         return EditDecision.Allow();
+    }
+
+    /// <summary>
+    /// ⛔ The one rule of returning a sheet for editing in place of the owner: a submitted one - who could submit it; an approved one -
+    /// only who may approve as well (decided on 31.12.2026). The refusal has a reason of its own, for the page to say who can.
+    /// </summary>
+    /// <param name="profile">The person.</param>
+    /// <param name="context">Conditions of a submitted or an approved sheet.</param>
+    /// <returns><c>null</c> - this rule has nothing to say: the person does not work here in place of the owner, or may return it anyway.</returns>
+    private static EditDecision? InPlaceOfOwnerReopens(AccessProfile profile, CellAccessContext context)
+    {
+        var sheet = context with { TableDefId = 0, ColumnDefId = 0 };
+        if (profile.StandInFor(context.ProjectId, context.DocumentOwnerUserId, context.DocumentId) is not { } standIn
+            || standIn.LevelAt(sheet) < GrantLevel.Submit
+            || Effective(profile, sheet) < GrantLevel.Submit
+            || IsOwnerModeApprover(profile, context))
+        {
+            return null;
+        }
+
+        return context.SheetStatus == DocumentStatus.Submitted
+            ? EditDecision.Allow()
+            : standIn.MayApprove
+                ? null
+                : EditDecision.Deny(EditDenyReason.StandInMayNotReopenApproved);
     }
 
     /// <summary>
@@ -715,7 +740,17 @@ public static class EditRules
         }
 
         var isOwner = context.DocumentOwnerUserId is { } owner && owner == profile.UserId;
-        if (!isOwner && !profile.ApprovesAt(context.ProjectId, context.SheetCode, context.Period))
+        var mayApprove = isOwner || profile.ApprovesAt(context.ProjectId, context.SheetCode, context.Period);
+
+        // In place of the owner, where the entry says so and the owner sees the sheet. ⛔ Never the month the person is the executor of.
+        if (!mayApprove
+            && !context.WorksOnSheetAsParticipant
+            && profile.StandInFor(context.ProjectId, context.DocumentOwnerUserId, context.DocumentId) is { MayApprove: true } standIn)
+        {
+            mayApprove = standIn.LevelAt(context with { TableDefId = 0, ColumnDefId = 0 }) != GrantLevel.None;
+        }
+
+        if (!mayApprove)
         {
             return false;
         }
@@ -963,6 +998,15 @@ public static class EditRules
             {
                 context = context with { ParticipationLevel = added };
             }
+        }
+
+        // In place of the owner: at most what the owner has here now. It only adds, like the two above; the bans of the person's own roles
+        // have been asked already. What one may hand on to others is asked with OwnRightsOnly, and this is not one's own.
+        if (ownerScoped && !context.OwnRightsOnly
+            && profile.StandInFor(context.ProjectId, context.DocumentOwnerUserId, context.DocumentId)?.LevelAt(context) is { } inPlace
+            && inPlace > context.ParticipationLevel)
+        {
+            context = context with { ParticipationLevel = inPlace };
         }
 
         if (ownerScoped && !profile.RoleGrantsApplyIn(context.ProjectId, context.DocumentOwnerUserId))

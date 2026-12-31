@@ -36,6 +36,7 @@ public sealed class DocumentOwnerComparisonGuardTests
     private static readonly (string File, string Comparison, int Times, Use For)[] Known =
     [
         (App + "Security/AccessProfile.cs", "owner == UserId", 2, Use.Work),
+        (App + "Security/StandInRight.cs", "owner == OwnerUserId", 1, Use.Work),
         (App + "Security/EditRules.cs", "owner == profile.UserId", 1, Use.Work),
         (App + "Security/EditAssignmentGuard.cs", "userId == documentOwnerUserId", 1, Use.Work),
         (App + "Workflow/ReopenDocumentHandler.cs", "owner == profile.UserId", 1, Use.Work),
@@ -71,6 +72,7 @@ public sealed class DocumentOwnerComparisonGuardTests
         (Doc + "EditAssignments/TransferDocumentOwnerHandler.cs", "newOwnerId == document.CreatedByUserId", 1, Use.InPerson),
         (Doc + "EditAssignments/TransferDocumentOwnerHandler.cs", "tracked.CreatedByUserId != document.CreatedByUserId", 1, Use.InPerson),
         ("src/Ecr.Domain/Entities/Documents/Document.cs", "newOwnerUserId == CreatedByUserId", 1, Use.InPerson),
+        ("src/Ecr.Domain/Entities/Documents/OwnerStandIn.cs", "standInUserId == ownerUserId", 1, Use.InPerson),
         (Db + "DocumentAccessModeStore.cs", "a.DelegatedByUserId != d.CreatedByUserId", 2, Use.InPerson),
         (Db + "DocumentDeletionStore.cs", "m.AuthorUserId != owner", 1, Use.InPerson),
         (Db + "DocumentDeletionStore.cs", "r.UserId != owner", 1, Use.InPerson),

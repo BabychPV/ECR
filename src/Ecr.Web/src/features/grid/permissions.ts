@@ -47,7 +47,8 @@ export type DenyReason =
   | 'AssignmentExpired'
   | 'NotAssignedToYou'
   | 'RowLocked'
-  | 'DependentMonthsLocked';
+  | 'DependentMonthsLocked'
+  | 'StandInMayNotReopenApproved';
 
 /** Decision about the cell. */
 export interface CellDecision {
@@ -96,6 +97,7 @@ const Hints: Record<DenyReason, string> = {
   RowLocked: 'deny.RowLocked',
   // ✎ B79: calculations of approved months depend on the shared column.
   DependentMonthsLocked: 'deny.DependentMonthsLocked',
+  StandInMayNotReopenApproved: 'deny.StandInMayNotReopenApproved',
 };
 
 /** Cell key in the permissions dictionary that the server returns. */

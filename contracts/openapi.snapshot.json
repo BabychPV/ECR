@@ -16289,7 +16289,8 @@
           "AssignmentExpired",
           "NotAssignedToYou",
           "RowLocked",
-          "DependentMonthsLocked"
+          "DependentMonthsLocked",
+          "StandInMayNotReopenApproved"
         ]
       },
       "EditTableDiscussionMessageRequest": {

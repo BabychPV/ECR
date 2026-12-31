@@ -1137,6 +1137,20 @@ public sealed class AccessDecisionService(
     }
 
     /// <inheritdoc />
+    public async Task<bool> StandsInAsync(AccessProfile profile, long documentId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        if (profile.StandIns.Count == 0)
+        {
+            return false;
+        }
+
+        var (projectId, ownerUserId) = await ProjectAndOwnerAsync(documentId, ct).ConfigureAwait(false);
+        return profile.StandInFor(projectId, ownerUserId, documentId) is not null;
+    }
+
+    /// <inheritdoc />
     /// <remarks>The rule of <see cref="ParticipatesAsync"/>, which keeps its own statement: one document is asked on every read.</remarks>
     public async Task<IReadOnlyList<long>> ParticipatingAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
     {
@@ -1635,7 +1649,7 @@ public sealed class AccessDecisionService(
             .ConfigureAwait(false);
 
         var snapshots = new Dictionary<(int ProjectId, int VersionId), TemplateVersionSnapshot>();
-        var shared = new List<(TemplateVersionSnapshot Snapshot, int ProjectId, int OwnerUserId, IReadOnlyList<ParticipationGrant> Grants, DocumentReadScope Scope)>();
+        var shared = new List<(TemplateVersionSnapshot Snapshot, int ProjectId, int OwnerUserId, int? StandInId, IReadOnlyList<ParticipationGrant> Grants, DocumentReadScope Scope)>();
         foreach (var row in rows)
         {
             if (!snapshots.TryGetValue((row.ProjectId, row.TemplateVersionId), out var snapshot))
@@ -1647,13 +1661,16 @@ public sealed class AccessDecisionService(
             // ⚠ b25: документи з тими самими межами (проєкт, версії, власник, надання) ділять ОДИН екземпляр — структура
             // обходиться раз, а не на кожен документ переліку виконавця.
             var mine = grants.TryGetValue(row.Id, out var own) ? own : [];
+            // The entry by which the person works in the document in place of the owner is a part of the limits: a document it is not about
+            // never shares them, those it is about do.
+            var standInId = profile.StandInFor(row.ProjectId, row.CreatedByUserId, row.Id)?.Id;
             var same = shared.Find(s => ReferenceEquals(s.Snapshot, snapshot) && s.ProjectId == row.ProjectId
-                                        && s.OwnerUserId == row.CreatedByUserId && s.Grants.SequenceEqual(mine)).Scope;
+                                        && s.OwnerUserId == row.CreatedByUserId && s.StandInId == standInId && s.Grants.SequenceEqual(mine)).Scope;
             if (same is null)
             {
-                // Shared by the documents of the owner, so no single document is named.
-                same = DocumentReadScope.ForParticipant(profile, row.ProjectId, snapshot, mine, row.CreatedByUserId, documentId: null);
-                shared.Add((snapshot, row.ProjectId, row.CreatedByUserId, mine, same));
+                same = DocumentReadScope.ForParticipant(
+                    profile, row.ProjectId, snapshot, mine, row.CreatedByUserId, documentId: standInId is null ? null : row.Id);
+                shared.Add((snapshot, row.ProjectId, row.CreatedByUserId, standInId, mine, same));
             }
 
             result[row.Id] = same;
@@ -5578,8 +5595,7 @@ public sealed class AccessDecisionService(
         AccessProfile profile, long documentId, CellAccessContext context, CancellationToken ct)
     {
         if (context.SheetCode is not null
-            || !profile.Scoped.TryGetValue(context.ProjectId, out var scoped)
-            || !scoped.Narrowed.Any(l => l.SheetCodes is not null))
+            || !profile.NarrowedLayersFor(context.ProjectId, context.DocumentOwnerUserId, context.DocumentId).Any(l => l.SheetCodes is not null))
         {
             return context;
         }
@@ -5666,7 +5682,8 @@ public sealed class AccessDecisionService(
         for (var i = 0; i < profiles.Count; i++)
         {
             if (contexts[i].HasEditAssignments
-                && profiles[i].ApprovesAt(contexts[i].ProjectId, contexts[i].SheetCode, contexts[i].Period)
+                && (profiles[i].ApprovesAt(contexts[i].ProjectId, contexts[i].SheetCode, contexts[i].Period)
+                    || profiles[i].StandInFor(contexts[i].ProjectId, contexts[i].DocumentOwnerUserId, contexts[i].DocumentId) is { MayApprove: true })
                 && contexts[i].DocumentOwnerUserId != profiles[i].UserId)
             {
                 eligible.Add(i);

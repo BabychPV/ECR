@@ -327,7 +327,7 @@ public sealed class DocumentReadScope
     /// <summary>Owner of the document that these limits are for; <c>null</c> - the owner was not named.</summary>
     public int? OwnerUserId => _ownerUserId;
 
-    /// <summary>The document that these limits are for; <c>null</c> - it was not named, or several documents share them.</summary>
+    /// <summary>The document that these limits are for, or one of those that share them; <c>null</c> - none was named.</summary>
     public long? DocumentId => _documentId;
 
     /// <summary>Чи враховано в межах надання учасника документа (D-443).</summary>
@@ -353,7 +353,15 @@ public sealed class DocumentReadScope
     private bool IsLimitedToMonths
         => _grants.Count > 0
            || _profile.IsOwnerScoped(_projectId)
-           || (_profile.Scoped.TryGetValue(_projectId, out var scoped) && scoped.Narrowed.Count > 0);
+           || Layers.Count > 0;
+
+    /// <summary>The roles limited to sheets or periods that these limits depend on.</summary>
+    private IReadOnlyList<NarrowedAccess> Layers => _layers ??= _profile.NarrowedLayersFor(_projectId, _ownerUserId, _documentId);
+
+    private IReadOnlyList<NarrowedAccess>? _layers;
+
+    /// <summary>Whether a role that these limits depend on is for some periods only.</summary>
+    public bool HasRolesOfPeriods => Layers.Any(l => l.PeriodFrom is not null || l.PeriodTo is not null);
 
     /// <summary>Ті самі межі, але про дані конкретного періоду (D-214).</summary>
     /// <param name="period">Період, про дані якого питають.</param>
@@ -407,7 +415,7 @@ public sealed class DocumentReadScope
         }
 
         var months = Enumerable.Range(1, 12).Select(m => PeriodKey.Create(year, m));
-        var layers = _profile.Scoped.TryGetValue(_projectId, out var scoped) ? scoped.Narrowed : [];
+        var layers = Layers;
         List<DocumentReadScope> limits;
         if (_grants.Count > 0 || (layers.Count > 0 && _profile.IsOwnerScoped(_projectId)))
         {
@@ -450,19 +458,16 @@ public sealed class DocumentReadScope
             starts.Add(((year + 1) * 100) + 1);
         }
 
-        if (_profile.Scoped.TryGetValue(_projectId, out var scoped))
+        foreach (var layer in Layers)
         {
-            foreach (var layer in scoped.Narrowed)
+            if (layer.PeriodFrom is { } from)
             {
-                if (layer.PeriodFrom is { } from)
-                {
-                    Edge(from.Value);
-                }
+                Edge(from.Value);
+            }
 
-                if (layer.PeriodTo is { } to)
-                {
-                    Edge(to.Value + 1);
-                }
+            if (layer.PeriodTo is { } to)
+            {
+                Edge(to.Value + 1);
             }
         }
 

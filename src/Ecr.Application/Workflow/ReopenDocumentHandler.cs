@@ -96,7 +96,7 @@ public sealed class ReopenDocumentHandler(
         => await HasPermissionAsync(access, profile, documentId, ct).ConfigureAwait(false)
            || await OwnsInOwnerModeAsync(documents, profile, documentId, ct).ConfigureAwait(false);
 
-    /// <summary>Документ проєкту режиму власника, і викликач — його власник (Legacy — <c>false</c> без запиту).</summary>
+    /// <summary>Документ проєкту режиму власника, і викликач — його власник або працює замість нього (Legacy — <c>false</c> без запиту).</summary>
     private static async Task<bool> OwnsInOwnerModeAsync(
         IDocumentStore documents, AccessProfile profile, long documentId, CancellationToken ct)
     {
@@ -109,9 +109,9 @@ public sealed class ReopenDocumentHandler(
 
         var document = await documents.FindAsync(documentId, new PeriodKeyFilter(null), ct).ConfigureAwait(false);
         return document?.OwnerUserId is { } owner
-               && owner == profile.UserId
                && profile.IsOwnerScoped(document.ProjectId)
-               && !profile.IsSimulation;
+               && !profile.IsSimulation
+               && (owner == profile.UserId || profile.StandInFor(document.ProjectId, owner, documentId) is not null);
     }
 
     /// <summary>Повертає аркуш у <c>Draft</c>.</summary>
