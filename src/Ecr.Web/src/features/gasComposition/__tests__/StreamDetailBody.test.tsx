@@ -149,13 +149,21 @@ describe('D-610: шторка потоку', () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
-  // F418. ⛔ Proof: keep "gone" for the drawer and not for the case - the second dialog says it is gone and cannot be saved.
-  it('the late refusal of a rename that was cancelled says nothing about the next case', async () => {
+  // F418. ⛔ Proof, a row each: keep "gone" for the drawer and not for the case; put the case read again into whatever dialog is open (the next save
+  // would rename the first case); close whatever dialog is open.
+  it.each([
+    [404, { title: 'Gone', status: 404, errorCode: 'ECR-REG-0404', messageKey: 'err.ECR-REG-0404.gasCompositionCase', correlationId: 'c' }],
+    [409, { title: 'Changed', status: 409, errorCode: 'ECR-REG-4093', messageKey: 'err.ECR-REG-4093.gasCaseChanged', correlationId: 'c' }],
+    [200, { stream: null, queuedYears: [], failedYears: [] }],
+  ])('the late answer %i to a rename that was cancelled does nothing to the dialog of the next case', async (status, body) => {
     let answer = (_: Response): void => undefined;
-    vi.stubGlobal('fetch', vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
-      init?.method === 'PUT' ? new Promise<Response>((resolve) => { answer = resolve; }) : new Response('null', { headers: { 'Content-Type': 'application/json' } })));
     const one = stream([version(1, '2026-03-01', null)]);
-    show({ ...one, cases: [{ ...one.cases[0]!, name: 'First' }, { ...one.cases[0]!, name: 'Second' }] });
+    const both = { ...one, cases: [{ ...one.cases[0]!, name: 'First' }, { ...one.cases[0]!, name: 'Second' }] };
+    vi.stubGlobal('fetch', vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === 'PUT'
+        ? new Promise<Response>((resolve) => { answer = resolve; })
+        : new Response(JSON.stringify(both), { headers: { 'Content-Type': 'application/json' } })));
+    show(both);
     const rename = async (index: number): Promise<HTMLElement> => {
       fireEvent.click(screen.getAllByRole('button', { name: Catalog['gasComposition.renameCase']!, hidden: true })[index]!);
       const dialog = await screen.findByRole('dialog');
@@ -172,12 +180,10 @@ describe('D-610: шторка потоку', () => {
 
     const second = await rename(1);
     expect(save(second).disabled).toBe(true);
-    answer(new Response(JSON.stringify({ title: 'Gone', status: 404, errorCode: 'ECR-REG-0404', messageKey: 'err.ECR-REG-0404.gasCompositionCase', correlationId: 'c' }), {
-      status: 404,
-      headers: { 'Content-Type': 'application/json' },
-    }));
+    answer(new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } }));
 
     await waitFor(() => expect(save(second).disabled).toBe(false));
+    expect(screen.getByRole('dialog').textContent).toContain(Catalog['gasComposition.renameCaseTitle']!.replace('{case}', 'Second'));
     expect(within(second).queryByTestId('gas-gone-meanwhile')).toBeNull();
     expect(within(second).getByRole<HTMLInputElement>('textbox').value).toBe('Other');
   });
