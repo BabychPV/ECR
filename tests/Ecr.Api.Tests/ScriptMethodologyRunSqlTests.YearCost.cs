@@ -34,12 +34,13 @@ public sealed partial class ScriptMethodologyRunSqlTests
     public async Task A_year_costs_its_own_months_and_not_the_rest_of_the_database()
     {
         const int Others = 10;
-        const int Tables = 20;
-        const int BindingsOfATable = 50;
+        const int Tables = 2;
+        const int BindingsOfATable = 500;
         const int Versions = 12;
 
-        // What one more binding of the same methodologies may add to the year: every statement that lists them reads each once, by a few pages.
-        const int PagesOfABinding = 40;
+        // What one more binding of the same methodologies may add to the year: every statement that lists them reads each once, by a few pages. Many of them stand in
+        // one table: the statement before F422 looked at all bindings of the table again for each.
+        const int PagesOfABinding = 8;
         var quarter = await PriceOfYearAsync(await ArrangeYearAsync(3));
         var f = await ArrangeYearAsync(12);
         var alone = await PriceOfYearAsync(f);
