@@ -95,6 +95,10 @@ Api й воркер на **одному** хості — різні ролі й 
 `Restart-Service EcrWorker`. Недійсне значення `Database:*`/`Calculations:*` зупиняє службу з ім'ям
 ключа (код виходу 3), як і Api (U19).
 
+F429: типові значення розділів `Jobs:Recalculation`, `Recalculation` і `Calculations` — одні для обох процесів:
+їх вбудовано у `Ecr.Worker` під час збірки з `appsettings.json` Api. Вони найслабші: усе, що сказано вище,
+їх перекриває. Файлів у теці застосунку для цього не потрібно.
+
 ⛔ **Секрети (рядок підключення, паролі, `Secrets:*`) задаються лише змінними
 оточення служби**, ніколи у файлі.
 
@@ -512,7 +516,7 @@ IF @@ROWCOUNT = 0
 | `Jobs:Recalculation:QueryMaxDop` | ні | `1` | Ціле число, не менше 0. |
 | `Jobs:Recalculation:SourceStateCacheCompactionPercent` | ні | `25` | Ціле число, не менше 1. |
 | `Jobs:Recalculation:SourceStateCacheLimit` | ні | `4096` | Ціле число, не менше 1. |
-| `Jobs:Recalculation:StepBudgetMs` | ні | `30000` | Ціле число, не менше 0. |
+| `Jobs:Recalculation:StepBudgetMs` | ні | `30000` | Ціле число, не менше 0. how long the months of a document are calculated in one step; 0 - every month is a step and reads the configuration anew; the service EcrWorker reads it |
 | `Jobs:Recalculation:YieldToQueuedAfterMs` | ні | `1` | Ціле число, не менше 0. how long a person's work waits before a running chain stops for it; 0 - never |
 | `Jobs:Recalculation:YieldToStartedAfterMs` | ні | `600000` | Ціле число, не менше 0. the same for a system chain between its steps; as short as YieldToSystemAfterMs, chains stop each other every month; 0 - never |
 | `Jobs:Recalculation:YieldToSystemAfterMs` | ні | `30000` | Ціле число, не менше 0. how long a system job waits before a running chain stops for it; shorter - more stops in a batch; 0 - never |
@@ -1236,7 +1240,12 @@ Api в обслуговуванні), інакше міграція чекати
 ✎ 2026-12-19 (міграція `RV02_RegistryValueCovering`): `UQ_RegistryValue` тепер покриває рядок (INCLUDE — значення,
 автор, колонки періоду); знімок довідників перерахунку і читання значень записів — без дочитування з кластерного. Оновлення
 перебудовує індекс `DROP_EXISTING` (`ONLINE` на Enterprise/Developer); копія Land — 97 тис. значень, секунди; другий прогін
-скрипту нічого не робить. Нових прав служби не потрібно. Важких сеансів SQL ≈ стеля ×
+скрипту нічого не робить. Нових прав служби не потрібно.
+✎ 2026-12-31 (міграція `RG01RegistryRowVersion`): записи довідників і їхні значення отримують номер версії `RowVer`
+(`rowversion`), і `UQ_RegistryValue` перебудовується разом із ним. Номер одразу пишеться в кожен поточний рядок, тож обидві таблиці
+заблоковані на час міграції: виміряно 1,4 с і 36 МБ журналу на 100 тис. значень і 5 тис. записів
+(localhost, 2026-12-31; більша таблиця — пропорційно довше); історія не переписується. Сторінка, відкрита до оновлення, на збереження запису довідника
+відповідає «запис змінено»: її треба оновити. Відкат прибирає лише номери. Важких сеансів SQL ≈ стеля ×
 `Calculations:MaxParallelism` (воркер — 4). Разом зі стелею налаштуйте на SQL Server **MAXDOP 4** і **cost threshold for
 parallelism 50** (інструкція встановлення): за MAXDOP 0 на 20 ядрах навіть 5 перерахунків можуть вичерпати потоки
 (`THREADPOOL`). Ключ задається там, де береться лейн перерахунку: у режимі `Worker` — змінна служби `EcrWorker`
@@ -3305,7 +3314,7 @@ F159: якщо стару збірку запущено на базі, де вж
 помилка `#N/A` пошуку в довіднику показується без формули і входів — доки документ не перерахують (запис `tableDefId = 0` у
 `calc.FormulaError.InputsJson` стара збірка вважає закритим входом). Даних це не змінює.
 
-### 9.1. Оновлення 12.2026: повернення без відновлення копії (міграції `CT01`, `CT02`, `UL01`, `JD01`, `PP01`, `SP01`, `DS01`, `CR01`, `MT01`, `HV01`)
+### 9.1. Оновлення 12.2026: повернення без відновлення копії (міграції `CT01`, `CT02`, `UL01`, `JD01`, `PP01`, `SP01`, `DS01`, `CR01`, `MT01`, `HV01`, `RG01`, `OS01`, `PS01`, `RDS04`, `SR01`)
 
 Звичайний шлях - п. 9: відновити копію. Цей шлях потрібен лише тоді, коли дані, введені після оновлення, треба зберегти.
 Він прибирає з бази лише ті міграції, яких попередня версія не знає, і лишає введені дані.
@@ -3332,7 +3341,8 @@ $back = [regex]::Matches((Get-Content -Raw -Encoding UTF8 '<пакет попе�
 ```
 
 Приклад: пачка 22 закінчується на `20261226120000_UL01UnitLimits`, тож із пачки 23 прибираються лише `JD01`, `PP01`, `SP01` і `DS01`. Пачка 23 закінчується
-на `20261228170000_DS01DocumentSheetIndex`, тож скрипт наступної версії прибирає лише міграції, додані після неї. До
+на `20261228170000_DS01DocumentSheetIndex`, тож із пачки 24 прибираються лише `CR01`, `MT01` і `HV01`. Пачка 24 закінчується на
+`20261230154727_HV01HeaderEntryIndex`, тож із пачки 25 прибираються лише `RG01`, `OS01`, `PS01`, `RDS04` і `SR01`. До
 `20261225230000_FD01FormulaRowIndex` повертайтеся лише тоді, коли попередня версія не мала `CT01`, `CT02` та `UL01`, тобто запит у копії назвав саме її.
 
 Скрипт пакета повертає до версії, виданої перед цією. Оновлювалися з давнішої, і рядок не збігся - інший скрипт готує розробник із вихідного коду нової версії, до оновлення
@@ -3390,6 +3400,11 @@ dotnet ef migrations script $from $back --idempotent `
 
 | Міграція | Що зникає | Що лишається |
 |---|---|---|
+| `SR01RunMonthIndex` | Індекс `IX_CalculationRun_Month` на `calc.CalculationRun`. Попередня версія працює без нього, як і раніше; нова без нього відповідає так само, але в багато разів довше | Усі дані |
+| `RDS04DatasetBases` | Колонка `BaseJson` таблиці `cfg.ReportDatasetSource` і дозвіл на джерела звітних наборів, що починаються з дозволу, довідника чи складу газу. Поки такі джерела є, повернення зупиняється (помилка 50436) і називає набори: експортуйте їхні описи, приберіть ці джерела з чернеток у програмі й повторіть. Опублікована редакція з таким джерелом теж зупиняє повернення, а змінити її не можна: тоді лишається п. 9. Набір в архіві програма вже не змінює: для нього - «`RDS04`: чернетки наборів в архіві» під таблицею | Усі інші набори та їхні джерела |
+| `PS01ReadIndexes` | Індекси `IX_PermitSegment_Entry` на `doc.PermitSegment` та `IX_RowWindowValue_Instance` на `ext.RowWindowValue`. Попередня версія працює без них, як і раніше | Усі дані |
+| `OS01OwnerStandIn` | Таблиці `doc.OwnerStandIn` і `doc.OwnerStandInDocument` (хто кілька днів працює замість власника) та колонка `StoodInForUserId` журналу погоджень. Після наступного оновлення ці записи не повертаються: заміну треба призначити знову. (Без повернення версії запис нікуди не зникає: якщо документ передали іншому власникові чи перенесли в інший проєкт, а потім повернули, заміна знов діє в ньому до свого останнього дня) | Усі дані, також самі рядки журналу погоджень і хто діяв |
+| `RG01RegistryRowVersion` | Номер версії `RowVer` записів довідників і їхніх значень (і в історії); `UQ_RegistryValue` перебудовується без нього. Попередня версія його не знає і порівнює час, як і раніше. Відкрита сторінка на збереження запису довідника відповідає «запис змінено»: її треба оновити | Усі дані й уся історія |
 | `HV01HeaderEntryIndex` | Індекс `IX_DocumentHeaderValue_Entry` на `doc.DocumentHeaderValue`. Попередня версія працює без нього, як і раніше | Усі дані |
 | `MT01JobRequest` | Таблиця `itg.JobRequest`: хто просив про яке завдання, і індекси `IX_JobProgress_Own_Failed` та `IX_JobProgress_Own_Outside` журналу завдань. Попередня версія її не знає й показує «Мої завдання» за автором завдання, як і раніше | Усі дані, також журнал завдань |
 | `CR01ColumnRenameProjectIndex` | Індекси `IX_ColumnRenameProject_Project` на `cfg.ColumnRenameProject` та `IX_ColumnRename_LegacyGlobal` на `cfg.ColumnRename`; індекс чатів `IX_TableDiscussionMessage_Chat` на `doc.TableDiscussionMessage` повертається до попереднього складу (без `EditedAt`). Попередня версія працює без них, як і раніше | Усі дані |
@@ -3400,6 +3415,48 @@ dotnet ef migrations script $from $back --idempotent `
 | `UL01UnitLimits` | Нічого. Попередня версія приймає будь-які числа | Межі одиниць, одиниці рядків і перелік версій, які відмовляють, - у `cfg.KeptUnitLimit`, `cfg.KeptRowUnit`, `cfg.KeptUnitLimitVersion`. Наступне оновлення повертає їх і видаляє ці таблиці. Не видаляйте їх самі |
 | `CT02CalcSubjectShadowOf` | Позначки «тінь розрахунку» (`calc.CalcSubject.ShadowOfId`), поставлені або зняті вручну. Тінь з іншим кодом, ніж `X_PI`, знову рахується у звітах як окремий розрахунок; потік `X_PI` без позначки знову не потрапляє у звіти поруч із `X` | Потоки, їхні події та результати. Наступне оновлення знову ставить позначки за кодами `X`/`X_PI`; решту поставте вручну за рядками `CT02:` у виводі |
 | `CT01ColumnShowTotal` | Перелік колонок, у яких вимкнено підсумок (`cfg.ColumnDef.ShowTotal`): усі підсумки знову видно | Усі числа. Після наступного оновлення вимкніть підсумки знову за рядками `CT01:` у виводі |
+
+**`RDS04`: чернетки наборів в архіві.** Набір, який опублікували, а потім прибрали в архів, зберігає свою чернетку, і програма її вже не зберігає
+й не видаляє. Якщо в ній є джерело від дозволу, довідника чи складу газу, `RDS04DatasetBases` не повертається (помилка 50436). Служби
+зупинено, резервну копію зроблено. Спершу подивіться, що буде видалено, і збережіть цю відповідь: описи джерел назад не прийдуть.
+Експортуйте опис набору ще до кроку 2: після видалення номери в «продовжує» інших джерел не змінюються, тож можуть вказувати на інше джерело або на жодне.
+
+```sql
+-- RDS04, крок 1: що є в чернетках наборів в архіві (нічого не змінює)
+SELECT d.Code, r.Revision, s.Ordinal, s.Shape, s.Label, s.BaseJson, s.JoinsJson, s.RowFilterJson
+  FROM cfg.ReportDatasetSource AS s
+  JOIN cfg.ReportDatasetRevision AS r ON r.Id = s.RevisionId
+  JOIN cfg.ReportDataset AS d ON d.Id = r.DatasetId
+ WHERE s.Shape BETWEEN 4 AND 7 AND r.Status = 0 AND d.IsActive = 0
+ ORDER BY d.Code, s.Ordinal;
+```
+
+Далі впишіть коди з відповіді замість прикладу `PermitListOld`. Скрипт видаляє лише такі джерела цих наборів і їхні відповідності колонкам;
+опубліковані редакції, інші джерела й набори, що діють, він не чіпає. Якщо для якогось коду нічого не знайдено, він відмовляє й нічого не змінює.
+
+```sql
+-- RDS04, крок 2: видалити ці джерела
+SET XACT_ABORT ON;
+DECLARE @codes TABLE (Code nvarchar(100) NOT NULL PRIMARY KEY);
+INSERT INTO @codes (Code) VALUES (N'PermitListOld');
+DECLARE @sources TABLE (Id int NOT NULL PRIMARY KEY, Code nvarchar(100) NOT NULL);
+BEGIN TRAN;
+INSERT INTO @sources (Id, Code)
+SELECT s.Id, d.Code
+  FROM cfg.ReportDatasetSource AS s WITH (UPDLOCK, HOLDLOCK)
+  JOIN cfg.ReportDatasetRevision AS r ON r.Id = s.RevisionId
+  JOIN cfg.ReportDataset AS d ON d.Id = r.DatasetId
+  JOIN @codes AS c ON c.Code = d.Code
+ WHERE s.Shape BETWEEN 4 AND 7 AND r.Status = 0 AND d.IsActive = 0;
+IF EXISTS (SELECT 1 FROM @codes AS c WHERE NOT EXISTS (SELECT 1 FROM @sources AS s WHERE s.Code = c.Code))
+    THROW 50437, N'RDS04: a code has no such source in the draft of an archived dataset. Nothing is changed: check the codes with step 1.', 1;
+DELETE m FROM cfg.ReportDatasetMap AS m JOIN @sources AS x ON x.Id = m.SourceId;
+DELETE s FROM cfg.ReportDatasetSource AS s JOIN @sources AS x ON x.Id = s.Id;
+COMMIT;
+SELECT Code, COUNT(*) AS Removed FROM @sources GROUP BY Code;
+```
+
+Повторіть крок 1: відповідь має бути порожня. Тоді повторіть повернення.
 
 Налаштування бази `CE_FEEDBACK_FOR_EXPRESSIONS = OFF` (SQL Server 2025) теж лишається і попередній версії не заважає; повертати його не треба.
 

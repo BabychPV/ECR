@@ -1369,6 +1369,7 @@ CREATE TABLE dic.RegistryEntry
     PeriodEnd       datetime2(3)  GENERATED ALWAYS AS ROW END   HIDDEN NOT NULL
         CONSTRAINT DF_RegEntry_PE DEFAULT CONVERT(datetime2(3), '9999-12-31 23:59:59.999'),
     PERIOD FOR SYSTEM_TIME (PeriodStart, PeriodEnd),
+    RowVer              rowversion     NULL,        -- RG01 (F405): the version a save is compared with; not in the EF model
     CONSTRAINT PK_RegistryEntry PRIMARY KEY (Id),
     CONSTRAINT UQ_RegistryEntry UNIQUE (RegistryDefId, Code),
     CONSTRAINT FK_RegEntry_Def    FOREIGN KEY (RegistryDefId) REFERENCES cfg.RegistryDef (Id),
@@ -1408,6 +1409,7 @@ CREATE TABLE dic.RegistryValue
     PeriodEnd           datetime2(3)   GENERATED ALWAYS AS ROW END   HIDDEN NOT NULL
         CONSTRAINT DF_RegValue_PE DEFAULT CONVERT(datetime2(3), '9999-12-31 23:59:59.999'),
     PERIOD FOR SYSTEM_TIME (PeriodStart, PeriodEnd),
+    RowVer              rowversion     NULL,        -- RG01 (F405): the version a save is compared with; not in the EF model
     CONSTRAINT PK_RegistryValue PRIMARY KEY (Id),
     CONSTRAINT UQ_RegistryValue UNIQUE (RegistryEntryId, RegistryFieldDefId),
     CONSTRAINT FK_RegValue_Entry FOREIGN KEY (RegistryEntryId)    REFERENCES dic.RegistryEntry (Id),
@@ -1444,7 +1446,8 @@ CREATE TABLE dic.RegistryEntryHistory
     CreatedByUserId int           NOT NULL,
     ChangedByUserId int           NULL,
     PeriodStart     datetime2(3)  NOT NULL,
-    PeriodEnd       datetime2(3)  NOT NULL
+    PeriodEnd       datetime2(3)  NOT NULL,
+    RowVer              rowversion     NULL         -- the number the row had; NULL - a row from before RG01
 );
 CREATE CLUSTERED INDEX ix_RegistryEntryHistory ON dic.RegistryEntryHistory (PeriodEnd, PeriodStart);
 ALTER TABLE dic.RegistryEntry SET (SYSTEM_VERSIONING = ON (HISTORY_TABLE = dic.RegistryEntryHistory));
@@ -1463,7 +1466,8 @@ CREATE TABLE dic.RegistryValueHistory
     ValueUnitId         int            NULL,
     ChangedByUserId     int            NULL,
     PeriodStart         datetime2(3)   NOT NULL,
-    PeriodEnd           datetime2(3)   NOT NULL
+    PeriodEnd           datetime2(3)   NOT NULL,
+    RowVer              rowversion     NULL         -- the number the row had; NULL - a row from before RG01
 );
 CREATE CLUSTERED INDEX ix_RegistryValueHistory ON dic.RegistryValueHistory (PeriodEnd, PeriodStart);
 ALTER TABLE dic.RegistryValue SET (SYSTEM_VERSIONING = ON (HISTORY_TABLE = dic.RegistryValueHistory));
@@ -2817,11 +2821,53 @@ CREATE TABLE wf.ApprovalEvent
     At          datetime2(3)   NOT NULL,
     Reason      nvarchar(1000) NULL,
     StepOrdinal int            NULL,       -- лише на діях затвердження за маршрутом
+    StoodInForUserId int       NULL,       -- F384 (OS01OwnerStandIn): замість якого власника діяла людина; зовнішнього ключа немає
     CONSTRAINT PK_ApprovalEvent PRIMARY KEY (Id),
     CONSTRAINT FK_ApprEvent_Doc   FOREIGN KEY (DocumentId) REFERENCES doc.Document (Id),
     CONSTRAINT FK_ApprEvent_Sheet FOREIGN KEY (SheetDefId) REFERENCES cfg.SheetDef (Id)
 );
 CREATE INDEX IX_ApprovalEvent_Document ON wf.ApprovalEvent (DocumentId, PeriodKey, At DESC);
+GO
+
+-- F384: людина кілька днів працює в документах власника замість нього. Міграція OS01OwnerStandIn. Дні - за часовим поясом проєкту, обидва включно.
+CREATE TABLE doc.OwnerStandIn
+(
+    Id              int          IDENTITY(1,1) NOT NULL,
+    ProjectId       int          NOT NULL,
+    OwnerUserId     int          NOT NULL,
+    StandInUserId   int          NOT NULL,
+    FirstDay        date         NOT NULL,
+    LastDay         date         NOT NULL,
+    AllDocuments    bit          NOT NULL,   -- 0 - лише документи з doc.OwnerStandInDocument
+    MayApprove      bit          NOT NULL,
+    CreatedByUserId int          NOT NULL,
+    CreatedAt       datetime2(3) NOT NULL,
+    EndedByUserId   int          NULL,       -- хто припинив достроково
+    EndedAt         datetime2(3) NULL,
+    RowVersion      rowversion   NOT NULL,
+    CONSTRAINT PK_OwnerStandIn PRIMARY KEY (Id),
+    CONSTRAINT CK_OwnerStandIn_Days   CHECK (LastDay >= FirstDay),
+    CONSTRAINT CK_OwnerStandIn_People CHECK (StandInUserId <> OwnerUserId),
+    CONSTRAINT CK_OwnerStandIn_End    CHECK ((EndedAt IS NULL AND EndedByUserId IS NULL) OR (EndedAt IS NOT NULL AND EndedByUserId IS NOT NULL)),
+    CONSTRAINT FK_OwnerStandIn_Project   FOREIGN KEY (ProjectId)       REFERENCES doc.Project (Id),
+    CONSTRAINT FK_OwnerStandIn_Owner     FOREIGN KEY (OwnerUserId)     REFERENCES sec.[User] (Id),
+    CONSTRAINT FK_OwnerStandIn_StandIn   FOREIGN KEY (StandInUserId)   REFERENCES sec.[User] (Id),
+    CONSTRAINT FK_OwnerStandIn_CreatedBy FOREIGN KEY (CreatedByUserId) REFERENCES sec.[User] (Id),
+    CONSTRAINT FK_OwnerStandIn_EndedBy   FOREIGN KEY (EndedByUserId)   REFERENCES sec.[User] (Id)
+);
+CREATE INDEX IX_OwnerStandIn_Person ON doc.OwnerStandIn (StandInUserId, LastDay) INCLUDE (FirstDay, EndedAt) WHERE EndedAt IS NULL;
+CREATE INDEX IX_OwnerStandIn_Owner  ON doc.OwnerStandIn (ProjectId, OwnerUserId, LastDay) INCLUDE (StandInUserId, EndedAt);
+GO
+
+CREATE TABLE doc.OwnerStandInDocument
+(
+    StandInId  int    NOT NULL,
+    DocumentId bigint NOT NULL,
+    CONSTRAINT PK_OwnerStandInDocument PRIMARY KEY (StandInId, DocumentId),
+    CONSTRAINT FK_OwnerStandInDocument_StandIn  FOREIGN KEY (StandInId)  REFERENCES doc.OwnerStandIn (Id),
+    CONSTRAINT FK_OwnerStandInDocument_Document FOREIGN KEY (DocumentId) REFERENCES doc.Document (Id)
+);
+CREATE INDEX IX_OwnerStandInDocument_Document ON doc.OwnerStandInDocument (DocumentId);
 GO
 
 CREATE TABLE wf.ValidationResult

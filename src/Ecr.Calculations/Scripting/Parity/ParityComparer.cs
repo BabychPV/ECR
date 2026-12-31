@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
@@ -118,10 +119,11 @@ public sealed class ParityComparer(
 
         var oldContext = await oldModule.PrepareAsync(oldDescriptor, documentId, periodKey, registries, ct).ConfigureAwait(false);
 
+        var rules = await HiddenOwnersAsync(documentId, methodology.Id, ct).ConfigureAwait(false);
         var oldRows = await ExecuteRowsAsync(
-            oldOutcome.Matches.Select(m => m.RowKey), byRow, oldModule, oldContext, isModule, ct).ConfigureAwait(false);
+            oldOutcome.Matches.Select(m => m.RowKey), byRow, oldModule, oldContext, isModule, ct, rules).ConfigureAwait(false);
         var scriptRows = await ExecuteRowsAsync(
-            scriptOutcome.Matches.Select(m => m.RowKey), byRow, scriptModule, scriptContext, isModule, ct).ConfigureAwait(false);
+            scriptOutcome.Matches.Select(m => m.RowKey), byRow, scriptModule, scriptContext, isModule, ct, rules).ConfigureAwait(false);
 
         return ParityDiff.Compare(
             target,
@@ -197,8 +199,9 @@ public sealed class ParityComparer(
             r => new CalculationInput(oldDescriptor, documentId, 0, periodKey, r.Key, r.Arguments),
             StringComparer.Ordinal);
         IReadOnlyList<string> keys = [.. rows.Select(r => r.Key)];
-        var oldRows = await ExecuteRowsAsync(keys, byRow, oldModule, oldContext, false, ct).ConfigureAwait(false);
-        var scriptRows = await ExecuteRowsAsync(keys, byRow, scriptModule, scriptContext, false, ct).ConfigureAwait(false);
+        var rules = await HiddenOwnersAsync(documentId, methodology.Id, ct).ConfigureAwait(false);
+        var oldRows = await ExecuteRowsAsync(keys, byRow, oldModule, oldContext, false, ct, rules).ConfigureAwait(false);
+        var scriptRows = await ExecuteRowsAsync(keys, byRow, scriptModule, scriptContext, false, ct, rules).ConfigureAwait(false);
         var report = ParityDiff.Compare(target, new ParitySide(keys, [], keys, oldRows), new ParitySide(keys, [], keys, scriptRows));
         return (report, oldRows);
     }
@@ -231,8 +234,13 @@ public sealed class ParityComparer(
         var context = await module.PrepareAsync(descriptor, documentId, periodKey, new RegistrySnapshotCache(registryAsOfUtc: null), ct)
             .ConfigureAwait(false);
         var byRow = rows.ToDictionary(r => r.Key, r => new CalculationInput(descriptor, documentId, 0, periodKey, r.Key, r.Arguments), StringComparer.Ordinal);
-        return await ExecuteRowsAsync([.. rows.Select(r => r.Key)], byRow, module, context, false, ct).ConfigureAwait(false);
+        var rules = await HiddenOwnersAsync(documentId, methodology.Id, ct).ConfigureAwait(false);
+        return await ExecuteRowsAsync([.. rows.Select(r => r.Key)], byRow, module, context, false, ct, rules).ConfigureAwait(false);
     }
+
+    /// <summary>What a run of the document would know about hidden owners now: both sides are compared as a run calculates them.</summary>
+    private async Task<HiddenOwnerRules> HiddenOwnersAsync(long documentId, int methodologyId, CancellationToken ct)
+        => (await resolver.RunSwitchesAsync(documentId, [methodologyId], ct).ConfigureAwait(false)).HiddenOwners;
 
     /// <summary>
     /// Виконує модуль на відібраних рядках і зводить кожен у <see cref="ParityRowOutcome"/>: значення, відсутні аргументи,
@@ -246,14 +254,22 @@ public sealed class ParityComparer(
     /// <param name="context">Контекст прив'язки модуля.</param>
     /// <param name="withSteps">Порівнювати кроки-причини (рівень <c>Module</c>).</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="hiddenOwners">The switch of hidden owners and the permits that change; <c>null</c> - off.</param>
     public static async Task<Dictionary<string, ParityRowOutcome>> ExecuteRowsAsync(
         IEnumerable<string> rowKeys,
         Dictionary<string, CalculationInput> inputs,
         ICalculationModule module,
         CalculationBindingContext context,
         bool withSteps,
-        CancellationToken ct)
+        CancellationToken ct,
+        HiddenOwnerRules? hiddenOwners = null)
     {
+        HiddenOwnerReasons? reasons = null;
+        if (hiddenOwners is not null)
+        {
+            (context, reasons) = HiddenOwnerReasons.Attach(context, hiddenOwners);
+        }
+
         var result = new Dictionary<string, ParityRowOutcome>(StringComparer.Ordinal);
         foreach (var rowKey in rowKeys)
         {
@@ -262,6 +278,7 @@ public sealed class ParityComparer(
                 continue;
             }
 
+            reasons?.Next(input.TableDefId, input.SourceRowKey);
             try
             {
                 var output = await module.ExecuteAsync(context, input, ct).ConfigureAwait(false);

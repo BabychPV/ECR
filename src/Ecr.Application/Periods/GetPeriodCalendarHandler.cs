@@ -62,7 +62,7 @@ public sealed class GetPeriodCalendarHandler(
         // вибирає за ним період) — лише з діючим наданням у документі цього проєкту і без заборони проєкту. Відмова —
         // та сама 404, що й на чужий проєкт.
         var byParticipation = !profile.SeesDocumentsOf(projectId)
-                              && profile.HasDocumentParticipations
+                              && profile.HasDocumentsOfOthers
                               && await access.ParticipatesInProjectAsync(profile, projectId, ct).ConfigureAwait(false);
         if (!byParticipation)
         {

@@ -310,7 +310,8 @@ public sealed partial class AuditReader(
                     // "Row 0". The number on screen is computed by Application (`CellChangeRowPositions`, slice order); here — the instance.
                     RowOrdinal: null,
                     TableInstanceId: reader.IsDBNull(27) ? null : reader.GetInt64(27),
-                    RowAddedByUser: reader.GetBoolean(28))));
+                    RowAddedByUser: reader.GetBoolean(28),
+                    AuthorStoodIn: reader.GetBoolean(29))));
         }
 
         return rows;
@@ -519,7 +520,10 @@ public sealed partial class AuditReader(
                    u.DisplayName, d.BusinessKey, d.NameL10n, c.Code, c.HeaderL10n, c.DataType,
                    a.IsOutOfWindow, sd.Code, sd.NameL10n, td.Code, td.NameL10n, rd.LabelL10n,
                    {fromArchive}, a.IsOverwrite, a.Reason, c.Scale, tr.TableInstanceId,
-                   CAST(CASE WHEN c.TableDefId IS NOT NULL AND rk.Found IS NULL THEN 1 ELSE 0 END AS bit) AS RowAddedByUser
+                   CAST(CASE WHEN c.TableDefId IS NOT NULL AND rk.Found IS NULL THEN 1 ELSE 0 END AS bit) AS RowAddedByUser,
+                   CAST(CASE WHEN EXISTS (SELECT 1 FROM doc.OwnerStandIn AS si
+                                           WHERE si.ProjectId = d.ProjectId AND si.OwnerUserId = d.CreatedByUserId
+                                             AND si.StandInUserId = a.ChangedByUserId) THEN 1 ELSE 0 END AS bit) AS AuthorStoodIn
               FROM (
                     {pageSource}
                    ) AS a
@@ -1173,11 +1177,13 @@ public sealed partial class AuditReader(
         // document or user does not hide the event itself.
         command.CommandText = $"""
             SELECT a.Id, a.At, a.Action, a.FromStatus, a.ToStatus, a.Reason, a.ByUserId, u.DisplayName,
-                   a.DocumentId, d.BusinessKey, a.SheetDefId, sd.Code, a.PeriodKey, a.StepOrdinal, a.SheetCopyId
+                   a.DocumentId, d.BusinessKey, a.SheetDefId, sd.Code, a.PeriodKey, a.StepOrdinal, a.SheetCopyId,
+                   CASE WHEN a.StoodInForUserId IS NOT NULL THEN ISNULL(o.DisplayName, CONCAT(N'#', a.StoodInForUserId)) END
               FROM (
-                    {AuditPaging.TopPage("Id, At, Action, FromStatus, ToStatus, Reason, ByUserId, DocumentId, SheetDefId, PeriodKey, StepOrdinal, SheetCopyId", "wf.ApprovalEvent", where.ToString(), order, at: "At", userColumn: "ByUserId")}
+                    {AuditPaging.TopPage("Id, At, Action, FromStatus, ToStatus, Reason, ByUserId, DocumentId, SheetDefId, PeriodKey, StepOrdinal, SheetCopyId, StoodInForUserId", "wf.ApprovalEvent", where.ToString(), order, at: "At", userColumn: "ByUserId")}
                    ) AS a
               LEFT JOIN sec.[User] AS u ON u.Id = a.ByUserId
+              LEFT JOIN sec.[User] AS o ON o.Id = a.StoodInForUserId
               LEFT JOIN doc.Document AS d ON d.Id = a.DocumentId
               LEFT JOIN cfg.SheetDef AS sd ON sd.Id = a.SheetDefId
              ORDER BY {outerOrder}{AuditPaging.Hint(outerOrder)};
@@ -1206,7 +1212,8 @@ public sealed partial class AuditReader(
                         StringOrNull(reader, 11),
                         reader.GetInt32(12),
                         reader.IsDBNull(13) ? null : reader.GetInt32(13),
-                        reader.IsDBNull(14) ? null : reader.GetInt64(14))));
+                        reader.IsDBNull(14) ? null : reader.GetInt64(14),
+                        InPlaceOfDisplayName: StringOrNull(reader, 15))));
             }
         }
 

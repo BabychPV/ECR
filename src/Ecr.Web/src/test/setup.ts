@@ -1,4 +1,5 @@
 import { configure } from '@testing-library/react';
+import { afterEach } from 'vitest';
 
 /*
  * ⛔ Спільна межа асинхронних очікувань `waitFor`/`findBy*` — 5 с замість
@@ -202,4 +203,29 @@ if (typeof window !== 'undefined') {
 
     return nwsapiMatches.call(this, selectors);
   } as Element['matches'];
+}
+
+/*
+ * F412: the word beside a number has its forms in the text itself, `{days|day|days}`. A person must never see that notation, so no test may
+ * put it on the page: either the screen went past `t()`, or a copy of `t()` in the test does not know the forms (use `catalogText`).
+ *
+ * ⚠ The page is watched, not looked at in the end: hooks of the setup run last, when the test has already taken its page away.
+ */
+if (typeof MutationObserver !== 'undefined' && typeof document !== 'undefined') {
+  let shown: string | null = null;
+  const look = (records: readonly MutationRecord[]): void => {
+    for (const record of records) {
+      for (const node of record.type === 'characterData' ? [record.target] : record.addedNodes) {
+        shown ??= /\{\w+\|[^{}]*\}/.exec(node.textContent ?? '')?.[0] ?? null;
+      }
+    }
+  };
+  const observer = new MutationObserver(look);
+  observer.observe(document, { childList: true, characterData: true, subtree: true });
+  afterEach(() => {
+    look(observer.takeRecords());
+    const raw = shown;
+    shown = null;
+    if (raw !== null) throw new Error(`The page shows the notation of the word forms: ${raw}`);
+  });
 }

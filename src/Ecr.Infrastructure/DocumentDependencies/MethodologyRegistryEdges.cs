@@ -70,32 +70,64 @@ public sealed class MethodologyRegistryEdges(EcrDbContext db) : IMethodologyRegi
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    /// <remarks>
+    /// F429: the text of a script goes to the client once per version, not once per registry it reads (40 MB for 6 MB of scripts). The texts are
+    /// found by the versions of the first statement, so a version that changes in between is read as the first statement saw it or without
+    /// its text, and then its scope is every month.
+    /// </remarks>
     public async Task<IReadOnlyList<MethodologyRegistryReadRow>> ListReadsAsync(CancellationToken ct)
-        => await (
+    {
+        var rows = await (
                 from use in db.RegistryUses.AsNoTracking().Named()
                 where use.SourceKind == RegistryUse.MethodologyVersionSource
                 join version in db.MethodologyVersions.AsNoTracking() on use.SourceId equals version.Id
                 where version.Status == TemplateVersionStatus.Published
                 join methodology in db.Methodologies.AsNoTracking() on version.MethodologyId equals methodology.Id
                 orderby methodology.Id, version.Id, use.Id
-                select new MethodologyRegistryReadRow(
-                    methodology.Id,
-                    methodology.Code,
-                    version.Id,
-                    use.RegistryDefId,
-                    use.FormulaCode ?? string.Empty,
-                    db.MethodologyFormulas
-                        .Where(f => f.MethodologyVersionId == version.Id && f.Code == use.FormulaCode)
-                        .Select(f => f.Expression)
-                        .FirstOrDefault())
+                select new
                 {
-                    ScriptText = version.Engine == MethodologyEngine.Script ? version.ScriptText : null,
-                    NumericMode = version.NumericMode,
-                    IsLibrary = methodology.Kind == MethodologyKind.Library,
-                    IsModuleLevel = version.Level == CalculationLevel.Module,
+                    IsScript = version.Engine == MethodologyEngine.Script,
+                    Row = new MethodologyRegistryReadRow(
+                        methodology.Id,
+                        methodology.Code,
+                        version.Id,
+                        use.RegistryDefId,
+                        use.FormulaCode ?? string.Empty,
+                        db.MethodologyFormulas
+                            .Where(f => f.MethodologyVersionId == version.Id && f.Code == use.FormulaCode)
+                            .Select(f => f.Expression)
+                            .FirstOrDefault())
+                    {
+                        NumericMode = version.NumericMode,
+                        IsLibrary = methodology.Kind == MethodologyKind.Library,
+                        IsModuleLevel = version.Level == CalculationLevel.Module,
+                    },
                 })
             .ToListAsync(ct)
             .ConfigureAwait(false);
+
+        var scripts = rows.Where(r => r.IsScript).Select(r => r.Row.MethodologyVersionId).Distinct().ToList();
+        if (scripts.Count == 0)
+        {
+            return [.. rows.Select(r => r.Row)];
+        }
+
+        var texts = (await IdPortions.ReadAsync(
+                scripts,
+                portion => db.MethodologyVersions
+                    .AsNoTracking()
+                    .Where(v => portion.Contains(v.Id))
+                    .Select(v => new { v.Id, v.ScriptText }),
+                ct)
+            .ConfigureAwait(false))
+            .ToDictionary(v => v.Id, v => v.ScriptText);
+        return
+        [
+            .. rows.Select(r => r.IsScript
+                ? r.Row with { ScriptText = texts.GetValueOrDefault(r.Row.MethodologyVersionId) }
+                : r.Row),
+        ];
+    }
 
     /// <summary>
     /// Collation of the text marker <c>DOCVALUE</c>: <c>UPPER(text)</c> in binary — case-insensitive regardless of the database collation.

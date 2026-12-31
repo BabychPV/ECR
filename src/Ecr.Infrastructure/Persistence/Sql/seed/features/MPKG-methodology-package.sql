@@ -243,7 +243,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'methodologyPackage.includeLibrariesHint', N'en', N'Without its libraries a script will not compile in another installation.', 1),
     (N'methodologyPackage.tooMany', N'en', N'Too many methodologies selected: at most {max} in one package.', 1),
     (N'methodologyPackage.exportRun', N'en', N'Export selected', 1),
-    (N'methodologyPackage.exportDone', N'en', N'Package saved: {count} methodologies.', 1),
+    (N'methodologyPackage.exportDone', N'en', N'Package saved: {count} {count|methodology|methodologies}.', 1),
     (N'methodologyPackage.exportNotesTitle', N'en', N'The file is saved, but note', 1),
     (N'methodologyPackage.importTitle', N'en', N'Import methodologies', 1),
     (N'methodologyPackage.stepPick', N'en', N'Step 1. Choose a package file', 1),

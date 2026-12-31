@@ -266,7 +266,7 @@ public sealed class PatchCellStylesHandler(
         var deniedTotal = 0;
         var skipped = 0;
 
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, profile, documentId, async innerCt =>
         {
             // Лічильники скидаються: тіло може виконатися повторно (стратегія повторів EF).
             applied = 0;
@@ -708,7 +708,8 @@ public sealed class PatchCellStylesHandler(
                 gate.Facts,
                 new EditSliceFacts(
                     sheetCode, table.Code, new PeriodKey(instance.PeriodKey), column.IsMonthColumn, column.MonthNumber),
-                utcNow, instance.ProjectId is { } projectId && profile.ActsAsDeputyAt(projectId, sheetCode, new PeriodKey(instance.PeriodKey), column.IsMonthColumn ? column.MonthNumber : null));
+                utcNow, instance.ProjectId is { } projectId && profile.PassesExclusiveAt(
+                    new((projectId, instance.DocumentId, gate.OwnerUserId), table.SheetDefId, table.Id, column.Id), sheetCode, new PeriodKey(instance.PeriodKey), column.IsMonthColumn ? column.MonthNumber : null));
 
             if (facts.Lock != EditDenyReason.None)
             {

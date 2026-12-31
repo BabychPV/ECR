@@ -354,6 +354,9 @@ public sealed class RegistriesController(
             : Ok(body);
     }
 
+    /// <summary>Ceiling of <c>baseVersions</c> of an import: 27 characters for a row, a million rows; the default of a form field is 4 MB.</summary>
+    private const int MaxBaseVersionsLength = 32 * 1024 * 1024;
+
     /// <summary>
     /// Імпорт записів довідника з CSV. Право <c>Registry.EditData</c> (`BE-24`).
     /// </summary>
@@ -367,14 +370,19 @@ public sealed class RegistriesController(
     /// <param name="code">Код довідника.</param>
     /// <param name="dryRun">Лише перевірка.</param>
     /// <param name="file">CSV у кодуванні UTF-8.</param>
+    /// <param name="baseVersions">
+    /// <c>baseVersions</c> from the check of this file (<c>dryRun=true</c>): a record that was changed since is left as it is and named in <c>conflicts</c>, the
+    /// other rows are written. Without it the file is applied to the records as they are.
+    /// </param>
     /// <param name="ct">Токен скасування.</param>
     [HttpPost("{code}/entries/import")]
+    [RequestFormLimits(ValueLengthLimit = MaxBaseVersionsLength)]
     [ProducesResponseType<RegistryEntryImportReport>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> ImportEntries(
-        string code, [FromQuery] bool dryRun, IFormFile file, CancellationToken ct)
+        string code, [FromQuery] bool dryRun, IFormFile file, [FromForm] string? baseVersions, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(file);
 
@@ -403,7 +411,7 @@ public sealed class RegistriesController(
         // B167: losing to a concurrent identical file — retry in a fresh scope (RegistryWriteRetry): the report of the sequential retry.
         // dryRun writes nothing and does not conflict, so the retry does not apply to it.
         return Ok(await retry
-            .RunAsync(importEntries, importEntries => importEntries.HandleAsync(code, content, file.Length, maxBytes, dryRun, ct, notUtf8))
+            .RunAsync(importEntries, importEntries => importEntries.HandleAsync(code, content, file.Length, maxBytes, dryRun, ct, notUtf8, baseVersions))
             .ConfigureAwait(false));
     }
 

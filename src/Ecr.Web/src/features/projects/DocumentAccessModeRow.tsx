@@ -7,6 +7,8 @@ import { formatMonthName } from '@/shared/format';
 import { t } from '@/shared/i18n';
 import { showDone } from '@/shared/ui/notify';
 import { problemText } from '@/shared/ui/problemText';
+import { useProjectStandIns } from '@/features/standIns/api';
+import { isOpen } from '@/features/standIns/model';
 import { accessModeBusyItems, useSetDocumentAccessMode, type AccessModeBusyItem, type DocumentAccessMode } from './documentAccessMode';
 import { monthQuery } from '@/shared/documentMonth';
 
@@ -32,6 +34,9 @@ export function DocumentAccessModeRow({
   const [asking, setAsking] = useState(false);
   const change = useSetDocumentAccessMode(projectId);
   const loading = usePendingLoading(change.isPending);
+  // Leaving the mode ends the entries of people who work in place of owners: their number is said before it is done.
+  const standIns = useProjectStandIns(projectId, asking && mode === 'OwnerScoped');
+  const ending = standIns.data?.items.filter(isOpen).length ?? 0;
   const ownerScoped = mode === 'OwnerScoped';
   const next: DocumentAccessMode = ownerScoped ? 'Legacy' : 'OwnerScoped';
   const busy = accessModeBusyItems(change.error);
@@ -63,6 +68,11 @@ export function DocumentAccessModeRow({
       >
         <Stack gap="sm">
           <Text size="sm">{ownerScoped ? t('projects.accessMode.turnOffText') : t('projects.accessMode.turnOnText')}</Text>
+          {ending > 0 ? (
+            <Text size="sm" fw={600} data-testid="access-mode-stand-ins">
+              {t('standIn.modeEnds', { n: ending })}
+            </Text>
+          ) : null}
           {refusal !== null ? (
             <Alert color="statusError" title={refusal.title} data-testid="access-mode-refused">
               <Stack gap="xs">

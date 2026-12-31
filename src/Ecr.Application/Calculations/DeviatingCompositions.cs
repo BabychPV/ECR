@@ -135,6 +135,24 @@ public sealed class DeviatingCompositions
 
         public string? RegistryOf(long entryId) => inner.RegistryOf(entryId);
 
+        /// <inheritdoc />
+        public RegistryHidden? HiddenAs(long entryId) => inner.HiddenAs(entryId);
+
+        /// <inheritdoc />
+        public bool HasHidden(string registryCode) => inner.HasHidden(registryCode);
+
+        /// <inheritdoc />
+        public bool IsOwnerField(string registryCode, string fieldCode) => inner.IsOwnerField(registryCode, fieldCode);
+
+        /// <inheritdoc />
+        public string? TargetOf(string registryCode, string fieldCode) => inner.TargetOf(registryCode, fieldCode);
+
+        /// <inheritdoc />
+        public IReadOnlyList<RegistryHidden> HiddenPartsOf(long ownerId) => inner.HiddenPartsOf(ownerId);
+
+        /// <inheritdoc />
+        public IRegistryReasons? Reasons => inner.Reasons;
+
         private void NoteLookup(string registryCode, string field, long target)
         {
             if (found._sums.TryGetValue(target, out var sum)

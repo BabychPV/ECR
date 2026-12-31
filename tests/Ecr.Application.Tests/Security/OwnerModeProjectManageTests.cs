@@ -230,6 +230,6 @@ public sealed class OwnerModeProjectManageTests
         var template = new TemplateBuilder();
         var sheet = template.Sheet("S1");
         template.Column(template.Table(sheet, "T1"), "C1");
-        return DocumentReadScope.For(profile, Project, template.Build(), owner);
+        return DocumentReadScope.For(profile, Project, template.Build(), owner, documentId: 1);
     }
 }

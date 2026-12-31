@@ -3,6 +3,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -47,12 +48,17 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
         await PopulateAsync(builder, a);
         await PopulateAsync(builder, b);
 
+        // The document of the second entry has moved to another project meanwhile: the entry goes with its own.
+        var moved = await builder.BuildAsync(columnCount: 3, rowCount: 2);
+        await AddStandInsAsync(builder, a, moved.DocumentId);
+
         var beforeA = await RowCountsAsync(builder, a.ProjectId);
         var beforeB = await RowCountsAsync(builder, b.ProjectId);
 
         // Наповнення справді дійшло до таблиць, які видалення чернетки НЕ чіпає (історія погодження, прогони проєкту).
         foreach (var table in new[] { "doc.Document", "doc.CellValue", "doc.TableRow", "wf.ApprovalState", "wf.ApprovalEvent",
-                     "calc.SubmissionSnapshot", "calc.CalculationRun", "calc.CalculationIssue", "doc.Period", "doc.Project" })
+                     "calc.SubmissionSnapshot", "calc.CalculationRun", "calc.CalculationIssue", "doc.Period", "doc.Project",
+                     "doc.OwnerStandIn", "doc.OwnerStandInDocument" })
         {
             Assert.True(beforeA.GetValueOrDefault(table) > 0, $"{table}: наповнення не дійшло");
         }
@@ -213,8 +219,7 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
 
     /// <remarks>
     /// ✎ R3 C2-b: мапа подій на ВЛАСНОМУ документі — у <c>EventMaps</c>, не в «залежних інших проєктів».
-    /// ✎ R3 C2-g: проєкт із кодом золотих тестів HSE400 — попередження <c>hse400Tools</c> (не блок).
-    /// Мутації: повернути мапи в <c>Dependants</c> — червоніє; прибрати попередження — червоніє.
+    /// Мутація: повернути мапи в <c>Dependants</c> — червоніє.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -236,8 +241,6 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
         await db.Database.ExecuteSqlAsync(
             $"INSERT INTO ext.SourceEventMap (SourceEntityId, DocumentId, TableDefId, VolumeMode, IsActive) VALUES ({entity.Id}, {a.DocumentId}, {a.TableDefId}, 0, 1)");
 
-        // ⚠ Попередження GOLD перевіряє PurgeProjectTests (ProjectPurgeWarnings.For): у спільній тестовій базі код HSE400_GOLD
-        // уже зайнятий іншими тестами (UQ_Project_Code), тож тут — лише те, що звичайний проєкт попередження не має.
         var facts = await Store(db, EmptyGraph()).ReadFactsAsync(a.ProjectId, lockForDelete: false, CancellationToken.None);
 
         var map = Assert.Single(facts!.EventMaps);
@@ -247,6 +250,27 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
         Assert.Equal(Ecr.Application.Projects.PurgeProjectHandler.EventMapKey, Ecr.Application.Projects.PurgeProjectHandler.BlockerKey(facts));
 
         await db.Database.ExecuteSqlAsync($"DELETE FROM ext.SourceEventMap WHERE DocumentId = {a.DocumentId}");
+    }
+
+    /// <summary>The warning is about the project's own mark, whatever its template and code are; an ordinary project has none.</summary>
+    /// <remarks>Mutation: tie the warning to a code of a template, or name one in it - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_project_of_any_template_kept_for_tools_or_tests_has_the_warning()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var kept = await builder.BuildAsync(columnCount: 1, rowCount: 1);
+        var ordinary = await builder.BuildAsync(columnCount: 1, rowCount: 1);
+
+        await using var db = builder.CreateContext();
+        await db.Projects.Where(p => p.Id == kept.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.ExcludeFromSources, true));
+
+        var facts = await Store(db, EmptyGraph()).ReadFactsAsync(kept.ProjectId, lockForDelete: false, CancellationToken.None);
+        Assert.Equal(["keptForTools"], facts!.Warnings);
+
+        var other = await Store(db, EmptyGraph()).ReadFactsAsync(ordinary.ProjectId, lockForDelete: false, CancellationToken.None);
+        Assert.Empty(other!.Warnings);
     }
 
     private sealed class JobRow
@@ -381,6 +405,24 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
             INSERT INTO calc.CalculationIssue (DocumentId, PeriodKey, TableDefId, RowKey, RowNumber, Kind, CalculationRunId, DetectedAt)
             VALUES ({doc.DocumentId}, {doc.PeriodKey.Value}, {doc.TableDefId}, N'R-1', 1, {CalculationIssue.MissingInputsKind}, {projectRun.Id}, {At})
             """);
+    }
+
+    /// <summary>F384: two people work in place of an owner: in a document of the project and in the one given.</summary>
+    private static async Task AddStandInsAsync(TestDocumentBuilder builder, TestDocument doc, long otherDocument)
+    {
+        await using var db = builder.CreateContext();
+        var people = Enumerable.Range(0, 3).Select(_ => $"pps_{Guid.NewGuid():N}"[..20]).Select(n => new User(n, n, AuthProvider.Local)).ToList();
+        people.ForEach(p => p.SetPassword("not-a-real-hash"));   // CK_User_Provider
+        db.Users.AddRange(people);
+        await db.SaveChangesAsync();
+        var day = DateOnly.FromDateTime(At);
+        db.OwnerStandIns.AddRange(
+            Entry(people[1].Id, doc.DocumentId),
+            Entry(people[2].Id, otherDocument));
+        await db.SaveChangesAsync();
+
+        OwnerStandIn Entry(int person, long document) => OwnerStandIn.Create(
+            doc.ProjectId, people[0].Id, person, new OwnerStandInTerms(day, day, [document], MayApprove: false), people[0].Id, day, At);
     }
 
     /// <summary>Рядки проєкту в кожній таблиці з посиланням на документ або проєкт — перелік із каталогу бази.</summary>

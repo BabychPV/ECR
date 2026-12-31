@@ -110,6 +110,7 @@ public sealed partial class DuplicateRequestHttpTests : IAsyncLifetime
             DELETE FROM doc.DocumentHeaderValue WHERE DocumentId IN (SELECT Id FROM @docs);
             DELETE FROM doc.DocumentIndexValue WHERE DocumentId IN (SELECT Id FROM @docs);
             DELETE FROM doc.DocumentPeriodReopen WHERE DocumentId IN (SELECT Id FROM @docs);
+            DELETE FROM doc.OwnerStandInDocument WHERE DocumentId IN (SELECT Id FROM @docs);
             DELETE FROM doc.RowLock WHERE DocumentId IN (SELECT Id FROM @docs);
             DELETE FROM doc.CellPermitPart WHERE DocumentId IN (SELECT Id FROM @docs);
             DELETE FROM doc.PermitSegment WHERE DocumentId IN (SELECT Id FROM @docs);
@@ -128,6 +129,7 @@ public sealed partial class DuplicateRequestHttpTests : IAsyncLifetime
             DELETE FROM doc.ProjectTemplateVersion WHERE ProjectId = @p;
             DELETE FROM doc.ProjectTemplate WHERE ProjectId = @p;
             DELETE FROM doc.Period WHERE ProjectId = @p;
+            DELETE FROM doc.OwnerStandIn WHERE ProjectId = @p;
             DELETE FROM doc.Project WHERE Id = @p;
 
             UPDATE cfg.TemplateVersion SET Status = 0 WHERE TemplateId = @t;

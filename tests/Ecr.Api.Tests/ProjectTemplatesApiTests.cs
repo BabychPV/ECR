@@ -178,7 +178,7 @@ public sealed partial class ProjectTemplatesApiTests(SqlServerFixture sql) : IAs
     /// </summary>
     private async Task<Scenario> ArrangeAsync(IEnumerable<string> permissions, GrantLevel level, bool deny = false)
     {
-        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var builder = new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) };
         var a = await builder.BuildAsync().ConfigureAwait(false);
         var b = await builder.BuildAsync().ConfigureAwait(false);
 

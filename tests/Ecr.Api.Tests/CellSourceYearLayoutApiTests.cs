@@ -74,6 +74,38 @@ public sealed class CellSourceYearLayoutApiTests(SqlServerFixture sql)
         Assert.Equal((null, null), await StoredAsync(w, 7));
     }
 
+    /// <summary>The same number of March with another reason: the number stays, the mark is new, so the rows of both months are claimed and the journal has a line.</summary>
+    /// <remarks>Mutation: leave the marks out of the comparison in <c>PatchCellsHandler.RouteForeignOwnersAsync</c> - the second reason is lost.</remarks>
+    [Fact]
+    [Trait("Requirement", "coord-b25-other-month-noop")]
+    public async Task March_typed_again_from_July_with_another_reason_is_a_change()
+    {
+        var w = await ArrangeAsync();
+        using var app = Boot(w);
+        using var client = await SignInAsync(app, w.User);
+        await PatchAsync(app, client, w, value: "100", seen: null, reason: "first");
+        var before = (await RowVersionAsync(w, 3), await RowVersionAsync(w, 7));
+
+        await PatchAsync(app, client, w, value: "100", seen: "100", reason: "again");
+
+        Assert.Equal((100m, w.Bound[3].Binding), await StoredAsync(w, 3));
+        Assert.NotEqual(before.Item1, await RowVersionAsync(w, 3));
+        Assert.NotEqual(before.Item2, await RowVersionAsync(w, 7));
+        await using var db = w.Builder.CreateContext();
+        var (document, column) = (w.Doc.DocumentId, w.Bound[3].Column);
+        Assert.Equal(["again"], await db.CellFormulaOverrides.AsNoTracking().Where(o => o.ColumnDefId == column).Select(o => o.Reason).ToListAsync());
+        Assert.Equal(["first", "again"], await db.Database.SqlQuery<string>(
+            $"SELECT Reason AS Value FROM aud.CellChange WHERE DocumentId = {document} AND ColumnDefId = {column} ORDER BY Id").ToListAsync());
+    }
+
+    private static async Task<string> RowVersionAsync(World w, int month)
+    {
+        await using var db = w.Builder.CreateContext();
+        var (period, instance) = (Period(month), w.Instances[month]);
+        return Convert.ToBase64String(await db.TableRows.AsNoTracking()
+            .Where(r => r.PeriodKeyValue == period && r.TableInstanceId == instance).Select(r => r.RowVersion).SingleAsync());
+    }
+
     /// <summary>
     /// The collection writes a new number of March after the return to PI has read the old one and before it takes its locks. The collection
     /// leaves the cell alone, a person still holds it, so nobody but the return can bring the new number into the cell.

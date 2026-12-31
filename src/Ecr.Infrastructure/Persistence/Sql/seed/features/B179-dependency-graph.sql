@@ -141,7 +141,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'dependencyGraph.evidence.formulaDependency', N'en', N'template formula (dependency record)', 1),
     (N'dependencyGraph.evidence.ast', N'en', N'template formula (expression parse)', 1),
     (N'dependencyGraph.evidence.lookupColumn', N'en', N'column that references a registry', 1),
-    (N'dependencyGraph.evidence.more', N'en', N'…and {count} more pieces of evidence', 1),
+    (N'dependencyGraph.evidence.more', N'en', N'…and {count} more {count|piece|pieces} of evidence', 1),
     (N'dependencyGraph.evidence.methodologyDirect', N'en', N'methodology {code} reads the registry (formulas: {formulas})', 1),
     (N'dependencyGraph.evidence.methodologyResult', N'en', N'methodology {code} reads the results of methodology {via}', 1),
     (N'dependencyGraph.evidence.none', N'en', N'The response lists no evidence.', 1),

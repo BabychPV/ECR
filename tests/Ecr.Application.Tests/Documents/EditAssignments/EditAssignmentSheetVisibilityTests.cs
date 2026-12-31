@@ -33,7 +33,7 @@ public sealed class EditAssignmentSheetVisibilityTests
         var (snapshot, _) = Snapshot();
         var scope = DocumentReadScope.ForParticipant(
             new AccessBuilder { Participant = true }.Build(), Project, snapshot,
-            [new ParticipationGrant(GrantLevel.Write, Code, TableCode: null, new PeriodKey(Month), MonthNumber: null)], Owner);
+            [new ParticipationGrant(GrantLevel.Write, Code, TableCode: null, new PeriodKey(Month), MonthNumber: null)], Owner, documentId: 1);
 
         Assert.False(scope.CanReadSheetCode(Code));   // межі без періоду надання періоду не знають — причина «передачі немає»
         Assert.True(EditAssignmentAccess.CanReadSheetIn(scope, Code, Month));
@@ -50,7 +50,7 @@ public sealed class EditAssignmentSheetVisibilityTests
         var (snapshot, _) = Snapshot();
         var scope = DocumentReadScope.ForParticipant(
             new AccessBuilder { Participant = true }.Build(), Project, snapshot,
-            [new ParticipationGrant(GrantLevel.Write, Code, TableCode: null, Period: null, MonthNumber: null)], Owner);
+            [new ParticipationGrant(GrantLevel.Write, Code, TableCode: null, Period: null, MonthNumber: null)], Owner, documentId: 1);
 
         Assert.True(EditAssignmentAccess.CanReadSheetIn(scope, Code, periodKey: null));
         Assert.True(EditAssignmentAccess.CanReadSheetIn(scope, Code, Month));
@@ -68,7 +68,7 @@ public sealed class EditAssignmentSheetVisibilityTests
             .Build();
         var scope = DocumentReadScope.ForParticipant(
             denied, Project, snapshot,
-            [new ParticipationGrant(GrantLevel.Write, Code, TableCode: null, new PeriodKey(Month), MonthNumber: null)], Owner);
+            [new ParticipationGrant(GrantLevel.Write, Code, TableCode: null, new PeriodKey(Month), MonthNumber: null)], Owner, documentId: 1);
 
         Assert.False(EditAssignmentAccess.CanReadSheetIn(scope, Code, periodKey: null));
         Assert.False(EditAssignmentAccess.CanReadSheetIn(scope, Code, Month));
@@ -80,14 +80,14 @@ public sealed class EditAssignmentSheetVisibilityTests
     public void Без_прав_і_без_надання_аркуш_схований_з_періодом_і_без()
     {
         var (snapshot, _) = Snapshot();
-        var scope = DocumentReadScope.For(new AccessBuilder().Build(), Project, snapshot, Owner);
+        var scope = DocumentReadScope.For(new AccessBuilder().Build(), Project, snapshot, Owner, documentId: 1);
 
         Assert.False(EditAssignmentAccess.CanReadSheetIn(scope, Code, periodKey: null));
         Assert.False(EditAssignmentAccess.CanReadSheetIn(scope, Code, Month));
 
         // Читач з Read на проєкт: однаково з періодом і без (поведінка без періоду не змінилась).
         var reader = DocumentReadScope.For(
-            new AccessBuilder().Grant(ResourceKind.Project, Project, GrantLevel.Read).Build(), Project, snapshot, Owner);
+            new AccessBuilder().Grant(ResourceKind.Project, Project, GrantLevel.Read).Build(), Project, snapshot, Owner, documentId: 1);
         Assert.Equal(reader.CanReadSheetCode(Code), EditAssignmentAccess.CanReadSheetIn(reader, Code, periodKey: null));
         Assert.Equal(reader.CanReadSheetCode(Code), EditAssignmentAccess.CanReadSheetIn(reader, Code, Month));
     }

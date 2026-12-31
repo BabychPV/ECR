@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { Navigate, useParams, useSearchParams } from 'react-router-dom';
 import { projectTabPath, type ProjectTabId } from '@/features/projects/projectPaths';
-import { PeriodsPage, ProjectLifecycleTab, ProjectSettingsPage } from './routePrefetch';
+import { PeriodsPage, ProjectLifecycleTab, ProjectSettingsPage, ProjectStandInsTab } from './routePrefetch';
 
 /**
  * ✎ Projects (макет 08.11, рядок f2): `/admin/periods` і `/admin/projects` — перенаправлення на «Projects»;
@@ -35,6 +35,7 @@ export function ProjectTab({ tab }: { readonly tab: ProjectTabId }): JSX.Element
   if (tab === 'templates') return <ProjectSettingsPage projectId={projectId} view="templates" />;
   if (tab === 'general') return <ProjectSettingsPage projectId={projectId} view="general" />;
   if (tab === 'lifecycle') return <ProjectLifecycleTab projectId={projectId} />;
+  if (tab === 'stand-ins') return <ProjectStandInsTab projectId={projectId} />;
 
   return <PeriodsPage projectId={projectId} />;
 }

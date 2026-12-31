@@ -244,7 +244,7 @@ public sealed partial class BindingMonthStoreCostTests
                                       WHEN l.resource_description LIKE '%:[[]ecr:journal:%' THEN 'journal of a document'
                                       WHEN l.resource_description LIKE '%:[[]ecr.publication-order]%' THEN 'order of publications'
                                       ELSE l.resource_description END AS name) AS o
-             WHERE l.request_session_id = @@SPID AND l.resource_database_id = DB_ID()
+             WHERE l.request_session_id = @@SPID AND l.resource_database_id = DB_ID() AND l.resource_subtype = ''
                AND l.resource_type IN ('OBJECT', 'PAGE', 'KEY', 'RID', 'HOBT', 'APPLICATION')
              GROUP BY o.name, l.resource_type, l.request_mode
             """).ToListAsync();

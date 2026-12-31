@@ -329,9 +329,9 @@ public sealed partial class CalcSubjectClosedWindowSqlTests(SqlServerFixture sql
     /// </summary>
     private async Task<Fixture> ArrangeAsync(bool enforced)
     {
-        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var builder = new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) };
         var document = await builder.BuildAsync();
-        var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        var other = await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }.BuildAsync();
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         await using var db = builder.CreateContext();
 

@@ -256,6 +256,11 @@ public sealed partial class SheetWorkflowNotifier(
         // ✎ P-1129-ACCESS (3a): у режимі власника погоджує власник документа і суперкористувач (роль кроку не діє) —
         // вони кандидати; рішення нижче те саме. Legacy — порожньо.
         candidates.UnionWith(await store.OwnerModeApproversAsync(documentId, ct).ConfigureAwait(false) ?? []);
+
+        // Who works in place of the owner is asked to approve only where they may; otherwise the letter tells them, as it tells the owner.
+        var standIns = await store.CurrentStandInsAsync(documentId, ct).ConfigureAwait(false) ?? [];
+        candidates.UnionWith(standIns.Where(s => s.MayApprove).Select(s => s.UserId));
+
         candidates.Remove(submitterId);
         var total = candidates.Count;
         var withoutEmail = await KeepMailboxesAsync(candidates, ct).ConfigureAwait(false);
@@ -273,6 +278,8 @@ public sealed partial class SheetWorkflowNotifier(
         {
             informed.Add(facts.OwnerUserId);
         }
+
+        informed.UnionWith(standIns.Select(s => s.UserId));
 
         informed.Remove(submitterId);
         informed.ExceptWith(recipients);
@@ -318,6 +325,7 @@ public sealed partial class SheetWorkflowNotifier(
         candidates.UnionWith(await store
             .ParticipantsAsync(documentId, facts.SheetCode, periodKey, [GrantLevel.Write, GrantLevel.Submit], ct)
             .ConfigureAwait(false));
+        candidates.UnionWith((await store.CurrentStandInsAsync(documentId, ct).ConfigureAwait(false) ?? []).Select(s => s.UserId));
         candidates.Remove(returnerId);
         var total = candidates.Count;
         var withoutEmail = await KeepMailboxesAsync(candidates, ct).ConfigureAwait(false);

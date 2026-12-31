@@ -3,9 +3,11 @@ using System.Text.Json;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.ReportDatasets;
+using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 
 namespace Ecr.Application.ReportDatasets;
@@ -182,9 +184,10 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
     public ReportDatasetLimits Limits { get; } = limits ?? throw new ArgumentNullException(nameof(limits));
 
     /// <summary>Перевіряє опис проти бази: колонки джерел беруться зі стабільних вʼюх.</summary>
-    public async Task<IReadOnlyList<DatasetDiagnostic>> CheckAsync(ReportDatasetSpec spec, int? datasetId, CancellationToken ct)
+    public async Task<IReadOnlyList<DatasetDiagnostic>> CheckAsync(ReportDatasetSpec spec, int? datasetId, AccessProfile profile, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(spec);
+        var notKnown = await UnknownTargetsAsync(store, spec, profile, ct).ConfigureAwait(false);
 
         var schemas = new Dictionary<int, DatasetSourceSchema>();
         var known = new Dictionary<(string, string, string, ReportDatasetSourceShape), DatasetSourceSchema>();
@@ -248,10 +251,18 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
         for (var i = 0; i < (spec.Sources?.Count ?? 0); i++)
         {
             var s = spec.Sources![i];
-            var isCalc = s.Shape == ReportDatasetSourceShape.CalcSubject;
+            var isCalc = s.Shape == ReportDatasetSourceShape.CalcSubject || ReportDatasetBaseRules.IsBase(s); // without a document
             if (string.IsNullOrWhiteSpace(s.TemplateCode) && !isCalc)
             {
                 continue;
+            }
+
+            // F399: a permit is read from the same view as a join by its type.
+            if (s.Shape == ReportDatasetSourceShape.Permit && !string.IsNullOrWhiteSpace(s.Base?.PermitType))
+            {
+                schemas[i + 1] = notKnown.Contains((i + 1, null))
+                    ? new DatasetSourceSchema(string.Empty, Exists: false, [])
+                    : await Cached(ReportDatasetJoinKind.PermitHeader, s.Base.PermitType.Trim(), null).ConfigureAwait(false);
             }
 
             // Потік розрахунку не має шапки документа й інших таблиць шаблону — лише дозвіл і реєстри (про решту скаже перевірка).
@@ -298,18 +309,21 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
                     continue; // про неповний опис скаже перевірка
                 }
 
-                joinSchemas[(i + 1, join.Alias)] = await Cached(join.Kind, code, table).ConfigureAwait(false);
+                joinSchemas[(i + 1, join.Alias)] = notKnown.Contains((i + 1, join.Alias))
+                    ? new DatasetSourceSchema(string.Empty, Exists: false, [])
+                    : await Cached(join.Kind, code.Trim(), table?.Trim()).ConfigureAwait(false);
             }
         }
 
         var published = datasetId is { } id ? await store.GetPublishedAsync(id, ct).ConfigureAwait(false) : null;
-        return ReportDatasetValidator.Validate(spec, published?.Spec, schemas, Limits, joinSchemas, calcSubjects, shadows);
+        var found = ReportDatasetValidator.Validate(spec, published?.Spec, schemas, Limits, joinSchemas, calcSubjects, shadows);
+        return [.. found, .. NotBuilt(spec)];
 
         async Task<DatasetSourceSchema> Cached(ReportDatasetJoinKind? kind, string code, string? table)
         {
             if (!knownJoins.TryGetValue((kind, code, table), out var schema))
             {
-                schema = await DescribeJoinAsync(kind, code, table, ct).ConfigureAwait(false);
+                schema = await views.DescribeJoinAsync(kind, code, table, ct).ConfigureAwait(false);
                 knownJoins[(kind, code, table)] = schema;
             }
 
@@ -317,20 +331,119 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
         }
     }
 
+    /// <summary>F399: the sources whose rows this version cannot read yet, so the dataset can be neither published nor previewed.</summary>
+    private static IEnumerable<DatasetDiagnostic> NotBuilt(ReportDatasetSpec spec)
+        => (spec.Sources ?? []).Select((s, i) => (Source: s, Ordinal: i + 1))
+            .Where(x => ReportDatasetBaseRules.IsBase(x.Source) && x.Source.Shape != ReportDatasetSourceShape.Permit)
+            .Select(x => ReportDatasetBaseRules.NotBuilt(x.Ordinal));
+
     /// <summary>
-    /// Колонки вʼюхи приєднання. Вʼюху звичайного реєстру генератор будує лише на вимогу — тут: набір приєднує реєстр, вʼюхи
-    /// якого ще немає (далі вона йде слідом за змінами полів сама, фоновою задачею вʼюх).
+    /// What a source starts from or joins that is not known to this reader (<c>null</c> - the base itself, otherwise the alias of the join): the rule of the
+    /// registries it is kept in. The joined types are checked like the base; the tables of the source's own template are not asked for here.
     /// </summary>
-    public async Task<DatasetSourceSchema> DescribeJoinAsync(ReportDatasetJoinKind? kind, string code, string? table, CancellationToken ct)
+    private static async Task<HashSet<(int Ordinal, string? Alias)>> UnknownTargetsAsync(
+        IReportDatasetStore store, ReportDatasetSpec spec, AccessProfile profile, CancellationToken ct)
     {
-        var schema = await views.DescribeJoinAsync(kind, code, table, ct).ConfigureAwait(false);
-        if (!schema.Exists && kind == ReportDatasetJoinKind.Registry)
+        var types = new List<(int Ordinal, string? Alias, string Type, string? Table)>();
+        var registries = new List<(int Ordinal, string? Alias, string Code)>();
+        var refused = new List<(int Ordinal, string? Alias)>();
+        foreach (var (source, ordinal) in (spec.Sources ?? []).Select((s, i) => (s, i + 1)))
         {
-            await views.GenerateRegistryViewAsync(code, ct).ConfigureAwait(false);
-            schema = await views.DescribeJoinAsync(kind, code, table, ct).ConfigureAwait(false);
+            if (source.Shape == ReportDatasetSourceShape.Permit && !string.IsNullOrWhiteSpace(source.Base?.PermitType))
+            {
+                types.Add((ordinal, null, source.Base.PermitType.Trim(), null));
+            }
+
+            // A join is read only when it is known: one that names nothing to ask about, or is of a kind these rows cannot have, is refused.
+            foreach (var join in source.Joins ?? [])
+            {
+                var target = join.Target?.WithTrimmedCodes();
+                switch (join.Kind)
+                {
+                    case ReportDatasetJoinKind.PermitHeader when !string.IsNullOrWhiteSpace(join.Alias) && !string.IsNullOrEmpty(target?.PermitType):
+                        types.Add((ordinal, join.Alias, target.PermitType, null));
+                        break;
+                    case ReportDatasetJoinKind.PermitTable
+                        when !string.IsNullOrWhiteSpace(join.Alias) && !string.IsNullOrEmpty(target?.PermitType) && !string.IsNullOrEmpty(target.Table):
+                        types.Add((ordinal, join.Alias, target.PermitType, target.Table));
+                        break;
+                    case ReportDatasetJoinKind.Registry when !string.IsNullOrWhiteSpace(join.Alias) && !string.IsNullOrEmpty(target?.Registry):
+                        registries.Add((ordinal, join.Alias, target.Registry));
+                        break;
+                    case ReportDatasetJoinKind.TemplateTable when !ReportDatasetBaseRules.IsBase(source):
+                        break;
+                    default:
+                        refused.Add((ordinal, join.Alias ?? string.Empty));
+                        break;
+                }
+            }
         }
 
-        return schema;
+        // One command for each kind of target there is, for any number of sources and joins.
+        var headers = types.Count == 0 ? null : await store.PermitTypeRegistriesAsync(Codes(types.Select(t => t.Type)), ct).ConfigureAwait(false);
+        IReadOnlyList<DatasetPermitTableRegistry> tables = types.All(t => t.Table is null)
+            ? []
+            : await store.PermitTableRegistriesAsync(Codes(types.Where(t => t.Table is not null).Select(t => t.Type)), ct).ConfigureAwait(false);
+        var ids = registries.Count == 0 ? null : await store.RegistryIdsAsync(Codes(registries.Select(r => r.Code)), ct).ConfigureAwait(false);
+        return
+        [
+            .. refused,
+            .. types.Where(t => !Known(headers!.TryGetValue(t.Type, out var header) ? header : null) || (t.Table is not null && !Known(TableOf(t.Type, t.Table))))
+                .Select(t => (t.Ordinal, t.Alias)),
+            .. registries.Where(r => !Known(ids!.TryGetValue(r.Code, out var id) ? id : null)).Select(r => (r.Ordinal, r.Alias)),
+        ];
+
+        int? TableOf(string type, string table) => tables.FirstOrDefault(
+            t => string.Equals(t.PermitType, type, StringComparison.OrdinalIgnoreCase) && string.Equals(t.Table, table, StringComparison.OrdinalIgnoreCase))?.RegistryDefId;
+
+        bool Known(int? registry) => registry is { } id && !RegistryAccess.IsDenied(profile, id)
+            && RegistryAccess.CanAccess(profile, "Registry.View", GrantLevel.Read, id);
+
+        static List<string> Codes(IEnumerable<string> codes) => [.. codes.Distinct(StringComparer.OrdinalIgnoreCase)];
+    }
+
+    /// <summary>Refuses to read rows when a source starts from or joins what is not known to this reader, in the words of the check.</summary>
+    internal static async Task RequireTargetsAsync(IReportDatasetStore store, ReportDatasetSpec spec, AccessProfile profile, CancellationToken ct)
+    {
+        var unknown = await UnknownTargetsAsync(store, spec, profile, ct).ConfigureAwait(false);
+        if (unknown.Count > 0)
+        {
+            throw Invalid(
+            [
+                .. unknown.OrderBy(u => u.Ordinal).ThenBy(u => u.Alias, StringComparer.Ordinal).Select(u => u.Alias is null
+                    ? ReportDatasetBaseRules.BaseMissing(spec.Sources[u.Ordinal - 1], u.Ordinal)
+                    : ReportDatasetBaseRules.JoinTargetMissing(u.Ordinal, u.Alias)),
+            ]);
+        }
+    }
+
+    /// <summary>Whether a permit type, its table or a registry is known to this reader, by the rule of the joins.</summary>
+    internal static async Task<bool> IsKnownAsync(
+        IReportDatasetStore store, ReportDatasetJoinKind kind, string code, string? table, AccessProfile profile, CancellationToken ct)
+    {
+        var join = new DatasetJoinSpec("j", kind, new DatasetJoinTarget(PermitType: code, Table: table, Registry: code), []);
+        var source = new DatasetSourceSpec(null, string.Empty, string.Empty, string.Empty, ReportDatasetSourceShape.Wide, null, null, null, null, null, null!, [join]);
+        var spec = new ReportDatasetSpec(ReportDatasetSpec.CurrentSchema, string.Empty, new Dictionary<string, string>(), null, null, [], [source]);
+        return (await UnknownTargetsAsync(store, spec, profile, ct).ConfigureAwait(false)).Count == 0;
+    }
+
+    /// <summary>Refuses to read the rows of a description with such a source.</summary>
+    internal static void RequireBuilt(ReportDatasetSpec spec)
+    {
+        var refused = NotBuilt(spec).ToList();
+        if (refused.Count > 0)
+        {
+            throw Invalid(refused);
+        }
+    }
+
+    /// <summary>Refuses to describe the columns of a source with a base: the request has no code of a permit type; a join by that type gives them.</summary>
+    internal static void RequireBuilt(ReportDatasetSourceShape shape)
+    {
+        if (ReportDatasetSource.HasBase(shape))
+        {
+            throw Invalid([ReportDatasetBaseRules.NotBuilt(1) with { SourceOrdinal = null }]);
+        }
     }
 
     /// <summary>Відмова «набору немає».</summary>
@@ -439,6 +552,7 @@ public sealed class ReportDatasetQueries(
         string? templateCode, string? sheetCode, string? tableCode, ReportDatasetSourceShape shape, CancellationToken ct, string? calcSubjectCode = null)
     {
         await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        ReportDatasetChecker.RequireBuilt(shape);
         if (shape == ReportDatasetSourceShape.CalcSubject)
         {
             if (string.IsNullOrWhiteSpace(calcSubjectCode))
@@ -479,7 +593,7 @@ public sealed class ReportDatasetQueries(
     /// <param name="ct">Скасування.</param>
     public async Task<DatasetSourceSchema> DescribeJoinAsync(ReportDatasetJoinKind? kind, string? code, string? table, CancellationToken ct)
     {
-        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
         // Колонки «іншої таблиці документа» віддає source-columns (це стабільна вʼюха таблиці), не цей запит.
         if (string.IsNullOrWhiteSpace(code) || (kind is { } k && !Enum.IsDefined(k)) || kind == ReportDatasetJoinKind.TemplateTable
             || (kind == ReportDatasetJoinKind.PermitTable && string.IsNullOrWhiteSpace(table)))
@@ -493,8 +607,14 @@ public sealed class ReportDatasetQueries(
             ]);
         }
 
-        return await checker.DescribeJoinAsync(kind, code.Trim(), kind == ReportDatasetJoinKind.PermitTable ? table!.Trim() : null, ct)
-            .ConfigureAwait(false);
+        code = code.Trim();
+        table = kind == ReportDatasetJoinKind.PermitTable ? table!.Trim() : null;
+        if (kind is { } joined && !await ReportDatasetChecker.IsKnownAsync(store, joined, code, table, profile, ct).ConfigureAwait(false))
+        {
+            return new DatasetSourceSchema(string.Empty, Exists: false, []); // one answer, whatever the reason
+        }
+
+        return await views.DescribeJoinAsync(kind, code, table, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -507,7 +627,7 @@ public sealed class ReportDatasetQueries(
     public async Task<DatasetJoinCardinality> CheckJoinAsync(int datasetId, CheckReportDatasetJoinRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        await PermissionCheck.RequireAsync(access, currentUser, SaveReportDatasetHandler.Permission, ct).ConfigureAwait(false);
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, SaveReportDatasetHandler.Permission, ct).ConfigureAwait(false);
 
         var revision = await store.GetDraftAsync(datasetId, ct).ConfigureAwait(false)
             ?? await store.GetPublishedAsync(datasetId, ct).ConfigureAwait(false)
@@ -528,7 +648,9 @@ public sealed class ReportDatasetQueries(
             ]);
         }
 
-        return await views.CheckJoinAsync(revision.RevisionId, request.SourceOrdinal, request.Alias, ct).ConfigureAwait(false);
+        ReportDatasetChecker.RequireBuilt(revision.Spec);
+        await ReportDatasetChecker.RequireTargetsAsync(store, revision.Spec, profile, ct).ConfigureAwait(false);
+        return await views.CheckJoinAsync(revision.RevisionId, revision.RowVersion, request.SourceOrdinal, request.Alias, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -597,6 +719,7 @@ public sealed class ReportDatasetQueries(
         ArgumentNullException.ThrowIfNull(request);
         await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
 
+        ReportDatasetChecker.RequireBuilt(request.Shape);
         var isCalc = request.Shape == ReportDatasetSourceShape.CalcSubject;
         var schema = isCalc
             ? await views.DescribeCalcSubjectAsync(request.CalcSubjectCode ?? string.Empty, ct).ConfigureAwait(false)
@@ -618,13 +741,13 @@ public sealed class ReportDatasetQueries(
     /// <summary>Перевіряє опис (збережений чи ні) тими самими правилами, що й публікація.</summary>
     public async Task<ReportDatasetCheckDto> CheckAsync(int? datasetId, ReportDatasetSpec spec, CancellationToken ct)
     {
-        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
         if (datasetId is { } id && !await store.ExistsAsync(id, ct).ConfigureAwait(false))
         {
             throw ReportDatasetChecker.NotFound(id);
         }
 
-        var diagnostics = await checker.CheckAsync(spec, datasetId, ct).ConfigureAwait(false);
+        var diagnostics = await checker.CheckAsync(spec, datasetId, profile, ct).ConfigureAwait(false);
         return new ReportDatasetCheckDto(diagnostics.All(d => d.Level != DatasetDiagnosticLevel.Error), diagnostics);
     }
 
@@ -747,6 +870,33 @@ public sealed class SaveReportDatasetHandler(
             var s = spec.Sources![i];
             var boundsOk = IsYearMonth(s.FromYearMonth) && IsYearMonth(s.ToYearMonth)
                            && !(s.FromYearMonth > s.ToYearMonth);
+            foreach (var join in (s.Joins ?? []).Where(j => !Enum.IsDefined(j.Kind)))
+            {
+                problems.Add(new DatasetDiagnostic(
+                    DatasetDiagnosticLevel.Error, "rds.check.joinTarget",
+                    $"Source {i + 1}, join '{join.Alias}': choose what to join — a permit type, a permit type table or a registry.",
+                    SourceOrdinal: i + 1,
+                    MessageParams: new Dictionary<string, string> { ["join"] = join.Alias ?? string.Empty }));
+            }
+
+            if (ReportDatasetBaseRules.NotStorable(s, i + 1) is { } refused)
+            {
+                problems.Add(refused);
+                continue;
+            }
+
+            if (ReportDatasetBaseRules.IsBase(s))
+            {
+                if (!boundsOk)
+                {
+                    problems.Add(new DatasetDiagnostic(
+                        DatasetDiagnosticLevel.Error, "rds.check.sourceBoundFormat",
+                        $"Source {i + 1}: a bound is a year and month, yyyymm, and the first is not later than the last.", SourceOrdinal: i + 1));
+                }
+
+                continue;
+            }
+
             if (s.Shape == ReportDatasetSourceShape.CalcSubject)
             {
                 // «Зовнішній розрахунок»: лише код потоку, без таблиці шаблону (те саме тримає CK_ReportDatasetSource_CalcSubject).
@@ -826,7 +976,7 @@ public sealed class PublishReportDatasetHandler(
             throw ReportDatasetChecker.DraftChanged(datasetId);
         }
 
-        var diagnostics = await checker.CheckAsync(draft.Spec, datasetId, ct).ConfigureAwait(false);
+        var diagnostics = await checker.CheckAsync(draft.Spec, datasetId, profile, ct).ConfigureAwait(false);
         if (diagnostics.Any(d => d.Level == DatasetDiagnosticLevel.Error))
         {
             throw ReportDatasetChecker.Invalid(diagnostics);
@@ -837,7 +987,7 @@ public sealed class PublishReportDatasetHandler(
         if (published is null)
         {
             // The draft was changed, or a stream became a shadow after the check: a second check names it.
-            var since = await checker.CheckAsync(draft.Spec, datasetId, ct).ConfigureAwait(false);
+            var since = await checker.CheckAsync(draft.Spec, datasetId, profile, ct).ConfigureAwait(false);
             if (since.Any(d => d.Level == DatasetDiagnosticLevel.Error))
             {
                 throw ReportDatasetChecker.Invalid(since);
@@ -851,7 +1001,7 @@ public sealed class PublishReportDatasetHandler(
                 now,
                 AuditEntityType,
                 published.RevisionId,
-                JsonSerializer.Serialize(new { dataset = draft.Spec.Code, revision = published.Revision }),
+                WhatIsPublished(draft.Spec, published.Revision),
                 request.Reason.Trim(),
                 profile.UserId),
             ct).ConfigureAwait(false);
@@ -870,6 +1020,17 @@ public sealed class PublishReportDatasetHandler(
             view.Action,
             view.Warning,
             [.. diagnostics.Where(d => d.Level != DatasetDiagnosticLevel.Error)]);
+    }
+
+    /// <summary>What the journal keeps of a publication; the numbers of the sources that show drafts or rows not in force only when there are such.</summary>
+    private static string WhatIsPublished(ReportDatasetSpec spec, int revision)
+    {
+        var bases = spec.Sources.Select((s, i) => (s.Base, Ordinal: i + 1)).Where(x => x.Base is not null).ToList();
+        var drafts = bases.Where(x => x.Base!.Drafts == DatasetRowsAnswer.Show).Select(x => x.Ordinal).ToList();
+        var notInForce = bases.Where(x => x.Base!.NotInForce == DatasetRowsAnswer.Show).Select(x => x.Ordinal).ToList();
+        return drafts.Count == 0 && notInForce.Count == 0
+            ? JsonSerializer.Serialize(new { dataset = spec.Code, revision })
+            : JsonSerializer.Serialize(new { dataset = spec.Code, revision, sourcesWithDrafts = drafts, sourcesWithRowsNotInForce = notInForce });
     }
 }
 
@@ -916,11 +1077,14 @@ public sealed class PreviewReportDatasetHandler(
             ?? await store.GetPublishedAsync(datasetId, ct).ConfigureAwait(false)
             ?? throw ReportDatasetChecker.NotFound(datasetId);
 
+        ReportDatasetChecker.RequireBuilt(revision.Spec);
+        await ReportDatasetChecker.RequireTargetsAsync(store, revision.Spec, profile, ct).ConfigureAwait(false);
+
         // Before the rows: a rebuild that ends in between is told once too often, not once too few.
         var rebuilds = await store.ViewRebuildsAsync(ct).ConfigureAwait(false);
         var top = Math.Clamp(request.Top ?? DefaultTop, 1, MaxTop);
         var preview = await views.PreviewAsync(
-            revision.RevisionId, projectId, request.PeriodFrom, request.PeriodTo, request.SourceOrdinal, top, ct).ConfigureAwait(false);
+            revision.RevisionId, revision.RowVersion, projectId, request.PeriodFrom, request.PeriodTo, request.SourceOrdinal, top, ct).ConfigureAwait(false);
         if (preview.Rows.Count == 0 && DatasetSourceSchema.CutsYear(request.PeriodFrom, request.PeriodTo))
         {
             await RequireNoYearRowAsync(revision.Spec, request.SourceOrdinal, ct).ConfigureAwait(false);

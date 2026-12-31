@@ -1,9 +1,11 @@
 using Ecr.Application.Calculations.RegistryReads;
 using Ecr.Application.Common;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.DocumentDependencies;
 using Ecr.Infrastructure.Persistence;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
 
@@ -86,6 +88,45 @@ public sealed partial class MethodologyImplicitRegistryUseTests
         db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(version, "F1", registry.DefId, "X"));
         await db.SaveChangesAsync();
         Assert.Equal("F1", Assert.Single(await new MethodologyRegistryEdges(db).ListReadsAsync(default), r => r.MethodologyVersionId == version).FormulaCode);
+    }
+
+    /// <summary>
+    /// F429: the graph takes the text of a script once, however many registries the script reads. Every use carried it before, and a year
+    /// calculated on a busy computer waited longer for these rows than for its numbers.
+    /// </summary>
+    [Fact]
+    public async Task Dependency_graph_reads_the_text_of_a_script_once()
+    {
+        const int Uses = 8;
+        const int Padding = 200_000;
+        var registry = await RegistryAsync("A");
+        var version = await PublishAsync(UseKind.ScriptSubstances, registry, "1");
+        await using var db = Context();
+        db.RegistryUses.Add(RegistryUse.ForMethodologyFormula(version, "F0", registry.DefId, null));
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE calc.MethodologyVersion SET ScriptText = REPLICATE(CONVERT(nvarchar(max), N'/'), {Padding}) WHERE Id = {version}");
+        var one = await ReadAsync();
+
+        db.RegistryUses.AddRange(Enumerable.Range(1, Uses - 1).Select(i => RegistryUse.ForMethodologyFormula(version, $"F{i}", registry.DefId, null)));
+        await db.SaveChangesAsync();
+        var many = await ReadAsync();
+
+        Assert.Single(one.Rows);
+        Assert.Equal(Uses, many.Rows.Count);
+        Assert.All(many.Rows, row => Assert.True(row.ScriptText?.Length == Padding));
+        Assert.True(one.Bytes > Padding * 2L, $"{one.Bytes} bytes: the text is not in the answer");
+        Assert.InRange(many.Bytes - one.Bytes, 0, 50_000);
+
+        async Task<(List<MethodologyRegistryReadRow> Rows, long Bytes)> ReadAsync()
+        {
+            await using var read = Context();
+            var connection = (SqlConnection)read.Database.GetDbConnection();
+            await connection.OpenAsync();
+            connection.StatisticsEnabled = true;
+            var rows = await new MethodologyRegistryEdges(read).ListReadsAsync(CancellationToken.None);
+            return ([.. rows.Where(r => r.MethodologyVersionId == version)], (long)connection.RetrieveStatistics()["BytesReceived"]!);
+        }
     }
 
     /// <summary>

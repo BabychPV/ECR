@@ -25,7 +25,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 /// плану — червоніє <c>Перелік_документів_дорівнює_набору_стирання_*</c>.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class SourceDeletionBlockAtPurgeTests(SqlServerFixture sql)
+public sealed partial class SourceDeletionBlockAtPurgeTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 12, 17, 9, 0, 0, DateTimeKind.Utc);
     private static readonly DateTime At = new(2026, 2, 3, 8, 0, 0, DateTimeKind.Utc);

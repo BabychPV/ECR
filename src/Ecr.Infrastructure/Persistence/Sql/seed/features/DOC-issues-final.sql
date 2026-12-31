@@ -43,7 +43,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'inspector.issues.why.gateSourceMonth', N'en', N'Submission is blocked until the source document period is approved: open the source document and approve it.', 1),
     (N'inspector.issues.why.gateSourceProject', N'en', N'The project has no source document for this year; submission is blocked until it is created.', 1),
     (N'inspector.issues.why.gateOrphans', N'en', N'Rows lost their registry reference; open the sheets, find them and fix or remove them, otherwise the sheet cannot be submitted.', 1),
-    (N'inspector.issues.dependent', N'en', N'+ {count} dependent cells not updated yet', 1)
+    (N'inspector.issues.dependent', N'en', N'+ {count} dependent {count|cell|cells} not updated yet', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

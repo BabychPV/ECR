@@ -656,6 +656,11 @@ public sealed class CalculationRunConfiguration : IEntityTypeConfiguration<Calcu
         builder.HasIndex(x => new { x.ProjectId, x.FinishedAt }, "IX_CalculationRun_Project_FinishedAt")
                .IncludeProperties(x => new { x.PeriodKey, x.Status, x.ErrorMessage });
 
+        // F423: the runs of one month of a document (or of its whole project) in any state. UX_CalculationRun_Current has the same key, but only the current
+        // ones; "has a run started since this change" asks for the others too and read every run ever made (StaleFormulaRegistries.NoRunSince).
+        builder.HasIndex(x => new { x.ProjectId, x.PeriodKey, x.DocumentId }, "IX_CalculationRun_Month")
+               .IncludeProperties(x => new { x.Status, x.StartedAt });
+
         // Q1-04: the abandoned run sweeper (`AbandonedWorkSweeper.CloseCalculationRunsAsync`) every minute
         // reads `Status = 'Running' AND StartedAt < @bound ORDER BY StartedAt`. None of the indexes above serves this
         // (the first one's filter is `Current`, the second starts with `ProjectId`), so every minute the query

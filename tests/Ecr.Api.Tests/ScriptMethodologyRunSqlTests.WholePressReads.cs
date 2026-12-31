@@ -80,8 +80,10 @@ public sealed partial class ScriptMethodologyRunSqlTests
         foreach (var text in commands)
         {
             // Per month by design: the registry-writer barrier of each run (a lock wait before the run's own AS OF) and the
-            // month's own instances (a TableDef subquery inside a doc.TableInstance read).
-            if (text.Contains("MAX(rd.DataRevision)", StringComparison.Ordinal)
+            // month's own instances (a TableDef subquery inside a doc.TableInstance read). F429: and one row that says whether a
+            // methodology was published since the month before - read once, it would answer nothing.
+            if (text.Contains(Ecr.Infrastructure.Jobs.RecalculationJob.PublishedVersionsTag, StringComparison.Ordinal)
+                || text.Contains("MAX(rd.DataRevision)", StringComparison.Ordinal)
                 || text.Contains("[doc].[TableInstance]", StringComparison.OrdinalIgnoreCase))
             {
                 continue;

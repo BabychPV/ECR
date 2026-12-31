@@ -435,7 +435,7 @@ public sealed class StreamRulesAndPeriodReopenApiTests(SqlServerFixture sql)
     /// <summary>Другий проєкт будівника (ті самі дати — перетин); <paramref name="level"/> — грант ролі сценарію, <c>null</c> — жодного.</summary>
     private async Task<int> OtherProjectAsync(Scenario s, GrantLevel? level)
     {
-        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        var doc = await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }.BuildAsync();
         if (level is { } granted)
         {
             await using var db = Context();
@@ -478,7 +478,7 @@ public sealed class StreamRulesAndPeriodReopenApiTests(SqlServerFixture sql)
     /// <summary>Проєкт будівника; користувач із правами (роль без області) і грантом на проєкт.</summary>
     private async Task<Scenario> ArrangeAsync(IEnumerable<string> permissions, GrantLevel level)
     {
-        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        var doc = await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }.BuildAsync();
 
         await using var db = Context();
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();

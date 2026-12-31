@@ -169,6 +169,9 @@ public sealed class RowWindowValueConfiguration : IEntityTypeConfiguration<RowWi
         // H09: the values of one mapping, counted before it is deleted and asked for by its key when it is.
         builder.HasIndex(x => x.RowWindowMapId).HasDatabaseName("IX_RowWindowValue_Map");
 
+        // F401: all values of a table in its month, the replaced ones too; the unique index above holds the current ones only.
+        builder.HasIndex(x => new { x.PeriodKey, x.TableInstanceId }).HasDatabaseName("IX_RowWindowValue_Instance");
+
         builder.HasOne<RowWindowMap>().WithMany().HasForeignKey(x => x.RowWindowMapId)
                .HasConstraintName("FK_RWV_Map");
         builder.HasOne<SourceEntity>().WithMany().HasForeignKey(x => x.SourceEntityId)

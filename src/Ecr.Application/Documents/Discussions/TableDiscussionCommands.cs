@@ -90,7 +90,7 @@ public sealed class TableDiscussionCommands(
 
         try
         {
-            await uow.ExecuteInTransactionAsync(async innerCt =>
+            await uow.WriteDocumentAsync(access, chat.Profile, documentId, async innerCt =>
             {
                 // Блокування зведення серіалізує паралельні повтори: другий побачить уже збережене й нічого не пише.
                 var state = await store.LockStateAsync(documentId, chat.Key, chat.SheetCopyKey, innerCt).ConfigureAwait(false);
@@ -165,7 +165,7 @@ public sealed class TableDiscussionCommands(
         var now = clock.UtcNow;
         TableDiscussionMessage? edited = null;
 
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, chat.Profile, documentId, async innerCt =>
         {
             var message = await store.FindMessageForUpdateAsync(documentId, chat.Key, chat.SheetCopyKey, messageId, innerCt).ConfigureAwait(false);
             if (message is null || !chat.CanSeePeriod(message.PeriodKey))
@@ -248,7 +248,7 @@ public sealed class TableDiscussionCommands(
 
         var now = clock.UtcNow;
 
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, chat.Profile, documentId, async innerCt =>
         {
             var message = await store.FindMessageForUpdateAsync(documentId, chat.Key, chat.SheetCopyKey, messageId, innerCt).ConfigureAwait(false);
             if (message is null || !chat.CanSeePeriod(message.PeriodKey))

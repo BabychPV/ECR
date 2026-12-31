@@ -108,6 +108,8 @@ public abstract partial class DependentMonthsTestsBase
             }
         }
 
+        await CloseWhatIsDoneAsync(s).ConfigureAwait(false);
+
         Assert.Equal([(March, 50m)], await ShownAsync(s, otherSheet: true).ConfigureAwait(false));
     }
 
@@ -132,7 +134,7 @@ public abstract partial class DependentMonthsTestsBase
             return await command.ExecuteNonQueryAsync().ConfigureAwait(false);
         }
 
-        var work = new StandingFormulas(Listens: true);
+        var work = new StandingFormulas(s.Doc.DocumentId, Listens: true);
         using (var app = Boot(
                    services =>
                    {

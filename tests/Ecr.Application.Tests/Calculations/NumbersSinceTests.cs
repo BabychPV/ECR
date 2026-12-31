@@ -46,6 +46,42 @@ public sealed class NumbersSinceTests
         Assert.Equal(T2, reopened.OfYear(Approved));
     }
 
+    /// <summary>What the first run left behind is handed on through the profile by every partial run, and ends with a run of the whole month.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "F406")]
+    public void What_the_first_run_left_behind_is_handed_on_until_a_full_run()
+    {
+        const string Left = """{"at":"2026-05-01T09:00:00.123","held":[7,9]}""";
+        var first = NumbersSince.AfterDocument(null, T1, [Approved]).WithFirst(Left);
+        Assert.Equal((T1, (DateTime?)null), (first.Of(Open), first.Of(Approved)));
+
+        var document = NumbersSince.AfterDocument(Partial(first, T1), T2, [Approved]);
+        var sheet = NumbersSince.AfterSheet(Partial(document, T2), T3, Open);
+        Assert.Equal(Left, document.First);
+        Assert.Equal(Left, NumbersSince.AfterPart(Partial(sheet, T3)).First);
+        Assert.Null(NumbersSince.AfterDocument(Full(T3), T3, [Approved]).First);
+    }
+
+    /// <summary>The moved moment is inherited, so the one before it is too: by every partial run, and never later than the inputs of what was carried over.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait("Requirement", "F419")]
+    public void The_moment_before_a_kept_number_is_handed_on_until_a_full_run()
+    {
+        var whole = NumbersSince.OfWholeMonthWithKept(T1);
+        var profile = JsonSerializer.Serialize(new { numbersSince = whole.ToProfile() });
+        var document = NumbersSince.AfterDocument(new(T1, profile, Full: true), T2, [Approved]);
+        var sheet = NumbersSince.AfterSheet(Partial(document.WithKept(T0), T2), T3, Open);
+
+        Assert.Equal((T1, false), (document.BeforeKept, document.Kept));
+        Assert.Equal(T1, NumbersSince.AfterPart(Partial(sheet, T3)).BeforeKept);
+        Assert.Equal(T0, NumbersSince.AfterDocument(new(T1, profile, Full: true, InputsAsOf: T0), T2, []).BeforeKept);
+        Assert.Equal(T0, NumbersSince.AfterPart(Partial(sheet, T3) with { InputsAsOf = T0 }).BeforeKept);
+        Assert.Equal(T1, NumbersSince.AfterDocument(Full(T1), T2, []).WithKept(T1).BeforeKept);
+        Assert.Null(NumbersSince.AfterDocument(Full(T3), T3, [Approved]).BeforeKept);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage7)]
     public void Runs_of_one_sheet_move_only_that_sheet_on()

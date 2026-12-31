@@ -195,7 +195,7 @@ public sealed class ProjectRolloverNotificationTests(SqlServerFixture sql)
     /// <summary>Активний проєкт 2026 у поясі Asia/Atyrau, перехід увімкнено (N = 45), власник — новий користувач із поштою.</summary>
     private async Task<Scenario> ArrangeAsync()
     {
-        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        var doc = await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }.BuildAsync();
         var email = $"owner-{Guid.NewGuid():N}@example.test";
         var ownerId = await AddUserAsync(email);
         // ⛔ S-4 (аудит 17.12): листи — лише тим, хто проєкт бачить; власник тут бачить (грант Read).

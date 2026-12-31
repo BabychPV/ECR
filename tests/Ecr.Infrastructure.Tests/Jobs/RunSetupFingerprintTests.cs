@@ -1,4 +1,5 @@
 using System.Globalization;
+using Ecr.Application.Calculations;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -78,6 +79,30 @@ public sealed class RunSetupFingerprintTests(SqlServerFixture sql, ITestOutputHe
         Assert.Equal(
             stored.Tables ?? string.Empty,
             string.Concat(read.Tables.OrderBy(t => t.Key).SelectMany(t => t.Value.Select(id => string.Create(CultureInfo.InvariantCulture, $"{t.Key}:{id},")))));
+    }
+
+    /// <summary>
+    /// F400: numbers of a sum over a hidden owner depend on the switch. On - another setup; off, also as a stored value - the one stored before.
+    /// </summary>
+    [Theory]
+    [Trait("Requirement", "F400-1")]
+    [InlineData("true", true)]
+    [InlineData("false", false)]
+    public async Task The_switch_of_hidden_owners_is_part_of_the_setup_when_it_is_on(string value, bool differs)
+    {
+        var (builder, document) = await ArrangeAsync(3);
+        await using var db = builder.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await db.Database.ExecuteSqlAsync($"DELETE FROM sys_ecr.SystemSetting WHERE [Key] = {HiddenOwnerRules.SettingKey}");
+        var before = await RecalculationJob.ReadSetupAsync(db, document.DocumentId, Period / 100, null, CancellationToken.None);
+
+        await db.Database.ExecuteSqlAsync(
+            $"INSERT INTO sys_ecr.SystemSetting ([Key], Value, ModifiedAt) VALUES ({HiddenOwnerRules.SettingKey}, {value}, SYSUTCDATETIME())");
+        var after = await RecalculationJob.ReadSetupAsync(db, document.DocumentId, Period / 100, null, CancellationToken.None);
+
+        Assert.Equal(differs, before!.Setup != after!.Setup);
+        Assert.Equal((false, differs), (before.GivesReason, after.GivesReason));
+        await transaction.RollbackAsync();
     }
 
     /// <summary>The pages grow as the bindings do: a page holds many of them.</summary>

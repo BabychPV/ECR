@@ -61,6 +61,10 @@ public sealed record DatasetColumnSpec(
 /// <paramref name="TemplateCode"/>, <paramref name="SheetCode"/>, <paramref name="TableCode"/> порожні. Для решти форм —
 /// <c>null</c>. Необовʼязкове поле: описи без нього (до integ-calc-pi-3) читаються як раніше.
 /// </param>
+/// <param name="Base">
+/// F399: what a source of the shapes permit, table of a permit, registry and gas composition starts from; <c>null</c> for the others. A description without
+/// it is read as before.
+/// </param>
 public sealed record DatasetSourceSpec(
     string? Label,
     string TemplateCode,
@@ -74,7 +78,8 @@ public sealed record DatasetSourceSpec(
     IReadOnlyList<DatasetRowFilterSpec>? RowFilter,
     IReadOnlyDictionary<string, DatasetMapSpec> Map,
     IReadOnlyList<DatasetJoinSpec>? Joins = null,
-    string? CalcSubjectCode = null);
+    string? CalcSubjectCode = null,
+    DatasetBaseSpec? Base = null);
 
 /// <summary>
 /// Приєднання джерела: звідки ще, крім самої таблиці, гілка бере колонки. У вʼюсі — <c>LEFT JOIN</c>; у текст потрапляє
@@ -100,7 +105,13 @@ public sealed record DatasetJoinSpec(string Alias, ReportDatasetJoinKind Kind, D
 /// <param name="Table">Код таблиці типу дозволу.</param>
 /// <param name="Registry">Код реєстру.</param>
 /// <param name="Sheet">Код аркуша — для «іншої таблиці документа» (разом із <paramref name="Table"/>).</param>
-public sealed record DatasetJoinTarget(string? PermitType = null, string? Table = null, string? Registry = null, string? Sheet = null);
+public sealed record DatasetJoinTarget(string? PermitType = null, string? Table = null, string? Registry = null, string? Sheet = null)
+{
+    /// <summary>The same target with codes as a source with a base keeps them: without spaces around them.</summary>
+    /// <returns>The target to keep.</returns>
+    public DatasetJoinTarget WithTrimmedCodes()
+        => this with { PermitType = PermitType?.Trim(), Table = Table?.Trim(), Registry = Registry?.Trim(), Sheet = Sheet?.Trim() };
+}
 
 /// <summary>Ключ приєднання.</summary>
 /// <param name="Source">Колонка рядка джерела; з <paramref name="From"/> = <c>header</c> — колонка шапки документа.</param>
@@ -239,6 +250,10 @@ public sealed record DatasetSourceSchema(
     /// <summary>Month columns for which no name was found: "Rows by month" gives them as they are, in the rows without a month.</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public string? MonthColumnsLeft { get; init; }
+
+    /// <summary>Another published permit type or table gives the same name of a view, so the rows could be of either.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool NameShared { get; init; }
 
     /// <summary>Second names of month columns linked by several: "taken = other".</summary>
     [System.Text.Json.Serialization.JsonIgnore]

@@ -585,7 +585,7 @@ public sealed partial class RecalculationMonthLockedMidRunSqlTests(SqlServerFixt
     /// </param>
     private async Task<World> ArrangeAsync(bool methodologies = true)
     {
-        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var builder = new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) };
         var doc = await builder.BuildAsync(
             periodKey: Period(1), columnCount: 1, rowCount: Rows, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 0);
 

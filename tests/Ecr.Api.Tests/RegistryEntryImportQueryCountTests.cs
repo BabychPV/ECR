@@ -70,9 +70,9 @@ public sealed class RegistryEntryImportQueryCountTests(SqlServerFixture sql)
             five.Queries == forty.Queries,
             $"N=5 дав {five.Queries}, N=40 дав {forty.Queries}.\nN=5:\n{five.Detail}\nN=40:\n{forty.Detail}");
 
-        // Рівно чотири: опис довідника, записи за кодами, записи-цілі посилань
-        // (один довідник-джерело), значення наявних записів.
-        Assert.True(forty.Queries == 4, $"очікувалося 4 запити, а було {forty.Queries}:\n{forty.Detail}");
+        // Рівно п'ять: опис довідника, записи за кодами, записи-цілі посилань
+        // (один довідник-джерело), версії наявних записів (F404) і їхні значення.
+        Assert.True(forty.Queries == 5, $"очікувалося 5 запитів, а було {forty.Queries}:\n{forty.Detail}");
     }
 
     [Fact]
@@ -145,7 +145,8 @@ public sealed class RegistryEntryImportQueryCountTests(SqlServerFixture sql)
             Access(UpsertRegistryEntryHandler.Permission),
             user,
             clock,
-            new RegistryEntryWriter(registries, Substitute.For<IUnitOfWork>(), audit, user, clock));
+            new RegistryEntryWriter(registries, Substitute.For<IUnitOfWork>(), audit, user, clock),
+            rows: new RegistryRowsQuery(db));
     }
 
     /// <summary>

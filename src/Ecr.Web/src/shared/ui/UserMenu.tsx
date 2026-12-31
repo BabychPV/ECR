@@ -1,4 +1,4 @@
-﻿import { useRef, useState, type JSX } from 'react';
+﻿import { useRef, useState, type JSX, type ReactNode } from 'react';
 import {
   Button,
   Divider,
@@ -44,11 +44,14 @@ export function UserMenu({
   userName,
   changePasswordPath,
   settleTimeoutMs = UnsavedSettleMs,
+  items,
 }: {
   userName: string;
   changePasswordPath: string;
   /** How long to wait for saving before sign-out (a prop — for tests, as in `UnsavedGuard`). */
   settleTimeoutMs?: number;
+  /** More lines of the menu, from the application: this layer does not know the features. */
+  items?: ReactNode;
 }): JSX.Element {
   const navigate = useNavigate();
   const queryClient = useQueryClient();
@@ -173,6 +176,8 @@ export function UserMenu({
           </Stack>
 
           <Divider />
+
+          {items}
 
           <Menu.Item onClick={() => navigate(changePasswordPath)}>{t('password.title')}</Menu.Item>
 

@@ -184,7 +184,8 @@ public sealed class AirLimitsImportHandler(
             null,
             profileCode,
             CleanFileName(fileName),
-            raw.ToJson());
+            raw.ToJson(),
+            options.BaseVersion);
 
         return new Ctx(spec, profileCode, request, number, air, unsaved);
     }

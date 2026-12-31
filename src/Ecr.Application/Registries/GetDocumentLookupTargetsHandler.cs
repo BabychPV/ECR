@@ -54,8 +54,9 @@ public sealed class GetDocumentLookupTargetsHandler(
             return [];
         }
 
+        var chooser = access.ForChoosingIn(profile, documentId);
         var definitions = (await registries.ListDefinitionsAsync(ct).ConfigureAwait(false))
-            .Where(d => targets.Contains(d.Id) && LookupTargetMatcher.MayChoose(profile, d.Id, scope.ProjectId))
+            .Where(d => targets.Contains(d.Id) && LookupTargetMatcher.MayChoose(chooser, d.Id, scope.ProjectId))
             .ToList();
         if (definitions.Count == 0)
         {

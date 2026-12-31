@@ -2,7 +2,7 @@ import type { JSX } from 'react';
 import { Button, Code, Group, Modal, Stack, Table, Text, Title } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { showApiError, showDone } from '@/shared/ui/notify';
-import { contractColumnsText, contractSelectText, contractViewName } from './contractText';
+import { contractColumnsText, contractSelectText, contractViewName, hasPermitSource } from './contractText';
 import type { DatasetSpec } from './draftModel';
 
 /**
@@ -84,6 +84,11 @@ export function DatasetContractDialog({
           <Text size="xs" c="dimmed">
             {t('reportDatasets.contract.serviceHint')}
           </Text>
+          {hasPermitSource(spec) && (
+            <Text size="xs" c="dimmed">
+              {t('reportDatasets.contract.permitStatus')}
+            </Text>
+          )}
         </Stack>
 
         <Stack gap="xs">

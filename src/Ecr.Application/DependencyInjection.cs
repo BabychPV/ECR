@@ -392,12 +392,19 @@ public static class DependencyInjection
         // ✎ D-449: «Повернуто на доопрацювання» у «My tasks».
         services.AddScoped<Workflow.ReturnedSheets.ListMyReturnedSheetsHandler>();
         services.AddScoped<Permits.MyTasks.ListMyPermitTasksHandler>(); // F295: "My tasks"
+        services.AddScoped<Catalogue.SystemCatalogueHandler>(); // F400: what the system has
         services.AddScoped<Projects.MyTasks.ListMyProjectTasksHandler>(); // project-window (етап 6): «Мої завдання»
         services.AddScoped<Documents.EditAssignments.EditorSetsHandler>();
         services.AddScoped<Documents.EditAssignments.BatchEditAssignmentsHandler>();
 
         // D-443: передача власника документа (учасники документа).
         services.AddScoped<Documents.EditAssignments.TransferDocumentOwnerHandler>();
+
+        // F384: a person who works some days in place of an owner.
+        services.AddScoped<Documents.StandIns.OwnerStandInReader>();
+        services.AddScoped<Documents.StandIns.OwnerStandInNotifier>();
+        services.AddScoped<Documents.StandIns.OwnerStandInEnding>();
+        services.AddScoped<Documents.StandIns.OwnerStandInCommands>();
 
         // Чат таблиці документа (TC): читання й запис; лише контракт у першому коміті лінії.
         services.AddScoped<Documents.Discussions.TableDiscussionQueries>();

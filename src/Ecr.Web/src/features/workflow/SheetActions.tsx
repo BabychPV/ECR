@@ -228,6 +228,19 @@ export { meetsGrant, type GrantLevelName } from './grantLevels';
  * @param sheetDefId The sheet.
  * @param actsAsDeputy Card: the owner's deputy (`DocumentSummary.actsAsDeputy`, a server decision).
  */
+/** In place of the owner the person fills in and submits (the server decides about each sheet); a denial of their own is stronger. */
+function standInGrant(
+  me: MeDto | undefined,
+  document: { readonly projectId: number; readonly myAccess?: string | null },
+  sheetDefId: number,
+): GrantLevelName {
+  if (document.myAccess !== 'StandIn' || me === undefined) return 'None';
+
+  return [`Project:${String(document.projectId)}`, `Sheet:${String(sheetDefId)}`].some((scope) => (me.denies ?? []).includes(scope))
+    ? 'None'
+    : 'Submit';
+}
+
 export function effectiveGrant(
   me: MeDto | undefined,
   projectId: number | null,
@@ -1620,7 +1633,7 @@ export function useSheetActions({
     summary?.administersAll === true
       ? 'Manage'
       : summary !== undefined && !roleGrantsApply(summary)
-        ? 'None'
+        ? standInGrant(me, summary, sheetDefId)
         : effectiveGrant(me, summary?.projectId ?? null, sheetDefId, summary?.actsAsDeputy === true);
 
   /**

@@ -90,6 +90,24 @@ You can close the wizard without creating anything with the cancel button or the
 
 The “New document” wizard, with pictures of each step, is described in section 8.2, and what happens to the document next is described in section 8.
 
+## 3.6. Who works in your documents while you are away
+
+In a project where owners see only their own documents, you can choose one person who works in your documents on certain days. The documents stay yours, and you can keep working in them too.
+
+1. Press your name at the top right and choose “Stand-in…”. The line is there only if you own documents in such a project.
+2. Press “Set a stand-in…”. If you own documents in several projects, choose the project: each project has its own stand-in.
+3. Type at least two characters of the name and choose the person.
+4. Choose the first and the last day. The last day is included.
+5. Leave “All documents” or choose only some.
+6. Tick “May also approve” only if the person should approve in your place.
+7. Read the summary and press “Set stand-in”.
+
+The person can fill in sheets, submit them and take them back with a reason. Without the tick they can't approve and can't return an approved sheet for editing: you or a person who may approve in the project does it. They never hand your documents on, create or delete them.
+
+Access starts and ends by itself, by the days in the time zone of the project. To end it earlier, press “End now” above the list of documents. Everything the person entered stays, and the history shows their name and yours.
+
+If you work in place of somebody, open “My tasks”: the first section says for whom, until when and what you may do. A document you open in their place says the same at the top.
+
 ## Frequently asked questions
 
 - **The list is empty.** A role without access to a project shows nothing. Open “My groups” and check your roles. If your roles are enough, check the filters: clear them.

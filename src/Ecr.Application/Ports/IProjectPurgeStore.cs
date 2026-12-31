@@ -122,15 +122,15 @@ public sealed record ProjectPurgeResult(long Cells, int CancelledJobs);
 /// <summary>Попередження, що НЕ блокує видалення (рішення — за людиною).</summary>
 public static class ProjectPurgeWarnings
 {
-    /// <summary>✎ 25.11 (R3 C2-g): проєкт золотих тестів HSE400 потрібен інструментам шаблону (<c>tools/hse400</c>).</summary>
-    public const string Hse400Tools = "hse400Tools";
+    /// <summary>The project is kept for tools or tests: they may stop working without it.</summary>
+    public const string KeptForTools = "keptForTools";
 
     /// <summary>Попередження для проєкту (порожньо — немає).</summary>
     /// <param name="excludeFromSources">
-    /// ✎ no-hardcode-templates PR6: проєкт «не є джерелом даних» (золоті тести інструментів шаблону) — замість коду проєкту.
+    /// The project's own mark "not a data source": it says that the project is kept for tools or tests, whatever its template is.
     /// </param>
     public static IReadOnlyList<string> For(bool excludeFromSources)
-        => excludeFromSources ? [Hse400Tools] : [];
+        => excludeFromSources ? [KeptForTools] : [];
 }
 
 /// <summary>Документ, що буде видалений.</summary>

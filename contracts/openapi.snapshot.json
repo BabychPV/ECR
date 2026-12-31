@@ -4393,6 +4393,16 @@
             },
             "type": "array"
           },
+          "notes": {
+            "description": "What the last calculation told about numbers it gave all the same (F400): one entry for each table, month and note. Not problems, nothing counts\nthem; `null` — none.",
+            "items": {
+              "$ref": "#/components/schemas/RegistryNoteDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "sourceIssues": {
             "description": "✎ B80 N4 (R3.2): проблеми документа-джерела (HSE400) для споживача зв'язки в стані `approvedOnly` — місяць\nспоживача не затверджено, а місяць джерела не затверджено; або місяць споживача затверджено, а джерело відтоді\nзмінилося. `null` — проблем немає, а також ЗАВЖДИ за стану зв'язки `any`, без споживача чи без\nдокумента-джерела за рік.",
             "items": {
@@ -6123,6 +6133,312 @@
         ],
         "type": "object"
       },
+      "CatalogueDescriptionDto": {
+        "description": "The description of one address.",
+        "properties": {
+          "address": {
+            "description": "The address as asked.",
+            "type": "string"
+          },
+          "fields": {
+            "description": "Its fields, in order.",
+            "items": {
+              "$ref": "#/components/schemas/CatalogueFieldDto"
+            },
+            "type": "array"
+          },
+          "found": {
+            "description": "`false` - there is no such thing, or the person may not see it; the two are not told apart.",
+            "type": "boolean"
+          },
+          "item": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogueItemDto"
+              }
+            ]
+          },
+          "links": {
+            "description": "Its links.",
+            "items": {
+              "$ref": "#/components/schemas/CatalogueLinkDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "address",
+          "found",
+          "item",
+          "fields",
+          "links"
+        ],
+        "type": "object"
+      },
+      "CatalogueFieldDto": {
+        "description": "A field of a thing.",
+        "properties": {
+          "code": {
+            "description": "Code.",
+            "type": "string"
+          },
+          "dataType": {
+            "description": "Type.",
+            "type": "string"
+          },
+          "isKey": {
+            "description": "Part of the key that makes a row single.",
+            "type": "boolean"
+          },
+          "linksTo": {
+            "description": "Address of the thing the field points to; `null` - to none, to one the person may not see, or to a registry the catalogue does not list\n(a group of permits, a list of one type of permit, an inactive one, one behind a type of permit that is not published).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "monthNumber": {
+            "description": "Month of the column, 1..12; `null` - not a column of a month.",
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "names": {
+            "$ref": "#/components/schemas/CatalogueNames",
+            "description": "Names."
+          },
+          "perSubstance": {
+            "description": "A result of a methodology: `true` - one value for each substance of the row, `false` - one for the row; `null` for other things.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "role": {
+            "description": "Of a PI calculation: `input` (a column of the source), `result` (of the methodology), `permit` or `service`; `null` for other things.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceName": {
+            "description": "Of a PI calculation: the name in the source, in the methodology or in the permit. A script reads an `input` by this name, a dataset reads any of them by the code.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitCode": {
+            "description": "Unit; `null` - none. Of a PI calculation only the results have one, and only when a single methodology calculates all rows: otherwise\n`null` means that the unit is not known.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "names",
+          "dataType",
+          "unitCode",
+          "isKey",
+          "monthNumber",
+          "linksTo",
+          "role",
+          "sourceName",
+          "perSubstance"
+        ],
+        "type": "object"
+      },
+      "CatalogueItemDto": {
+        "description": "A thing in the list.",
+        "properties": {
+          "address": {
+            "description": "Stable address by codes (`permit/TYPE/TABLE`); gas by level.",
+            "type": "string"
+          },
+          "code": {
+            "description": "Its own code.",
+            "type": "string"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/CatalogueUseDto",
+            "description": "Use in a dataset."
+          },
+          "grain": {
+            "description": "What one row is, one of CatalogueGrains.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "One of CatalogueKinds.",
+            "type": "string"
+          },
+          "names": {
+            "$ref": "#/components/schemas/CatalogueNames",
+            "description": "Names."
+          },
+          "ownerNames": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogueNames",
+                "description": "Names of what it belongs to (template, type of permit); `null` - nothing."
+              }
+            ]
+          },
+          "registryCode": {
+            "description": "Code of the registry the thing is kept in, for the functions of registries (`REGSUM`, `REGFIND`); `null` - it is not kept in one.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "script": {
+            "$ref": "#/components/schemas/CatalogueUseDto",
+            "description": "Use in the script of a methodology."
+          },
+          "time": {
+            "description": "One of CatalogueTimes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "kind",
+          "code",
+          "names",
+          "ownerNames",
+          "grain",
+          "time",
+          "registryCode",
+          "script",
+          "dataset"
+        ],
+        "type": "object"
+      },
+      "CatalogueLinkDto": {
+        "description": "A link to another thing.",
+        "properties": {
+          "field": {
+            "description": "Code of the field that makes the link: here when it leads to one, there when it leads to many.",
+            "type": "string"
+          },
+          "many": {
+            "description": "`true` - one row here has many there, so following the link multiplies the rows.",
+            "type": "boolean"
+          },
+          "to": {
+            "description": "Address of the other thing.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "many",
+          "field"
+        ],
+        "type": "object"
+      },
+      "CatalogueNames": {
+        "description": "Names in the three languages; never empty: a missing one is the English one, then any, then the code.",
+        "properties": {
+          "en": {
+            "description": "English.",
+            "type": "string"
+          },
+          "kz": {
+            "description": "Kazakh.",
+            "type": "string"
+          },
+          "ru": {
+            "description": "Russian.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "en",
+          "ru",
+          "kz"
+        ],
+        "type": "object"
+      },
+      "CataloguePageDto": {
+        "description": "A page of the catalogue.",
+        "properties": {
+          "incomplete": {
+            "description": "There are more definitions than the catalogue lists, so a thing may be missing.",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "Things, by address.",
+            "items": {
+              "$ref": "#/components/schemas/CatalogueItemDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Cursor of the next page; `null` - this is the last one.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "notShown": {
+            "description": "How many things of the kinds asked for the person may not see. It does not depend on the search text, so a search cannot tell whether a\nhidden name exists.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "total": {
+            "description": "How many things fit the request, on all pages.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "total",
+          "notShown",
+          "incomplete"
+        ],
+        "type": "object"
+      },
+      "CatalogueUseDto": {
+        "description": "Use of a thing.",
+        "properties": {
+          "insert": {
+            "description": "Text that compiles today; `null` - nothing to insert.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "description": "One of CatalogueUseReasons: why not yet, or what to mind when it is used; `null` - nothing to say.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "state": {
+            "description": "One of CatalogueUses.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "insert",
+          "reason"
+        ],
+        "type": "object"
+      },
       "CellBindingColumnCheckDto": {
         "description": "Підсумок перевірки однієї колонки запиту (`D-603`).",
         "properties": {
@@ -6800,6 +7116,13 @@
             "default": false,
             "description": "НФ-8.9.6 / D-247: рядок прочитано з архіву аудиту (`arc.AuditCellChange`, партиція перенесена\n`arc.usp_ArchiveAudit`), а не з гарячої `aud.CellChange`. Лише позначка джерела: значення, автор і\nмежі читання ті самі, що в гарячого рядка.",
             "type": "boolean"
+          },
+          "inPlaceOfDisplayName": {
+            "description": "The owner of the document in whose place the author was working in it at that moment, filled by the list; `null` - in nobody's, or a recalculation.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "isLateEdit": {
             "description": "Зміна в `Grace` або після `Reopen` (D-70).",
@@ -8134,6 +8457,51 @@
           "businessKey",
           "expectedBusinessKey",
           "reason"
+        ],
+        "type": "object"
+      },
+      "ChangeOwnerStandInRequest": {
+        "description": "All the terms of an entry as they become.",
+        "properties": {
+          "baseVersion": {
+            "description": "The version the reader saw.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documentIds": {
+            "description": "The chosen documents; `null` - all.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "firstDay": {
+            "description": "First day, included.",
+            "format": "date",
+            "type": "string"
+          },
+          "lastDay": {
+            "description": "Last day, included.",
+            "format": "date",
+            "type": "string"
+          },
+          "mayApprove": {
+            "description": "The person may approve as well.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "firstDay",
+          "lastDay",
+          "documentIds",
+          "mayApprove",
+          "baseVersion"
         ],
         "type": "object"
       },
@@ -11317,6 +11685,55 @@
         ],
         "type": "object"
       },
+      "CreateOwnerStandInRequest": {
+        "description": "A new entry.",
+        "properties": {
+          "documentIds": {
+            "description": "The chosen documents; `null` - all of the owner in the project.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "firstDay": {
+            "description": "First day, included.",
+            "format": "date",
+            "type": "string"
+          },
+          "lastDay": {
+            "description": "Last day, included.",
+            "format": "date",
+            "type": "string"
+          },
+          "mayApprove": {
+            "description": "The person may approve as well.",
+            "type": "boolean"
+          },
+          "ownerUserId": {
+            "description": "Whose documents.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "standInUserId": {
+            "description": "Who works in place of the owner.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ownerUserId",
+          "standInUserId",
+          "firstDay",
+          "lastDay",
+          "documentIds",
+          "mayApprove"
+        ],
+        "type": "object"
+      },
       "CreatePeriodPolicyRequest": {
         "description": "Запит на створення політики періодів (T6/#37).",
         "properties": {
@@ -12502,6 +12919,111 @@
         ],
         "type": "object"
       },
+      "DatasetBaseSpec": {
+        "description": "What a source starts from when it is not a table of a document or a calculation: by codes, the gas composition by its level.",
+        "properties": {
+          "drafts": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DatasetRowsAnswer",
+                "description": "What to do with drafts; asked of the owner of a row too. `null` - not answered."
+              }
+            ]
+          },
+          "gasLevel": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DatasetGasLevel",
+                "description": "Level of the gas composition."
+              }
+            ]
+          },
+          "inForce": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DatasetInForceDay",
+                "description": "The day \"in force\" is asked for; needed when the rows not in force are left out."
+              }
+            ]
+          },
+          "inForceFrom": {
+            "description": "The day, or the first day of the range.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "inForceTo": {
+            "description": "The last day of the range, included.",
+            "format": "date",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "notInForce": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DatasetRowsAnswer",
+                "description": "What to do with rows that are not in force; asked of the owner too. `null` - not answered."
+              }
+            ]
+          },
+          "permitType": {
+            "description": "Code of the permit type; for a permit and a table of a permit.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "registry": {
+            "description": "Code of the registry.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "table": {
+            "description": "Code of the table of the permit type.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "time": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DatasetBaseTime",
+                "description": "One row as it is (also when `null`) or one row for every month in force."
+              }
+            ]
+          }
+        },
+        "type": "object"
+      },
+      "DatasetBaseTime": {
+        "enum": [
+          "AsIs",
+          "EachMonth",
+          null
+        ]
+      },
       "DatasetCalcSubject": {
         "description": "Потік розрахунку для джерела «зовнішній розрахунок» (вибір у редакторі й перевірка опису).",
         "properties": {
@@ -12635,6 +13157,22 @@
           "Info",
           "Warning",
           "Error"
+        ]
+      },
+      "DatasetGasLevel": {
+        "enum": [
+          "Flow",
+          "Variant",
+          "Component",
+          null
+        ]
+      },
+      "DatasetInForceDay": {
+        "enum": [
+          "Today",
+          "Date",
+          "Range",
+          null
         ]
       },
       "DatasetJoinCardinality": {
@@ -13007,6 +13545,13 @@
         ],
         "type": "object"
       },
+      "DatasetRowsAnswer": {
+        "enum": [
+          "LeaveOut",
+          "Show",
+          null
+        ]
+      },
       "DatasetSourceColumn": {
         "description": "Колонка стабільної вʼюхи-джерела.",
         "properties": {
@@ -13079,6 +13624,17 @@
       "DatasetSourceSpec": {
         "description": "Джерело набору.",
         "properties": {
+          "base": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DatasetBaseSpec",
+                "description": "F399: what a source of the shapes permit, table of a permit, registry and gas composition starts from; `null` for the others. A description without\nit is read as before."
+              }
+            ]
+          },
           "calcSubjectCode": {
             "description": "Для ReportDatasetSourceShape.CalcSubject: код потоку розрахунку, вʼюха `rpt.cs_&lt;Код&gt;`; тоді\nTemplateCode, SheetCode, TableCode порожні. Для решти форм —\n`null`. Необовʼязкове поле: описи без нього (до integ-calc-pi-3) читаються як раніше.",
             "type": [
@@ -13684,6 +14240,25 @@
         ],
         "type": "object"
       },
+      "DescribeCatalogueRequest": {
+        "description": "Addresses to describe.",
+        "properties": {
+          "addresses": {
+            "description": "1 to 50 addresses.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "addresses"
+        ],
+        "type": "object"
+      },
       "DiagnosticInfo": {
         "description": "Проблема публікації у відповіді API.",
         "properties": {
@@ -14043,6 +14618,36 @@
         },
         "required": [
           "documentId"
+        ],
+        "type": "object"
+      },
+      "DocumentInPlaceOf": {
+        "description": "In whose place the reader works in the document.",
+        "properties": {
+          "lastDay": {
+            "description": "Last day, included, in the time zone of the project.",
+            "format": "date",
+            "type": "string"
+          },
+          "mayApprove": {
+            "description": "The reader may approve as well.",
+            "type": "boolean"
+          },
+          "ownerDisplayName": {
+            "description": "Name of the owner.",
+            "type": "string"
+          },
+          "standInId": {
+            "description": "The entry.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "standInId",
+          "ownerDisplayName",
+          "lastDay",
+          "mayApprove"
         ],
         "type": "object"
       },
@@ -14836,6 +15441,17 @@
             "format": "int64",
             "type": "integer"
           },
+          "inPlaceOf": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DocumentInPlaceOf",
+                "description": "The reader works in this document in place of its owner today; `null` - no. Only the card."
+              }
+            ]
+          },
           "issuesAtLeast": {
             "description": "The number `errorCount + warningCount` is «at least»: the source document or the results changed after the last check, or the\nsource changed after an approval; the document's Issues panel shows all of it. `null` — no number. Only the list.",
             "type": [
@@ -14859,7 +15475,7 @@
             ]
           },
           "myAccess": {
-            "description": "✎ P-1129-ACCESS: за що читач бачить документ — `Owner`, `ViewAll`, `Participant` (передачі) або `Role`\n(Legacy). Клієнт бере з нього: роль у чужому документі режиму власника прав не дає. Лише картка.",
+            "description": "✎ P-1129-ACCESS: за що читач бачить документ — `Owner`, `ViewAll`, `Participant` (передачі), `StandIn` (у дні заміни власника) або `Role`\n(Legacy). Клієнт бере з нього: роль у чужому документі режиму власника прав не дає. Лише картка.",
             "type": [
               "null",
               "string"
@@ -16289,7 +16905,8 @@
           "AssignmentExpired",
           "NotAssignedToYou",
           "RowLocked",
-          "DependentMonthsLocked"
+          "DependentMonthsLocked",
+          "StandInMayNotReopenApproved"
         ]
       },
       "EditTableDiscussionMessageRequest": {
@@ -17808,6 +18425,13 @@
             "description": "Назва кейсу.",
             "type": "string"
           },
+          "version": {
+            "description": "Version of the case with all of these, for renaming it (F418).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "versions": {
             "description": "Версії за датою дії.",
             "items": {
@@ -17825,6 +18449,13 @@
       "GasCaseRenameRequest": {
         "description": "Перейменування кейсу (усіх його версій).",
         "properties": {
+          "baseVersion": {
+            "description": "`version` of the case (F418): changed since - `409 ECR-REG-4093 gasCaseChanged`. Without it the last save wins.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "from": {
             "description": "Поточна назва.",
             "type": "string"
@@ -17997,6 +18628,13 @@
             },
             "type": "array"
           },
+          "contentVersion": {
+            "description": "Version of the stream with everything below it, for deleting it (F418).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "group": {
             "description": "Група.",
             "format": "int32",
@@ -18048,6 +18686,13 @@
             "description": "Id потоку.",
             "format": "int32",
             "type": "integer"
+          },
+          "version": {
+            "description": "Version of the attributes, for changing them (F418).",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -18204,6 +18849,13 @@
       "GasStreamRequest": {
         "description": "Атрибути потоку.",
         "properties": {
+          "baseVersion": {
+            "description": "`version` of the stream (F418): changed since - `409 ECR-REG-4093 gasStreamChanged`. Without it the last save wins.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "group": {
             "description": "Група.",
             "format": "int32",
@@ -18456,6 +19108,13 @@
               "string"
             ]
           },
+          "version": {
+            "description": "Version of this composition, for changing and deleting it (F418).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "z": {
             "description": "Стисливість.",
             "format": "decimal",
@@ -18487,6 +19146,13 @@
       "GasVersionUpdateRequest": {
         "description": "Зміна версії.",
         "properties": {
+          "baseVersion": {
+            "description": "`version` of the composition (F418): changed since - `409 ECR-REG-4093 gasVersionChanged`. Without it the last save wins.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "components": {
             "description": "Компоненти (повний склад версії).",
             "items": {
@@ -24539,6 +25205,93 @@
         ],
         "type": "object"
       },
+      "MyStandInProjectDto": {
+        "description": "A project where the reader may set somebody in their own place.",
+        "properties": {
+          "documentCount": {
+            "description": "How many documents the reader owns there.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "projectCode": {
+            "description": "Code.",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Project.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "today": {
+            "description": "Today in its time zone.",
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "projectCode",
+          "today",
+          "documentCount"
+        ],
+        "type": "object"
+      },
+      "MyStandInsDto": {
+        "description": "What concerns the reader.",
+        "properties": {
+          "byMe": {
+            "description": "In whose place the reader works now or will work.",
+            "items": {
+              "$ref": "#/components/schemas/OwnerStandInDto"
+            },
+            "type": "array"
+          },
+          "byMePart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "The same of ByMe."
+              }
+            ]
+          },
+          "forMe": {
+            "description": "Who works, will work or worked in place of the reader.",
+            "items": {
+              "$ref": "#/components/schemas/OwnerStandInDto"
+            },
+            "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "There are more entries ForMe than are given."
+              }
+            ]
+          },
+          "projects": {
+            "description": "Where the reader may set somebody in their own place.",
+            "items": {
+              "$ref": "#/components/schemas/MyStandInProjectDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "projects",
+          "forMe",
+          "byMe",
+          "part",
+          "byMePart"
+        ],
+        "type": "object"
+      },
       "NaeAfImportReport": {
         "description": "Result of `POST /api/v1/nae-tree/af-import`.",
         "properties": {
@@ -25149,7 +25902,8 @@
           "PeriodGraceStarted",
           "SheetSubmitted",
           "SheetReturned",
-          "SheetApproved"
+          "SheetApproved",
+          "OwnerStandInChanged"
         ]
       },
       "NotificationMailAudience": {
@@ -25631,6 +26385,171 @@
           "children"
         ],
         "type": "object"
+      },
+      "OwnerStandInDocumentDto": {
+        "description": "A document chosen in an entry.",
+        "properties": {
+          "businessKey": {
+            "description": "Its key.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Document.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "businessKey"
+        ],
+        "type": "object"
+      },
+      "OwnerStandInDto": {
+        "description": "One person works for some days in the documents of one owner in their place.",
+        "properties": {
+          "allDocuments": {
+            "description": "All documents of the owner, those that come later too.",
+            "type": "boolean"
+          },
+          "canChange": {
+            "description": "The reader may change it.",
+            "type": "boolean"
+          },
+          "canEnd": {
+            "description": "The reader may end it.",
+            "type": "boolean"
+          },
+          "createdByDisplayName": {
+            "description": "Who made it.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documents": {
+            "description": "The chosen documents that still belong to the owner; empty for all.",
+            "items": {
+              "$ref": "#/components/schemas/OwnerStandInDocumentDto"
+            },
+            "type": "array"
+          },
+          "endedAt": {
+            "description": "When it was ended before the last day, UTC.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "endedByDisplayName": {
+            "description": "Who ended it.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstDay": {
+            "description": "First day, included, in the time zone of the project.",
+            "format": "date",
+            "type": "string"
+          },
+          "id": {
+            "description": "Entry.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "lastDay": {
+            "description": "Last day, included.",
+            "format": "date",
+            "type": "string"
+          },
+          "mayApprove": {
+            "description": "The person may approve as well.",
+            "type": "boolean"
+          },
+          "ownerDisplayName": {
+            "description": "Name of the owner.",
+            "type": "string"
+          },
+          "ownerDocumentCount": {
+            "description": "How many documents the owner has in the project now; `null` - for a person who works only in the chosen ones.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "ownerUserId": {
+            "description": "Owner.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "projectCode": {
+            "description": "Code of the project.",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Project.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "standInDisplayName": {
+            "description": "Name of that person.",
+            "type": "string"
+          },
+          "standInIsActive": {
+            "description": "`false` - the account of that person is off.",
+            "type": "boolean"
+          },
+          "standInUserId": {
+            "description": "Who works in place of the owner.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/OwnerStandInState",
+            "description": "Where the entry is in time."
+          },
+          "version": {
+            "description": "Version for a change.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "projectCode",
+          "ownerUserId",
+          "ownerDisplayName",
+          "standInUserId",
+          "standInDisplayName",
+          "standInIsActive",
+          "firstDay",
+          "lastDay",
+          "allDocuments",
+          "documents",
+          "ownerDocumentCount",
+          "mayApprove",
+          "state",
+          "createdByDisplayName",
+          "endedAt",
+          "endedByDisplayName",
+          "canChange",
+          "canEnd",
+          "version"
+        ],
+        "type": "object"
+      },
+      "OwnerStandInState": {
+        "description": "Where an entry is in time, by the days of its project.",
+        "enum": [
+          "Planned",
+          "OnNow",
+          "Ended",
+          "EndedEarly",
+          "Cancelled"
+        ]
       },
       "PagedResultOfBindingRowDto": {
         "description": "Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —\nперевіряється архітектурним тестом.",
@@ -31189,6 +32108,69 @@
         ],
         "type": "object"
       },
+      "ProjectStandInsDto": {
+        "description": "The entries of a project that the reader may see.",
+        "properties": {
+          "canSet": {
+            "description": "The reader may set somebody here, for one of Owners.",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "Entries: those that are not over first.",
+            "items": {
+              "$ref": "#/components/schemas/OwnerStandInDto"
+            },
+            "type": "array"
+          },
+          "managesAll": {
+            "description": "The reader does it for every owner of the project, not only for their own documents.",
+            "type": "boolean"
+          },
+          "ownerGetsLetter": {
+            "description": "The owner gets a letter when somebody else sets, changes or ends an entry.",
+            "type": "boolean"
+          },
+          "owners": {
+            "description": "For whom the reader may set somebody.",
+            "items": {
+              "$ref": "#/components/schemas/StandInOwnerDto"
+            },
+            "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "There are more than is given."
+              }
+            ]
+          },
+          "projectId": {
+            "description": "Project.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "today": {
+            "description": "Today in the time zone of the project.",
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "today",
+          "canSet",
+          "managesAll",
+          "ownerGetsLetter",
+          "owners",
+          "items",
+          "part"
+        ],
+        "type": "object"
+      },
       "ProjectStatus": {
         "description": "Стан проєкту: `Draft → Active → Archived`.",
         "enum": [
@@ -34220,6 +35202,13 @@
             "description": "Чи записано зміни.",
             "type": "boolean"
           },
+          "baseVersions": {
+            "description": "Only from the check (`dryRun`): the versions of the records the file leads to. Applying the file sends it back as `baseVersions`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "changedFields": {
             "description": "Codes of every field the file changes in existing records, also of the changes not shown in `Changes`.",
             "items": {
@@ -34237,6 +35226,13 @@
           "changesTruncated": {
             "description": "Змін більше, ніж показано в `Changes` (Y5-07).",
             "type": "boolean"
+          },
+          "conflicts": {
+            "description": "Rows that were left out because somebody else changed, created or deleted their record after the check of the file (F404). They do not stop the other\nrows, unlike `Errors`.",
+            "items": {
+              "$ref": "#/components/schemas/RegistryEntryImportError"
+            },
+            "type": "array"
           },
           "errors": {
             "description": "Відхилені рядки; є хоч один — не застосовано нічого.",
@@ -34979,8 +35975,14 @@
         "type": "object"
       },
       "RegistryImportPreview": {
-        "description": "What a preview shows.",
+        "description": "What a preview shows. `BaseVersion` goes back with the apply: it says which stored rows the person has seen (F418).",
         "properties": {
+          "baseVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "canApply": {
             "type": "boolean"
           },
@@ -35465,6 +36467,45 @@
           "Deactivate",
           "Ignore"
         ]
+      },
+      "RegistryNoteDto": {
+        "description": "How numbers of a table came about that were given all the same: the entry that owns the rows is not in force, or none is chosen.",
+        "properties": {
+          "note": {
+            "description": "Which one: `RegistryNote`.",
+            "type": "string"
+          },
+          "periodKey": {
+            "description": "The month.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rows": {
+            "description": "How many rows of the table it is about.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sheetCopyId": {
+            "description": "Copy of the sheet; `null` — the original.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "tableCode": {
+            "description": "Table.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "periodKey",
+          "note",
+          "tableCode",
+          "sheetCopyId",
+          "rows"
+        ],
+        "type": "object"
       },
       "RegistryRelationDto": {
         "description": "Зв'язок довідника з іншим довідником (`ФВ-8.4`).",
@@ -36982,7 +38023,11 @@
           "Wide",
           "MonthRows",
           "PermitFact",
-          "CalcSubject"
+          "CalcSubject",
+          "Permit",
+          "PermitTable",
+          "Registry",
+          "GasComposition"
         ]
       },
       "ReportDatasetSpec": {
@@ -40969,6 +42014,16 @@
           },
           "missing": {
             "description": "Обов'язкові поля, яких бракує (для `missingInputs`).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "notes": {
+            "description": "What a run would tell about numbers it gives all the same (`RegistryNote`): the permit of the row is not in\nforce, nothing is chosen, there is no such row; `null` - nothing.",
             "items": {
               "type": "string"
             },
@@ -45776,6 +46831,36 @@
           "columnCodes",
           "parts",
           "cells"
+        ],
+        "type": "object"
+      },
+      "StandInOwnerDto": {
+        "description": "An owner for whom the reader may set a person.",
+        "properties": {
+          "canAllowApproval": {
+            "description": "The reader may let the person approve as well: the owner, or who may approve in the whole project; otherwise the page says who can.",
+            "type": "boolean"
+          },
+          "displayName": {
+            "description": "Name.",
+            "type": "string"
+          },
+          "documentCount": {
+            "description": "How many documents the owner has in the project.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "userId": {
+            "description": "Owner.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "userId",
+          "displayName",
+          "documentCount",
+          "canAllowApproval"
         ],
         "type": "object"
       },
@@ -53852,6 +54937,13 @@
             "description": "Стан до дії (`DocumentStatus`).",
             "type": "string"
           },
+          "inPlaceOfDisplayName": {
+            "description": "The owner of the document in whose place it was done; `null` - by an own right.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "olderOmitted": {
             "description": "Only `year=true`, on the last (oldest) event of an answer that was cut: `true` - the year has older events that did not\nfit; `null` - nothing is missing. The client asks for a month by itself only then.",
             "type": [
@@ -53961,6 +55053,13 @@
           "fromStatus": {
             "description": "Стан до дії.",
             "type": "string"
+          },
+          "inPlaceOfDisplayName": {
+            "description": "The owner of the document in whose place it was done; `null` - by an own right.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "periodKey": {
             "description": "Звітний період.",
@@ -59070,6 +60169,211 @@
         "summary": "✎ campaign-attention (B1/B2/B4): кампанія ПО ДОКУМЕНТАХ усіх проєктів періоду — підсумки, проєкти й сторінка рядків\n«спершу найгірші». Право `Report.ViewCampaign`.",
         "tags": [
           "Campaign"
+        ]
+      }
+    },
+    "/api/v1/catalogue": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Part of a code or of a name in any language, 200 characters at most.",
+            "in": "query",
+            "name": "text",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`table`, `registry`, `permit`, `permitTable`, `gas`, `pi` or `result`; empty - all.",
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`nextCursor` of the page before.",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Things on the page, 1..500 (50 by default).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CataloguePageDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CataloguePageDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CataloguePageDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Tables of templates, registries, permits and their tables, gas composition, PI calculations, results of methodologies, page by page, by\naddress. Rights: `Calculation.View` or `ReportDataset.View`; what the caller may not see is only counted.",
+        "tags": [
+          "SystemCatalogue"
+        ]
+      }
+    },
+    "/api/v1/catalogue/describe": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescribeCatalogueRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescribeCatalogueRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescribeCatalogueRequest"
+              }
+            }
+          },
+          "description": "Addresses, 1 to 50.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogueDescriptionDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogueDescriptionDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogueDescriptionDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Fields and links of 1 to 50 things, in the order asked. An address that has nothing, or nothing the caller may see, comes back with\n`found = false`. Changes nothing. Rights as for the list.",
+        "tags": [
+          "SystemCatalogue"
         ]
       }
     },
@@ -76021,6 +77325,14 @@
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": "integer"
             }
+          },
+          {
+            "description": "`contentVersion` of the stream (F418): changed by someone else since - `409 ECR-REG-4093`. Without it what was changed is deleted too.",
+            "in": "query",
+            "name": "baseVersion",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -76634,6 +77946,14 @@
               "format": "int64",
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": "integer"
+            }
+          },
+          {
+            "description": "`version` of the composition (F418): changed by someone else since - `409 ECR-REG-4093`. Without it what was changed is deleted too.",
+            "in": "query",
+            "name": "baseVersion",
+            "schema": {
+              "type": "string"
             }
           }
         ],
@@ -78785,6 +80105,36 @@
         "summary": "Аркуші, повернені на доопрацювання — відхилені погоджувачем (`Rejected`) або повернені в роботу\n(`Draft`, остання подія — `Reopen`, не самим викликачем; відкликання автором — ні), над якими працює\nпоточний користувач: власник документа, учасник із наданням ≥ `Write` на аркуш або останній подавач із правом\nписати в аркуш; проєкт не заборонений, аркуш видимий йому. Повторне подання прибирає аркуш із переліку.\nНайдавніші повернення першими; без імен схованого.",
         "tags": [
           "MeReturnedSheets"
+        ]
+      }
+    },
+    "/api/v1/me/stand-ins": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStandInsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStandInsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStandInsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Who works in place of the reader, and in whose place the reader works.",
+        "tags": [
+          "OwnerStandIns"
         ]
       }
     },
@@ -92264,6 +93614,347 @@
         ]
       }
     },
+    "/api/v1/projects/{projectId}/stand-ins": {
+      "get": {
+        "description": "`403` - the reader neither owns documents here nor manages the project.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStandInsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStandInsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStandInsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "The entries of the project: all for who manages it, their own for an owner.",
+        "tags": [
+          "OwnerStandIns"
+        ]
+      },
+      "post": {
+        "description": "`403` - not for this owner, or the approval may be allowed only by the owner or who may approve in the whole project; `409` - another\nperson works in these documents on these days; `422` - the days, the documents or the people do not fit.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOwnerStandInRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOwnerStandInRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOwnerStandInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Sets a person in place of an owner.",
+        "tags": [
+          "OwnerStandIns"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectId}/stand-ins/candidates": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ownerUserId",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditAssignmentCandidatesDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditAssignmentCandidatesDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditAssignmentCandidatesDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "People who may be set, by a part of the name (at least 2 characters, at most 20 people; names only).",
+        "tags": [
+          "OwnerStandIns"
+        ]
+      }
+    },
     "/api/v1/projects/{projectId}/unarchive": {
       "delete": {
         "description": "Права — як у `POST`. `409 ECR-PRD-0409`: `unarchiveNotPending` (нічого не поставлено),\n`unarchiveCancelTooLate` (нічне обслуговування вже почалось); `404` — проєкт невидимий.",
@@ -94122,11 +95813,24 @@
           "content": {
             "multipart/form-data": {
               "schema": {
-                "properties": {
-                  "file": {
-                    "$ref": "#/components/schemas/IFormFile"
+                "allOf": [
+                  {
+                    "properties": {
+                      "file": {
+                        "$ref": "#/components/schemas/IFormFile"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "baseVersions": {
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
                   }
-                },
+                ],
                 "type": "object"
               }
             }
@@ -105738,6 +107442,231 @@
         ]
       }
     },
+    "/api/v1/stand-ins/{id}": {
+      "put": {
+        "description": "`403`, `422` - as for a new one; `409` - it is over, was changed meanwhile, or another person works there then.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeOwnerStandInRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeOwnerStandInRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeOwnerStandInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Changes the days, the documents or the approval of an entry that is not over.",
+        "tags": [
+          "OwnerStandIns"
+        ]
+      }
+    },
+    "/api/v1/stand-ins/{id}/end": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Ends an entry now; one that is over already stays as it is.",
+        "tags": [
+          "OwnerStandIns"
+        ]
+      }
+    },
     "/api/v1/tables/{tableDefId}/cell-binding-support": {
       "get": {
         "description": "The table does not exist or was deleted: `404 ECR-INT-0405` (`table`).",
@@ -114574,6 +116503,9 @@
       "name": "NotificationRules"
     },
     {
+      "name": "OwnerStandIns"
+    },
+    {
       "name": "Periods"
     },
     {
@@ -114707,6 +116639,9 @@
     },
     {
       "name": "SourceViews"
+    },
+    {
+      "name": "SystemCatalogue"
     },
     {
       "name": "SystemHealth"

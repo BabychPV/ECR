@@ -209,7 +209,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.split.nothing', N'en', N'This period is not shared by permits — there is nothing to split.', 1),
     (N'permits.split.why', N'en', N'This row changed permit on {date}, so {month} is reported in two parts — one per permit. Enter both parts yourself; ECR does not divide the value by days.', 1),
     (N'permits.split.part', N'en', N'Part {part}', 1),
-    (N'permits.split.partDays', N'en', N'{days} ({count} days)', 1),
+    (N'permits.split.partDays', N'en', N'{days} ({count} {count|day|days})', 1),
     (N'permits.split.notNumber', N'en', N'Enter a number', 1),
     (N'permits.split.typed', N'en', N'You typed one value, {value}, and it was not saved. Enter how much of it belongs to each permit.', 1),
     (N'permits.split.was', N'en', N'It held one value, {value} — it is pre-filled in part A; move part of it to B.', 1),

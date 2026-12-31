@@ -61,7 +61,7 @@ public static class SourceDocumentNames
 
         var projects = await access.DocumentProjectIdsAsync(seen, ct).ConfigureAwait(false);
         var viewed = projects.Where(d => PermissionCheck.IsGrantedIn(profile, Permission, d.Value)).Select(d => d.Key).ToHashSet();
-        if (profile.HasDocumentParticipations)
+        if (profile.HasDocumentsOfOthers)
         {
             long[] rest = [.. projects.Where(d => !viewed.Contains(d.Key) && !profile.DeniesProject(d.Value)).Select(d => d.Key)];
             if (rest.Length > 0)

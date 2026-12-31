@@ -1098,6 +1098,12 @@ public sealed class DocumentStore(
             // ✎ D-443: документи, відкриті наданням учасника, — ПІДЗАПИТОМ у тому самому запиті (0 нових звернень),
             // поза проєктами з забороною ролі. Без учасника — рівно попередній запит (гілка нижче).
             var participated = EditAssignmentFactsReader.ParticipatedDocuments(db, participation.UserId, participation.AsOfUtc);
+            if (participation.StandInDocumentIds is { Count: > 0 } standIns)
+            {
+                var inPlace = standIns.ToArray();
+                participated = participated.Union(db.Documents.Where(d => inPlace.Contains(d.Id)).Select(d => d.Id));
+            }
+
             participatedQuery = participated;
             var denied = participation.DeniedProjectIds.ToArray();
             documents = owned is null

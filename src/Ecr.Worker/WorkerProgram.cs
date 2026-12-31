@@ -288,6 +288,8 @@ internal static partial class WorkerProgram
     /// <c>appsettings.{Environment}.json</c> Api — з <c>Jobs:Queue:Mode = Quartz</c>, телеметрією й
     /// <c>Calculations:*</c> Api. Їх прибрано: решта типових джерел (змінні оточення, логування)
     /// лишається, конфігурація воркера — лише його файл і <c>ECR_</c>.
+    /// F429: the sections of the recalculation (<see cref="WorkerSharedDefaults"/>) come from the same file at build time, not from the folder:
+    /// a key that only the Api had left the worker at a fallback (one month per claim) that nobody saw.
     /// ⛔ R5-U1/U1-07 (аудит 2026-10-09): і файл майданчика — той самий
     /// <c>%ProgramData%\ECR\config\appsettings.Production.json</c>, що читає Api (runbook §2: «налаштування
     /// майданчика редагуйте тут»). Без нього <c>Database:*</c> і <c>Calculations:*</c>, задані там, діяли
@@ -312,6 +314,8 @@ internal static partial class WorkerProgram
             builder.Configuration.Sources.Remove(apiFile);
         }
 
+        // F429: below every other source, so that whatever the file of the worker, the site or a variable says stays stronger.
+        builder.Configuration.Sources.Insert(0, WorkerSharedDefaults.Source());
         builder.Configuration.AddJsonFile(SettingsFile, optional: true, reloadOnChange: false);
         builder.Configuration.AddJsonFile(
             SiteSettingsPath(commonApplicationData ?? Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData)),

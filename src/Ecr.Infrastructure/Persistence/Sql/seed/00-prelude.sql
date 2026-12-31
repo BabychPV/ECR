@@ -3068,7 +3068,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'document.header.lookupEmpty', N'ru', N'В справочнике нет записей'),
     (N'document.restoreEdits.title', N'ru', N'Несохранённые изменения остались в этом браузере'),
     (N'document.restoreEdits.text', N'ru', N'Изменений, не дошедших до сервера: {count}. Восстановите их в листе или отбросьте.'),
-    (N'document.restoreEdits.partial', N'ru', N'Удалось сохранить лишь {count} из {total} изменений; остальные придётся ввести заново.'),
+    (N'document.restoreEdits.partial', N'ru', N'Удалось сохранить лишь {count} из {total} {total|изменения|изменений}; остальные придётся ввести заново.'),
     (N'document.restoreEdits.apply', N'ru', N'Восстановить изменения'),
     (N'document.restoreEdits.discard', N'ru', N'Отбросить'),
     (N'document.restoreEdits.applied', N'ru', N'Восстановлено изменений: {count}'),

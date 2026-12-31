@@ -363,7 +363,8 @@ public abstract partial class MonthMirrorTestsBase
     /// <summary>A yearly document with tables of January, October and November, opened as its page opens it.</summary>
     private protected async Task OnYearlyPageAsync(
         int[] approved, Func<Scenario, EcrApiFactory, HttpClient, YearlyPage, Task> act, string? requiredColumn = null, bool databaseQueue = false,
-        Func<Scenario, Task>? beforeStart = null, Func<Scenario, Action<IServiceCollection>>? services = null, bool cachesStay = false)
+        Func<Scenario, Task>? beforeStart = null, Func<Scenario, Action<IServiceCollection>>? services = null, bool cachesStay = false,
+        TemplateLayout layout = TemplateLayout.YearWithMonthColumns, bool setting = false)
     {
         var s = await ArrangeAsync(instanceMonths: [1, 10, 11]).ConfigureAwait(false);
         try
@@ -371,7 +372,7 @@ public abstract partial class MonthMirrorTestsBase
             await using (var db = s.Builder.CreateContext())
             {
                 await db.TemplateVersions.Where(v => v.Id == s.Doc.TemplateVersionId)
-                    .ExecuteUpdateAsync(u => u.SetProperty(v => v.Layout, TemplateLayout.YearWithMonthColumns)).ConfigureAwait(false);
+                    .ExecuteUpdateAsync(u => u.SetProperty(v => v.Layout, layout)).ConfigureAwait(false);
                 if (requiredColumn is not null)
                 {
                     var column = s.ColumnIds[requiredColumn];
@@ -391,12 +392,12 @@ public abstract partial class MonthMirrorTestsBase
                 await ApproveAsync(s, month, markIsKnown: true).ConfigureAwait(false);
             }
 
-            var (app, client) = await BootAsync(s, flag: false, measured: true, databaseQueue, services?.Invoke(s), cachesStay).ConfigureAwait(false);
+            var (app, client) = await BootAsync(s, setting, measured: true, databaseQueue, services?.Invoke(s), cachesStay).ConfigureAwait(false);
             using var _ = app;
             using var __ = client;
 
             var card = JsonDocument.Parse(await ReadAsync(client, $"/api/v1/documents/{s.Doc.DocumentId}?periodKey={Oct}").ConfigureAwait(false));
-            Assert.Equal(nameof(TemplateLayout.YearWithMonthColumns), card.RootElement.GetProperty("templateLayout").GetString());
+            Assert.Equal(layout.ToString(), card.RootElement.GetProperty("templateLayout").GetString());
             var tables = JsonDocument.Parse(
                 await ReadAsync(client, $"/api/v1/documents/{s.Doc.DocumentId}/tables?periodKey={Jan}").ConfigureAwait(false));
             var table = tables.RootElement.EnumerateArray().Single(t => t.GetProperty("tableDefId").GetInt32() == s.Doc.TableDefId);

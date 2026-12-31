@@ -50,6 +50,8 @@ import { MaintenanceBanner } from '@/features/maintenance/MaintenanceBanner';
 // ⚠ «My tasks» і «Справка» — один лінивий компонент (`HeaderLaunchers.tsx`, бюджет `D-132`).
 const HeaderLaunchers = lazyWithReload(async () => ({ default: (await import('./HeaderLaunchers')).HeaderLaunchers }));
 // ✎ debt-1109 x8: кнопка палітри (Ctrl+K) — теж лінивим чанком; після #792 DocumentPage знову вийшов за 250 КБ.
+const StandInMenuItem = lazyWithReload(async () => ({ default: (await import('@/features/standIns/StandInMenuItem')).StandInMenuItem }));
+const MyStandInsDialog = lazyWithReload(async () => ({ default: (await import('@/features/standIns/MyStandInsDialog')).MyStandInsDialog }));
 const SearchLauncher = lazyWithReload(async () => ({ default: (await import('@/features/search/SearchLauncher')).SearchLauncher }));
 import { useSession } from '@/shared/session/useSession';
 import { isCatalogResolved, language, loadCatalog, loginChosenLanguage, t } from '@/shared/i18n';
@@ -363,6 +365,12 @@ export function AppLayout(): JSX.Element {
   // профілю (`ru`) — тоді вибір на логіні, що збігається з профілем, не позначав ключ, і значення
   // налаштувань перекривало його. Дубль запису відсікає `PreferenceSync.changed` (`known`).
   const loginChoice = loginChosenLanguage();
+  const [standInsOpen, setStandInsOpen] = useState(false);
+  // The menu that opened the dialog is already closed, so the focus is put back on its button here.
+  const closeStandIns = (): void => {
+    setStandInsOpen(false);
+    window.setTimeout(() => document.querySelector('.ecr-user-name')?.closest('button')?.focus(), 0);
+  };
   const [languageKnown, setLanguageKnown] = useState(false);
   const languageSettled = useCallback(() => setLanguageKnown(true), []);
   const [waited, setWaited] = useState(false);
@@ -593,7 +601,22 @@ export function AppLayout(): JSX.Element {
                   </Suspense>
                 </>
               )}
-              <UserMenu userName={me.userName ?? '—'} changePasswordPath={routes.changePassword.path} />
+              <UserMenu
+                userName={me.userName ?? '—'}
+                changePasswordPath={routes.changePassword.path}
+                items={
+                  me.isSimulation ? null : (
+                    <Suspense fallback={null}>
+                      <StandInMenuItem onOpen={() => setStandInsOpen(true)} />
+                    </Suspense>
+                  )
+                }
+              />
+              {standInsOpen ? (
+                <Suspense fallback={null}>
+                  <MyStandInsDialog userId={me.userId} onClose={closeStandIns} />
+                </Suspense>
+              ) : null}
             </Group>
           </Group>
         </AppShell.Header>

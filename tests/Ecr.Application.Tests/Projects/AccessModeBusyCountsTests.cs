@@ -1,5 +1,6 @@
 // tests/Ecr.Application.Tests/Projects/AccessModeBusyCountsTests.cs
 using Ecr.Application.Common;
+using Ecr.Application.Documents.StandIns;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Projects;
@@ -54,8 +55,10 @@ public sealed class AccessModeBusyCountsTests
         uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<Func<CancellationToken, Task>>()(CancellationToken.None));
 
+        var standIns = Substitute.For<IOwnerStandInStore>();
         var handler = new ChangeDocumentAccessModeHandler(
-            store, access, uow, Substitute.For<IAuditWriter>(), user, Substitute.For<IClock>());
+            store, access, uow, Substitute.For<IAuditWriter>(), user, Substitute.For<IClock>(), standIns,
+            new OwnerStandInEnding(standIns, Substitute.For<IAuditWriter>(), user, Substitute.For<IClock>()));
 
         var error = await Assert.ThrowsAsync<DomainException>(
             () => handler.HandleAsync(ProjectId, DocumentAccessMode.OwnerScoped, CancellationToken.None));

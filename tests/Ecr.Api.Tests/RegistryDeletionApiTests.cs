@@ -707,7 +707,7 @@ public sealed partial class RegistryDeletionApiTests(SqlServerFixture sql)
                   CROSS APPLY (SELECT CASE WHEN l.resource_type = N'OBJECT' THEN CAST(l.resource_associated_entity_id AS int)
                                            ELSE (SELECT TOP (1) p.object_id FROM sys.partitions AS p WHERE p.hobt_id = l.resource_associated_entity_id) END AS object_id) AS o
                  WHERE l.resource_database_id = DB_ID() AND l.request_session_id = {session.ToString(CultureInfo.InvariantCulture)}
-                   AND l.resource_type IN (N'OBJECT', N'KEY', N'PAGE', N'RID', N'HOBT')
+                   AND l.resource_type IN (N'OBJECT', N'KEY', N'PAGE', N'RID', N'HOBT') AND l.resource_subtype = N''
                    AND OBJECT_SCHEMA_NAME(o.object_id) IN (N'calc', N'arc')
                 """;
             var result = new List<string>();

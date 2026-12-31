@@ -721,7 +721,16 @@ Developer/Evaluation-подібному стенді, де ліцензія ці
 оновлення виставте їх знову. Приклад —
 цільовий профіль: сервер застосунку 24 ядра / 32 ГБ ОЗП, SQL Server на
 окремому сервері (це й є типові значення збірки; явно задавати їх треба
-лише тоді, коли профіль сервера інший):
+лише тоді, коли профіль сервера інший).
+F429: решта типових значень перерахунку (`Jobs:Recalculation`, `Recalculation`, `Calculations`, `Collection`)
+вбудована у воркер і збігається з Api; після оновлення нічого не переносити. Щоб змінити таке значення
+для перерахунку, задайте змінну служби `EcrWorker`, а не `EcrApi`.
+**Обидві служби мусять мати однакові значення** ключів, від яких залежать числа: `Collection:MonthColumnRouting`,
+`Calculations:MaxInputCellsPerBinding`, `Calculations:MaxRowEvaluationSteps`,
+`Jobs:Recalculation:LaterMonthsWithoutReadChanges`, `Jobs:Recalculation:CellChangeSkewSeconds` (спільний файл
+`%ProgramData%\ECR\config\appsettings.Production.json` читають обидві; змінну `ECR_…` задавайте обом).
+
+Ключі воркера:
 
 | Ключ (змінна служби) | Значення | Чому |
 |---|---|---|

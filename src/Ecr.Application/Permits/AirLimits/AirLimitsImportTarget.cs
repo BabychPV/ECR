@@ -71,6 +71,11 @@ public sealed class AirLimitsImportTarget(
                     ExternalRegistryGuard.EnsureManualEditAllowed(def);
                 }
 
+                // F418: from here nobody else writes into these tables. In the order of their numbers, before anything is read.
+                await PermitLock.DefinitionsAsync(
+                    registries, plan.CreateReferences.Count > 0 ? [tables.Sources, tables.Substances, tables.Nae] : [tables.Sources, tables.Substances], token)
+                    .ConfigureAwait(false);
+
                 // 1. Missing NAE nodes first: the sources point at them.
                 await CreateNaeAsync(tables, plan, air.NaeRegionForCreate, air.NaeAreaForCreate, token).ConfigureAwait(false);
                 Data.Invalidate();
@@ -78,8 +83,10 @@ public sealed class AirLimitsImportTarget(
                 // 2. The replaced rows (substances first: a source with substances is referenced). ✎ D-569 (P-1123-1): EVERY row of
                 // the permit, in every region / area, plus the confirmed rows of other permits for the same NAE — the plan lists them.
                 var own = permitId.ToString(CultureInfo.InvariantCulture);
-                var keys = plan.Delete.Select(d => d.Key).ToList();
-                var doomed = (await StoredAsync(tables, permitId, air, keys, token).ConfigureAwait(false))
+                var keys = plan.Delete.Select(d => d.Key).Concat(plan.Insert.Select(p => p.Key)).Distinct(StringComparer.Ordinal).ToList();
+                var stored = await StoredAsync(tables, permitId, air, keys, token).ConfigureAwait(false);
+                plan.RequireSame(stored.Select(s => s.Parent));
+                var doomed = stored
                     .Where(s => s.Parent.OwnerKey == own
                                 || plan.Delete.Any(d => d.OwnerKey == s.Parent.OwnerKey && d.Key == s.Parent.Key))
                     .ToList();
@@ -263,9 +270,11 @@ public sealed class AirLimitsImportTarget(
 
             var kids = new List<ExistingChild>();
             var kidIds = new List<long>();
+            var versions = new List<string> { VersionOf(row) };
             foreach (var child in children.Values.Where(c => c.Ref(AirLimitsSchema.Source) == row.Entry.Id))
             {
                 kidIds.Add(child.Entry.Id);
+                versions.Add(VersionOf(child));
                 if (child.Ref(AirLimitsSchema.Substance) is not { } sid || !substanceCodes.TryGetValue(sid, out var code))
                 {
                     continue;
@@ -282,11 +291,19 @@ public sealed class AirLimitsImportTarget(
             }
 
             result.Add(new StoredSource(
-                new ExistingParent(owner.ToString(CultureInfo.InvariantCulture), label, naeCode, values, kids, scope), row.Entry.Id, kidIds));
+                new ExistingParent(owner.ToString(CultureInfo.InvariantCulture), label, naeCode, values, kids, scope, VersionOf(versions)), row.Entry.Id, kidIds));
         }
 
         return result;
     }
+
+    private static string VersionOf(AirRow row)
+        => string.Create(CultureInfo.InvariantCulture, $"{row.Entry.Id}.{row.Version?.Number}");
+
+    /// <summary>One short text for a source and all its substances, whatever their number.</summary>
+    private static string VersionOf(List<string> versions)
+        => Convert.ToHexString(
+            System.Security.Cryptography.SHA256.HashData(Encoding.UTF8.GetBytes(string.Join(';', versions.Order(StringComparer.Ordinal)))), 0, 12);
 
     private static object? ColumnValue(AirRow row, string column)
         => row.Values.TryGetValue(column, out var v) ? (object?)v.Numeric ?? v.Text : null;

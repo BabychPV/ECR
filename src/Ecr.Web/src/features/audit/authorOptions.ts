@@ -44,8 +44,18 @@ export function authorName(row: AuthoredRow): string {
  * migration (`isHumanOrigin`, AN-115). Whoever launched a system change is visible in the tooltip
  * (`cellAuthorHint`) — the journal does not lose whose action it was.
  */
-export function cellAuthorName(row: AuthoredRow & { readonly origin: string; readonly reason?: string | null | undefined }): string {
-  return isHumanCellChange(row) ? authorName(row) : t('audit.systemAuthor');
+export function cellAuthorName(
+  row: AuthoredRow & {
+    readonly origin: string;
+    readonly reason?: string | null | undefined;
+    /** F384: the owner of the document in whose place the person worked then. */
+    readonly inPlaceOfDisplayName?: string | null | undefined;
+  },
+): string {
+  if (!isHumanCellChange(row)) return t('audit.systemAuthor');
+  return row.inPlaceOfDisplayName == null
+    ? authorName(row)
+    : t('standIn.history', { name: authorName(row), owner: row.inPlaceOfDisplayName });
 }
 
 /** Tooltip for the cell change author: the number, and for a system change — also who launched it. */

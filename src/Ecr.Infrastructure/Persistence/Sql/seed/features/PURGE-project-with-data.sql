@@ -14,7 +14,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'projects.purge.irreversible',              N'en', N'This cannot be undone. Everything listed below is deleted permanently; only the security log keeps a summary.', 1),
     (N'projects.purge.documents',                 N'en', N'Documents ({count})', 1),
     (N'projects.purge.noDocuments',               N'en', N'The project has no documents.', 1),
-    (N'projects.purge.documentCells',             N'en', N'{key} · {template} · {cells} cells', 1),
+    (N'projects.purge.documentCells',             N'en', N'{key} · {template} · {cells} {cells|cell|cells}', 1),
     (N'projects.purge.counts',                    N'en', N'Cells: {cells} · calculation results: {results} · calculation runs: {runs} · issues: {issues} · approval events: {events} · sheet states: {states} · submission snapshots: {snapshots} · periods: {periods}', 1),
     (N'projects.purge.months',                    N'en', N'Periods with data: {months}', 1),
     (N'projects.purge.dependants',                N'en', N'Other projects read this one — deletion is blocked:', 1),
@@ -30,7 +30,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'projects.purge.eventMaps',                 N'en', N'Documents of this project have source event maps — deletion is blocked. Remove the maps in Sources first:', 1),
     (N'projects.purge.eventMapsLink',             N'en', N'Open Sources', 1),
     (N'projects.purge.approvedMonths',            N'en', N'Approved periods that will be deleted without reopening: {months}', 1),
-    (N'projects.purge.warning.hse400Tools',       N'en', N'This project is used by the HSE400 template tools (tools/hse400: golden tests, version migration). After deletion they must be pointed at another project or the project re-created.', 1)
+    (N'projects.purge.warning.keptForTools',      N'en', N'This project is marked as not a data source: it is kept for tools or tests. If they still use it, set another project for them after the deletion or create this one again.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -94,9 +94,20 @@ SELECT v.[Key], v.Lang, v.Val
     (N'projects.purge.eventMapsLink',         N'kz', N'Sources ашу'),
     (N'projects.purge.approvedMonths',        N'ru', N'Утверждённые периоды, которые будут удалены без возврата: {months}'),
     (N'projects.purge.approvedMonths',        N'kz', N'Қайтарусыз жойылатын бекітілген кезеңдер: {months}'),
-    (N'projects.purge.warning.hse400Tools',   N'ru', N'Этот проект используют инструменты шаблона HSE400 (tools/hse400: золотые тесты, перенос версии). После удаления их нужно перенастроить на другой проект или создать проект заново.'),
-    (N'projects.purge.warning.hse400Tools',   N'kz', N'Бұл жобаны HSE400 үлгісінің құралдары пайдаланады (tools/hse400: алтын тесттер, нұсқаны көшіру). Жойғаннан кейін оларды басқа жобаға бағыттау немесе жобаны қайта жасау керек.')
+    (N'projects.purge.warning.keptForTools',  N'ru', N'Этот проект отмечен как «не источник данных»: его держат для инструментов или тестов. Если они ещё им пользуются, после удаления укажите для них другой проект или создайте этот заново.'),
+    (N'projects.purge.warning.keptForTools',  N'kz', N'Бұл жоба «дереккөз емес» деп белгіленген: ол құралдар немесе тесттер үшін сақталады. Олар оны әлі пайдаланса, жойғаннан кейін оларға басқа жобаны көрсетіңіз немесе осы жобаны қайта жасаңыз.')
        ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+
+-- The warning named one template and its scripts: its key and text are general now (projects.purge.warning.keptForTools).
+INSERT INTO #UiRemoved ([Key], Lang, OldVal)
+SELECT v.[Key], v.Lang, v.OldVal
+  FROM (VALUES
+    (N'projects.purge.warning.hse400Tools', N'en', N'This project is used by the HSE400 template tools (tools/hse400: golden tests, version migration). After deletion they must be pointed at another project or the project re-created.'),
+    (N'projects.purge.warning.hse400Tools', N'ru', N'Этот проект используют инструменты шаблона HSE400 (tools/hse400: золотые тесты, перенос версии). После удаления их нужно перенастроить на другой проект или создать проект заново.'),
+    (N'projects.purge.warning.hse400Tools', N'kz', N'Бұл жобаны HSE400 үлгісінің құралдары пайдаланады (tools/hse400: алтын тесттер, нұсқаны көшіру). Жойғаннан кейін оларды басқа жобаға бағыттау немесе жобаны қайта жасау керек.')
+       ) AS v ([Key], Lang, OldVal)
 OPTION (RECOMPILE);
 GO
 -- COLL:purge-project ── кінець секції ──

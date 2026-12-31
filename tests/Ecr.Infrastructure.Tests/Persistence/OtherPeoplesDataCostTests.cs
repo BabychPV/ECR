@@ -258,9 +258,12 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
     [InlineData("doc.Document", "IX_Document_Template", "TemplateId,ProjectId", "")]
     [InlineData("doc.DocumentSheet", "IX_DocumentSheet_Document", "DocumentId", "")]
     [InlineData("ext.RowWindowValue", "IX_RowWindowValue_Map", "RowWindowMapId", "")]
+    [InlineData("ext.RowWindowValue", "IX_RowWindowValue_Instance", "PeriodKey,TableInstanceId", "")]
+    [InlineData("doc.PermitSegment", "IX_PermitSegment_Entry", "RegistryEntryId", "")]
     [InlineData("wf.ApprovalState", "IX_ApprovalState_NotApproved", "DocumentId,PeriodKey,SheetDefId", "([Status] IN ((0), (1), (3)))")]
     [InlineData("wf.ApprovalState", "IX_ApprovalState_WithoutBindings", "SheetDefId,DocumentId,PeriodKey", "([Status]=(2) AND [ApprovedBindingSetId] IS NULL)")]
     [InlineData("calc.CalculationRun", "IX_CalculationRun_CurrentMonth", "PeriodKey,ProjectId,DocumentId,CalcSubjectId", "([Status]='Current')")]
+    [InlineData("calc.CalculationRun", "IX_CalculationRun_Month", "ProjectId,PeriodKey,DocumentId", "")]
     [InlineData("aud.SecurityEvent", "IX_SecurityEvent_Document", "EventType,ChangedAt", "([EventType] IN (N'DocumentDeleted', N'DocumentKeyChanged', N'DocumentVersionMigrated'))")]
     [InlineData("arc.AuditSecurityEvent", "IX_SecurityEvent_Document", "EventType,ChangedAt", "([EventType] IN (N'DocumentDeleted', N'DocumentKeyChanged', N'DocumentVersionMigrated'))")]
     [Trait("Finding", "H08")]
@@ -344,6 +347,86 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
                 ]));
     }
 
+    /// <summary>The hourly run leaves the record of every former reading of a window behind. The look for emptied cells does not read these.</summary>
+    /// <remarks>Mutation: seek PK_RowWindowValue instead of the index of the current records.</remarks>
+    [Fact]
+    [Trait("Finding", "F401")]
+    public async Task The_hourly_look_for_emptied_cells_does_not_cost_the_former_readings()
+    {
+        await using var w = await WindowsAsync();
+        await WindowValuesAsync(w.Db, 100, map: 1_000_001, w.Doc.PeriodKey.Value);
+        await CompareAsync(
+            w, "ext.RowWindowValue", 100, 19_900, true,
+            n => WindowValuesAsync(w.Db, n, map: 1_000_002, w.Doc.PeriodKey.Value, current: false),
+            () => EmptiedWindowCells.TablesAsync(w.Db, false, 100, DateTime.UtcNow, null, CancellationToken.None),
+            count: () => PagesOfTableAsync(
+                w.Db, "RowWindowValue", EmptiedWindowCells.TablesSql,
+                [
+                    .. EmptiedWindowCells.Shared(false).Cast<SqlParameter>(), new("@take", SqlDbType.Int) { Value = 100 },
+                    new("@now", SqlDbType.DateTime2) { Value = DateTime.UtcNow }, new("@closed", SqlDbType.NVarChar, -1) { Value = "[]" },
+                ]));
+    }
+
+    /// <summary>The hourly look for late data reads the open months, not every window value ever collected.</summary>
+    /// <remarks>Mutation: read all months and leave the closed ones out afterwards.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait("Finding", "F401")]
+    public async Task The_hourly_look_for_late_data_does_not_cost_the_closed_months(bool freshStatistics)
+    {
+        await using var w = await WindowsAsync();
+        var open = await w.Db.Periods.Where(p => p.State == PeriodState.Open || p.State == PeriodState.Grace).Select(p => p.PeriodKeyValue).Distinct().CountAsync();
+        Assert.True(open > 0, "Without an open month the look reads nothing, and its price says nothing.");
+        await CompareAsync(
+            w, "ext.RowWindowValue", 100, 19_900, freshStatistics,
+            n => WindowValuesAsync(w.Db, n, map: 1_000_002, 201901),
+            () => Task.CompletedTask,
+            seeks: open,
+            count: () => PagesOfTableAsync(w.Db, "RowWindowValue", RowWindowRefetchJob.LateSql, [.. RowWindowRefetchJob.LateParameters(At).Cast<SqlParameter>()]));
+    }
+
+    /// <summary>A month is opened again: the records of its own tables are asked for, not the former readings nor the records of other tables.</summary>
+    /// <remarks>Mutation: seek PK_RowWindowValue instead of the index of the current records.</remarks>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [Trait("Card", "F417")]
+    public async Task The_windows_of_an_opened_month_do_not_cost_the_records_of_others(bool freshStatistics, bool current)
+    {
+        await using var w = await WindowsAsync();
+        var period = w.Doc.PeriodKey.Value;
+        await w.Db.Database.ExecuteSqlAsync($"""
+            ALTER TABLE ext.RowWindowMap NOCHECK CONSTRAINT ALL;
+            INSERT INTO ext.RowWindowMap (TableDefId, TargetColumnDefId, StartColumnDefId, EndColumnDefId, Summary, IsStep, TargetUnitId, MinPercentGood, RefetchWithinDays, IsActive)
+            VALUES ({w.Doc.TableDefId}, {w.Doc.ColumnDefIds[0]}, 1, 2, 0, 0, 1, 0, 2, 1);
+            INSERT INTO ext.RowWindowValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, RowWindowMapId, SourceEntityId, SourceField, FromUtc, ToUtc,
+                                            Summary, ComputedBy, TargetUnitId, PointCount, Status, RetrievedAt, IsCurrent)
+            SELECT {period}, {w.Doc.TableInstanceId}, k.RowKey, {w.Doc.ColumnDefIds[0]}, CAST(SCOPE_IDENTITY() AS int), 1, N'tag', {At}, {At}, 0, 0, 1, 1,
+                   N'Fetched', {At}, 1
+              FROM (VALUES (N'R1'), (N'R2')) AS k (RowKey);
+            """);
+        await CompareAsync(
+            w, "ext.RowWindowValue", 100, 19_900, freshStatistics,
+            n => WindowValuesAsync(w.Db, n, map: 1_000_002, period, current),
+            () => Task.CompletedTask,
+            count: () => PagesOfTableAsync(
+                w.Db, "RowWindowValue", MaterializationScheduler.OpenedSql,
+                [.. MaterializationScheduler.OpenedParameters(w.Doc.ProjectId, [period], [(w.Doc.TableDefId, int.MaxValue)]).Cast<SqlParameter>()]));
+    }
+
+    /// <summary>The month of the document is open, the oldest ones are closed.</summary>
+    private async Task<World> WindowsAsync()
+    {
+        var w = await WorldAsync();
+        await w.Db.Database.ExecuteSqlRawAsync("ALTER TABLE ext.RowWindowValue NOCHECK CONSTRAINT ALL;");
+        await w.Db.Periods.Where(p => p.PeriodKeyValue < 202001).ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Closed));
+        await w.Db.Periods.Where(p => p.ProjectId == w.Doc.ProjectId && p.PeriodKeyValue == w.Doc.PeriodKey.Value)
+            .ExecuteUpdateAsync(s => s.SetProperty(p => p.State, PeriodState.Open));
+        return w;
+    }
+
     /// <summary>
     /// The pages of one table alone, for a text with temporary tables or table variables. What the server reads for these is not the same each time: the look
     /// for emptied cells was 1,500 pages, a hundred more or less.
@@ -400,11 +483,11 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
     [GeneratedRegex(@"Table '(\w+)[^']*'\. Scan count \d+, logical reads (\d+)", RegexOptions.None, matchTimeoutMilliseconds: 1000)]
     private static partial Regex Reads();
 
-    private static Task<int> WindowValuesAsync(EcrDbContext db, int count, int map, int period)
+    private static Task<int> WindowValuesAsync(EcrDbContext db, int count, int map, int period, bool current = true)
         => db.Database.ExecuteSqlAsync($"""
             INSERT INTO ext.RowWindowValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, RowWindowMapId, SourceEntityId, SourceField, FromUtc, ToUtc,
                                             Summary, ComputedBy, TargetUnitId, PointCount, Status, RetrievedAt, IsCurrent)
-            SELECT {period}, 9000000000 + {map}, NEWID(), 1, {map}, 1, N'tag', {At}, {At}, 0, 0, 1, 1, N'Fetched', {At}, 1
+            SELECT {period}, 9000000000 + {map}, NEWID(), 1, {map}, 1, N'tag', {At}, {At}, 0, 0, 1, 1, N'Fetched', {At}, {current}
               FROM (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
             """);
 

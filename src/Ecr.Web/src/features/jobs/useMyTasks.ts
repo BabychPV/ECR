@@ -4,6 +4,7 @@ import type { JobSummary } from '@/api/types';
 import { myTasksUrl } from './api';
 import { jittered, jitteredUp, stepOf, streakOf } from '@/shared/polling/pollBackoff';
 import { pollingJobCount } from './myTasks';
+import { MyTasksQueryKey } from './myTasksKey';
 
 /*
  * ⛔ The address is NOT typed again here: it is taken from `myTasksUrl`
@@ -97,7 +98,7 @@ export function myTasksRefetchInterval(query: {
  */
 export function useMyTasks(): UseQueryResult<JobSummary[]> {
   return useQuery({
-    queryKey: ['jobs', 'my-tasks'],
+    queryKey: MyTasksQueryKey,
     queryFn: () => apiFetch<JobSummary[]>(myTasksUrl()),
     refetchInterval: (query) => myTasksRefetchInterval(query),
   });
@@ -106,6 +107,6 @@ export function useMyTasks(): UseQueryResult<JobSummary[]> {
 /** How many own jobs are running, by the answer that the header has already got: this hook itself asks nothing. */
 export function useOwnActiveJobs(): number {
   return (
-    useQuery({ queryKey: ['jobs', 'my-tasks'], queryFn: () => apiFetch<JobSummary[]>(myTasksUrl()), select: pollingJobCount, enabled: false }).data ?? 0
+    useQuery({ queryKey: MyTasksQueryKey, queryFn: () => apiFetch<JobSummary[]>(myTasksUrl()), select: pollingJobCount, enabled: false }).data ?? 0
   );
 }

@@ -43,33 +43,59 @@ internal static class PermitHistoryUsage
             db,
             """
             SELECT s.ColumnDefId FROM doc.PermitSegment AS s
-             WHERE s.ColumnDefId IS NOT NULL AND s.RegistryEntryId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({0}) AS j)
+             WHERE s.ColumnDefId IS NOT NULL AND s.RegistryEntryId IN (SELECT q.Id FROM @asked AS q)
              UNION
             SELECT p.ColumnDefId FROM doc.CellPermitPart AS p
-             WHERE p.RegistryEntryId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({0}) AS j)
+             WHERE p.RegistryEntryId IN (SELECT q.Id FROM @asked AS q)
              UNION
             SELECT a.ColumnDefId FROM arc.CellPermitPart AS a
-             WHERE a.RegistryEntryId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({0}) AS j)
+             WHERE a.RegistryEntryId IN (SELECT q.Id FROM @asked AS q)
             """,
             entryIds, ct);
 
     /// <summary>The ids of a table in every template version: the tables that hold one of its columns.</summary>
     public static async Task<IReadOnlyList<int>> VersionsOfTableAsync(EcrDbContext db, int tableDefId, CancellationToken ct)
         => [.. JsonSerializer.Deserialize<List<ColumnTable>>(await PairsAsync(
-                db, "SELECT c.Id FROM cfg.ColumnDef AS c WHERE c.TableDefId IN (SELECT CAST(j.[value] AS int) FROM OPENJSON({0}) AS j)",
+                db, "SELECT c.Id FROM cfg.ColumnDef AS c WHERE c.TableDefId IN (SELECT q.Id FROM @asked AS q)",
                 [tableDefId], ct).ConfigureAwait(false))!
             .Select(p => p.TableDefId).Distinct()];
 
+    /// <summary>How many segments of the history name each of the entries, of rows and of header fields; an entry without any is not in the answer.</summary>
+    public static Task<List<ArchivedEntryUsage.EntryCount>> CountSegmentsAsync(EcrDbContext db, IReadOnlyCollection<long> entryIds, CancellationToken ct)
+        => db.Database
+            .SqlQuery<ArchivedEntryUsage.EntryCount>(FormattableStringFactory.Create(
+                $"""
+                {AskedIds}
+                SELECT CAST(s.RegistryEntryId AS bigint) AS EntryId, COUNT(*) AS Places
+                  FROM doc.PermitSegment AS s
+                 WHERE s.RegistryEntryId IN (SELECT q.Id FROM @asked AS q)
+                 GROUP BY s.RegistryEntryId
+                OPTION (RECOMPILE);
+                """,
+                JsonSerializer.Serialize(entryIds)))
+            .ToListAsync(ct);
+
+    /// <summary>The ids of the parameter {0} as <c>@asked</c>, for a statement with RECOMPILE after it.</summary>
+    /// <remarks>
+    /// RECOMPILE tells the server how many ids there are. From JSON it guesses 50, and for the 2 500 permits of a type it sought the index of the history once for
+    /// each: 5 000 to 7 500 pages, where the whole history had 110. A few ids still go by the index.
+    /// </remarks>
+    private const string AskedIds = """
+        DECLARE @asked TABLE (Id int NOT NULL);
+        INSERT @asked (Id) SELECT DISTINCT CAST(j.[value] AS int) FROM OPENJSON({0}) AS j;
+        """;
+
     /// <summary>
     /// The columns step by step: the same codes in the other versions, then what they were renamed from, until nothing new is found.
-    /// <paramref name="columns"/> is the question for the ids of the columns, {0} in it is <paramref name="ids"/> as JSON.
+    /// <paramref name="columns"/> is the question for the ids of the columns, <c>@asked</c> in it is <paramref name="ids"/>.
     /// </summary>
     private static async Task<string> PairsAsync(EcrDbContext db, string columns, IReadOnlyCollection<long> ids, CancellationToken ct)
         => JsonSerializer.Serialize(await db.Database
             .SqlQuery<ColumnTable>(FormattableStringFactory.Create(
-                $"""
+                $$"""
+                {{AskedIds}}
                 DECLARE @linked TABLE (SourceId int NOT NULL, Id int NOT NULL, Step int NOT NULL, PRIMARY KEY (SourceId, Id));
-                INSERT @linked (SourceId, Id, Step) SELECT c.Id, c.Id, 0 FROM ({columns}) AS c(Id);
+                INSERT @linked (SourceId, Id, Step) SELECT c.Id, c.Id, 0 FROM ({{columns}}) AS c(Id) OPTION (RECOMPILE);
                 DECLARE @added int = @@ROWCOUNT, @step int = 0;
                 WHILE @added > 0
                 BEGIN
@@ -125,8 +151,8 @@ internal static class PermitHistoryUsage
     /// The hints lead from the segment to the periods of its project, its tables and its row. Without them the server copied every row of
     /// <c>doc.TableRow</c>, of all projects, into a temporary index by the row key for one question about one document.
     /// Only the history of <paramref name="entries"/> (<see cref="Entries"/>) is asked whether it is alive, some fifteen pages a record. TOP keeps that order: as
-    /// a plain condition the server put it last and asked for the history of every permit in the database. The history itself has no index by permit and is
-    /// read whole: the pages follow its size (some 80 records a page), not the documents, rows or permits of others.
+    /// a plain condition the server put it last and asked for the history of every permit in the database. The parts have no index by permit and are
+    /// read whole: the pages follow their number (some 80 records a page), not the documents, rows or permits of others.
     /// </remarks>
     public static IQueryable<PermitSegment> LiveSegments(EcrDbContext db, string tables, string entries)
         => db.PermitSegments.AsNoTracking().Where(s => s.HeaderFieldDefId != null)

@@ -97,6 +97,10 @@ public sealed class EvaluationBudget(int maxSteps)
     /// <summary>Чи бюджет уже вичерпано.</summary>
     public bool IsExhausted => _spent >= MaxSteps;
 
+    /// <summary>What was worked out only to explain an answer costs the formula nothing.</summary>
+    /// <param name="spent">What <see cref="Spent"/> was before.</param>
+    internal void GiveBackTo(int spent) => _spent = Math.Min(_spent, spent);
+
     /// <summary>
     /// Списує роботу; <c>false</c> — бюджет вичерпано, далі рахувати не можна.
     /// </summary>

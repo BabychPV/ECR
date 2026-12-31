@@ -133,7 +133,7 @@ public sealed class ProjectPurgeStore(
             .OrderBy(k => k)
             .ToListAsync(ct).ConfigureAwait(false);
 
-        // ✎ R3 C2-g: проєкт золотих тестів HSE400 — попередження (інструменти tools/hse400), не блок: вирішує людина.
+        // ✎ R3 C2-g: проєкт, який тримають для інструментів чи тестів, — попередження, не блок: вирішує людина.
         var warnings = ProjectPurgeWarnings.For(row.ExcludeFromSources);
 
         // ✎ integ-calc-pi-1 (review MED-3): потоки розрахунку, привʼязані до проєкту, — звʼязки підуть разом із ним.

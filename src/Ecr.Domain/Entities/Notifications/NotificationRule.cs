@@ -52,6 +52,12 @@ public enum NotificationEventKind : byte
     /// подія; без правила (стан після оновлення) не шле нічого.
     /// </summary>
     SheetApproved = 10,
+
+    /// <summary>
+    /// F384: somebody else set, changed or ended a person who works in place of an owner. The letter goes to the owner
+    /// (<c>OwnerStandInNotifier</c>), not to the recipients of the channel. For information; without a rule nothing is sent.
+    /// </summary>
+    OwnerStandInChanged = 11,
 }
 
 /// <summary>Серйозність події; правило пропускає події не нижчі за свою межу.</summary>

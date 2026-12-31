@@ -3,7 +3,7 @@ import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-li
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { Catalog, catalogText } from '@/test/__tests__/a11yFixtures';
 import { TestProviders } from '@/test/render';
 import * as airApi from '@/features/permits/air/airApi';
 import type { AirAnalysis } from '../airTypes';
@@ -29,10 +29,7 @@ import { sampleWorkbook, withDecompression } from './xlsxZip';
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 vi.mock('@/features/permits/air/airApi', () => ({
   listImportProfiles: vi.fn(),
@@ -54,8 +51,7 @@ vi.mock('@/features/permits/api/typesApi', () => ({
 
 const api = vi.mocked(airApi);
 const text = (key: string): string => Catalog[key] ?? key;
-const fill = (key: string, params: Record<string, string>): string =>
-  text(key).replace(/\{(\w+)\}/g, (match, name: string) => params[name] ?? match);
+const fill = catalogText;
 const button = (key: string): HTMLButtonElement => screen.getByRole('button', { name: text(key) });
 const NaeLabel = (): string => text('permits.air.import.field.naeCode');
 const TonsLabel = (): string => text('permits.air.substances.ty');

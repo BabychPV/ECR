@@ -36,6 +36,26 @@ public sealed partial class ErrorTitleOverrideKeysTests
         "err.ECR-DOC-0409.deleteHasHistory.title",
         // F82: the common title of ECR-UOM-0422 speaks of a conversion; the limits of a unit have nothing to do with one.
         "err.ECR-UOM-0422.limits.title",
+        // F384: the common titles of these codes speak of the composition of a document and of a submitted one, not of a stand-in.
+        "err.ECR-DOC-0422.standInIsOwner.title",
+        "err.ECR-DOC-0422.standInNamesSelf.title",
+        "err.ECR-DOC-0422.standInDays.title",
+        "err.ECR-DOC-0422.standInPast.title",
+        "err.ECR-DOC-0422.standInTooLong.title",
+        "err.ECR-DOC-0422.standInNoDocuments.title",
+        "err.ECR-DOC-0422.standInTooManyDocuments.title",
+        "err.ECR-DOC-0409.standInOver.title",
+        "err.ECR-DOC-0404.standIn.title",
+        "err.ECR-DOC-0409.standInEnded.title",
+        "err.ECR-DOC-0409.standInOverlap.title",
+        "err.ECR-DOC-0409.standInStale.title",
+        "err.ECR-DOC-0422.standInArchived.title",
+        "err.ECR-DOC-0422.standInNotHere.title",
+        "err.ECR-DOC-0422.standInOtherDocuments.title",
+        "err.ECR-DOC-0422.standInOwnerNoRole.title",
+        "err.ECR-DOC-0422.standInPersonInvalid.title",
+        "err.ECR-ACCS-0403.standInForbidden.title",
+        "err.ECR-ACCS-0403.standInApprovalForbidden.title",
     ];
 
     [Fact]

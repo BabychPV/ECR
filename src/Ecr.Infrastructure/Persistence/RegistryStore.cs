@@ -489,9 +489,11 @@ public sealed class RegistryStore(EcrDbContext db, IClock? clock = null) : IRegi
             n => none with { MethodologySubstances = n }).ConfigureAwait(false);
 
         // ⛔ C-13: історія дозволів (j) — як комірки (сегменти й частини документа набору не належать).
-        await AddAsync(
-            db.PermitSegments.Where(s => ids.Contains(s.RegistryEntryId)).Select(s => s.RegistryEntryId),
-            n => none with { Cells = n }).ConfigureAwait(false);
+        foreach (var one in await PermitHistoryUsage.CountSegmentsAsync(db, ids, ct).ConfigureAwait(false))
+        {
+            found[one.EntryId] = found.GetValueOrDefault(one.EntryId, none).Plus(none with { Cells = one.Places });
+        }
+
         await AddAsync(
             db.CellPermitParts.Where(p => ids.Contains(p.RegistryEntryId)).Select(p => p.RegistryEntryId),
             n => none with { Cells = n }).ConfigureAwait(false);

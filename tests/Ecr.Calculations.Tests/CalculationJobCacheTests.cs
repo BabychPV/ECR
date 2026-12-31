@@ -387,6 +387,39 @@ public sealed class CalculationJobCacheTests
         Assert.Equal("з гілки B", await second.WaitAsync(TimeSpan.FromSeconds(10)));
     }
 
+    /// <summary>F429: units, scales and shared reads live as long as the setup they were read under; an unknown setup trusts nothing.</summary>
+    [Fact]
+    public async Task Another_setup_forgets_the_units_the_scales_and_the_shared_reads()
+    {
+        using var scope = CalculationJobCache.Begin();
+        var cache = scope.Cache;
+        var reads = 0;
+
+        Assert.False(await cache.ForgetOtherSetupAsync("a", default));
+        Assert.Equal((1, (byte)1, 1), await ReadAsync());
+        Assert.False(await cache.ForgetOtherSetupAsync("a", default));
+        Assert.Equal((1, (byte)1, 1), await ReadAsync());
+        Assert.True(await cache.ForgetOtherSetupAsync("b", default));
+        Assert.Equal((2, (byte)2, 2), await ReadAsync());
+        Assert.True(await cache.ForgetOtherSetupAsync(null, default));
+        Assert.True(await cache.ForgetOtherSetupAsync(null, default));
+        Assert.Equal((3, (byte)3, 3), await ReadAsync());
+
+        async Task<(int Unit, byte? Scale, int Shared)> ReadAsync()
+        {
+            var next = reads + 1;
+            var units = await cache.OutputColumnUnitsAsync(
+                1, (_, _) => Task.FromResult<IReadOnlyDictionary<int, IReadOnlyList<OutputColumnUnit>>>(
+                    new Dictionary<int, IReadOnlyList<OutputColumnUnit>> { [1] = [new OutputColumnUnit("Y", 1, next)] }), default);
+            var scales = await cache.OutputScalesAsync(
+                1, (_, _) => Task.FromResult<IReadOnlyDictionary<int, IReadOnlyDictionary<string, byte?>>>(
+                    new Dictionary<int, IReadOnlyDictionary<string, byte?>> { [1] = new Dictionary<string, byte?> { ["Y"] = (byte)next } }), default);
+            var shared = await CalculationJobCache.SharedReadAsync("versions", () => Task.FromResult(next), default);
+            reads = shared;
+            return (units[0].UnitId, scales["Y"], shared);
+        }
+    }
+
     private static IRegistrySnapshotLoader Loader(out IRegistrySnapshotSource source)
     {
         var built = Substitute.For<IRegistrySnapshotSource>();

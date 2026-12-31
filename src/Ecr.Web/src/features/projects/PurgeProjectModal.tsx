@@ -139,7 +139,7 @@ export function PurgeProjectModal({
             {/* ✎ R3 C2-g: the warning does not block — the decision is the person's. */}
             {data.warnings.map((warning) => (
               <Alert key={warning} color="statusWarning" variant="light" data-purge-warning={warning}>
-                {warning === 'hse400Tools' ? t('projects.purge.warning.hse400Tools') : warning}
+                {warning === 'keptForTools' ? t('projects.purge.warning.keptForTools') : warning}
               </Alert>
             ))}
 

@@ -38,7 +38,7 @@ public sealed class ProjectTasksApiTests(SqlServerFixture sql)
     [Trait("Requirement", "project-window")]
     public async Task Без_входу_401_зіпсований_курсор_422()
     {
-        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync().ConfigureAwait(true);
+        var doc = await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }.BuildAsync().ConfigureAwait(true);
         var user = await NewUserAsync(doc.ProjectId, GrantLevel.Manage).ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql);
@@ -63,8 +63,8 @@ public sealed class ProjectTasksApiTests(SqlServerFixture sql)
     [Trait("Requirement", "project-window")]
     public async Task Активувати_чернетку_власнику_попередника_і_зникає_після_активації()
     {
-        var predecessor = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync().ConfigureAwait(true);
-        var draft = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync().ConfigureAwait(true);
+        var predecessor = await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }.BuildAsync().ConfigureAwait(true);
+        var draft = await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }.BuildAsync().ConfigureAwait(true);
         var owner = await NewUserAsync(draft.ProjectId, GrantLevel.Manage, LifecycleRights).ConfigureAwait(true);
         var stranger = await NewUserAsync(predecessor.ProjectId, GrantLevel.Manage, LifecycleRights).ConfigureAwait(true);
 
@@ -112,7 +112,7 @@ public sealed class ProjectTasksApiTests(SqlServerFixture sql)
     [Trait("Requirement", "project-window")]
     public async Task Джерело_на_рік_керівнику_і_зникає_після_запису_року()
     {
-        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync().ConfigureAwait(true);
+        var doc = await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }.BuildAsync().ConfigureAwait(true);
         var manager = await NewUserAsync(doc.ProjectId, GrantLevel.Read, SourceRights).ConfigureAwait(true);
 
         // ⛔ Керівник проєкту з усіма правами вкладок, але без прав запису року: призначити джерело не зможе.
@@ -173,7 +173,7 @@ public sealed class ProjectTasksApiTests(SqlServerFixture sql)
     {
         // ✎ §7.7: потік НЕ прив'язаний до проєкту нового року; останній рік із джерелом — поточний (від годинника, щоб
         // тест не старів), проєкт-джерело наступника не має.
-        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync().ConfigureAwait(true);
+        var doc = await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }.BuildAsync().ConfigureAwait(true);
         var admin = await NewUserAsync(doc.ProjectId, GrantLevel.Read, SourceRights).ConfigureAwait(true);
         var reader = await NewUserAsync(doc.ProjectId, GrantLevel.Manage, LifecycleRights).ConfigureAwait(true);
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
@@ -198,6 +198,9 @@ public sealed class ProjectTasksApiTests(SqlServerFixture sql)
             db.CalcSubjectSourceProjects.Add(new CalcSubjectSourceProject(subject.Id, lastYear, doc.ProjectId));
             await db.SaveChangesAsync().ConfigureAwait(true);
             subjectId = subject.Id;
+
+            // The new year begins at the site: with the zone of the site the last year of UTC would be over five hours earlier.
+            await db.Database.ExecuteSqlAsync($"UPDATE doc.Project SET TimeZoneId = N'UTC' WHERE Id = {doc.ProjectId}").ConfigureAwait(true);
         }
 
         using var app = new EcrApiFactory(sql);

@@ -271,6 +271,7 @@ public sealed partial class RecalculationJob
 
         _setup = (documentId, year, setup);
         _tablesOfMonths = read?.Tables ?? [];
+        _setupGivesReason = read?.GivesReason;
         return setup;
     }
 
@@ -301,6 +302,8 @@ public sealed partial class RecalculationJob
 
     private const int TableOfMonth = 3;
 
+    private const int HiddenGivesReason = 4;
+
     /// <param name="Part">What the row is: one of the constants above.</param>
     /// <param name="Id">Id of the table, the binding, the version or the instance.</param>
     /// <param name="PeriodKey">Month of the instance.</param>
@@ -309,7 +312,8 @@ public sealed partial class RecalculationJob
 
     /// <param name="Setup">See <see cref="SetupAsync"/>.</param>
     /// <param name="Tables">The tables of the months that have any.</param>
-    internal sealed record MonthsSetup(string Setup, Dictionary<int, List<long>> Tables);
+    /// <param name="GivesReason">The position of <see cref="HiddenOwnerRules.SettingKey"/> the job works with.</param>
+    internal sealed record MonthsSetup(string Setup, Dictionary<int, List<long>> Tables, bool GivesReason);
 
     /// <summary>The setup of <see cref="SetupAsync"/>, read by one statement.</summary>
     internal static async Task<MonthsSetup?> ReadSetupAsync(EcrDbContext db, long documentId, int year, int? month, CancellationToken ct)
@@ -349,20 +353,25 @@ public sealed partial class RecalculationJob
                      INNER LOOP JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
                         ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id
                      WHERE d.Id = {documentId}
+                    UNION ALL
+                    SELECT {HiddenGivesReason}, 0, NULL, s.Value FROM sys_ecr.SystemSetting AS s WHERE s.[Key] = {HiddenOwnerRules.SettingKey}
                     """)
                 .ToListAsync(ct).ConfigureAwait(false))
             .ToLookup(r => r.Part);
+        var givesReason = await MethodologyStore
+            .OfJobAsync(HiddenOwnerRules.IsOn(rows[HiddenGivesReason].FirstOrDefault()?.Setup), ct).ConfigureAwait(false);
         return new MonthsSetup(
-            FingerprintOf(rows),
-            rows[TableOfMonth].GroupBy(r => r.PeriodKey!.Value).ToDictionary(g => g.Key, g => g.Select(r => r.Id).Order().ToList()));
+            FingerprintOf(rows, givesReason),
+            rows[TableOfMonth].GroupBy(r => r.PeriodKey!.Value).ToDictionary(g => g.Key, g => g.Select(r => r.Id).Order().ToList()),
+            givesReason);
     }
 
     /// <summary>
     /// F149: the fingerprint is made here, not by the server: there the text was put together in tempdb, 48,000 pages for 3,000 bindings. ⛔ The
     /// text stays as it was, "tables|bindings|versions", each by id: a fingerprint is stored with the run, and with another one every month
-    /// counts as changed.
+    /// counts as changed. The switch F400 adds its own part when it is on.
     /// </summary>
-    private static string FingerprintOf(ILookup<int, SetupRow> rows)
+    private static string FingerprintOf(ILookup<int, SetupRow> rows, bool givesReason)
     {
         using var hash = System.Security.Cryptography.IncrementalHash.CreateHash(System.Security.Cryptography.HashAlgorithmName.SHA256);
         foreach (var part in new[] { TableUsed, BindingUsed, VersionUsed })
@@ -378,12 +387,21 @@ public sealed partial class RecalculationJob
             }
         }
 
+        // Only when it is on: with the switch off the fingerprints stored before it stay right.
+        if (givesReason)
+        {
+            Append("|" + HiddenOwnerRules.SettingKey);
+        }
+
         return Convert.ToHexString(hash.GetHashAndReset());
 
         void Append(string text) => hash.AppendData(System.Text.Encoding.Unicode.GetBytes(text));
     }
 
     private (long Document, int Year, string? Setup)? _setup;
+
+    /// <summary>The position of the switch read with <see cref="_setup"/>; <c>null</c> - not read.</summary>
+    private bool? _setupGivesReason;
 
     /// <summary>The tables read with <see cref="_setup"/>, by month.</summary>
     private Dictionary<int, List<long>> _tablesOfMonths = [];

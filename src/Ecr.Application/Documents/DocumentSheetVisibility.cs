@@ -189,22 +189,43 @@ public static class DocumentSheetVisibility
         ArgumentNullException.ThrowIfNull(access);
         ArgumentNullException.ThrowIfNull(profile);
 
-        if (!profile.HasDocumentParticipations || profile.IsIntegrationWriter)
+        if (!profile.HasDocumentsOfOthers || profile.IsIntegrationWriter)
         {
             return new Dictionary<long, DocumentReadScope>();
         }
 
-        var participations = await access.ActiveParticipationsAsync(profile, ct).ConfigureAwait(false);
-        if (participations.Count == 0)
+        var documents = await OfOthersAsync(access, profile, ct).ConfigureAwait(false);
+        if (documents.Count == 0)
         {
             return new Dictionary<long, DocumentReadScope>();
         }
 
-        var scopes = await access.ReadScopesAsync(profile, [.. participations.Keys], ct).ConfigureAwait(false);
+        var scopes = await access.ReadScopesAsync(profile, documents, ct).ConfigureAwait(false);
         var period = new PeriodKey(periodKey);
         return period.IsValid
             ? scopes.ToDictionary(s => s.Key, s => s.Value.InPeriod(period))
             : scopes;
+    }
+
+    /// <summary>
+    /// Single documents of other people that are open to the reader: handed over to them, or theirs today in place of the owner. Without either no command.
+    /// </summary>
+    /// <param name="access">Access service.</param>
+    /// <param name="profile">Rights of the reader.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task<IReadOnlyCollection<long>> OfOthersAsync(
+        IAccessDecisionService access, AccessProfile profile, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(access);
+        ArgumentNullException.ThrowIfNull(profile);
+
+        IEnumerable<long> handedOver = profile.HasDocumentParticipations
+            ? (await access.ActiveParticipationsAsync(profile, ct).ConfigureAwait(false)).Keys
+            : [];
+        IEnumerable<long> inPlace = profile.StandIns.Count > 0
+            ? (await access.StandInDocumentsAsync(profile, ct).ConfigureAwait(false)).Keys
+            : [];
+        return [.. handedOver.Union(inPlace)];
     }
 
     /// <summary>
@@ -383,8 +404,7 @@ public static class DocumentSheetVisibility
 
         return year is { } y
                && !profile.IsIntegrationWriter
-               && profile.Scoped.TryGetValue(scope.ProjectId, out var scoped)
-               && scoped.Narrowed.Any(l => l.PeriodFrom is not null || l.PeriodTo is not null)
+               && scope.HasRolesOfPeriods
                && NarrowedInYear(scope, y);
     }
 
@@ -658,7 +678,7 @@ public static class DocumentSheetVisibility
                 HidesPartOfAnyMonth(document, scope, documentYear));
 
         // ⛔ D-443: у профілю-учасника межі — ПО ДОКУМЕНТУ (надання діє в одному документі), одним викликом на сторінку.
-        if (profile.HasDocumentParticipations)
+        if (profile.HasDocumentsOfOthers)
         {
             var own = await access.ReadScopesAsync(profile, [.. documents.Select(d => d.Id)], ct).ConfigureAwait(false);
             if (periodKey is { } value && new PeriodKey(value).IsValid)

@@ -29,6 +29,21 @@ public sealed class NumbersSince
     /// <summary>Key of <see cref="Whole"/>.</summary>
     public const string WholeKey = "whole";
 
+    /// <summary>Key of <see cref="First"/>.</summary>
+    public const string FirstKey = "first";
+
+    /// <summary>Key in <see cref="First"/>: start of that run.</summary>
+    public const string FirstAtKey = "at";
+
+    /// <summary>Key in <see cref="First"/>: ids of the approvals (<c>wf.ApprovalState</c>) that kept a number made before a change of a registry.</summary>
+    public const string FirstHeldKey = "held";
+
+    /// <summary>Key of <see cref="Kept"/>.</summary>
+    public const string KeptKey = "kept";
+
+    /// <summary>Key of <see cref="BeforeKept"/>.</summary>
+    public const string BeforeKeptKey = "beforeKept";
+
     /// <summary>As exact as the start of a run in the database.</summary>
     private const string Format = "yyyy-MM-ddTHH:mm:ss.fff";
 
@@ -53,6 +68,53 @@ public sealed class NumbersSince
     /// </summary>
     public DateTime? Whole { get; }
 
+    /// <summary>
+    /// F406: which approved sheets the FIRST run of the month left behind a registry, as JSON (<see cref="FirstAtKey"/>, <see cref="FirstHeldKey"/>); <c>null</c> -
+    /// none, or not known. That run vouches for the month since the earliest such approval, and the moment says nothing of the other approved sheets.
+    /// Handed on until a run of the whole month.
+    /// </summary>
+    public string? First { get; private init; }
+
+    /// <summary>
+    /// F419: the run calculated the whole month, but a number all months share stayed as it was for an approved later month. <c>FullAsOfUtc</c> of such a run is
+    /// the moment of that approval, for the mark of a changed registry only. Not handed on: the next run says it anew.
+    /// </summary>
+    public bool Kept { get; private init; }
+
+    /// <summary>
+    /// F419: since when the month was vouched for before a kept number moved <c>FullAsOfUtc</c> back; <c>null</c> - not moved. A change up to this moment is
+    /// named only where the number is kept: an approved sheet or copy is not behind it. Handed on as long as the moved moment is, until a run of the whole month.
+    /// </summary>
+    public DateTime? BeforeKept { get; private init; }
+
+    /// <summary>What a run of the whole month leaves that kept a number all months share.</summary>
+    /// <param name="startedAt">Start of the run.</param>
+    public static NumbersSince OfWholeMonthWithKept(DateTime startedAt) => new(startedAt, startedAt) { Kept = true, BeforeKept = startedAt };
+
+    /// <summary>The same record, of the first run of the month.</summary>
+    /// <param name="first">Value of <see cref="First"/>.</param>
+    public NumbersSince WithFirst(string first) => With(first, BeforeKept);
+
+    /// <summary>The same record, of a run whose moment a kept number has moved back.</summary>
+    /// <param name="before">The moment before that. One that was handed on stays: this run has inherited a moment moved already.</param>
+    public NumbersSince WithKept(DateTime before) => With(First, BeforeKept ?? before);
+
+    private NumbersSince With(string? first, DateTime? beforeKept)
+    {
+        var result = new NumbersSince(Document, Whole) { First = first, Kept = Kept, BeforeKept = beforeKept };
+        foreach (var (sheet, at) in _sheets)
+        {
+            result._sheets[sheet] = at;
+        }
+
+        foreach (var (sheet, at) in _years)
+        {
+            result._years[sheet] = at;
+        }
+
+        return result;
+    }
+
     /// <summary>Start of the last run that calculated the formulas of the sheet; <c>null</c> - not known.</summary>
     /// <param name="sheetDefId">Sheet.</param>
     public DateTime? Of(int sheetDefId) => _sheets.TryGetValue(sheetDefId, out var at) ? at : Document;
@@ -76,7 +138,7 @@ public sealed class NumbersSince
     {
         ArgumentNullException.ThrowIfNull(leftOut);
         var before = AfterPart(previous);
-        var result = new NumbersSince(startedAt, startedAt);
+        var result = new NumbersSince(startedAt, startedAt) { First = before.First, BeforeKept = before.BeforeKept };
         foreach (var sheet in leftOut)
         {
             result._sheets[sheet] = before.Of(sheet);
@@ -94,7 +156,11 @@ public sealed class NumbersSince
     {
         var before = AfterPart(previous);
         var ofSheet = before.Of(sheetDefId);
-        var result = new NumbersSince(before.Document, ofSheet is null || ofSheet < before.Whole ? ofSheet : before.Whole);
+        var result = new NumbersSince(before.Document, ofSheet is null || ofSheet < before.Whole ? ofSheet : before.Whole)
+        {
+            First = before.First,
+            BeforeKept = before.BeforeKept,
+        };
         foreach (var (sheet, at) in before._sheets)
         {
             result._sheets[sheet] = at;
@@ -112,11 +178,20 @@ public sealed class NumbersSince
     /// <summary>What a run leaves that calculated no whole sheet: the same as before it.</summary>
     /// <param name="previous">As in <see cref="AfterDocument"/>.</param>
     public static NumbersSince AfterPart(SheetMoments.PreviousRun? previous)
-        => previous is null
-            ? new NumbersSince(null, null)
-            : previous.Full
-                ? new NumbersSince(previous.StartedAt, previous.StartedAt)
-                : Read(previous.ProfileJson) ?? new NumbersSince(null, null);
+    {
+        if (previous is null)
+        {
+            return new NumbersSince(null, null);
+        }
+
+        var recorded = Read(previous.ProfileJson);
+
+        // As FullAsOfUtc is inherited: never later than the inputs of the results that run carried over.
+        var before = previous.InputsAsOf < recorded?.BeforeKept ? previous.InputsAsOf : recorded?.BeforeKept;
+        return previous.Full
+            ? new NumbersSince(previous.StartedAt, previous.StartedAt) { BeforeKept = before }
+            : recorded?.With(recorded.First, before) ?? new NumbersSince(null, null);
+    }
 
     /// <summary>What a run has recorded; <c>null</c> - nothing (a full run, or a run from before it was recorded).</summary>
     /// <param name="profileJson">Profile of the run.</param>
@@ -138,6 +213,22 @@ public sealed class NumbersSince
         if (Whole is { } whole)
         {
             result[WholeKey] = Text(whole);
+        }
+
+        if (First is { } first)
+        {
+            using var parsed = JsonDocument.Parse(first);
+            result[FirstKey] = parsed.RootElement.Clone();
+        }
+
+        if (Kept)
+        {
+            result[KeptKey] = true;
+        }
+
+        if (BeforeKept is { } beforeKept)
+        {
+            result[BeforeKeptKey] = Text(beforeKept);
         }
 
         foreach (var (sheet, at) in _sheets)
@@ -179,7 +270,12 @@ public sealed class NumbersSince
 
     private static NumbersSince Parse(JsonElement entries)
     {
-        var result = new NumbersSince(At(entries, DocumentKey), At(entries, WholeKey));
+        var result = new NumbersSince(At(entries, DocumentKey), At(entries, WholeKey))
+        {
+            First = entries.TryGetProperty(FirstKey, out var first) && first.ValueKind == JsonValueKind.Object ? first.GetRawText() : null,
+            Kept = entries.TryGetProperty(KeptKey, out var kept) && kept.ValueKind == JsonValueKind.True,
+            BeforeKept = At(entries, BeforeKeptKey),
+        };
         foreach (var entry in entries.EnumerateObject())
         {
             if (int.TryParse(entry.Name, NumberStyles.None, CultureInfo.InvariantCulture, out var sheet))

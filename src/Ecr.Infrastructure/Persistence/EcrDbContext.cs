@@ -167,6 +167,12 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>Закритий місяць, відкритий для ОДНОГО документа (приймальна 08.11 (i)).</summary>
     public DbSet<DocumentPeriodReopen> DocumentPeriodReopens => Set<DocumentPeriodReopen>();
 
+    /// <summary>F384: a person works in the documents of an owner in their place for some days.</summary>
+    public DbSet<OwnerStandIn> OwnerStandIns => Set<OwnerStandIn>();
+
+    /// <summary>F384: the documents chosen in an entry of <see cref="OwnerStandIns"/>.</summary>
+    public DbSet<OwnerStandInDocument> OwnerStandInDocuments => Set<OwnerStandInDocument>();
+
     /// <summary>✎ project-window (етап 7, §10.2): аркуш (документ) знято з очікування за період (рік) — «не подається».</summary>
     public DbSet<SheetPeriodWaiver> SheetPeriodWaivers => Set<SheetPeriodWaiver>();
 

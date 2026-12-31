@@ -3,14 +3,14 @@ import { cleanup, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { TestProviders } from '@/test/render';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { catalogText } from '@/test/__tests__/a11yFixtures';
 import { apiFetch } from '@/api/client';
 import { EmptySourcePick, pickMissing, pickRef, SourceTablePicker, type SourcePick } from '../SourceTablePicker';
 
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, unknown>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (_, name: string) => String(params?.[name] ?? `{${name}}`)),
+  t: (key: string, params?: Record<string, string | number>) =>
+    catalogText(key, params),
 }));
 
 const Subjects = [

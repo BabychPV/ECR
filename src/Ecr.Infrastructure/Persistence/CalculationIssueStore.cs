@@ -198,10 +198,12 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock, IRowExc
     public async Task<IReadOnlyList<CalculationIssueRow>> ListAsync(
         long documentId, int periodKey, long? sheetCopyId, CancellationToken ct)
     {
+        var hiddenGivesReason = HiddenGivesReason();
         var stored = await WithHeldColumnsAsync(documentId, periodKey, await (
                 from i in db.CalculationIssues.AsNoTracking()
                 where i.DocumentId == documentId && i.PeriodKey == periodKey && i.SheetCopyId == sheetCopyId
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals (int?)t.Id
+                where i.Kind != ICalculationIssueStore.RegistryNote || hiddenGivesReason.Any()
                 where i.Kind != ICalculationIssueStore.MissingInputs
                       || !db.ApprovalStates.Any(a => a.DocumentId == documentId && a.PeriodKey == periodKey
                                                      && a.SheetDefId == t.SheetDefId && a.SheetCopyId == sheetCopyId
@@ -241,10 +243,12 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock, IRowExc
             return result;
         }
 
+        var hiddenGivesReason = HiddenGivesReason();
         var rows = await (
                 from i in db.CalculationIssues.AsNoTracking()
                 where i.DocumentId == documentId && keys.Contains(i.PeriodKey) && i.SheetCopyId == sheetCopyId
                 join t in db.TableDefs.AsNoTracking() on i.TableDefId equals (int?)t.Id
+                where i.Kind != ICalculationIssueStore.RegistryNote || hiddenGivesReason.Any()
                 where i.Kind != ICalculationIssueStore.MissingInputs
                       || !db.ApprovalStates.Any(a => a.DocumentId == documentId && a.PeriodKey == i.PeriodKey
                                                      && a.SheetDefId == t.SheetDefId && a.SheetCopyId == sheetCopyId
@@ -285,10 +289,21 @@ public sealed class CalculationIssueStore(EcrDbContext db, IClock clock, IRowExc
         return result;
     }
 
+    /// <summary>
+    /// F400: a row while the switch of hidden owners is on. Notes stored while it was on are not shown once it is off: then nothing is as with the switch.
+    /// A part of the command that asks, no command of its own.
+    /// </summary>
+    private IQueryable<string> HiddenGivesReason()
+        => db.Database.SqlQuery<string>($"""
+            SELECT s.Value AS [Value] FROM sys_ecr.SystemSetting AS s
+             WHERE s.[Key] = {Application.Calculations.HiddenOwnerRules.SettingKey} AND LOWER(LTRIM(RTRIM(s.Value))) = N'true'
+            """);
+
     private static bool IsApprovedValue(string? kind) => kind is ICalculationIssueStore.YearResultHeld or ICalculationIssueStore.YearResultOutdated;
 
     private static bool IsSummary(string? kind)
-        => kind is ICalculationIssueStore.RowInactive or ICalculationIssueStore.YearResultHeld or ICalculationIssueStore.CompositionSum;
+        => kind is ICalculationIssueStore.RowInactive or ICalculationIssueStore.YearResultHeld or ICalculationIssueStore.CompositionSum
+            or ICalculationIssueStore.RegistryNote;
 
     /// <summary>
     /// Names the columns of the held results of the year and leaves only the months that are still approved; no command when there are none.

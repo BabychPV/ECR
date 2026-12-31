@@ -6,7 +6,7 @@ import { CreatedPermitTypes } from './permitTypeCleanup';
  * Конструктор типу дозволу (Permits, PM-08b): на живому стенді.
  *
  * Що доводиться тут, а не у vitest: правка в інспекторі справді доїжджає на сервер відкладеним `PUT`
- * з токеном `rowVersion` («1 unsaved changes» → «Saved HH:MM»), а після перезавантаження сторінки
+ * з токеном `rowVersion` («1 unsaved change» → «Saved HH:MM»), а після перезавантаження сторінки
  * стовпець лишається з новою назвою. Лише e2e бачить, що контракт `PUT /api/v1/permit-types/{code}`
  * приймає саме те, що збирає клієнт.
  *
@@ -108,7 +108,7 @@ test.describe('Конструктор типу дозволу', () => {
 
     // Правка відразу видна в таблиці, а збереження приходить після паузи.
     await expect(page.getByRole('row', { name: 'Remarks' })).toBeVisible();
-    await expect(page.getByText(/1 unsaved changes/)).toBeVisible();
+    await expect(page.getByText(/1 unsaved change\b/)).toBeVisible();
     await expect(page.getByText(/^Saved \d\d:\d\d$/)).toBeVisible({ timeout: 15_000 });
 
     // Сервер справді має нову назву (не лише кеш клієнта).
@@ -123,7 +123,7 @@ test.describe('Конструктор типу дозволу', () => {
 
     await page.reload();
     await expect(page.getByRole('row', { name: 'Remarks' })).toBeVisible({ timeout: 30_000 });
-    await expect(page.getByText(/unsaved changes/)).toHaveCount(0);
+    await expect(page.getByText(/unsaved changes?/)).toHaveCount(0);
     // P2-N2: на 500 px підказка «Unique rows…» переноситься, а не прокручується (axe scrollable-region-focusable).
     await page.setViewportSize({ width: 500, height: 900 });
     const hint = page.locator('.pt-below .mantine-Code-root');

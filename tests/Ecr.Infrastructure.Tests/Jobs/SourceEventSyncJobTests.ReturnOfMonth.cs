@@ -156,6 +156,53 @@ public sealed partial class SourceEventSyncJobTests
         }
     }
 
+    /// <summary>
+    /// F424: a person edits the row of an event that is gone and has not committed yet, when the job removes the row. The removal waits for the
+    /// edit before it asks who changed the row last, and keeps the row.
+    /// </summary>
+    /// <remarks>
+    /// Mutation: in <c>SourceEventSyncJob.RecheckRemovalAsync</c> count the row instead of reading it - the index of row keys answers, the edit is
+    /// not seen, and the row goes away with it.
+    /// </remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F424")]
+    public async Task Removal_of_an_event_waits_for_an_edit_of_its_row_and_keeps_it()
+    {
+        await using var stand = await ArrangeAsync();
+        var source = new FakeEventSource(Ev("E1", Start, End, volume: 10m), Ev("E2", Start.AddHours(1), End.AddHours(1)));
+        await RunAsync(stand, source);
+        var rowId = Convert.ToInt64(
+            await ScalarAsync($"SELECT Id FROM doc.TableRow WHERE PeriodKey = 202601 AND TableInstanceId = {stand.JanuaryInstanceId} AND RowKey = N'EF-E1'"),
+            CultureInfo.InvariantCulture);
+
+        await using var person = new SqlConnection(sql.ConnectionString);
+        await person.OpenAsync();
+        await using var edit = (SqlTransaction)await person.BeginTransactionAsync();
+        await using (var write = person.CreateCommand())
+        {
+            write.Transaction = edit;
+            write.CommandText = $"""
+                UPDATE doc.TableRow SET ModifiedAt = SYSUTCDATETIME() WHERE PeriodKey = 202601 AND Id = {rowId};
+                INSERT INTO aud.CellChange (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+                VALUES (SYSUTCDATETIME(), 202601, {stand.DocumentId}, {rowId}, N'EF-E1', {stand.VolumeColumn}, N'10', N'42', {stand.HumanId}, N'UserEdit');
+                """;
+            await write.ExecuteNonQueryAsync();
+        }
+
+        source.Result = new SourceEventResult([Ev("E2", Start.AddHours(1), End.AddHours(1))], false, null);
+        var removal = Record.ExceptionAsync(() => RunAsync(stand, source));
+        var waits = await BlocksSomebodyAsync(person.ServerProcessId, removal);
+        await edit.CommitAsync();
+
+        var error = await removal.WaitAsync(TimeSpan.FromSeconds(120));
+        Assert.True(waits, "The removal did not wait for the edit.");
+        Assert.True(error is null, $"The removal of the event: {error}");
+        Assert.Equal(["EF-E1", "EF-E2"], (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
+        Assert.Equal(0, await JournalCountAsync(stand));
+    }
+
     private async Task<(int Version, int SheetDefId)> YearSheetAsync(Stand stand)
     {
         var sheetDefId = Convert.ToInt32(

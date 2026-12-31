@@ -1,10 +1,13 @@
 using System.Data.Common;
 using System.Net;
+using System.Text.Json;
 using Ecr.Api.Startup;
 using Ecr.Application.Ports;
 using Ecr.Application.Workflow;
+using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -68,6 +71,9 @@ public sealed partial class DependentMonthsRestartTests(SqlServerFixture sql) : 
         var sheet = s.ReaderSheet!.Value.Id;
         var approverName = await AddApproverAsync(s).ConfigureAwait(true);
 
+        // The base is shared: another test may have left a job open.
+        var ofAnother = await LeaveJobOfAnotherTestAsync(s).ConfigureAwait(true);
+
         // The number of the reader before the change that will be lost.
         using (var settled = Boot())
         {
@@ -78,10 +84,17 @@ public sealed partial class DependentMonthsRestartTests(SqlServerFixture sql) : 
             await KeepSubmittedAsync(settled, s, sheet).ConfigureAwait(true);
         }
 
+        await CloseWhatIsDoneAsync(s).ConfigureAwait(true);
+
         Assert.Equal([(March, 50m)], await ShownAsync(s, otherSheet: true).ConfigureAwait(true));
         await SetStatusAsync(s, month: 3, DocumentStatus.Submitted, sheet).ConfigureAwait(true);
 
         await LoseTheJobAsync(s, end).ConfigureAwait(true);
+        await using (var db = s.Builder.CreateContext())
+        {
+            Assert.Equal(1, await db.JobProgresses.Where(j => j.JobId == ofAnother).ExecuteDeleteAsync().ConfigureAwait(true));
+        }
+
         Assert.Equal([(March, 50m)], await ShownAsync(s, otherSheet: true).ConfigureAwait(true));
 
         // The new process: nobody has asked for anything yet.
@@ -151,10 +164,35 @@ public abstract partial class DependentMonthsTestsBase
         }
     }
 
+    /// <summary>
+    /// A process that stops with open jobs reopens every intent closed since the oldest of them, also of work that is done: the intents of this document come
+    /// back as soon as another test has left a job open. What was done is done, so they are closed again before the change that will be lost.
+    /// </summary>
+    private protected static async Task CloseWhatIsDoneAsync(Scenario s)
+    {
+        var named = $"\"documentId\":{s.Doc.DocumentId},";
+        await using var db = s.Builder.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"UPDATE itg.RecalcOutbox SET DispatchedAt = SYSUTCDATETIME(), ClaimedUntil = NULL WHERE DispatchedAt IS NULL AND CHARINDEX({named}, PayloadJson) > 0")
+            .ConfigureAwait(false);
+    }
+
+    /// <summary>An open recalculation of nobody, older than everything the test does, as a stopped host of another test leaves it.</summary>
+    private protected static async Task<string> LeaveJobOfAnotherTestAsync(Scenario s)
+    {
+        await using var db = s.Builder.CreateContext();
+        var left = new JobProgress($"left-{Guid.NewGuid():N}", typeof(IRecalculationJob).FullName!, DateTime.UtcNow.AddMinutes(-5), null);
+        db.JobProgresses.Add(left);
+        await db.SaveChangesAsync().ConfigureAwait(false);
+        await db.JobProgresses.Where(j => j.JobId == left.JobId)
+            .ExecuteUpdateAsync(j => j.SetProperty(x => x.InstanceId, JobProgressStore.CurrentInstanceId)).ConfigureAwait(false);
+        return left.JobId;
+    }
+
     /// <summary>A process saves 77 and queues the recalculation; the process ends before the job does.</summary>
     private protected async Task LoseTheJobAsync(Scenario s, ProcessEnd end)
     {
-        var work = new StandingFormulas(Listens: end != ProcessEnd.NotListening);
+        var work = new StandingFormulas(s.Doc.DocumentId, Listens: end != ProcessEnd.NotListening);
         var late = end is ProcessEnd.StartedAfterTheSignal or ProcessEnd.StartedAfterTheSignalAndNotStored;
         var refused = end is ProcessEnd.StoppedAndNotStored or ProcessEnd.StartedAfterTheSignalAndNotStored;
         List<string> jobs;
@@ -196,13 +234,10 @@ public abstract partial class DependentMonthsTestsBase
             var named = $"\"documentId\":{s.Doc.DocumentId},";
             var waiting = await db.RecalcOutbox.AsNoTracking()
                 .Where(o => o.DispatchedAt == null && o.PayloadJson.Contains(named)).ToListAsync().ConfigureAwait(false);
-            var all = await db.JobProgresses.AsNoTracking()
-                .Where(j => j.State == "Queued" || j.State == "Running").ToListAsync().ConfigureAwait(false);
             Assert.True(
                 waiting.Count == 0,
-                "The job is queued, so nothing else may wait: the process ends too early. Waiting: "
-                + string.Join("; ", waiting.Select(o => $"{o.Kind} {o.DedupKey} created {o.CreatedAt:HH:mm:ss.fff} available {o.AvailableAt:HH:mm:ss.fff} attempts {o.Attempts}"))
-                + ". Open jobs: " + string.Join("; ", all.Select(j => $"{j.JobId} {j.State} {j.CreatedAt:HH:mm:ss.fff} {j.InstanceId}")));
+                $"The jobs {string.Join("; ", jobs)} are queued, so nothing else of the document may wait: "
+                + string.Join("; ", waiting.Select(o => $"{o.Kind} {o.DedupKey} created {o.CreatedAt:HH:mm:ss.fff} available {o.AvailableAt:HH:mm:ss.fff} attempts {o.Attempts}")));
         }
 
         await using (var db = s.Builder.CreateContext())
@@ -249,15 +284,16 @@ public abstract partial class DependentMonthsTestsBase
     }
 
     /// <summary>What the formula job of the ending process does.</summary>
+    /// <param name="DocumentId">The document whose job stands. The base is shared: a job left there by another document is calculated as usual.</param>
     /// <param name="Listens">It ends when it is told to.</param>
-    private protected sealed record StandingFormulas(bool Listens)
+    private protected sealed record StandingFormulas(long DocumentId, bool Listens)
     {
         /// <summary>The job runs.</summary>
         public TaskCompletionSource Started { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
     }
 
     /// <summary>A formula job that calculates nothing until it is cancelled.</summary>
-    private protected sealed class StandingFormulaJob(StandingFormulas work) : IFormulaRecalculationJob
+    private protected sealed class StandingFormulaJob(StandingFormulas work, IServiceProvider services) : IFormulaRecalculationJob
     {
         /// <summary>Longer than a host may take to stop, and not for ever: the job must not outlive the run of the tests.</summary>
         private static readonly TimeSpan Longest = TimeSpan.FromSeconds(75);
@@ -265,6 +301,14 @@ public abstract partial class DependentMonthsTestsBase
         /// <inheritdoc />
         public async Task ExecuteAsync(object? payload, IJobProgress progress, CancellationToken ct)
         {
+            var text = payload as string ?? JsonSerializer.Serialize(payload, System.Text.Json.JsonSerializerOptions.Web);
+            if (JsonSerializer.Deserialize<FormulaRecalculationRequest>(text, System.Text.Json.JsonSerializerOptions.Web)?.DocumentId is { } other
+                && other != 0 && other != work.DocumentId)
+            {
+                await ActivatorUtilities.CreateInstance<FormulaRecalculationJob>(services).ExecuteAsync(payload, progress, ct).ConfigureAwait(false);
+                return;
+            }
+
             work.Started.TrySetResult();
             await Task.Delay(Longest, work.Listens ? ct : CancellationToken.None).ConfigureAwait(false);
             throw new TimeoutException("Nobody has stopped the job.");

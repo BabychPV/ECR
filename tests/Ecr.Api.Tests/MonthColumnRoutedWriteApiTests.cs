@@ -21,7 +21,7 @@ namespace Ecr.Api.Tests;
 /// змінною оточення на час старту хоста.
 /// </summary>
 [Collection("SqlServer")]
-public sealed class MonthColumnRoutedWriteApiTests(SqlServerFixture sql)
+public sealed partial class MonthColumnRoutedWriteApiTests(SqlServerFixture sql)
 {
     private const string Password = "Month-Routed-Write-Q17!";
     private const string FlagVariable = "ECR_Collection__MonthColumnRouting";
@@ -324,6 +324,12 @@ public sealed class MonthColumnRoutedWriteApiTests(SqlServerFixture sql)
     {
         var slice = await GetSliceAsync(client, s, period).ConfigureAwait(false);
         var row = slice.GetProperty("rows").EnumerateArray().First(r => r.GetProperty("rowKey").GetString() == s.RowKey);
+        return await PatchRowAsync(client, s, period, row, version, cells).ConfigureAwait(false);
+    }
+
+    private static async Task<HttpResponseMessage> PatchRowAsync(
+        HttpClient client, Scenario s, int period, JsonElement row, string? version, params (string Alias, decimal Value)[] cells)
+    {
         version ??= row.GetProperty("rowVersion").GetString()!;
 
         return await client.PatchAsJsonAsync(
@@ -412,14 +418,16 @@ public sealed class MonthColumnRoutedWriteApiTests(SqlServerFixture sql)
         IEnumerable<int> instanceMonths,
         Func<int, PeriodState>? stateOf = null,
         IEnumerable<int>? skipPeriods = null,
-        IEnumerable<int>? dropRowIn = null)
+        IEnumerable<int>? dropRowIn = null,
+        int columnCount = 2,
+        int rowCount = 1)
     {
         stateOf ??= _ => PeriodState.Open;
         var skipped = (skipPeriods ?? []).ToHashSet();
 
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
-            Oct, columnCount: 2, rowCount: 1, rowMode: TableRowMode.Mixed,
+            Oct, columnCount: columnCount, rowCount: rowCount, rowMode: TableRowMode.Mixed,
             layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12).ConfigureAwait(false);
 
         await using (var db = builder.CreateContext())

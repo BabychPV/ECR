@@ -100,6 +100,27 @@ public sealed class ReadPermitTests(SqlServerFixture sql)
         Assert.Equal("ECR-PRM-0404", notHeader.ErrorCode);
     }
 
+    /// <summary>
+    /// F399: whoever may only view the permits sees drafts in their list. A report dataset that shows drafts asks for the same right and no other because of
+    /// that (<c>ReportDatasetPermitSourceTests</c>): if the list ever hides drafts, the dataset has to ask for what the list asks for.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F399")]
+    public async Task The_list_shows_drafts_to_a_person_who_may_only_view()
+    {
+        await using var h = await PermitHarness.CreateAsync(sql, PermitHarness.EverythingWithData);
+        await PermitFixtures.PublishTypeAsync(h, TypeCode);
+        await using var create = await h.NextRequestAsync();
+        var created = await create.CreatePermit.HandleAsync(new CreatePermitRequest(TypeCode, "KZ-7", null, null, From, To, null), default);
+
+        await using var viewer = await PermitHarness.CreateAsync(sql, ["Registry.View"]);
+        var seen = await viewer.ListPermits.HandleAsync(new CursorRequest(10), TypeCode, null, null, null, default);
+
+        Assert.Equal((created.Id, "Draft"), Assert.Single(seen.Items.Select(i => (i.Id, i.Status))));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]

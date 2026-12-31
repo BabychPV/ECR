@@ -60,7 +60,7 @@ public sealed class ReportDatasetWideSourceTests : IAsyncLifetime
         await using (var db = _sql.CreateContext())
         {
             var checker = new ReportDatasetChecker(new ReportDatasetStore(db), new ReportDatasetViewGenerator(db), new ReportDatasetLimits());
-            var diagnostics = await checker.CheckAsync(spec, null, default);
+            var diagnostics = await checker.CheckAsync(spec, null, new AccessBuilder().Build(), default);
             Assert.DoesNotContain(diagnostics, d => d.Level == DatasetDiagnosticLevel.Error);
         }
 

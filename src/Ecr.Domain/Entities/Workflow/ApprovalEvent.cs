@@ -141,7 +141,20 @@ public sealed class ApprovalEvent : Entity<long>
 
     public DateTime At { get; private set; }
     public string? Reason { get; private set; }
+
+    /// <summary>The owner in whose place the person acted; <c>null</c> - nobody's.</summary>
+    public int? StoodInForUserId { get; private set; }
+
     public int? StepOrdinal { get; private set; }
+
+    /// <summary>Notes in whose place the person acted.</summary>
+    /// <param name="ownerUserId">The owner; <c>null</c> - nobody's.</param>
+    /// <returns>This event.</returns>
+    public ApprovalEvent InPlaceOf(int? ownerUserId)
+    {
+        StoodInForUserId = ownerUserId;
+        return this;
+    }
 
     /// <summary>Whether the action is a decision about the sheet, not a note about its values.</summary>
     /// <param name="action">Action.</param>
@@ -208,6 +221,7 @@ public sealed class ApprovalEvent : Entity<long>
     /// <param name="at">Момент дії, UTC.</param>
     /// <param name="reason">Причина, якщо дія її вимагає.</param>
     /// <param name="stepOrdinal">Крок маршруту, якщо є.</param>
+    /// <param name="stoodInForUserId">The owner in whose place the person acted; <c>null</c> - nobody's.</param>
     public static ApprovalEvent For(
         ApprovalState state,
         DocumentStatus fromStatus,
@@ -215,12 +229,16 @@ public sealed class ApprovalEvent : Entity<long>
         int? byUserId,
         DateTime at,
         string? reason = null,
-        int? stepOrdinal = null)
+        int? stepOrdinal = null,
+        int? stoodInForUserId = null)
     {
         ArgumentNullException.ThrowIfNull(state);
 
         return new ApprovalEvent(
             state.DocumentId, state.SheetDefId, state.PeriodKey,
-            fromStatus, state.Status, action, byUserId, at, reason, stepOrdinal, state.SheetCopyId);
+            fromStatus, state.Status, action, byUserId, at, reason, stepOrdinal, state.SheetCopyId)
+        {
+            StoodInForUserId = stoodInForUserId,
+        };
     }
 }
