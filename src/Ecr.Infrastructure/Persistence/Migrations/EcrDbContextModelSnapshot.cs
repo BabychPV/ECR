@@ -8366,6 +8366,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
 
+                    b.Property<string>("BaseJson")
+                        .HasColumnType("nvarchar(max)");
+
                     b.Property<string>("CalcSubjectCode")
                         .HasMaxLength(100)
                         .HasColumnType("nvarchar(100)");
@@ -8431,13 +8434,15 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         {
                             t.HasTrigger("TR_ReportDatasetSource_Immutable");
 
+                            t.HasCheckConstraint("CK_ReportDatasetSource_Base", "([Shape] BETWEEN 4 AND 7 AND [BaseJson] IS NOT NULL AND ISJSON([BaseJson]) = 1 AND [TemplateCode] = N'' AND [SheetCode] = N'' AND [TableCode] = N'') OR ([Shape] NOT BETWEEN 4 AND 7 AND [BaseJson] IS NULL)");
+
                             t.HasCheckConstraint("CK_ReportDatasetSource_Bounds", "([FromYearMonth] IS NULL OR ([FromYearMonth] BETWEEN 190001 AND 999912 AND [FromYearMonth] % 100 BETWEEN 1 AND 12)) AND ([ToYearMonth] IS NULL OR ([ToYearMonth] BETWEEN 190001 AND 999912 AND [ToYearMonth] % 100 BETWEEN 1 AND 12)) AND ([FromYearMonth] IS NULL OR [ToYearMonth] IS NULL OR [FromYearMonth] <= [ToYearMonth])");
 
                             t.HasCheckConstraint("CK_ReportDatasetSource_CalcSubject", "([Shape] = 3 AND [CalcSubjectCode] IS NOT NULL AND LEN([CalcSubjectCode]) > 0 AND [TemplateCode] = N'' AND [SheetCode] = N'' AND [TableCode] = N'') OR ([Shape] <> 3 AND [CalcSubjectCode] IS NULL)");
 
                             t.HasCheckConstraint("CK_ReportDatasetSource_Ordinal", "[Ordinal] >= 1");
 
-                            t.HasCheckConstraint("CK_ReportDatasetSource_Shape", "[Shape] IN (0, 1, 2, 3)");
+                            t.HasCheckConstraint("CK_ReportDatasetSource_Shape", "[Shape] IN (0, 1, 2, 3, 4, 5, 6, 7)");
                         });
 
                     b.HasAnnotation("SqlServer:UseSqlOutputClause", false);

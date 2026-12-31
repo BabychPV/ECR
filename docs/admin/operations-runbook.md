@@ -3395,6 +3395,7 @@ dotnet ef migrations script $from $back --idempotent `
 
 | Міграція | Що зникає | Що лишається |
 |---|---|---|
+| `RDS04DatasetBases` | Колонка `BaseJson` таблиці `cfg.ReportDatasetSource` і дозвіл на джерела звітних наборів, що починаються з дозволу, довідника чи складу газу. Поки такі джерела є, повернення зупиняється (помилка 50436) і називає набори: експортуйте їхні описи, приберіть ці джерела або набори й повторіть | Усі інші набори та їхні джерела |
 | `PS01ReadIndexes` | Індекси `IX_PermitSegment_Entry` на `doc.PermitSegment` та `IX_RowWindowValue_Instance` на `ext.RowWindowValue`. Попередня версія працює без них, як і раніше | Усі дані |
 | `OS01OwnerStandIn` | Таблиці `doc.OwnerStandIn` і `doc.OwnerStandInDocument` (хто кілька днів працює замість власника) та колонка `StoodInForUserId` журналу погоджень. Після наступного оновлення ці записи не повертаються: заміну треба призначити знову | Усі дані, також самі рядки журналу погоджень і хто діяв |
 | `HV01HeaderEntryIndex` | Індекс `IX_DocumentHeaderValue_Entry` на `doc.DocumentHeaderValue`. Попередня версія працює без нього, як і раніше | Усі дані |
