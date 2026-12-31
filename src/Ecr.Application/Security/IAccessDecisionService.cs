@@ -243,7 +243,7 @@ public interface IAccessDecisionService
     /// <param name="profile">Rights the write was allowed by.</param>
     /// <param name="documentIds">Documents.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="Common.ConcurrencyConflictException"><c>ECR-DOC-0409</c>: an entry was ended or changed, or a document has another owner.</exception>
+    /// <exception cref="Ecr.Application.Errors.ConcurrencyConflictException"><c>ECR-DOC-0409</c>: an entry was ended or changed, or a document has another owner.</exception>
     public Task HoldStandInsAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct);
 
     /// <summary>

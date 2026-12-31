@@ -1,5 +1,6 @@
 using System.Globalization;
 using Ecr.Application.Common;
+using Ecr.Application.Errors;
 using Ecr.Application.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
