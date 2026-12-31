@@ -248,14 +248,24 @@ public static class RegistryForms
         IfAbsent, "$key", "$month", "$periodEndKey", "$stripSpaces",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
+    /// <summary>Functions that read registries, or the maps written in a script, and nothing of a document.</summary>
+    private static readonly FrozenSet<string> RegistryFunctions = new[] { Find, One, Field, Sum, Average, Minimum, Maximum, Count, "$entry", "$lookup" }
+        .ToFrozenSet(StringComparer.OrdinalIgnoreCase);
+
     /// <summary>
     /// Whether an expression is made only of the row, the period, constants, named formulas and plain functions over them. Only such a key is
     /// told with the error: any other was read somewhere else, where the reader may have no access.
     /// </summary>
     /// <param name="root">Expression.</param>
-    /// <param name="namedFormulas"><c>false</c> - nor of named formulas: what they were read from is not seen here.</param>
-    private static bool IsOfRow(AstNode root, bool namedFormulas = true)
+    /// <param name="ownPermit">
+    /// The question is another one: whether a permit in it can only be that of the row. Then a named formula does not count, what it was read from is not seen
+    /// here; what registries give for the row does: they hold no permit of another row.
+    /// </param>
+    /// <param name="context">Knows what some of the names stand for; such a name is judged by that.</param>
+    private static bool IsOfRow(AstNode root, bool ownPermit = false, IEvaluationContext? context = null)
     {
+        // A name stands for something above it, so this ends; the limit is for a context that says otherwise.
+        var names = 32;
         var pending = new Stack<AstNode>();
         pending.Push(root);
         while (pending.Count > 0)
@@ -264,7 +274,14 @@ public static class RegistryForms
             {
                 case LiteralNode or PeriodPropertyNode:
                 case SymbolReferenceNode { Kind: SymbolKind.Argument or SymbolKind.Constant }:
-                case SymbolReferenceNode { Kind: SymbolKind.Formula } when namedFormulas:
+                case SymbolReferenceNode { Kind: SymbolKind.Formula } when !ownPermit:
+                    break;
+
+                case SymbolReferenceNode { Kind: SymbolKind.Formula } name when names-- > 0 && context?.StandsFor(name.Name) is { } meaning:
+                    pending.Push(meaning);
+                    break;
+
+                case RowFieldNode when ownPermit:
                 case CellReferenceNode { SheetCode: null, TableCode: null, Row: RowSelector.Current, IsCrossPeriod: false }:
                     break;
 
@@ -283,7 +300,7 @@ public static class RegistryForms
                     pending.Push(conditional.WhenFalse);
                     break;
 
-                case FunctionNode function when PlainFunctions.Contains(function.Name):
+                case FunctionNode function when PlainFunctions.Contains(function.Name) || (ownPermit && RegistryFunctions.Contains(function.Name)):
                     foreach (var argument in function.Arguments)
                     {
                         pending.Push(argument);
@@ -506,58 +523,74 @@ public static class RegistryForms
             }
         }
 
-        return !counted && read is not null && snapshot.Reasons is { } reasons
-               && WhyNothing(kind, code, args[1], snapshot, reasons, read, context, budget, evaluate) is { } reason
-            ? reason
-            : accumulator.Outcome();
+        if (read is null || snapshot.Reasons is not { } reasons)
+        {
+            return accumulator.Outcome();
+        }
+
+        // The budget is given back: a formula that fits in it does so whether or not anybody listens.
+        var listened = budget.Spent;
+        var owners = new OwnerSearch(kind, code, snapshot, reasons, read, context, evaluate);
+        ExpressionValue? reason = null;
+        if (counted)
+        {
+            TellLeftOut(owners, args[1]);
+        }
+        else
+        {
+            reason = WhyNothing(owners, args[1]);
+        }
+
+        budget.GiveBackTo(listened);
+        return reason ?? accumulator.Outcome();
+    }
+
+    /// <summary>What a search for hidden owners works with.</summary>
+    /// <param name="Kind">The function.</param>
+    /// <param name="Code">Registry of the rows.</param>
+    /// <param name="Snapshot">Snapshot.</param>
+    /// <param name="Reasons">Who listens.</param>
+    /// <param name="Read">What the search for rows has read outside them.</param>
+    /// <param name="Context">Outer context.</param>
+    /// <param name="Evaluate">The evaluator.</param>
+    private sealed record OwnerSearch(
+        AggregateKind Kind,
+        string Code,
+        IRegistrySnapshot Snapshot,
+        IRegistryReasons Reasons,
+        List<(AstNode Target, ExpressionValue Value)> Read,
+        IEvaluationContext Context,
+        Func<AstNode, IEvaluationContext, ExpressionValue> Evaluate)
+    {
+        /// <summary>What a link is compared with: as the search has read it, or read now.</summary>
+        public ExpressionValue ValueOf(RowLink link)
+        {
+            var known = Read.FindIndex(r => ReferenceEquals(r.Target, link.Target));
+            return known < 0 ? Evaluate(link.Target, Context) : Read[known].Value;
+        }
+
+        /// <summary>The owner is hidden.</summary>
+        public RegistryHidden? OwnerHidden(RowLink link, RegistryHidden hidden, bool summed)
+            => Reasons.OwnerHidden(hidden, summed, IsOfRow(link.Target, ownPermit: true, Context));
     }
 
     /// <summary>No row counted: tells why, or gives the reason that stands in place of the number.</summary>
-    /// <remarks>
-    /// The budget is given back: a formula that fits in it does so whether or not anybody listens. An owner the search did not read is read only
-    /// where the listener allows it.
-    /// </remarks>
     /// <returns><c>null</c> - the number stays.</returns>
-    private static ExpressionValue? WhyNothing(
-        AggregateKind kind,
-        string code,
-        AstNode filter,
-        IRegistrySnapshot snapshot,
-        IRegistryReasons reasons,
-        List<(AstNode Target, ExpressionValue Value)> read,
-        IEvaluationContext context,
-        EvaluationBudget budget,
-        Func<AstNode, IEvaluationContext, ExpressionValue> evaluate)
+    private static ExpressionValue? WhyNothing(OwnerSearch search, AstNode filter)
     {
-        var links = Links(code, filter, snapshot);
-        if (links.Exists(l => l.Owner))
-        {
-            // The owner decides: a row of a visible owner that is not there is just not there, whatever else the condition asks.
-            links.RemoveAll(l => !l.Owner);
-        }
-
-        var unclear = links.Count == 0 && snapshot.HasHidden(code);
+        var links = Links(search.Code, filter, search.Snapshot);
+        var unclear = links.Count == 0 && search.Snapshot.HasHidden(search.Code);
         RegistryNote? told = null;
         foreach (var link in links)
         {
-            var known = read.FindIndex(r => ReferenceEquals(r.Target, link.Target));
-            if (known < 0 && !reasons.MayRead)
-            {
-                unclear |= snapshot.HasHidden(code);
-                continue;
-            }
-
-            var spent = budget.Spent;
-            var value = known < 0 ? evaluate(link.Target, context) : read[known].Value;
-            budget.GiveBackTo(spent);
-
+            var value = search.ValueOf(link);
             if (value.IsNull)
             {
                 told ??= RegistryNote.NotChosen;
                 continue;
             }
 
-            if (AsEntryId(value) is not { } entryId || HiddenBy(code, link, entryId, snapshot) is not { } hidden)
+            if (AsEntryId(value) is not { } entryId || HiddenBy(search.Code, link, entryId, search.Snapshot) is not { } hidden)
             {
                 unclear = true;
                 continue;
@@ -570,8 +603,7 @@ public static class RegistryForms
             }
 
             // Each of them has to be hidden all month: one that was in force on some days leaves the number as it is.
-            var ofRow = IsOfRow(link.Target, namedFormulas: false);
-            var named = hidden.Select(h => reasons.OwnerHidden(h, kind == AggregateKind.Sum, ofRow)).ToList();
+            var named = hidden.Select(h => search.OwnerHidden(link, h, search.Kind == AggregateKind.Sum)).ToList();
             if (named.TrueForAll(n => n is not null))
             {
                 var miss = new RegistryMiss(named[0]!.RegistryCode, [ExpressionValue.Text(named[0]!.EntryCode)], named[0]!.Cause);
@@ -581,62 +613,129 @@ public static class RegistryForms
 
         if (unclear)
         {
-            reasons.Tell(RegistryNote.Unclear);
+            search.Reasons.Tell(RegistryNote.Unclear);
         }
-        else if (told is { } note && kind != AggregateKind.Count)
+        else if (told is { } note && search.Kind != AggregateKind.Count)
         {
-            reasons.Tell(note);
+            search.Reasons.Tell(note);
         }
 
         return null;
     }
 
-    /// <summary>A link of the rows the condition compares with something outside them.</summary>
-    /// <param name="Path">Fields from the row to the entry.</param>
-    /// <param name="Target">What the entry is compared with.</param>
-    /// <param name="From">Registry that has the last field.</param>
-    /// <param name="To">Registry the last field points to.</param>
-    /// <param name="Owner">Each field leads to the owner.</param>
-    private sealed record RowLink(IReadOnlyList<string> Path, AstNode Target, string From, string To, bool Owner);
-
-    /// <summary>The links named under <c>AND</c> and <c>OR</c>: a row of any of them would have counted. Not under <c>NOT</c>, nor inside a function.</summary>
-    private static List<RowLink> Links(string code, AstNode filter, IRegistrySnapshot snapshot)
+    /// <summary>Some rows counted: the number stays, and it is told what it was counted without.</summary>
+    /// <remarks>
+    /// An owner named beside the others under <c>OR</c> may be hidden, and an owner in force may have rows that are switched off. A link that is no owner hides no row.
+    /// </remarks>
+    private static void TellLeftOut(OwnerSearch search, AstNode filter)
     {
-        var links = new List<RowLink>();
-        foreach (var condition in Conditions(filter, orToo: true))
+        foreach (var link in Links(search.Code, filter, search.Snapshot))
         {
-            if (RowEquality(condition) is not var (path, target))
+            if (!link.Owner || !(search.Snapshot.HasHidden(link.To) || link.Registries.Any(search.Snapshot.HasHidden))
+                || AsEntryId(search.ValueOf(link)) is not { } entryId)
             {
                 continue;
             }
 
-            var from = code;
-            string? to = code;
-            var owner = true;
-            foreach (var field in path)
+            if (HiddenBy(search.Code, link, entryId, search.Snapshot) is { Count: > 0 } hidden)
             {
-                from = to;
-                owner = owner && snapshot.IsOwnerField(from, field);
-                to = snapshot.TargetOf(from, field);
-                if (to is null)
+                foreach (var one in hidden)
                 {
-                    break;
+                    search.OwnerHidden(link, one, summed: false);
                 }
+
+                continue;
             }
 
-            if (to is not null)
+            // From the owner down to the rows.
+            IReadOnlyList<long> owners = [entryId];
+            for (var i = link.Path.Count - 1; i >= 0 && link.Registries.Take(i + 1).Any(search.Snapshot.HasHidden); i--)
             {
-                links.Add(new RowLink(path, target, from, to, owner));
+                foreach (var part in owners.SelectMany(search.Snapshot.HiddenPartsOf)
+                             .Where(p => string.Equals(p.RegistryCode, link.Registries[i], StringComparison.OrdinalIgnoreCase)))
+                {
+                    search.Reasons.PartHidden(part);
+                }
+
+                if (i > 0)
+                {
+                    owners = [.. owners.SelectMany(o => search.Snapshot.FindReferencing(link.Registries[i], link.Path[i], o) ?? [])];
+                }
+            }
+        }
+    }
+
+    /// <summary>A link of the rows the condition compares with something outside them.</summary>
+    /// <param name="Path">Fields from the row to the entry.</param>
+    /// <param name="Target">What the entry is compared with.</param>
+    /// <param name="Registries">Registry that has each field; the first is that of the rows.</param>
+    /// <param name="To">Registry the last field points to.</param>
+    /// <param name="Owner">Each field leads to the owner.</param>
+    private sealed record RowLink(IReadOnlyList<string> Path, AstNode Target, IReadOnlyList<string> Registries, string To, bool Owner)
+    {
+        /// <summary>Registry that has the last field.</summary>
+        public string From => Registries[^1];
+    }
+
+    /// <summary>The links named under <c>AND</c> and <c>OR</c>: a row of any of them would have counted. Not under <c>NOT</c>, nor inside a function.</summary>
+    /// <remarks>
+    /// Under <c>AND</c> an owner decides: a row of a visible owner that is not there is just not there, whatever else is asked of it. Beside it
+    /// under <c>OR</c> another link asks for rows of its own.
+    /// </remarks>
+    private static List<RowLink> Links(string code, AstNode filter, IRegistrySnapshot snapshot)
+    {
+        if (filter is BinaryNode { Operator: BinaryOperator.And or BinaryOperator.Or } both)
+        {
+            var left = Links(code, both.Left, snapshot);
+            var right = Links(code, both.Right, snapshot);
+            if (both.Operator == BinaryOperator.And)
+            {
+                var (ownerLeft, ownerRight) = (left.Exists(l => l.Owner), right.Exists(l => l.Owner));
+                left.RemoveAll(l => ownerRight && !l.Owner);
+                right.RemoveAll(l => ownerLeft && !l.Owner);
+            }
+
+            left.AddRange(right);
+            return left;
+        }
+
+        return LinkOf(code, filter, snapshot) is { } link ? [link] : [];
+    }
+
+    private static RowLink? LinkOf(string code, AstNode condition, IRegistrySnapshot snapshot)
+    {
+        if (RowEquality(condition) is not var (path, target))
+        {
+            return null;
+        }
+
+        var registries = new List<string>(path.Count);
+        string? to = code;
+        var owner = true;
+        foreach (var field in path)
+        {
+            registries.Add(to);
+            owner = owner && snapshot.IsOwnerField(to, field);
+            to = snapshot.TargetOf(to, field);
+            if (to is null)
+            {
+                return null;
             }
         }
 
-        return links;
+        return new RowLink(path, target, registries, to, owner);
     }
 
     /// <summary>What hides the rows that lead to an entry.</summary>
     /// <returns>Empty - nothing: there is no such row; <c>null</c> - it cannot be told.</returns>
     private static IReadOnlyList<RegistryHidden>? HiddenBy(string code, RowLink link, long entryId, IRegistrySnapshot snapshot)
     {
+        if (!link.Owner)
+        {
+            // Such an entry hides no row, hidden or not: only a hidden row could have led to it.
+            return snapshot.HasHidden(code) ? null : [];
+        }
+
         if (snapshot.HiddenAs(entryId) is { } hidden)
         {
             return string.Equals(hidden.RegistryCode, link.To, StringComparison.OrdinalIgnoreCase) ? [hidden] : null;
@@ -645,11 +744,6 @@ public static class RegistryForms
         if (!string.Equals(snapshot.RegistryOf(entryId), link.To, StringComparison.OrdinalIgnoreCase))
         {
             return null;
-        }
-
-        if (!link.Owner)
-        {
-            return snapshot.HasHidden(code) ? null : [];
         }
 
         // The entry is in force. Its own rows may be switched off, or everything between it and the rows is hidden.
@@ -761,8 +855,7 @@ public static class RegistryForms
     /// глибину.
     /// </remarks>
     /// <param name="filter">Condition.</param>
-    /// <param name="orToo">The branches of <c>OR</c> as well.</param>
-    private static List<AstNode> Conditions(AstNode filter, bool orToo = false)
+    private static List<AstNode> Conditions(AstNode filter)
     {
         var conjuncts = new List<AstNode>();
         var pending = new Stack<AstNode>();
@@ -770,7 +863,7 @@ public static class RegistryForms
         while (pending.Count > 0)
         {
             var node = pending.Pop();
-            if (node is BinaryNode and && (and.Operator == BinaryOperator.And || (orToo && and.Operator == BinaryOperator.Or)))
+            if (node is BinaryNode { Operator: BinaryOperator.And } and)
             {
                 pending.Push(and.Right);
                 pending.Push(and.Left);

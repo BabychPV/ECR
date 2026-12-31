@@ -113,4 +113,6 @@ internal sealed class JobEndingRunner(ICalculationRunner inner, Func<long, Perio
         => inner.EnsureSchedulableAsync(documentId, periodKey, bindings, ct);
 
     public void HoldResults(long calculationRunId, IReadOnlyList<HeldYearResults> held) => inner.HoldResults(calculationRunId, held);
+
+    public void KeepHiddenGivesReason(long calculationRunId, bool givesReason) => inner.KeepHiddenGivesReason(calculationRunId, givesReason);
 }

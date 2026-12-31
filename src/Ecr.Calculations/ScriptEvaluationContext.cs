@@ -350,6 +350,37 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         return FindVariable(name) ?? ExpressionValue.Null;
     }
 
+    /// <inheritdoc />
+    /// <remarks>
+    /// A variable of the calculated script that has one <c>var</c>, or a constant of it. Inside a function or a library a name may be a parameter, and
+    /// what was given to it is not known here.
+    /// </remarks>
+    public AstNode? StandsFor(string name)
+    {
+        var frame = _frames[^1];
+        if (frame.Library is not null || frame.Parameters is not null)
+        {
+            return null;
+        }
+
+        var given = VariablesOf(frame.Script.Statements).Where(v => v.Name == name).Take(2).ToList();
+        return given.Count switch
+        {
+            0 => frame.Script.Constants.GetValueOrDefault(name)?.Scalar is { } constant ? new LiteralNode(constant.Value, constant.Type) : null,
+            1 => given[0].Expr,
+            _ => null,
+        };
+    }
+
+    private static IEnumerable<VarStatement> VariablesOf(IEnumerable<ScriptStatement> statements)
+        => statements.SelectMany(s => s switch
+        {
+            VarStatement variable => [variable],
+            IfStatement branch => VariablesOf(branch.Then.Statements.Concat(branch.Else?.Statements ?? [])),
+            ForeachSubstanceStatement loop => VariablesOf(loop.Body.Statements),
+            _ => (IEnumerable<VarStatement>)[],
+        });
+
     private ExpressionValue? FindVariable(string name)
     {
         for (var i = _scopes.Count - 1; i >= 0; i--)

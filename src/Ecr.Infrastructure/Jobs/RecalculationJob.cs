@@ -941,6 +941,7 @@ public sealed partial class RecalculationJob(
             if (!periodRuns.TryGetValue(periodKey, out var entry))
             {
                 var givesReason = false;
+                bool? keptGivesReason = null;
                 if (request.DocumentId > 0)
                 {
                     // Read with the previous run or with the setup; only the first run of a month that has read no setup asks for it alone.
@@ -976,6 +977,13 @@ public sealed partial class RecalculationJob(
                         : previous?.GivesReason;
                     givesReason = _setupGivesReason
                         ?? await Persistence.MethodologyStore.OfJobAsync(HiddenOwnerRules.IsOn(setting), ct).ConfigureAwait(false);
+
+                    // F400: a run of a part of the month stays with the position of the rest, and says so: the next night then calculates the whole month.
+                    if (partialAll && previous is not null)
+                    {
+                        keptGivesReason = givesReason =
+                            previous.ModulesProfileJson?.Contains(ModuleProfile.HiddenGivesReasonOn, StringComparison.Ordinal) == true;
+                    }
                 }
 
                 entry = (NewRun(periodKey), new ModuleProfile());
@@ -985,6 +993,10 @@ public sealed partial class RecalculationJob(
                 periodRuns.Add(periodKey, entry);
                 db.CalculationRuns.Add(entry.Run);
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                if (keptGivesReason is { } kept)
+                {
+                    orchestrator.KeepHiddenGivesReason(entry.Run.Id, kept);
+                }
             }
 
             return entry;

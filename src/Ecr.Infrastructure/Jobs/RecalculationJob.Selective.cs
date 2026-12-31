@@ -326,7 +326,6 @@ public sealed partial class RecalculationJob
 
                 // ✎ S1: the run whose numbers this run carries (an unchanged rerun points at the earlier one); NULL - itself.
                 Numbers = r.NumbersChangedRunId ?? r.Id,
-                GaveReason = r.ModulesProfileJson != null && r.ModulesProfileJson.Contains(ModuleProfile.HiddenGivesReasonOn),
                 Setting = setting.FirstOrDefault(),
             })
             .ToListAsync(ct)
@@ -336,6 +335,18 @@ public sealed partial class RecalculationJob
             .Where(r => r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus || r.Id == probedRun)
             .GroupBy(r => r.Period)
             .ToDictionary(g => g.Key, g => g.MaxBy(r => r.Id)!);
+
+        // The profile is a large text. ⛔ Not in the command above: it would be read there even where the switch has no row, so where it was never turned on.
+        List<long> gaveReason = [];
+        if (current.Count > 0 && runs[0].Setting is not null)
+        {
+            var ofMonths = current.Values.Select(r => r.Id).ToList();
+            gaveReason = await db.CalculationRuns.AsNoTracking()
+                .Where(r => ofMonths.Contains(r.Id) && r.ModulesProfileJson != null && r.ModulesProfileJson.Contains(ModuleProfile.HiddenGivesReasonOn))
+                .Select(r => r.Id)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+        }
 
         // ✎ Огляд H2: актуальний прогін усього ПРОЄКТУ (DocumentId IS NULL) чи прогін без межі журналу (до D-564) — межі
         // «записано після прогону» без годинників немає: місяць рахується.
@@ -347,7 +358,7 @@ public sealed partial class RecalculationJob
             if (!current.TryGetValue(month, out var run)
                 || run.DocumentId is null
                 || run.CellChangeWatermark is null
-                || run.GaveReason != givesReason
+                || gaveReason.Contains(run.Id) != givesReason
                 || runs.Exists(r => r.Period == month && r.Status == "Failed" && r.Id > run.Id))
             {
                 flagged.Add(month);
