@@ -46,7 +46,7 @@ internal static class OwnerStandInRules
 
     /// <summary>The reader still owns documents in the project: only then the page shows who works or worked in their place there.</summary>
     public static bool SeesAsOwner(AccessProfile profile, int projectId)
-        => profile.IsOwnerScoped(projectId) && (profile.AdministersAll || profile.MayOwnDocumentsIn(projectId));
+        => ManagesAll(profile, projectId) || (profile.IsOwnerScoped(projectId) && profile.MayOwnDocumentsIn(projectId));
 
     /// <summary>
     /// An entry opens something to the reader now or will: the project is not closed to them, nor to the owner as far as the reader's profile
@@ -90,7 +90,7 @@ internal static class OwnerStandInRules
         var state = StateOf(row, utcNow);
         var open = state is OwnerStandInState.Planned or OwnerStandInState.OnNow;
         var parties = new StandInParties(row.Project.Id, row.OwnerUserId, row.StandInUserId);
-        var knowsAll = row.AllDocuments || row.OwnerUserId == profile.UserId || ManagesAll(profile, row.Project.Id);
+        var knowsAll = row.AllDocuments || MaySet(profile, row.Project.Id, row.OwnerUserId);
         return new OwnerStandInDto(
             row.Id, row.Project.Id, row.Project.Code, row.OwnerUserId, row.OwnerDisplayName, row.StandInUserId, row.StandInDisplayName,
             row.StandInIsActive, row.FirstDay, row.LastDay, row.AllDocuments,

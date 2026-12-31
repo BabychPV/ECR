@@ -109,6 +109,7 @@ public sealed class DocumentOwnerComparisonGuardTests
         (Db + "OwnerStandInQuery.cs", "s.OwnerUserId == ownerId", 1, Use.Other),
         (Db + "OwnerStandInQuery.cs", "x.Id == s.CreatedByUserId", 1, Use.Other),
         (Db + "OwnerStandInStore.cs", "s.OwnerUserId = {1}", 1, Use.Other),
+        (Doc + "StandIns/OwnerStandInRules.cs", "s.OwnerUserId != entry.OwnerUserId", 1, Use.Other), // which of today's entries are of the same owner
         (Db + "OwnerStandInStore.cs", "s.OwnerUserId == ownerUserId", 1, Use.Other),
         (Db + "RowLockStore.cs", "x.OwnerUserId != userId", 1, Use.Other),
         (Db + "TableDiscussionStore.cs", "m.AuthorUserId == authorUserId", 1, Use.Other),
