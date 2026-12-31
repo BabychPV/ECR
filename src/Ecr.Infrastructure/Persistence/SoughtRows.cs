@@ -9,6 +9,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// for a cell of each, two pages a row, and kept that plan. A hint on the cells does not forbid it, as that search uses the index by entry too. A row that
 /// has to be sought by every column of a key needs its cell, or its table, before it. The price: a cell costs three pages more, also where an entry
 /// has tens of thousands of them and one reading of the month would be fewer pages (20 000 cells: 61 000 pages instead of 400, about 0.1 s of processor both).
+/// Its cells kept first by TOP alone, without the hint, do not hold: with the table said to be small, 5 cells beside 40 000 rows of others were 443 000 pages.
 /// </remarks>
 internal static class SoughtRows
 {

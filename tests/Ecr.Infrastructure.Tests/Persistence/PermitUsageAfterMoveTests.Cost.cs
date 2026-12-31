@@ -105,9 +105,9 @@ public sealed partial class PermitUsageAfterMoveTests
 
             // The numbers above the list are counted by other questions.
             var asked = recorder.Commands.Select(c => c.Text)
-                .Where(t => t.Contains("[doc].[CellValue]", StringComparison.Ordinal) && !t.StartsWith("SELECT COUNT(", StringComparison.Ordinal)).ToList();
+                .Where(t => (t.Contains("[doc].[CellValue]", StringComparison.Ordinal) || t.Contains("JOIN doc.CellValue AS c ON c.ValueRegistryEntryId = e.Id", StringComparison.Ordinal)) && !t.StartsWith("SELECT COUNT(", StringComparison.Ordinal)).ToList();
             Assert.Equal(3, asked.Count);
-            Assert.DoesNotContain(asked, t => t.Contains("[doc].[Document]", StringComparison.Ordinal));
+            Assert.DoesNotContain(asked, t => t.Contains("[doc].[Document]", StringComparison.Ordinal) || t.Contains(" doc.Document ", StringComparison.Ordinal));
         }
         finally
         {
