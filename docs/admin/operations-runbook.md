@@ -3395,6 +3395,7 @@ dotnet ef migrations script $from $back --idempotent `
 
 | Міграція | Що зникає | Що лишається |
 |---|---|---|
+| `PS01ReadIndexes` | Індекси `IX_PermitSegment_Entry` на `doc.PermitSegment` та `IX_RowWindowValue_Instance` на `ext.RowWindowValue`. Попередня версія працює без них, як і раніше | Усі дані |
 | `OS01OwnerStandIn` | Таблиці `doc.OwnerStandIn` і `doc.OwnerStandInDocument` (хто кілька днів працює замість власника) та колонка `StoodInForUserId` журналу погоджень. Після наступного оновлення ці записи не повертаються: заміну треба призначити знову | Усі дані, також самі рядки журналу погоджень і хто діяв |
 | `HV01HeaderEntryIndex` | Індекс `IX_DocumentHeaderValue_Entry` на `doc.DocumentHeaderValue`. Попередня версія працює без нього, як і раніше | Усі дані |
 | `MT01JobRequest` | Таблиця `itg.JobRequest`: хто просив про яке завдання, і індекси `IX_JobProgress_Own_Failed` та `IX_JobProgress_Own_Outside` журналу завдань. Попередня версія її не знає й показує «Мої завдання» за автором завдання, як і раніше | Усі дані, також журнал завдань |

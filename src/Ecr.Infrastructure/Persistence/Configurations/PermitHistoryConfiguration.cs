@@ -43,6 +43,11 @@ public sealed class PermitSegmentConfiguration : IEntityTypeConfiguration<Permit
                .HasFilter("[TableDefId] IS NOT NULL")
                .HasDatabaseName("UQ_PermitSegment_Row");
 
+        // «Which documents hold this permit»: both indexes above begin with the document, so neither can answer it.
+        builder.HasIndex(x => x.RegistryEntryId)
+               .IncludeProperties(x => new { x.DocumentId, x.HeaderFieldDefId, x.ColumnDefId })
+               .HasDatabaseName("IX_PermitSegment_Entry");
+
         builder.HasOne<Document>().WithMany().HasForeignKey(x => x.DocumentId)
                .HasConstraintName("FK_PermitSegment_Document");
         builder.HasOne<RegistryEntry>().WithMany().HasForeignKey(x => x.RegistryEntryId)

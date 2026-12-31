@@ -5207,6 +5207,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
+                    b.HasIndex("RegistryEntryId")
+                        .HasDatabaseName("IX_PermitSegment_Entry");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("RegistryEntryId"), new[] { "DocumentId", "HeaderFieldDefId", "ColumnDefId" });
+
                     b.HasIndex("DocumentId", "HeaderFieldDefId", "ValidFrom")
                         .IsUnique()
                         .HasDatabaseName("UQ_PermitSegment_Header")
@@ -6654,6 +6659,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasIndex("RowWindowMapId")
                         .HasDatabaseName("IX_RowWindowValue_Map");
+
+                    b.HasIndex("PeriodKey", "TableInstanceId")
+                        .HasDatabaseName("IX_RowWindowValue_Instance");
 
                     b.HasIndex("PeriodKey", "TableInstanceId", "RowKey", "ColumnDefId")
                         .IsUnique()
