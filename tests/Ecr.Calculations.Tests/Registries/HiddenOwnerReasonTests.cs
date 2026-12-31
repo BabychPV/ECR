@@ -21,13 +21,13 @@ namespace Ecr.Calculations.Tests.Registries;
 /// <remarks>Invented registries: owners with parts, and parts of parts (a permit, its variants, the components of a variant).</remarks>
 public sealed class HiddenOwnerReasonTests
 {
-    private const int Owners = 1, Variants = 2, Parts = 3, Things = 4;
+    internal const int Owners = 1, Variants = 2, Parts = 3, Things = 4;
     private const int VariantOwner = 21, PartVariant = 31, PartThing = 32, PartAmount = 33;
-    private const long InForce = 100, Draft = 101, EndedBefore = 102, EndedInside = 103, NotYet = 104, OfEndedOwner = 105, SwitchedOff = 106;
+    internal const long InForce = 100, Draft = 101, EndedBefore = 102, EndedInside = 103, NotYet = 104, OfEndedOwner = 105, SwitchedOff = 106;
     private const long KnownThing = 201, OtherThing = 202;
 
-    private static readonly DateOnly MonthStart = new(2099, 6, 1);
-    private static readonly DateOnly MonthEnd = new(2099, 6, 30);
+    internal static readonly DateOnly MonthStart = new(2099, 6, 1);
+    internal static readonly DateOnly MonthEnd = new(2099, 6, 30);
 
     private static readonly long[] AllOwners = [InForce, Draft, EndedBefore, EndedInside, NotYet, OfEndedOwner, SwitchedOff];
 
@@ -223,7 +223,7 @@ public sealed class HiddenOwnerReasonTests
         Assert.All(stored, s => Assert.Equal(ICalculationIssueStore.RegistryNote, s.Kind));
     }
 
-    private const string Sum = "REGSUM('PART', ROW.VARIANT = @Owner, ROW.AMOUNT)";
+    internal const string Sum = "REGSUM('PART', ROW.VARIANT = @Owner, ROW.AMOUNT)";
 
     private static (ExpressionValue Value, IReadOnlyList<RegistryNote> Notes) Ask(string expression, long? owner, bool on)
     {
@@ -249,7 +249,7 @@ public sealed class HiddenOwnerReasonTests
         return new Evaluator(new Ecr.Expressions.Functions.FunctionRegistry()).Evaluate(parsed.Expression!.Root, context, ExpressionDialect.Methodology);
     }
 
-    private static RegistrySnapshotSource Source()
+    internal static RegistrySnapshotSource Source()
     {
         var variants = Def(Variants, "VARIANT");
         variants.AddField(Field(Variants, VariantOwner, "OWNER", CellDataType.Lookup, Owners, owns: true));
@@ -284,7 +284,7 @@ public sealed class HiddenOwnerReasonTests
 
     private static RegistrySnapshotValue Link(long entry, int field, long target) => new(entry, field, null, null, null, null, target, null, null);
 
-    private static RegistryDef Def(int id, string code)
+    internal static RegistryDef Def(int id, string code)
     {
         var def = new RegistryDef(EcrCode.Create(code), Text(code), false);
         typeof(Entity<int>).GetProperty("Id")!.SetValue(def, id);
@@ -318,7 +318,7 @@ public sealed class HiddenOwnerReasonTests
         return entry;
     }
 
-    private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
+    internal static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
 
     private sealed class Context(long? owner, IRegistrySnapshot snapshot) : IBudgetedEvaluationContext
     {
