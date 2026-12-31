@@ -77,4 +77,22 @@ public sealed partial class ReportDatasetsApiTests
         var refused = await PostFileAsync(client, Root, BasedFile(code + "M", string.Empty, "\"fromYearMonth\": 202601,")).ConfigureAwait(true);
         Assert.Contains("rds.check.baseMonthBounds", await RefusedAsync(refused).ConfigureAwait(true), StringComparison.Ordinal);
     }
+
+    [Fact]
+    public async Task Spaces_around_the_codes_of_a_base_are_not_kept()
+    {
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, Author).ConfigureAwait(true);
+        var code = $"Base{Guid.NewGuid():N}"[..14];
+        var file = BasedFile(code, string.Empty)
+            .Replace("\"TYPE_A\"", "\" TYPE_A \"", StringComparison.Ordinal).Replace("\"LIMITS\"", "\"LIMITS \"", StringComparison.Ordinal);
+
+        var created = await JsonAsync(await PostFileAsync(client, Root, file).ConfigureAwait(true)).ConfigureAwait(true);
+
+        using var kept = JsonDocument.Parse(
+            await client.GetByteArrayAsync(At(created.GetProperty("datasetId").GetInt32(), "export")).ConfigureAwait(true));
+        var start = kept.RootElement.GetProperty("sources")[0].GetProperty("base");
+        Assert.Equal("TYPE_A", start.GetProperty("permitType").GetString());
+        Assert.Equal("LIMITS", start.GetProperty("table").GetString());
+    }
 }

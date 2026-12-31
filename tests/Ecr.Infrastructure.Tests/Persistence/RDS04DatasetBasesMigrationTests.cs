@@ -76,6 +76,86 @@ public sealed class RDS04DatasetBasesMigrationTests
         }
     }
 
+    /// <summary>
+    /// An archived dataset keeps its draft, and the program neither saves nor deletes it any more. The script of the runbook takes the new sources out of
+    /// such drafts, and only out of them; it is read from the runbook, so that what is tested is what a person runs.
+    /// </summary>
+    [Fact]
+    public async Task The_script_of_the_runbook_frees_the_way_back_from_an_archived_draft()
+    {
+        var fixture = SqlServerFixture.WithOwnDatabase("_RDS04A");
+        await fixture.InitializeAsync();
+        try
+        {
+            await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(fixture.ConnectionString).Options);
+            var names = db.Database.GetMigrations().ToList();
+            var index = names.FindIndex(m => m.EndsWith("_RDS04DatasetBases", StringComparison.Ordinal));
+            Assert.True(index > 0, "The migration is missing.");
+            var migrator = db.GetService<IMigrator>();
+
+            // PermitListOld: published with a table, then a draft with a permit, then archived. PermitListLive: the same draft, but not archived.
+            await RunAsync(db, """
+                INSERT INTO cfg.ReportDataset (Code, NameL10n) VALUES (N'PermitListOld', N'{"en":"Old"}'), (N'PermitListLive', N'{"en":"Live"}');
+                INSERT INTO cfg.ReportDatasetRevision (DatasetId, Revision, Status) SELECT Id, 1, 0 FROM cfg.ReportDataset WHERE Code LIKE N'PermitList%';
+                INSERT INTO cfg.ReportDatasetSource (RevisionId, Ordinal, TemplateCode, SheetCode, TableCode, Shape)
+                SELECT Id, 1, N'T', N'S', N'A', 0 FROM cfg.ReportDatasetRevision;
+                UPDATE cfg.ReportDatasetRevision SET Status = 1, PublishedAt = SYSUTCDATETIME(), PublishedByUserId = 1, PublishReason = N'first';
+                INSERT INTO cfg.ReportDatasetRevision (DatasetId, Revision, Status) SELECT Id, 2, 0 FROM cfg.ReportDataset WHERE Code LIKE N'PermitList%';
+                INSERT INTO cfg.ReportDatasetColumn (RevisionId, Ordinal, Code, Kind) SELECT Id, 1, N'Note', 0 FROM cfg.ReportDatasetRevision WHERE Status = 0;
+                INSERT INTO cfg.ReportDatasetSource (RevisionId, Ordinal, TemplateCode, SheetCode, TableCode, Shape, BaseJson)
+                SELECT Id, 1, N'', N'', N'', 4, N'{"permitType":"TYPE_A"}' FROM cfg.ReportDatasetRevision WHERE Status = 0;
+                INSERT INTO cfg.ReportDatasetMap (SourceId, ColumnId, RevisionId, Kind, ArgsJson)
+                SELECT s.Id, c.Id, c.RevisionId, 0, N'{"column":"Number"}'
+                  FROM cfg.ReportDatasetColumn AS c JOIN cfg.ReportDatasetSource AS s ON s.RevisionId = c.RevisionId;
+                UPDATE cfg.ReportDataset SET IsActive = 0 WHERE Code = N'PermitListOld';
+                """);
+
+            var refused = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(names[index - 1]));
+            Assert.Contains("PermitListLive, PermitListOld", refused.Message, StringComparison.Ordinal);
+
+            var scripts = RunbookScripts();
+            Assert.Equal(2, scripts.Count);
+            foreach (var script in scripts)
+            {
+                await RunAsync(db, script);
+            }
+
+            // The draft of the dataset in use is its author's: only that name is left in the refusal.
+            refused = await Assert.ThrowsAsync<SqlException>(() => migrator.MigrateAsync(names[index - 1]));
+            Assert.Contains("PermitListLive", refused.Message, StringComparison.Ordinal);
+            Assert.DoesNotContain("PermitListOld", refused.Message, StringComparison.Ordinal);
+
+            // Run again it finds nothing, says so and changes nothing.
+            Assert.Contains("PermitListOld", scripts[1], StringComparison.Ordinal);
+            await Assert.ThrowsAsync<SqlException>(() => RunAsync(db, scripts[1]));
+
+            await RunAsync(db, """
+                DELETE m FROM cfg.ReportDatasetMap AS m JOIN cfg.ReportDatasetSource AS s ON s.Id = m.SourceId WHERE s.Shape = 4;
+                DELETE FROM cfg.ReportDatasetSource WHERE Shape = 4;
+                """);
+            await migrator.MigrateAsync(names[index - 1]);
+            Assert.Equal(2, await SourcesAsync(db));
+        }
+        finally
+        {
+            await fixture.DisposeAsync();
+        }
+    }
+
+    /// <summary>The scripts of the runbook marked <c>RDS04</c>, in their order.</summary>
+    private static List<string> RunbookScripts()
+    {
+        var folder = new DirectoryInfo(AppContext.BaseDirectory);
+        while (folder is not null && !File.Exists(Path.Combine(folder.FullName, "Ecr.sln")))
+        {
+            folder = folder.Parent;
+        }
+
+        Assert.NotNull(folder);
+        return [.. File.ReadAllText(Path.Combine(folder.FullName, "docs", "admin", "operations-runbook.md")).ReplaceLineEndings("\n")
+            .Split("```sql\n").Skip(1).Select(part => part.Split("\n```")[0]).Where(part => part.StartsWith("-- RDS04", StringComparison.Ordinal))];
+    }
+
     private static Task SourceAsync(EcrDbContext db, int ordinal, int shape, string codes, string baseJson)
         => RunAsync(
             db,
