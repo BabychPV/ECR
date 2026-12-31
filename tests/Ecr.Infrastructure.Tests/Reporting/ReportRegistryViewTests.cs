@@ -91,9 +91,11 @@ public sealed class ReportRegistryViewTests : IAsyncLifetime
         Assert.Null(await ScalarAsync("SELECT OBJECT_ID(N'rpt.reg_SITES_REGC')"));
         Assert.False((await generator.DescribeJoinAsync(Domain.Entities.ReportDatasets.ReportDatasetJoinKind.Registry, "NO_SUCH_REGISTRY", null, default)).Exists);
 
-        // A name that is taken: the look says that there is nothing to join and leaves no transaction behind.
+        // A name that is taken: the look says why the registry cannot be joined and leaves no transaction behind.
         await ExecuteAsync("CREATE TABLE rpt.reg_SITES_REGC (Id int);");
-        Assert.False((await generator.DescribeJoinAsync(Domain.Entities.ReportDatasets.ReportDatasetJoinKind.Registry, "SITES_REGC", null, default)).Exists);
+        var told = await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(
+            () => generator.DescribeJoinAsync(Domain.Entities.ReportDatasets.ReportDatasetJoinKind.Registry, "SITES_REGC", null, default));
+        Assert.Contains("the name is taken", (string)told.Details!["reason"]!, StringComparison.Ordinal);
         Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT @@TRANCOUNT AS Value").SingleAsync());
         await ExecuteAsync("DROP TABLE rpt.reg_SITES_REGC;");
 

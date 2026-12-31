@@ -136,9 +136,9 @@ BEGIN
 END;
 GO
 
--- F421: the registries a revision takes columns from (or whose join @CheckAlias is counted) that have no view yet. It is created when the revision
--- is published; a draft is described and read without leaving one (rpt.usp_BuildDatasetSelectAhead).
-CREATE OR ALTER FUNCTION rpt.fn_DatasetRegistriesWithoutView (@RevisionId int, @CheckAlias nvarchar(64))
+-- F421: the registries a revision takes columns from (or whose join @CheckAlias is counted), with the names of their views. Asks nothing about the views
+-- themselves, so it does not wait for a session that is making one.
+CREATE OR ALTER FUNCTION rpt.fn_DatasetJoinedRegistries (@RevisionId int, @CheckAlias nvarchar(64))
 RETURNS TABLE
 AS
 RETURN
@@ -148,10 +148,19 @@ RETURN
                  WITH (alias nvarchar(64) N'$.alias', kind nvarchar(20) N'$.kind', registry nvarchar(100) N'$.target.registry') AS a
       JOIN cfg.RegistryDef AS r ON r.Code = a.registry
      CROSS APPLY (SELECT rpt.fn_DatasetJoinView(2, r.Code, NULL) AS V) AS x
-     WHERE s.RevisionId = @RevisionId AND a.kind = N'2' AND OBJECT_ID(N'rpt.' + QUOTENAME(x.V), N'V') IS NULL
+     WHERE s.RevisionId = @RevisionId AND a.kind = N'2'
        AND (a.alias = @CheckAlias
             OR EXISTS (SELECT 1 FROM cfg.ReportDatasetMap AS m WHERE m.SourceId = s.Id AND m.Kind IN (0, 3) AND JSON_VALUE(m.ArgsJson, N'$.join') = a.alias))
      GROUP BY x.V;
+GO
+
+-- F421: those of them that have no view yet. It is created when the revision is published; a draft is described and read without leaving one
+-- (rpt.usp_BuildDatasetSelectAhead).
+CREATE OR ALTER FUNCTION rpt.fn_DatasetRegistriesWithoutView (@RevisionId int, @CheckAlias nvarchar(64))
+RETURNS TABLE
+AS
+RETURN
+    SELECT j.Code, j.ViewName FROM rpt.fn_DatasetJoinedRegistries(@RevisionId, @CheckAlias) AS j WHERE OBJECT_ID(N'rpt.' + QUOTENAME(j.ViewName), N'V') IS NULL;
 GO
 
 -- -----------------------------------------------------------------------------
@@ -1477,31 +1486,36 @@ BEGIN
     SET XACT_ABORT OFF;
     SET LOCK_TIMEOUT 5000;   -- of this procedure only; the names of a view that is being made are locked too
     DECLARE @ahead TABLE (N int IDENTITY(1, 1) PRIMARY KEY, Code nvarchar(100) NOT NULL, ViewName sysname NOT NULL, Sql nvarchar(max) NULL);
-    DECLARE @n int = 1, @last int = 0, @code nvarchar(100), @view sysname, @sql nvarchar(max);
+    DECLARE @n int = 1, @last int = 0, @code nvarchar(100), @view sysname, @sql nvarchar(max), @began bit = 0;
     BEGIN TRY
         INSERT INTO @ahead (Code, ViewName)
-        SELECT m.Code, m.ViewName FROM rpt.fn_DatasetRegistriesWithoutView(@RevisionId, @CheckAlias) AS m ORDER BY m.Code;
+        SELECT m.Code, m.ViewName FROM rpt.fn_DatasetJoinedRegistries(@RevisionId, @CheckAlias) AS m ORDER BY m.Code;
         SET @last = @@ROWCOUNT;
-        IF @last > 0
-            BEGIN TRANSACTION;
         WHILE @n <= @last
         BEGIN
             SELECT @code = a.Code, @view = a.ViewName FROM @ahead AS a WHERE a.N = @n;
-            EXEC rpt.usp_GenerateRegistryViews @LockTimeoutMs = 5000, @RegistryCode = @code, @Quiet = 1, @Throw = 1;
-            SET @sql = OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V'));
-            -- The SELECT begins on the line after the mark of the generator and ends with a semicolon.
-            SET @sql = STUFF(@sql, 1, CHARINDEX(NCHAR(10), @sql, CHARINDEX(N'-- ECR registry view', @sql)), N'');
-            UPDATE @ahead SET Sql = LEFT(@sql, LEN(@sql) - CHARINDEX(N';', REVERSE(@sql))) WHERE N = @n;
+            -- One view at a time: this question waits for a session that is making the view, and the reader is told which registry it is.
+            IF OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V') IS NULL
+            BEGIN
+                IF @began = 0
+                    BEGIN TRANSACTION;
+                SET @began = 1;
+                EXEC rpt.usp_GenerateRegistryViews @LockTimeoutMs = 5000, @RegistryCode = @code, @Quiet = 1, @Throw = 1;
+                SET @sql = OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V'));
+                -- The SELECT begins on the line after the mark of the generator and ends with a semicolon.
+                SET @sql = STUFF(@sql, 1, CHARINDEX(NCHAR(10), @sql, CHARINDEX(N'-- ECR registry view', @sql)), N'');
+                UPDATE @ahead SET Sql = LEFT(@sql, LEN(@sql) - CHARINDEX(N';', REVERSE(@sql))) WHERE N = @n;
+            END
             SET @n += 1;
         END
         SET @code = NULL;
         EXEC rpt.usp_BuildDatasetSelect @RevisionId = @RevisionId, @Body = @Body OUTPUT, @Error = @Error OUTPUT,
              @CheckOrdinal = @CheckOrdinal, @CheckAlias = @CheckAlias, @CheckSql = @CheckSql OUTPUT;
-        IF @last > 0
+        IF @began = 1
             ROLLBACK TRANSACTION;
     END TRY
     BEGIN CATCH
-        IF @last > 0 AND XACT_STATE() <> 0
+        IF @began = 1 AND XACT_STATE() <> 0
             ROLLBACK TRANSACTION;
         IF @code IS NULL AND ERROR_NUMBER() NOT IN (1222, 1205)
             THROW;
