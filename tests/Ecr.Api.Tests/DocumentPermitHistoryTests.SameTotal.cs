@@ -132,7 +132,7 @@ public sealed partial class DocumentPermitHistoryTests
 
     /// <summary>
     /// A number of a workbook over the formula of a cell that is kept in another month: the journal says that it replaces the formula, and why, as it does in the
-    /// opened month.
+    /// opened month. The setting alone keeps a computed column in the opened month: the same words stand there.
     /// </summary>
     /// <param name="setting">An ordinary monthly template with <c>Collection:MonthColumnRouting</c> on; otherwise a year layout.</param>
     /// <remarks>Mutation: look for the reasons at the addresses of the opened month in <c>PatchCellsHandler.Workbook</c> - an ordinary import without a reason.</remarks>
@@ -173,11 +173,15 @@ public sealed partial class DocumentPermitHistoryTests
                 new { previewToken = preview.GetProperty("previewToken").GetString() }).ConfigureAwait(true);
             Assert.True(applied.IsSuccessStatusCode, $"{await applied.Content.ReadAsStringAsync().ConfigureAwait(true)}\n{app.ErrorsText}");
 
-            Assert.Equal([(YearSeptember, 20m)], await StoredYearAsync(s).ConfigureAwait(true));
+            // Who keeps a computed column (IMonthColumnRouter): a year layout keeps it in the month of the column, the setting alone leaves it
+            // in the opened month. So with the setting the number is January's own, and what September has computed stays.
+            var owner = setting ? YearAnchor : YearSeptember;
+            List<(int, decimal)> kept = setting ? [(YearAnchor, 20m), (YearSeptember, 12m)] : [(YearSeptember, 20m)];
+            Assert.Equal(kept, await StoredYearAsync(s).ConfigureAwait(true));
             var journal = await db.Database.SqlQuery<string>(
                 $"SELECT CONCAT(PeriodKey, N' ', Origin, N' ', Reason) AS Value FROM aud.CellChange WHERE DocumentId = {s.DocumentId} AND ColumnDefId = {s.SepColumnId}")
                 .ToListAsync().ConfigureAwait(true);
-            Assert.Equal([$"{YearSeptember} {CellChangeOrigins.FormulaOverride} {PatchCellsHandler.ExcelImportOverrideReason}"], journal);
+            Assert.Equal([$"{owner} {CellChangeOrigins.FormulaOverride} {PatchCellsHandler.ExcelImportOverrideReason}"], journal);
         }
         finally
         {
