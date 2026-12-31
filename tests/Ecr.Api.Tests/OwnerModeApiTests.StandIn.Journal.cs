@@ -145,6 +145,65 @@ public sealed partial class OwnerModeApiTests
             => change.TryGetProperty("inPlaceOfDisplayName", out var value) && value.ValueKind == JsonValueKind.String ? value.GetString() : null;
     }
 
+    /// <summary>An entry for chosen documents names the owner in these alone, in the rows of the archive as well as in the others.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F384")]
+    public async Task The_history_of_cells_names_the_owner_in_the_chosen_documents_alone(bool archived)
+    {
+        var s = await ArrangeAsync().ConfigureAwait(true);
+        var other = await ArrangeAsync().ConfigureAwait(true);
+        await GiveAsync(s.Admin, "Security.ViewAudit").ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
+        using var person = await SignedInAsync(app, s.OtherAuthor).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
+        var entry = await StandInAsync(s, mayApprove: false, null, s.DocumentId).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.OK, await FillAsync(person, s, "12").ConfigureAwait(true));
+
+        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+        var at = DateTime.UtcNow;
+        if (archived)
+        {
+            // Years back, as the archive is: the same change as a row of the archive, and the entry on the days about it.
+            at = new DateTime(2019, 5, 10, 9, 0, 0, DateTimeKind.Utc);
+            var day = DateOnly.FromDateTime(at);
+            Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO arc.AuditCellChange
+                    (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit)
+                SELECT {at}, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin, IsLateEdit
+                  FROM aud.CellChange
+                 WHERE DocumentId = {s.DocumentId} AND ChangedByUserId = {s.OtherAuthor.Id} AND Origin <> N'Recalculation'
+                """).ConfigureAwait(true));
+            await db.OwnerStandIns.Where(e => e.Id == entry).ExecuteUpdateAsync(e => e
+                .SetProperty(x => x.CreatedAt, at.AddDays(-2)).SetProperty(x => x.FirstDay, day.AddDays(-1)).SetProperty(x => x.LastDay, day.AddDays(1)))
+                .ConfigureAwait(true);
+        }
+
+        Assert.Equal(s.Owner.UserName, await NamedAsync().ConfigureAwait(true));
+
+        // The same entry, but for another document.
+        await db.Database.ExecuteSqlAsync($"UPDATE doc.OwnerStandInDocument SET DocumentId = {other.DocumentId} WHERE StandInId = {entry}").ConfigureAwait(true);
+        Assert.Null(await NamedAsync().ConfigureAwait(true));
+
+        async Task<string?> NamedAsync()
+        {
+            var from = Uri.EscapeDataString(at.AddHours(-2).ToString("O"));
+            var to = Uri.EscapeDataString(at.AddHours(2).ToString("O"));
+            var list = await JsonAsync(
+                await admin.GetAsync(new Uri($"/api/v1/audit/cells?from={from}&to={to}&documentId={Num(s.DocumentId)}", UriKind.Relative))
+                    .ConfigureAwait(false),
+                HttpStatusCode.OK, app).ConfigureAwait(false);
+            var change = Assert.Single(
+                list.GetProperty("items").EnumerateArray(),
+                i => i.GetProperty("origin").GetString() != "Recalculation" && i.GetProperty("changedByUserId").GetInt32() == s.OtherAuthor.Id);
+            Assert.Equal(archived, change.GetProperty("fromArchive").GetBoolean());
+            return change.TryGetProperty("inPlaceOfDisplayName", out var value) ? value.GetString() : null;
+        }
+    }
+
     /// <summary>A recalculation the person asked for runs after the entry is over: it finishes, and opens nothing to the person.</summary>
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
