@@ -16,59 +16,59 @@ public sealed class DocumentWritesHoldStandInsTests
     private const string OwnWork = "the own work of a recipient, not in place of the owner";
     private const string Job = "asks for a background run; the right is checked before";
 
-    /// <summary>Controller and action: the file of the handler that holds the entry, or the reason after a dash.</summary>
+    /// <summary>Controller and action: the handler that holds the entry (with the method, where one class has several), or the reason after a dash.</summary>
     private static readonly Dictionary<string, string> Writes = new(StringComparer.Ordinal)
     {
         ["Cells.GetRowsByKeys"] = "-" + Reads,
-        ["Cells.Patch"] = "PatchCellsHandler.cs",
-        ["Cells.PatchStyles"] = "PatchCellStylesHandler.cs",
-        ["Cells.CreateRow"] = "CreateRowHandler.cs",
-        ["Cells.DeleteRow"] = "DeleteRowHandler.cs",
+        ["Cells.Patch"] = "PatchCellsHandler",
+        ["Cells.PatchStyles"] = "PatchCellStylesHandler",
+        ["Cells.CreateRow"] = "CreateRowHandler",
+        ["Cells.DeleteRow"] = "DeleteRowHandler",
         ["DocumentAfterSave.Revalidate"] = "-" + Job,
         ["DocumentEditAssignments.Upsert"] = "-" + Closed,
         ["DocumentEditAssignments.Delete"] = "-" + Closed,
         ["DocumentEditAssignments.Fill"] = "-" + OwnWork,
         ["DocumentEditAssignments.Recall"] = "-" + OwnWork,
         ["DocumentEditAssignments.ReassignIssuer"] = "-" + Closed,
-        ["DocumentEditAssignments.Validate"] = "EditAssignmentHandlers.cs",
-        ["DocumentEditAssignments.Return"] = "EditAssignmentHandlers.cs",
+        ["DocumentEditAssignments.Validate"] = "ValidateEditAssignmentHandler",
+        ["DocumentEditAssignments.Return"] = "ReturnEditAssignmentHandler",
         ["DocumentEditAssignments.ApplySet"] = "-" + Closed,
         ["DocumentEditAssignments.Copy"] = "-" + Closed,
         ["DocumentOwner.Transfer"] = "-" + Closed,
         ["DocumentPeriodReopens.Open"] = "-" + Closed,
         ["DocumentPeriodReopens.Close"] = "-" + Closed,
-        ["DocumentPermitBindings.Refresh"] = "RefreshPermitBindingHandler.cs",
-        ["DocumentPermitHistory.SaveSplits"] = "SaveCellSplitsHandler.cs",
-        ["DocumentPermitHistory.AddRow"] = "PermitHistoryHandlers.cs",
-        ["DocumentPermitHistory.UndoRow"] = "PermitHistoryHandlers.cs",
-        ["DocumentPermitHistory.AddHeader"] = "PermitHistoryHandlers.cs",
-        ["DocumentPermitHistory.UndoHeader"] = "PermitHistoryHandlers.cs",
+        ["DocumentPermitBindings.Refresh"] = "RefreshPermitBindingHandler",
+        ["DocumentPermitHistory.SaveSplits"] = "SaveCellSplitsHandler",
+        ["DocumentPermitHistory.AddRow"] = "AddRowPermitHandler",
+        ["DocumentPermitHistory.UndoRow"] = "UndoRowPermitHandler",
+        ["DocumentPermitHistory.AddHeader"] = "AddHeaderPermitHandler",
+        ["DocumentPermitHistory.UndoHeader"] = "UndoHeaderPermitHandler",
         ["DocumentPurge.Purge"] = "-" + Closed,
-        ["DocumentSourceRefresh.Post"] = "RefreshFromSourceHandler.cs",
-        ["DocumentWaitingValues.Decide"] = "LeaveAsApprovedHandler.cs",
-        ["DocumentWorkflowHistory.Recall"] = "RecallSheetHandler.cs",
+        ["DocumentSourceRefresh.Post"] = "RefreshFromSourceHandler",
+        ["DocumentWaitingValues.Decide"] = "LeaveAsApprovedHandler",
+        ["DocumentWorkflowHistory.Recall"] = "RecallSheetHandler",
         ["Documents.Delete"] = "-" + Closed,
         ["Documents.ChangeKey"] = "-" + Closed,
-        ["Documents.PatchHeader"] = "DocumentHeaderHandlers.cs",
+        ["Documents.PatchHeader"] = "PatchDocumentHeaderHandler",
         ["Documents.Validate"] = "-" + Reads,
         ["Documents.Recalculate"] = "-" + Job,
         ["Documents.MigrateVersion"] = "-" + Closed,
-        ["Documents.Submit"] = "SubmitSheetHandler.cs",
-        ["Documents.Approve"] = "ApproveSheetHandler.cs",
+        ["Documents.Submit"] = "SubmitSheetHandler",
+        ["Documents.Approve"] = "ApproveSheetHandler",
         ["Documents.RecalculateApprovedDependents"] = "-" + Job,
-        ["Documents.Reopen"] = "ReopenDocumentHandler.cs",
+        ["Documents.Reopen"] = "ReopenDocumentHandler",
         ["Documents.AddSheetCopy"] = "-" + Closed,
         ["Documents.RenameSheetGroup"] = "-" + Closed,
         ["Documents.DeleteSheetCopy"] = "-" + Closed,
         ["Documents.ExportCalculationResultsYear"] = "-" + Reads,
         ["Documents.Export"] = "-" + Reads,
         ["Documents.ImportPreview"] = "-" + Reads,
-        ["Documents.ImportApply"] = "PatchCellsHandler.Workbook.cs",
-        ["RowLocks.Create"] = "RowLockHandlers.cs",
-        ["RowLocks.Release"] = "RowLockHandlers.cs",
-        ["TableDiscussions.Post"] = "TableDiscussionCommands.cs",
-        ["TableDiscussions.Edit"] = "TableDiscussionCommands.cs",
-        ["TableDiscussions.Delete"] = "TableDiscussionCommands.cs",
+        ["Documents.ImportApply"] = "PatchCellsHandler",
+        ["RowLocks.Create"] = "CreateRowLocksHandler",
+        ["RowLocks.Release"] = "ReleaseRowLockHandler",
+        ["TableDiscussions.Post"] = "TableDiscussionCommands:PostAsync",
+        ["TableDiscussions.Edit"] = "TableDiscussionCommands:EditAsync",
+        ["TableDiscussions.Delete"] = "TableDiscussionCommands:DeleteAsync",
         ["TableDiscussions.MarkRead"] = "-the marks of the reader alone",
         ["TableQuery.Query"] = "-" + Reads,
         ["TableQuery.SearchDistinct"] = "-" + Reads,
@@ -101,9 +101,27 @@ public sealed class DocumentWritesHoldStandInsTests
         var without = Writes.Values
             .Where(v => v[0] != '-')
             .Distinct(StringComparer.Ordinal)
-            .Where(name => !files.Any(f => Path.GetFileName(f.Path) == name && Holds.IsMatch(f.Text)))
+            .Where(name => !TextsOf(name, files).Any(text => Holds.IsMatch(text)))
             .ToList();
         Assert.True(without.Count == 0, "Nothing holds the entry in: " + string.Join(", ", without));
+    }
+
+    /// <summary>The text of a class, part by part, or of one of its methods: from its line to the closing brace in the same column.</summary>
+    private static IEnumerable<string> TextsOf(string name, IReadOnlyList<SourceFile> files)
+    {
+        var parts = name.Split(':');
+        var texts = files.SelectMany(f => Blocks(f.Text, $@"^public sealed (?:partial )?class {parts[0]}\b", string.Empty));
+        return parts.Length == 1 ? texts : texts.SelectMany(text => Blocks(text, $@"^    public (?:async )?Task[^\n]* {parts[1]}\(", "    "));
+    }
+
+    private static IEnumerable<string> Blocks(string text, string start, string indent)
+    {
+        var lines = text.Replace("\r\n", "\n", StringComparison.Ordinal);
+        foreach (Match match in Regex.Matches(lines, start, RegexOptions.Multiline, TimeSpan.FromSeconds(5)))
+        {
+            var end = lines.IndexOf($"\n{indent}}}\n", match.Index, StringComparison.Ordinal);
+            yield return end < 0 ? lines[match.Index..] : lines[match.Index..end];
+        }
     }
 
     private static IEnumerable<string> ActionsOnDocuments(SourceFile file)
