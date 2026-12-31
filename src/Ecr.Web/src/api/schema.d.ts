@@ -28211,6 +28211,8 @@ export interface paths {
                 content: {
                     "multipart/form-data": {
                         file?: components["schemas"]["IFormFile"];
+                    } & {
+                        baseVersions?: string;
                     };
                 };
             };
@@ -59073,6 +59075,8 @@ export interface components {
             added: number;
             /** @description Чи записано зміни. */
             applied: boolean;
+            /** @description Only from the check (`dryRun`): the versions of the records the file leads to. Applying the file sends it back as `baseVersions`. */
+            baseVersions?: null | string;
             /** @description Codes of every field the file changes in existing records, also of the changes not shown in `Changes`. */
             changedFields?: string[];
             /**
@@ -59082,6 +59086,11 @@ export interface components {
             changes?: components["schemas"]["RegistryEntryImportChange"][];
             /** @description Змін більше, ніж показано в `Changes` (Y5-07). */
             changesTruncated?: boolean;
+            /**
+             * @description Rows that were left out because somebody else changed, created or deleted their record after the check of the file (F404). They do not stop the other
+             *     rows, unlike `Errors`.
+             */
+            conflicts?: components["schemas"]["RegistryEntryImportError"][];
             /** @description Відхилені рядки; є хоч один — не застосовано нічого. */
             errors: components["schemas"]["RegistryEntryImportError"][];
             /**

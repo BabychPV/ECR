@@ -34220,6 +34220,13 @@
             "description": "Чи записано зміни.",
             "type": "boolean"
           },
+          "baseVersions": {
+            "description": "Only from the check (`dryRun`): the versions of the records the file leads to. Applying the file sends it back as `baseVersions`.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "changedFields": {
             "description": "Codes of every field the file changes in existing records, also of the changes not shown in `Changes`.",
             "items": {
@@ -34237,6 +34244,13 @@
           "changesTruncated": {
             "description": "Змін більше, ніж показано в `Changes` (Y5-07).",
             "type": "boolean"
+          },
+          "conflicts": {
+            "description": "Rows that were left out because somebody else changed, created or deleted their record after the check of the file (F404). They do not stop the other\nrows, unlike `Errors`.",
+            "items": {
+              "$ref": "#/components/schemas/RegistryEntryImportError"
+            },
+            "type": "array"
           },
           "errors": {
             "description": "Відхилені рядки; є хоч один — не застосовано нічого.",
@@ -94122,11 +94136,24 @@
           "content": {
             "multipart/form-data": {
               "schema": {
-                "properties": {
-                  "file": {
-                    "$ref": "#/components/schemas/IFormFile"
+                "allOf": [
+                  {
+                    "properties": {
+                      "file": {
+                        "$ref": "#/components/schemas/IFormFile"
+                      }
+                    },
+                    "type": "object"
+                  },
+                  {
+                    "properties": {
+                      "baseVersions": {
+                        "type": "string"
+                      }
+                    },
+                    "type": "object"
                   }
-                },
+                ],
                 "type": "object"
               }
             }

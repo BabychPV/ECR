@@ -25,7 +25,7 @@ internal sealed record PermitHeader(
     DateOnly? IssueDate,
     DateOnly? ActualEnd,
     PermitReportingFlags Flags,
-    DateTime? Version,
+    RegistryRowStamp? Version,
     IReadOnlyDictionary<int, RegistryRowValue> Further)
 {
     /// <summary>Стан на дату.</summary>
@@ -196,7 +196,7 @@ internal sealed class PermitReader(
             tables,
             [],
             header.Version is { } version ? RegistryRowVersion.Encode(version) : string.Empty,
-            header.Version,
+            header.Version?.SinceUtc,
             header.Entry.ChangedByUserId is { } user ? names.GetValueOrDefault(user) : null,
             PermitFurtherFields.Dtos(view.Header, header.Further));
     }
@@ -243,7 +243,7 @@ internal sealed class PermitReader(
                 rowCounts.GetValueOrDefault(h.Entry.Id),
                 view.Tables.Count,
                 0, // Привʼязок до аркушів ще немає (PM-09): рахувати нічого, 0 - правда, а не заглушка.
-                h.Version,
+                h.Version?.SinceUtc,
                 h.Entry.ChangedByUserId is { } user ? names.GetValueOrDefault(user) : null);
         })];
     }
@@ -253,8 +253,8 @@ internal sealed class PermitReader(
     /// <param name="ct">Токен скасування.</param>
     internal async Task<string?> CurrentVersionAsync(long permitId, CancellationToken ct)
     {
-        var slice = await rows.ReadRowsAsync([permitId], asOfUtc: null, ct).ConfigureAwait(false);
-        return slice.Versions.TryGetValue(permitId, out var version) ? RegistryRowVersion.Encode(version) : null;
+        var versions = await rows.ReadVersionsAsync([permitId], ct).ConfigureAwait(false);
+        return versions.TryGetValue(permitId, out var version) ? RegistryRowVersion.Encode(version) : null;
     }
 
     /// <summary>Токен із запиту збігається з актуальним, інакше <c>409 ECR-PRM-4096 changed</c>.</summary>

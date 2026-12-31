@@ -11,7 +11,7 @@ namespace Ecr.Application.Permits.AirLimits;
 /// <param name="Entry">The entry.</param>
 /// <param name="Values">Values by the name of the field in the application (<see cref="AirLimitsSchema.KeyOf"/>).</param>
 /// <param name="Version">System version of the row (what <c>GET …/rows</c> gives as <c>version</c>); <c>null</c> — unknown.</param>
-internal sealed record AirRow(RegistryEntry Entry, IReadOnlyDictionary<string, RegistryRowValue> Values, DateTime? Version = null)
+internal sealed record AirRow(RegistryEntry Entry, IReadOnlyDictionary<string, RegistryRowValue> Values, RegistryRowStamp? Version = null)
 {
     /// <summary>The version as the generic batch write takes it (<c>baseVersion</c>); <c>null</c> — unknown.</summary>
     public string? VersionToken => Version is { } v ? Registries.Rows.RegistryRowVersion.Encode(v) : null;
@@ -299,7 +299,7 @@ internal sealed class AirLimitsData(
         return result;
     }
 
-    private static DateTime? VersionOf(RegistryRowsSlice slice, long id)
+    private static RegistryRowStamp? VersionOf(RegistryRowsSlice slice, long id)
         => slice.Versions.TryGetValue(id, out var v) ? v : null;
 
     /// <summary>

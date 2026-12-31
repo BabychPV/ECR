@@ -110,7 +110,7 @@ public sealed partial class RegistryBatchHandler(
         await CheckPermitNaeSourceAsync(definition, states, ct).ConfigureAwait(false);
 
         IReadOnlyList<RegistryEntryWriteRow> written = [];
-        IReadOnlyDictionary<long, DateTime> versions = new Dictionary<long, DateTime>();
+        IReadOnlyDictionary<long, RegistryRowStamp> versions = new Dictionary<long, RegistryRowStamp>();
         var ruleCheck = Rules.RegistryRuleCheck.None;
         try
         {
@@ -421,14 +421,14 @@ public sealed partial class RegistryBatchHandler(
         var checkedRows = states.Where(s => s.Entry is not null && s.Item.BaseVersion is not null).ToList();
         foreach (var chunk in checkedRows.Chunk(VersionChunk))
         {
-            var slice = await rows.ReadRowsAsync([.. chunk.Select(s => s.Entry!.Id)], asOfUtc: null, ct).ConfigureAwait(false);
+            var versions = await rows.ReadVersionsAsync([.. chunk.Select(s => s.Entry!.Id)], ct).ConfigureAwait(false);
             foreach (var state in chunk)
             {
                 var entry = state.Entry!;
 
                 // Нерозбірна версія — теж «не та»: клієнт міг прислати лише те, що віддав сервер.
                 if (!RegistryRowVersion.TryDecode(state.Item.BaseVersion, out var baseVersion)
-                    || slice.Versions.GetValueOrDefault(entry.Id) != baseVersion)
+                    || versions.GetValueOrDefault(entry.Id) != baseVersion)
                 {
                     state.Fail(
                         null, ErrorCodes.RegistryEntryChanged, "err.ECR-REG-4093.entryChanged",
@@ -569,12 +569,12 @@ public sealed partial class RegistryBatchHandler(
     }
 
     /// <summary>Versions of the written entries.</summary>
-    private async Task<IReadOnlyDictionary<long, DateTime>> VersionsOfAsync(IReadOnlyList<RegistryEntryWriteRow> written, CancellationToken ct)
+    private async Task<IReadOnlyDictionary<long, RegistryRowStamp>> VersionsOfAsync(IReadOnlyList<RegistryEntryWriteRow> written, CancellationToken ct)
     {
-        var versions = new Dictionary<long, DateTime>();
+        var versions = new Dictionary<long, RegistryRowStamp>();
         foreach (var chunk in written.Select(w => w.Entry.Id).Chunk(VersionChunk))
         {
-            foreach (var (id, version) in (await rows.ReadRowsAsync(chunk, asOfUtc: null, ct).ConfigureAwait(false)).Versions)
+            foreach (var (id, version) in await rows.ReadVersionsAsync(chunk, ct).ConfigureAwait(false))
             {
                 versions[id] = version;
             }
@@ -585,7 +585,7 @@ public sealed partial class RegistryBatchHandler(
 
     /// <summary>Звіт: рядки в порядку пакета, версії — після запису.</summary>
     private static RegistryBatchResult Report(
-        List<RowState> states, IReadOnlyList<RegistryEntryWriteRow> written, IReadOnlyDictionary<long, DateTime> versions, bool applied, bool dryRun)
+        List<RowState> states, IReadOnlyList<RegistryEntryWriteRow> written, IReadOnlyDictionary<long, RegistryRowStamp> versions, bool applied, bool dryRun)
     {
         var byIndex = written.ToDictionary(w => w.Row);
         var result = new List<RegistryBatchRowResult>(states.Count);

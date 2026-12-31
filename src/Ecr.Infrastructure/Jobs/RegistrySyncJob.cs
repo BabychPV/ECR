@@ -140,6 +140,9 @@ public sealed class RegistrySyncJob(
     /// <summary>Ключ каталогу: GUID елемента вже прив'язаний у цьому джерелі до іншого запису.</summary>
     public const string ExternalKeyTakenKey = "err.ECR-REG-0409.externalKeyTaken";
 
+    /// <summary>Key of the catalogue: the record was changed while the synchronisation was running (F404).</summary>
+    public const string EntryChangedKey = "err.ECR-REG-4093.syncEntryChanged";
+
     private const string SourceUnavailable = "ECR-INT-0503";
 
     /// <summary>Роздільник атрибута й елемента в шляху PI AF (<c>ProbeSourcePathHandler.SplitPath</c>).</summary>
@@ -222,6 +225,9 @@ public sealed class RegistrySyncJob(
             throw;
         }
 
+        // ⛔ F404: the versions BEFORE what the plan is made of; the attempt compares them under the locks.
+        var versions = await new RegistryRowsQuery(db)
+            .ReadVersionsAsync([.. links.Select(l => l.RegistryEntryId)], ct).ConfigureAwait(false);
         var entries = await EntriesAsync(links, mappings, ct).ConfigureAwait(false);
 
         // ⚠ Цілі секунди: MissingInSourceSince — datetime2(3), і `since=` у ключі дедупу мусить
@@ -273,7 +279,7 @@ public sealed class RegistrySyncJob(
             removalRefusal = RemovalLimit(removals.Count, removalLimit, links.Count);
         }
 
-        var context = new ApplyContext(registryDefId, registry.Code, dataSource.Id, now, links, plan.MissingMarks);
+        var context = new ApplyContext(registryDefId, registry.Code, dataSource.Id, now, links, plan.MissingMarks, versions);
         var events = new List<SyncEvent>();
 
         events.AddRange(snapshot.Rejections.Select(r => new SyncEvent(
@@ -481,6 +487,15 @@ public sealed class RegistrySyncJob(
                     var created = new List<(RegistrySyncCreate Create, long EntryId)>();
                     var changed = new HashSet<long>();
 
+                    if (updates.Count > 0)
+                    {
+                        updateErrors = await ChangedMeanwhileAsync(services, context, updates, tx).ConfigureAwait(false);
+                        if (updateErrors.Count > 0)
+                        {
+                            throw new RollbackAttempt();
+                        }
+                    }
+
                     if (creates.Count > 0)
                     {
                         var result = await writer.WriteAsync(
@@ -569,6 +584,32 @@ public sealed class RegistrySyncJob(
         }
 
         return new AttemptResult(outcome, createErrors, updateErrors);
+    }
+
+    /// <summary>
+    /// F404: records that somebody has changed since the plan was made of them. They stay as they are, like rows the writer refuses, and the next run
+    /// compares them with the source again.
+    /// </summary>
+    private static async Task<IReadOnlyList<RegistryEntryImportError>> ChangedMeanwhileAsync(
+        IServiceProvider services, ApplyContext context, List<RegistryEntryUpdate> updates, CancellationToken ct)
+    {
+        var registries = services.GetRequiredService<IRegistryStore>();
+        var definition = await registries.FindDefinitionByIdAsync(context.RegistryDefId, ct).ConfigureAwait(false)
+                         ?? throw new InvalidOperationException($"Registry {context.RegistryDefId} does not exist.");
+        var changed = await RegistryEntryVersionCheck.ChangedAsync(
+            services.GetRequiredService<IRegistryRowsQuery>(),
+            registries,
+            definition,
+            updates.ToDictionary(u => u.RegistryEntryId, u => context.Versions.GetValueOrDefault(u.RegistryEntryId)),
+            ct).ConfigureAwait(false);
+
+        return
+        [
+            .. updates.Index()
+                .Where(u => changed.Contains(u.Item.RegistryEntryId))
+                .Select(u => new RegistryEntryImportError(
+                    u.Index + 1, u.Item.RegistryEntryId.ToString(CultureInfo.InvariantCulture), null, EntryChangedKey)),
+        ];
     }
 
     /// <summary>
@@ -1587,13 +1628,15 @@ public sealed class RegistrySyncJob(
     /// <param name="Now">Момент прогону (цілі секунди).</param>
     /// <param name="Links">Зв'язки на момент читання.</param>
     /// <param name="Marks">Позначки зникнення, які ставить цей прогін.</param>
+    /// <param name="Versions">Versions of the linked records, read before the records (F404).</param>
     private sealed record ApplyContext(
         int RegistryDefId,
         string RegistryCode,
         int DataSourceId,
         DateTime Now,
         IReadOnlyList<RegistrySyncLink> Links,
-        IReadOnlyList<RegistrySyncLinkMark> Marks)
+        IReadOnlyList<RegistrySyncLinkMark> Marks,
+        IReadOnlyDictionary<long, RegistryRowStamp> Versions)
     {
         private readonly Dictionary<string, RegistrySyncLink> _links =
             Links.ToDictionary(l => l.ExternalId, StringComparer.OrdinalIgnoreCase);

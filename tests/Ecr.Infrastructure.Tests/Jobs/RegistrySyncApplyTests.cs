@@ -84,7 +84,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// </list>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class RegistrySyncApplyTests(SqlServerFixture sql)
+public sealed partial class RegistrySyncApplyTests(SqlServerFixture sql)
 {
     private static readonly DateTime Now = new(2026, 9, 28, 7, 0, 0, DateTimeKind.Utc);
 
@@ -947,7 +947,7 @@ public sealed class RegistrySyncApplyTests(SqlServerFixture sql)
 
     private static (decimal? Value, int? Author) V(decimal value, int? author) => (value, author);
 
-    private async Task RunAsync(ServiceProvider provider, Stand stand)
+    private async Task RunAsync(ServiceProvider provider, Stand stand, IServiceScopeFactory? scopes = null)
     {
         await using var db = Context();
         var scope = new JobActorScope();
@@ -956,7 +956,7 @@ public sealed class RegistrySyncApplyTests(SqlServerFixture sql)
             [new FakeSource(stand.Values, stand.Children)],
             new IntegrationActor(db, scope),
             new TestClock(Now),
-            provider.GetRequiredService<IServiceScopeFactory>());
+            scopes ?? provider.GetRequiredService<IServiceScopeFactory>());
 
         await job.ExecuteAsync(stand.EntityId, CancellationToken.None);
     }

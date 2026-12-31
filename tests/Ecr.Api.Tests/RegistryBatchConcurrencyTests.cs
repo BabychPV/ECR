@@ -169,7 +169,7 @@ public sealed class RegistryBatchConcurrencyTests(SqlServerFixture sql)
     private EcrDbContext Context()
         => new(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
 
-    /// <summary>Справжній запит із гачком після ПЕРШОГО <see cref="ReadRowsAsync"/> (перевірка версій).</summary>
+    /// <summary>Справжній запит із гачком після ПЕРШОГО <see cref="ReadVersionsAsync"/> (перевірка версій).</summary>
     private sealed class HookedRowsQuery(IRegistryRowsQuery inner, Func<Task> afterFirstRead) : IRegistryRowsQuery
     {
         private int _reads;
@@ -199,8 +199,21 @@ public sealed class RegistryBatchConcurrencyTests(SqlServerFixture sql)
         public Task<RegistryEntryHistorySlice> ReadEntryHistoryAsync(long registryEntryId, CancellationToken ct)
             => inner.ReadEntryHistoryAsync(registryEntryId, ct);
 
-        public Task<RegistryEntry?> FindEntryAsOfAsync(long registryEntryId, DateTime asOfUtc, CancellationToken ct)
-            => inner.FindEntryAsOfAsync(registryEntryId, asOfUtc, ct);
+        public Task<IReadOnlyDictionary<long, RegistryRowStamp>> ReadVersionsByCodesAsync(
+            int registryDefId, IReadOnlyCollection<string> codes, CancellationToken ct)
+            => inner.ReadVersionsByCodesAsync(registryDefId, codes, ct);
+
+        public async Task<IReadOnlyDictionary<long, RegistryRowStamp>> ReadVersionsAsync(
+            IReadOnlyCollection<long> registryEntryIds, CancellationToken ct)
+        {
+            var versions = await inner.ReadVersionsAsync(registryEntryIds, ct);
+            if (Interlocked.Increment(ref _reads) == 1)
+            {
+                await afterFirstRead();
+            }
+
+            return versions;
+        }
 
         public Task<VisibleEntryPage> PageVisibleEntriesAsync(
             VisibleEntriesFilter filter, long after, int take, CancellationToken ct)

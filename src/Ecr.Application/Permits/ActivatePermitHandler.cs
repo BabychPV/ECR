@@ -63,7 +63,7 @@ public sealed class ActivatePermitHandler(
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
-            await rows.LockEntriesAsync([permitId], innerCt).ConfigureAwait(false);
+            await PermitLock.TakeAsync(registries, rows, view.Header, permitId, innerCt).ConfigureAwait(false);
             var all = await reader.HeadersAsync(view, null, innerCt).ConfigureAwait(false);
             var current = all.FirstOrDefault(h => h.Entry.Id == permitId) ?? throw PermitErrors.NotFound(permitId);
             if (current.Entry.IsActive)
