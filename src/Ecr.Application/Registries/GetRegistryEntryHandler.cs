@@ -77,7 +77,7 @@ public sealed class GetRegistryEntryHandler(
         // РЕАЛЬНИЙ реєстр заборони (S18). Усе інше - та сама «не знайдено», що й для чужого реєстру (без оракула існування).
         var entryDefinition = definition;
         if (entry is { IsDeleted: false } && entry.RegistryDefId != definition.Id
-            && (await ReadableMembersAsync(definition, viewProject, ct).ConfigureAwait(false)).Contains(entry.RegistryDefId))
+            && (await ReadableMembersAsync(definition, viaDocument, viewProject, ct).ConfigureAwait(false)).Contains(entry.RegistryDefId))
         {
             entryDefinition = await registries.FindDefinitionByIdAsync(entry.RegistryDefId, ct).ConfigureAwait(false) ?? definition;
         }
@@ -147,7 +147,7 @@ public sealed class GetRegistryEntryHandler(
     {
         ArgumentNullException.ThrowIfNull(entryIds);
 
-        var (definition, _, viewProject) = await OpenAsync(registryCode, accessDocumentId, ct).ConfigureAwait(false);
+        var (definition, viaDocument, viewProject) = await OpenAsync(registryCode, accessDocumentId, ct).ConfigureAwait(false);
         if (entryIds.Count > MaxNames)
         {
             var max = MaxNames.ToString(CultureInfo.InvariantCulture);
@@ -165,7 +165,7 @@ public sealed class GetRegistryEntryHandler(
 
         var found = (await registries.FindEntriesByIdsAsync(entryIds, ct).ConfigureAwait(false)).Where(e => !e.IsDeleted).ToList();
         var members = found.Exists(e => e.RegistryDefId != definition.Id)
-            ? await ReadableMembersAsync(definition, viewProject, ct).ConfigureAwait(false)
+            ? await ReadableMembersAsync(definition, viaDocument, viewProject, ct).ConfigureAwait(false)
             : new HashSet<int>();
 
         return
@@ -217,7 +217,8 @@ public sealed class GetRegistryEntryHandler(
     }
 
     /// <summary>The registries of a group of permit types this reader may see; empty when the registry is not a group.</summary>
-    private async Task<IReadOnlySet<int>> ReadableMembersAsync(RegistryDef definition, int? viewProject, CancellationToken ct)
+    private async Task<IReadOnlySet<int>> ReadableMembersAsync(
+        RegistryDef definition, Security.AccessProfile? viaDocument, int? viewProject, CancellationToken ct)
     {
         if (groups is null || !Permits.Groups.PermitGroupRegistryGuard.IsGroupRegistry(definition.Code)
             || currentUser.UserId is not { } readerId)
@@ -226,9 +227,10 @@ public sealed class GetRegistryEntryHandler(
         }
 
         await groups.EnsureFreshAsync(ct).ConfigureAwait(false);
-        var profile = await access.BuildProfileAsync(readerId, ct).ConfigureAwait(false);
+        var profile = viaDocument ?? await access.BuildProfileAsync(readerId, ct).ConfigureAwait(false);
 
-        return groups.MemberRegistryIds(definition.Id).Where(id => !RegistryAccess.IsDeniedIn(profile, id, viewProject)).ToHashSet();
+        return groups.MemberRegistryIds(definition.Id)
+            .Where(id => Permits.Groups.LookupTargetMatcher.ShowsMember(profile, id, viewProject)).ToHashSet();
     }
 
     /// <summary>Значення поля текстом у форматі, який приймає запис.</summary>
