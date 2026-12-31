@@ -432,7 +432,10 @@ public sealed class ImportRegistryEntriesHandler(
             // ⛔ F404: the file was checked against other records than there are now. A row that leads to one record still may go on: it is left out below,
             // and only if it would write something. The checks between here and there would refuse the whole file for what somebody else has done.
             var matched = byKey ?? byCode;
-            var isOther = seen?.IsOther(rowNumber, matched?.Id, matched is null ? 0 : _versions.GetValueOrDefault(matched.Id).Number) ?? false;
+
+            // A deleted record is never the one of the check, also when it was deleted after its version was read.
+            var number = matched is null or { IsDeleted: true } ? 0 : _versions.GetValueOrDefault(matched.Id).Number;
+            var isOther = seen?.IsOther(rowNumber, matched?.Id, number) ?? false;
             if (isOther && (matched is null or { IsDeleted: true } || (byKey is not null && !ReferenceEquals(byKey, byCode) && code.Length > 0)))
             {
                 conflicts.Add(new RegistryEntryImportError(rowNumber, code, null, RowChangedKey));
