@@ -21,7 +21,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// is calculated by every run (<c>LateRowRule</c>): marked for it, the month would stay so for ever.
 /// Not told: a row of the approved sheet whose formula had no stored number at the approval.
 /// Which sheets they are goes into the profile of the run: the moment is one for the month, and an approved sheet that is not behind has no mark (F406).
-/// ⛔ The seeks are named: without them the look read the rows of every document of the month, also with fresh statistics.
+/// ⛔ The seeks are named: without them the look read the rows of every document of the month, also with fresh statistics. The order is as written: with
+/// 2,000 other documents of the month the server chose another one that read 1,856 pages instead of 323.
 /// </para>
 /// <para>
 /// One statement for all such columns: the next one is one more line of its <c>SET</c>. The reader of <c>FullAsOfUtc</c> is
@@ -78,7 +79,8 @@ internal static class PartialRunInheritance
                                            ON cv.PeriodKey = tr.PeriodKey AND cv.TableRowId = tr.Id AND cv.IsCalculated = 1
                                           AND (f.ColumnDefId IS NULL OR cv.ColumnDefId = f.ColumnDefId)
                                         WHERE ti.PeriodKey = st.PeriodKey AND ti.DocumentId = st.DocumentId
-                                          AND (ti.SheetCopyId = st.SheetCopyId OR (ti.SheetCopyId IS NULL AND st.SheetCopyId IS NULL)));
+                                          AND (ti.SheetCopyId = st.SheetCopyId OR (ti.SheetCopyId IS NULL AND st.SheetCopyId IS NULL)))
+                        OPTION (FORCE ORDER, LOOP JOIN);
                     DECLARE @approved datetime2(3) = (SELECT MIN(l.ApprovedAt) FROM @left AS l);
                     UPDATE r
                        SET InputsCellChangeWatermark = COALESCE({0}, r.InputsCellChangeWatermark),
