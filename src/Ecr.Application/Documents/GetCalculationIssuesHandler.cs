@@ -515,7 +515,8 @@ public sealed class GetCalculationIssuesHandler(
             return scope.CanReadColumn(columnId);
         }
 
-        var seen = VisibleOf(rows, readable);
+        // The notes about hidden owners are kept with the run; the page of the document does not show them yet.
+        var seen = VisibleOf(rows, readable).Where(r => r.Kind != ICalculationIssueStore.RegistryNote).ToList();
         var visible = seen.Where(r => r.Kind != ICalculationIssueStore.CompositionSum).ToList();
 
         // ⚡ b31: перший прохід «за рік» — лише збір (адреси комірок, правила); відповіді не будує.

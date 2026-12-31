@@ -229,7 +229,7 @@ public sealed class UnitChecker
                 return result;
             }
 
-            case "ROUND" or "ABS":
+            case "ROUND" or "ABS" or "IFABSENT":
                 return units.Count > 0 ? units[0] : null;
 
             case "CONVERT":
