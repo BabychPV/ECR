@@ -4521,12 +4521,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("CreatedByUserId"), new[] { "ProjectId" });
 
-                    b.HasIndex("TemplateId", "ProjectId")
-                        .HasDatabaseName("IX_Document_Template");
-
                     b.HasIndex("ProjectId", "BusinessKey")
                         .IsUnique()
                         .HasDatabaseName("UQ_Document");
+
+                    b.HasIndex("TemplateId", "ProjectId")
+                        .HasDatabaseName("IX_Document_Template");
 
                     b.ToTable("Document", "doc");
                 });
@@ -4721,15 +4721,15 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("Id");
 
-                    b.HasIndex("CopyOfId", "CopyOrdinal")
-                        .IsUnique()
-                        .HasDatabaseName("UQ_DocumentSheet_Copy")
-                        .HasFilter("[CopyOfId] IS NOT NULL");
-
                     b.HasIndex("DocumentId")
                         .HasDatabaseName("IX_DocumentSheet_Document");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId"), new[] { "SheetDefId", "IsIncluded", "CopyOfId", "CopyOrdinal", "NameOverrideL10n" });
+
+                    b.HasIndex("CopyOfId", "CopyOrdinal")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_DocumentSheet_Copy")
+                        .HasFilter("[CopyOfId] IS NOT NULL");
 
                     b.HasIndex("DocumentId", "SheetDefId")
                         .IsUnique()
@@ -4974,6 +4974,91 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasKey("SetId", "UserId");
 
                     b.ToTable("EditorSetMember", "doc");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Documents.OwnerStandIn", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<bool>("AllDocuments")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("CreatedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int>("CreatedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateTime?>("EndedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.Property<int?>("EndedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<DateOnly>("FirstDay")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly>("LastDay")
+                        .HasColumnType("date");
+
+                    b.Property<bool>("MayApprove")
+                        .HasColumnType("bit");
+
+                    b.Property<int>("OwnerUserId")
+                        .HasColumnType("int");
+
+                    b.Property<int>("ProjectId")
+                        .HasColumnType("int");
+
+                    b.Property<byte[]>("RowVersion")
+                        .IsConcurrencyToken()
+                        .IsRequired()
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasColumnType("rowversion");
+
+                    b.Property<int>("StandInUserId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id");
+
+                    b.HasIndex("StandInUserId", "LastDay")
+                        .HasDatabaseName("IX_OwnerStandIn_Person")
+                        .HasFilter("[EndedAt] IS NULL");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("StandInUserId", "LastDay"), new[] { "FirstDay" });
+
+                    b.HasIndex("ProjectId", "OwnerUserId", "LastDay")
+                        .HasDatabaseName("IX_OwnerStandIn_Owner")
+                        .HasFilter("[EndedAt] IS NULL");
+
+                    b.ToTable("OwnerStandIn", "doc", t =>
+                        {
+                            t.HasCheckConstraint("CK_OwnerStandIn_Days", "LastDay >= FirstDay");
+
+                            t.HasCheckConstraint("CK_OwnerStandIn_End", "(EndedAt IS NULL AND EndedByUserId IS NULL) OR (EndedAt IS NOT NULL AND EndedByUserId IS NOT NULL)");
+
+                            t.HasCheckConstraint("CK_OwnerStandIn_People", "StandInUserId <> OwnerUserId");
+                        });
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Documents.OwnerStandInDocument", b =>
+                {
+                    b.Property<int>("StandInId")
+                        .HasColumnType("int");
+
+                    b.Property<long>("DocumentId")
+                        .HasColumnType("bigint");
+
+                    b.HasKey("StandInId", "DocumentId");
+
+                    b.HasIndex("DocumentId")
+                        .HasDatabaseName("IX_OwnerStandInDocument_Document");
+
+                    b.ToTable("OwnerStandInDocument", "doc");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Documents.Period", b =>
@@ -8966,6 +9051,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.Property<int?>("StepOrdinal")
                         .HasColumnType("int");
 
+                    b.Property<int?>("StoodInForUserId")
+                        .HasColumnType("int");
+
                     b.Property<byte>("ToStatus")
                         .HasColumnType("tinyint");
 
@@ -10635,6 +10723,60 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasConstraintName("FK_EditorSetMember_User");
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.Documents.OwnerStandIn", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.Security.User", null)
+                        .WithMany()
+                        .HasForeignKey("CreatedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_OwnerStandIn_CreatedBy");
+
+                    b.HasOne("Ecr.Domain.Entities.Security.User", null)
+                        .WithMany()
+                        .HasForeignKey("EndedByUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .HasConstraintName("FK_OwnerStandIn_EndedBy");
+
+                    b.HasOne("Ecr.Domain.Entities.Security.User", null)
+                        .WithMany()
+                        .HasForeignKey("OwnerUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_OwnerStandIn_Owner");
+
+                    b.HasOne("Ecr.Domain.Entities.Documents.Project", null)
+                        .WithMany()
+                        .HasForeignKey("ProjectId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_OwnerStandIn_Project");
+
+                    b.HasOne("Ecr.Domain.Entities.Security.User", null)
+                        .WithMany()
+                        .HasForeignKey("StandInUserId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_OwnerStandIn_StandIn");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Documents.OwnerStandInDocument", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.Documents.Document", null)
+                        .WithMany()
+                        .HasForeignKey("DocumentId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_OwnerStandInDocument_Document");
+
+                    b.HasOne("Ecr.Domain.Entities.Documents.OwnerStandIn", null)
+                        .WithMany("Documents")
+                        .HasForeignKey("StandInId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_OwnerStandInDocument_StandIn");
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.Documents.Period", b =>
                 {
                     b.HasOne("Ecr.Domain.Entities.Documents.Project", null)
@@ -11785,6 +11927,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Ecr.Domain.Entities.Documents.EditorSet", b =>
                 {
                     b.Navigation("Members");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Documents.OwnerStandIn", b =>
+                {
+                    b.Navigation("Documents");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Documents.Project", b =>

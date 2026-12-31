@@ -73,6 +73,7 @@ public sealed class AccessDecisionService(
         // коміту надання (чи зняття останнього) адресує інший запис кешу — на кожному вузлі, без спільного лічильника.
         // ⛔ AN-138: рядки призначень (для відбитка вмісту) читаються В ТОМУ САМОМУ зверненні — жодного додаткового запиту.
         var groupSids = GroupSidsFor(userId);
+        var (dayBefore, dayAfter) = DaysAroundNow();
         var account = await db.Users
             .AsNoTracking()
             .Where(u => u.Id == userId)
@@ -81,6 +82,10 @@ public sealed class AccessDecisionService(
                 u.SecurityStamp,
                 u.IsActive,
                 Participates = db.EditAssignmentRecipients.Any(r => r.UserId == u.Id),
+
+                // F384: only who has an entry about now pays for reading it (WithStandInsAsync).
+                StandsIn = db.OwnerStandIns.Any(
+                    s => s.StandInUserId == u.Id && s.EndedAt == null && s.FirstDay <= dayAfter && s.LastDay >= dayBefore),
                 Rows = db.RoleAssignments
                     .Where(a => a.UserId == userId || (a.PrincipalSid != null && groupSids.Contains(a.PrincipalSid)))
                     .OrderByDescending(a => a.Id)
@@ -139,9 +144,105 @@ public sealed class AccessDecisionService(
         // інтеграції. У кеш (`LoadAsync`) воно не потрапляє ніколи: ключ кешу —
         // `userId`, і прапорець усередині нього означав би, що той, хто першим
         // зігрів кеш (HTTP-запит чи задача), визначає права іншого.
-        return currentUser.IsIntegrationJob && currentUser.UserId == userId
-            ? IntegrationWriter(profile)
-            : await AdministratorAsync(profile, ct).ConfigureAwait(false);
+        if (currentUser.IsIntegrationJob && currentUser.UserId == userId)
+        {
+            return IntegrationWriter(profile);
+        }
+
+        var full = await AdministratorAsync(profile, ct).ConfigureAwait(false);
+        return account.StandsIn ? (await WithStandInsAsync([full], ct).ConfigureAwait(false))[0] : full;
+    }
+
+    /// <summary>
+    /// The days it may be now in any time zone. An entry of a person in place of an owner runs by the days of its project, so the
+    /// statement about the person asks for these and <see cref="WithStandInsAsync"/> for the exact day.
+    /// </summary>
+    private (DateOnly Before, DateOnly After) DaysAroundNow()
+    {
+        var day = DateOnly.FromDateTime(clock.UtcNow);
+        return (day.AddDays(-1), day.AddDays(1));
+    }
+
+    /// <summary>
+    /// F384: the same people with the entries by which they work today in place of owners. ⛔ Over the cached profiles and for every
+    /// request: an entry that was ended, and a right that the owner lost, stop at the next request on every node.
+    /// </summary>
+    /// <param name="people">Profiles of people who have an entry about now.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Profiles in the same order.</returns>
+    /// <remarks>
+    /// Two statements for any number of people, entries and documents. The profile of an owner is the one the owner gets, from the same
+    /// cache, except for roles by Windows groups: the server knows the groups only of the person who is signed in.
+    /// </remarks>
+    private async Task<IReadOnlyList<AccessProfile>> WithStandInsAsync(List<AccessProfile> people, CancellationToken ct)
+    {
+        var ids = people.Select(p => p.UserId).ToList();
+        var (dayBefore, dayAfter) = DaysAroundNow();
+        var found = await (from s in db.OwnerStandIns.AsNoTracking()
+                           join p in db.Projects on s.ProjectId equals p.Id
+                           join o in db.Users on s.OwnerUserId equals o.Id
+                           where ids.Contains(s.StandInUserId) && s.EndedAt == null && s.FirstDay <= dayAfter && s.LastDay >= dayBefore
+                                 && p.DocumentAccessMode == DocumentAccessMode.OwnerScoped && o.IsActive
+                           orderby s.Id
+                           select new
+                           {
+                               s.Id, s.ProjectId, s.OwnerUserId, s.StandInUserId, s.FirstDay, s.LastDay, s.AllDocuments, s.MayApprove, s.RowVersion,
+                               p.TimeZoneId, p.Status, o.SecurityStamp,
+                               Participates = db.EditAssignmentRecipients.Any(r => r.UserId == o.Id),
+                               Rows = db.RoleAssignments
+                                   .Where(a => a.UserId == o.Id)
+                                   .OrderByDescending(a => a.Id)
+                                   .Select(x => new AssignmentRow(x.Id, x.RoleId, x.UserId, x.PrincipalSid, x.ScopeJson, x.ValidFrom, x.ValidTo))
+                                   .ToList(),
+                           })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        var days = new RoleValidityCalendar(
+            clock.UtcNow, [.. found.DistinctBy(e => e.ProjectId).Select(e => new RoleValidityProject(e.ProjectId, e.TimeZoneId, e.Status))]);
+        var inForce = found.FindAll(e => days.TodayIn(e.ProjectId) is var today && e.FirstDay <= today && today <= e.LastDay);
+        if (inForce.Count == 0)
+        {
+            return people;
+        }
+
+        var chosen = inForce.FindAll(e => !e.AllDocuments).ConvertAll(e => e.Id);
+        var documents = chosen.Count == 0
+            ? []
+            : (await db.OwnerStandInDocuments.AsNoTracking()
+                .Where(d => chosen.Contains(d.StandInId))
+                .Select(d => new { d.StandInId, d.DocumentId })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .GroupBy(d => d.StandInId)
+            .ToDictionary(g => g.Key, g => (IReadOnlySet<long>)g.Select(d => d.DocumentId).ToHashSet());
+
+        var ownerScoped = people[0].OwnerScopedProjectIds;
+        var owners = new Dictionary<int, AccessProfile>();
+        foreach (var e in inForce)
+        {
+            if (owners.ContainsKey(e.OwnerUserId))
+            {
+                continue;
+            }
+
+            // The key the owner's own profile has without groups (BuildProfilesAsync).
+            var calendar = await CalendarAsync(e.Rows.Exists(r => r.ValidFrom is not null || r.ValidTo is not null), ct).ConfigureAwait(false);
+            var variant = OwnerScopedKeyed(ParticipationKeyed(AssignmentRowsFingerprint(e.Rows, calendar), e.Participates), ownerScoped);
+            var owner = await profileCache
+                .GetOrCreateAsync(
+                    e.OwnerUserId, e.SecurityStamp, variant,
+                    token => LoadAsync(e.OwnerUserId, e.SecurityStamp, [], variant, e.Participates, ownerScoped, token), ct)
+                .ConfigureAwait(false);
+            owners[e.OwnerUserId] = await AdministratorAsync(owner, ct).ConfigureAwait(false);
+        }
+
+        var entries = inForce.ToLookup(
+            e => e.StandInUserId,
+            e => new StandInRight(
+                e.Id, Convert.ToHexString(e.RowVersion), e.ProjectId, e.OwnerUserId,
+                e.AllDocuments ? null : documents.GetValueOrDefault(e.Id) ?? new HashSet<long>(), e.MayApprove, e.LastDay, owners[e.OwnerUserId]));
+        return [.. people.Select(p => p.WithStandIns([.. entries[p.UserId]]))];
     }
 
     /// <summary>
@@ -4685,10 +4786,11 @@ public sealed class AccessDecisionService(
         }
 
         // Штамп, ознака учасника й призначення (усі, найновіші першими, як у BuildProfileAsync) — ОДНИМ запитом.
+        var (dayBefore, dayAfter) = DaysAroundNow();
         var accounts = await db.Users
             .AsNoTracking()
             .Where(u => batch.Contains(u.Id) && u.IsActive)
-            .Select(u => new { u.Id, u.SecurityStamp, Participates = db.EditAssignmentRecipients.Any(r => r.UserId == u.Id), Assignments = db.RoleAssignments.Where(a => a.UserId == u.Id).OrderByDescending(a => a.Id).ToList() })
+            .Select(u => new { u.Id, u.SecurityStamp, Participates = db.EditAssignmentRecipients.Any(r => r.UserId == u.Id), StandsIn = db.OwnerStandIns.Any(s => s.StandInUserId == u.Id && s.EndedAt == null && s.FirstDay <= dayAfter && s.LastDay >= dayBefore), Assignments = db.RoleAssignments.Where(a => a.UserId == u.Id).OrderByDescending(a => a.Id).ToList() })
             .ToListAsync(ct)
             .ConfigureAwait(false);
         if (accounts.Count == 0)
@@ -4737,6 +4839,15 @@ public sealed class AccessDecisionService(
             result[userId] = currentUser.IsIntegrationJob && currentUser.UserId == userId
                 ? IntegrationWriter(profile)
                 : await AdministratorAsync(profile, ct).ConfigureAwait(false);
+        }
+
+        var standing = accounts.Where(a => a.StandsIn && !result[a.Id].IsIntegrationWriter).Select(a => result[a.Id]).ToList();
+        if (standing.Count > 0)
+        {
+            foreach (var profile in await WithStandInsAsync(standing, ct).ConfigureAwait(false))
+            {
+                result[profile.UserId] = profile;
+            }
         }
 
         return result;

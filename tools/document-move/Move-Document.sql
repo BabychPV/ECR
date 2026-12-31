@@ -196,7 +196,7 @@ INSERT @MvKnownDoc VALUES
  (N'aud.CellChange'),(N'aud.RowChange'),
  (N'calc.CalculationInput'),(N'calc.CalculationIssue'),(N'calc.CalculationResult'),(N'calc.CalculationRun'),(N'calc.CalculationStep'),
  (N'calc.CalculationRowStatus'),(N'calc.FormulaError'),(N'calc.SubmissionSnapshot'),
- (N'doc.CellPermitPart'),(N'doc.DocumentHeaderValue'),(N'doc.DocumentIndexValue'),(N'doc.DocumentPeriodReopen'),(N'doc.DocumentSheet'),
+ (N'doc.CellPermitPart'),(N'doc.DocumentHeaderValue'),(N'doc.DocumentIndexValue'),(N'doc.DocumentPeriodReopen'),(N'doc.DocumentSheet'),(N'doc.OwnerStandInDocument'),
  (N'doc.EditAssignment'),(N'doc.PermitSegment'),(N'doc.RowLock'),(N'doc.TableDiscussion'),(N'doc.TableDiscussionMention'),
  (N'doc.TableDiscussionMessage'),(N'doc.TableDiscussionRead'),(N'doc.TableInstance'),(N'doc.TableRow'),(N'doc.CellValue'),
  (N'doc.CellStyle'),(N'doc.CellFormulaOverride'),(N'doc.SheetPeriodWaiver'),
@@ -206,7 +206,7 @@ INSERT @MvKnownDoc VALUES
 -- project-bound: not moved (calendar, bindings, route, grants of the source stay with it and go with the purge)
 DECLARE @MvKnownPrj TABLE (Name sysname COLLATE DATABASE_DEFAULT PRIMARY KEY);
 INSERT @MvKnownPrj VALUES
- (N'arc.CalcSnapshotRun'),(N'calc.CalcSubject'),(N'calc.CalcSubjectProject'),(N'calc.CalcSubjectProjectFilter'),(N'calc.CalcSubjectSourceProject'),(N'calc.CalculationRun'),(N'calc.RecalculationApproval'),(N'cfg.ColumnRenameProject'),(N'doc.Document'),(N'doc.Period'),(N'doc.Project'),(N'doc.ProjectRollover'),
+ (N'arc.CalcSnapshotRun'),(N'calc.CalcSubject'),(N'calc.CalcSubjectProject'),(N'calc.CalcSubjectProjectFilter'),(N'calc.CalcSubjectSourceProject'),(N'calc.CalculationRun'),(N'calc.RecalculationApproval'),(N'cfg.ColumnRenameProject'),(N'doc.Document'),(N'doc.OwnerStandIn'),(N'doc.Period'),(N'doc.Project'),(N'doc.ProjectRollover'),
  (N'doc.ProjectTemplate'),(N'doc.ProjectTemplateVersion'),(N'doc.ProjectWindowChange'),(N'itg.ArchiveRun'),(N'itg.ArchiveTransferRequest'),(N'rpt.ViewProjectScope'),(N'sys_ecr.ArchiveNotice'),(N'sys_ecr.ProjectRolloverRecipient'),(N'wf.ApprovalRoute');
 
 DECLARE @MvScanTbl sysname, @MvScanCol sysname, @MvScanSql nvarchar(max), @MvScanN int;

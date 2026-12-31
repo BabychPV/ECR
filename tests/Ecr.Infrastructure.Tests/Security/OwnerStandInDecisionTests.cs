@@ -24,7 +24,7 @@ namespace Ecr.Infrastructure.Tests.Security;
 [Collection("SqlServer")]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "F384")]
-public sealed class OwnerStandInDecisionTests(SqlServerFixture sql) : IDisposable
+public sealed partial class OwnerStandInDecisionTests(SqlServerFixture sql) : IDisposable
 {
     private readonly MemoryCache memory = new(new MemoryCacheOptions());
 
@@ -85,7 +85,7 @@ public sealed class OwnerStandInDecisionTests(SqlServerFixture sql) : IDisposabl
             => service.CanReopenAsync(profile, world.First, world.Document.SheetDefId, world.Document.PeriodKey, CancellationToken.None);
     }
 
-    private sealed record World(TestDocument Document, int Owner, int Person, long First, long Second, long Third);
+    private sealed record World(TestDocument Document, int Owner, int Person, long First, long Second, long Third, int Role);
 
     private AccessDecisionService Service(EcrDbContext db) => new(
         db, new MetadataCache(memory, db), new AccessProfileCache(memory), new TestClock(DateTime.UtcNow), Substitute.For<ICurrentUser>(),
@@ -118,10 +118,7 @@ public sealed class OwnerStandInDecisionTests(SqlServerFixture sql) : IDisposabl
         await db.SaveChangesAsync();
         db.RolePermissions.Add(new RolePermission(role.Id, "Document.View"));
         db.ResourceGrants.Add(new ResourceGrant(role.Id, ResourceKind.Project, document.ProjectId, GrantLevel.Submit));
-        var assignment = new RoleAssignment(role.Id, owner, null);
-        assignment.SetScope(RoleAssignmentScope.Create([document.ProjectId], [document.SheetCode]));
-        db.RoleAssignments.Add(assignment);
-
+        await db.SaveChangesAsync();
         var second = new Document(document.ProjectId, $"OSD{Guid.NewGuid():N}"[..20], owner, now, document.TemplateId);
         var third = new Document(document.ProjectId, $"OSD{Guid.NewGuid():N}"[..20], owner, now, document.TemplateId);
         db.Documents.AddRange(second, third);
@@ -139,7 +136,17 @@ public sealed class OwnerStandInDecisionTests(SqlServerFixture sql) : IDisposabl
         await db.Documents.Where(d => d.Id == document.DocumentId)
             .ExecuteUpdateAsync(d => d.SetProperty(x => x.CreatedByUserId, owner));
         await SetModeAsync(db, document, DocumentAccessMode.OwnerScoped);
-        return new World(document, owner, person, document.DocumentId, second.Id, third.Id);
+        var world = new World(document, owner, person, document.DocumentId, second.Id, third.Id, role.Id);
+        await GiveRoleAsync(db, world);
+        return world;
+    }
+
+    private static async Task GiveRoleAsync(EcrDbContext db, World world)
+    {
+        var assignment = new RoleAssignment(world.Role, world.Owner, null);
+        assignment.SetScope(RoleAssignmentScope.Create([world.Document.ProjectId], [world.Document.SheetCode]));
+        db.RoleAssignments.Add(assignment);
+        await db.SaveChangesAsync();
     }
 
     /// <summary>The owner gives the sheet to the person to fill in.</summary>
