@@ -166,10 +166,7 @@ public sealed record GasChangeResultDto(GasStreamDetailDto? Stream, IReadOnlyLis
 /// <param name="HmbDoc">Документ HMB.</param>
 /// <param name="Group">Група.</param>
 /// <param name="Hidden">Прихований у списках.</param>
-/// <param name="BaseVersion">
-/// <c>version</c> of the stream the change was made from (F418): changed by someone else since - <c>409 ECR-REG-4093 gasStreamChanged</c>.
-/// Without it the last save wins.
-/// </param>
+/// <param name="BaseVersion"><c>version</c> of the stream (F418): changed since - <c>409 ECR-REG-4093 gasStreamChanged</c>. Without it the last save wins.</param>
 public sealed record GasStreamRequest(
     string Name, string? Number, bool IsOnshore, bool IsSour, bool IsHmb, string? HmbDoc, int? Group, bool Hidden, string? BaseVersion = null);
 
@@ -197,10 +194,7 @@ public sealed record GasVersionCreateRequest(
 /// <param name="MwHysys">Молярна маса.</param>
 /// <param name="Z">Стисливість.</param>
 /// <param name="Components">Компоненти (повний склад версії).</param>
-/// <param name="BaseVersion">
-/// <c>version</c> of the composition the change was made from (F418): changed by someone else since - <c>409 ECR-REG-4093 gasVersionChanged</c>.
-/// Without it the last save wins.
-/// </param>
+/// <param name="BaseVersion"><c>version</c> of the composition (F418): changed since - <c>409 ECR-REG-4093 gasVersionChanged</c>. Without it the last save wins.</param>
 public sealed record GasVersionUpdateRequest(
     DateOnly ValidFrom,
     decimal? TemperatureC,

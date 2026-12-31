@@ -51642,10 +51642,7 @@ export interface components {
         };
         /** @description Атрибути потоку. */
         GasStreamRequest: {
-            /**
-             * @description `version` of the stream the change was made from (F418): changed by someone else since - `409 ECR-REG-4093 gasStreamChanged`.
-             *     Without it the last save wins.
-             */
+            /** @description `version` of the stream (F418): changed since - `409 ECR-REG-4093 gasStreamChanged`. Without it the last save wins. */
             baseVersion?: null | string;
             /**
              * Format: int32
@@ -51783,10 +51780,7 @@ export interface components {
         };
         /** @description Зміна версії. */
         GasVersionUpdateRequest: {
-            /**
-             * @description `version` of the composition the change was made from (F418): changed by someone else since - `409 ECR-REG-4093 gasVersionChanged`.
-             *     Without it the last save wins.
-             */
+            /** @description `version` of the composition (F418): changed since - `409 ECR-REG-4093 gasVersionChanged`. Without it the last save wins. */
             baseVersion?: null | string;
             /** @description Компоненти (повний склад версії). */
             components: components["schemas"]["GasComponentValue"][];
