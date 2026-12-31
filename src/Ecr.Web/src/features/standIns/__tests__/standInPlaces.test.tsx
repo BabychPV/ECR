@@ -24,6 +24,22 @@ describe('where people see a stand-in', () => {
     await waitFor(() => expect(writes(sent).map((s) => `${s.method} ${s.url}`)).toEqual(['POST /api/v1/stand-ins/5/end']));
   });
 
+  it('an answer of another shape leaves the page as it is, and the tasks say so', async () => {
+    const sent: Sent[] = [];
+    answer(sent, { mine: { userId: 1 } as never });
+    show(
+      <>
+        <p>the list</p>
+        <OwnerStandInBanner userId={1} projectId={null} />
+        <StandInTasksSection opened onNavigate={vi.fn()} />
+      </>,
+    );
+
+    expect(await screen.findByTestId('my-tasks-stand-ins-error')).toBeDefined();
+    expect(screen.getByText('the list')).toBeDefined();
+    expect(screen.queryByTestId('owner-stand-in-banner')).toBeNull();
+  });
+
   it('the page of the owner says that nobody works now, and still shows who did', async () => {
     answer([], { mine: mine({ forMe: [standIn({ state: 'Ended', canChange: false, canEnd: false })] }) });
     show(<MyStandInsDialog userId={1} onClose={vi.fn()} />);

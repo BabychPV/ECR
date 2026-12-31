@@ -17,11 +17,18 @@ export const MinPersonQuery = 2;
 /** The page and the header ask again at most once a minute; a change of an entry clears the answer at once. */
 const FreshMs = 60_000;
 
+/** ⛔ Asked beside the lists and the menu of everybody: an answer of another shape is an error of this question and never takes the page down. */
+async function getMyStandIns(): Promise<MyStandIns> {
+  const mine = await apiFetch<MyStandIns | null>('/api/v1/me/stand-ins');
+  if (![mine?.forMe, mine?.byMe, mine?.projects].every(Array.isArray)) throw new TypeError('The answer about stand-ins has no lists.');
+  return mine as MyStandIns;
+}
+
 /** Who works in place of the reader, and in whose place the reader works. */
 export function useMyStandIns(enabled = true): UseQueryResult<MyStandIns> {
   return useQuery({
     queryKey: queryKeys.standIns.mine(),
-    queryFn: () => apiFetch<MyStandIns>('/api/v1/me/stand-ins'),
+    queryFn: getMyStandIns,
     enabled,
     staleTime: FreshMs,
   });
