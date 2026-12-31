@@ -27,7 +27,7 @@ namespace Ecr.Api.Tests;
 [Trait(TestCategories.Stage, TestCategories.Stage7)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "RDS")]
-public sealed class ReportDatasetsApiTests(SqlServerFixture sql)
+public sealed partial class ReportDatasetsApiTests(SqlServerFixture sql)
 {
     private const string Password = "Api-Report-Dataset-2026!";
 
