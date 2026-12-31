@@ -119,6 +119,23 @@ BEGIN
 END;
 GO
 
+-- F399: whether another PUBLISHED permit type or table gives the name of the view of this type (and of its table, when one is given). Codes that differ
+-- only in signs a view name cannot have share one name, and the view may then be the other's. A draft has no view, so it takes no name.
+CREATE OR ALTER FUNCTION rpt.fn_PermitViewShared (@Type nvarchar(100), @Table nvarchar(100))
+RETURNS bit
+AS
+BEGIN
+    DECLARE @header sysname = rpt.fn_DatasetJoinView(0, @Type, NULL), @own sysname = rpt.fn_DatasetJoinView(1, @Type, @Table);
+    RETURN CASE WHEN EXISTS (
+        SELECT 1
+          FROM (SELECT t.Code AS T, N'' AS Tab, rpt.fn_DatasetJoinView(0, t.Code, NULL) AS V FROM cfg.PermitTypeDef AS t WHERE t.Status = 1
+                UNION ALL
+                SELECT t.Code, x.Code, rpt.fn_DatasetJoinView(1, t.Code, x.Code)
+                  FROM cfg.PermitTypeTable AS x JOIN cfg.PermitTypeDef AS t ON t.Id = x.PermitTypeDefId WHERE t.Status = 1) AS n
+         WHERE (n.V = @header AND (n.T <> @Type OR n.Tab <> N'')) OR (n.V = @own AND (n.T <> @Type OR n.Tab <> @Table))) THEN 1 ELSE 0 END;
+END;
+GO
+
 -- -----------------------------------------------------------------------------
 -- rpt-shared-value-once: the wide form over a YEAR sheet gives one row a year.
 -- -----------------------------------------------------------------------------
@@ -884,11 +901,8 @@ BEGIN
             BREAK;
         END
 
-        -- Codes that differ only in signs a view name cannot have share one name: then the view may be of another type, and its rows are not taken.
-        IF @shape = 4
-           AND (EXISTS (SELECT 1 FROM cfg.PermitTypeDef AS o WHERE o.Code <> @permitType AND rpt.fn_DatasetJoinView(0, o.Code, NULL) = @view)
-                OR EXISTS (SELECT 1 FROM cfg.PermitTypeTable AS ot JOIN cfg.PermitTypeDef AS o ON o.Id = ot.PermitTypeDefId
-                            WHERE rpt.fn_DatasetJoinView(1, o.Code, ot.Code) = @view))
+        -- The view may be of another type (rpt.fn_PermitViewShared): its rows are not taken.
+        IF @shape = 4 AND rpt.fn_PermitViewShared(@permitType, NULL) = 1
         BEGIN
             SET @Error = LEFT(CONCAT(N'source ', @ord, N': view rpt.', @view, N' is shared by permit type ', @permitType,
                                      N' and another permit type or table of one; change one of the codes'), 2000);
@@ -1718,7 +1732,8 @@ BEGIN
         THROW 50434, N'rpt.usp_DescribeDatasetJoin: невідомий вид приєднання або не задано код.', 1;
     DECLARE @oid int = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
 
-    SELECT @view AS ViewName, CAST(CASE WHEN @oid IS NULL THEN 0 ELSE 1 END AS bit) AS ViewExists;
+    SELECT @view AS ViewName, CAST(CASE WHEN @oid IS NULL THEN 0 ELSE 1 END AS bit) AS ViewExists,
+           CASE WHEN @Kind IN (0, 1) THEN rpt.fn_PermitViewShared(@Code, @Table) ELSE CAST(0 AS bit) END AS NameShared;
 
     SELECT c.Name, c.Ordinal, c.TypeName, c.Kind, c.IsService, c.IsCompanion
       FROM rpt.fn_DatasetViewColumns(@oid, 1) AS c

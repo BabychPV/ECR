@@ -272,8 +272,12 @@ public static class ReportDatasetValidator
             }
             else if (schema is { Exists: false } && source.Shape == ReportDatasetSourceShape.Permit)
             {
-                result.Add(ReportDatasetBaseRules.PermitTypeMissing(ordinal, source.Base?.PermitType?.Trim() ?? string.Empty));
+                result.Add(ReportDatasetBaseRules.BaseMissing(source, ordinal));
                 schema = null;
+            }
+            else if (schema is { NameShared: true } && ReportDatasetBaseRules.IsBase(source))
+            {
+                result.Add(ReportDatasetBaseRules.ViewShared(source, ordinal));
             }
             else if (schema is { Exists: false })
             {
@@ -738,7 +742,11 @@ public static class ReportDatasetValidator
                 return schema.Columns.ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
             }
 
-            if (required)
+            if (required && isBase)
+            {
+                result.Add(ReportDatasetBaseRules.JoinTargetMissing(ordinal, alias));
+            }
+            else if (required)
             {
                 result.Add(Error(
                     "rds.check.joinViewMissing",

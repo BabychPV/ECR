@@ -158,12 +158,14 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         var exists = false;
         var oneRowAYear = false;
         var monthRowsSplit = false;
+        var nameShared = false;
         string? monthColumnsLeft = null, monthNamesOther = null;
         if (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             viewName = reader.GetString(0);
             exists = reader.GetBoolean(1);
-            oneRowAYear = reader.FieldCount > 2 && reader.GetBoolean(2);
+            nameShared = reader.FieldCount == 3 && reader.GetBoolean(2);   // the third column of a join
+            oneRowAYear = reader.FieldCount > 3 && reader.GetBoolean(2);
             monthRowsSplit = reader.FieldCount > 3 && reader.GetBoolean(3);
             monthColumnsLeft = reader.FieldCount > 4 ? reader.GetValue(4) as string : null;
             monthNamesOther = reader.FieldCount > 5 ? reader.GetValue(5) as string : null;
@@ -200,6 +202,7 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         {
             OneRowAYear = oneRowAYear,
             MonthRowsSplit = monthRowsSplit,
+            NameShared = nameShared,
             MonthColumnsLeft = monthColumnsLeft,
             MonthNamesOther = monthNamesOther,
         };

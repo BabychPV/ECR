@@ -245,6 +245,10 @@ public sealed record DatasetSourceSchema(
     [System.Text.Json.Serialization.JsonIgnore]
     public string? MonthColumnsLeft { get; init; }
 
+    /// <summary>Another published permit type or table gives the same name of a view, so the rows could be of either.</summary>
+    [System.Text.Json.Serialization.JsonIgnore]
+    public bool NameShared { get; init; }
+
     /// <summary>Second names of month columns linked by several: "taken = other".</summary>
     [System.Text.Json.Serialization.JsonIgnore]
     public string? MonthNamesOther { get; init; }

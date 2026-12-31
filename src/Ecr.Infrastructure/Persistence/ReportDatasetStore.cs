@@ -641,6 +641,25 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<DatasetPermitTableRegistry>> PermitTableRegistriesAsync(IReadOnlyCollection<string> permitTypes, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(permitTypes);
+        var wanted = permitTypes.ToList();
+        return await db.PermitTypeDefs.AsNoTracking().Where(t => wanted.Contains(t.Code))
+            .Join(db.PermitTypeTables.AsNoTracking(), t => t.Id, x => x.PermitTypeDefId, (t, x) => new DatasetPermitTableRegistry(t.Code, x.Code, x.RegistryDefId))
+            .ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, int>> RegistryIdsAsync(IReadOnlyCollection<string> codes, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        var wanted = codes.ToList();
+        var found = await db.RegistryDefs.AsNoTracking().Where(r => wanted.Contains(r.Code)).Select(r => new { r.Code, r.Id }).ToListAsync(ct).ConfigureAwait(false);
+        return found.DistinctBy(r => r.Code, StringComparer.OrdinalIgnoreCase).ToDictionary(r => r.Code, r => r.Id, StringComparer.OrdinalIgnoreCase);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, string>> ShadowsAsync(IReadOnlyCollection<string> codes, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(codes);

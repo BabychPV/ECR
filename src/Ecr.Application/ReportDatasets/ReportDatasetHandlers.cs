@@ -187,7 +187,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
     public async Task<IReadOnlyList<DatasetDiagnostic>> CheckAsync(ReportDatasetSpec spec, int? datasetId, AccessProfile profile, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        var otherTypes = await UnknownPermitTypesAsync(store, spec, profile, ct).ConfigureAwait(false);
+        var unknown = await UnknownTargetsAsync(store, spec, profile, ct).ConfigureAwait(false);
 
         var schemas = new Dictionary<int, DatasetSourceSchema>();
         var known = new Dictionary<(string, string, string, ReportDatasetSourceShape), DatasetSourceSchema>();
@@ -260,7 +260,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
             // F399: a permit is read from the same view as a join by its type.
             if (s.Shape == ReportDatasetSourceShape.Permit && !string.IsNullOrWhiteSpace(s.Base?.PermitType))
             {
-                schemas[i + 1] = otherTypes.Contains(i + 1)
+                schemas[i + 1] = unknown.Contains((i + 1, null))
                     ? new DatasetSourceSchema(string.Empty, Exists: false, [])
                     : await Cached(ReportDatasetJoinKind.PermitHeader, s.Base.PermitType.Trim(), null).ConfigureAwait(false);
             }
@@ -309,7 +309,9 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
                     continue; // про неповний опис скаже перевірка
                 }
 
-                joinSchemas[(i + 1, join.Alias)] = await Cached(join.Kind, code, table).ConfigureAwait(false);
+                joinSchemas[(i + 1, join.Alias)] = unknown.Contains((i + 1, join.Alias))
+                    ? new DatasetSourceSchema(string.Empty, Exists: false, [])
+                    : await Cached(join.Kind, code, table).ConfigureAwait(false);
             }
         }
 
@@ -335,30 +337,69 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
             .Where(x => ReportDatasetBaseRules.IsBase(x.Source) && x.Source.Shape != ReportDatasetSourceShape.Permit)
             .Select(x => ReportDatasetBaseRules.NotBuilt(x.Ordinal));
 
-    /// <summary>Numbers of the sources whose permit type is not known to this reader: the rule of the registry the headers of the type are kept in.</summary>
-    private static async Task<HashSet<int>> UnknownPermitTypesAsync(
+    /// <summary>
+    /// What a source with a base starts from or joins that is not known to this reader (<c>null</c> - the base itself, otherwise the alias of the join): the rule of
+    /// the registries it is kept in. The joined types are checked like the base.
+    /// </summary>
+    private static async Task<HashSet<(int Ordinal, string? Alias)>> UnknownTargetsAsync(
         IReportDatasetStore store, ReportDatasetSpec spec, AccessProfile profile, CancellationToken ct)
     {
-        var asked = (spec.Sources ?? []).Select((s, i) => (Code: s.Base?.PermitType?.Trim(), s.Shape, Ordinal: i + 1))
-            .Where(x => x.Shape == ReportDatasetSourceShape.Permit && !string.IsNullOrEmpty(x.Code)).ToList();
-        if (asked.Count == 0)
+        var types = new List<(int Ordinal, string? Alias, string Type, string? Table)>();
+        var registries = new List<(int Ordinal, string? Alias, string Code)>();
+        foreach (var (source, ordinal) in (spec.Sources ?? []).Select((s, i) => (s, i + 1)).Where(x => ReportDatasetBaseRules.IsBase(x.s)))
         {
-            return [];
+            if (source.Shape == ReportDatasetSourceShape.Permit && !string.IsNullOrWhiteSpace(source.Base?.PermitType))
+            {
+                types.Add((ordinal, null, source.Base.PermitType.Trim(), null));
+            }
+
+            foreach (var join in (source.Joins ?? []).Where(j => !string.IsNullOrWhiteSpace(j.Alias)))
+            {
+                if (join.Kind is ReportDatasetJoinKind.PermitHeader or ReportDatasetJoinKind.PermitTable && !string.IsNullOrWhiteSpace(join.Target?.PermitType))
+                {
+                    types.Add((ordinal, join.Alias, join.Target.PermitType.Trim(), join.Kind == ReportDatasetJoinKind.PermitTable ? join.Target.Table?.Trim() : null));
+                }
+                else if (join.Kind == ReportDatasetJoinKind.Registry && !string.IsNullOrWhiteSpace(join.Target?.Registry))
+                {
+                    registries.Add((ordinal, join.Alias, join.Target.Registry.Trim()));
+                }
+            }
         }
 
-        var registries = await store.PermitTypeRegistriesAsync([.. asked.Select(x => x.Code!).Distinct(StringComparer.OrdinalIgnoreCase)], ct)
-            .ConfigureAwait(false);
-        return [.. asked.Where(x => !registries.TryGetValue(x.Code!, out var registry) || RegistryAccess.IsDenied(profile, registry)
-                || !RegistryAccess.CanAccess(profile, "Registry.View", GrantLevel.Read, registry)).Select(x => x.Ordinal)];
+        // One command for each kind of target there is, for any number of sources and joins.
+        var headers = types.Count == 0 ? null : await store.PermitTypeRegistriesAsync(Codes(types.Select(t => t.Type)), ct).ConfigureAwait(false);
+        IReadOnlyList<DatasetPermitTableRegistry> tables = types.All(t => t.Table is null)
+            ? []
+            : await store.PermitTableRegistriesAsync(Codes(types.Where(t => t.Table is not null).Select(t => t.Type)), ct).ConfigureAwait(false);
+        var ids = registries.Count == 0 ? null : await store.RegistryIdsAsync(Codes(registries.Select(r => r.Code)), ct).ConfigureAwait(false);
+        return
+        [
+            .. types.Where(t => !Known(headers!.TryGetValue(t.Type, out var header) ? header : null) || (t.Table is not null && !Known(TableOf(t.Type, t.Table))))
+                .Select(t => (t.Ordinal, t.Alias)),
+            .. registries.Where(r => !Known(ids!.TryGetValue(r.Code, out var id) ? id : null)).Select(r => (r.Ordinal, r.Alias)),
+        ];
+
+        int? TableOf(string type, string table) => tables.FirstOrDefault(
+            t => string.Equals(t.PermitType, type, StringComparison.OrdinalIgnoreCase) && string.Equals(t.Table, table, StringComparison.OrdinalIgnoreCase))?.RegistryDefId;
+
+        bool Known(int? registry) => registry is { } id && !RegistryAccess.IsDenied(profile, id)
+            && RegistryAccess.CanAccess(profile, "Registry.View", GrantLevel.Read, id);
+
+        static List<string> Codes(IEnumerable<string> codes) => [.. codes.Distinct(StringComparer.OrdinalIgnoreCase)];
     }
 
-    /// <summary>Refuses to read rows of a permit type that is not known to this reader, in the words of the check.</summary>
-    internal static async Task RequirePermitTypesAsync(IReportDatasetStore store, ReportDatasetSpec spec, AccessProfile profile, CancellationToken ct)
+    /// <summary>Refuses to read rows when a source starts from or joins what is not known to this reader, in the words of the check.</summary>
+    internal static async Task RequireTargetsAsync(IReportDatasetStore store, ReportDatasetSpec spec, AccessProfile profile, CancellationToken ct)
     {
-        var unknown = await UnknownPermitTypesAsync(store, spec, profile, ct).ConfigureAwait(false);
+        var unknown = await UnknownTargetsAsync(store, spec, profile, ct).ConfigureAwait(false);
         if (unknown.Count > 0)
         {
-            throw Invalid([.. unknown.Order().Select(n => ReportDatasetBaseRules.PermitTypeMissing(n, spec.Sources[n - 1].Base!.PermitType!.Trim()))]);
+            throw Invalid(
+            [
+                .. unknown.OrderBy(u => u.Ordinal).ThenBy(u => u.Alias, StringComparer.Ordinal).Select(u => u.Alias is null
+                    ? ReportDatasetBaseRules.BaseMissing(spec.Sources[u.Ordinal - 1], u.Ordinal)
+                    : ReportDatasetBaseRules.JoinTargetMissing(u.Ordinal, u.Alias)),
+            ]);
         }
     }
 
@@ -594,7 +635,7 @@ public sealed class ReportDatasetQueries(
         }
 
         ReportDatasetChecker.RequireBuilt(revision.Spec);
-        await ReportDatasetChecker.RequirePermitTypesAsync(store, revision.Spec, profile, ct).ConfigureAwait(false);
+        await ReportDatasetChecker.RequireTargetsAsync(store, revision.Spec, profile, ct).ConfigureAwait(false);
         return await views.CheckJoinAsync(revision.RevisionId, request.SourceOrdinal, request.Alias, ct).ConfigureAwait(false);
     }
 
@@ -1003,7 +1044,7 @@ public sealed class PreviewReportDatasetHandler(
             ?? throw ReportDatasetChecker.NotFound(datasetId);
 
         ReportDatasetChecker.RequireBuilt(revision.Spec);
-        await ReportDatasetChecker.RequirePermitTypesAsync(store, revision.Spec, profile, ct).ConfigureAwait(false);
+        await ReportDatasetChecker.RequireTargetsAsync(store, revision.Spec, profile, ct).ConfigureAwait(false);
 
         // Before the rows: a rebuild that ends in between is told once too often, not once too few.
         var rebuilds = await store.ViewRebuildsAsync(ct).ConfigureAwait(false);

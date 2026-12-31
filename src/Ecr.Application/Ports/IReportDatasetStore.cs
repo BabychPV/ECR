@@ -182,7 +182,23 @@ public interface IReportDatasetStore
     /// <param name="codes">Codes of permit types.</param>
     /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyDictionary<string, int>> PermitTypeRegistriesAsync(IReadOnlyCollection<string> codes, CancellationToken ct);
+
+    /// <summary>F399: the registries the tables of these permit types are kept in; unknown types are not in the answer.</summary>
+    /// <param name="permitTypes">Codes of permit types.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyList<DatasetPermitTableRegistry>> PermitTableRegistriesAsync(IReadOnlyCollection<string> permitTypes, CancellationToken ct);
+
+    /// <summary>F399: ids of registries by code; unknown codes are not in the answer.</summary>
+    /// <param name="codes">Codes of registries.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyDictionary<string, int>> RegistryIdsAsync(IReadOnlyCollection<string> codes, CancellationToken ct);
 }
+
+/// <summary>The registry a table of a permit type is kept in.</summary>
+/// <param name="PermitType">Code of the permit type.</param>
+/// <param name="Table">Code of the table.</param>
+/// <param name="RegistryDefId">The registry.</param>
+public sealed record DatasetPermitTableRegistry(string PermitType, string Table, int RegistryDefId);
 
 /// <summary>Наслідок генерації вʼюхи одного набору.</summary>
 /// <param name="ViewName">Імʼя вʼюхи без схеми.</param>

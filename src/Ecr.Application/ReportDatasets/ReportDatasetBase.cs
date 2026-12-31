@@ -184,7 +184,8 @@ internal static class ReportDatasetBaseRules
         result.Add(new DatasetDiagnostic(
             DatasetDiagnosticLevel.Info,
             "rds.check.baseNoProject",
-            $"Source {ordinal}: its rows belong to no project and no month. A report that filters by a project or a month does not show them.",
+            $"Source {ordinal}: its rows belong to no project and no month and have no status and no archive mark. A report that filters by "
+            + "one of these does not show them.",
             ordinal));
         return true;
     }
@@ -204,6 +205,26 @@ internal static class ReportDatasetBaseRules
             $"Source {ordinal}: there are no rows of permit type '{permitType}' to read. Check the code, that the type is published, and that you "
             + "may view its permits; then check the dataset again.",
             ordinal, parameters: ("type", permitType));
+
+    /// <summary>The same answer for the base of a source, whatever it starts from.</summary>
+    public static DatasetDiagnostic BaseMissing(DatasetSourceSpec source, int ordinal)
+        => PermitTypeMissing(ordinal, source.Base?.PermitType?.Trim() ?? string.Empty);
+
+    /// <summary>There is nothing to join for the reader; the answer doesn't say more than that.</summary>
+    public static DatasetDiagnostic JoinTargetMissing(int ordinal, string alias)
+        => Error(
+            "rds.check.joinTargetMissing",
+            $"Source {ordinal}, join '{alias}': there are no entries to join. Check the code, that the permit type is published, and that you may view "
+            + "the entries; then check the dataset again.",
+            ordinal, parameters: ("join", alias));
+
+    /// <summary>Two published codes give one name of a view, so the rows could be of either.</summary>
+    public static DatasetDiagnostic ViewShared(DatasetSourceSpec source, int ordinal)
+        => Error(
+            "rds.check.permitViewShared",
+            $"Source {ordinal}: the code of permit type '{source.Base?.PermitType}' differs from another one only in signs that a name of a view cannot "
+            + "have, so its rows could be those of the other. Give one of the permit types or tables another code, then check again.",
+            ordinal, parameters: ("type", source.Base?.PermitType?.Trim() ?? string.Empty));
 
     /// <summary>A key of a join that only a document has.</summary>
     public static DatasetDiagnostic JoinNeedsDocument(int ordinal, string alias)

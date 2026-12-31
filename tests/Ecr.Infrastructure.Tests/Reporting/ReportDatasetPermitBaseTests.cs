@@ -147,11 +147,19 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
             SELECT N'W-1-x', N'{"en":"x"}', 1, Id, 0 FROM cfg.RegistryDef WHERE Code = N'PRM_TWO';
             """);
         Assert.Equal("Unchanged", (await GenerateAsync(id)).Action);
+        Assert.False(await SharedAsync());
         await ExecuteAsync("UPDATE cfg.PermitTypeDef SET Status = 1, PublishedAt = SYSUTCDATETIME() WHERE Code = N'W-1-x';");
+        Assert.True(await SharedAsync());
         var again = await GenerateAsync(id);
         Assert.False(again.IsCurrent);
         Assert.Contains("shared", again.Warning, StringComparison.Ordinal);
         Assert.Equal(before.Select(Line), (await QueryAsync("SELECT Code FROM rpt.ds_Shared ORDER BY Code")).Select(Line));
+    }
+
+    private async Task<bool> SharedAsync()
+    {
+        await using var db = _sql.CreateContext();
+        return (await new ReportDatasetViewGenerator(db).DescribeJoinAsync(ReportDatasetJoinKind.PermitHeader, HostileType, null, default)).NameShared;
     }
 
     [Fact]
@@ -163,6 +171,8 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
 
         Assert.Equal(2, found.Count);
         Assert.NotEqual(found["TWO"], found[HostileType]);
+        Assert.Equal(found["TWO"], Assert.Single(await new ReportDatasetStore(db).RegistryIdsAsync(["prm_two", "NOPE"], default)).Value);
+        Assert.Empty(await new ReportDatasetStore(db).PermitTableRegistriesAsync(["TWO"], default));
     }
 
     [Fact]

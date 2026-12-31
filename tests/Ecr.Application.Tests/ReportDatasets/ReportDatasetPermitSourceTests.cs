@@ -80,6 +80,17 @@ public sealed class ReportDatasetPermitSourceTests
         await _views.DidNotReceiveWithAnyArgs().GenerateAsync(default, default);
     }
 
+    [Fact]
+    public async Task A_name_of_a_view_that_two_types_share_is_told_by_the_check()
+    {
+        var schema = await _views.DescribeJoinAsync(ReportDatasetJoinKind.PermitHeader, "TYPE_A", null, CancellationToken.None);
+        _views.DescribeJoinAsync(ReportDatasetJoinKind.PermitHeader, "TYPE_A", null, Arg.Any<CancellationToken>()).Returns(schema with { NameShared = true });
+
+        var found = await new ReportDatasetChecker(_store, _views, new ReportDatasetLimits()).CheckAsync(Spec("TYPE_A"), null, Profile("right"), CancellationToken.None);
+
+        Assert.Equal("rds.check.permitViewShared", Assert.Single(found, d => d.Level == DatasetDiagnosticLevel.Error).MessageKey);
+    }
+
     /// <summary>The joined types are checked like the base.</summary>
     [Fact]
     public async Task Joined_types_are_checked_like_the_base()
