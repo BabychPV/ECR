@@ -550,7 +550,8 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
                 maps.Where(m => m.SourceId == s.Id)
                     .ToDictionary(m => columnCode[m.ColumnId], m => DatasetMapSpec.FromArgsJson(m.Kind, m.ArgsJson), StringComparer.OrdinalIgnoreCase),
                 s.JoinsJson is null ? null : JsonSerializer.Deserialize<List<DatasetJoinSpec>>(s.JoinsJson, FilterJson),
-                s.CalcSubjectCode))]);
+                s.CalcSubjectCode,
+                s.BaseJson is null ? null : JsonSerializer.Deserialize<DatasetBaseSpec>(s.BaseJson, FilterJson)))]);
 
         return new ReportDatasetRevisionSpec(datasetId, revision.Id, revision.Revision, revision.Status, spec, revision.RowVersion);
     }
@@ -579,6 +580,9 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             // integ-calc-pi-3: «зовнішній розрахунок» — лише код потоку; таблиці шаблону немає (CK_ReportDatasetSource_CalcSubject).
             var source = s.Shape == ReportDatasetSourceShape.CalcSubject
                 ? ReportDatasetSource.ForCalcSubject(revisionId, ++ordinal, (s.CalcSubjectCode ?? string.Empty).Trim(), s.FromYearMonth, s.ToYearMonth)
+                : ReportDatasetSource.HasBase(s.Shape)
+                ? ReportDatasetSource.ForBase(
+                    revisionId, ++ordinal, s.Shape, JsonSerializer.Serialize(s.Base, FilterJson), s.FromYearMonth, s.ToYearMonth)
                 : new ReportDatasetSource(
                     revisionId, ++ordinal, s.TemplateCode.Trim(), s.SheetCode.Trim(), s.TableCode.Trim(), s.Shape, s.FromYearMonth, s.ToYearMonth);
             source.SetOptions(

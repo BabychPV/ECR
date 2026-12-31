@@ -211,7 +211,19 @@ public static class ReportDatasetValidator
             var source = draft.Sources[i];
 
             var isCalc = source.Shape == ReportDatasetSourceShape.CalcSubject;
-            if (isCalc)
+            if (ReportDatasetBaseRules.IsBase(source))
+            {
+                if (!ReportDatasetBaseRules.Check(source, ordinal, result))
+                {
+                    continue;
+                }
+            }
+            else if (ReportDatasetBaseRules.NotStorable(source, ordinal) is { } mixed)
+            {
+                result.Add(mixed);
+                continue;
+            }
+            else if (isCalc)
             {
                 if (!CheckCalcSubject(source, ordinal, calcSubjects, shadows, result))
                 {
@@ -514,7 +526,8 @@ public static class ReportDatasetValidator
         var isCalc = source.Shape == ReportDatasetSourceShape.CalcSubject;
         var headerUsed = mapped.Contains(DatasetJoinSpec.HeaderAlias)
             || joins.Any(j => (j.Keys ?? []).Any(k => string.Equals(k.From, DatasetJoinSpec.HeaderAlias, StringComparison.Ordinal)));
-        if (!isCalc)
+        var isBase = ReportDatasetBaseRules.IsBase(source);
+        if (!isCalc && !isBase)
         {
             known[DatasetJoinSpec.HeaderAlias] = Columns(DatasetJoinSpec.HeaderAlias, headerUsed);
         }
@@ -549,6 +562,13 @@ public static class ReportDatasetValidator
                 result.Add(Error(
                     "rds.check.joinAliasDuplicate", $"Source {ordinal}: join '{join.Alias}' is declared twice.", ordinal,
                     parameters: P(("join", join.Alias))));
+                continue;
+            }
+
+            if (isBase && (join.Kind == ReportDatasetJoinKind.TemplateTable || (join.Keys ?? []).Any(k => k.AsOf is not null)))
+            {
+                known[join.Alias] = null;
+                result.Add(ReportDatasetBaseRules.JoinNeedsDocument(ordinal, join.Alias));
                 continue;
             }
 
@@ -629,7 +649,7 @@ public static class ReportDatasetValidator
                 }
 
                 if (string.IsNullOrWhiteSpace(key.Source) || string.IsNullOrWhiteSpace(key.Target) || (key.From is not null && !fromHeader)
-                    || (fromHeader && isCalc))
+                    || (fromHeader && (isCalc || isBase)))
                 {
                     result.Add(Error(
                         "rds.check.joinKey",
@@ -838,6 +858,12 @@ public static class ReportDatasetValidator
             }
 
             var prev = sources[prevOrdinal - 1];
+            if (ReportDatasetBaseRules.IsBase(prev) || ReportDatasetBaseRules.IsBase(next))
+            {
+                result.Add(ReportDatasetBaseRules.CannotSucceed(i + 1, prevOrdinal));
+                continue;
+            }
+
             if (prev.ToYearMonth is null || next.FromYearMonth is null)
             {
                 result.Add(Error(

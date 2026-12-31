@@ -1,0 +1,50 @@
+-- RDS:bases -- F399: sources that start from a permit, a registry or the gas composition (kz to be checked)
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'rds.check.baseSource', N'ru', N'Выберите, с чего начинается источник: тип разрешения, таблица типа разрешения, реестр или уровень состава газа. Укажите только это.'),
+    (N'rds.check.baseSource', N'kz', N'Дереккөз неден басталатынын таңдаңыз: рұқсат түрі, рұқсат түрінің кестесі, тізілім немесе газ құрамының деңгейі. Тек соны көрсетіңіз.'),
+    (N'rds.check.baseMixed', N'ru', N'Источник описывает сразу два начала. Оставьте одно: таблицу шаблона, расчёт либо разрешение, реестр или состав газа.'),
+    (N'rds.check.baseMixed', N'kz', N'Дереккөз бірден екі бастауды сипаттайды. Біреуін қалдырыңыз: үлгі кестесі, есептеу немесе рұқсат, тізілім не газ құрамы.'),
+    (N'rds.check.baseDrafts', N'ru', N'Укажите, исключать черновики или показывать: отчёт не может решить это сам. Ответ действует и для разрешения или потока, которому принадлежит строка.'),
+    (N'rds.check.baseDrafts', N'kz', N'Жарияланбаған жазбалар шығарылып тасталатынын не көрсетілетінін белгілеңіз: есеп мұны өзі шеше алмайды. Жауап жол тиесілі рұқсатқа немесе ағынға да қолданылады.'),
+    (N'rds.check.baseNotInForce', N'ru', N'Укажите, исключать недействующие строки или показывать: отчёт не может решить это сам. Ответ действует и для разрешения или потока, которому принадлежит строка.'),
+    (N'rds.check.baseNotInForce', N'kz', N'Күші жоқ жолдар шығарылып тасталатынын не көрсетілетінін белгілеңіз: есеп мұны өзі шеше алмайды. Жауап жол тиесілі рұқсатқа немесе ағынға да қолданылады.'),
+    (N'rds.check.baseInForceDay', N'ru', N'Недействующие строки исключаются, но не указано, на какой день. Выберите сегодня, дату или первый и последний день, первый не позже последнего.'),
+    (N'rds.check.baseInForceDay', N'kz', N'Күші жоқ жолдар шығарылып тасталады, бірақ қай күнге екені көрсетілмеген. Бүгінді, күнді немесе бірінші және соңғы күнді таңдаңыз; біріншісі соңғысынан кеш болмауы керек.'),
+    (N'rds.check.baseMonthBounds', N'ru', N'У этого источника нет месяца, поэтому месяцы не могут быть его границами: все строки исчезли бы. Очистите месяцы и ограничьте строки днями, когда они действуют.'),
+    (N'rds.check.baseMonthBounds', N'kz', N'Бұл дереккөзде ай жоқ, сондықтан айлар оның шегі бола алмайды: барлық жолдар жоғалып кетер еді. Айларды тазалап, жолдарды күшінде болатын күндермен шектеңіз.'),
+    (N'rds.check.baseMonthForm', N'ru', N'Строка на каждый месяц действия в этой версии недоступна. Выберите одну строку как есть и очистите месяцы.'),
+    (N'rds.check.baseMonthForm', N'kz', N'Күшінде болатын әр айға бір жол бұл нұсқада қолжетімсіз. Сол күйіндегі бір жолды таңдап, айларды тазалаңыз.'),
+    (N'rds.check.baseSucceeds', N'ru', N'Источник отмечен как продолжение источника {prev}, но источник без месяцев не может ни продолжать другой, ни быть продолженным. Уберите отметку продолжения.'),
+    (N'rds.check.baseSucceeds', N'kz', N'Дереккөз {prev}-дереккөздің жалғасы деп белгіленген, бірақ айы жоқ дереккөз басқасын жалғастыра да, жалғастырыла да алмайды. Жалғасу белгісін алып тастаңыз.'),
+    (N'rds.check.baseService', N'ru', N'Значение «{service}» берётся из документа, а у строк этого источника документа нет. Возьмите поле источника или оставьте колонку пустой.'),
+    (N'rds.check.baseService', N'kz', N'«{service}» мәні құжаттан алынады, ал бұл дереккөздің жолдарында құжат жоқ. Дереккөздің өрісін алыңыз немесе бағанды бос қалдырыңыз.'),
+    (N'rds.check.baseJoin', N'ru', N'Присоединению «{join}» нужен документ, а у строк этого источника его нет. Присоедините разрешение или реестр по полю строки, без «действует на конец периода».'),
+    (N'rds.check.baseJoin', N'kz', N'«{join}» қосылуына құжат керек, ал бұл дереккөздің жолдарында ол жоқ. Рұқсатты немесе тізілімді жолдың өрісі бойынша, «кезең соңында күшінде» шартынсыз қосыңыз.'),
+    (N'rds.check.baseNoProject', N'ru', N'Строки этого источника не относятся ни к проекту, ни к месяцу. Отчёт с отбором по проекту или месяцу их не покажет; чтобы увидеть их, уберите этот отбор.'),
+    (N'rds.check.baseNoProject', N'kz', N'Бұл дереккөздің жолдары ешбір жобаға және ешбір айға жатпайды. Жоба немесе ай бойынша сүзетін есеп оларды көрсетпейді; көру үшін сол сүзгіні алып тастаңыз.'),
+    (N'rds.check.baseNotBuilt', N'ru', N'Эта версия хранит источник, который начинается с разрешения, реестра или состава газа, но ещё не умеет читать его строки. Черновик сохранён: опубликуйте его после следующего обновления или уберите источник.'),
+    (N'rds.check.baseNotBuilt', N'kz', N'Бұл нұсқа рұқсаттан, тізілімнен немесе газ құрамынан басталатын дереккөзді сақтайды, бірақ оның жолдарын әлі оқи алмайды. Жарияланбаған нұсқа сақталды: оны келесі жаңартудан кейін жариялаңыз немесе дереккөзді алып тастаңыз.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'rds.check.baseSource', N'en', N'Choose what the source starts from: a permit type, a table of a permit type, a registry or a level of the gas composition. Name only that.', 1),
+    (N'rds.check.baseMixed', N'en', N'The source describes two starts at once. Keep one: a template table, a calculation, or a permit, a registry or the gas composition.', 1),
+    (N'rds.check.baseDrafts', N'en', N'Say whether drafts are left out or shown: the report cannot guess it. The answer applies to the permit or flow a row belongs to as well.', 1),
+    (N'rds.check.baseNotInForce', N'en', N'Say whether rows not in force are left out or shown: the report cannot guess it. The answer applies to the permit or flow a row belongs to as well.', 1),
+    (N'rds.check.baseInForceDay', N'en', N'Rows not in force are left out, but it is not said on which day. Choose today, a date, or a first and a last day, the first not later than the last.', 1),
+    (N'rds.check.baseMonthBounds', N'en', N'This source has no month, so months cannot be its bounds: all its rows would vanish. Clear the months and limit the rows by the days they are in force.', 1),
+    (N'rds.check.baseMonthForm', N'en', N'One row for every month in force is not available in this version. Choose one row as it is and clear the months.', 1),
+    (N'rds.check.baseSucceeds', N'en', N'The source is marked as continuing source {prev}, but a source without months can neither continue another nor be continued. Clear "continues".', 1),
+    (N'rds.check.baseService', N'en', N'The value "{service}" comes from a document, and the rows of this source have none. Take a field of the source or leave the column empty.', 1),
+    (N'rds.check.baseJoin', N'en', N'Join "{join}" needs a document, and the rows of this source have none. Join a permit or a registry by a field of the row, without "valid at the end of the period".', 1),
+    (N'rds.check.baseNoProject', N'en', N'The rows of this source belong to no project and no month. A report that filters by a project or a month does not show them; to see them, leave that filter out.', 1),
+    (N'rds.check.baseNotBuilt', N'en', N'This version keeps a source that starts from a permit, a registry or the gas composition, but cannot read its rows yet. The draft is kept: publish it after the next update, or remove the source.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- RDS:bases -- end --

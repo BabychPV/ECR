@@ -248,7 +248,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
         for (var i = 0; i < (spec.Sources?.Count ?? 0); i++)
         {
             var s = spec.Sources![i];
-            var isCalc = s.Shape == ReportDatasetSourceShape.CalcSubject;
+            var isCalc = s.Shape == ReportDatasetSourceShape.CalcSubject || ReportDatasetBaseRules.IsBase(s); // without a document
             if (string.IsNullOrWhiteSpace(s.TemplateCode) && !isCalc)
             {
                 continue;
@@ -303,7 +303,8 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
         }
 
         var published = datasetId is { } id ? await store.GetPublishedAsync(id, ct).ConfigureAwait(false) : null;
-        return ReportDatasetValidator.Validate(spec, published?.Spec, schemas, Limits, joinSchemas, calcSubjects, shadows);
+        var found = ReportDatasetValidator.Validate(spec, published?.Spec, schemas, Limits, joinSchemas, calcSubjects, shadows);
+        return [.. found, .. NotBuilt(spec)];
 
         async Task<DatasetSourceSchema> Cached(ReportDatasetJoinKind? kind, string code, string? table)
         {
@@ -314,6 +315,30 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
             }
 
             return schema;
+        }
+    }
+
+    /// <summary>F399: the sources whose rows this version cannot read yet, so the dataset can be neither published nor previewed.</summary>
+    private static IEnumerable<DatasetDiagnostic> NotBuilt(ReportDatasetSpec spec)
+        => (spec.Sources ?? []).Select((s, i) => (Source: s, Ordinal: i + 1)).Where(x => ReportDatasetBaseRules.IsBase(x.Source))
+            .Select(x => ReportDatasetBaseRules.NotBuilt(x.Ordinal));
+
+    /// <summary>Refuses to read the rows of a description with such a source.</summary>
+    internal static void RequireBuilt(ReportDatasetSpec spec)
+    {
+        var refused = NotBuilt(spec).ToList();
+        if (refused.Count > 0)
+        {
+            throw Invalid(refused);
+        }
+    }
+
+    /// <summary>Refuses to describe the columns of such a source.</summary>
+    internal static void RequireBuilt(ReportDatasetSourceShape shape)
+    {
+        if (ReportDatasetSource.HasBase(shape))
+        {
+            throw Invalid([ReportDatasetBaseRules.NotBuilt(1) with { SourceOrdinal = null }]);
         }
     }
 
@@ -439,6 +464,7 @@ public sealed class ReportDatasetQueries(
         string? templateCode, string? sheetCode, string? tableCode, ReportDatasetSourceShape shape, CancellationToken ct, string? calcSubjectCode = null)
     {
         await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        ReportDatasetChecker.RequireBuilt(shape);
         if (shape == ReportDatasetSourceShape.CalcSubject)
         {
             if (string.IsNullOrWhiteSpace(calcSubjectCode))
@@ -528,6 +554,7 @@ public sealed class ReportDatasetQueries(
             ]);
         }
 
+        ReportDatasetChecker.RequireBuilt(revision.Spec);
         return await views.CheckJoinAsync(revision.RevisionId, request.SourceOrdinal, request.Alias, ct).ConfigureAwait(false);
     }
 
@@ -597,6 +624,7 @@ public sealed class ReportDatasetQueries(
         ArgumentNullException.ThrowIfNull(request);
         await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
 
+        ReportDatasetChecker.RequireBuilt(request.Shape);
         var isCalc = request.Shape == ReportDatasetSourceShape.CalcSubject;
         var schema = isCalc
             ? await views.DescribeCalcSubjectAsync(request.CalcSubjectCode ?? string.Empty, ct).ConfigureAwait(false)
@@ -747,6 +775,24 @@ public sealed class SaveReportDatasetHandler(
             var s = spec.Sources![i];
             var boundsOk = IsYearMonth(s.FromYearMonth) && IsYearMonth(s.ToYearMonth)
                            && !(s.FromYearMonth > s.ToYearMonth);
+            if (ReportDatasetBaseRules.NotStorable(s, i + 1) is { } refused)
+            {
+                problems.Add(refused);
+                continue;
+            }
+
+            if (ReportDatasetBaseRules.IsBase(s))
+            {
+                if (!boundsOk)
+                {
+                    problems.Add(new DatasetDiagnostic(
+                        DatasetDiagnosticLevel.Error, "rds.check.sourceBoundFormat",
+                        $"Source {i + 1}: a bound is a year and month, yyyymm, and the first is not later than the last.", SourceOrdinal: i + 1));
+                }
+
+                continue;
+            }
+
             if (s.Shape == ReportDatasetSourceShape.CalcSubject)
             {
                 // «Зовнішній розрахунок»: лише код потоку, без таблиці шаблону (те саме тримає CK_ReportDatasetSource_CalcSubject).
@@ -915,6 +961,8 @@ public sealed class PreviewReportDatasetHandler(
         var revision = await store.GetDraftAsync(datasetId, ct).ConfigureAwait(false)
             ?? await store.GetPublishedAsync(datasetId, ct).ConfigureAwait(false)
             ?? throw ReportDatasetChecker.NotFound(datasetId);
+
+        ReportDatasetChecker.RequireBuilt(revision.Spec);
 
         // Before the rows: a rebuild that ends in between is told once too often, not once too few.
         var rebuilds = await store.ViewRebuildsAsync(ct).ConfigureAwait(false);

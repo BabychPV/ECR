@@ -61,6 +61,10 @@ public sealed record DatasetColumnSpec(
 /// <paramref name="TemplateCode"/>, <paramref name="SheetCode"/>, <paramref name="TableCode"/> порожні. Для решти форм —
 /// <c>null</c>. Необовʼязкове поле: описи без нього (до integ-calc-pi-3) читаються як раніше.
 /// </param>
+/// <param name="Base">
+/// F399: what a source of the shapes permit, table of a permit, registry and gas composition starts from; <c>null</c> for the others. A description without
+/// it is read as before.
+/// </param>
 public sealed record DatasetSourceSpec(
     string? Label,
     string TemplateCode,
@@ -74,7 +78,8 @@ public sealed record DatasetSourceSpec(
     IReadOnlyList<DatasetRowFilterSpec>? RowFilter,
     IReadOnlyDictionary<string, DatasetMapSpec> Map,
     IReadOnlyList<DatasetJoinSpec>? Joins = null,
-    string? CalcSubjectCode = null);
+    string? CalcSubjectCode = null,
+    DatasetBaseSpec? Base = null);
 
 /// <summary>
 /// Приєднання джерела: звідки ще, крім самої таблиці, гілка бере колонки. У вʼюсі — <c>LEFT JOIN</c>; у текст потрапляє
