@@ -233,7 +233,7 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
     }
 
     private static bool IsDetail(string command)
-        => !command.Contains("[TemplateVersion]", StringComparison.Ordinal)
+        => !command.Contains("[TemplateVersion]", StringComparison.Ordinal) && !command.Contains("[cfg].[RegistryDef]", StringComparison.Ordinal)
            && (command.Contains("[cfg].[ColumnDef]", StringComparison.Ordinal) || command.Contains("[cfg].[RegistryFieldDef]", StringComparison.Ordinal)
                || command.Contains("[calc].[CalcSubjectViewColumn]", StringComparison.Ordinal)
                || (command.Contains("[calc].[MethodologyOutput]", StringComparison.Ordinal) && !command.Contains("[calc].[Methodology]", StringComparison.Ordinal)));

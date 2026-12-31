@@ -1,7 +1,9 @@
 using Ecr.Application.Catalogue;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries;
 using Ecr.Application.Registries.Flert;
 using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -51,7 +53,8 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
             return result;
         }
 
-        var addresses = (await KeptAsync(ct).ConfigureAwait(false)).ByRegistry;
+        var index = await KeptAsync(ct).ConfigureAwait(false);
+        var addresses = index.ByRegistry;
         var unitCodes = (await units.GetAsync(ct).ConfigureAwait(false)).Units.Values.GroupBy(u => u.Id).ToDictionary(g => g.Key, g => g.First().Code);
         string? Unit(int? id) => id is { } unit ? unitCodes.GetValueOrDefault(unit) : null;
         string? Address(int? registry) => registry is { } id ? addresses.GetValueOrDefault(id) : null;
@@ -114,31 +117,41 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
 
         var calculations = Of(CatalogueKinds.Pi);
         var calculationIds = calculations.Select(c => c.Key).ToList();
-        foreach (var column in await db.CalcSubjectViewColumns.AsNoTracking()
-                     .Where(c => calculationIds.Contains(c.CalcSubjectId) && c.IsVisible)
-                     .OrderBy(c => c.CalcSubjectId).ThenBy(c => c.Ordinal)
-                     .Select(c => new { c.CalcSubjectId, c.ColumnName, c.DataType })
-                     .ToListAsync(ct).ConfigureAwait(false))
-        {
-            foreach (var entry in calculations[column.CalcSubjectId])
-            {
-                read[entry].Fields.Add(new CatalogueFieldDto(
-                    column.ColumnName, CatalogueNames.Of(null, column.ColumnName), column.DataType, null, false, null, null));
-            }
-        }
-
+        PiCalculation? Pi(int id) => index.Calculations.GetValueOrDefault(id);
+        int? VersionOf(int id) => Pi(id)?.MethodologyId is { } methodology && index.LiveVersions.TryGetValue(methodology, out var live) ? live : null;
         var versions = Of(CatalogueKinds.MethodologyResult);
-        var versionIds = versions.Select(v => v.Key).ToList();
+        var versionIds = versions.Select(v => v.Key).Union(calculationIds.Select(VersionOf).OfType<int>()).ToList();
+        var resultUnits = new Dictionary<(int Version, string Code), string?>();
         foreach (var output in await db.MethodologyOutputs.AsNoTracking()
                      .Where(o => versionIds.Contains(o.MethodologyVersionId))
                      .OrderBy(o => o.MethodologyVersionId).ThenBy(o => o.Ordinal).ThenBy(o => o.Id)
                      .Select(o => new { o.MethodologyVersionId, o.Code, o.UnitId })
                      .ToListAsync(ct).ConfigureAwait(false))
         {
+            resultUnits[(output.MethodologyVersionId, output.Code.ToUpperInvariant())] = Unit(output.UnitId);
             foreach (var entry in versions[output.MethodologyVersionId])
             {
                 read[entry].Fields.Add(new CatalogueFieldDto(
                     output.Code, CatalogueNames.Of(null, output.Code), nameof(CellDataType.Decimal), Unit(output.UnitId), false, null, null));
+            }
+        }
+
+        foreach (var column in await db.CalcSubjectViewColumns.AsNoTracking()
+                     .Where(c => calculationIds.Contains(c.CalcSubjectId) && c.IsVisible)
+                     .OrderBy(c => c.CalcSubjectId).ThenBy(c => c.Ordinal)
+                     .Select(c => new { c.CalcSubjectId, c.Kind, c.SourceName, c.ColumnName, c.DataType })
+                     .ToListAsync(ct).ConfigureAwait(false))
+        {
+            var isKey = column.Kind == CalcSubjectViewColumnKind.Input
+                        && Pi(column.CalcSubjectId)?.KeyColumns.Split(';', StringSplitOptions.TrimEntries)
+                            .Contains(column.SourceName, StringComparer.OrdinalIgnoreCase) == true;
+            var unit = column.Kind == CalcSubjectViewColumnKind.Output && VersionOf(column.CalcSubjectId) is { } version
+                ? resultUnits.GetValueOrDefault((version, column.SourceName.ToUpperInvariant()))
+                : null;
+            foreach (var entry in calculations[column.CalcSubjectId])
+            {
+                read[entry].Fields.Add(new CatalogueFieldDto(
+                    column.ColumnName, CatalogueNames.Of(null, column.ColumnName), column.DataType, unit, isKey, null, null));
             }
         }
 
@@ -201,7 +214,13 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
 
         var registries = await UpToLimitAsync(
             db.RegistryDefs.AsNoTracking().Where(r => r.IsActive).OrderBy(r => r.Id)
-                .Select(r => new { r.Id, r.Code, r.NameL10n, r.IsTemporal, r.SystemRole })).ConfigureAwait(false);
+                .Select(r => new
+                {
+                    r.Id, r.Code, r.NameL10n, r.IsTemporal, r.SystemRole,
+                    Owner = db.RegistryFieldDefs
+                        .Where(f => f.RegistryDefId == r.Id && f.RelationKind == RegistryRelationKind.Composition && f.RefRegistryDefId != null)
+                        .OrderBy(f => f.Id).Select(f => f.RefRegistryDefId).FirstOrDefault(),
+                })).ConfigureAwait(false);
         var types = await UpToLimitAsync(
             db.PermitTypeDefs.AsNoTracking().OrderBy(t => t.Id)
                 .Select(t => new { t.Id, t.Code, t.NameL10n, t.HeaderRegistryDefId, t.Status })).ConfigureAwait(false);
@@ -230,41 +249,60 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
             }
         }
 
+        var byId = registries.ToDictionary(r => r.Id);
+        (bool IsTemporal, int? Owner)? Known(int id) => byId.TryGetValue(id, out var r) ? (r.IsTemporal, r.Owner) : null;
         foreach (var r in registries.Where(r => !behind.Contains(r.Id)))
         {
             var names = CatalogueNames.Of(r.NameL10n, r.Code);
             var (role, level, grain) = GasLevels.FirstOrDefault(g => string.Equals(g.Role, r.SystemRole, StringComparison.Ordinal));
             var address = role is null ? $"registry/{r.Code}" : $"gas/{level}";
             Add(address, role is null ? CatalogueKinds.Registry : CatalogueKinds.Gas, r.Code, names, null, role is null ? CatalogueGrains.Entry : grain,
-                r.IsTemporal || role is not null ? CatalogueTimes.InForce : CatalogueTimes.None, r.Id, r.Id);
+                role is not null || ListRegistriesHandler.RequiresAsOf(r.Id, Known) ? CatalogueTimes.InForce : CatalogueTimes.None, r.Id, r.Id);
             byRegistry[r.Id] = address;
         }
 
+        var calculations = new Dictionary<int, PiCalculation>();
         foreach (var c in await UpToLimitAsync(
                      db.CalcSubjects.AsNoTracking().Where(s => s.ShadowOfId == null && s.IsActive && s.DeletedAt == null).OrderBy(s => s.Id)
-                         .Select(s => new { s.Id, s.Code, s.Name })).ConfigureAwait(false))
+                         .Select(s => new
+                         {
+                             s.Id, s.Code, s.Name, s.Grain, s.RowKeyColumns, s.MethodologyId,
+                             Others = db.CalcSubjectMethodologyRules.Any(r => r.CalcSubjectId == s.Id && r.MethodologyId != s.MethodologyId),
+                         })).ConfigureAwait(false))
         {
-            Add($"pi/{c.Code}", CatalogueKinds.Pi, c.Code, new CatalogueNames(c.Name, c.Name, c.Name), null, CatalogueGrains.PiRow, CatalogueTimes.Month, c.Id);
+            calculations[c.Id] = new PiCalculation(c.RowKeyColumns, c.Others ? null : c.MethodologyId);
+            Add($"pi/{c.Code}", CatalogueKinds.Pi, c.Code, new CatalogueNames(c.Name, c.Name, c.Name), null,
+                c.Grain switch { CalcSubjectGrain.Event => CatalogueGrains.PiEvent, CalcSubjectGrain.Day => CatalogueGrains.PiDay, _ => CatalogueGrains.PiMonth },
+                CatalogueTimes.Month, c.Id);
         }
 
         var today = DateOnly.FromDateTime(clock.UtcNow);
-        var inForce = db.MethodologyVersions.AsNoTracking()
-            .Where(v => v.Status == TemplateVersionStatus.Published && v.EffectiveFrom != null && v.EffectiveFrom <= today);
+        // The version in force today; with none in force the next one.
+        var ready = db.MethodologyVersions.AsNoTracking().Where(v => v.Status == TemplateVersionStatus.Published && v.EffectiveFrom != null);
+        var live = new Dictionary<int, int>();
         foreach (var m in await UpToLimitAsync(
-                     from version in inForce
+                     from version in ready
                      join methodology in db.Methodologies.AsNoTracking() on version.MethodologyId equals methodology.Id
                      where methodology.IsActive && db.MethodologyOutputs.Any(o => o.MethodologyVersionId == version.Id)
-                           && !inForce.Any(n => n.MethodologyId == version.MethodologyId
-                                                && (n.EffectiveFrom > version.EffectiveFrom || (n.EffectiveFrom == version.EffectiveFrom && n.Id > version.Id)))
+                           && !ready.Any(n => n.MethodologyId == version.MethodologyId
+                                              && ((n.EffectiveFrom == version.EffectiveFrom && n.Id > version.Id)
+                                                  || (version.EffectiveFrom <= today && n.EffectiveFrom <= today && n.EffectiveFrom > version.EffectiveFrom)
+                                                  || (version.EffectiveFrom > today && n.EffectiveFrom < version.EffectiveFrom)))
                      orderby version.Id
-                     select new { version.Id, methodology.Code, methodology.NameL10n }).ConfigureAwait(false))
+                     select new { version.Id, version.MethodologyId, methodology.Code, methodology.NameL10n }).ConfigureAwait(false))
         {
+            live[m.MethodologyId] = m.Id;
             Add($"result/{m.Code}", CatalogueKinds.MethodologyResult, m.Code, CatalogueNames.Of(m.NameL10n, m.Code), null,
                 CatalogueGrains.MethodologyResult, CatalogueTimes.Month, m.Id);
         }
 
-        return new Kept(new CatalogueIndex(entries, incomplete), byRegistry);
+        return new Kept(new CatalogueIndex(entries, incomplete), byRegistry, calculations, live);
     }
 
-    private sealed record Kept(CatalogueIndex Index, IReadOnlyDictionary<int, string> ByRegistry);
+    private sealed record Kept(
+        CatalogueIndex Index, IReadOnlyDictionary<int, string> ByRegistry, IReadOnlyDictionary<int, PiCalculation> Calculations,
+        IReadOnlyDictionary<int, int> LiveVersions);
+
+    /// <summary>Key columns of a calculation, and its methodology when it is the only one.</summary>
+    private sealed record PiCalculation(string KeyColumns, int? MethodologyId);
 }

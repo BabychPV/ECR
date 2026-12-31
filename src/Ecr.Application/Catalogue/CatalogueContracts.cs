@@ -52,8 +52,14 @@ public static class CatalogueGrains
     /// <summary>A component of a variant of a flow.</summary>
     public const string GasComponent = "gasComponent";
 
-    /// <summary>A row of the source of a PI calculation (an event, an hour, a day).</summary>
-    public const string PiRow = "piRow";
+    /// <summary>An event of a PI calculation.</summary>
+    public const string PiEvent = "piEvent";
+
+    /// <summary>A day of a PI calculation.</summary>
+    public const string PiDay = "piDay";
+
+    /// <summary>A month of a PI calculation.</summary>
+    public const string PiMonth = "piMonth";
 
     /// <summary>A result of a methodology for one row of a document.</summary>
     public const string MethodologyResult = "result";
@@ -65,7 +71,7 @@ public static class CatalogueTimes
     /// <summary>Belongs to a month.</summary>
     public const string Month = "month";
 
-    /// <summary>In force from a date to a date.</summary>
+    /// <summary>In force from a date to a date, itself or through the registry it is a part of: read as of a date.</summary>
     public const string InForce = "inForce";
 
     /// <summary>Not bound to time.</summary>
@@ -126,10 +132,16 @@ public sealed record CataloguePageDto(
 /// <param name="Code">Code.</param>
 /// <param name="Names">Names.</param>
 /// <param name="DataType">Type.</param>
-/// <param name="UnitCode">Unit; <c>null</c> - none.</param>
+/// <param name="UnitCode">
+/// Unit; <c>null</c> - none. Of a PI calculation only the results have one, and only when a single methodology calculates all rows: otherwise
+/// <c>null</c> means that the unit is not known.
+/// </param>
 /// <param name="IsKey">Part of the key that makes a row single.</param>
 /// <param name="MonthNumber">Month of the column, 1..12; <c>null</c> - not a column of a month.</param>
-/// <param name="LinksTo">Address of the thing the field points to; <c>null</c> - to none, or to one the person may not see.</param>
+/// <param name="LinksTo">
+/// Address of the thing the field points to; <c>null</c> - to none, to one the person may not see, or to a registry the catalogue does not list
+/// (a group of permits, a list of one type of permit, an inactive one, one behind a type of permit that is not published).
+/// </param>
 public sealed record CatalogueFieldDto(
     string Code, CatalogueNames Names, string DataType, string? UnitCode, bool IsKey, byte? MonthNumber, string? LinksTo);
 

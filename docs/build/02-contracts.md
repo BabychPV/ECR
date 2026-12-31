@@ -9423,9 +9423,16 @@ reopened, or a person leaves the approved one.
   `many` - following the link multiplies the rows.
 - Addresses by codes: `template/T/SHEET/TABLE`, `registry/R`, `permit/TYPE`, `permit/TYPE/TABLE`, `gas/flow`, `gas/variant`, `gas/component` (by the role of the
   registry, not by its code), `pi/CALCULATION`, `result/METHODOLOGY`. A registry behind a permit or a gas level is not shown a second time;
-  lists of one type of permit and groups of permits are left out, as in `GET /registries`.
+  lists of one type of permit and groups of permits are left out, as in `GET /registries`;
+  registries behind a type of permit that is not published are neither listed nor counted. `linksTo` is `null` for a field that points to any of these or to an
+  inactive registry.
+- A table is of the last published version of its template. A result is of the version of the methodology in force today (UTC); with none in force, of the next
+  one. `time = inForce` - read as of a date, also for a registry composed into a temporal one (`asOfRequired` of `GET /registries`).
+- PI: `grain` is `piEvent`, `piDay` or `piMonth`; `isKey` - a key column of the row; `unitCode` - only of results, when one methodology calculates all rows,
+  otherwise `null` = not known.
 - Rights by kind: tables and PI calculations - either right of the endpoint; results - `Calculation.View`; registries and permits - `Registry.View` and no denial, as in
   `GET /registries` (a grant for one registry opens no list); gas - `GasComposition.View`; a denied registry hides what stands on it and the links to it. Not there and not visible give the same `found = false`.
   `notShown` counts the kinds asked for and does not depend on `text`.
-- Definitions only: no values, no entries of registries. `ISystemCatalogueStore` keeps them for 30 seconds without anything of a person; seven commands for the
+- Definitions only: no values, no entries of registries. `ISystemCatalogueStore` keeps them for 30 seconds without anything of a person (changed fields
+  are seen within 60: the list they are read by may be 30 seconds old); seven commands for the
   list, four for the details of 1 or 50 addresses.
