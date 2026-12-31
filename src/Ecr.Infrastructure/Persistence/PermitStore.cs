@@ -100,10 +100,10 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         var cellQuery =
             from c in db.CellValues.AsNoTracking()
             where c.ValueRegistryEntryId == permitId && (periodKey == null || c.PeriodKeyValue == periodKey)
-            join r in db.TableRows.AsNoTracking()
+            join r in SoughtRows.ById(db)
                 on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
             where !r.IsDeleted
-            join ti in db.TableInstances.AsNoTracking()
+            join ti in SoughtRows.TablesById(db)
                 on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
             join d in db.Documents.AsNoTracking() on ti.DocumentId equals d.Id
             where projects == null || projects.Contains(d.ProjectId)
@@ -338,6 +338,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         else if (rowSegmentIds.Count > 0)
         {
             var pairs = PermitHistoryUsage.Pairs(db, tables);
+            var rows = SoughtRows.ByRowKey(db);
             var inForce = await (
                     from seg in db.PermitSegments.AsNoTracking()
                     where rowSegmentIds.Contains(seg.Id)
@@ -345,7 +346,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                     from ti in db.TableInstances.AsNoTracking()
                     where ti.DocumentId == seg.DocumentId && ti.SheetCopyId == seg.SheetCopyId
                           && pairs.Any(t => t.ColumnDefId == seg.ColumnDefId && t.TableDefId == ti.TableDefId)
-                          && db.TableRows.Any(r =>
+                          && rows.Any(r =>
                               r.PeriodKeyValue == ti.PeriodKeyValue && r.TableInstanceId == ti.Id
                               && r.RowKeyValue == seg.RowKey && !r.IsDeleted)
                     from per in db.Periods.AsNoTracking()
@@ -483,8 +484,8 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
             .Select(u => new { Type = u.TypeOwner, u.Document }).Distinct().ToListAsync(ct).ConfigureAwait(false);
 
         // The cells without doc.Document, the projects below: joined, the server reads the cells of every document (measured 12 times slower).
-        var fromCells = await CellPlacesOfTypes(types)
-            .Select(u => new { Type = u.TypeOwner, u.Document }).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var fromCells = (await CellPlacesOfTypesAsync(types, withPlaces: false, ct).ConfigureAwait(false))
+            .Select(u => new { Type = u.TypeOwner, u.Document });
 
         var typeOf = await TypesOfPermitsAsync(types, ct).ConfigureAwait(false);
         var tables = await PermitHistoryUsage.TablesOfEntriesAsync(db, typeOf.Keys, ct).ConfigureAwait(false);
@@ -575,10 +576,10 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
     private IQueryable<Use> CellPlaces(List<long> permits)
         => from c in db.CellValues.AsNoTracking()
            where c.ValueRegistryEntryId != null && permits.Contains(c.ValueRegistryEntryId.Value)
-           join r in db.TableRows.AsNoTracking()
+           join r in SoughtRows.ById(db)
                on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
            where !r.IsDeleted
-           join ti in db.TableInstances.AsNoTracking()
+           join ti in SoughtRows.TablesById(db)
                on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
            select new Use { Owner = c.ValueRegistryEntryId!.Value, Document = ti.DocumentId, Period = c.PeriodKeyValue, Column = c.ColumnDefId };
 
@@ -590,10 +591,10 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
     private IQueryable<Use> CellUses(List<long> permits, List<int>? projects)
         => from c in db.CellValues.AsNoTracking()
            where c.ValueRegistryEntryId != null && permits.Contains(c.ValueRegistryEntryId.Value)
-           join r in db.TableRows.AsNoTracking()
+           join r in SoughtRows.ById(db)
                on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
            where !r.IsDeleted
-           join ti in db.TableInstances.AsNoTracking()
+           join ti in SoughtRows.TablesById(db)
                on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
            join d in db.Documents.AsNoTracking() on ti.DocumentId equals d.Id
            where projects == null || projects.Contains(d.ProjectId)
@@ -609,18 +610,24 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
            where projects == null || projects.Contains(d.ProjectId)
            select new Use { TypeOwner = e.RegistryDefId, Document = d.Id };
 
-    /// <summary>As <see cref="CellPlaces"/>, by the types of the permits.</summary>
-    private IQueryable<Use> CellPlacesOfTypes(List<int> types)
-        => from c in db.CellValues.AsNoTracking()
-           where c.ValueRegistryEntryId != null
-           join e in db.RegistryEntries.AsNoTracking() on c.ValueRegistryEntryId equals e.Id
-           where !e.IsDeleted && types.Contains(e.RegistryDefId)
-           join r in db.TableRows.AsNoTracking()
-               on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
-           where !r.IsDeleted
-           join ti in db.TableInstances.AsNoTracking()
-               on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
-           select new Use { TypeOwner = e.RegistryDefId, Document = ti.DocumentId, Period = c.PeriodKeyValue, Column = c.ColumnDefId };
+    /// <summary>The cells with permits of the types, in documents of all projects: each document of a type once, or each month and column of it.</summary>
+    /// <remarks>
+    /// ⛔ FORCE ORDER keeps the cells of the types first: else the server went through every live row and looked for a cell of each, also with true statistics
+    /// (a million pages for 50 cells beside 200 000 rows). How the rows of those cells are read is left to the server, unlike for one permit: a type may have most
+    /// cells of a month, and a search for each of 100 000 was 307 000 pages instead of 2 000 and 1.5 times the processor. The hint keeps the order
+    /// of the joins, so the types stand in FROM: in WHERE they might be looked at last. It is for a whole statement: nothing may be added to this one.
+    /// </remarks>
+    private Task<List<Use>> CellPlacesOfTypesAsync(List<int> types, bool withPlaces, CancellationToken ct)
+        => db.Database.SqlQuery<Use>($"""
+            SELECT DISTINCT CAST(0 AS bigint) AS Owner, e.RegistryDefId AS TypeOwner, i.DocumentId AS Document,
+                   CASE WHEN {withPlaces} = 1 THEN c.PeriodKey ELSE 0 END AS Period, CASE WHEN {withPlaces} = 1 THEN c.ColumnDefId ELSE 0 END AS [Column]
+              FROM OPENJSON({System.Text.Json.JsonSerializer.Serialize(types)}) WITH (Id int '$') AS t
+              JOIN dic.RegistryEntry AS e ON e.RegistryDefId = t.Id AND e.IsDeleted = 0
+              JOIN doc.CellValue AS c ON c.ValueRegistryEntryId = e.Id AND c.ValueRegistryEntryId IS NOT NULL
+              JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId AND r.IsDeleted = 0
+              JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+            OPTION (FORCE ORDER)
+            """).ToListAsync(ct);
 
     /// <inheritdoc />
     public async Task<PermitPlaces> FindPlacesAsync(
@@ -658,8 +665,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         var projects = projectIds?.ToList();
         var headers = await HeaderUsesOfTypes(types, projects)
             .Select(u => new { u.TypeOwner, u.Document }).Distinct().ToListAsync(ct).ConfigureAwait(false);
-        var cells = await CellPlacesOfTypes(types)
-            .Select(u => new { u.TypeOwner, u.Document, u.Period, u.Column }).Distinct().ToListAsync(ct).ConfigureAwait(false);
+        var cells = await CellPlacesOfTypesAsync(types, withPlaces: true, ct).ConfigureAwait(false);
         var typeOf = await TypesOfPermitsAsync(types, ct).ConfigureAwait(false);
         return await WithHistoryAsync(
             [

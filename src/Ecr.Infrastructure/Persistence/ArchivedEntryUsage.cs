@@ -150,12 +150,13 @@ internal static class ArchivedEntryUsage
                 .ToListAsync(ct);
 
     /// <summary>A part <c>q</c> of the same month and permit that <see cref="PermitHistoryUsage.LiveParts"/> finds; which one is said after it.</summary>
+    /// <remarks>The hints, as in <see cref="SoughtRows"/>: without them the rows of all documents of a month were read while the server took the table for small.</remarks>
     private const string LivePart = $$"""
         SELECT 1
                               FROM doc.CellPermitPart AS q
-                              JOIN doc.TableInstance AS i ON i.PeriodKey = h.PeriodKey AND i.DocumentId = q.DocumentId
+                              JOIN doc.TableInstance AS i WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId))) ON i.PeriodKey = h.PeriodKey AND i.DocumentId = q.DocumentId
                                                          AND ISNULL(i.SheetCopyId, 0) = ISNULL(q.SheetCopyId, 0) AND {{TableIn}} q.ColumnDefId)
-                              JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = q.RowKey AND r.IsDeleted = 0
+                              JOIN doc.TableRow AS r WITH (FORCESEEK (UQ_TableRow_Key (PeriodKey, TableInstanceId, RowKey))) ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id AND r.RowKey = q.RowKey AND r.IsDeleted = 0
                              WHERE q.PeriodKey = p.PeriodKey AND q.RegistryEntryId = {1}
         """;
 
@@ -175,7 +176,7 @@ internal static class ArchivedEntryUsage
           WHERE c.ValueRegistryEntryId = {1} AND ({3} IS NULL OR c.PeriodKey = {3})
             AND NOT EXISTS (SELECT 1
                               FROM doc.CellValue AS q
-                              JOIN doc.TableRow AS l ON l.PeriodKey = q.PeriodKey AND l.Id = q.TableRowId AND l.IsDeleted = 0
+                              JOIN doc.TableRow AS l WITH (FORCESEEK (PK_TableRow (PeriodKey, Id))) ON l.PeriodKey = q.PeriodKey AND l.Id = q.TableRowId AND l.IsDeleted = 0
                              WHERE q.PeriodKey = c.PeriodKey AND q.TableRowId = c.TableRowId AND q.ColumnDefId = c.ColumnDefId
                                AND q.ValueRegistryEntryId = {1})
           UNION ALL

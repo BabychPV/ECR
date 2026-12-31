@@ -105,9 +105,9 @@ public sealed partial class PermitUsageAfterMoveTests
 
             // The numbers above the list are counted by other questions.
             var asked = recorder.Commands.Select(c => c.Text)
-                .Where(t => t.Contains("[doc].[CellValue]", StringComparison.Ordinal) && !t.StartsWith("SELECT COUNT(", StringComparison.Ordinal)).ToList();
+                .Where(t => (t.Contains("[doc].[CellValue]", StringComparison.Ordinal) || t.Contains("JOIN doc.CellValue AS c ON c.ValueRegistryEntryId = e.Id", StringComparison.Ordinal)) && !t.StartsWith("SELECT COUNT(", StringComparison.Ordinal)).ToList();
             Assert.Equal(3, asked.Count);
-            Assert.DoesNotContain(asked, t => t.Contains("[doc].[Document]", StringComparison.Ordinal));
+            Assert.DoesNotContain(asked, t => t.Contains("[doc].[Document]", StringComparison.Ordinal) || t.Contains(" doc.Document ", StringComparison.Ordinal));
         }
         finally
         {
@@ -424,6 +424,8 @@ public sealed partial class PermitUsageAfterMoveTests
             var usage = (await new PermitStore(db).FindUsagesAsync(w.InCell, projects, null, 50, none)).Usage;
             Assert.Equal((documents, documents, documents, 0), (usage.DocumentCount, usage.LinkCount, usage.Items.Count, usage.HistoryLinkCount));
         });
+        yield return ("where used, live cells of a month", 18, async db =>
+            Assert.Equal(documents, (await new PermitStore(db).FindUsagesAsync(w.InCell, projects, Months[2], 50, none)).Usage.LinkCount));
         yield return ("where used, all places in live cells", 18, async db =>
         {
             var places = (await new PermitStore(db).FindUsagesAsync(w.InCell, projects, null, 0, none, withPlaces: true)).AllPlaces!.Places;

@@ -1089,10 +1089,10 @@ public sealed class RegistryStore(EcrDbContext db, IClock? clock = null) : IRegi
         var fromCells =
             from cell in db.CellValues.AsNoTracking()
             where cell.ValueRegistryEntryId != null && cell.ValueRegistryEntryId == registryEntryId
-            join row in db.TableRows.AsNoTracking()
+            join row in SoughtRows.ById(db)
                 on new { cell.PeriodKeyValue, Id = cell.TableRowId } equals new { row.PeriodKeyValue, row.Id }
             where !row.IsDeleted
-            join instance in db.TableInstances.AsNoTracking()
+            join instance in SoughtRows.TablesById(db)
                 on new { row.PeriodKeyValue, Id = row.TableInstanceId } equals new { instance.PeriodKeyValue, instance.Id }
             select instance.DocumentId;
 

@@ -158,6 +158,7 @@ public sealed class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/SheetChangeStore.cs"] = (Use.Known, 2, "Which rows changed since a moment, so that an open page reads them again."),
         ["src/Ecr.Infrastructure/Persistence/ArchivedSourceDocuments.cs"] = (Use.Known, 2, "The archived twin of SourceDocumentCompositionReader."),
         ["src/Ecr.Infrastructure/Persistence/SourceDocumentCompositionReader.cs"] = (Use.Known, 2, "Values of month columns; an approved month takes none for a late row."),
+        ["src/Ecr.Infrastructure/Persistence/SoughtRows.cs"] = (Use.Store, 4, "The row of a cell or of a segment, by its key; two places in each of two lines. Whoever takes rows from it is counted in this list."),
         ["src/Ecr.Infrastructure/Persistence/SourceDocumentReader.cs"] = (Use.Whole, 1, "Newest change of the year; a late row makes it newer once and changes no value."),
         ["src/Ecr.Infrastructure/Persistence/SourceEmptyMonths.cs"] = (Use.Known, 2, "Starts from results; an approved month has none for a late row. The second place is the same rows in the archive."),
         ["src/Ecr.Infrastructure/Persistence/SourceEventViewStore.cs"] = (Use.Known, 1, "The row a source event was written to."),
@@ -225,6 +226,7 @@ public sealed class LateRowReadersGuardTests
     [Trait(TestCategories.Category, TestCategories.Architecture)]
     [InlineData("var x = db.TableRows.Where(r => !r.IsDeleted);", 1)]
     [InlineData("var x = context.Set<TableRow>();", 1)]
+    [InlineData("  join r in SoughtRows.ById(db)", 1)]
     [InlineData("  // db.TableRows", 0)]
     [InlineData("  .GetRowIdsBatchAsync(ids, period, ct)", 1)]
     [InlineData("  await rows.GetRowsAsync(id, period, ct); // rows.GetRowsAsync(", 1)]
@@ -280,7 +282,7 @@ public sealed class LateRowReadersGuardTests
 
     // No match limit: it is wall-clock time, so a paused thread fails the guard. NonBacktracking is linear without one.
     private static readonly Regex Read = new(
-        @"\.TableRows\b|\bSet<TableRow>\(|\.GetRow(?:s|Ids|Versions)\w*Async\(|\b(?:doc|arc)\]?\.\[?TableRow(?:[^\w""]|$)",
+        @"\bSoughtRows\.By\w+\(|\.TableRows\b|\bSet<TableRow>\(|\.GetRow(?:s|Ids|Versions)\w*Async\(|\b(?:doc|arc)\]?\.\[?TableRow(?:[^\w""]|$)",
         RegexOptions.NonBacktracking);
 
     private static readonly Regex Asks = new(
