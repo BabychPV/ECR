@@ -377,8 +377,8 @@ internal static class StaleFormulaRegistries
     /// nobody could end their mark.
     /// </para>
     /// <para>
-    /// ⚠ Known limit: a COPY of a sheet that a partial run has calculated after the change and that was approved then is named, though its numbers are of after the
-    /// change: <see cref="Ecr.Application.Calculations.NumbersSince"/> records sheets, not copies. To go on: an entry for each copy in that record of the run's
+    /// ⚠ Known limit: a COPY of a sheet that a partial run has calculated after the change and that was approved then is named by the NEXT partial run
+    /// (not before it), though its numbers are of after the change: <see cref="Ecr.Application.Calculations.NumbersSince"/> records sheets, not copies. To go on: an entry for each copy in that record of the run's
     /// profile (no migration), and its reading here in place of <c>SheetCopyId IS NULL</c>.
     /// </para>
     /// <para>
