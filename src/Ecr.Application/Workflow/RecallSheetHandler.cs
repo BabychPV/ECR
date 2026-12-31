@@ -19,7 +19,7 @@ public sealed record RecallAvailabilityDto(bool CanRecall);
 /// підписано (<c>BE-31</c>, рішення Q15-04): <c>Submitted → Draft</c> з причиною.
 /// </summary>
 /// <remarks>
-/// ⛔ Право — ті самі повноваження, що для подання (<see cref="EditRules.MeetsSubmit"/>:
+/// ⛔ Право — ті самі повноваження, що для подання (<see cref="EditRules.MeetsSubmit(AccessProfile, CellAccessContext)"/>:
 /// рівень <see cref="GrantLevel.Submit"/> АБО <see cref="GrantLevel.Write"/> разом із
 /// проєктним правом <c>Document.Submit</c>, D-285), але НЕ <c>CanSubmitAsync</c>: те рішення
 /// відмовляє на поданому аркуші ще до перевірки гранта. Рівень рахує те саме

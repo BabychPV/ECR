@@ -28,15 +28,16 @@ public sealed class OwnerStandInReader(
         var now = clock.UtcNow;
         var projects = await query.ListOwnProjectsAsync(profile.UserId, ct).ConfigureAwait(false);
         var forMe = await query.ListAsync(new OwnerStandInFilter(OwnerUserId: profile.UserId), MaxItems + 1, ct).ConfigureAwait(false);
-        var byMe = await query.ListAsync(new OwnerStandInFilter(StandInUserId: profile.UserId, NotOver: true), MaxItems, ct).ConfigureAwait(false);
+        var byMe = await query.ListAsync(new OwnerStandInFilter(StandInUserId: profile.UserId, NotOver: true), MaxItems + 1, ct).ConfigureAwait(false);
 
         return new MyStandInsDto(
             [.. projects
                 .Where(p => !OwnerStandInRules.IsArchived(p.Project) && OwnerStandInRules.MaySet(profile, p.Project.Id, profile.UserId))
                 .Select(p => new MyStandInProjectDto(p.Project.Id, p.Project.Code, OwnerStandInRules.Today(p.Project, now), p.DocumentCount))],
             [.. forMe.Take(MaxItems).Select(r => OwnerStandInRules.ToDto(r, profile, now))],
-            [.. byMe.Select(r => OwnerStandInRules.ToDto(r, profile, now)).Where(Works)],
-            ListPart.Open(MaxItems, forMe.Count > MaxItems));
+            [.. byMe.Take(MaxItems).Select(r => OwnerStandInRules.ToDto(r, profile, now)).Where(Works)],
+            ListPart.Open(MaxItems, forMe.Count > MaxItems),
+            ListPart.Open(MaxItems, byMe.Count > MaxItems));
 
         // An entry of today opens nothing when the owner has no access any more: then it is not shown as work.
         bool Works(OwnerStandInDto entry)

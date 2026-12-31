@@ -4726,8 +4726,7 @@ public sealed class AccessDecisionService(
         context = await WithSheetCodeAsync(profile, documentId, context, ct).ConfigureAwait(false);
         context = await WithParticipationAsync(profile, documentId, context, ct).ConfigureAwait(false);
 
-        return EditRules.MeetsSubmit(
-            profile, context.ProjectId, EditRules.Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 }));
+        return EditRules.MeetsSubmit(profile, context with { TableDefId = 0, ColumnDefId = 0 });
     }
 
     /// <inheritdoc />
@@ -5136,7 +5135,7 @@ public sealed class AccessDecisionService(
 
             var context = contexts[key];
             if (!profile.IsSimulation
-                && EditRules.MeetsSubmit(profile, context.ProjectId, EditRules.Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 })))
+                && EditRules.MeetsSubmit(profile, context with { TableDefId = 0, ColumnDefId = 0 }))
             {
                 granted.Add(key);
             }

@@ -85,6 +85,39 @@ public sealed partial class OwnerStandInDecisionTests(SqlServerFixture sql) : ID
             => service.CanReopenAsync(profile, world.First, world.Document.SheetDefId, world.Document.PeriodKey, CancellationToken.None);
     }
 
+    /// <summary>The owner may only fill in; the person has the permission to submit by a role for documents of their own.</summary>
+    [Theory]
+    [InlineData(GrantLevel.Write, false)]
+    [InlineData(GrantLevel.Submit, true)]
+    public async Task A_permission_of_ones_own_does_not_complete_the_level_of_the_owner(GrantLevel ofOwner, bool allowed)
+    {
+        var world = await ArrangeAsync();
+        try
+        {
+            await using var db = sql.CreateContext();
+            await db.ResourceGrants.Where(g => g.RoleId == world.Role).ExecuteUpdateAsync(g => g.SetProperty(x => x.Level, ofOwner));
+            var role = new Role(
+                EcrCode.Create($"OSP_{Guid.NewGuid():N}"[..20]), new LocalizedText(new Dictionary<string, string> { ["en"] = "Submits" }));
+            db.Roles.Add(role);
+            await db.SaveChangesAsync();
+            db.RolePermissions.Add(new RolePermission(role.Id, EditRules.SubmitRightPermission));
+            db.RoleAssignments.Add(new RoleAssignment(role.Id, world.Person, null));
+            await db.SaveChangesAsync();
+            var service = Service(db);
+            var person = await PersonAsync(service, world, mayApprove: false);
+            Assert.True(PermissionCheck.IsGrantedIn(person, EditRules.SubmitRightPermission, world.Document.ProjectId));
+
+            Assert.Equal(allowed, (await service.CanSubmitAsync(
+                person, world.Second, world.Document.SheetDefId, world.Document.PeriodKey, CancellationToken.None)).IsAllowed);
+            Assert.Equal(allowed, await service.HasSubmitGrantAsync(
+                person, world.Second, world.Document.SheetDefId, world.Document.PeriodKey, sheetCopyId: null, CancellationToken.None));
+        }
+        finally
+        {
+            await CleanAsync(world);
+        }
+    }
+
     private sealed record World(TestDocument Document, int Owner, int Person, long First, long Second, long Third, int Role);
 
     private AccessDecisionService Service(EcrDbContext db) => new(
