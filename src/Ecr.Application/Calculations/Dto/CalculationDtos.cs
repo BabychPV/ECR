@@ -130,6 +130,10 @@ public sealed record CalculationRunStatusDto(long? RunId, DateTime? FinishedAt, 
 /// Gas compositions the months were calculated with although their components do not add up to 100 %: one entry for each composition of a
 /// month; <c>null</c> — none.
 /// </param>
+/// <param name="Notes">
+/// What the last calculation told about numbers it gave all the same (F400): one entry for each table, month and note. Not problems, nothing counts
+/// them; <c>null</c> — none.
+/// </param>
 public sealed record CalculationIssuesDto(
     IReadOnlyList<CalculationIssueDto> Items,
     IReadOnlyList<CalculationIssueTableHintDto>? Tables = null,
@@ -137,11 +141,20 @@ public sealed record CalculationIssuesDto(
     int? FormulaErrorTotal = null,
     IReadOnlyList<SourceIssueDto>? SourceIssues = null,
     IReadOnlyList<Documents.Waiting.WaitingIssueDto>? WaitingValues = null,
-    IReadOnlyList<CompositionIssueDto>? Compositions = null)
+    IReadOnlyList<CompositionIssueDto>? Compositions = null,
+    IReadOnlyList<RegistryNoteDto>? Notes = null)
 {
     /// <summary>✎ C-1: стеля групи «Помилки формул» у відповіді (~150 КБ на найгірший рядок).</summary>
     public const int MaxFormulaErrors = 500;
 }
+
+/// <summary>How numbers of a table came about that were given all the same: the entry that owns the rows is not in force, or none is chosen.</summary>
+/// <param name="PeriodKey">The month.</param>
+/// <param name="Note">Which one: <c>RegistryNote</c>.</param>
+/// <param name="TableCode">Table.</param>
+/// <param name="SheetCopyId">Copy of the sheet; <c>null</c> — the original.</param>
+/// <param name="Rows">How many rows of the table it is about.</param>
+public sealed record RegistryNoteDto(int PeriodKey, string Note, string TableCode, long? SheetCopyId, int Rows);
 
 /// <summary>A gas composition a month was calculated with, whose components do not add up to 100 %.</summary>
 /// <param name="PeriodKey">The month.</param>

@@ -3457,6 +3457,148 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tables of templates, registries, permits and their tables, gas composition, PI calculations, results of methodologies, page by page, by
+         *     address. Rights: `Calculation.View` or `ReportDataset.View`; what the caller may not see is only counted.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Part of a code or of a name in any language, 200 characters at most. */
+                    text?: string;
+                    /** @description `table`, `registry`, `permit`, `permitTable`, `gas`, `pi` or `result`; empty - all. */
+                    kind?: string;
+                    /** @description `nextCursor` of the page before. */
+                    cursor?: string;
+                    /** @description Things on the page, 1..500 (50 by default). */
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CataloguePageDto"];
+                        "text/json": components["schemas"]["CataloguePageDto"];
+                        "text/plain": components["schemas"]["CataloguePageDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogue/describe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fields and links of 1 to 50 things, in the order asked. An address that has nothing, or nothing the caller may see, comes back with
+         *     `found = false`. Changes nothing. Rights as for the list.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Addresses, 1 to 50. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["DescribeCatalogueRequest"];
+                    "application/json": components["schemas"]["DescribeCatalogueRequest"];
+                    "text/json": components["schemas"]["DescribeCatalogueRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CatalogueDescriptionDto"][];
+                        "text/json": components["schemas"]["CatalogueDescriptionDto"][];
+                        "text/plain": components["schemas"]["CatalogueDescriptionDto"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cell-bindings": {
         parameters: {
             query?: never;
@@ -44817,6 +44959,11 @@ export interface components {
             /** @description Проблеми видимих читачеві таблиць; порожньо — проблем немає. */
             items: components["schemas"]["CalculationIssueDto"][];
             /**
+             * @description What the last calculation told about numbers it gave all the same (F400): one entry for each table, month and note. Not problems, nothing counts
+             *     them; `null` — none.
+             */
+            notes?: null | components["schemas"]["RegistryNoteDto"][];
+            /**
              * @description ✎ B80 N4 (R3.2): проблеми документа-джерела (HSE400) для споживача зв'язки в стані `approvedOnly` — місяць
              *     споживача не затверджено, а місяць джерела не затверджено; або місяць споживача затверджено, а джерело відтоді
              *     змінилося. `null` — проблем немає, а також ЗАВЖДИ за стану зв'язки `any`, без споживача чи без
@@ -45619,6 +45766,119 @@ export interface components {
              * @description Останній день вікна проєкту (B3, `IProjectWindowResolver`).
              */
             windowLastDay: string;
+        };
+        /** @description The description of one address. */
+        CatalogueDescriptionDto: {
+            /** @description The address as asked. */
+            address: string;
+            /** @description Its fields, in order. */
+            fields: components["schemas"]["CatalogueFieldDto"][];
+            /** @description `false` - there is no such thing, or the person may not see it; the two are not told apart. */
+            found: boolean;
+            item: null | components["schemas"]["CatalogueItemDto"];
+            /** @description Its links. */
+            links: components["schemas"]["CatalogueLinkDto"][];
+        };
+        /** @description A field of a thing. */
+        CatalogueFieldDto: {
+            /** @description Code. */
+            code: string;
+            /** @description Type. */
+            dataType: string;
+            /** @description Part of the key that makes a row single. */
+            isKey: boolean;
+            /**
+             * @description Address of the thing the field points to; `null` - to none, to one the person may not see, or to a registry the catalogue does not list
+             *     (a group of permits, a list of one type of permit, an inactive one, one behind a type of permit that is not published).
+             */
+            linksTo: null | string;
+            /**
+             * Format: uint8
+             * @description Month of the column, 1..12; `null` - not a column of a month.
+             */
+            monthNumber: null | number;
+            /** @description Names. */
+            names: components["schemas"]["CatalogueNames"];
+            /** @description A result of a methodology: `true` - one value for each substance of the row, `false` - one for the row; `null` for other things. */
+            perSubstance: null | boolean;
+            /** @description Of a PI calculation: `input` (a column of the source), `result` (of the methodology), `permit` or `service`; `null` for other things. */
+            role: null | string;
+            /** @description Of a PI calculation: the name in the source, in the methodology or in the permit. A script reads an `input` by this name, a dataset reads any of them by the code. */
+            sourceName: null | string;
+            /**
+             * @description Unit; `null` - none. Of a PI calculation only the results have one, and only when a single methodology calculates all rows: otherwise
+             *     `null` means that the unit is not known.
+             */
+            unitCode: null | string;
+        };
+        /** @description A thing in the list. */
+        CatalogueItemDto: {
+            /** @description Stable address by codes (`permit/TYPE/TABLE`); gas by level. */
+            address: string;
+            /** @description Its own code. */
+            code: string;
+            /** @description Use in a dataset. */
+            dataset: components["schemas"]["CatalogueUseDto"];
+            /** @description What one row is, one of CatalogueGrains. */
+            grain: string;
+            /** @description One of CatalogueKinds. */
+            kind: string;
+            /** @description Names. */
+            names: components["schemas"]["CatalogueNames"];
+            ownerNames: null | components["schemas"]["CatalogueNames"];
+            /** @description Code of the registry the thing is kept in, for the functions of registries (`REGSUM`, `REGFIND`); `null` - it is not kept in one. */
+            registryCode: null | string;
+            /** @description Use in the script of a methodology. */
+            script: components["schemas"]["CatalogueUseDto"];
+            /** @description One of CatalogueTimes. */
+            time: string;
+        };
+        /** @description A link to another thing. */
+        CatalogueLinkDto: {
+            /** @description Code of the field that makes the link: here when it leads to one, there when it leads to many. */
+            field: string;
+            /** @description `true` - one row here has many there, so following the link multiplies the rows. */
+            many: boolean;
+            /** @description Address of the other thing. */
+            to: string;
+        };
+        /** @description Names in the three languages; never empty: a missing one is the English one, then any, then the code. */
+        CatalogueNames: {
+            /** @description English. */
+            en: string;
+            /** @description Kazakh. */
+            kz: string;
+            /** @description Russian. */
+            ru: string;
+        };
+        /** @description A page of the catalogue. */
+        CataloguePageDto: {
+            /** @description There are more definitions than the catalogue lists, so a thing may be missing. */
+            incomplete: boolean;
+            /** @description Things, by address. */
+            items: components["schemas"]["CatalogueItemDto"][];
+            /** @description Cursor of the next page; `null` - this is the last one. */
+            nextCursor: null | string;
+            /**
+             * Format: int32
+             * @description How many things of the kinds asked for the person may not see. It does not depend on the search text, so a search cannot tell whether a
+             *     hidden name exists.
+             */
+            notShown: number;
+            /**
+             * Format: int32
+             * @description How many things fit the request, on all pages.
+             */
+            total: number;
+        };
+        /** @description Use of a thing. */
+        CatalogueUseDto: {
+            /** @description Text that compiles today; `null` - nothing to insert. */
+            insert: null | string;
+            /** @description One of CatalogueUseReasons: why not yet, or what to mind when it is used; `null` - nothing to say. */
+            reason: null | string;
+            /** @description One of CatalogueUses. */
+            state: string;
         };
         /** @description Підсумок перевірки однієї колонки запиту (`D-603`). */
         CellBindingColumnCheckDto: {
@@ -48987,6 +49247,11 @@ export interface components {
             methodologyVersionId: number;
             /** @description Стан переліку (DerivedRequiredInputsStatus). */
             status: string;
+        };
+        /** @description Addresses to describe. */
+        DescribeCatalogueRequest: {
+            /** @description 1 to 50 addresses. */
+            addresses: null | string[];
         };
         /** @description Проблема публікації у відповіді API. */
         DiagnosticInfo: {
@@ -59658,6 +59923,28 @@ export interface components {
          * @enum {unknown}
          */
         RegistryMissingPolicy: "MarkOrphaned" | "Deactivate" | "Ignore";
+        /** @description How numbers of a table came about that were given all the same: the entry that owns the rows is not in force, or none is chosen. */
+        RegistryNoteDto: {
+            /** @description Which one: `RegistryNote`. */
+            note: string;
+            /**
+             * Format: int32
+             * @description The month.
+             */
+            periodKey: number;
+            /**
+             * Format: int32
+             * @description How many rows of the table it is about.
+             */
+            rows: number;
+            /**
+             * Format: int64
+             * @description Copy of the sheet; `null` — the original.
+             */
+            sheetCopyId: null | number;
+            /** @description Table. */
+            tableCode: string;
+        };
         /** @description Зв'язок довідника з іншим довідником (`ФВ-8.4`). */
         RegistryRelationDto: {
             /** @description Поле-посилання; `null` для M:N — там поля немає. */
@@ -62071,6 +62358,11 @@ export interface components {
             issue: null | string;
             /** @description Обов'язкові поля, яких бракує (для `missingInputs`). */
             missing: null | string[];
+            /**
+             * @description What a run would tell about numbers it gives all the same (`RegistryNote`): the permit of the row is not in
+             *     force, nothing is chosen, there is no such row; `null` - nothing.
+             */
+            notes?: null | string[];
             /** @description Ключ рядка. */
             rowKey: string;
             /**

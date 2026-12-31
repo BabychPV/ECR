@@ -26,9 +26,9 @@ public sealed class RunSwitchesDbTests(SqlServerFixture sql)
     [InlineData(null, 1, false)]
     [InlineData("false", 1, false)]
     [InlineData("true", 1, true)]
-    // However many rows have a permit with a history, it is one command and one entry for the table.
+    // However many rows have a permit with a history, it is one command.
     [InlineData("true", 1000, true)]
-    public async Task One_command_reads_the_switch_and_the_tables_with_a_history(string? value, int rows, bool on)
+    public async Task One_command_reads_the_switch_and_the_permits_that_change(string? value, int rows, bool on)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync();
@@ -85,9 +85,13 @@ public sealed class RunSwitchesDbTests(SqlServerFixture sql)
         // 2,000 foreign documents alone fill more pages than this; the document of 1,000 rows pays for its own.
         Assert.InRange(pages, 1, rows == 1 ? 20 : 60);
         Assert.Equal(on, read.HiddenOwners.GivesReason);
-        Assert.True(read.HiddenOwners.HasHistory(document.DocumentId, document.TableDefId));
-        Assert.False(read.HiddenOwners.HasHistory(document.DocumentId, document.TableDefId + 1));
-        Assert.Single(read.HiddenOwners.WithHistory, h => h.DocumentId == document.DocumentId);
+        var histories = read.HiddenOwners.Histories;
+        Assert.Null(histories.Header);
+        Assert.Equal(rows, histories.Rows.Count);
+        Assert.Equal(new DateOnly(2099, 6, 16), histories.Rows[(document.TableDefId, "R1")]);
+        Assert.True(histories.InRow(document.TableDefId, "R1", new DateOnly(2099, 6, 30)));
+        Assert.False(histories.InRow(document.TableDefId, "R1", new DateOnly(2099, 5, 31)));
+        Assert.False(histories.InRow(document.TableDefId + 1, "R1", new DateOnly(2099, 6, 30)));
 
         // The switch is turned while the job runs: its later months, with other methodologies, keep the position of the first.
         using (CalculationJobCache.Begin())

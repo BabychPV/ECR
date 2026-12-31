@@ -59,6 +59,9 @@ public sealed class CalculationOrchestrator(
     /// <summary>Results of the year that an approved month shows, per run (<see cref="HoldResults"/>); taken by the next call of the run.</summary>
     private readonly ConcurrentDictionary<long, IReadOnlyList<HeldYearResults>> _held = new();
 
+    /// <summary>The position of the switch of hidden owners a partial run keeps (<see cref="KeepHiddenGivesReason"/>), per run.</summary>
+    private readonly ConcurrentDictionary<long, bool> _keptGivesReason = new();
+
     /// <summary>Розклади, складені до фази формул (<see cref="EnsureSchedulableAsync"/>), за документом і періодом.</summary>
     private readonly ConcurrentDictionary<(long DocumentId, int PeriodKey), PreparedSchedule> _prepared = new();
 
@@ -150,6 +153,11 @@ public sealed class CalculationOrchestrator(
             (var traced, hiddenOwners) = await resolver
                 .RunSwitchesAsync(documentId, [.. resolved.Select(r => r.Descriptor.MethodologyId).Distinct()], ct)
                 .ConfigureAwait(false);
+            if (_keptGivesReason.TryGetValue(calculationRunId, out var keptGivesReason))
+            {
+                hiddenOwners = hiddenOwners with { GivesReason = keptGivesReason };
+            }
+
             profile.RecordHiddenGivesReason(hiddenOwners.GivesReason);
             if (traced.Count > 0)
             {
@@ -594,6 +602,9 @@ public sealed class CalculationOrchestrator(
     public void HoldResults(long calculationRunId, IReadOnlyList<HeldYearResults> held)
         => _held[calculationRunId] = held;
 
+    /// <inheritdoc />
+    public void KeepHiddenGivesReason(long calculationRunId, bool givesReason) => _keptGivesReason[calculationRunId] = givesReason;
+
     /// <summary>Виконує одну прив'язку і повертає її внесок у профіль.</summary>
     /// <remarks>
     /// Приймає <paramref name="scopedResolver"/>/<paramref name="scopedModules"/>/
@@ -768,19 +779,7 @@ public sealed class CalculationOrchestrator(
                 prepared = prepared with { Registries = reads.Watch(snapshot), WatchRegistries = reads.Watch };
             }
 
-            // Outermost: what is known about a snapshot is kept by the snapshot itself, which all bindings share.
-            HiddenOwnerReasons? hidden = null;
-            if (prepared.Registries is { } registriesOfMonth)
-            {
-                hidden = new HiddenOwnerReasons(
-                    hiddenOwners.GivesReason, hiddenOwners.HasHistory(documentId, inputs[0].TableDefId), prepared.Period.Start);
-                var watched = prepared.WatchRegistries;
-                prepared = prepared with
-                {
-                    Registries = hidden.OfMonth(registriesOfMonth),
-                    WatchRegistries = ofDate => hidden.OfDay(watched?.Invoke(ofDate) ?? ofDate),
-                };
-            }
+            (prepared, var hidden) = HiddenOwnerReasons.Attach(prepared, hiddenOwners);
 
             // Built with the first problem or note: a table without any pays nothing.
             Dictionary<string, int>? ofAllRows = null, ofMatched = null;
@@ -800,6 +799,8 @@ public sealed class CalculationOrchestrator(
 
             foreach (var input in inputs)
             {
+                hidden?.Next(input.TableDefId, input.SourceRowKey);
+
                 // 6. Проміжні значення живуть у пам'яті воркера: модуль нічого
                 //    не пише і не читає з бази між рядками.
                 try

@@ -1,6 +1,9 @@
 using Ecr.Application.Integration;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Xunit;
@@ -248,6 +251,61 @@ public sealed class RowWindowFetchTests
             RowWindowSummaryKind.Count, Result(7m), 95m, KilogramId, StdCubicMetreId, Catalog());
 
         Assert.Equal((RowWindowValueStatus.Fetched, 7m), (fold.Status, fold.ValueTarget));
+    }
+
+    // ── WhenOpened ───────────────────────────────────────────────────────────
+
+    /// <summary>
+    /// F417: an opened month asks for exactly what a load would read if the window had just ended, for every state of the record and every change of
+    /// the row and the mapping. A record is taken off only if its age alone would hold the load back.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Card", "F417")]
+    public void An_opened_month_asks_for_what_the_load_would_read()
+    {
+        var map = RowWindowMap.Create(Column(5, CellDataType.Decimal), Column(6, CellDataType.Date), Column(7, CellDataType.Date), null,
+            RowWindowSummaryKind.Total, isStep: false, targetUnitId: 10);
+        map.AddSource(null, 1, "tag", 10);
+        var same = new RowWindowProvenance(map.Id, 1, "tag", RowWindowSummaryKind.Total, 10);
+        var kinds = new HashSet<RowWindowOpening>();
+        foreach (var status in Enum.GetValues<RowWindowValueStatus>())
+        {
+            foreach (var error in new[] { null, "ECR-CELL-0409", "ECR-AUTH-0403" })
+            {
+                foreach (var was in new[]
+                         {
+                             same, same with { RowWindowMapId = map.Id + 1 }, same with { SourceEntityId = 2 }, same with { SourceField = "tag2" },
+                             same with { Summary = RowWindowSummaryKind.Average }, same with { TargetUnitId = 11 },
+                         })
+                {
+                    foreach (var (moved, read) in new[] { (0, 10), (1, 10), (0, -10) })
+                    {
+                        var current = new RowWindowValue(202601, 1, "R1", 5, was.RowWindowMapId, was.SourceEntityId, was.SourceField, Span.FromUtc.AddMinutes(moved),
+                            Span.ToUtc, was.Summary, was.TargetUnitId, Span.ToUtc.AddMinutes(read));
+                        current.Record(status, RowWindowComputedBy.Local, 1m, "Sm3", 1m, 1m, 3, 100m, error);
+
+                        var opening = RowWindowFetch.WhenOpened(current, map, null, Span.FromUtc, Span.ToUtc, TimeZoneInfo.Utc);
+
+                        Assert.Equal(RowWindowFetch.NeedsFetch(current, Span, 7, Span.ToUtc.AddDays(1), same), opening != RowWindowOpening.Nothing);
+                        Assert.Equal(RowWindowFetch.NeedsFetch(current, Span, 7, Span.ToUtc.AddDays(300), same), opening == RowWindowOpening.Load);
+                        kinds.Add(opening);
+                    }
+                }
+            }
+        }
+
+        Assert.Equal(3, kinds.Count);
+        Assert.Equal(RowWindowOpening.Load, RowWindowFetch.WhenOpened(null, map, null, Span.FromUtc, Span.ToUtc, TimeZoneInfo.Utc));
+        Assert.Equal(RowWindowOpening.Nothing, RowWindowFetch.WhenOpened(null, map, null, Span.FromUtc, null, TimeZoneInfo.Utc));
+        Assert.Equal(RowWindowOpening.Load, RowWindowFetch.WhenOpened(Stored(RowWindowValueStatus.Fetched), map, null, null, null, TimeZoneInfo.Utc));
+    }
+
+    private static ColumnDef Column(int id, CellDataType type)
+    {
+        var column = new ColumnDef(1, EcrCode.Create($"C{id}"), new LocalizedText(new Dictionary<string, string> { ["en"] = $"C{id}" }), id, type);
+        typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(column, id);
+        return column;
     }
 
     // ── NeedsFetch ───────────────────────────────────────────────────────────

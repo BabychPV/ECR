@@ -71,6 +71,9 @@ internal sealed class RegistryRowScope(IEvaluationContext inner, long entryId) :
     public ExpressionValue GetFormulaResult(string name) => inner.GetFormulaResult(name);
 
     /// <inheritdoc />
+    public AstNode? StandsFor(string name) => inner.StandsFor(name);
+
+    /// <inheritdoc />
     public ExpressionValue GetHeader(string name) => inner.GetHeader(name);
 
     /// <inheritdoc />
