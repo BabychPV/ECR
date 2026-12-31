@@ -25,7 +25,7 @@ namespace Ecr.Api.Tests;
 /// схованої таблиці).
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class SheetChangesApiTests(SqlServerFixture sql)
+public sealed partial class SheetChangesApiTests(SqlServerFixture sql)
 {
     private const string Password = "Api-SheetChanges-2026!";
 
