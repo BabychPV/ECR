@@ -18,11 +18,11 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// The first run of a month looks once whether it has left a number of an approved sheet as it was (<see cref="PartialRunInheritance"/>). It reads the rows
 /// and cells of its own document, however many other documents have the month and whatever the server estimates.
 /// </summary>
-/// <remarks>All is undone with the transaction.</remarks>
-[Collection("SqlServer")]
+/// <remarks>All is undone with the transaction. 20 000 rows in one transaction let the log of a shared database grow by more than one test may.</remarks>
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
-public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputHelper output)
+public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputHelper output) : IClassFixture<SqlServerFixture>
 {
     private const int OwnRows = 50;
 
