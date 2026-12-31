@@ -17,6 +17,7 @@
 ## Контракт і база
 
 - Нові: `GET /me/stand-ins`, `GET|POST /projects/{id}/stand-ins`, `GET /projects/{id}/stand-ins/candidates`, `PUT /stand-ins/{id}`,
-  `POST /stand-ins/{id}/end`. Картка документа: + `inPlaceOf`; події робочого процесу: + `inPlaceOfDisplayName`.
+  `POST /stand-ins/{id}/end`. Картка документа: + `inPlaceOf`; події робочого процесу й історія
+  клітинок: + `inPlaceOfDisplayName` (у CSV — остання колонка `inPlaceOf`; довідка, доказ — журнал безпеки).
 - Одна міграція EF (таблиці заступників, поле власника в події погодження). Тексти en/ru/kz — `seed/features/OWNER-stand-in*.sql`; kz —
   на звірку термінологу.
