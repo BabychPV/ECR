@@ -21,6 +21,8 @@ export function registryNoteText(note: string): string {
       return t('calculation.registryNote.historyNotRead');
     case 'NoTable':
       return t('calculation.registryNote.noTable');
+    case 'RowsOff':
+      return t('calculation.registryNote.rowsOff');
     default:
       return note;
   }

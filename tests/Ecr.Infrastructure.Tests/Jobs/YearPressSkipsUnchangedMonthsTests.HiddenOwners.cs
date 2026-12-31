@@ -16,7 +16,7 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
     public async Task A_press_after_the_switch_was_turned_calculates_every_open_month_once()
     {
         var (builder, document) = await ArrangeAsync();
-        await SwitchHiddenAsync(builder, on: false);
+        await SwitchHiddenAsync(builder, on: null);
         try
         {
             Assert.Equal([202603], (await PressAsync(builder, document, screen: 202603, Press)).Steps);
@@ -32,18 +32,18 @@ public sealed partial class YearPressSkipsUnchangedMonthsTests
         }
         finally
         {
-            await SwitchHiddenAsync(builder, on: false);
+            await SwitchHiddenAsync(builder, on: null);
         }
     }
 
-    private static async Task SwitchHiddenAsync(Ecr.TestKit.TestDocumentBuilder builder, bool on)
+    private static async Task SwitchHiddenAsync(Ecr.TestKit.TestDocumentBuilder builder, bool? on)
     {
         await using var db = builder.CreateContext();
         await db.Database.ExecuteSqlAsync($"DELETE FROM sys_ecr.SystemSetting WHERE [Key] = {HiddenOwnerRules.SettingKey}");
-        if (on)
+        if (on is not null)
         {
             await db.Database.ExecuteSqlAsync(
-                $"INSERT INTO sys_ecr.SystemSetting ([Key], Value, ModifiedAt) VALUES ({HiddenOwnerRules.SettingKey}, N'true', SYSUTCDATETIME())");
+                $"INSERT INTO sys_ecr.SystemSetting ([Key], Value, ModifiedAt) VALUES ({HiddenOwnerRules.SettingKey}, {(on.Value ? "true" : "false")}, SYSUTCDATETIME())");
         }
     }
 }

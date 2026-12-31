@@ -37,7 +37,7 @@ describe('notes of a calculation in Issues', () => {
   });
 
   it('every note of the server has a text in the catalog', () => {
-    for (const kind of ['Draft', 'Ended', 'NotYet', 'PartOfMonth', 'NotChosen', 'NoRow', 'Unclear', 'HistoryNotRead', 'NoTable']) {
+    for (const kind of ['Draft', 'Ended', 'NotYet', 'PartOfMonth', 'NotChosen', 'NoRow', 'Unclear', 'HistoryNotRead', 'RowsOff', 'NoTable']) {
       expect(registryNoteText(kind), kind).not.toBe(kind);
       expect(readSeedEnCatalog(), kind).toContain(`calculation.registryNote.${kind[0]!.toLowerCase()}${kind.slice(1)}`);
     }

@@ -26,8 +26,8 @@ public sealed class TableAbsentReasonTests
     // The table is there and no row fits: a true 0, whatever the switch, and nothing to tell.
     [InlineData(true, true, "0", "0", "3", null)]
     [InlineData(true, false, "0", "0", "3", null)]
-    // No table. Off: the numbers of today with a note.
-    [InlineData(false, false, "0", "0", "3", "NoTable")]
+    // No table. Off: the numbers of today, and nobody says anything.
+    [InlineData(false, false, "0", "0", "3", null)]
     // On: no number; the author catches it, or asks first.
     [InlineData(false, true, ExpressionErrors.NotAvailable, "5", "3", "NoTable")]
     public async Task A_sum_over_a_table_the_document_does_not_have_is_no_zero(
@@ -58,7 +58,7 @@ public sealed class TableAbsentReasonTests
     [InlineData("row.V > 0 ? 1 : Sum(G.V)", false)]
     public async Task A_number_out_of_a_missing_table_is_told(string expression, bool told)
     {
-        var row = await PreviewAsync(Stand($"rows from T1;\ntable G = T2;\noutput X: kg = {expression};\n", has: false, on: false));
+        var row = await PreviewAsync(Stand($"rows from T1;\ntable G = T2;\noutput X: kg = {expression};\n", has: false, on: true));
 
         Assert.Equal(told ? ["NoTable"] : null, row.Notes);
     }
