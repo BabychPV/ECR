@@ -188,6 +188,7 @@ told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|CountAsync(HardReferenc
 told|src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql|TOP(10)|1|examples in a message
 told|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(8)|1|names of the views that wait, in a message; it says "and N more", and the next run makes them all
 bounded|src/Ecr.Infrastructure/Persistence/CalculationResultStore.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order of the locks
+bounded|src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs|TOP(9223372036854775807)|1|the largest number there is: it cuts nothing, it only makes the server look for the window values table by table
 bounded|src/Ecr.Infrastructure/Persistence/DocumentSheetCopyStore.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order of the locks
 bounded|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(2147483647)|1|the largest int: cuts nothing, it only keeps the count to the one table
 bounded|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(9223372036854775807)|3|the largest number there is: it cuts nothing, it only keeps the month before its results, and the states of rows grouped for each run
