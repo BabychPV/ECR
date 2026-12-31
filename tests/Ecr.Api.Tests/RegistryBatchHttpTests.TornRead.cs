@@ -115,6 +115,14 @@ public sealed partial class RegistryBatchHttpTests
             Assert.True((await SaveTemperatureAsync(null, "7")).GetProperty("applied").GetBoolean());
         });
 
+        // A service in the background commits too, at any moment: that is not the save the other person comes right after.
+        await using (var scope = app.Services.CreateAsyncScope())
+        {
+            var db = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
+            await using var work = await db.Database.BeginTransactionAsync();
+            await work.CommitAsync();
+        }
+
         var mine = await SaveTemperatureAsync(opened, "6");
         Assert.True(mine.GetProperty("applied").GetBoolean(), mine.ToString());
         Assert.True(between.Saved());

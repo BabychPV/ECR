@@ -53,6 +53,7 @@ public sealed class ApprovedBindingReadersGuardTests
         ["src/Ecr.Infrastructure/Jobs/FirstEditWarmer.cs"] = (Use.Definition, 1, "Warms the query plan; the answer is dropped."),
         ["src/Ecr.Infrastructure/Jobs/SourceDocumentChangeHook.cs"] = (Use.Planning, 1, "Whether a methodology of a page that changed at its source may take the changed column, to choose the months that are told; no result is shown."),
         ["src/Ecr.Infrastructure/Jobs/NightlyChangeDependence.cs"] = (Use.Planning, 1, "Which documents a change wakes at night; approved sheets are not calculated, a wider answer only costs time."),
+        ["src/Ecr.Infrastructure/Persistence/PartialRunInheritance.cs"] = (Use.Approval, 2, "The row mark of the approval: rows added after it are not covered by it. Decides only since when the first run of a month counts; no number is shown or stored."),
         ["src/Ecr.Infrastructure/Jobs/ReaderMonthMarks.LateRows.cs"] = (Use.Approval, 2, "The row mark of the approval: rows added after it are not covered by it. Decides only which months get a mark; no number is shown or stored."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.ChangedReads.cs"] = (Use.Planning, 2, "Which later months follow a change: the columns an output fills, and whether the bindings are those of the previous run."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.Selective.cs"] = (Use.Planning, 2, "Methodologies of a run of some tables."),

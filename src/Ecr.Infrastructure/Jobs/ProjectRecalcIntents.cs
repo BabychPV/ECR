@@ -55,8 +55,8 @@ internal static class ProjectRecalcIntents
     /// Whether the intent <c>o</c> will queue the document for the year. A payload that is not JSON names nothing: the dispatcher reports it.
     /// </summary>
     /// <remarks>
-    /// The intent of opened months names every document of the project, but not one whose opened months have all been calculated as a whole since the
-    /// intent was stored: a person can release their document with "Recalculate whole document" while the queue fails. Any other opened month of the year still
+    /// The intent of opened months names every document of the project, but not one whose opened months have all been calculated since the intent
+    /// was stored, their open sheets together (an approved sheet is left out by every run, so waiting for it would never end): a person can release their document with "Recalculate whole document" while the queue fails. Any other opened month of the year still
     /// holds it, because its numbers may be read here. ⛔ Not so for a migration: its intent does not say which months a document has to be calculated in.
     /// </remarks>
     /// <param name="project">SQL of the project of the document.</param>
@@ -78,7 +78,7 @@ internal static class ProjectRecalcIntents
                                                FROM calc.CalculationRun AS done
                                               WHERE done.ProjectId = {project} AND done.PeriodKey = TRY_CAST(opened.[value] AS int)
                                                 AND done.Status = N'Current' AND (done.DocumentId IS NULL OR done.DocumentId = {document})
-                                                AND {FullCalculation.Since("done")} > o.CreatedAt))))
+                                                AND {FullCalculation.OpenSheetsSince("done")} > o.CreatedAt))))
         """;
 
     private static string OfProjectsPart(string kind, string key) => $"""
