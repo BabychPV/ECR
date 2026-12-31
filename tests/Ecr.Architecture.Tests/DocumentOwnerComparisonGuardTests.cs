@@ -100,6 +100,8 @@ public sealed class DocumentOwnerComparisonGuardTests
         (Db + "JobProgressStore.cs", "p.CreatedByUserId != author", 3, Use.Other),
         (Db + "JobProgressStore.cs", "p.CreatedByUserId == author", 6, Use.Other),
         (Db + "JobRunHistoryReader.cs", "h.CreatedByUserId == author", 1, Use.Other),
+        (Db + "OwnerStandInStore.cs", "s.OwnerUserId = {ownerUserId}", 1, Use.Other),
+        (Db + "OwnerStandInStore.cs", "s.OwnerUserId == ownerUserId", 1, Use.Other),
         (Db + "RowLockStore.cs", "x.OwnerUserId != userId", 1, Use.Other),
         (Db + "TableDiscussionStore.cs", "m.AuthorUserId == authorUserId", 1, Use.Other),
         (Service, "last.OwnerUserId == ownerUserId", 1, Use.Other),
