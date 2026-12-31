@@ -215,6 +215,8 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServer
             return reads;
         }
 
+        // The indexes keep the depth an earlier test gave them, one page more for each of the seeks: the limit is for what this test puts in.
+        await ExecuteAsync(sql.ConnectionString, "ALTER INDEX ALL ON itg.RecalcOutbox REBUILD;");
         await InsertManyAsync(10, dispatched: false);
         var few = await ReadsAsync(CascadePendingReason.None);
         await ClearAsync();

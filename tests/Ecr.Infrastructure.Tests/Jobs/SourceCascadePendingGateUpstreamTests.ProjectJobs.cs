@@ -157,7 +157,8 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
 
     /// <summary>
     /// A write of the integration into another project stores an intent that waits for its dispatcher. A document reads the sources of its own
-    /// project only, so the question about it costs the same.
+    /// project only, so the question about it costs the same. An intent that a dispatcher holds is looked up once in the table, whosever it is,
+    /// because its kind is only there. A dispatcher holds one at a time, and a request the one it has just stored.
     /// </summary>
     /// <param name="claimed">A dispatcher holds the intents.</param>
     [Theory]
@@ -172,6 +173,7 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
         await using var db = Context();
         var foreign = 1_500_000_000 + w.Source.ProjectId;
         var alone = await PriceAsync(w.Source);
+        var aloneTables = _lastTables;
         DateTime? claimedUntil = claimed ? DateTime.UtcNow.AddMinutes(5) : null;
         try
         {
@@ -183,7 +185,16 @@ public sealed partial class SourceCascadePendingGateUpstreamTests
                   FROM (SELECT TOP (20) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS [value] FROM sys.all_objects) AS n
                 """);
             var busy = await PriceAsync(w.Source);
-            Assert.True(alone.Commands == 1 && busy.Commands == 1 && busy.Pages <= alone.Pages + 60, $"alone {alone}, with 20 intents of another project {busy}");
+            var busyTables = _lastTables;
+
+            // The price of a look-up is the depth of the table, and that never goes back after a test that filled it: 2 pages in a small table,
+            // 3 in one that has been large. A second look-up of each is above the limit whatever the depth.
+            var lookUp = Math.Max(2, await db.Database.SqlQueryRaw<int>(
+                "SELECT CAST(INDEXPROPERTY(OBJECT_ID('itg.RecalcOutbox'), 'PK_RecalcOutbox', 'IndexDepth') AS int) AS Value").SingleAsync());
+            var limit = claimed ? (20 * lookUp) + 10 : 60;
+            Assert.True(
+                alone.Commands == 1 && busy.Commands == 1 && busy.Pages <= alone.Pages + limit,
+                $"alone {alone}, with 20 intents of another project {busy}, a look-up is {lookUp} pages, limit +{limit}: {aloneTables} -> {busyTables}");
         }
         finally
         {
