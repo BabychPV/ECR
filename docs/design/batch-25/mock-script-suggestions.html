@@ -1,0 +1,118 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Suggestions in the script editor</title>
+<style>
+/* Colours, sizes and fonts are the ones of src/Ecr.Web/src/shared/theme. All names and numbers are invented. */
+:root{color-scheme:light;--ground:#f6f7fa;--surface:#fff;--sunken:#eef0f5;--border:#dadde6;--border-strong:#7b8294;--line:#e3e5ec;--text:#1b1e2b;--muted:#5b6175;--accent:#3b3fa8;--accent-text:#3b3fa8;--accent-soft:#e7e8f8;--ok:#1a7431;--warn:#a83c0b;--warn-soft:#fff4e6}
+:root[data-theme=dark]{color-scheme:dark;--ground:#12141c;--surface:#191c27;--sunken:#151822;--border:#2e3346;--border-strong:#767e97;--line:#272b3b;--text:#e6e8f0;--muted:#9aa1b5;--accent:#5558c8;--accent-text:#acaee2;--accent-soft:#272b55;--ok:#8ce99a;--warn:#ffc078;--warn-soft:#2d2610}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--text);font:400 13px/1.45 "IBM Plex Sans","Segoe UI",system-ui,Arial,sans-serif}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent-text);outline-offset:1px}
+.pick{display:flex;gap:4px;align-items:center;padding:8px 14px;background:var(--sunken);border-bottom:1px solid var(--border);flex-wrap:wrap}
+.pick b{margin-right:8px}
+[role=tab]{height:28px;padding:0 12px;border:1px solid var(--border-strong);border-radius:4px;background:var(--surface);cursor:pointer}
+[role=tab][aria-selected=true]{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.app{width:100%;max-width:1366px;height:720px;margin:0 auto;display:flex;flex-direction:column;background:var(--ground);border:1px solid var(--border);border-top:0;overflow:hidden}
+.top{height:40px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px;background:var(--surface);border-bottom:1px solid var(--border)}
+.logo{font-weight:700;font-size:15px}.logo i{font-style:normal;color:var(--accent-text)}.m{color:var(--muted)}.sp{flex:1}.xs{font-size:11px}
+.body{flex:1;min-height:0;display:flex}.rail{width:48px;flex:none;background:var(--surface);border-right:1px solid var(--border);padding:12px 15px;display:flex;flex-direction:column;gap:14px}
+.rail span{height:18px;border:1.5px solid var(--muted);border-radius:4px}.rail .on{border-color:var(--accent-text);background:var(--accent-soft)}
+main{flex:1;min-width:0;padding:10px 14px;display:flex;flex-direction:column;gap:10px;overflow:auto}
+h1{font-size:18px;margin:0;font-weight:600}h2{font-size:14px;margin:0;font-weight:600}p{margin:0}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.cols{display:flex;gap:10px;min-height:0;align-items:flex-start}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:10px;min-width:0}
+.btn{height:28px;padding:0 12px;border:1px solid var(--border-strong);border-radius:4px;background:var(--surface);font-weight:600;cursor:pointer;white-space:nowrap}
+.btn.p{background:var(--accent);border-color:var(--accent);color:#fff}.btn[aria-disabled=true]{opacity:.55;cursor:not-allowed}.btn.s{height:24px;padding:0 8px;font-size:11px}
+select,input[type=text]{height:28px;border:1px solid var(--border-strong);border-radius:4px;background:var(--surface);padding:0 8px}
+.warn{color:var(--warn);font-weight:600}.box{border:1px solid var(--warn);background:var(--warn-soft);border-radius:6px;padding:8px 10px}.ok{color:var(--ok);font-weight:600}
+fieldset{border:0;margin:0;padding:0;display:flex;gap:10px;align-items:center}legend{float:left;font-weight:600;margin-right:8px;padding:0}label{cursor:pointer}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.item{display:flex;width:100%;gap:8px;align-items:center;text-align:left;min-height:28px;padding:2px 8px;border:0;border-radius:4px;background:none;cursor:pointer}.item:hover,.item[aria-selected=true],.item[aria-pressed=true]{background:var(--accent-soft)}
+.item .sp{min-width:8px}
+kbd{border:1px solid var(--border-strong);border-radius:3px;padding:0 4px;font:11px Consolas,monospace;background:var(--surface)}
+
+.code{font:14px/22px Consolas,"Cascadia Mono",monospace;background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:8px 0;position:relative}
+.ln{display:flex;min-height:22px;white-space:pre}.ln>i{width:42px;flex:none;text-align:right;padding-right:12px;color:var(--muted);font-style:normal}.ln .k{color:var(--accent-text);font-weight:600}.ln .s{color:var(--ok)}.ln .c{color:var(--muted)}
+.ln input{font:inherit;height:22px;flex:1;border:0;border-radius:0;padding:0;background:var(--accent-soft)}
+.pop{position:relative;margin-left:42px;width:900px;max-width:calc(100% - 60px);display:flex;border:1px solid var(--border-strong);border-radius:6px;background:var(--surface);font:13px/1.45 "IBM Plex Sans","Segoe UI",Arial,sans-serif;white-space:normal}
+.pop [role=listbox]{width:400px;flex:none;max-height:230px;overflow:auto;padding:4px;border-right:1px solid var(--border)}.pop .about{padding:10px 12px;flex:1}
+.about dt{color:var(--muted);font-size:11px}.about dd{margin:0 0 5px}.off{opacity:.65}
+.dlg{width:760px;margin:0 auto;background:var(--surface);border:1px solid var(--border-strong);border-radius:6px}.dlg .hd{padding:10px;border-bottom:1px solid var(--border)}
+.form{display:grid;grid-template-columns:150px 1fr;gap:8px;align-items:center;max-width:640px}
+</style>
+</head>
+<body>
+<div class="pick"><b>Suggestions in the script editor</b><div role="tablist" aria-label="Five ideas" id="tabs" class="row"></div><span class="sp"></span><button class="btn" id="dark">Light / dark</button></div>
+<div class="app"><div class="top"><span class="logo">ECR <i>Web</i></span><span class="m">Methodologies / FUEL_SHARE / Script</span><span class="sp"></span><span class="m xs" id="idea"></span></div>
+<div class="body"><div class="rail" aria-hidden="true"><span></span><span></span><span class="on"></span><span></span><span></span><span></span></div><main id="view" role="tabpanel"><div id="main" style="display:contents"></div></main></div></div>
+<div class="sr" aria-live="polite" id="say"></div>
+<script>
+const C=[
+{k:'permit("',l:'permit',n:'Permits',g:'one permit, in force from..to'},{k:'gas.',l:'gas',n:'Gas composition',g:'flow, variant or component'},{k:'document("',l:'document',n:'Another document of the project',g:'one row of its table'},{k:'registry("',l:'registry',n:'Registries',g:'one entry'},{k:'pi("',l:'pi',n:'PI calculations',g:'one event of a stream'}];
+const T={permit:[['AIR_PERMIT','Air permit'],['WATER_PERMIT','Water permit']],document:[['WATER_YEAR','Water, year'],['FUEL_YEAR','Fuel, year']],registry:[['BOILER','Boilers'],['STACK','Stacks']],pi:[['FLARE_EVENTS','Flare events'],['TANK_LEVEL','Tank level']]};
+const TT={AIR_PERMIT:[['LIMITS','Limits','a substance of a permit','Substance, Value (t/year), Condition'],['SOURCES','Sources','an emission source of a permit','Source, Height (m), Diameter (m)']],WATER_PERMIT:[['INTAKE','Intake','a water body of a permit','Body, Volume (m3)']],WATER_YEAR:[['INTAKE','Water intake','a meter in a month','Meter, Volume (m3)'],['TOTALS','Totals','a kind of water','Kind, Volume (m3)']],FUEL_YEAR:[['USE','Fuel use','a unit in a month','Unit, Volume (m3)']]};
+const COLS=[['Permit','Permit of the row'],['Stream','Flow of the row'],['Variant','Variant of the row'],['Volume','Volume, m3','number: it is not a permit']];
+const time={permit:'in force from..to; a hidden one gives a reason, not 0',gas:'variants in force on the last day of the month',document:'the month of the document read',registry:'in force on the last day of the month',pi:'events of the month calculated'};
+const I=(label,insert,name,kind,grain,fields,no)=>({label,insert,name,kind,grain,fields,no});
+function suggest(t){const m=/^source (\w*) = (.*)$/.exec(t);if(!m)return[];const x=m[2];let r;
+ if(r=/^(\w*)$/.exec(x))return C.filter(c=>c.l.startsWith(r[1])).map(c=>I(c.l,`source ${m[1]} = ${c.k}`,c.n,c.l,c.g));
+ if(r=/^(permit|document|registry|pi)\("(\w*)$/.exec(x))return T[r[1]].filter(a=>(a[0]+a[1]).toLowerCase().includes(r[2].toLowerCase())).map(a=>I(a[0],`source ${m[1]} = ${r[1]}("${a[0]}")${TT[a[0]]?'.table("':';'}`,a[1],r[1],r[1]==='registry'?'one entry':r[1]==='pi'?'one event':'choose a table next',TT[a[0]]?TT[a[0]].map(z=>z[1]).join(', '):'Code, Name, Power (MW)'));
+ if(r=/^(permit|document)\("(\w+)"\)\.table\("(\w*)$/.exec(x))return(TT[r[2]]||[]).filter(a=>(a[0]+a[1]).toLowerCase().includes(r[3].toLowerCase())).map(a=>I(a[0],`source ${m[1]} = ${r[1]}("${r[2]}").table("${a[0]}")${r[1]==='permit'?' of row.':' month period.Month;'}`,a[1],r[1],a[2],a[3]));
+ if(r=/^(permit\(.*\) of row\.|gas\.\w+ of row\.)(\w*)$/.exec(x)){const g=x.startsWith('gas');return COLS.filter(c=>c[0].toLowerCase().startsWith(r[2].toLowerCase())).map(c=>I(c[0],`source ${m[1]} = ${r[1]}${c[0]}${g?', variant row.Variant;':';'}`,c[1],g?'gas':'permit','column of the current row','',c[2]||((g?c[0]!=='Stream':c[0]!=='Permit')?`points to something else than a ${g?'flow':'permit'}`:''))).sort((a,b)=>!!a.no-!!b.no)}
+ if(r=/^gas\.(\w*)$/.exec(x))return[['components','Components of a variant','a component of a variant of a flow','Component, MolPercent, MassPercent'],['variants','Variants of a flow','a variant of a flow','Variant, Density, Temperature'],['flows','Flows','a flow','Number, Name, On shore']].filter(a=>a[0].startsWith(r[1])).map(a=>I(a[0],`source ${m[1]} = gas.${a[0]}${a[0]==='flows'?';':' of row.'}`,a[1],'gas',a[2],a[3]));
+ return[]}
+const S={line:'source Limits = ',i:0,open:true,q:'',path:'source Limits = ',f:{kind:'permit',a:'AIR_PERMIT',b:'LIMITS',c:'Permit'},rc:0,done:false};
+const hl=s=>esc(s).replace(/&quot;[^&]*&quot;/g,'<span class="s">$&</span>').replace(/\b(rows from|source|var|output|where)\b/g,'<span class="k">$1</span>').replace(/(\/\/.*)$/,'<span class="c">$1</span>');
+const PRE=['rows from FUEL;','// limits of the permit chosen in the row'],POST=['var limit = Sum(Limits.Value where Limits.Substance == "NOx");','output NOX_Share : one = row.Volume / limit;'];
+const code=(mid,after='')=>`<div class="code">${PRE.map((l,i)=>`<div class="ln"><i>${i+1}</i>${hl(l)}</div>`).join('')}<div class="ln"><i>3</i>${mid}</div>${after}${POST.map((l,i)=>`<div class="ln"><i>${i+4}</i>${hl(l)}</div>`).join('')}</div>`;
+const about=x=>x?`<div class="about"><h2>${esc(x.name)}</h2><dl style="margin:6px 0 0"><dt>One row is</dt><dd>${esc(x.grain)}</dd>${x.fields?`<dt>Has</dt><dd>${esc(x.fields)}</dd>`:''}<dt>Time</dt><dd>${time[x.kind]}</dd>${x.no?`<dt>Cannot be used here</dt><dd class="warn">${esc(x.no)}</dd>`:''}<dt>Watched</dt><dd>a change recalculates the documents that read it</dd></dl></div>`:'<div class="about m">Nothing fits. Shorten the word, or press Escape.</div>';
+const box=(xs,id='lb')=>`<div role="listbox" id="${id}" aria-label="Suggestions">${xs.map((x,i)=>`<div class="item ${x.no?'off':''}" role="option" id="o${i}" data-i="${i}" aria-selected="${i===S.i}" ${x.no?'aria-disabled="true"':''}><b>${esc(x.label)}</b><span class="m">${esc(x.name)}</span></div>`).join('')}</div>`;
+const field=(id,v,l,on)=>`<input type="text" id="${id}" role="combobox" autocomplete="off" spellcheck="false" aria-label="${l}" aria-expanded="${on}" aria-controls="lb" aria-activedescendant="${on?'o'+S.i:''}" value="${esc(v)}">`;
+const head=()=>`<div class="row"><h1>Methodology FUEL_SHARE</h1><span class="m">version 2, draft</span><span class="sp"></span><button class="btn">Preview</button><button class="btn p">Save</button></div>`;
+const again=()=>'<div class="row"><button class="btn" id="again">Start again</button><span class="m">The program checks the whole sentence when saving, as for every line.</span></div>';
+const vals={get line(){return S.line}};
+const done=()=>/;$/.test(S.line);
+const forms=()=>{const k=S.f.kind,o=(xs,v)=>xs.map(a=>`<option value="${a[0]}" ${a[0]===v?'selected':''}>${a[1]}</option>`).join('');const t=T[k]||[],tt=TT[S.f.a]||[];S.line=k==='gas'?'source Limits = gas.components of row.Stream, variant row.Variant;':`source Limits = ${k}("${S.f.a}")${tt.length?`.table("${S.f.b}")`:''}${k==='permit'?` of row.${S.f.c}`:k==='document'?' month period.Month':''};`;
+ return `<div class="form"><label for="fk">What do you need</label><select id="fk">${C.map(c=>`<option value="${c.l}" ${c.l===k?'selected':''}>${c.n}</option>`).join('')}</select>${t.length?`<label for="fa">Which</label><select id="fa">${o(t,S.f.a)}</select>`:''}${t.length&&tt.length?`<label for="fb">Table</label><select id="fb">${o(tt,S.f.b)}</select>`:''}${k==='permit'?`<label for="fc">Permit is in column</label><select id="fc">${o(COLS.slice(0,1),S.f.c)}</select>`:''}</div><p class="m">${k==='gas'?'One row is a component of a variant of a flow':tt.length?'One row is '+(tt.find(a=>a[0]===S.f.b)||tt[0])[2]:'One row is one entry'}. Time: ${time[k]}.</p>`};
+const R=[['Limit of the permit chosen in the row','source Limits = permit("AIR_PERMIT").table("LIMITS") of row.Permit;','var limit = Sum(Limits.Value where Limits.Substance == "NOx");'],['Share of a component in the gas of the row','source Gas = gas.components of row.Stream, variant row.Variant;','var h2s = IfAbsent(Sum(Gas.MolPercent where Gas.Component == "H2S"), 0);'],['Value of last month from another document','source Water = document("WATER_YEAR").table("INTAKE") month period.Month - 1;','var before = Sum(Water.Volume where Water.Meter == row.Meter);'],['Total of the PI events of the month','source Flare = pi("FLARE_EVENTS");','var burnt = Sum(Flare.Volume);']];
+const V={
+A:{name:'List with a card',idea:'The list of the editor, with a card that says what one row is, its time and why something does not fit.',html:()=>{const xs=suggest(S.line);return `${head()}${code(field('ln',S.line,'Line 3 of the script',S.open),S.open&&!done()?`<div class="pop">${box(xs)}${about(xs[S.i])}</div>`:'')}<p class="m"><kbd>↑</kbd> <kbd>↓</kbd> choose, <kbd>Enter</kbd> or <kbd>Tab</kbd> insert, <kbd>Esc</kbd> close, <kbd>Ctrl</kbd>+<kbd>Space</kbd> open. Type to narrow.</p>${again()}`}},
+B:{name:'Panel beside the script',idea:'What the system has stays open beside the script; Insert puts the sentence at the cursor.',html:()=>{const all=[...Object.entries(T).flatMap(([k,xs])=>xs.flatMap(a=>TT[a[0]]?TT[a[0]].map(t=>({g:C.find(c=>c.l===k).n,n:a[1]+' / '+t[1],one:t[2],x:`source ${t[0][0]+t[0].slice(1).toLowerCase()} = ${k}("${a[0]}").table("${t[0]}")${k==='permit'?' of row.Permit':' month period.Month'};`})):[{g:C.find(c=>c.l===k).n,n:a[1],one:k==='pi'?'one event':'one entry',x:`source ${a[0][0]+a[0].slice(1).toLowerCase().replace(/_./g,z=>z[1].toUpperCase())} = ${k}("${a[0]}");`}])),{g:'Gas composition',n:'Components of a variant',one:'a component of a variant',x:'source Gas = gas.components of row.Stream, variant row.Variant;'}].filter(x=>(x.g+x.n).toLowerCase().includes(S.q));return `${head()}<div class="cols"><div style="flex:1;min-width:0">${code(field('ln',S.line,'Line 3 of the script',false))}</div><div class="panel" style="width:400px;flex:none;max-height:560px;overflow:auto"><h2>What the system has</h2><p style="padding:6px 0"><input type="text" id="q" aria-label="Search" placeholder="Search" value="${esc(S.q)}" style="width:100%"></p>${all.map((x,i)=>`<div class="row" style="padding:5px 0;border-bottom:1px solid var(--line)"><div style="flex:1;min-width:0"><b>${x.n}</b><br><span class="m xs">${x.g}. One row is ${x.one}</span></div><button class="btn s" id="ins${i}" data-ins="${esc(x.x)}" aria-label="Insert ${x.n}">Insert</button></div>`).join('')||'<p class="m">Nothing with this word. Try a part of the name.</p>'}</div></div>`}},
+C:{name:'Search window',idea:'One window for everything: write what you need, go in with Enter, back with Backspace.',html:()=>{const word=S.q,xs=suggest(S.path).filter(x=>(x.label+x.name).toLowerCase().includes(word));return `${head()}${done()?code(hl(S.line))+again():`<div class="dlg" role="dialog" aria-label="Insert a source"><div class="hd"><p class="m xs">${esc(S.path.replace('source Limits = ','')||'Everything the system has')}</p>${field('pal',S.q,'What do you need',true).replace('type="text"','type="text" style="width:100%"')}</div><div class="pop" style="margin:0;width:100%;max-width:none;border:0">${box(xs)}${about(xs[S.i])}</div></div>${code(hl(S.line)+'<span class="c">|</span>')}`}`}},
+D:{name:'Form in the line',idea:'The sentence is filled in a small form under the line; the text changes with it.',html:()=>{const f=forms();return `${head()}${code(hl(S.line),`<div class="pop" style="padding:12px;display:grid;gap:10px">${f}<div class="row"><button class="btn p" id="ok">Done</button><span class="m">The line can be edited as text at any time.</span></div></div>`)}`}},
+E:{name:'Ready examples',idea:'The author names the task and gets two working lines with the names of this system.',html:()=>`${head()}<div class="cols"><div class="panel" style="width:380px;flex:none"><h2 style="padding-bottom:6px">What do you want to calculate?</h2>${R.map((r,i)=>`<button class="item" id="r${i}" data-r="${i}" aria-pressed="${i===S.rc}">${r[0]}</button>`).join('')}</div><div style="flex:1;min-width:0;display:grid;gap:10px"><div class="code">${[PRE[0],'// '+R[S.rc][0].toLowerCase(),R[S.rc][1],R[S.rc][2]].map((l,i)=>`<div class="ln"><i>${i+1}</i>${hl(l)}</div>`).join('')}</div><p class="m">The names come from the live descriptions. If the owner is hidden in the month, the row gets a reason and not 0.</p><div class="row"><button class="btn p" id="take">Insert both lines</button></div></div></div>`}};
+function take(x){if(!x||x.no){$('#say').textContent=x?'Cannot be used here: '+x.no:'';return}if(cur==='C'){S.path=x.insert;S.q='';if(/;$/.test(x.insert))S.line=x.insert}else S.line=x.insert;S.i=0;S.open=true;draw(cur==='C'?(done()?'#again':'#pal'):'#ln');end()}
+function end(){const e=document.activeElement;if(e?.tagName==='INPUT')e.setSelectionRange(e.value.length,e.value.length)}
+const xs=()=>cur==='C'?suggest(S.path).filter(x=>(x.label+x.name).toLowerCase().includes(S.q)):suggest(S.line);
+document.addEventListener('input',e=>{const t=e.target,p=t.selectionStart;if(t.id==='ln'){S.line=t.value;S.open=true}else if(t.id==='q'||t.id==='pal')S.q=t.value.toLowerCase();else return;S.i=0;draw('#'+t.id);$('#'+t.id).setSelectionRange(p,p);$('#say').textContent=xs().length+' suggestions'});
+document.addEventListener('keydown',e=>{const t=e.target;if(t.id!=='ln'&&t.id!=='pal')return;const n=xs().length;
+ if(t.id==='ln'&&cur!=='A')return;
+ if(e.key==='ArrowDown'||e.key==='ArrowUp'){if(!n||!S.open)return;e.preventDefault();S.i=(S.i+(e.key==='ArrowDown'?1:-1)+n)%n;const p=t.selectionStart;draw('#'+t.id);$('#'+t.id).setSelectionRange(p,p);$('#o'+S.i)?.scrollIntoView({block:'nearest'})}
+ else if((e.key==='Enter'||(e.key==='Tab'&&!e.shiftKey&&t.id==='ln'))&&n&&S.open&&!(t.id==='ln'&&done())){e.preventDefault();take(xs()[S.i])}
+ else if(e.key==='Escape'){S.open=false;draw('#'+t.id);end()}
+ else if(e.key===' '&&e.ctrlKey){e.preventDefault();S.open=true;draw('#'+t.id);end()}
+ else if(e.key==='Backspace'&&t.id==='pal'&&!S.q){S.path='source Limits = ';S.i=0;draw('#pal')}});
+document.addEventListener('change',e=>{const m={fk:'kind',fa:'a',fb:'b',fc:'c'}[e.target.id];if(!m)return;S.f[m]=e.target.value;if(m==='kind')S.f.a=(T[S.f.kind]||[['']])[0][0];if(m==='kind'||m==='a')S.f.b=(TT[S.f.a]||[['']])[0][0];draw('#'+e.target.id)});
+document.addEventListener('click',e=>{const o=e.target.closest('[role=option]');if(o)return take(xs()[+o.dataset.i]);const t=e.target.closest('button');if(!t)return;if(t.closest('#tabs')){S.line=S.path='source Limits = ';S.i=0;S.q='';S.open=true;draw('#t'+cur);return}
+ if(t.dataset.ins){S.line=t.dataset.ins;draw('#'+t.id);$('#say').textContent='Inserted: '+S.line}else if(t.dataset.r){S.rc=+t.dataset.r;draw('#'+t.id)}else if(t.id==='again'){S.line=S.path='source Limits = ';S.i=0;S.q='';S.open=true;draw(cur==='C'?'#pal':'#ln');end()}else if(t.id==='ok'||t.id==='take')$('#say').textContent='Inserted (mock-up)'});
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let cur=(location.hash.slice(1)||'A').toUpperCase();if(!V[cur])cur='A';
+if(new URLSearchParams(location.search).get('theme')==='dark')document.documentElement.dataset.theme='dark';
+function draw(focus){
+ $('#tabs').innerHTML=Object.keys(V).map(k=>`<button role="tab" id="t${k}" aria-controls="view" aria-selected="${k===cur}" tabindex="${k===cur?0:-1}">${k}. ${V[k].name}</button>`).join('');
+ $('#idea').textContent=V[cur].idea;$('#view').setAttribute('aria-labelledby','t'+cur);$('#main').innerHTML=V[cur].html();V[cur].after?.();$$('#ln').forEach(e=>e.setSelectionRange(e.value.length,e.value.length));
+ if(focus)$(focus)?.focus()}
+function key(e){return e.id?'#'+CSS.escape(e.id):null}
+$('#tabs').onclick=e=>{const t=e.target.closest('[role=tab]');if(t){cur=t.id[1];history.replaceState(null,'','#'+cur);draw('#t'+cur)}};
+$('#tabs').onkeydown=e=>{const k=Object.keys(V),i=k.indexOf(cur),n={ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:k.length-1}[e.key];if(n===undefined)return;e.preventDefault();cur=k[(n+k.length)%k.length];history.replaceState(null,'','#'+cur);draw('#t'+cur)};
+$('#dark').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'};
+
+draw();
+</script>
+</body>
+</html>

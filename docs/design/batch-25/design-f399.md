@@ -55,12 +55,4 @@ Order 1, 2, 5, 6, then 3, 4, 7: after 6 the owner can work with permits. **7 mus
 
 **Not proven:** that `usp_BuildDatasetSelect` accepts views without a document in every place (its rule for PI calculations, `_ProjectId` empty and `_SourceTemplate` empty, looks reusable); the time of the numbers in point 2 on a large base (limit 300 s as for joins today, then "not counted" and no publishing without a tick).
 
-## Open decisions of the owner (both cards)
-
-| # | Question | Recommended |
-|---|---|---|
-| 1 | Hidden permit or variant, or none chosen: a reason instead of 0, also in the mode Legacy that repeats the old system? | Yes, in both modes. A component missing in a visible composition stays 0 with a note |
-| 2 | May an author say "if it is not there, take 0"? Until now errors cannot be caught in methodologies | Yes, `IfAbsent`, only for "not there" |
-| 3 | A computed name of a template or registry | Only from a closed list in the script; open names refused |
-| 4 | Documents of another project in a script | No; only the same project, as with DOCVALUE |
-| 5 | Permits in a report: one row, or one row for every month in force | Both, "one row" offered first; the author chooses |
+Open decisions: [`decisions.md`](decisions.md).

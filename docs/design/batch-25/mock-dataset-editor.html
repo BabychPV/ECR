@@ -1,0 +1,102 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Dataset editor</title>
+<style>
+/* Colours, sizes and fonts are the ones of src/Ecr.Web/src/shared/theme. All names and numbers are invented. */
+:root{color-scheme:light;--ground:#f6f7fa;--surface:#fff;--sunken:#eef0f5;--border:#dadde6;--border-strong:#7b8294;--line:#e3e5ec;--text:#1b1e2b;--muted:#5b6175;--accent:#3b3fa8;--accent-text:#3b3fa8;--accent-soft:#e7e8f8;--ok:#1a7431;--warn:#a83c0b;--warn-soft:#fff4e6}
+:root[data-theme=dark]{color-scheme:dark;--ground:#12141c;--surface:#191c27;--sunken:#151822;--border:#2e3346;--border-strong:#767e97;--line:#272b3b;--text:#e6e8f0;--muted:#9aa1b5;--accent:#5558c8;--accent-text:#acaee2;--accent-soft:#272b55;--ok:#8ce99a;--warn:#ffc078;--warn-soft:#2d2610}
+*{box-sizing:border-box}
+body{margin:0;background:var(--ground);color:var(--text);font:400 13px/1.45 "IBM Plex Sans","Segoe UI",system-ui,Arial,sans-serif}
+button,select,input{font:inherit;color:inherit}
+:focus-visible{outline:2px solid var(--accent-text);outline-offset:1px}
+.pick{display:flex;gap:4px;align-items:center;padding:8px 14px;background:var(--sunken);border-bottom:1px solid var(--border);flex-wrap:wrap}
+.pick b{margin-right:8px}
+[role=tab]{height:28px;padding:0 12px;border:1px solid var(--border-strong);border-radius:4px;background:var(--surface);cursor:pointer}
+[role=tab][aria-selected=true]{background:var(--accent);border-color:var(--accent);color:#fff;font-weight:600}
+.app{width:100%;max-width:1366px;height:720px;margin:0 auto;display:flex;flex-direction:column;background:var(--ground);border:1px solid var(--border);border-top:0;overflow:hidden}
+.top{height:40px;flex:none;display:flex;align-items:center;gap:12px;padding:0 14px;background:var(--surface);border-bottom:1px solid var(--border)}
+.logo{font-weight:700;font-size:15px}.logo i{font-style:normal;color:var(--accent-text)}.m{color:var(--muted)}.sp{flex:1}.xs{font-size:11px}
+.body{flex:1;min-height:0;display:flex}.rail{width:48px;flex:none;background:var(--surface);border-right:1px solid var(--border);padding:12px 15px;display:flex;flex-direction:column;gap:14px}
+.rail span{height:18px;border:1.5px solid var(--muted);border-radius:4px}.rail .on{border-color:var(--accent-text);background:var(--accent-soft)}
+main{flex:1;min-width:0;padding:10px 14px;display:flex;flex-direction:column;gap:10px;overflow:auto}
+h1{font-size:18px;margin:0;font-weight:600}h2{font-size:14px;margin:0;font-weight:600}p{margin:0}
+.row{display:flex;align-items:center;gap:8px;flex-wrap:wrap}.cols{display:flex;gap:10px;min-height:0;align-items:flex-start}
+.panel{background:var(--surface);border:1px solid var(--border);border-radius:6px;padding:10px;min-width:0}
+.btn{height:28px;padding:0 12px;border:1px solid var(--border-strong);border-radius:4px;background:var(--surface);font-weight:600;cursor:pointer;white-space:nowrap}
+.btn.p{background:var(--accent);border-color:var(--accent);color:#fff}.btn[aria-disabled=true]{opacity:.55;cursor:not-allowed}.btn.s{height:24px;padding:0 8px;font-size:11px}
+select,input[type=text]{height:28px;border:1px solid var(--border-strong);border-radius:4px;background:var(--surface);padding:0 8px}
+.warn{color:var(--warn);font-weight:600}.box{border:1px solid var(--warn);background:var(--warn-soft);border-radius:6px;padding:8px 10px}.ok{color:var(--ok);font-weight:600}
+fieldset{border:0;margin:0;padding:0;display:flex;gap:10px;align-items:center}legend{float:left;font-weight:600;margin-right:8px;padding:0}label{cursor:pointer}
+.sr{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+.item{display:flex;width:100%;gap:8px;align-items:center;text-align:left;min-height:28px;padding:2px 8px;border:0;border-radius:4px;background:none;cursor:pointer}.item:hover,.item[aria-selected=true],.item[aria-pressed=true]{background:var(--accent-soft)}
+.item .sp{min-width:8px}
+kbd{border:1px solid var(--border-strong);border-radius:3px;padding:0 4px;font:11px Consolas,monospace;background:var(--surface)}
+
+.sentence{font-size:16px;line-height:2.3}.sentence select{height:32px;font-size:15px;font-weight:600;color:var(--accent-text)}
+.count{display:flex;align-items:stretch;gap:6px;flex-wrap:wrap}.count>div{padding:4px 12px;border:1px solid var(--border);border-radius:6px;background:var(--surface);text-align:center}.count b{display:block;font-size:17px;font-variant-numeric:tabular-nums}.count i{align-self:center;font-style:normal;color:var(--muted)}
+table{border-collapse:collapse;width:100%}th{background:var(--sunken);text-align:left;font-weight:600;padding:5px 10px;border-bottom:2px solid var(--border-strong);vertical-align:bottom;white-space:nowrap}td{height:28px;padding:0 10px;border-bottom:1px solid var(--line);white-space:nowrap}
+.n{text-align:right;font-variant-numeric:tabular-nums}.rep{color:var(--warn);font-size:11px;font-weight:600;display:block}
+.steps{width:210px;flex:none}.map{display:flex;align-items:center}.node{width:200px;min-height:92px;border:1px solid var(--border-strong);border-radius:6px;background:var(--surface);padding:10px;text-align:left;cursor:pointer}.node[aria-pressed=true]{border:2px solid var(--accent-text);background:var(--accent-soft)}.edge{width:130px;text-align:center;border-top:2px solid var(--border-strong);padding-top:4px;margin:0 2px;height:0;overflow:visible;font-size:12px}
+.menu{border:1px solid var(--border-strong);border-radius:6px;background:var(--surface);padding:6px;width:330px;max-height:330px;overflow:auto}
+</style>
+</head>
+<body>
+<div class="pick"><b>Dataset editor</b><div role="tablist" aria-label="Five ideas" id="tabs" class="row"></div><span class="sp"></span><button class="btn" id="dark">Light / dark</button></div>
+<div class="app"><div class="top"><span class="logo">ECR <i>Web</i></span><span class="m">Reports / Datasets / GasReport</span><span class="sp"></span><span class="m xs" id="idea"></span></div>
+<div class="body"><div class="rail" aria-hidden="true"><span></span><span></span><span class="on"></span><span></span><span></span><span></span></div><main id="view" role="tabpanel"><div id="main" style="display:contents"></div></main></div></div>
+<div class="sr" aria-live="polite" id="say"></div>
+<script>
+const F={flow:['Flow','Flow number','On shore'],variant:['Variant','Density','Valid from','Valid to'],comp:['Component','Mol percent'],permit:['Permit number','Facility','Valid from','Valid to'],limit:['Substance','Limit','Unit'],reg:['Unit code','Unit name','Power'],doc:['Document','Month','Meter','Volume']};
+const B={flow:{t:'flow',of:'Gas composition',lv:['flow'],n:[12],d:1,x:0},variant:{t:'variant of a flow',of:'Gas composition',lv:['flow','variant'],n:[12,31],d:3,x:6},comp:{t:'component of a variant of a flow',of:'Gas composition',lv:['flow','variant','comp'],n:[12,31,402],d:18,x:77},
+ permit:{t:'permit',of:'Air permit',lv:['permit'],n:[48],d:5,x:9},limit:{t:'row of the table Limits of a permit',of:'Air permit',lv:['permit','limit'],n:[48,1260],d:112,x:240},reg:{t:'entry of the registry Boilers',of:'Registry',lv:['reg'],n:[215],d:4,x:0},doc:{t:'row of the table Water intake of a document',of:'Documents, as today',lv:['doc'],n:[3640],d:0,x:0}};
+const L={flow:'flows',variant:'variants',comp:'components',permit:'permits',limit:'rows of limits',reg:'boilers',doc:'rows of documents'},MAX={flow:58,variant:16,permit:64};
+const NUM=['Density','Mol percent','Limit','Power','Flow number','Volume'],VAL={Document:['Water 2026','Water 2026','Water 2026','Water 2026'],Month:['January','January','February','February'],Meter:['Meter 1','Meter 2','Meter 1','Meter 2'],Volume:['320','118','305','121'],Flow:['Fuel gas 1','Fuel gas 1','Fuel gas 1','Acid gas 2'],'Flow number':[101,101,101,102],'On shore':['yes','yes','yes','no'],Variant:['Summer','Summer','Winter','Base'],Density:['0.712','0.712','0.734','1.480'],'Valid from':['2026-01-01','2026-01-01','2026-10-01','2026-01-01'],'Valid to':['2026-10-01','2026-10-01','','2026-07-01'],Component:['CH4','H2S','CH4','H2S'],'Mol percent':['91.20','0.04','89.75','12.60'],'Permit number':['N-1','N-1','N-1','N-2'],Facility:['Plant A','Plant A','Plant A','Plant B'],Substance:['NOx','SO2','CO','NOx'],Limit:['12.5','3.1','40.0','8.0'],Unit:['t/year','t/year','t/year','t/year'],'Unit code':['B-01','B-02','B-03','B-04'],'Unit name':['Boiler 1','Boiler 2','Boiler 3','Boiler 4'],Power:['12','12','20','8']};
+const S={base:'comp',drafts:'',ended:'',time:'one',cols:['Flow','Density','Component','Mol percent'],know:false,step:0,menu:false,q:''};
+const nf=n=>n.toLocaleString('en-US'),b=()=>B[S.base],level=c=>b().lv.find(l=>F[l].includes(c)),last=()=>b().lv[b().lv.length-1];
+const repeats=c=>level(c)!==last()&&NUM.includes(c),rep=()=>S.cols.filter(repeats);
+const asks=()=>S.base!=='doc',total=()=>b().n.at(-1)-(S.drafts==='out'&&asks()?b().d:0)-(S.ended==='out'?b().x:0);
+const why=()=>[asks()&&S.drafts===''&&'say what happens to drafts',asks()&&S.ended===''&&'say what happens to those not in force',!S.cols.length&&'choose a column',rep().length&&!S.know&&'confirm the repeated numbers'].filter(Boolean);
+function setBase(v){S.base=v;S.cols=b().lv.flatMap(l=>F[l].slice(0,2));S.know=false}
+const baseSel=()=>`<select id="base" data-set="base" aria-label="One row is">${Object.entries(B).map(([k,x])=>`<option value="${k}" ${k===S.base?'selected':''}>${x.t}</option>`).join('')}</select>`;
+const radio=(id,name,txt)=>`<fieldset><legend>${txt}</legend>${[['out','leave out'],['in','show']].map(([v,t])=>`<label><input type="radio" name="${name}" id="${id}${v}" value="${v}" ${S[name]===v?'checked':''}> ${t}</label>`).join('')}${S[name]===''?'<span class="warn">not answered</span>':''}</fieldset>`;
+const answers=()=>!asks()?'<span class="m">A table of a document: months and states as today, nothing more to answer.</span>':radio('dr','drafts','Drafts')+radio('en','ended','Not in force');
+const time=()=>!asks()?'':`<label>Time <select id="time" data-set="time"><option value="one" ${S.time==='one'?'selected':''}>one row, no month</option><option value="months" ${S.time==='months'?'selected':''}>a row for every month in force</option></select></label>`;
+const count=()=>`<div class="count" aria-label="How rows multiply">${b().lv.map((l,i)=>`${i?'<i>→ many</i>':''}<div><b>${nf(b().n[i])}</b>${L[l]}</div>`).join('')}<i>=</i><div><b>${nf(total())}</b>rows of the dataset${S.time==='months'?' <span class="warn">in each month</span>':''}</div></div>`;
+const told=()=>b().lv.length<2?'<p class="ok">Rows do not multiply.</p>':`<div class="box"><p>One of the ${L[b().lv[0]]} stands in up to ${MAX[b().lv[0]]} rows.${rep().length?` <b>${rep().join(', ')}</b> repeat${rep().length>1?'':'s'}: SUM over it counts it several times.`:''}</p>${rep().length?`<label><input type="checkbox" id="know" ${S.know?'checked':''}> I know, publish with the repeated numbers</label>`:''}</div>`;
+const rows=()=>[0,1,2,3].filter((i,_,a)=>a.findIndex(j=>b().lv.every(l=>F[l].every(c=>VAL[c][j]===VAL[c][i])))===i);
+const grid=(edit)=>`<div class="panel" style="overflow:auto"><table><thead><tr>${S.cols.map(c=>`<th class="${NUM.includes(c)?'n':''}">${c}${repeats(c)?'<span class="rep">repeats</span>':''}${edit?`<br><button class="btn s" id="rm-${c.replace(/ /g,'_')}" data-rm="${c}" aria-label="Remove ${c}">Remove</button>`:''}</th>`).join('')}${edit?'<th><button class="btn" id="plus" aria-expanded="'+S.menu+'">+ Column</button></th>':''}</tr></thead><tbody>${rows().map(i=>`<tr>${S.cols.map(c=>`<td class="${NUM.includes(c)?'n':''}">${VAL[c][i]}</td>`).join('')}${edit?'<td></td>':''}</tr>`).join('')}</tbody></table><p class="m xs" style="padding-top:6px">First rows of ${nf(total())} rows. Invented data.</p></div>`;
+const pub=()=>{const w=why();return `<div class="row"><button class="btn p" id="pub" aria-disabled="${!!w.length}">Publish</button><button class="btn">Check</button><span class="${w.length?'warn':'ok'}">${w.length?'Before publishing: '+w.join('; ')+'.':'Ready to publish.'}</span></div>`};
+const head=()=>`<div class="row"><h1>Dataset GasReport</h1><span class="m">draft, revision 3, source 1</span></div>`;
+const list=(ls)=>ls.map(l=>`<p class="m xs" style="padding:6px 8px 2px">${L[l]}${l===last()?', one row each':', repeat'}</p>`+F[l].filter(c=>c.toLowerCase().includes(S.q)).map(c=>`<button class="item" id="c-${l}-${c.replace(/ /g,'_')}" data-col="${c}" aria-pressed="${S.cols.includes(c)}"><span aria-hidden="true">${S.cols.includes(c)?'✓':'+'}</span>${c}<span class="sp"></span><span class="m xs">${NUM.includes(c)?'number':'text'}</span></button>`).join('')).join('');
+const V={
+A:{name:'Sentence',idea:'The source is one sentence; its gaps are the settings.',html:()=>`${head()}<div class="panel"><p class="sentence">One row is a ${baseSel()} <span class="m">(${b().of})</span>.</p><div class="row" style="gap:26px">${answers()}${time()}</div></div>${count()}${told()}<div class="row"><h2>Columns</h2>${b().lv.flatMap(l=>F[l]).filter((c,i,a)=>a.indexOf(c)===i).map(c=>`<button class="btn s" id="k-${c.replace(/ /g,'_')}" data-col="${c}" aria-pressed="${S.cols.includes(c)}">${S.cols.includes(c)?'✓ ':'+ '}${c}</button>`).join('')}</div>${grid()}${pub()}`},
+B:{name:'Catalogue and columns',idea:'What the system has on the left, the dataset on the right.',html:()=>`${head()}<div class="cols"><div class="panel" style="width:320px;flex:none;max-height:560px;overflow:auto"><h2>What the system has</h2><p style="padding:6px 0"><input type="text" id="q" placeholder="Search" aria-label="Search the catalogue" value="${esc(S.q)}" style="width:100%"></p>${Object.entries({'Gas composition':['flow','variant','comp'],'Air permit':['permit','limit'],Registry:['reg'],Documents:['doc']}).map(([g,ks])=>`<p style="font-weight:600;padding-top:6px">${g}</p>`+ks.map(k=>`<button class="item" id="b-${k}" data-base="${k}" aria-pressed="${S.base===k}">${B[k].t}</button>`).join('')).join('')}<hr style="border:0;border-top:1px solid var(--border)">${list(b().lv)}</div><div style="flex:1;min-width:0;display:flex;flex-direction:column;gap:10px"><div class="panel row" style="gap:24px">${answers()}${time()}</div>${grid()}${count()}${told()}${pub()}</div></div>`},
+C:{name:'Steps',idea:'One question at a time, in the order the answers depend on each other.',html:()=>{const T=['What is one row?','Drafts and validity','Columns','How rows multiply','Publish'],P=[()=>Object.entries(B).map(([k,x])=>`<label class="item"><input type="radio" name="basec" id="r-${k}" value="${k}" ${S.base===k?'checked':''}> ${x.t} <span class="sp"></span><span class="m">${x.of}, ${nf(x.n.at(-1))} rows</span></label>`).join(''),()=>`<div style="display:grid;gap:14px">${answers()}${time()}</div>`,()=>list(b().lv),()=>count()+'<br>'+told(),()=>grid()+'<br>'+pub()];return `${head()}<div class="cols"><nav class="panel steps" aria-label="Steps">${T.map((t,i)=>`<button class="item" id="s${i}" data-step="${i}" ${i===S.step?'aria-current="step" aria-pressed="true"':''}>${i+1}. ${t}</button>`).join('')}</nav><div class="panel" style="flex:1"><h2 style="padding-bottom:10px">${T[S.step]}</h2>${P[S.step]()}<div class="row" style="padding-top:14px">${S.step?'<button class="btn" id="back">Back</button>':''}${S.step<4?'<button class="btn p" id="next">Next</button>':''}</div></div></div>`}},
+D:{name:'Map of links',idea:'Things as boxes, links as one or many; the last box chosen decides what one row is.',html:()=>{const ch=S.base in {permit:1,limit:1}?['permit','limit']:S.base in {reg:1,doc:1}?[S.base]:['flow','variant','comp'];return `${head()}<div class="row"><span>Start from</span>${[['comp','Gas composition'],['limit','Air permit'],['reg','Boilers'],['doc','Water intake (documents)']].map(([k,t])=>`<button class="btn" id="g-${k}" data-base="${k}" aria-pressed="${ch.includes(k)}">${t}</button>`).join('')}</div><div class="panel map" style="padding:26px 20px">${ch.map((l,i)=>`${i?`<div class="edge">one → many<br><b>× ${(B[ch[i]].n[i]/B[ch[i]].n[i-1]).toFixed(1)}</b> on average</div>`:''}<button class="node" id="n-${l}" data-base="${l}" aria-pressed="${b().lv.includes(l)}"><b>${L[l]}</b><br><span class="m">${nf(B[l].n[i])} in the system</span><br><span class="xs">${F[l].filter(c=>S.cols.includes(c)).join(', ')||'no column taken'}</span></button>`).join('')}</div><div class="cols"><div class="panel" style="width:300px;flex:none;max-height:240px;overflow:auto">${list(b().lv)}</div><div style="flex:1;min-width:0;display:grid;gap:10px"><div class="panel row" style="gap:24px">${answers()}${time()}</div>${told()}${grid()}${pub()}</div></div>`}},
+E:{name:'Table first',idea:'The author works in the result: adds a column and sees at once what happens to the rows.',html:()=>`${head()}<div class="panel row" style="gap:24px"><span>One row is a ${baseSel()}</span>${answers()}</div>${grid(true)}${S.menu?`<div class="menu" role="group" aria-label="Add a column"><input type="text" id="q" placeholder="Search a column" aria-label="Search a column" value="${esc(S.q)}" style="width:100%">${list(b().lv)}${S.base==='flow'||S.base==='variant'?`<button class="item" id="deeper" data-deeper="${S.base==='flow'?'variant':'comp'}"><span class="warn">Makes more rows:</span> columns of ${S.base==='flow'?'variants, 12 → 31':'components, 31 → 402'} rows</button>`:S.base==='permit'?'<button class="item" id="deeper" data-deeper="limit"><span class="warn">Makes more rows:</span> columns of limits, 48 → 1,260 rows</button>':''}</div>`:''}${count()}${told()}${time()}${pub()}`}};
+document.addEventListener('change',e=>{const t=e.target,k='#'+t.id;if(t.dataset.set==='base'||t.name==='basec')setBase(t.value);else if(t.dataset.set)S[t.dataset.set]=t.value;else if(t.type==='radio')S[t.name]=t.value;else if(t.id==='know')S.know=t.checked;else return;draw(k);say()});
+document.addEventListener('input',e=>{if(e.target.id==='q'){S.q=e.target.value.toLowerCase();const p=e.target.selectionStart;draw('#q');$('#q').setSelectionRange(p,p)}});
+document.addEventListener('click',e=>{const t=e.target.closest('button');if(!t||t.closest('#tabs'))return;const d=t.dataset;let f='#'+CSS.escape(t.id);
+ if(d.col){S.cols=S.cols.includes(d.col)?S.cols.filter(c=>c!==d.col):[...S.cols,d.col];S.know=false}else if(d.rm){S.cols=S.cols.filter(c=>c!==d.rm);f='#plus'}else if(d.base)setBase(d.base);else if(d.deeper){const c=S.cols;setBase(d.deeper);S.cols=c;f='#q'}else if(d.step)S.step=+d.step;else if(t.id==='next'){S.step++;f=S.step>3?'#back':'#next'}else if(t.id==='back'){S.step--;f='#next'}else if(t.id==='plus'){S.menu=!S.menu;if(S.menu)f='#q'}else if(t.id==='pub'){$('#say').textContent=why().length?'Not published: '+why().join('; '):'Published (mock-up)';return}else return;draw(f);say()});
+document.addEventListener('keydown',e=>{if(e.key==='Escape'&&S.menu){S.menu=false;draw('#plus')}});
+function say(){$('#say').textContent=nf(total())+' rows'}
+const $=(s,r=document)=>r.querySelector(s),$$=(s,r=document)=>[...r.querySelectorAll(s)];
+const esc=s=>String(s).replace(/[&<>"]/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;'}[c]));
+let cur=(location.hash.slice(1)||'A').toUpperCase();if(!V[cur])cur='A';
+if(new URLSearchParams(location.search).get('theme')==='dark')document.documentElement.dataset.theme='dark';
+function draw(focus){
+ $('#tabs').innerHTML=Object.keys(V).map(k=>`<button role="tab" id="t${k}" aria-controls="view" aria-selected="${k===cur}" tabindex="${k===cur?0:-1}">${k}. ${V[k].name}</button>`).join('');
+ $('#idea').textContent=V[cur].idea;$('#view').setAttribute('aria-labelledby','t'+cur);$('#main').innerHTML=V[cur].html();
+ if(focus)$(focus)?.focus()}
+function key(e){return e.id?'#'+CSS.escape(e.id):null}
+$('#tabs').onclick=e=>{const t=e.target.closest('[role=tab]');if(t){cur=t.id[1];history.replaceState(null,'','#'+cur);draw('#t'+cur)}};
+$('#tabs').onkeydown=e=>{const k=Object.keys(V),i=k.indexOf(cur),n={ArrowRight:i+1,ArrowLeft:i-1,Home:0,End:k.length-1}[e.key];if(n===undefined)return;e.preventDefault();cur=k[(n+k.length)%k.length];history.replaceState(null,'','#'+cur);draw('#t'+cur)};
+$('#dark').onclick=()=>{const r=document.documentElement;r.dataset.theme=r.dataset.theme==='dark'?'light':'dark'};
+
+draw();
+</script>
+</body>
+</html>
