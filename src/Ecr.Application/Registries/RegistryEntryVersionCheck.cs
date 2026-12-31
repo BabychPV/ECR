@@ -28,7 +28,7 @@ internal static class RegistryEntryVersionCheck
     /// <c>ECR-CELL-0409</c>: saved by somebody else meanwhile. <see cref="RegistryWriteRetry"/> compares and saves once more.
     /// </exception>
     public static async Task EnsureStillAsync(
-        IRegistryRowsQuery rows, IRegistryStore registries, RegistryDef definition, RegistryEntry entry, DateTime seen, CancellationToken ct)
+        IRegistryRowsQuery rows, IRegistryStore registries, RegistryDef definition, RegistryEntry entry, RegistryRowStamp seen, CancellationToken ct)
     {
         if (await registries.LockDefinitionIsStaleAsync(definition.Id, definition.DefinitionVersion, ct).ConfigureAwait(false))
         {
@@ -36,8 +36,8 @@ internal static class RegistryEntryVersionCheck
         }
 
         await rows.LockEntriesAsync([entry.Id], ct).ConfigureAwait(false);
-        var slice = await rows.ReadRowsAsync([entry.Id], asOfUtc: null, ct).ConfigureAwait(false);
-        if (slice.Versions.GetValueOrDefault(entry.Id) != seen)
+        var versions = await rows.ReadVersionsAsync([entry.Id], ct).ConfigureAwait(false);
+        if (versions.GetValueOrDefault(entry.Id) != seen)
         {
             throw new ConcurrencyConflictException(
                 Domain.Errors.ErrorCodes.CellConflict,

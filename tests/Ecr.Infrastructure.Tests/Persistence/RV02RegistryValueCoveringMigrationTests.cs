@@ -43,11 +43,15 @@ public sealed class RV02RegistryValueCoveringMigrationTests(SqlServerFixture sql
 
     private static readonly string Covered = string.Join(',', RegistryValueConfiguration.RegistryValueCoveredColumns.Order(StringComparer.Ordinal));
 
+    /// <summary>After the last migration: RG01 (F405) adds the version of the row, a column the model does not know.</summary>
+    private static readonly string Latest = string.Join(
+        ',', RegistryValueConfiguration.RegistryValueCoveredColumns.Append("RowVer").Order(StringComparer.Ordinal));
+
     [Fact]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     public async Task Індекс_на_базі_останньої_міграції_покриває_рядок()
     {
-        await AssertShapeAsync(sql.ConnectionString, Covered);
+        await AssertShapeAsync(sql.ConnectionString, Latest);
     }
 
     [Fact]
@@ -77,17 +81,17 @@ public sealed class RV02RegistryValueCoveringMigrationTests(SqlServerFixture sql
         var cs = database.ConnectionString;
 
         await RunIdempotentScriptAsync(cs);
-        await AssertShapeAsync(cs, Covered);
+        await AssertShapeAsync(cs, Latest);
         var built = await IndexStampAsync(cs);
 
         await RunIdempotentScriptAsync(cs);
-        await AssertShapeAsync(cs, Covered);
+        await AssertShapeAsync(cs, Latest);
         Assert.Equal(1, await ScalarAsync<int>(
             cs, $"SELECT COUNT(*) FROM dbo.__EFMigrationsHistory WHERE MigrationId = N'{ThisMigration}'"));
 
         // Та сама команда ще раз напряму (перезапуск після збою посередині): індекс не перебудовується.
         await ExecuteAsync(cs, RV02_RegistryValueCovering.CoveringIndexSql(D450DocumentOwnerIndex.EngineEditionExpression));
-        await AssertShapeAsync(cs, Covered);
+        await AssertShapeAsync(cs, Latest);
         Assert.Equal(built, await IndexStampAsync(cs));
     }
 

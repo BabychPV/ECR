@@ -51,12 +51,11 @@ public interface IRegistryRowsQuery
     /// </remarks>
     public Task<RegistryEntryHistorySlice> ReadEntryHistoryAsync(long registryEntryId, CancellationToken ct);
 
-    /// <summary>The record as it was at a moment, without its values: what a form was opened with (D01).</summary>
-    /// <param name="registryEntryId">Record.</param>
-    /// <param name="asOfUtc">System moment.</param>
+    /// <summary>The versions alone, by one statement whatever the number of records (F404).</summary>
+    /// <param name="registryEntryIds">Records; one that is not there is left out of the answer.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>The record, not tracked; <c>null</c> - there was none, or its history does not reach that far.</returns>
-    public Task<RegistryEntry?> FindEntryAsOfAsync(long registryEntryId, DateTime asOfUtc, CancellationToken ct);
+    /// <remarks>⛔ Read them BEFORE the values they stand for, or after <see cref="LockEntriesAsync"/>.</remarks>
+    public Task<IReadOnlyDictionary<long, RegistryRowStamp>> ReadVersionsAsync(IReadOnlyCollection<long> registryEntryIds, CancellationToken ct);
 
     /// <summary>
     /// Сторінка видимих записів ПЛОСКОГО довідника (без композиції) за <c>Id</c>: відбір, порядок і
@@ -165,15 +164,27 @@ public sealed record RegistryRowValue(
     int? UnitId,
     string? UnitCode);
 
-/// <summary>Дані сторінки рядків.</summary>
+/// <summary>The version of a record: of the row of the entry and of the rows of its values, the newest (F405).</summary>
 /// <remarks>
-/// ⚠ A version is the start of the transaction that wrote the row. A writer that sends no version (import, synchronisation) and waited for the lock
-/// can end up with an older start than the save it waited for: then the next save that is compared doesn't see its change.
+/// ⛔ Two versions are the same when their NUMBERS are. The database gives a new number to every write, in the order of the writes. The start of the
+/// transaction does not tell versions apart: it stays where it was within one millisecond, with a clock set back, and when a transaction that began
+/// earlier is committed later.
 /// </remarks>
+/// <param name="Number">The newest <c>rowversion</c>; 0 - there is no such record.</param>
+/// <param name="SinceUtc">The newest start of a period: where the history is asked for the record as it was.</param>
+public readonly record struct RegistryRowStamp(long Number, DateTime SinceUtc)
+{
+    /// <inheritdoc />
+    public bool Equals(RegistryRowStamp other) => Number == other.Number;
+
+    /// <inheritdoc />
+    public override int GetHashCode() => Number.GetHashCode();
+}
+
+/// <summary>Дані сторінки рядків.</summary>
 /// <param name="Values">Значення полів записів сторінки.</param>
 /// <param name="Versions">
-/// Запис → найпізніший початок системного періоду запису та його значень (<c>PeriodStart</c>) —
-/// жетон конкуренції рядка (<c>D-166</c>).
+/// Record - its version (<see cref="RegistryRowStamp"/>), the token of <c>baseVersion</c> (<c>D-166</c>).
 /// </param>
 /// <param name="Referenced">Записи, на які посилаються <c>Lookup</c>-значення сторінки.</param>
 /// <param name="Entries">
@@ -182,10 +193,16 @@ public sealed record RegistryRowValue(
 /// </param>
 public sealed record RegistryRowsSlice(
     IReadOnlyList<RegistryRowValue> Values,
-    IReadOnlyDictionary<long, DateTime> Versions,
+    IReadOnlyDictionary<long, RegistryRowStamp> Versions,
     IReadOnlyList<RegistryEntry> Referenced,
     IReadOnlyDictionary<long, RegistryEntry>? Entries = null)
 {
+    /// <summary>The record as it was when a version was given out; <c>null</c> - this is not that version, so nobody can tell what was changed since.</summary>
+    /// <param name="registryEntryId">Record.</param>
+    /// <param name="version">The version.</param>
+    public RegistryEntry? AtVersion(long registryEntryId, RegistryRowStamp version)
+        => Versions.TryGetValue(registryEntryId, out var stamp) && stamp == version ? Entries?.GetValueOrDefault(registryEntryId) : null;
+
     /// <summary>The entry that belongs to the version.</summary>
     /// <param name="entry">The entry as it was read before.</param>
     public RegistryEntry OfVersion(RegistryEntry entry)

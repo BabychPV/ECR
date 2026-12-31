@@ -1,30 +1,30 @@
 // tests/Ecr.Application.Tests/Registries/RegistryRowVersionTests.cs
+using Ecr.Application.Ports;
 using Ecr.Application.Registries.Rows;
 using Ecr.TestKit;
 using Xunit;
 
 namespace Ecr.Application.Tests.Registries;
 
-/// <summary>
-/// Версія рядка довідника (<c>D-166</c>, RT-13): те, що віддав <c>GET …/rows</c>, RT-14 має
-/// розібрати назад у той самий <c>PeriodStart</c> — інакше кожен <c>baseVersion</c> був би конфліктом.
-/// </summary>
+/// <summary>The version of a record (<c>D-166</c>, F405): what a page was given has to be read back as the same version.</summary>
 public sealed class RegistryRowVersionTests
 {
+    private static readonly DateTime Since = new(2026, 9, 27, 14, 3, 11, 457, DateTimeKind.Utc);
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
-    public void Версія_розбирається_в_той_самий_момент_з_точністю_datetime2_3()
+    public void A_version_is_read_back_and_only_its_number_tells_it_from_another()
     {
-        var periodStart = new DateTime(2026, 9, 27, 14, 3, 11, 457, DateTimeKind.Utc);
+        var version = new RegistryRowStamp(2001, Since);
 
-        var version = RegistryRowVersion.Encode(periodStart);
+        Assert.True(RegistryRowVersion.TryDecode(RegistryRowVersion.Encode(version), out var decoded));
 
-        Assert.True(RegistryRowVersion.TryDecode(version, out var decoded));
-        Assert.Equal(periodStart, decoded);
-        Assert.Equal(DateTimeKind.Utc, decoded.Kind);
-
-        // Сусідня мілісекунда — інша версія: інакше дві правки в одну секунду не розрізнялися б.
-        Assert.NotEqual(version, RegistryRowVersion.Encode(periodStart.AddMilliseconds(1)));
+        Assert.Equal(2001, decoded.Number);
+        Assert.Equal(Since, decoded.SinceUtc);
+        Assert.Equal(DateTimeKind.Utc, decoded.SinceUtc.Kind);
+        Assert.Equal(version, decoded);
+        Assert.NotEqual(version, new RegistryRowStamp(2002, Since));
+        Assert.Equal(version, new RegistryRowStamp(2001, Since.AddMilliseconds(1)));
     }
 
     [Theory]
@@ -35,6 +35,9 @@ public sealed class RegistryRowVersionTests
     [InlineData("AAAA")]
     [InlineData("AAAAAAAAAAAAAAAA")]
     [InlineData("//////////8=")]
+    [InlineData("CN6KEFvzwAA=")]
+    [InlineData("AAAAAAAAAAAI3ooQW/PAAA==")]
+    [InlineData("AAAAAAAAB9F//////////w==")]
     public void Чужий_рядок_не_є_версією(string? version)
         => Assert.False(RegistryRowVersion.TryDecode(version, out _));
 }

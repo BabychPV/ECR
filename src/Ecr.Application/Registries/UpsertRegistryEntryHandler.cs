@@ -332,8 +332,8 @@ public sealed class UpsertRegistryEntryHandler(
         }
 
         var entry = await LoadAsync(id, definition, ct).ConfigureAwait(false);
-        var then = readable ? await rows!.FindEntryAsOfAsync(id, opened, ct).ConfigureAwait(false) : null;
-        if (then is null)
+        var past = readable ? await rows!.ReadRowsAsync([id], opened.SinceUtc, ct).ConfigureAwait(false) : null;
+        if (past?.AtVersion(id, opened) is not { } then)
         {
             throw RegistryEntryVersionCheck.Changed(entry);
         }
@@ -369,7 +369,7 @@ public sealed class UpsertRegistryEntryHandler(
             parent = entry.ParentEntryId;
         }
 
-        var valuesThen = (await rows!.ReadRowsAsync([id], opened, ct).ConfigureAwait(false)).Values.ToDictionary(v => v.RegistryFieldDefId);
+        var valuesThen = past.Values.ToDictionary(v => v.RegistryFieldDefId);
         var valuesNow = now.Values.ToDictionary(v => v.RegistryFieldDefId);
         var typedValues = RegistryUserNumbers.Parse(definition, dto.Values, Localization.NumberCulture.ForLanguage(currentUser.Language));
         var fields = definition.Fields
