@@ -4,6 +4,7 @@ SET NOCOUNT ON;
 SET TRANSACTION ISOLATION LEVEL READ COMMITTED;
 DECLARE @LastDay date = NULL;                       -- last day of the month asked about; NULL - today
 SET @LastDay = COALESCE(@LastDay, CAST(SYSUTCDATETIME() AS date));
+DECLARE @FirstDay date = DATEADD(day, 1 - DAY(@LastDay), @LastDay);
 
 -- ---------------------------------------------------------------------------------------------------------------- part 1
 WITH ver AS (                                       -- what a calculation can take: published (1) or deprecated (2), with a date
@@ -21,7 +22,7 @@ WITH ver AS (                                       -- what a calculation can ta
 ), hit AS (
     SELECT t.VersionId, t.Place, k.Name, k.Class
       FROM txt AS t
-     CROSS JOIN (VALUES (N'REGSUM', 'A'), (N'REGCOUNT', 'A'), (N'REGAVG', 'B'), (N'REGMIN', 'B'), (N'REGMAX', 'B'),
+     CROSS JOIN (VALUES (N'REGSUM', 'A'), (N'REGCOUNT', 'C'), (N'REGAVG', 'B'), (N'REGMIN', 'B'), (N'REGMAX', 'B'),
                         (N'Sum(', 'T'), (N'Sum (', 'T'), (N'Count(', 'T'), (N'Count (', 'T'), (N'Any(', 'T'), (N'Any (', 'T')) AS k (Name, Class)
      WHERE CHARINDEX(k.Name COLLATE Latin1_General_BIN2, t.Body COLLATE Latin1_General_BIN2) > 0
        AND (k.Class <> 'T' OR (t.Place = N'script' AND CHARINDEX(N'table ' COLLATE Latin1_General_BIN2, t.Body COLLATE Latin1_General_BIN2) > 0))
@@ -45,9 +46,10 @@ WITH ver AS (                                       -- what a calculation can ta
 SELECT m.Code AS Methodology, v.Version, v.EffectiveFrom,
        (SELECT MIN(n.EffectiveFrom) FROM ver AS n WHERE n.MethodologyId = v.MethodologyId AND n.EffectiveFrom > v.EffectiveFrom) AS ReplacedFrom,
        CASE v.Engine WHEN 1 THEN 'script' ELSE 'formulas' END AS Engine, CASE v.NumericMode WHEN 0 THEN 'Legacy' ELSE 'Strict' END AS Mode,
-       MAX(CASE WHEN f.Class = 'A' THEN 1 ELSE 0 END) AS ZeroCanBecomeReason,   -- REGSUM, REGCOUNT (portion 1)
+       MAX(CASE WHEN f.Class = 'A' THEN 1 ELSE 0 END) AS ZeroCanBecomeReason,   -- REGSUM (portion 1)
+       MAX(CASE WHEN f.Class = 'C' THEN 1 ELSE 0 END) AS CountGetsNote,         -- REGCOUNT: a note, the number stays
        MAX(CASE WHEN f.Class = 'B' THEN 1 ELSE 0 END) AS BlankCanGetReason,     -- REGAVG, REGMIN, REGMAX (portion 1, no number changes)
-       MAX(CASE WHEN f.Class = 'T' THEN 1 ELSE 0 END) AS TableZero,             -- Sum/Count/Any over a table (portion 2, not 1)
+       MAX(CASE WHEN f.Class = 'T' THEN 1 ELSE 0 END) AS TableZero,             -- Sum over a table (portion 2, not 1); Count/Any only a note
        STUFF((SELECT DISTINCT N', ' + x.Name + N' in ' + x.Place FROM found AS x WHERE x.VersionId = v.Id
                  FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'') AS WhereFound,
        STUFF((SELECT DISTINCT N', ' + d.Code FROM cfg.RegistryUse AS u JOIN cfg.RegistryDef AS d ON d.Id = u.RegistryDefId
@@ -62,11 +64,11 @@ SELECT m.Code AS Methodology, v.Version, v.EffectiveFrom,
  ORDER BY ZeroCanBecomeReason DESC, m.Code, v.EffectiveFrom;
 
 -- ---------------------------------------------------------------------------------------------------------------- part 2
--- For every version with REGSUM or REGCOUNT in its OWN text: entries that own rows of the registries it reads (the row is PART OF the
--- entry: RelationKind 1), and that a calculation of a month ending on @LastDay does not see. A plain link to a hidden entry gives #REF today, not 0.
+-- For every version with REGSUM in its OWN text: entries that own rows of the registries it reads (the row is PART OF the
+-- entry: RelationKind 1), and that are in force on no day of the month of @LastDay. A plain link to a hidden entry gives #REF today, not 0.
 SELECT m.Code AS Methodology, v.Version, child.Code AS RegistrySummed, fd.Code AS PointsBy, owner.Code AS HiddenIn,
        COUNT(DISTINCT CASE WHEN e.IsActive = 0 THEN e.Id END) AS DraftOrOff,
-       COUNT(DISTINCT CASE WHEN e.IsActive = 1 AND e.ValidTo IS NOT NULL AND e.ValidTo <= @LastDay THEN e.Id END) AS Ended,
+       COUNT(DISTINCT CASE WHEN e.IsActive = 1 AND e.ValidTo IS NOT NULL AND e.ValidTo <= @FirstDay THEN e.Id END) AS Ended,
        COUNT(DISTINCT CASE WHEN e.IsActive = 1 AND e.ValidFrom IS NOT NULL AND e.ValidFrom > @LastDay THEN e.Id END) AS NotYet,
        COUNT(DISTINCT rv.RegistryEntryId) AS RowsOfThem
   FROM calc.MethodologyVersion AS v
@@ -76,14 +78,14 @@ SELECT m.Code AS Methodology, v.Version, child.Code AS RegistrySummed, fd.Code A
   JOIN cfg.RegistryFieldDef AS fd ON fd.RegistryDefId = child.Id AND fd.DataType = 5 AND fd.RelationKind = 1
   JOIN cfg.RegistryDef AS owner ON owner.Id = fd.RefRegistryDefId
   JOIN dic.RegistryEntry AS e ON e.RegistryDefId = owner.Id AND e.IsDeleted = 0
-       AND (e.IsActive = 0 OR e.ValidTo <= @LastDay OR e.ValidFrom > @LastDay)
+       AND (e.IsActive = 0 OR e.ValidTo <= @FirstDay OR e.ValidFrom > @LastDay)
   JOIN dic.RegistryValue AS rv ON rv.ValueRefEntryId = e.Id AND rv.RegistryFieldDefId = fd.Id
  WHERE v.Status IN (1, 2) AND v.EffectiveFrom <= @LastDay
    AND NOT EXISTS (SELECT 1 FROM calc.MethodologyVersion AS n WHERE n.MethodologyId = v.MethodologyId AND n.Status IN (1, 2)
                       AND n.EffectiveFrom <= @LastDay AND n.EffectiveFrom > v.EffectiveFrom)
-   AND (CHARINDEX(N'REGSUM', v.ScriptText) > 0 OR CHARINDEX(N'REGCOUNT', v.ScriptText) > 0
+   AND (CHARINDEX(N'REGSUM', v.ScriptText) > 0
         OR EXISTS (SELECT 1 FROM calc.MethodologyFormula AS f WHERE f.MethodologyVersionId = v.Id
-                      AND (CHARINDEX(N'REGSUM', f.Expression) > 0 OR CHARINDEX(N'REGCOUNT', f.Expression) > 0)))
+                      AND CHARINDEX(N'REGSUM', f.Expression) > 0))
  GROUP BY m.Code, v.Version, child.Code, fd.Code, owner.Code
  ORDER BY m.Code, child.Code, fd.Code
 OPTION (RECOMPILE);

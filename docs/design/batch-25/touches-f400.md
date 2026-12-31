@@ -12,11 +12,11 @@ Base `17dc7298`. "Read" = seen in the code, not run. "Proven" = a test in the re
 - `NumericMode` Legacy turns x/0 into 0, with the mark "masked" in the trace (`CalculationSteps.FinishStep`).
 
 **Writers of what is watched**
-- Publication (`PublishMethodologyHandler`, `MethodologyRegistryUseBuilder`, `RegistryReadResolver`, `ScriptReadFields`, `ScriptDerivedRules`): `cfg.RegistryUse` (SourceKind 1), `cfg.FormulaDependency` (SourceKind 2, DependsOnKind 6), `calc.MethodologyReadTable`, `calc.MethodologyReadField`, `calc.MethodologyDependency`, `calc.MethodologyImport`.
+- Publication (`PublishMethodologyHandler`, `MethodologyRegistryUseBuilder`, `RegistryReadResolver`, `ScriptReadFields`, `ScriptDerivedRules`): `cfg.RegistryUse` (SourceKind 1), `cfg.FormulaDependency` (SourceKind 2, DependsOnKind 6), `calc.MethodologyReadTable`, `calc.MethodologyReadField`, `calc.MethodologyDependency`, `calc.MethodologyImport`. ⚠ `CK_FDep_Source` lets a methodology version write only kind 6 with a template (no PI kind, no offset of the month); `calc.MethodologyDependency` holds two methodologies, no document or month.
 - Start-up completion of old versions: `MethodologyRegistryUseBackfill`, `MethodologyReadFieldsBackfill`, `SourceReadEdgesBackfill`, `MethodologyArgumentsBackfill` (`ReadersStartupStep`).
 
 **Readers of what is watched (jobs)**
-- `DependencyGraphProvider` and `MethodologyRegistryEdges` (graph of documents, cycles), `MethodologyReaders`, `EditAutoRecalculation`, `AddedOrDeletedRows`, `ReaderMonthMarks`, `RegistryMonthMarks`, `RegistryImpactRecalculationJob`, `CalcSubjectInputEdges`, `SourceEmptyMonths`, `ScriptFreshnessScope`, `StaleFormulaRegistries`, the submit gate (`SourceCascadePendingGate`).
+- `DependencyGraphProvider` and `MethodologyRegistryEdges` (graph of documents, cycles) (a document read is always "same month"; readers are found by the word DOCVALUE), `MethodologyReaders`, `EditAutoRecalculation`, `AddedOrDeletedRows`, `ReaderMonthMarks`, `RegistryMonthMarks`, `RegistryImpactRecalculationJob`, `CalcSubjectInputEdges`, `SourceEmptyMonths`, `ScriptFreshnessScope`, `StaleFormulaRegistries`, the submit gate (`SourceCascadePendingGate`).
 - Scope in time: `ScriptRegistryScopes` (month / year / all; unproven = all).
 
 **Results and reasons**

@@ -29,4 +29,4 @@ Sources, all existing: `IMetadataCache` snapshots of published template versions
 
 Both editors keep the **address by codes** in what they save (as scripts and datasets do today); a renamed or retired thing is found by the uses each writes at publication.
 
-**Portion** (belongs to F400, portion 3; F399 needs it only for its editor): about 700 lines with tests. Red test: `SystemCatalogueTests.A_permit_table_is_described_once_with_its_grain_and_links`. Way back: nothing stored, remove the controller; the old endpoints stay until both editors have moved.
+**Portion** (F400 portion 3; read only, no migration, needs no other portion; the editor of F399, its portion 6, cannot start without it): about 700 lines with tests. Red test: `SystemCatalogueTests.A_permit_table_is_described_once_with_its_grain_and_links`. Way back: nothing stored, remove the controller; the old endpoints stay until both editors have moved.

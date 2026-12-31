@@ -5,7 +5,7 @@ Base `17dc7298`. "Read" = seen in the code, not run. Nothing here was measured.
 **What is there**
 - A dataset = view `rpt.ds_<Code>`, a UNION ALL of sources. Shapes (`ReportDatasetSourceShape`): Wide 0, MonthRows 1, PermitFact 2, CalcSubject 3. All start from cells of documents, 3 from a calculation stream.
 - Permits and registries come in **only as joins** (`ReportDatasetJoinKind`: PermitHeader, PermitTable, Registry, TemplateTable), and a join adds no rows: LEFT JOIN by a key of the source. So a permit no document uses is in no dataset.
-- The views the new bases need **exist already**: `rpt.pt_<Type>`, `rpt.pt_<Type>_<Table>`, `rpt.reg_<Registry>` (`rpt.usp_GenerateRegistryViews` in `Sql/17-rpt-datasets.sql`). They leave out only deleted entries; drafts and entries out of force are in, with `_IsActive`, `_ValidFrom`, `_ValidTo`. `_ProjectId` is always NULL there.
+- The views the new bases need: `rpt.pt_<Type>` and `rpt.pt_<Type>_<Table>` are always built; `rpt.reg_<Registry>` **only on demand**, today when a join is described (`DescribeJoinAsync`), and is kept up to date from then on (`rpt.usp_GenerateRegistryViews` in `Sql/17-rpt-datasets.sql`). They leave out only deleted entries; drafts and entries out of force are in, with `_IsActive`, `_ValidFrom`, `_ValidTo`. `_ProjectId` is always NULL there.
 
 **Model.** `Domain/Entities/ReportDatasets/ReportDatasets.cs`, `ReportDatasetConfiguration.cs`. ⚠ `CK_ReportDatasetSource_Shape` allows only 0..3, `CK_ReportDatasetSource_CalcSubject` gives codes their places, the constructor requires template, sheet and table: new shapes need **one migration** (check constraints and one column).
 
