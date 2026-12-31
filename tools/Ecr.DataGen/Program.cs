@@ -39,6 +39,11 @@ internal static class Program
     /// </remarks>
     private static async Task<int> Main(string[] args)
     {
+        if (await MassYear.TryRunAsync(args).ConfigureAwait(false) is { } mass)
+        {
+            return mass;
+        }
+
         var options = Options.Parse(args);
         if (options is null)
         {
