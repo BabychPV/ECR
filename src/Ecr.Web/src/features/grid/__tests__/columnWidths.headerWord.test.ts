@@ -14,6 +14,14 @@ describe('columnWidth: header word minimum (doc-header-1366-3)', () => {
     expect(columnWidth(undefined, null, undefined)).toBe(140);
   });
 
+  it('grows with the text of the page, so a heading that fitted is not cut; the width of the user stays', () => {
+    const usual = columnWidth(undefined, 80, 'Running total');
+    expect(columnWidth(undefined, 80, 'Running total', 0, 1.3)).toBeGreaterThanOrEqual(usual * 1.3);
+    expect(columnWidth(undefined, 260, 'Running total', 0, 1.3)).toBe(338);
+    expect(columnWidth(undefined, null, undefined, 0, 1.3)).toBe(182);
+    expect(columnWidth(90, 80, 'Running total', 0, 1.3)).toBe(90);
+  });
+
   it('a very long word is capped', () => {
     expect(headerWordMinWidth('x'.repeat(80))).toBe(160);
   });

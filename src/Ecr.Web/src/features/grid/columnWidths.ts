@@ -25,16 +25,20 @@ export const DefaultColumnWidth = 140;
 /**
  * Initial column width: the user's (D-201) → the template's `WidthPx`
  * (D-234) → the default. The user's only overrides the template's, it does not change it.
+ *
+ * `scale`: the text of the page (A+ / A++, `TextScale`). A width that was drawn for the usual letters grows with them, otherwise the heading that fitted
+ * is cut («Runnin…»). The user's own width is what they have seen and set: it stays.
  */
 export function columnWidth(
   userWidth: number | undefined,
   templateWidth: number | null | undefined,
   headerName?: string,
   contentWidth = 0,
+  scale = 1,
 ): number {
   if (userWidth !== undefined) return userWidth;
 
-  return Math.max(templateWidth ?? DefaultColumnWidth, headerWordMinWidth(headerName), contentWidth);
+  return Math.ceil(Math.max(templateWidth ?? DefaultColumnWidth, headerWordMinWidth(headerName), contentWidth) * scale);
 }
 
 /** A digit of a cell (px) and the padding of the cell on both sides with the place of a corner mark. */

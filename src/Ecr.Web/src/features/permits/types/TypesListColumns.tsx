@@ -142,15 +142,11 @@ export function typeColumns(
       num: true,
       sortValue: (item) => item.permitCount,
       // PERMIT-USAGE: in how many documents the type's permits are chosen — as a second line, not an eighth column (`L5`, ≤ 7);
-      // nowhere — no line (D15-06), like the empty "Used in documents" cell of the permit list.
+      // nowhere is 0, as in the permit list (F412).
       render: (item) => (
         <TwoLine
           primary={formatNumber(item.permitCount)}
-          secondary={
-            item.usedInDocumentCount > 0
-              ? t('permits.usage.typeListUsedIn', { count: formatNumber(item.usedInDocumentCount) })
-              : null
-          }
+          secondary={t('permits.usage.typeListUsedIn', { count: formatNumber(item.usedInDocumentCount) })}
         />
       ),
     },

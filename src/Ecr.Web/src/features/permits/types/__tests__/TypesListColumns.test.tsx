@@ -140,11 +140,11 @@ describe('TypesListColumns: «Permits» з «Used in documents» другим р
     expect(cell.querySelector('[data-two-line-secondary]')?.textContent).toBe('permits.usage.typeListUsedIn');
   });
 
-  it('ніде не використаний: другого рядка немає (D15-06), колонок не більше семи', () => {
+  it('used nowhere: the second line says so (F412), no more than seven columns', () => {
     const cell = renderPermits(makeType('AirEmission', { permitCount: 4, usedInDocumentCount: 0 }));
 
     expect(cell.querySelector('[data-two-line-primary]')?.textContent).toBe('4');
-    expect(cell.querySelector('[data-two-line-secondary]')).toBeNull();
+    expect(cell.querySelector('[data-two-line-secondary]')?.textContent).toBe('permits.usage.typeListUsedIn');
     expect(typeColumns(vi.fn()).length).toBeLessThanOrEqual(7);
   });
 
