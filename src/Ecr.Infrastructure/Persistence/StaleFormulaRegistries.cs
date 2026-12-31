@@ -382,6 +382,8 @@ internal static class StaleFormulaRegistries
     /// profile (no migration), and its reading here in place of <c>SheetCopyId IS NULL</c>.
     /// Another one: where the template version changed during the year, the first month has the sheet of the former version, so the first run of a later month
     /// does not find a common number there (<see cref="PartialRunInheritance"/>). To go on: pair the sheets and columns of the versions by their codes.
+    /// And one more: a month returned to work and calculated while a later month is still approved counts as calculated, though its common number was kept for the
+    /// approved one. To go on: record the kept numbers of the run by sheet.
     /// </para>
     /// <para>
     /// ⛔ The approval is sought by its key. No index holds the moment of the approval, so while the table was small the server read all approvals of the

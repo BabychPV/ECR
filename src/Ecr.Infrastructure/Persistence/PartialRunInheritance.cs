@@ -23,6 +23,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// Not told: a row of the approved sheet whose formula had no stored number at the approval.
 /// Which sheets they are goes into the profile of the run: the moment is one for the month, and an approved sheet that is not behind has no mark (F406).
 /// A common column of a year is looked for where it is kept, in the first month (the rule of <c>SharedMonthColumns</c>): the approved sheet shows that number.
+/// ⛔ Whether the first month counts is decided at the version and the column, before the rows: an ordinary template doesn't read January for each later month.
 /// ⛔ The seeks are named: without them the look read the rows of every document of the month, also with fresh statistics. The order is as written: with
 /// 2,000 other documents of the month the server chose another one that read 1,856 pages instead of 323.
 /// </para>
@@ -33,6 +34,12 @@ namespace Ecr.Infrastructure.Persistence;
 /// </remarks>
 internal static class PartialRunInheritance
 {
+    /// <summary>SQL condition of a column in a table that keeps the common columns once a year: this one is kept so (<c>SharedMonthColumns</c>).</summary>
+    /// <param name="column">Alias of <c>cfg.ColumnDef</c>; <c>v</c> is the version of the template.</param>
+    private static string IsCommon(string column)
+        => $"({column}.IsMonthColumn = 0 AND (v.Layout = {(byte)TemplateLayout.YearWithMonthColumns} "
+           + $"OR {column}.DataType NOT IN ({(byte)CellDataType.Formula}, {(byte)CellDataType.Calculated})))";
+
     /// <summary>Fills the columns of a run before it becomes the current one.</summary>
     /// <param name="db">Context of the job.</param>
     /// <param name="runId">The run.</param>
@@ -83,24 +90,23 @@ internal static class PartialRunInheritance
                                          JOIN cfg.TableDef AS td ON td.Id = ti.TableDefId AND td.SheetDefId = st.SheetDefId
                                          JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
                                          JOIN cfg.TemplateVersion AS v ON v.Id = sd.TemplateVersionId
-                                          AND (k.PeriodKey = st.PeriodKey OR v.Layout = {{(byte)TemplateLayout.YearWithMonthColumns}} OR {5} = CAST(1 AS bit))
+                                          AND (k.PeriodKey = st.PeriodKey
+                                               OR (v.Layout = {{(byte)TemplateLayout.YearWithMonthColumns}}
+                                                   AND td.LayoutKind IN ({{(byte)TableLayoutKind.MonthsInColumns}}, {{(byte)TableLayoutKind.PerPeriodInstance}}))
+                                               OR ({5} = CAST(1 AS bit) AND td.LayoutKind = {{(byte)TableLayoutKind.MonthsInColumns}}))
                                          JOIN cfg.FormulaDef AS f ON f.TableDefId = td.Id AND f.IsDeleted = 0
                                          JOIN cfg.RegistryUse AS u ON u.SourceKind = 0 AND u.SourceId = f.Id
                                          JOIN cfg.RegistryDef AS rd ON rd.Id = u.RegistryDefId AND rd.DataChangedAt > st.ApprovedAt
                                          LEFT JOIN cfg.ColumnDef AS c ON c.Id = f.ColumnDefId
                                          JOIN doc.TableRow AS tr WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
                                            ON tr.PeriodKey = ti.PeriodKey AND tr.TableInstanceId = ti.Id AND tr.IsDeleted = 0
+                                          AND (k.PeriodKey = st.PeriodKey OR c.Id IS NULL OR {{IsCommon("c")}})
                                           AND (tr.RowDefId IS NOT NULL OR st.ApprovedRowMark IS NULL OR tr.Id <= st.ApprovedRowMark)
                                          JOIN doc.CellValue AS cv WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
                                            ON cv.PeriodKey = tr.PeriodKey AND cv.TableRowId = tr.Id AND cv.IsCalculated = 1
                                           AND (f.ColumnDefId IS NULL OR cv.ColumnDefId = f.ColumnDefId)
                                          LEFT JOIN cfg.ColumnDef AS cc ON f.ColumnDefId IS NULL AND cc.Id = cv.ColumnDefId
-                                        WHERE (k.PeriodKey = st.PeriodKey
-                                               OR (COALESCE(c.IsMonthColumn, cc.IsMonthColumn) = 0
-                                                   AND ((v.Layout = {{(byte)TemplateLayout.YearWithMonthColumns}}
-                                                         AND td.LayoutKind IN ({{(byte)TableLayoutKind.MonthsInColumns}}, {{(byte)TableLayoutKind.PerPeriodInstance}}))
-                                                        OR ({5} = CAST(1 AS bit) AND td.LayoutKind = {{(byte)TableLayoutKind.MonthsInColumns}}
-                                                            AND COALESCE(c.DataType, cc.DataType) NOT IN ({{(byte)CellDataType.Formula}}, {{(byte)CellDataType.Calculated}})))))
+                                        WHERE (k.PeriodKey = st.PeriodKey OR c.Id IS NOT NULL OR {{IsCommon("cc")}})
                                           AND (ti.SheetCopyId = st.SheetCopyId OR (ti.SheetCopyId IS NULL AND st.SheetCopyId IS NULL)))
                         OPTION (FORCE ORDER, LOOP JOIN);
                     END;
