@@ -117,6 +117,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "G10: the submitted sheets a run has changed, the original and each copy with its own state and its own entry (SheetCopyId in the key)",
         ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.PermitRows.cs"] = "OriginalOnly",
+        ["src/Ecr.Infrastructure/Jobs/MaterializationScheduler.Windows.cs"] = "originals only (SheetCopyId IS NULL): row windows are not read into a copy",
         ["src/Ecr.Infrastructure/Jobs/MaterializeCollectedDataJob.SharedValues.cs"] = "OriginalOnly",
         ["src/Ecr.Infrastructure/Jobs/SourceCascadePendingGate.cs"] =
             "огляд b11 №3: обраний документ-джерело зв'язки за рік — лише екземпляри оригіналу (SheetCopyId = NULL), як DocumentSourceStore",

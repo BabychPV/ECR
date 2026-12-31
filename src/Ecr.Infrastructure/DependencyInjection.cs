@@ -264,6 +264,8 @@ public static class DependencyInjection
         services.AddScoped<IProjectRolloverStore, ProjectRolloverStore>();   // project-window (етап 5)
         services.AddScoped<IProjectRolloverRecipientStore, Notifications.ProjectRolloverRecipientStore>(); // етап 6
         services.AddScoped<IPermitTaskStore, PermitTaskStore>(); // F295: "My tasks"
+        services.AddSingleton<Catalogue.SystemCatalogueCache>(); // F400: what the system has
+        services.AddScoped<ISystemCatalogueStore, Catalogue.SystemCatalogueStore>();
         services.AddScoped<IMyProjectTasksStore, MyProjectTasksStore>(); // етап 6: «Мої завдання»
         services.AddScoped<IArchiveNoticeStore, Notifications.ArchiveNoticeStore>(); // етап 7, порція 2 (P2)
         services.AddScoped<IDocumentDeletionStore, DocumentDeletionStore>();

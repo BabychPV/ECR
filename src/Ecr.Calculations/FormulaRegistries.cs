@@ -106,5 +106,11 @@ internal sealed class TrackedRegistries(IRegistrySnapshot inner, Action<string?>
     public bool IsOwnerField(string registryCode, string fieldCode) => inner.IsOwnerField(registryCode, fieldCode);
 
     /// <inheritdoc />
+    public string? TargetOf(string registryCode, string fieldCode) => inner.TargetOf(registryCode, fieldCode);
+
+    /// <inheritdoc />
+    public IReadOnlyList<RegistryHidden> HiddenPartsOf(long ownerId) => inner.HiddenPartsOf(ownerId);
+
+    /// <inheritdoc />
     public IRegistryReasons? Reasons => inner.Reasons;
 }

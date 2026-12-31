@@ -143,6 +143,16 @@ public interface IRegistrySnapshot
     /// <param name="fieldCode">Code of the field.</param>
     public bool IsOwnerField(string registryCode, string fieldCode) => false;
 
+    /// <summary>The registry a link points to.</summary>
+    /// <param name="registryCode">Code of the registry of the rows.</param>
+    /// <param name="fieldCode">Code of the field.</param>
+    /// <returns><c>null</c> - not a link, or its registry is not in the snapshot.</returns>
+    public string? TargetOf(string registryCode, string fieldCode) => null;
+
+    /// <summary>The parts of an entry that are not in the snapshot.</summary>
+    /// <param name="ownerId">Owner.</param>
+    public IReadOnlyList<RegistryHidden> HiddenPartsOf(long ownerId) => [];
+
     /// <summary>Who listens to the reasons; <c>null</c> - nobody (formulas of cells, rules of registries): the answers are as they always were.</summary>
     public IRegistryReasons? Reasons => null;
 }
