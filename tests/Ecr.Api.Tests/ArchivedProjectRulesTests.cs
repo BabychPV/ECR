@@ -225,6 +225,10 @@ public sealed class ArchivedProjectRulesTests(SqlServerFixture sql)
 
         await db.SaveChangesAsync().ConfigureAwait(false);
 
+        // While the window after its year is open, a project is told of its months first (D-204): the year of this one is not over.
+        await db.Projects.Where(p => p.Id == document.ProjectId)
+            .ExecuteUpdateAsync(p => p.SetProperty(x => x.PeriodEnd, new DateOnly(2099, 12, 31))).ConfigureAwait(false);
+
         return (document, userName, project.Periods[0].Id, project.Code);
     }
 }

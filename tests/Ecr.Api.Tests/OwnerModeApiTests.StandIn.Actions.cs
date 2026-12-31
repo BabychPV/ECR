@@ -113,7 +113,7 @@ public sealed partial class OwnerModeApiTests
         using var supervisor = await SignedInAsync(app, s.Supervisor).ConfigureAwait(true);
         using var other = await SignedInAsync(app, s.OtherAuthor).ConfigureAwait(true);
         using var stranger = await SignedInAsync(app, s.Executor).ConfigureAwait(true);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = SiteToday();
         await RefusedAsync(
             await SetAsync(admin, s, today, today.AddDays(3)).ConfigureAwait(true), HttpStatusCode.UnprocessableEntity, "err.ECR-DOC-0422.standInNotHere")
             .ConfigureAwait(true);
@@ -182,7 +182,7 @@ public sealed partial class OwnerModeApiTests
         using var app = new EcrApiFactory(sql);
         using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
         Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = SiteToday();
         await using (var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext())
         {
             if (what == "accountOff")
@@ -224,7 +224,7 @@ public sealed partial class OwnerModeApiTests
         using var admin = await SignedInAsync(app, s.Admin).ConfigureAwait(true);
         using var person = await SignedInAsync(app, s.Executor).ConfigureAwait(true);
         Assert.Equal(HttpStatusCode.OK, (await SetModeAsync(admin, s, "OwnerScoped").ConfigureAwait(true)).StatusCode);
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = SiteToday();
         await JsonAsync(await SetAsync(admin, s, today.AddDays(-1), today.AddDays(1), who: s.Executor).ConfigureAwait(true), HttpStatusCode.OK, app)
             .ConfigureAwait(true);
         await JsonAsync(await SetAsync(admin, s, today.AddDays(5), today.AddDays(9)).ConfigureAwait(true), HttpStatusCode.OK, app).ConfigureAwait(true);

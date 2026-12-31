@@ -161,7 +161,7 @@ public sealed partial class OwnerModeApiTests
     /// <summary>A person works in the documents of the owner (none named - in all), from yesterday till tomorrow.</summary>
     private async Task<int> StandInAsync(Scenario s, bool mayApprove, Person? who = null, params long[] documents)
     {
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = SiteToday();
         var entry = OwnerStandIn.Create(
             s.ProjectId, s.Owner.Id, (who ?? s.OtherAuthor).Id,
             new OwnerStandInTerms(today.AddDays(-1), today.AddDays(1), documents.Length == 0 ? null : documents, mayApprove),
