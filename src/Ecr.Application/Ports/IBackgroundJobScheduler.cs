@@ -338,6 +338,31 @@ public interface IBackgroundJobScheduler
     public Task<int?> GetCreatedByUserIdAsync(string jobId, CancellationToken ct);
 
     /// <summary>
+    /// Records that a person asked for this job (a button, F9, a menu): "My tasks" shows it to them with its result, whoever queued it first.
+    /// </summary>
+    /// <param name="jobId">The job the request got: queued by it, joined by it, or already running.</param>
+    /// <param name="userId">Who asked; <c>null</c> - nobody signed in, nothing is recorded.</param>
+    /// <param name="ct">Cancellation; the caller that has gone does not take the record back.</param>
+    /// <remarks>
+    /// Called right after the job was queued, in the same transaction where the caller has one. Without one a service that dies in between
+    /// leaves a job that its author sees while it waits, runs or has failed, but not once it has succeeded.
+    /// Asked again it changes nothing. What the system queues after a save does not call it.
+    /// </remarks>
+    public Task MarkAskedAsync(string jobId, int? userId, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>Whoever asked for the running job has asked for the one it queues to do the work.</summary>
+    /// <param name="fromJobId">The running job.</param>
+    /// <param name="toJobId">The job it has queued.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task PassRequestsOnAsync(string fromJobId, string toJobId, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>Whether the person asked for this job (<see cref="MarkAskedAsync"/>).</summary>
+    /// <param name="jobId">The job.</param>
+    /// <param name="userId">The person.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<bool> WasAskedByAsync(string jobId, int userId, CancellationToken ct) => Task.FromResult(false);
+
+    /// <summary>
     /// ✎ Аудит BL-4: payload задачі (JSON) — те, що виконається після ручного перезапуску; <c>null</c> — невідомо
     /// (задачі немає, деталь не пережила перезапуск сервера, планувальник не вміє).
     /// </summary>
@@ -375,7 +400,7 @@ public interface IBackgroundJobScheduler
 /// </param>
 /// <param name="JobCode">Код (тип) задачі; <c>null</c> — будь-який.</param>
 /// <param name="CreatedByUserId">
-/// Job author; <c>null</c> — jobs of all authors.
+/// Whose jobs: queued in the name of this person or asked for by them (<see cref="IBackgroundJobScheduler.MarkAskedAsync"/>); <c>null</c> — jobs of all.
 /// <para>
 /// ⛔ The value is taken EXCLUSIVELY from <c>ICurrentUser</c> in the handler
 /// (<c>ListJobsHandler</c>) and NEVER from the request. This is an access boundary, not
@@ -385,7 +410,9 @@ public interface IBackgroundJobScheduler
 /// </para>
 /// </param>
 /// <param name="HideRoutine">
-/// <c>true</c> — without SUCCESSFUL cascade formula recalculations (<c>IFormulaRecalculationJob</c>).
+/// <c>true</c> — without what nobody asked for. Together with <paramref name="CreatedByUserId"/>: everything the person asked for, and of what the
+/// system queued in their name only what waits, runs or has failed. Alone: without SUCCESSFUL cascade formula recalculations
+/// (<c>IFormulaRecalculationJob</c>).
 /// <para>
 /// ⛔ F4-01 (audit-9): кожне автозбереження, що прийшло після старту попереднього прогону, дає новий
 /// рядок перерахунку формул. Перелік обрізається стелею ДО будь-якого клієнтського фільтра, тож
@@ -681,6 +708,10 @@ public interface IJobProgress
 /// There is a whole reason, but the reader does not see everything in the document of the job, and the reason may name
 /// such a sheet; <c>null</c> - nothing is withheld.
 /// </param>
+/// <param name="WaitsForPerson">
+/// The service does not start this failed job again by itself, because its process has ended too often while it ran. It is kept until a person
+/// starts it again or cancels it; <c>null</c> - any other job.
+/// </param>
 public sealed record JobStatus(
     string JobId,
     string State,
@@ -703,7 +734,8 @@ public sealed record JobStatus(
     int? QueuePosition = null,
     DateTime? EstimatedStartAt = null,
     string? ErrorDetails = null,
-    bool? ErrorDetailsWithheld = null);
+    bool? ErrorDetailsWithheld = null,
+    bool? WaitsForPerson = null);
 
 /// <summary>Ідентифікатор поточної задачі; його несе канал прогресу воркера.</summary>
 /// <remarks>Потрібен задачі, що розкладає роботу на дочірні, щоб позначити їх своїм <c>JobId</c>.</remarks>

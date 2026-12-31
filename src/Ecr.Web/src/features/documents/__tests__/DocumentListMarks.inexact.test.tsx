@@ -13,6 +13,13 @@ const base = { errorCount: 24, warningCount: 25, modifiedAt: '2026-01-20T09:00:0
 
 afterEach(cleanup);
 
+/** What a person reads: without the style sheet that the provider puts beside it. */
+function textOf(container: HTMLElement): string {
+  const copy = container.cloneNode(true) as HTMLElement;
+  copy.querySelectorAll('style').forEach((sheet) => sheet.remove());
+  return copy.textContent ?? '';
+}
+
 function show(document: Parameters<typeof DocumentIssues>[0]['document']): { number: string; words: string | null; hint: string; all: string } {
   const { container } = render(
     <MantineProvider>
@@ -24,7 +31,7 @@ function show(document: Parameters<typeof DocumentIssues>[0]['document']): { num
     number: container.querySelector('[data-issue-count]')?.textContent ?? '',
     words: container.querySelector('[data-issues-inexact]')?.textContent ?? null,
     hint: globalThis.document.getElementById(id)?.textContent ?? '',
-    all: container.textContent ?? '',
+    all: textOf(container),
   };
 }
 
@@ -53,12 +60,43 @@ describe('F85: a number of issues that is not exact', () => {
   });
 });
 
+describe('F385: the mark says what it counts', () => {
+  const card = (document: Parameters<typeof DocumentIssues>[0]['document']): string =>
+    textOf(
+      render(
+        <MantineProvider>
+          <DocumentIssues document={document} card />
+        </MantineProvider>,
+      ).container,
+    );
+
+  it('a number with words beside it is named: "2 more in the document" read as two more', () => {
+    expect(show({ ...base, issuesAtLeast: true, sourceChangedPeriods: [202601] }).all).toMatch(/^⟦documents\.issuesLabel⟧49·⟦documents\.issuesMoreInDocument⟧/);
+    expect(show({ ...base, issuesAtLeast: true }).all).toMatch(/^⟦documents\.issuesLabel⟧49·⟦documents\.issuesNeedCheck⟧/);
+  });
+
+  it('a card has no heading above the number, so it is always named', () => {
+    expect(card({ ...base, issuesAtLeast: false })).toMatch(/^⟦documents\.issuesLabel⟧49/);
+  });
+
+  it('a card says why there is no number, not a lone dash', () => {
+    const unknown = { ...base, errorCount: null, warningCount: null };
+    expect(card({ ...unknown, resultsStaleUndetermined: 'PartiallyHidden' })).toMatch(/^⟦documents\.board\.issuesHidden⟧/);
+    cleanup();
+    expect(card(unknown)).toMatch(/^⟦documents\.board\.issuesNotChecked⟧/);
+  });
+
+  it('a card of a checked document without issues has no mark', () => {
+    expect(card({ ...base, errorCount: 0, warningCount: 0, issuesAtLeast: false })).toBe('');
+  });
+});
+
 describe('F85: the texts', () => {
-  const rows = [...readSeedSql().matchAll(/\(N'(documents\.[A-Za-z]+)',\s*N'(en|ru|kz)',\s*N'((?:[^']|'')*)'(?:,\s*[01])?\)/g)];
+  const rows = [...readSeedSql().matchAll(/\(N'(documents\.[A-Za-z.]+)',\s*N'(en|ru|kz)',\s*N'((?:[^']|'')*)'(?:,\s*[01])?\)/g)];
   const text = (key: string, lang: string): string | undefined => rows.find((row) => row[1] === key && row[2] === lang)?.[3];
 
   it.each(['en', 'ru', 'kz'])('%s: every text is there, and the hint names the button that checks again', (lang) => {
-    for (const key of ['issuesNeedCheck', 'issuesMoreInDocument', 'summaryWithIssuesHint']) {
+    for (const key of ['issuesNeedCheck', 'issuesMoreInDocument', 'summaryWithIssuesHint', 'issuesLabel', 'board.issuesHidden', 'board.issuesNotChecked']) {
       expect(text(`documents.${key}`, lang), key).toBeTruthy();
     }
     expect(text('documents.issuesMoreInDocumentHint', lang)).toContain('{months}');

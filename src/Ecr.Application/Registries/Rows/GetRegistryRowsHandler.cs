@@ -297,6 +297,7 @@ public sealed class GetRegistryRowsHandler(
         var referenced = slice.Referenced.GroupBy(e => e.Id).ToDictionary(g => g.Key, g => g.First());
 
         return page
+            .Select(slice.OfVersion)
             .Select(e => new RegistryRowDto(
                 e.Id,
                 e.Code,

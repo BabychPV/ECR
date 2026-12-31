@@ -83,6 +83,7 @@ public sealed class SyncSourceEventsHandler(
                     sourceEntityId, ConfirmRemoval: confirmRemoval, ConfirmedRemovals: confirmRemoval ? confirmations : null),
                 ct,
                 currentUser.UserId)
+            .AskedByAsync(jobs, currentUser.UserId, ct)
             .ConfigureAwait(false);
 
         if (confirmRemoval)
@@ -104,7 +105,7 @@ public sealed class SyncSourceEventsHandler(
                             sourceEntityId,
                             entity = entity.Code,
                             jobId,
-                            maps = confirmations.Select(c => new { mapId = c.MapId, candidates = c.Candidates }),
+                            maps = confirmations.Select(c => new { mapId = c.MapId, candidates = c.Candidates, rows = c.Rows }),
                         }),
                     IntegrationConfigAudit.Reason(
                         "integrationAudit.sourceEventRemovalConfirmed", ("entity", entity.Code), ("job", jobId)),
@@ -127,7 +128,8 @@ public sealed class SyncSourceEventsHandler(
             return [];
         }
 
-        if (input.Count > SourceEventSyncOutcome.MaxConfirmations || input.Any(c => c is null || c.MapId <= 0 || c.Candidates <= 0))
+        if (input.Count > SourceEventSyncOutcome.MaxConfirmations
+            || input.Any(c => c is null || c.MapId <= 0 || c.Candidates <= 0 || c.Rows?.Length > SourceEventSyncOutcome.RowsLength))
         {
             throw new BusinessRuleException(
                 "ECR-INT-0422",

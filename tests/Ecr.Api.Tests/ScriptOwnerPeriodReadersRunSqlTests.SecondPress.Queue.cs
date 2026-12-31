@@ -143,8 +143,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         Assert.True(
             beside.Commands.Count <= alone.Commands.Count,
             $"{alone.Commands.Count} commands with 1 document, {beside.Commands.Count} with {Documents}");
-        var allowed = alone.Pages + PagesOfChance + ((Documents - 1L) * alone.PagesPerDocument);
-        Assert.True(beside.Pages <= allowed, $"{alone.Pages} pages with 1 document, {beside.Pages} with {Documents}, allowed {allowed}");
+        var allowed = alone.WorkPages + PagesOfChance + ((Documents - 1L) * alone.PagesPerDocument);
+        Assert.True(beside.WorkPages <= allowed, $"the plans read {alone.WorkPages} pages with 1 document, {beside.WorkPages} with {Documents}, allowed {allowed}");
     }
 
     private async Task<Cost> CostOfPassesAsync(int documents)

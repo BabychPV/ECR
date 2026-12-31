@@ -18,7 +18,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// today (<c>ApprovedMonthMarks</c>).
 /// </content>
 /// <remarks>
-/// A mark too many: a new number that turns out the same, a copy of a sheet (its months count as those of the original), a mark that is there already.
+/// A mark too many: a new number that turns out the same, an approved cell that holds no number, a copy of a sheet (its months count as those of the
+/// original), a mark that is there already.
 /// </remarks>
 internal static partial class ApprovedReadsMark
 {
@@ -363,7 +364,8 @@ internal static partial class ApprovedReadsMark
                     var sameMonth = changed.MonthsOfReader(cell, dependency: null);
                     foreach (var total in _totals[source.Id])
                     {
-                        changed.Calculate(total, sameMonth.Written, sameMonth.Kept);
+                        var (inMonths, held) = changed.MonthsInto(total.ColumnDefId, source, sameMonth);
+                        changed.Calculate(total, inMonths, held);
                     }
 
                     foreach (var read in readers[source.Id].Where(d => d.ReadsColumn(cell.ColumnDefId)
@@ -373,9 +375,10 @@ internal static partial class ApprovedReadsMark
                         var table = _tables[formula.TableDefId];
                         var ownRow = read is { RowKey: null, FilterJson: null } && table.Id == source.Id;
                         var row = FormulaOutputs.RowKeyOf(table, formula) ?? (ownRow ? cell.RowKey : null);
-                        var (written, kept) = changed.MonthsOfReader(cell, read);
+                        var months = changed.MonthsOfReader(cell, read);
                         foreach (var column in table.Columns.Where(c => !c.IsDeleted && (formula.ColumnDefId is null || formula.ColumnDefId == c.Id)))
                         {
+                            var (written, kept) = changed.MonthsInto(column.Id, source, months);
                             changed.Calculate(new MovedCells(column.Id, row), written, kept);
                         }
                     }
@@ -387,6 +390,7 @@ internal static partial class ApprovedReadsMark
                 }
 
                 var version = await ReadsOfAsync(move.TargetVersionId, documentId, ct).ConfigureAwait(false);
+                await LoadReadersOfMonthsAsync(move.TargetVersionId, version, ct).ConfigureAwait(false);
                 var reach = await ReachAsync(_runtime, _edges, version, [.. changed.Written.Keys.Select(c => c.ColumnDefId)], ct).ConfigureAwait(false);
                 foreach (var column in reach?.Columns ?? [])
                 {
@@ -456,12 +460,13 @@ internal static partial class ApprovedReadsMark
             var written = changed.Written.Where(c => !late.Contains(c.Key.ColumnDefId))
                 .Select(c => (Own: OwnColumn(versionId, c.Key.ColumnDefId), c.Key.ColumnDefId, c.Key.RowKey, Months: c.Value))
                 .Where(c => c.Own is not null)
+                .Select(c => (c.Own, c.ColumnDefId, c.RowKey, c.Months, ByMonth: TableByMonth(versionId, c.Own!.Value, c.ColumnDefId) is not null))
                 .ToList();
             foreach (var cell in written)
             {
                 if (_formulas[versionId].Of(sheet, cell.Own!.Value) is { } read
-                    && (Reads(read, page, typed: false, cell.Months, cell.RowKey)
-                        || (_typedGone.Contains(cell.ColumnDefId) && Reads(read, page, typed: true, cell.Months, cell.RowKey))))
+                    && (Reads(read, page, typed: false, cell.Months, cell.RowKey, cell.ByMonth)
+                        || (_typedGone.Contains(cell.ColumnDefId) && Reads(read, page, typed: true, cell.Months, cell.RowKey, cell.ByMonth))))
                 {
                     return true;
                 }
@@ -469,22 +474,62 @@ internal static partial class ApprovedReadsMark
 
             // No methodology calculates a copy.
             return approval.SheetCopyId is null && _bound.Contains(versionId)
-                   && await ReadsByMethodologyAsync(approval, versionId, sheet, month, [.. written.Select(c => (c.Own!.Value, c.Months))], ct)
+                   && await ReadsByMethodologyAsync(approval, versionId, sheet, month, [.. written.Select(c => (c.Own!.Value, c.ColumnDefId, c.Months))], ct)
                        .ConfigureAwait(false);
         }
 
-        private static bool Reads(ColumnRead read, ReaderPage page, bool typed, int months, string? rowKey)
-            => (read.Months(page, typed) & months) != 0 && (rowKey is null || read.RowsOf(page, typed) is not { } rows || rows.Contains(rowKey));
+        private static bool Reads(ColumnRead read, ReaderPage page, bool typed, int months, string? rowKey, bool byMonth)
+            => (read.Months(page, typed, byMonth) & months) != 0
+               && (rowKey is null || read.RowsOf(page, typed, byMonth) is not { } rows || rows.Contains(rowKey));
+
+        /// <summary>
+        /// The table of a changed column in the version of an approved month, if each month has rows of its own in it both there and in the version the change is
+        /// made in (<see cref="KeepsRowsByMonth"/>, as <see cref="SameColumns.ByMonth"/>); <c>null</c> - otherwise.
+        /// </summary>
+        private TableDef? TableByMonth(int versionId, int own, int columnDefId)
+            => KeepsRowsByMonth(_columns[columnDefId].Table, _target.YearLayout)
+               && _snapshots[versionId].ColumnsById.TryGetValue(own, out var column)
+               && _snapshots[versionId].Sheets.SelectMany(s => s.Tables).First(t => t.Id == column.TableDefId) is var table
+               && KeepsRowsByMonth(table, _snapshots[versionId].YearLayout)
+                ? table
+                : null;
+
+        /// <summary>
+        /// Where a table has rows of each month, every changed column is asked for by itself. All tables and scripts are asked for at once before that, else each
+        /// of them would cost commands of its own.
+        /// </summary>
+        private async Task LoadReadersOfMonthsAsync(int versionId, VersionReads version, CancellationToken ct)
+        {
+            if (version.Tables.Exists(t => KeepsRowsByMonth(t, _snapshots[versionId].YearLayout)))
+            {
+                await LoadReadersAsync(_runtime, version, ct).ConfigureAwait(false);
+            }
+        }
 
         /// <summary>As the comparison after the move: an earlier month, another sheet of the same one, rows of other months, a later month the script may name.</summary>
         private async Task<bool> ReadsByMethodologyAsync(
-            PlannedApproval approval, int versionId, int sheet, int month, List<(int Column, int Months)> written, CancellationToken ct)
+            PlannedApproval approval, int versionId, int sheet, int month, List<(int Column, int ColumnDefId, int Months)> written, CancellationToken ct)
         {
             var version = await ReadsOfAsync(versionId, approval.DocumentId, ct).ConfigureAwait(false);
             var ownTables = version.Tables.Where(t => t.SheetDefId == sheet).Select(t => t.Id).ToHashSet();
             var tables = version.Columns.ToDictionary(c => c.Id, c => c.TableDefId);
             var now = 1 << month;
-            var known = written.Where(c => tables.ContainsKey(c.Column)).ToList();
+            var target = TargetOf(approval, versionId, sheet, null);
+            var known = new List<(int Column, int Months)>();
+            await LoadReadersOfMonthsAsync(versionId, version, ct).ConfigureAwait(false);
+
+            // By column: a table with a formula for each row has a cell for each, and a script takes the column.
+            foreach (var cells in written.Where(c => tables.ContainsKey(c.Column)).GroupBy(c => c.Column))
+            {
+                var months = cells.Aggregate(0, (all, cell) => all | cell.Months);
+                var table = (months & ~now) != 0 ? TableByMonth(versionId, cells.Key, cells.First().ColumnDefId) : null;
+
+                // A row that only its own month has: the number counts where that month is the approved one.
+                var ownMonth = table is not null
+                               && !await SeesOtherMonthsAsync(_runtime, _edges, version, _formulas[versionId], target, table, [cells.Key], ct).ConfigureAwait(false);
+                known.Add((cells.Key, ownMonth ? months & now : months));
+            }
+
             var before = known.Where(c => (c.Months & (now - 1)) != 0 || ((c.Months & now) != 0 && !ownTables.Contains(tables[c.Column])))
                 .Select(c => c.Column).ToHashSet();
             if (before.Count > 0
@@ -500,8 +545,7 @@ internal static partial class ApprovedReadsMark
                 return true;
             }
 
-            var target = TargetOf(approval, versionId, sheet, null);
-            foreach (var (column, months) in known.Where(c => c.Months >> (month + 1) != 0).DistinctBy(c => c.Column))
+            foreach (var (column, months) in known.Where(c => c.Months >> (month + 1) != 0))
             {
                 if ((await LaterAsync(db, _runtime, _edges, version, target, column, ct).ConfigureAwait(false) & months) != 0)
                 {
@@ -585,16 +629,16 @@ internal static partial class ApprovedReadsMark
             }
 
             // What all months share stays while one of them is approved (SharedNumberLocks): it would be another number today, in the month that keeps it.
-            var isShared = ofYear && !months.HasCopy && !at.Column.IsMonthColumn;
+            var isShared = IsShared(at, months);
             var isTotal = isShared && totals.IsRead(cell.ColumnDefId, cell.RowKey);
             var isKept = isShared && !isTotal && months.Approved != 0;
-            Add(Written, cell, isKept ? 0 : RecordsOf(at.Column, months, months.Open & written));
+            Add(Written, cell, isKept ? 0 : RecordsOf(at, months, months.Open & written));
             if (isTotal)
             {
                 return;
             }
 
-            Add(Kept, cell, isKept ? pass & (1 << first) & ((written | kept) == 0 ? 0 : ~0) : RecordsOf(at.Column, months, months.Approved & pass & kept));
+            Add(Kept, cell, isKept ? pass & (1 << first) & ((written | kept) == 0 ? 0 : ~0) : RecordsOf(at, months, months.Approved & pass & kept));
         }
 
         /// <summary>The number of the cell goes: only where nobody has signed it.</summary>
@@ -602,9 +646,9 @@ internal static partial class ApprovedReadsMark
         {
             // What all months share stays while one of them is signed or closed.
             if (columns.TryGetValue(cell.ColumnDefId, out var at) && sheets.TryGetValue(at.Table.SheetDefId, out var months)
-                && (!ofYear || months.HasCopy || at.Column.IsMonthColumn || ((months.Approved | months.Closed) == 0 && months.Working == months.Open)))
+                && (!IsShared(at, months) || ((months.Approved | months.Closed) == 0 && months.Working == months.Open)))
             {
-                Add(Written, cell, RecordsOf(at.Column, months, months.Working));
+                Add(Written, cell, RecordsOf(at, months, months.Working));
             }
         }
 
@@ -613,7 +657,7 @@ internal static partial class ApprovedReadsMark
         {
             if (columns.TryGetValue(columnDefId, out var at) && sheets.TryGetValue(at.Table.SheetDefId, out var months))
             {
-                Add(Written, new MovedCells(columnDefId, null), RecordsOf(at.Column, months, months.Open));
+                Add(Written, new MovedCells(columnDefId, null), RecordsOf(at, months, months.Open));
             }
         }
 
@@ -623,14 +667,15 @@ internal static partial class ApprovedReadsMark
         public (int Written, int Kept) MonthsOfReader(MovedCells cell, FormulaDependency? dependency)
         {
             var (written, kept) = (Written.GetValueOrDefault(cell), Kept.GetValueOrDefault(cell));
+            var oneForAll = ofYear && !KeepsRowsByMonth(columns[cell.ColumnDefId].Table, ofYear);
             if (dependency?.PeriodOffset is null or 0)
             {
                 // A year table shows all months on every page, and the months of its columns are told apart by the columns.
-                var months = ofYear && written != 0 ? ~0 : written;
+                var months = oneForAll && written != 0 ? ~0 : written;
                 return (months, months | kept);
             }
 
-            if (ofYear)
+            if (oneForAll)
             {
                 return written != 0 ? (~0, ~0) : (0, 0);
             }
@@ -650,16 +695,45 @@ internal static partial class ApprovedReadsMark
             return (readers, readers);
         }
 
-        /// <summary>The months whose records name the cell: in a year a column of a month belongs to that month, one of no month to the first.</summary>
-        private int RecordsOf(ColumnDef column, SheetMonths months, int inMonths)
+        /// <summary>
+        /// The months of <see cref="MonthsOfReader"/> for a column that is filled. What all months share is calculated with the first month alone, so of a table
+        /// where each month has rows of its own it takes the rows of the first one: it is another number if those are, and then in every month.
+        /// </summary>
+        /// <param name="columnDefId">The column that is filled.</param>
+        /// <param name="source">The table that is read.</param>
+        /// <param name="months">The months.</param>
+        public (int Written, int Kept) MonthsInto(int columnDefId, TableDef source, (int Written, int Kept) months)
         {
-            var ofPages = !ofYear || months.HasCopy ? inMonths : 0;
-            if (!ofYear || inMonths == 0)
+            if (!KeepsRowsByMonth(source, ofYear) || !columns.TryGetValue(columnDefId, out var at)
+                || at.Column.IsMonthColumn || KeepsRowsByMonth(at.Table, ofYear))
+            {
+                return months;
+            }
+
+            // A copy of the sheet has the number in every month.
+            var hasCopy = sheets.GetValueOrDefault(at.Table.SheetDefId).HasCopy;
+            int Into(int inMonths) => (inMonths & (1 << first)) != 0 ? ~0 : hasCopy ? inMonths : 0;
+            return (Into(months.Written), Into(months.Kept));
+        }
+
+        /// <summary>All months of the year have one number in the cell.</summary>
+        private bool IsShared((ColumnDef Column, TableDef Table) at, SheetMonths months)
+            => ofYear && !months.HasCopy && !at.Column.IsMonthColumn && !KeepsRowsByMonth(at.Table, ofYear);
+
+        /// <summary>
+        /// The months whose records name the cell: in a year a column of a month belongs to that month, one of no month to the first. Where each month has rows of
+        /// its own, every number is of the month it stands in.
+        /// </summary>
+        private int RecordsOf((ColumnDef Column, TableDef Table) at, SheetMonths months, int inMonths)
+        {
+            var byMonth = !ofYear || KeepsRowsByMonth(at.Table, ofYear);
+            var ofPages = byMonth || months.HasCopy ? inMonths : 0;
+            if (byMonth || inMonths == 0)
             {
                 return ofPages;
             }
 
-            return ofPages | (column is { IsMonthColumn: true, MonthNumber: { } month } ? inMonths & (1 << month) : 1 << first);
+            return ofPages | (at.Column is { IsMonthColumn: true, MonthNumber: { } month } ? inMonths & (1 << month) : 1 << first);
         }
 
         private void Add(Dictionary<MovedCells, int> to, MovedCells cell, int months)

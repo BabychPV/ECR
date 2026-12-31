@@ -44,6 +44,7 @@ function compare(patch: Partial<DocumentCompare>): DocumentCompare {
     removedRows: [],
     truncated: false,
     headerChanges: [],
+    mayMissRows: false,
     ...patch,
   };
 }

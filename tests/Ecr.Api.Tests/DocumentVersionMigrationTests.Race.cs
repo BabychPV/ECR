@@ -110,7 +110,7 @@ public sealed partial class DocumentVersionMigrationTests
     /// Чекає, доки запит завершиться або хтось стане в чергу на блокування структури
     /// документа; <c>true</c> — друге.
     /// </summary>
-    private async Task<bool> WaitUntilBlockedOrDoneAsync(Task patch)
+    internal async Task<bool> WaitUntilBlockedOrDoneAsync(Task patch)
     {
         var deadline = DateTime.UtcNow.AddSeconds(30);
         while (DateTime.UtcNow < deadline)
@@ -142,7 +142,7 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>Проєкт активний, період відкритий — комірки можна правити.</summary>
-    private async Task OpenForEditingAsync(Scenario s)
+    internal async Task OpenForEditingAsync(Scenario s)
     {
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         var now = DateTime.UtcNow;
@@ -160,7 +160,7 @@ public sealed partial class DocumentVersionMigrationTests
         await db.SaveChangesAsync().ConfigureAwait(false);
     }
 
-    private static async Task<string> RowVersionAsync(HttpClient client, Scenario s, string rowKey)
+    internal static async Task<string> RowVersionAsync(HttpClient client, Scenario s, string rowKey)
     {
         var response = await client.GetAsync(new Uri(
             $"/api/v1/documents/{s.Doc.DocumentId.ToString(CultureInfo.InvariantCulture)}/tables/{s.Doc.TableInstanceId.ToString(CultureInfo.InvariantCulture)}",
@@ -173,7 +173,7 @@ public sealed partial class DocumentVersionMigrationTests
             .GetProperty("rowVersion").GetString()!;
     }
 
-    private static async Task<HttpClient> SignedInAsync(
+    internal static async Task<HttpClient> SignedInAsync(
         WebApplicationFactory<Program> app, string userName, EcrApiFactory errors)
     {
         var client = app.CreateClient();
@@ -186,7 +186,7 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>Точка зупинки переносу перед <c>ApplyAsync</c>.</summary>
-    private sealed class ApplyPause
+    internal sealed class ApplyPause
     {
         public TaskCompletionSource Reached { get; } = new(TaskCreationOptions.RunContinuationsAsynchronously);
 
@@ -194,7 +194,7 @@ public sealed partial class DocumentVersionMigrationTests
     }
 
     /// <summary>Справжнє сховище переносу, що стоїть перед <c>ApplyAsync</c>, доки тест не відпустить.</summary>
-    private sealed class PausingMigrationStore(
+    internal sealed class PausingMigrationStore(
         IDocumentVersionMigrationStore inner, ApplyPause pause, Func<Task>? whileMoving = null, Func<Task>? beforeSwitch = null)
         : IDocumentVersionMigrationStore
     {

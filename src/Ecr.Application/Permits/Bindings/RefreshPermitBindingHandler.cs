@@ -461,5 +461,6 @@ public sealed class RefreshPermitBindingHandler(
                     instance.PeriodKey, instance.TableInstanceId),
             },
             ct,
-            createdByUserId: editorUserId);
+            createdByUserId: editorUserId)
+            .AskedByAsync(jobs, editorUserId, ct);
 }

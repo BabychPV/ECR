@@ -20,6 +20,9 @@ const OpenedPollMs = 60_000;
  */
 const ClosedStaleMs = 300_000;
 
+/** While the number is not known: the server has not finished its search, or the request has failed. The number comes by itself then. */
+const UnknownPollMs = 30_000;
+
 /** The right that opens the page of a permit, where the row leads. */
 const PermitPagePermission = 'Registry.View';
 
@@ -69,7 +72,12 @@ export function usePermitTasks(opened: boolean): { readonly mine: boolean; reado
       return exact;
     },
     enabled: mine && opened,
-    initialData: () => client.getQueryData<PermitTasks>(CountKey),
+    // ⛔ Not a part of the list: it would look like the whole.
+    initialData: () => {
+      const known = client.getQueryData<PermitTasks>(CountKey);
+
+      return known?.isPartial === true ? undefined : known;
+    },
     initialDataUpdatedAt: () => client.getQueryState(CountKey)?.dataUpdatedAt,
     refetchOnWindowFocus: true,
     refetchInterval: OpenedPollMs,
@@ -112,6 +120,7 @@ export function usePermitTaskCount(opened: boolean): UseQueryResult<PermitTasks>
     },
     enabled: mayRenewPermits(session.data) && !opened,
     refetchOnWindowFocus: true,
+    refetchInterval: ({ state }) => (state.status === 'error' || state.data?.isPartial === true ? UnknownPollMs : false),
     staleTime: ClosedStaleMs,
   });
 }

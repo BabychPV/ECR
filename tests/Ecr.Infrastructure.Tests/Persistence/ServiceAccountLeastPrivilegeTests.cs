@@ -151,12 +151,24 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
         {
             Assert.All(await new ReportDatasetStore(db).ViewRebuildsAsync(default), r => Assert.NotNull(r.RebuildingSince));
             Assert.NotEmpty(await new ReportDatasetStore(db).ViewRebuildsAsync(default));
-            _ = await new ReportDatasetViewGenerator(db).ViewStatesAsync(default);
+            _ = await Reporting.DatasetViewStates.ReadAsync(db);
         }
         finally
         {
             await db.Database.ExecuteSqlAsync($"DELETE FROM itg.JobProgress WHERE JobId = {id}");
         }
+    }
+
+    /// <summary>The cells of a permit type are put aside in temporary tables, which need no right of their own.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_uses_of_a_permit_type_are_read_by_the_service()
+    {
+        await database.ArrangeAsync();
+        await using var db = database.LowPrivContext();
+
+        Assert.Empty((await new PermitStore(db).FindTypePlacesAsync([int.MaxValue], null, default)).Places);
     }
 
     /// <summary>The names of month columns come from table functions of several statements: reading the database is enough for them.</summary>
@@ -279,6 +291,22 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
 
         Assert.Equal(ForeignKeyGuarantee.Trusted, guarantee);
         Assert.Equal("FK_TableRow_Instance", name);
+    }
+
+    /// <summary>The lock of a recalculation and the question whether it is still held need no right of their own.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-9.4")]
+    public async Task The_service_takes_the_lock_of_a_recalculation_and_asks_whether_it_is_held()
+    {
+        await using var db = database.LowPrivContext();
+
+        await using var held = await SqlDistributedLock.TryAcquireAsync(
+            db.Database.GetConnectionString()!, $"ecr:test:{Guid.NewGuid():N}", CancellationToken.None);
+
+        Assert.NotNull(held);
+        Assert.True(await held.IsHeldAsync(CancellationToken.None));
     }
 
     /// <summary>

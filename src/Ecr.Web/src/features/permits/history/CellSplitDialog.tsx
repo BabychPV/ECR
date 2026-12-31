@@ -23,6 +23,7 @@ import {
 } from './splitModel';
 import { changedSince, seenNow, storedParts, type SeenCell } from './splitConflict';
 import { SplitConflictNotice } from './SplitConflictNotice';
+import { useOpenedVersions } from './openedVersions';
 import type { SplitTarget } from './splitRequest';
 import { useSaveCellSplits } from './usePermitChanges';
 
@@ -35,6 +36,8 @@ export interface CellSplitDialogProps {
   readonly unit: string | null;
   /** The row version the grid holds (as `PATCH …/cells`); `null` — the row is not read yet, Save waits for it. */
   readonly baseVersion: string | null;
+  /** F381: version of the columns of the table under the window, as the page shows it now. */
+  readonly templateVersionId?: number | null | undefined;
   /** The raw month value the grid holds: the sum of the parts replaces it (as `expected` of `PATCH …/cells`). */
   readonly seen: unknown;
   /** The one number typed into the ordinary field of this month and refused by the server: it is not lost, part A starts with it. */
@@ -67,9 +70,10 @@ function shown(value: string): string {
  * left, puts the rest into the last empty part when asked, and is saved only when nothing is left - or when all the parts
  * were emptied, which removes the division.
  */
-export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, baseVersion, seen, refused = null, fromHeader = false, readError = null, onClose }: CellSplitDialogProps): JSX.Element {
+export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, baseVersion, templateVersionId, seen, refused = null, fromHeader = false, readError = null, onClose }: CellSplitDialogProps): JSX.Element {
   const save = useSaveCellSplits(target.documentId);
   const saveLoading = usePendingLoading(save.isPending);
+  const versions = useOpenedVersions(new Map([[target.tableInstanceId, templateVersionId]]));
   // What was typed, with the values the dialog showed when the typing began.
   const [typed, setTyped] = useState<{ readonly texts: readonly string[]; readonly seen: SeenCell } | null>(null);
 
@@ -119,12 +123,13 @@ export function CellSplitDialog({ target, mark, historyPending, rowLabel, unit, 
               parts: parsed,
               expected: { value: (shownThen.total ?? now.total)?.value ?? null },
               expectedParts: [...storedParts(shownThen.cell, parts.length)],
+              ...versions.of(target.tableInstanceId),
             },
           ],
         },
         named: refused === null || refusedNumber === null ? null : { tableInstanceId: target.tableInstanceId, edit: refused },
       },
-      { onSuccess: onClose },
+      { onSuccess: onClose, onError: versions.onRefused },
     );
   };
 

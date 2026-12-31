@@ -58,8 +58,8 @@ public static class DependencyInjection
             // падало б аж у SqlConnection із «ConnectionString property has
             // not been initialized» — без натяку, де саме шукати.
             throw new InvalidOperationException(
-                "Рядок підключення 'Ecr' не заданий. Він береться зі змінної оточення " +
-                "ECR_ConnectionStrings__Ecr і НЕ зберігається в appsettings.json (D-11).");
+                "The connection string 'Ecr' is not set. It is read from the environment variable " +
+                "ECR_ConnectionStrings__Ecr and is NOT kept in appsettings.json (D-11).");
         }
 
         // ⛔ AN-106 (P1-01, аудит 2026-10-09b): `Max Pool Size` ніде не задавався — діяв дефолт
@@ -458,7 +458,13 @@ public static class DependencyInjection
         services.AddSingleton<IAccessProfileInvalidator>(sp => sp.GetRequiredService<Caching.AccessProfileCache>());
         services.AddSingleton<Caching.MonthMoveMemory>();
         services.AddSingleton<IRegistryEntryCache>(_ => new Caching.RegistryEntryCache(TimeProvider.System));
-        services.AddSingleton<IPermitTaskPlacesCache>(_ => new Caching.PermitTaskPlacesCache(TimeProvider.System));
+        services.AddSingleton<IPermitTaskSearch, PermitTaskSearch>();
+        services.AddSingleton<IPermitTaskPlacesCache>(sp => new Caching.PermitTaskPlacesCache(
+            TimeProvider.System,
+            maxSharedBytes: Math.Max(1, ReadInt(
+                configuration, Caching.PermitTaskPlacesCache.MaxSharedMegabytesKey, Caching.PermitTaskPlacesCache.DefaultMaxSharedMegabytes))
+                * Caching.PermitTaskPlacesCache.Megabyte,
+            logger: sp.GetService<ILogger<Caching.PermitTaskPlacesCache>>()));
         // ⛔ V-06: назовні — обгортка, що підставляє профіль суб'єкта під час
         // симуляції. `SimulationService` отримує САМУ службу: обгортці він
         // потрібен, і через обгортку утворилося б коло залежностей.
@@ -887,6 +893,7 @@ public static class DependencyInjection
         services.AddScoped<IUnarchiveProjectJob, Jobs.UnarchiveProjectJob>();
 
         // Сховища Етапу 5.
+        services.AddSingleton<JobStartDelayCache>();
         services.AddScoped<IJobProgressStore, JobProgressStore>();
         services.AddScoped<IJobRunHistoryReader, JobRunHistoryReader>();
         services.AddSingleton<HealthCountCache>(); // кеш sources.failed на 60 с (на хост)

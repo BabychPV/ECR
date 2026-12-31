@@ -113,10 +113,26 @@ internal static class JournalOrder
          WHERE d.Id = @joDocument;
         """;
 
+    /// <summary>
+    /// The lock of one document for a question about its runs, a command before the question: from then on a run that the question does not see has read
+    /// nothing yet, and waits for the end of this transaction. <c>@joHeld</c> is negative if the lock was refused: then nothing is sure. Nobody asks for an
+    /// exclusive one (<see cref="WrittenAsync"/> only looks), so this never waits, whatever the transaction has locked before.
+    /// </summary>
+    /// <remarks>Without a transaction there is nothing to hold: what the question is about is committed, and a run that is not seen reads it.</remarks>
+    /// <param name="document">Document.</param>
+    internal static string EnterToAsk(string document) => $"""
+        DECLARE @joHeld int = 0;
+        IF @@TRANCOUNT > 0
+        BEGIN
+            DECLARE @joName nvarchar(255) = CONCAT(N'{Prefix}', {document});
+            EXEC @joHeld = sys.sp_getapplock @Resource = @joName, @LockMode = N'Shared', @LockOwner = N'Transaction', @LockTimeout = 0;
+        END;
+        """;
+
     /// <summary>The last start of a run that an entry of the document <c>d</c> has to come after.</summary>
     /// <param name="year">Year of the entries.</param>
     /// <param name="at">The first moment of the entries.</param>
-    private static string LastStart(string year, string at) => $"""
+    internal static string LastStart(string year, string at) => $"""
         (SELECT MAX(s.StartedAt)
                         FROM (SELECT r.StartedAt
                                 FROM doc.Period AS p

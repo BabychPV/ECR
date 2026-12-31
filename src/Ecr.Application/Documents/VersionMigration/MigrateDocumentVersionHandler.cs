@@ -804,6 +804,8 @@ public sealed class MigrateDocumentVersionHandler(
             throw MigrationInProgress(request.ProjectId);
         }
 
+        // After that check: who is refused the job of another person has not got it.
+        await jobs.MarkAskedAsync(jobId, currentUser.UserId, ct).ConfigureAwait(false);
         return jobId;
     }
 

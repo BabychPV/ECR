@@ -29,8 +29,8 @@ public sealed class JobObject : IDisposable
 {
     /// <summary>Пояснення відмови поза Windows.</summary>
     public const string UnsupportedMessage =
-        "Job Object існує лише у Windows: ізольований пул воркерів (Ecr.Worker --supervisor) "
-        + "працює тільки на Windows Server. Поза Windows перерахунок іде в процесі застосунку.";
+        "A Job Object exists on Windows only: the isolated pool of workers (Ecr.Worker --supervisor) "
+        + "works on Windows Server only. Elsewhere recalculation runs in the process of the application.";
 
     private readonly SafeHandle handle;
 

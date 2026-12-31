@@ -87,6 +87,8 @@ public sealed partial class SheetCopyQuerySitesTests
         ["src/Ecr.Infrastructure/Persistence/RegistryStore.cs"] =
             "NAE purge: «де вживається» id запису в зрізах подання — навмисно в усіх копіях і оригіналі (будь-який зріз блокує); "
             + "ФВ-8.14: документи із записом у комірках — так само в усіх копіях",
+        ["src/Ecr.Infrastructure/Persistence/PartialRunInheritance.cs"] =
+            "F398: the earliest approval of the month, originals and copies alike: a run leaves out an approved copy too, and its registries are named by copy",
         ["src/Ecr.Infrastructure/Persistence/StaleFormulaRegistries.cs"] =
             "fx-registry-use-complete: which tables the document has in the month - originals and copies, grouped to one line per document",
         ["src/Ecr.Infrastructure/Persistence/StepApproverStore.cs"] = "AN-59: подані стани оригіналів І копій документа за період — кожен несе SheetCopyId у SubmittedStepRef",
@@ -103,6 +105,9 @@ public sealed partial class SheetCopyQuerySitesTests
             "fx-binding-change-marks-months: calculated months - the state of the original and of every copy that has the table; the refusal reads the "
             + "original and every copy, each line carries SheetCopyId",
         // ── лише оригінал (Q5: інтеграція, збір, події джерел, дозволи) ──
+        ["src/Ecr.Infrastructure/Jobs/AddedOrDeletedRows.cs"] =
+            "today's code of a table by the id of the instance an entry names. Scripts read rows of the original only (ScriptRuntime.LoadAliasAsync), but an "
+            + "edit of a copy marks its sheet like one of the original, so a new row of a copy counts too: a month is marked too often, never too seldom",
         ["src/Ecr.Infrastructure/Jobs/SourceFeeds.cs"] = "what a source feeds: the originals only, a collection writes no copies",
         ["src/Ecr.Infrastructure/Jobs/SourceRefreshJob.cs"] = "names of the sources that the rows of a table ask: the originals only, a collection writes no copies",
         ["src/Ecr.Infrastructure/Integration/IntegrationCellPatcher.cs"] = "запис у екземпляр копії відхиляється",
@@ -228,6 +233,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "F295: a row of a copy uses its permit by itself: a later month and the history are compared within one copy; only an original keeps the permit of the year in the first month",
 
         // ── байдужі до копії: адресація за Id екземпляра/рядка або агрегат без ключа таблиці ──
+        ["src/Ecr.Infrastructure/Persistence/SoughtRows.cs"] = "the instance of a row by its id, whatever copy it is of; whoever asks for it is in this list too",
         ["src/Ecr.Infrastructure/Persistence/PermitStore.cs"] = "«де вжито» за Id екземпляра рядка",
         ["src/Ecr.Infrastructure/Persistence/WhereUsedStore.cs"] =
             "ФВ-8.14: «чи є значення колонки в документах» — навмисно в усіх копіях і оригіналі (будь-яке значення — використання)",
@@ -440,6 +446,7 @@ public sealed partial class SheetCopyQuerySitesTests
     /// <summary>Сито впізнає обидві форми звернення й не бачить коментарів і схожих імен.</summary>
     [Theory]
     [InlineData("var x = db.TableInstances.Where(t => t.Id == 1);", true)]
+    [InlineData("join t in SoughtRows.TablesById(db)", true)]
     [InlineData("await db.ApprovalStates\n    .AsNoTracking()", true)]
     [InlineData("from e in db.ApprovalEvents.AsNoTracking()", true)]
     [InlineData("_db.SubmissionSnapshots.Add(entity);", true)]
@@ -476,7 +483,7 @@ public sealed partial class SheetCopyQuerySitesTests
     private static partial Regex SqlLineComment();
 
     /// <summary>DbSet у ланцюгу EF: <c>.TableInstances</c>, <c>.ApprovalStates</c>, <c>.ApprovalEvents</c>, <c>.SubmissionSnapshots</c>.</summary>
-    [GeneratedRegex(@"\.\s*(?:TableInstances|ApprovalStates|ApprovalEvents|SubmissionSnapshots)\b", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
+    [GeneratedRegex(@"(?:\.\s*(?:TableInstances|ApprovalStates|ApprovalEvents|SubmissionSnapshots)|\bSoughtRows\.TablesById)\b", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex EfQuery();
 
     /// <summary>Сирий SQL: схема + таблиця, з дужками чи без; <c>doc.TableInstanceSeq</c> — не таблиця.</summary>

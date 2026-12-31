@@ -130,7 +130,9 @@ public sealed class SourcesCollectRangeTests
         var result = await Controller(jobs).Collect(EntityId, request, CancellationToken.None);
         Assert.IsType<AcceptedResult>(result);
 
-        var call = Assert.Single(jobs.ReceivedCalls());
+        var call = Assert.Single(jobs.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueAsync));
+        // F390: who pressed is recorded, so the result is shown to them.
+        await jobs.Received(1).MarkAskedAsync(Arg.Is<string>(id => id.Length > 0), Arg.Any<int?>(), Arg.Any<CancellationToken>());
         return Assert.IsType<CollectionTask>(call.GetArguments()[0]);
     }
 

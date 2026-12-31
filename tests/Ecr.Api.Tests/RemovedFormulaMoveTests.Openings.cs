@@ -207,7 +207,9 @@ public sealed partial class RemovedFormulaMoveTests
             Assert.False(await db.ApprovalStates.AsNoTracking()
                 .AnyAsync(a => a.DocumentId == s.Doc.DocumentId && a.Status != DocumentStatus.Draft && a.Status != DocumentStatus.Rejected).ConfigureAwait(true));
 
-            // What the job does: the numbers, the record of the run, its own end.
+            // What the job does: the numbers, the record of the run. Its end comes first: the host that calculates here has a worker, and that one
+            // would take the waiting job and calculate the same month at the same time.
+            await EndWorkAsync(db, s).ConfigureAwait(true);
             await CalculateAsync(s).ConfigureAwait(true);
             await DocumentVersionMigrationTests.ResultRunAsync(db, s, version, DateTime.UtcNow.AddMinutes(1)).ConfigureAwait(true);
             await EndWorkAsync(db, s).ConfigureAwait(true);

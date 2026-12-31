@@ -23,6 +23,7 @@ const TableInstanceId = 9;
 const PeriodKey = 202601;
 
 const slice = {
+  templateVersionId: 10,
   rows: [
     { rowKey: 'tpl', ordinal: 1, rowKind: 'Item', label: 'Template row', rowVersion: 'v', cells: {}, isOrphaned: false },
     { rowKey: 'dyn1', ordinal: 2, rowKind: 'Dynamic', label: null, rowVersion: 'v', cells: {}, isOrphaned: false },
@@ -112,7 +113,7 @@ describe('DeleteRowControl', () => {
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledTimes(1));
     const [url, init] = fetchMock.mock.calls[0]!;
-    expect(String(url)).toBe(`/api/v1/documents/${DocumentId}/tables/${TableInstanceId}/rows/dyn1`);
+    expect(String(url)).toBe(`/api/v1/documents/${DocumentId}/tables/${TableInstanceId}/rows/dyn1?templateVersionId=10`);
     expect(init?.method).toBe('DELETE');
 
     await waitFor(() => expect(onDeleted).toHaveBeenCalledTimes(1));

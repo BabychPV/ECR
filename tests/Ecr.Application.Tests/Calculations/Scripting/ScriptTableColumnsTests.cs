@@ -26,7 +26,8 @@ public sealed class ScriptTableColumnsTests
 
     /// <summary>
     /// A new row changes the number whatever is typed into it, or an empty cell of it makes a value or an error: any column may matter.
-    /// Mutation: <c>SkipsEmptyRow</c> that answers "yes" - all of them name their columns, red.
+    /// The library is not known here, but what goes into it is. Mutations: <c>SkipsEmptyRow</c> that answers "yes" - all of them name their columns, red; the
+    /// key or the argument of a missing library left out of the tree - the last two are red.
     /// </summary>
     [Theory]
     [InlineData("Count(G)")]
@@ -34,6 +35,8 @@ public sealed class ScriptTableColumnsTests
     [InlineData("Sum(G.V / G.W)")]
     [InlineData("Sum(G.V where G.V / G.W > 1)")]
     [InlineData("Sum(G.K == \"a\" ? 1 : 2)")]
+    [InlineData("Sum(G.V * LIB.Rates[G.K])")]
+    [InlineData("Sum(G.V * LIB.f(G.K))")]
     public void A_table_whose_new_rows_count_is_read_whole(string expression)
         => Assert.Equal("any", ColumnsOf(expression));
 
@@ -70,9 +73,67 @@ public sealed class ScriptTableColumnsTests
         Assert.Equal("V,W", string.Join(',', tables!["T2"]!.Order(StringComparer.Ordinal)));
     }
 
+    /// <summary>
+    /// The same for a value of the library: that it is not known here hides no column. Mutation: a value of a library that is not looked for reported as a
+    /// wrong access - red, the text says nothing then.
+    /// </summary>
+    /// <param name="value">What the script takes from the library.</param>
+    [Theory]
+    [InlineData("LIB.Rate")]
+    [InlineData("LIB.Rates[\"a\"]")]
+    [InlineData("LIB.Rates[Sum(G.W)]")]
+    public void A_value_of_a_library_hides_nothing(string value)
+    {
+        var tables = ScriptTableColumns.Of(
+            $"import LIB;\nrows from T1;\ntable G = T2;\noutput O1 : t = Sum(G.V) + Sum(G.W * LIB.Rate) + {value};", NumericMode.Strict, isLibrary: false);
+
+        Assert.Equal("V,W", string.Join(',', tables!["T2"]!.Order(StringComparer.Ordinal)));
+    }
+
+    /// <summary>Months are kept by table: a read of the same name in another table says nothing about this one. A name taken without a month is not known. A month
+    /// named only for a library that is not known here counts too: without it the months that read it would keep an old number.</summary>
+    [Theory]
+    [InlineData("Sum(G.V[1]) + Sum(H.V[period.Month])", 1, "1,2,3")]
+    [InlineData("Sum(G.V[period.Month]) + Sum(H.V[1])", 1, "1")]
+    [InlineData("Sum(G.V[period.Month - 1])", 1, "2")]
+    [InlineData("Sum(G.V) + Sum(G.V[period.Month])", 1, "any")]
+    [InlineData("Sum(G.V[period.Month]) + Sum(LIB.f(G.V[1]))", 1, "1,2,3")]
+    [InlineData("Sum(G.V[period.Month]) + Sum(LIB.Rates[G.V[1]])", 1, "1,2,3")]
+    [InlineData("Sum(G.V[period.Month]) + Sum(LIB.Rates[\"a\"][G.V])", 1, "any")]
+    public void The_months_a_column_is_taken_for_are_known(string expression, int changed, string calculated)
+    {
+        var taken = ScriptTableColumns.TakenBy($"import LIB;\n{Head}output O1 : t = {expression};", NumericMode.Strict, isLibrary: false);
+
+        Assert.NotNull(taken);
+        Assert.Equal(
+            calculated,
+            taken.Months["T2"].TryGetValue("V", out var months)
+                ? string.Join(',', Enumerable.Range(1, 3).Where(m => months.MayRead(changed, m)))
+                : "any");
+    }
+
+    /// <summary>
+    /// What the text names is known also where a new row may change the number whatever is typed into it; a derived name brings the columns it is made of.
+    /// Mutation: the names kept only for a table that is not read whole - red.
+    /// </summary>
+    [Theory]
+    [InlineData("Count(G)", "")]
+    [InlineData("Sum(G.V[1]) + Count(G)", "V")]
+    [InlineData("Sum(G.V / G.W)", "V,W")]
+    [InlineData("Sum(G.V where G.K / G.W > 1)", "K,V,W")]
+    [InlineData("Sum(G.Total)", "FlareName,FlareUnit,Pr_Type,PurgePilot_Type,Total,Value")]
+    [InlineData("Sum(G.V)", "V")]
+    public void The_names_in_the_text_are_known_for_a_table_that_is_read_whole(string expression, string columns)
+    {
+        var taken = ScriptTableColumns.TakenBy($"{Head}output O1 : t = {expression};", NumericMode.Strict, isLibrary: false);
+
+        Assert.NotNull(taken);
+        Assert.Equal(columns, string.Join(',', taken.Named["T2"].Order(StringComparer.Ordinal)));
+    }
+
     private static string ColumnsOf(string expression)
     {
-        var tables = ScriptTableColumns.Of($"{Head}output O1 : t = {expression};", NumericMode.Strict, isLibrary: false);
+        var tables = ScriptTableColumns.Of($"import LIB;\n{Head}output O1 : t = {expression};", NumericMode.Strict, isLibrary: false);
         Assert.NotNull(tables);
         return tables["T2"] is { } columns ? string.Join(',', columns.Order(StringComparer.Ordinal)) : "any";
     }

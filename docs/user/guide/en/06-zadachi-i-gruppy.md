@@ -31,7 +31,7 @@ The “My tasks” panel collects everything that is waiting for you. It can hav
 
 The work of the executor and the owner is described in section 8.
 
-Besides returned sheets, your background operations are also visible here: export to Excel, import, recalculation. Each has a state, progress and the time it was queued. When an export is ready, a link to the file stays here. If an operation failed, the reason and a reference code are shown. You can copy the code and give it to support. You can start a failed operation again with the “Retry” button.
+Besides returned sheets, your background operations are also visible here: export to Excel, import, recalculation, a refresh of permit rows, a read of a source. What you started with a button stays in the list with its result, also when ECR joined it to the same operation that somebody else had started. What ECR starts by itself after you save is here only while it runs, or if it failed. If you lose the right to read the document, only the state of the operation is left. Each has a state, progress and the time it was queued. When an export is ready, a link to the file stays here. If an operation failed, the reason and a reference code are shown. You can copy the code and give it to support. You can start a failed operation again with the “Retry” button.
 
 Close the panel with the × icon in its top right corner.
 

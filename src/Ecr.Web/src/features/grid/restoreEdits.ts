@@ -2,7 +2,7 @@ import type { PendingEdit } from './useCellPatch';
 import type { TableSliceDto } from '@/api/types';
 import { sameColumnValue } from './cellValue';
 import type { LostEdit, RestoreSlice } from './lostEdits';
-import { putPendingEdits } from './pendingStore';
+import { cellKey, pendingSlice, putPendingEdits } from './pendingStore';
 import { scheduleAutosave } from './autosave';
 
 /**
@@ -88,6 +88,18 @@ export function dropSavedEdits(
 
     // ⛔ What did not fit into the trace is not known to be saved: it stays as a number until the person has seen it.
     return edits.length === 0 && slice.dropped === undefined ? [] : [{ ...slice, edits }];
+  });
+}
+
+/**
+ * Drops the edits of cells typed into anew since the page came back: the newest value wins, as when two traces meet (`lostEdits.ts`).
+ * ⛔ The store replaces without looking: "Restore" would put the old value over the one the person has just typed.
+ */
+export function dropRetypedEdits(slices: readonly RestoreSlice[]): RestoreSlice[] {
+  return slices.map((slice) => {
+    const typed = pendingSlice(slice.tableInstanceId, slice.periodKey);
+
+    return { ...slice, edits: slice.edits.filter((edit) => !typed.has(cellKey(edit))) };
   });
 }
 

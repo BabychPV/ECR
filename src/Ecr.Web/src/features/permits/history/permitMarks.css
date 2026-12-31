@@ -1,8 +1,26 @@
 /* Feature (j): the permit cell of a row with history and the month cells shared by two permits (mockup j1b/j2cell). */
 .ecr-permit-history {
   display: grid;
+  grid-template-columns: minmax(0, 1fr);
   line-height: 1.15;
   font-size: calc(12px * var(--ecr-fs, 1));
+}
+
+/* F394: the permit gives way with an ellipsis, its date is whole: the line ends before the lock of the cell (its `padding-right`), not under it. */
+.ecr-permit-history-line {
+  display: flex;
+  gap: 0.3em;
+  min-width: 0;
+}
+
+.ecr-permit-history-name {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.ecr-permit-history-date {
+  flex: none;
 }
 
 .ecr-permit-history-line:first-child {

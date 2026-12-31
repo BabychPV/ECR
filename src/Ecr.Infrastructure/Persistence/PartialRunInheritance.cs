@@ -13,6 +13,15 @@ namespace Ecr.Infrastructure.Persistence;
 /// (<c>InputsAsOfUtc</c>), the older of the two moments wins: a mark must not be missed. One comparison is enough: without
 /// <c>FullAsOfUtc</c> the assumed moment is already the older one, because <c>InputsAsOfUtc</c> is never later than the start.
 /// <para>
+/// ⛔ The first run of a month that leaves an approved sheet out has nothing to take over, and with <c>NULL</c> its own start would count for that sheet
+/// too: a change of a registry made after the approval would no longer be told. It vouches for the month since the earliest approval. What changed
+/// before was approved with the sheet, and no run could ever end a mark for it (the same rule as <c>StaleFormulaRegistries.EditOnly</c>).
+/// ⛔ Only a sheet that has a number the run has left as it was and whose formula reads a registry changed since the approval. A row added after the approval
+/// is calculated by every run (<c>LateRowRule</c>): marked for it, the month would stay so for ever.
+/// Not told: a row of the approved sheet whose formula had no stored number at the approval.
+/// ⛔ The seeks are named: without them the look read the rows of every document of the month, also with fresh statistics.
+/// </para>
+/// <para>
 /// One statement for all such columns: the next one is one more line of its <c>SET</c>. The reader of <c>FullAsOfUtc</c> is
 /// <see cref="FullCalculation"/>.
 /// </para>
@@ -24,7 +33,7 @@ internal static class PartialRunInheritance
     /// <param name="runId">The run.</param>
     /// <param name="previousRunId">
     /// Current run of the same document and month before it; <c>null</c> - none: then the one of its whole project counts, and without that too a partial
-    /// run stays unknown.
+    /// run stays unknown, unless a sheet of the month is approved.
     /// </param>
     /// <param name="partial">The run did not calculate everything in the month.</param>
     /// <param name="inputsWatermark">Bound of the cell log, already worked out for a partial run.</param>
@@ -46,10 +55,31 @@ internal static class PartialRunInheritance
                           JOIN calc.CalculationRun AS w WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
                             ON w.ProjectId = r.ProjectId AND w.PeriodKey = r.PeriodKey AND w.DocumentId IS NULL AND w.Status = N'Current'
                          WHERE r.Id = {3};
+                    DECLARE @approved datetime2(3);
+                    IF @before IS NULL AND {1} = CAST(1 AS bit)
+                        SELECT @approved = MIN(st.ApprovedAt)
+                          FROM calc.CalculationRun AS r
+                          JOIN wf.ApprovalState AS st WITH (FORCESEEK) ON st.DocumentId = r.DocumentId AND st.PeriodKey = r.PeriodKey
+                         WHERE r.Id = {3} AND st.Status = 2 AND st.ApprovedAt < r.StartedAt
+                           AND EXISTS (SELECT 1
+                                         FROM doc.TableInstance AS ti WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                         JOIN cfg.TableDef AS td ON td.Id = ti.TableDefId AND td.SheetDefId = st.SheetDefId
+                                         JOIN cfg.FormulaDef AS f ON f.TableDefId = td.Id AND f.IsDeleted = 0
+                                         JOIN cfg.RegistryUse AS u ON u.SourceKind = 0 AND u.SourceId = f.Id
+                                         JOIN cfg.RegistryDef AS rd ON rd.Id = u.RegistryDefId AND rd.DataChangedAt > st.ApprovedAt
+                                         JOIN doc.TableRow AS tr WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
+                                           ON tr.PeriodKey = ti.PeriodKey AND tr.TableInstanceId = ti.Id AND tr.IsDeleted = 0
+                                          AND (tr.RowDefId IS NOT NULL OR st.ApprovedRowMark IS NULL OR tr.Id <= st.ApprovedRowMark)
+                                         JOIN doc.CellValue AS cv WITH (FORCESEEK (PK_CellValue (PeriodKey, TableRowId)))
+                                           ON cv.PeriodKey = tr.PeriodKey AND cv.TableRowId = tr.Id AND cv.IsCalculated = 1
+                                          AND (f.ColumnDefId IS NULL OR cv.ColumnDefId = f.ColumnDefId)
+                                        WHERE ti.PeriodKey = st.PeriodKey AND ti.DocumentId = st.DocumentId
+                                          AND (ti.SheetCopyId = st.SheetCopyId OR (ti.SheetCopyId IS NULL AND st.SheetCopyId IS NULL)));
                     UPDATE r
                        SET InputsCellChangeWatermark = COALESCE({0}, r.InputsCellChangeWatermark),
                            SourceStateJson = COALESCE({4}, r.SourceStateJson),
                            FullAsOfUtc = CASE WHEN {1} = CAST(0 AS bit) THEN r.StartedAt
+                                              WHEN @before IS NULL THEN @approved
                                               WHEN p.InputsAsOfUtc < p.FullAsOfUtc THEN p.InputsAsOfUtc
                                               ELSE {{FullCalculation.SinceOrAssumed("p")}} END
                       FROM calc.CalculationRun AS r

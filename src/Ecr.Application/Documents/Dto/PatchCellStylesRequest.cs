@@ -28,11 +28,17 @@ namespace Ecr.Application.Documents.Dto;
 /// <c>null</c> — лише <paramref name="Items"/>. Обидва можна передати разом: на спільній комірці
 /// items сильніші за scope.
 /// </param>
+/// <param name="TemplateVersionId">
+/// Template version the page shows (<c>templateVersionId</c> of the slice of this table). The data is on another one:
+/// <c>409 ECR-DOC-4091</c> (<c>structureChanged</c>), nothing is written. Without the field the version is not compared: after the project
+/// is moved to another version, the colour may go to a column with the same code and another meaning.
+/// </param>
 public sealed record PatchCellStylesRequest(
     int PeriodKey,
     IReadOnlyList<CellStyleChange>? Items = null,
     bool Reset = false,
-    CellStyleScope? Scope = null)
+    CellStyleScope? Scope = null,
+    int? TemplateVersionId = null)
 {
     /// <summary>Стеля комірок на один запит (виділення клієнт розгортає в N комірок).</summary>
     public const int MaxItems = 2000;

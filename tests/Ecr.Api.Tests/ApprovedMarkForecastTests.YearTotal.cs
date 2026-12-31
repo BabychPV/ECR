@@ -1,9 +1,7 @@
 // tests/Ecr.Api.Tests/ApprovedMarkForecastTests.YearTotal.cs
 using Ecr.Application.Ports;
-using Ecr.Application.Recalculation;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
-using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -14,7 +12,7 @@ using SharedCell = Ecr.Api.Tests.DocumentVersionMigrationTests.SharedCell;
 
 namespace Ecr.Api.Tests;
 
-/// <content>A total of the year follows the open months, so it puts no approved month out of date: the list must not name one for it.</content>
+/// <content>A total of the year follows the open months, so it puts the month that keeps it not out of date: the list must not name that one.</content>
 public sealed partial class ApprovedMarkForecastTests
 {
     private const int January = 209901;
@@ -22,14 +20,17 @@ public sealed partial class ApprovedMarkForecastTests
 
     /// <summary>
     /// One table for the year. January keeps C2, the total of March and April, and is approved; so is April of the sheet that reads it. The new version adds
-    /// the months in another way.
+    /// the months in another way. The total itself puts no month out of date; the approved number of April that is made of it would be another one today.
     /// </summary>
+    /// <param name="readerHasNumber">April holds a number. Without one nothing is marked, and the check does not know it: one month too many.</param>
     /// <remarks>Mutation: let a total count as a number that all months share (<c>ChangedMonths.Calculate</c>) - the list names January.</remarks>
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F268")]
-    public async Task The_check_names_no_month_for_another_total_of_the_year()
+    public async Task The_check_names_the_month_that_reads_another_total_of_the_year_and_not_the_one_that_keeps_it(bool readerHasNumber)
     {
         FromMonthWorld? built = null;
         try
@@ -42,7 +43,19 @@ public sealed partial class ApprovedMarkForecastTests
                 BeforeMigrateAsync = async world =>
                 {
                     built = world;
-                    await AddYearTotalAsync(world, approveMain: true).ConfigureAwait(false);
+                    await AddYearTotalAsync(world, approveMain: true, readerHasNumber).ConfigureAwait(false);
+                    if (readerHasNumber)
+                    {
+                        await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+                        await ReadC2Async(db, world, monthBefore: false).ConfigureAwait(false);
+                        await db.Database.ExecuteSqlAsync(
+                            $"""
+                             UPDATE v SET ValueNumeric = 30
+                               FROM doc.CellValue AS v JOIN doc.TableRow AS r ON r.PeriodKey = v.PeriodKey AND r.Id = v.TableRowId
+                               JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId JOIN cfg.TableDef AS t ON t.Id = v.TableDefId
+                              WHERE i.DocumentId = {world.DocumentId} AND t.Code = N'TSR'
+                             """).ConfigureAwait(false);
+                    }
                 },
             }).ConfigureAwait(true);
             Assert.Empty(await MarkedAsync(w).ConfigureAwait(true));
@@ -50,14 +63,7 @@ public sealed partial class ApprovedMarkForecastTests
 
             var named = await NamedAsync(w).ConfigureAwait(true);
             await MigrateFromMonthAsync(w).ConfigureAwait(true);
-            await using (var scope = w.App.Services.CreateAsyncScope())
-            {
-                var service = scope.ServiceProvider.GetRequiredService<RecalculationService>();
-                foreach (var month in YearMonths)
-                {
-                    await service.RecalculateAllAsync(w.DocumentId, new PeriodKey(month), CancellationToken.None, writeSubmitted: true).ConfigureAwait(true);
-                }
-            }
+            await CalculateAsync(w, YearMonths).ConfigureAwait(true);
 
             // 10 + 20 before, twice as much now: the total has changed, or the case says nothing.
             await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
@@ -65,8 +71,9 @@ public sealed partial class ApprovedMarkForecastTests
                 .Where(v => v.ColumnDefId == w.S.TargetColumns["C2"] && v.PeriodKeyValue == January && v.TableRowId == w.S.Doc.RowIds[0])
                 .Select(v => v.ValueNumeric).SingleAsync().ConfigureAwait(true);
             Assert.True(total == 60m, $"{total}\n{await WhyAsync(w).ConfigureAwait(true)}");
-            Assert.True(!(await MarkedAsync(w).ConfigureAwait(true)).Any(), await WhyAsync(w).ConfigureAwait(true));
-            Assert.Empty(named);
+            int[] marked = readerHasNumber ? [April] : [];
+            Assert.True(marked.SequenceEqual(await MarkedAsync(w).ConfigureAwait(true)), await WhyAsync(w).ConfigureAwait(true));
+            Assert.True(named is [("SHR", April)], $"{string.Join("; ", named)}\n{await WhyAsync(w).ConfigureAwait(true)}");
         }
         finally
         {

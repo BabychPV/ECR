@@ -1136,11 +1136,9 @@ public sealed class AccessDecisionService(
         return grants.TryGetValue(documentId, out var active) && active.Count > 0;
     }
 
-    /// <summary>
-    /// Those of the documents that an assignment opens to the person. The rule of <see cref="ParticipatesAsync"/>, which keeps its own
-    /// statement: one document is asked on every read.
-    /// </summary>
-    private async Task<IReadOnlyList<long>> ParticipatingAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    /// <inheritdoc />
+    /// <remarks>The rule of <see cref="ParticipatesAsync"/>, which keeps its own statement: one document is asked on every read.</remarks>
+    public async Task<IReadOnlyList<long>> ParticipatingAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
     {
         var found = await ParticipatedDocumentsAsync(profile, documentIds, ct).ConfigureAwait(false);
         if (found.Count == 0)
@@ -1460,9 +1458,26 @@ public sealed class AccessDecisionService(
             ? NoGrants
             : await ParticipationGrantsAsync(profile, [documentId], ct).ConfigureAwait(false);
 
-        return DocumentReadScope.ForParticipant(
-            profile, projectId, snapshot, grants.TryGetValue(documentId, out var mine) ? mine : null, ownerUserId);
+        // A request asks this for every table or month it goes over. The basis is read each time; limits made from the very same
+        // one are given again with what they have worked out. An administrator's leave a trace of each decision: always new.
+        IReadOnlyList<ParticipationGrant> own = grants.TryGetValue(documentId, out var mine) ? mine : [];
+        if (!profile.AdministersAll && _lastScope is { } last && ReferenceEquals(last.Profile, profile) && ReferenceEquals(last.Snapshot, snapshot)
+            && last.ProjectId == projectId && last.OwnerUserId == ownerUserId && last.Grants.SequenceEqual(own))
+        {
+            return last.Scope;
+        }
+
+        var scope = DocumentReadScope.ForParticipant(profile, projectId, snapshot, own, ownerUserId);
+        _lastScope = new(profile, snapshot, projectId, ownerUserId, own, scope);
+        return scope;
     }
+
+    /// <summary>The last limits given by this service, which lives for one request (one job), and all they were made from.</summary>
+    /// <remarks>⚠ Not for parallel use within one request: what the limits have worked out is kept in plain dictionaries.</remarks>
+    private LastScope? _lastScope;
+
+    private sealed record LastScope(
+        AccessProfile Profile, TemplateVersionSnapshot Snapshot, int ProjectId, int OwnerUserId, IReadOnlyList<ParticipationGrant> Grants, DocumentReadScope Scope);
 
     /// <inheritdoc />
     /// <remarks>The document, its structure and the assignments are read once for all the people.</remarks>
@@ -1536,16 +1551,17 @@ public sealed class AccessDecisionService(
         }
 
         // ⛔ No limit: the export and the search hide what this snapshot KNOWS to be denied, so a version left out would show it.
-        var others = await db.ProjectTemplateVersions
+        // The months go along: a sheet or a table asked by its code for a month is that of the version of the month.
+        var timeline = await db.ProjectTemplateVersions
             .AsNoTracking()
-            .Where(t => t.ProjectId == projectId && t.TemplateVersionId != currentVersionId)
+            .Where(t => t.ProjectId == projectId)
             // ✎ B74 P3 (D-576): лише шкала шаблону цієї версії — версії інших шаблонів проєкту до знімка документа не належать.
             .Where(t => t.TemplateId == db.TemplateVersions.Where(v => v.Id == currentVersionId).Select(v => v.TemplateId).FirstOrDefault())
-            .Select(t => t.TemplateVersionId)
-            .Distinct()
-            .OrderBy(v => v)
+            .OrderBy(t => t.FromPeriodKey)
+            .Select(t => new TimelineEntry(t.FromPeriodKey, t.TemplateVersionId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
+        var others = timeline.Select(t => t.TemplateVersionId).Where(v => v != currentVersionId).Distinct().Order().ToList();
         if (others.Count == 0)
         {
             return current;
@@ -1559,7 +1575,23 @@ public sealed class AccessDecisionService(
             parts.Add(await metadata.GetAsync(versionId, ct).ConfigureAwait(false));
         }
 
-        return ProjectReadSnapshots.Merge(current, parts);
+        // What a move renamed is found by the renames. A project without any, the usual one, is not asked for them, and with them only once: the mark says
+        // whether they are the same ones as before.
+        var mapper = new ColumnPathMapper(db);
+        if (await mapper.MarkOfRenamesAsync(projectId, ct).ConfigureAwait(false) is not { } key)
+        {
+            return ProjectReadSnapshots.Merge(projectId, current, parts, timeline);
+        }
+
+        if (ProjectReadSnapshots.Find(projectId, current, parts, timeline, key) is { } known)
+        {
+            return known;
+        }
+
+        return ProjectReadSnapshots.Merge(
+            projectId, current, parts, timeline,
+            new ProjectReadSnapshots.Renames(
+                key, await mapper.RenamesOfTablesAsync(projectId, ct).ConfigureAwait(false), await mapper.RenamesOfColumnsAsync(projectId, ct).ConfigureAwait(false)));
     }
 
     /// <inheritdoc />
@@ -5763,6 +5795,22 @@ public sealed class AccessDecisionService(
             .Where(d => d.Id == documentId)
             .Select(d => (int?)d.ProjectId)
             .FirstOrDefaultAsync(ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<long, int>> DocumentProjectIdsAsync(IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        var ids = documentIds.Distinct().ToArray();
+        return ids.Length == 0
+            ? new Dictionary<long, int>()
+            : await db.Documents
+                .AsNoTracking()
+                .Where(d => ids.Contains(d.Id))
+                .Select(d => new { d.Id, d.ProjectId })
+                .ToDictionaryAsync(d => d.Id, d => d.ProjectId, ct)
+                .ConfigureAwait(false);
+    }
 
     /// <summary>Проєкт і власник документа одним запитом (✎ P-1129-ACCESS).</summary>
     private async Task<(int ProjectId, int OwnerUserId)> ProjectAndOwnerAsync(long documentId, CancellationToken ct)

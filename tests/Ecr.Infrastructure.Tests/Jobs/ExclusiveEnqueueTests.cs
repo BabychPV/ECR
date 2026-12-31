@@ -4,6 +4,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
+using NSubstitute;
 using Quartz;
 using Quartz.Impl;
 using Quartz.Impl.Matchers;
@@ -45,7 +46,7 @@ public sealed class ExclusiveEnqueueTests : IAsyncLifetime
         }
     }
 
-    private async Task<(QuartzJobScheduler Jobs, IScheduler Quartz)> SchedulerAsync()
+    private async Task<(QuartzJobScheduler Jobs, IScheduler Quartz)> SchedulerAsync(IJobProgressStore? progress = null)
     {
         var factory = new StdSchedulerFactory(new System.Collections.Specialized.NameValueCollection
         {
@@ -58,7 +59,7 @@ public sealed class ExclusiveEnqueueTests : IAsyncLifetime
         var scheduler = await factory.GetScheduler().ConfigureAwait(false);
         schedulers.Add(scheduler);
 
-        return (new QuartzJobScheduler(factory), scheduler);
+        return (new QuartzJobScheduler(factory, progress, progress is null ? null : new SystemClock()), scheduler);
     }
 
     private static async Task<List<string>> KeysAsync(IScheduler scheduler)
@@ -117,6 +118,24 @@ public sealed class ExclusiveEnqueueTests : IAsyncLifetime
 
         Assert.Contains(november, keys, StringComparer.Ordinal);
         Assert.Contains(december, keys, StringComparer.Ordinal);
+    }
+
+    /// <summary>F390: who asked for the job that is cancelled follows the one that does its work.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [Trait("Finding", "F390")]
+    public async Task The_requests_of_the_superseded_job_go_to_the_new_one()
+    {
+        var progress = Substitute.For<IJobProgressStore>();
+        var (jobs, _) = await SchedulerAsync(progress);
+        var target = RecalculateDocumentHandler.TargetOf(700, new PeriodKey(202601));
+        var first = await jobs.EnqueueExclusiveAsync<IRecalculationJob>(target, new { DocumentId = 700L }, CancellationToken.None);
+        await progress.DidNotReceive().PassRequestsOnAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<string>(), Arg.Any<CancellationToken>());
+
+        var second = await jobs.EnqueueExclusiveAsync<IRecalculationJob>(target, new { DocumentId = 700L }, CancellationToken.None);
+
+        await progress.Received(1).PassRequestsOnAsync(
+            Arg.Is<IReadOnlyCollection<string>>(from => from.Count == 1 && from.Contains(first)), second, Arg.Any<CancellationToken>());
     }
 
     [Fact]

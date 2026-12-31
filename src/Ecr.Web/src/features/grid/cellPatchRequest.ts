@@ -1,6 +1,7 @@
 import type { QueryClient } from '@tanstack/react-query';
 import { apiFetch, isSessionClosed, sessionUserHeaders } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
+import { readAnewIfChanged, refuseWhileMoving } from '@/shared/polling/movingReads';
 import type { PatchCell, PatchCellsRequest, PatchCellsResponse, TableSliceDto } from '@/api/types';
 import { updatePagesWithRows } from './paging/pagedRows';
 import { noteOwnEdits } from './paging/ownEdits';
@@ -48,6 +49,24 @@ export interface PendingEdit {
    * Client-only, not sent to the server; if absent - rule by value.
    */
   text?: boolean;
+  /**
+   * F381: version of the template whose titles the person saw when typing (`templateVersionId` of the slice). ⛔ It is changed only by the
+   * person's own «save again» (`editsToSaveAgain`): after a move the same column code may mean something else.
+   */
+  shownVersion?: number | null | undefined;
+}
+
+/** F381: the version these edits were typed under - of the first that has one; an edit without it goes with any. */
+export function shownVersionOf(edits: readonly PendingEdit[]): number | undefined {
+  return edits.find((edit) => edit.shownVersion != null)?.shownVersion ?? undefined;
+}
+
+/** F381: the edits of the first version, and those typed under others: these need a request of their own. */
+export function byVersion(edits: readonly PendingEdit[]): { readonly first: PendingEdit[]; readonly others: PendingEdit[] } {
+  const version = shownVersionOf(edits);
+  const isFirst = (edit: PendingEdit): boolean => edit.shownVersion == null || edit.shownVersion === version;
+
+  return { first: edits.filter(isFirst), others: edits.filter((edit) => !isFirst(edit)) };
 }
 
 /**
@@ -69,6 +88,8 @@ export function buildRequest(
   origin = 'UserEdit',
 ): PatchCellsRequest {
   const rows = new Map<string, { baseVersion: string | null; cells: PatchCell[] }>();
+  // ⛔ F381: the edits of one request were typed under one version (`saveInParts` and the beacon see to it).
+  const templateVersionId = shownVersionOf(edits);
 
   for (const edit of edits) {
     const row = rows.get(edit.rowKey) ?? { baseVersion: edit.baseVersion, cells: [] };
@@ -99,6 +120,7 @@ export function buildRequest(
     tableInstanceId,
     periodKey,
     origin,
+    ...(templateVersionId === undefined ? {} : { templateVersionId }),
     // ⛔ `FR-2.16`: the server rejects a batch with an `AllowWithConfirmation` cell
     // without this flag. Set ONLY when the batch contains an edit the person
     // actually confirmed (`confirmedEdits.ts`) - and here, not in each
@@ -164,6 +186,8 @@ export async function patchCells(
   documentId: number,
   request: PatchCellsRequest,
 ): Promise<PatchCellsResponse> {
+  // F380: not while the page still shows the structure from before a move of the project.
+  refuseWhileMoving(documentId);
   const body = JSON.stringify(request);
 
   // ⛔ fx-e2e-grid-unload-leave: without `keepalive` the browser cuts the request off together with the page, and
@@ -177,6 +201,9 @@ export async function patchCells(
       body,
       ...(release === null ? {} : { keepalive: true }),
     });
+  } catch (error) {
+    readAnewIfChanged(error);
+    throw error;
   } finally {
     release?.();
   }
@@ -316,7 +343,7 @@ export function refreshStaleness(
 
   // ⛔ AN-108 / P2-01: "Needs recalculation (N)" changes only on a false → true transition of THIS document. Otherwise -
   // only the "stale" mark without a request: the summary (the list's most expensive aggregate) is re-read when the
-  // list mounts. An unconditional refetch here caused `GET /documents/summary` on EVERY autosave via the menu badge.
+  // list mounts. An unconditional refetch here caused `GET /documents/summary` on EVERY autosave while the menu had its number (F389).
   void queryClient.invalidateQueries({
     queryKey: ['documents', 'summary', periodKey],
     refetchType: becameStale && !settleFollows ? 'active' : 'none',
@@ -389,6 +416,11 @@ export function sendPatchBeacon(documentId: number, request: PatchCellsRequest):
   // belongs to the owner of these edits. The beacon does not bypass `apiFetch`, so the check here is its own; edits remain in the
   // `lostEdits` trail under their owner.
   if (isSessionClosed()) return false;
+  try {
+    refuseWhileMoving(documentId);
+  } catch {
+    return false;
+  }
 
   const body = JSON.stringify(request);
   const release = takeKeepalive(body);

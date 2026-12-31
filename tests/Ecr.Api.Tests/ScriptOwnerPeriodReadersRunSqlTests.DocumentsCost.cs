@@ -4,6 +4,7 @@ using System.Diagnostics;
 using System.Globalization;
 using System.Text.Json;
 using System.Text.RegularExpressions;
+using System.Xml.Linq;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
@@ -51,21 +52,32 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     /// <summary>The same with a new plan: to make it the server reads about 2,000 pages of its own tables and statistics.</summary>
     private const long PagesOfTheSetupWithItsPlan = 5_000;
 
-    private sealed record Statement(string Text, long Pages, long CpuMicroseconds);
+    /// <param name="Text">Text sent by the client.</param>
+    /// <param name="Pages">Pages read.</param>
+    /// <param name="CpuMicroseconds">Processor time.</param>
+    /// <param name="Dearest">Of a plan: the operator that read most, with its index, rows and pages.</param>
+    private sealed record Statement(string Text, long Pages, long CpuMicroseconds, string Dearest = "");
 
     /// <summary>What a step cost, and how many pages more it may read for every further document (<c>PagesPerDocument</c>).</summary>
+    /// <remarks>
+    /// <c>Statements</c> are what the client sent, with all their pages; those the server read to make a plan or to declare a table variable are among them.
+    /// <c>Work</c> is what the operators of the plans read, by the text sent: only that can grow with the documents, so only that is compared.
+    /// </remarks>
     private sealed record Cost(
-        string Name, int PagesPerDocument, IReadOnlyList<string> Commands, IReadOnlyList<Statement> Statements, long Milliseconds)
+        string Name, int PagesPerDocument, IReadOnlyList<string> Commands, IReadOnlyList<Statement> Statements, IReadOnlyList<Statement> Work,
+        long Milliseconds)
     {
         public long Pages => Statements.Sum(s => s.Pages);
+
+        public long WorkPages => Work.Sum(s => s.Pages);
     }
 
-    /// <summary>The same step reads some pages more or fewer each time: the server takes another plan or refreshes its statistics.</summary>
+    /// <summary>The operators of the same step read some pages more or fewer each time: the server takes another plan.</summary>
     /// <remarks>
-    /// What it does not see, on purpose: 10 to 20 pages more for a document inside one statement. With 20 documents that is less than the server's own chance; the limit
-    /// is about 125 pages a document in a run and 165 in the switch. The usual fault, one more command for a document, is caught by the strict count of the commands.
+    /// The pages of the whole command do not serve here: 4,764 with 1 document, 7,195 with 20, 4,784 with 1 again, spread over all 115 commands of a run,
+    /// also those that seek one document by its keys.
     /// </remarks>
-    private const long PagesOfChance = 2_000;
+    private const long PagesOfChance = 500;
 
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -115,24 +127,25 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             var more = PagesOfChance + ((documents - 1L) * one[i].PagesPerDocument);
             // The server may take a cheaper plan before the last measurement only: 40,612 pages with 1 document, 40,556 with 20, 36,834 with 1 again. Then
             // each statement is compared with the dearer of its two measurements of one document. A statement that grows with the documents is dearer than both.
-            var grown = GrownPages(all[i], one[i], oneAgain[i]);
+            var grown = GrownPages(all[i].Work, one[i].Work, oneAgain[i].Work);
             Assert.True(
-                all[i].Pages <= oneAgain[i].Pages + more || grown <= more,
-                $"{one[i].Name}: {one[i].Pages} pages with 1 document, {all[i].Pages} with {documents}, {oneAgain[i].Pages} with 1 again, "
-                + $"by statement {grown} more, allowed {more} more");
+                all[i].WorkPages <= oneAgain[i].WorkPages + more || grown <= more,
+                $"{one[i].Name}: the plans read {one[i].WorkPages} pages with 1 document, {all[i].WorkPages} with {documents}, {oneAgain[i].WorkPages} with 1 again, "
+                + $"by statement {grown} more, allowed {more} more (whole commands: {one[i].Pages}, {all[i].Pages}, {oneAgain[i].Pages})");
         }
     }
 
     /// <summary>The pages of the statements that cost more than in either of the two others; what became cheaper does not make up for it.</summary>
-    private static long GrownPages(Cost many, Cost one, Cost oneAgain)
+    private static long GrownPages(
+        IReadOnlyList<Statement> many, IReadOnlyList<Statement> one, IReadOnlyList<Statement> oneAgain)
     {
         var first = ByStatement(one);
         var last = ByStatement(oneAgain);
         return ByStatement(many).Sum(s => Math.Max(0, s.Value - Math.Max(first.GetValueOrDefault(s.Key), last.GetValueOrDefault(s.Key))));
 
         // The text without the values of its parameters and without other numbers.
-        static Dictionary<string, long> ByStatement(Cost cost)
-            => cost.Statements
+        static Dictionary<string, long> ByStatement(IReadOnlyList<Statement> statements)
+            => statements
                 .GroupBy(s => Regex.Replace(s.Text.Split("',N'@", 2)[0], "[0-9]+", "#"), StringComparer.Ordinal)
                 .ToDictionary(g => g.Key, g => g.Sum(s => s.Pages), StringComparer.Ordinal);
     }
@@ -151,9 +164,46 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     {
         Assert.Equal(expected, GrownPages(Of(many, 10 + read), Of(first, 10), Of(last, 10)));
 
-        static Cost Of(long plan, long documents) => new(
-            "step", 0, [],
-            [new("exec sp_executesql N'SELECT 2099 AS Y',N'@p0 bigint',@p0=" + plan, plan, 0), new("SELECT D FROM doc.Document", documents, 0)], 0);
+        static Statement[] Of(long plan, long documents) =>
+            [new("exec sp_executesql N'SELECT 2099 AS Y',N'@p0 bigint',@p0=" + plan, plan, 0), new("SELECT D FROM doc.Document", documents, 0)];
+    }
+
+    /// <summary>
+    /// A question that finds nothing but needs a new plan each time costs its command far more than its plan reads; a scan costs both the same.
+    /// Mutation: the pages of the command taken for the work - red on the first.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-readers-documents-cost")]
+    public async Task The_pages_of_making_a_plan_are_no_work()
+    {
+        const string planned = "SELECT COUNT_BIG(*) AS Planned FROM doc.Document AS d JOIN doc.TableInstance AS i ON i.DocumentId = d.Id AND i.PeriodKey = 209901 "
+            + "JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id "
+            + "JOIN doc.CellValue AS v ON v.PeriodKey = r.PeriodKey AND v.TableRowId = r.Id WHERE d.Id = -1 OPTION (RECOMPILE)";
+        const string scan = "SELECT COUNT_BIG(*) AS Scanned FROM sys.all_columns";
+        await using var connection = new SqlConnection(sql.ConnectionString);
+        await connection.OpenAsync();
+        var (scanned, _) = await PagesOf.SmallestAsync(connection, () => AskAsync(scan));
+
+        var cost = await CostOfAsync("a plan and a scan", 0, async () =>
+        {
+            await AskAsync(planned);
+            await AskAsync(scan);
+        });
+
+        var work = cost.Work.ToDictionary(s => s.Text, s => s.Pages, StringComparer.Ordinal);
+        var text = string.Join("\n", cost.Statements.Select(s => $"command {s.Pages}: {s.Text}").Concat(cost.Work.Select(s => $"work {s.Pages}: {s.Text}")));
+        Assert.True(work[planned] <= 20, text);
+        Assert.True(cost.Statements.Single(s => s.Text == planned).Pages > work[planned] + 50, text);
+        Assert.True(Math.Abs(work[scan] - scanned) <= 5, $"{scanned} pages of the scan alone\n{text}");
+
+        async Task<object?> AskAsync(string question)
+        {
+            await using var command = connection.CreateCommand();
+            command.CommandText = question;
+            return await command.ExecuteScalarAsync();
+        }
     }
 
     /// <summary>
@@ -343,6 +393,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
         output.WriteLine("commands |      pages |    CPU ms |  clock ms | what");
         foreach (var cost in costs)
         {
+            PrintLine(cost.Commands.Count, cost.Work, string.Empty, cost.Name + ": read by the plans alone");
             PrintLine(cost.Commands.Count, cost.Statements, cost.Milliseconds.ToString(CultureInfo.InvariantCulture), cost.Name);
             foreach (var (name, part) in Known)
             {
@@ -357,6 +408,12 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             {
                 var text = Regex.Replace(dear.Text, @"\s+", " ");
                 PrintLine(1, [dear], string.Empty, "  dearest: " + text[..Math.Min(text.Length, 140)]);
+            }
+
+            foreach (var dear in cost.Work.OrderByDescending(s => s.Pages).Take(3))
+            {
+                var text = Regex.Replace(dear.Text, @"\s+", " ");
+                PrintLine(1, [dear], string.Empty, $"  dearest plan ({dear.Dearest}): {text[..Math.Min(text.Length, 140)]}");
             }
         }
     }
@@ -400,12 +457,14 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             counter.AssertObserved();
         }
 
-        return new Cost(name, pagesPerDocument, [.. seen], await StopWatchingAsync(session), clock.ElapsedMilliseconds);
+        var (statements, work) = await StopWatchingAsync(session);
+        return new Cost(name, pagesPerDocument, [.. seen], statements, work, clock.ElapsedMilliseconds);
     }
 
     /// <remarks>
     /// The process is named the way the server sees it: by the computer and the process id of this very connection. All pools and hosts of the test
     /// share them; the application name differs between the hosts. A child process of a worker would not be counted; no measured step starts one.
+    /// The plans are recorded with what each operator read; that takes processor time, which is printed and not judged.
     /// </remarks>
     private async Task StartWatchingAsync(string session)
     {
@@ -419,46 +478,78 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
                   FROM sys.dm_exec_sessions AS me WHERE me.session_id = @@SPID);
             DECLARE @create nvarchar(max) = N'CREATE EVENT SESSION [{session}] ON SERVER ADD EVENT sqlserver.rpc_completed' + @where
                 + N', ADD EVENT sqlserver.sql_batch_completed' + @where
+                + N', ADD EVENT sqlserver.query_post_execution_showplan (ACTION (sqlserver.sql_text)' + STUFF(@where, 1, 2, N' ')
                 + N' ADD TARGET package0.event_file (SET filename = N''{session}.xel'', max_file_size = 64)'
-                + N' WITH (MAX_MEMORY = 16 MB, MAX_DISPATCH_LATENCY = 1 SECONDS)';
+                + N' WITH (MAX_MEMORY = 64 MB, MAX_DISPATCH_LATENCY = 1 SECONDS)';
             EXEC (@create);
             ALTER EVENT SESSION [{session}] ON SERVER STATE = START;
             """;
         await command.ExecuteNonQueryAsync();
     }
 
-    private async Task<List<Statement>> StopWatchingAsync(string session)
+    private async Task<(List<Statement> Statements, List<Statement> Work)> StopWatchingAsync(string session)
     {
         await using var connection = new SqlConnection(sql.ConnectionString);
         await connection.OpenAsync();
         await using (var stop = connection.CreateCommand())
         {
-            stop.CommandText = $"ALTER EVENT SESSION [{session}] ON SERVER STATE = STOP; DROP EVENT SESSION [{session}] ON SERVER;";
-            await stop.ExecuteNonQueryAsync();
+            stop.CommandText = $"""
+                DECLARE @lost bigint = (SELECT dropped_event_count + dropped_buffer_count FROM sys.dm_xe_sessions WHERE name = N'{session}');
+                ALTER EVENT SESSION [{session}] ON SERVER STATE = STOP;
+                DROP EVENT SESSION [{session}] ON SERVER;
+                SELECT @lost;
+                """;
+
+            // A lost event would be pages nobody counts.
+            Assert.Equal(0L, Assert.IsType<long>(await stop.ExecuteScalarAsync()));
         }
 
         await using var read = connection.CreateCommand();
         read.CommandTimeout = 300;
-        read.CommandText = $"""
-            SELECT COALESCE(e.x.value('(event/data[@name="statement"]/value)[1]', 'nvarchar(max)'),
-                            e.x.value('(event/data[@name="batch_text"]/value)[1]', 'nvarchar(max)'), N''),
-                   e.x.value('(event/data[@name="logical_reads"]/value)[1]', 'bigint'),
-                   e.x.value('(event/data[@name="cpu_time"]/value)[1]', 'bigint')
-              FROM (SELECT CAST(f.event_data AS xml) AS x FROM sys.fn_xe_file_target_read_file(N'{session}*.xel', NULL, NULL, NULL) AS f) AS e
-            """;
-        var found = new List<Statement>();
+        read.CommandText = $"SELECT f.event_data FROM sys.fn_xe_file_target_read_file(N'{session}*.xel', NULL, NULL, NULL) AS f";
+        var (found, plans) = (new List<Statement>(), new List<Statement>());
         await using var reader = await read.ExecuteReaderAsync();
         while (await reader.ReadAsync())
         {
-            var text = reader.GetString(0);
-            if (!text.Contains("sp_reset_connection", StringComparison.Ordinal) && !text.Contains(session, StringComparison.Ordinal))
+            // Read here, not by the server: its xml type refuses a plan of more than 128 levels.
+            var recorded = XElement.Parse(reader.GetString(0));
+            var values = recorded.Elements().ToDictionary(e => (string)e.Attribute("name")!, e => e.Element("value"), StringComparer.Ordinal);
+            var isPlan = (string?)recorded.Attribute("name") == "query_post_execution_showplan";
+            var text = (string?)(isPlan ? values["sql_text"] : values.GetValueOrDefault("statement") ?? values["batch_text"]) ?? string.Empty;
+            if (text.Contains("sp_reset_connection", StringComparison.Ordinal) || text.Contains(session, StringComparison.Ordinal))
             {
-                found.Add(new Statement(text, reader.GetInt64(1), reader.GetInt64(2)));
+                continue;
+            }
+
+            if (isPlan)
+            {
+                var steps = values["showplan_xml"]!.Descendants().Where(e => e.Name.LocalName == "RelOp")
+                    .Select(e => (Pages: ReadBy(e, "ActualLogicalReads"), Step: e)).ToList();
+                plans.Add(new Statement(
+                    text, steps.Sum(s => s.Pages), (long?)values.GetValueOrDefault("cpu_time") ?? 0,
+                    steps.Count == 0 ? string.Empty : NameOf(steps.MaxBy(s => s.Pages).Step)));
+            }
+            else
+            {
+                found.Add(new Statement(text, (long)values["logical_reads"]!, (long)values["cpu_time"]!));
             }
         }
 
-        Assert.NotEmpty(found); // Without events the pages would be 0 and every limit kept.
-        return found;
+        // Without events the pages would be 0 and every limit kept.
+        Assert.NotEmpty(found);
+        Assert.NotEmpty(plans);
+        return (found, [.. plans.GroupBy(p => p.Text, StringComparer.Ordinal).Select(g => new Statement(
+            g.Key, g.Sum(p => p.Pages), g.Sum(p => p.CpuMicroseconds), g.MaxBy(p => p.Pages)!.Dearest))]);
+
+        static long ReadBy(XElement step, string counter)
+            => step.Elements().Where(e => e.Name.LocalName == "RunTimeInformation").Elements().Sum(e => (long?)e.Attribute(counter) ?? 0);
+
+        static string NameOf(XElement step)
+        {
+            var place = step.Elements().Elements().FirstOrDefault(e => e.Name.LocalName == "Object");
+            return $"{(string?)step.Attribute("PhysicalOp")} {(string?)place?.Attribute("Table")}.{(string?)place?.Attribute("Index")}, "
+                + $"{Math.Max(ReadBy(step, "ActualRowsRead"), ReadBy(step, "ActualRows"))} rows, {ReadBy(step, "ActualLogicalReads")} pages";
+        }
     }
 
     /// <summary>Copies the document with its tables, values, present runs and results.</summary>

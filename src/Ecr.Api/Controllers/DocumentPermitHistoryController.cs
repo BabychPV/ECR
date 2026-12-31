@@ -63,6 +63,7 @@ public sealed class DocumentPermitHistoryController(
     [ProducesResponseType<RowPermitHistoryDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<RowPermitHistoryDto>> AddRow(
         long documentId, [FromBody] AddRowPermitRequest request, CancellationToken ct)
@@ -74,6 +75,7 @@ public sealed class DocumentPermitHistoryController(
     [ProducesResponseType<RowPermitHistoryDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<RowPermitHistoryDto>> UndoRow(
         long documentId, [FromBody] UndoRowPermitRequest request, CancellationToken ct)
@@ -88,6 +90,7 @@ public sealed class DocumentPermitHistoryController(
     [ProducesResponseType<HeaderPermitHistoryDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<HeaderPermitHistoryDto>> AddHeader(
         long documentId, [FromBody] AddHeaderPermitRequest request, CancellationToken ct)
@@ -98,6 +101,7 @@ public sealed class DocumentPermitHistoryController(
     [ProducesResponseType<HeaderPermitHistoryDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
+    [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<ActionResult<HeaderPermitHistoryDto>> UndoHeader(
         long documentId, [FromBody] UndoHeaderPermitRequest request, CancellationToken ct)

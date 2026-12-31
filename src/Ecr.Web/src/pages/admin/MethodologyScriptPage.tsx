@@ -52,6 +52,7 @@ import { localized } from '@/shared/i18n/localized';
 import { can, useSession } from '@/shared/session/useSession';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { PageHeader } from '@/shared/ui/PageHeader';
+import { CountBadge } from '@/shared/ui/CountBadge';
 import { StatusBadge } from '@/shared/ui/StatusBadge';
 import { showApiError, showDone, showWarning } from '@/shared/ui/notify';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
@@ -585,9 +586,7 @@ export function MethodologyScriptPage(): JSX.Element {
                 value="problems"
                 rightSection={
                   problemCount > 0 ? (
-                    <Badge size="xs" color="statusError" circle>
-                      {problemCount}
-                    </Badge>
+                    <CountBadge count={problemCount} size="xs" color="statusError" />
                   ) : undefined
                 }
               >

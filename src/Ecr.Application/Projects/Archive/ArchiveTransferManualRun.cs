@@ -188,6 +188,7 @@ public sealed class ArchiveTransferManualRunHandler(
 
         var jobId = await jobs
             .EnqueueCoalescedAsync<IArchiveTransferJob>(Target, new ArchiveTransferRunRequest(Manual: true, RequestedBy: userId), ct, userId)
+            .AskedByAsync(jobs, userId, ct)
             .ConfigureAwait(false);
 
         // ⛔ Журнал — ПІСЛЯ постановки (аудит комітить власним підключенням): той самий вибір, що в RunConsistencyCheckHandler.

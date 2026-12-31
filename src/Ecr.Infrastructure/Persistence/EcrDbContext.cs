@@ -361,6 +361,9 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     public DbSet<RecalcOutboxItem> RecalcOutbox => Set<RecalcOutboxItem>();
     public DbSet<JobProgress> JobProgresses => Set<JobProgress>();
 
+    /// <summary>Who asked for a job (<see cref="JobRequest"/>).</summary>
+    public DbSet<JobRequest> JobRequests => Set<JobRequest>();
+
     /// <summary>Завершені запуски задач — джерело статистики продуктивності.</summary>
     public DbSet<JobRunHistory> JobRunHistory => Set<JobRunHistory>();
 

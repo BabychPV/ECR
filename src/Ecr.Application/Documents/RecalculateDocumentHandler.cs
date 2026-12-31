@@ -416,9 +416,11 @@ public sealed class RecalculateDocumentHandler(
         var jobId = preempt
             ? await jobs
                 .EnqueueExclusiveAsync<IRecalculationJob>(target, payload, ct, currentUser.UserId)
+                .AskedByAsync(jobs, currentUser.UserId, ct)
                 .ConfigureAwait(false)
             : await jobs
                 .EnqueueCoalescedAsync<IRecalculationJob>(target, payload, ct, currentUser.UserId)
+                .AskedByAsync(jobs, currentUser.UserId, ct)
                 .ConfigureAwait(false);
 
         // ✎ Огляд H2 (a, D-577): натискання на ВЕСЬ документ покриває тихий автоперерахунок після правки (`-auto`), що ще

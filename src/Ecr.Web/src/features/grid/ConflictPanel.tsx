@@ -8,7 +8,7 @@ import { ComparedValue, sentenceWithValues } from '@/shared/ui/ComparedValue';
 import { conflictValues, type ConflictColumn } from './conflictValue';
 import { isOpaqueRowKey } from './rowKeyText';
 import { conflictTimeLabel } from './useCellPatch';
-import { hasCurrentVersion, type OpenConflict } from './conflictModel';
+import { editsOverTheirs, hasCurrentVersion, type OpenConflict } from './conflictModel';
 
 /** Conflict panel properties. */
 interface ConflictPanelProps {
@@ -29,8 +29,8 @@ interface ConflictPanelProps {
   /** Whether a save is in progress - the buttons wait for its end. */
   readonly busy: boolean;
 
-  /** Repeat MY values with the current row version. */
-  readonly onKeepMine: () => void;
+  /** Repeat MY values with the current row version; the rule comes from here, as the chunk of the grid itself is at its limit. */
+  readonly onKeepMine: (overTheirs: typeof editsOverTheirs) => void;
 
   /** Discard my values and show the current ones. */
   readonly onDiscardMine: () => void;
@@ -95,7 +95,7 @@ export function ConflictPanel({
       )}
 
       <Group gap="xs" mt="xs">
-        <Button disabled={!canKeep} loading={busy} onClick={onKeepMine} data-testid="grid-conflict-keep">
+        <Button disabled={!canKeep} loading={busy} onClick={() => onKeepMine(editsOverTheirs)} data-testid="grid-conflict-keep">
           {t('grid.conflictKeepMine')}
         </Button>
         <Button variant="default" disabled={busy} onClick={onDiscardMine} data-testid="grid-conflict-discard">

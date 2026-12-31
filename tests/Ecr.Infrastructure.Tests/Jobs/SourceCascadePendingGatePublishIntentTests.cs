@@ -215,6 +215,8 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServer
             return reads;
         }
 
+        // The indexes keep the depth an earlier test gave them, one page more for each of the seeks: the limit is for what this test puts in.
+        await ExecuteAsync(sql.ConnectionString, "ALTER INDEX ALL ON itg.RecalcOutbox REBUILD;");
         await InsertManyAsync(10, dispatched: false);
         var few = await ReadsAsync(CascadePendingReason.None);
         await ClearAsync();
@@ -252,7 +254,7 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServer
         {
             await using var db = Context(target.ConnectionString);
 
-            // The two tables of the statement with their indexes (and the sequence of the queue) as the model has them; of the document
+            // The tables of the statement with their indexes (and the sequence of the queue) as the model has them; of the document
             // the statement reads only its project, of a run only what says whether the whole month was calculated.
             await ExecuteAsync(target.ConnectionString, "CREATE SCHEMA itg;");
             await ExecuteAsync(target.ConnectionString, "CREATE SCHEMA doc;");
@@ -265,6 +267,7 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests(SqlServer
                 """);
             foreach (var batch in SqlBatches.Split(db.Database.GenerateCreateScript())
                          .Where(b => b.Contains("[itg].[RecalcOutbox]", StringComparison.Ordinal)
+                                     || b.Contains("[itg].[PendingDelayedJob]", StringComparison.Ordinal)
                                      || b.Contains("[itg].[JobProgress", StringComparison.Ordinal)))
             {
                 await ExecuteAsync(target.ConnectionString, batch);

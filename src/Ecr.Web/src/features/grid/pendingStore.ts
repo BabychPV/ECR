@@ -83,6 +83,8 @@ interface PendingRejection {
   readonly scope: 'cell' | 'row';
   /** The server refused an EMPTY value of a required column, and nothing else. */
   readonly requiredValue?: true;
+  /** Typed before the document was moved to another version of the template (F381). */
+  readonly former?: true;
 }
 
 /** Rejections by slice; they exist only for cells still in `slices`. */
@@ -362,6 +364,24 @@ export function sendableEdits(
 
     return rejection === undefined || !wasSent(rejection.edit, edit);
   });
+}
+
+/**
+ * F381: all unsaved edits of the slice for the person's own «save again». An edit held because it was typed before a move goes under the
+ * version shown now: the person was told to check the column first.
+ *
+ * ⛔ Only from Ctrl+S and the «save again» buttons. Autosave, undo and the beacon never say the new version for an edit typed under a former one.
+ *
+ * @param shown Version of the columns on the screen; the page not read anew yet - the former one, and the server refuses again.
+ */
+export function editsToSaveAgain(tableInstanceId: number, periodKey: number, shown: number | null | undefined): PendingEdit[] {
+  const held = shown == null ? EmptyRejections : pendingRejections(tableInstanceId, periodKey);
+  const checked = [...pendingSlice(tableInstanceId, periodKey).values()]
+    .filter((edit) => held.get(cellKey(edit))?.former)
+    .map((edit) => ({ ...edit, shownVersion: shown }));
+  putPendingEdits(tableInstanceId, periodKey, checked);
+
+  return [...pendingSlice(tableInstanceId, periodKey).values()];
 }
 
 /**

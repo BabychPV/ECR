@@ -85,6 +85,19 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         => db.SourceEntities.FirstOrDefaultAsync(e => e.Id == sourceEntityId && e.DeletedAt == null, ct); // ✎ #1300: from the recycle bin only "Restore"
 
     /// <inheritdoc />
+    public async Task<bool> CollectsNothingAsync(SourceEntity entity, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(entity);
+        return !IsReadAsPoints(entity.Kind, null)
+               && entity.RegistryDefId is null
+               && !await db.SourceEntities
+                   .AnyAsync(e => e.Id == entity.Id
+                                  && (db.EntityFieldMaps.Any(m => m.SourceEntityId == e.Id)
+                                      || db.SourceEventMaps.Any(m => m.SourceEntityId == e.Id && m.IsActive)), ct)
+                   .ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<bool> HasSyncedKeysAsync(int sourceEntityId, CancellationToken ct)
     {
         var entity = await db.SourceEntities.AsNoTracking()
@@ -755,6 +768,45 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         await db.SaveChangesAsync(ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// Removes the numbers from PI of the switched-off bindings of one mapping whose table is neither in <c>doc</c> nor in <c>arc</c>. A fold writes for
+    /// a whole project without a lock of each document, so a number written while its document is being deleted stays: nothing shows it, but it would
+    /// count as history of the binding for ever.
+    /// </summary>
+    /// <remarks>
+    /// ⛔ Only under the lock that archiving, the return of a year and the removal of archived results hold from start to end. Archiving empties
+    /// <c>doc</c> by TRUNCATE, which keeps no row versions, so a query that runs beside it can find a table in neither place, and a real number would go.
+    /// Without the lock nothing is removed: the mapping is refused as before. The lock is asked for only when there is something to remove, because
+    /// a transfer that finds it taken does not wait; for the same reason it is given back right after the deletion, and more than 2,000 numbers are
+    /// left alone. The list is one statement that starts after the lock: it sees a number together with its table.
+    /// </remarks>
+    private const string RemoveNumbersWithoutTableSql = $"""
+        SET NOCOUNT ON;
+        DECLARE @gone TABLE (TableInstanceId bigint NOT NULL, PeriodKey int NOT NULL, BindingId int NOT NULL, PRIMARY KEY (TableInstanceId, PeriodKey, BindingId));
+        DECLARE @lock int = -1;
+        IF @@TRANCOUNT > 0 AND EXISTS (SELECT 1 {NumbersWithoutTable})
+            EXEC @lock = sp_getapplock @Resource = N'arc.transfer', @LockMode = 'Shared', @LockOwner = 'Transaction', @LockTimeout = 0;
+        IF @lock >= 0
+        BEGIN
+            INSERT @gone (TableInstanceId, PeriodKey, BindingId)
+            SELECT TOP (2001) v.TableInstanceId, v.PeriodKey, v.BindingId {NumbersWithoutTable};
+            IF @@ROWCOUNT <= 2000
+            DELETE v
+              FROM @gone AS g
+              JOIN ext.CellSourceValue AS v WITH (ROWLOCK)
+                ON v.TableInstanceId = g.TableInstanceId AND v.PeriodKey = g.PeriodKey AND v.BindingId = g.BindingId;
+            EXEC sp_releaseapplock @Resource = N'arc.transfer', @LockOwner = 'Transaction';
+        END;
+        """;
+
+    private const string NumbersWithoutTable = """
+        FROM ext.CellSourceBinding AS b
+        JOIN ext.CellSourceValue AS v ON v.BindingId = b.Id
+        WHERE b.EntityFieldMapId = @map AND b.IsActive = 0
+          AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS i WHERE i.PeriodKey = v.PeriodKey AND i.Id = v.TableInstanceId)
+          AND NOT EXISTS (SELECT 1 FROM arc.TableInstance AS a WHERE a.PeriodKey = v.PeriodKey AND a.Id = v.TableInstanceId)
+        """;
+
     /// <inheritdoc />
     public async Task RemoveFieldMapAsync(EntityFieldMap map, CancellationToken ct)
     {
@@ -775,6 +827,13 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
         var bindings = await db.Database
             .SqlQuery<int>($"SELECT COUNT(*) AS [Value] FROM ext.CellSourceBinding WITH (UPDLOCK, HOLDLOCK) WHERE EntityFieldMapId = {map.Id} AND IsActive = 1")
             .SingleAsync(ct).ConfigureAwait(false);
+        if (bindings == 0)
+        {
+            _ = await db.Database
+                .ExecuteSqlRawAsync(RemoveNumbersWithoutTableSql, [new SqlParameter("@map", map.Id)], ct)
+                .ConfigureAwait(false);
+        }
+
         var history = bindings > 0 ? 0 : await db.CellSourceBindings.AsNoTracking()
             .CountAsync(
                 b => b.EntityFieldMapId == map.Id
@@ -980,6 +1039,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 e.Kind,
                 e.OwnerEntityId,
                 e.KeyAttribute,
+                HasMaps = db.EntityFieldMaps.Any(m => m.SourceEntityId == e.Id)
+                          || db.SourceEventMaps.Any(m => m.SourceEntityId == e.Id && m.IsActive),
             })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -1024,6 +1085,8 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 .ConfigureAwait(false))
             .Where(x => x.Run is not null)
             .ToDictionary(x => x.Id, x => x.Run!);
+
+        var readElsewhere = await ReadElsewhereAsync(ids.FindAll(id => !lastRun.ContainsKey(id)), ct).ConfigureAwait(false);
 
         var now = clock.UtcNow;
         var gapWindowFrom = now.AddDays(-GapLookbackDays);
@@ -1114,8 +1177,64 @@ public sealed class CollectionStore(EcrDbContext db, IClock clock) : ICollection
                 entity.KeyAttribute,
                 first == gapWindowFrom ? GapLookbackDays : null,
                 RemovalBlocked: first is null && blockedAt is not null,
-                ScheduleOff: off && (first ?? blockedAt) is not null);
+                ScheduleOff: off && (first ?? blockedAt) is not null,
+                ReadElsewhereAt: readElsewhere.TryGetValue(entity.Id, out var read) ? read.At : null,
+                ReadElsewhereFailed: read.Failed,
+                CollectsNothing: !entity.HasMaps && entity.RegistryDefId is null && !IsReadAsPoints(entity.Kind, null));
         });
+    }
+
+    /// <summary>
+    /// F359: when entities without a collection run were read by a synchronisation that writes none; one query for the whole list. Of the
+    /// events of a mapping the newest one answers (a seek per mapping, not the maximum over years of events), and beside it the mark the
+    /// event synchronisation puts on the schedule after a successful read: a delta does not touch events that did not change. A stream keeps the
+    /// time of its last try only, also of a failed one, so the answer says which it was (F369).
+    /// </summary>
+    private async Task<Dictionary<int, (DateTime At, bool Failed)>> ReadElsewhereAsync(List<int> ids, CancellationToken ct)
+    {
+        if (ids.Count == 0)
+        {
+            return [];
+        }
+
+        var reads = await db.SourceEntities
+            .AsNoTracking()
+            .Where(e => ids.Contains(e.Id))
+            .Select(e => new
+            {
+                e.Id,
+                Events = db.SourceEventMaps
+                    .Where(m => m.SourceEntityId == e.Id)
+                    .SelectMany(m => db.SourceEventLinks
+                        .Where(l => l.SourceEventMapId == m.Id)
+                        .OrderByDescending(l => l.StartUtc)
+                        .ThenByDescending(l => l.Id)
+                        .Take(1))
+                    .Max(l => (DateTime?)l.LastSyncAt),
+                Mark = db.CollectionSchedules.Where(s => s.SourceEntityId == e.Id).Max(s => s.Watermark),
+
+                // The keys belong to the connection and the registry, as in HasSyncedKeysAsync.
+                Registry = db.RegistryExternalKeys
+                    .Where(k => k.DataSourceId == e.DataSourceId
+                                && db.RegistryEntries.Any(r => r.Id == k.RegistryEntryId && r.RegistryDefId == e.RegistryDefId))
+                    .Max(k => k.LastSyncedAt),
+
+                Stream = db.CalcSubjectSyncStates
+                    .Where(s => s.LastStatus != "Failed" && db.CalcSubjects.Any(c => c.Id == s.CalcSubjectId && c.SourceEntityId == e.Id))
+                    .Max(s => s.LastSyncAt),
+                FailedStream = db.CalcSubjectSyncStates
+                    .Where(s => s.LastStatus == "Failed" && db.CalcSubjects.Any(c => c.Id == s.CalcSubjectId && c.SourceEntityId == e.Id))
+                    .Max(s => s.LastSyncAt),
+            })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return reads
+            .Select(read => (read.Id, Good: new[] { read.Events, read.Mark, read.Registry, read.Stream }.Max(), read.FailedStream))
+            .Where(read => read.Good is not null || read.FailedStream is not null)
+            .ToDictionary(
+                read => read.Id,
+                read => read.FailedStream is { } failed && (read.Good is null || failed > read.Good) ? (failed, true) : (read.Good!.Value, false));
     }
 
     /// <summary>

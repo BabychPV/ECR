@@ -1,0 +1,155 @@
+using System.Diagnostics;
+using System.Globalization;
+using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+using Xunit.Abstractions;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>
+/// The first run of a month looks once whether it has left a number of an approved sheet as it was (<see cref="PartialRunInheritance"/>). It reads the rows
+/// and cells of its own document, however many other documents have the month and whatever the server estimates.
+/// </summary>
+/// <remarks>All is undone with the transaction.</remarks>
+[Collection("SqlServer")]
+[Trait(TestCategories.Stage, TestCategories.Stage8)]
+[Trait(TestCategories.Category, TestCategories.Integration)]
+public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputHelper output)
+{
+    private const int OwnRows = 50;
+
+    private static readonly string[] Tables = ["doc.TableInstance", "doc.TableRow", "doc.CellValue", "wf.ApprovalState"];
+
+    /// <summary>Many small documents, and a few with tables far larger than the own one.</summary>
+    /// <param name="documents">Other documents with the same month, table and approval.</param>
+    /// <param name="rows">Rows of each.</param>
+    /// <param name="calculated">The own sheet has numbers of the formula: the look finds one. Without them it goes through all rows.</param>
+    /// <remarks>Mutation: take the seeks of the rows and the cells away - all cases but 20 documents without a match are red.</remarks>
+    [Theory]
+    [InlineData(2_000, 10, true)]
+    [InlineData(2_000, 10, false)]
+    [InlineData(20, 1_000, true)]
+    [InlineData(20, 1_000, false)]
+    [Trait("Requirement", "F398")]
+    public async Task Other_documents_of_the_month_add_nothing(int documents, int rows, bool calculated)
+    {
+        var approved = new DateTime(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync(rowCount: OwnRows);
+        await using var db = builder.CreateContext();
+        db.Database.SetCommandTimeout(300);
+        try
+        {
+            await using var undone = await db.Database.BeginTransactionAsync();
+            var run = await SeedAsync(db, document, approved, calculated);
+            await StatisticsAsync(db, "UPDATE STATISTICS {0} WITH FULLSCAN, NORECOMPUTE;");
+            var alone = await PriceAsync("alone");
+            await AddOthersAsync(db, document, documents, rows);
+            var old = await PriceAsync("others, old statistics");
+            await StatisticsAsync(db, "UPDATE STATISTICS {0} WITH FULLSCAN;");
+            var fresh = await PriceAsync("others, fresh statistics");
+            await StatisticsAsync(db, "UPDATE STATISTICS {0} WITH ROWCOUNT = 1, PAGECOUNT = 1;");
+            var wrong = await PriceAsync("others, estimate of one row");
+
+            // One more level of an index is one page for each seek: the instance, and three for a row and its cells.
+            const long Allowed = 20 + (3 * OwnRows);
+            Assert.True(
+                Math.Max(old, Math.Max(fresh, wrong)) <= alone + Allowed,
+                $"alone {alone}, others: old {old}, fresh {fresh}, estimate of one row {wrong}; allowed {alone + Allowed}");
+
+            async Task<long> PriceAsync(string when)
+            {
+                var watch = new Stopwatch();
+                var fastest = double.MaxValue;
+                var (pages, since) = await PagesOf.SmallestAsync(db, async () =>
+                {
+                    watch.Restart();
+                    await PartialRunInheritance.ApplyAsync(db, run, null, partial: true, null, null, CancellationToken.None);
+                    fastest = Math.Min(fastest, watch.Elapsed.TotalMilliseconds);
+                    return await db.CalculationRuns.Where(r => r.Id == run).Select(r => r.FullAsOfUtc).SingleAsync();
+                });
+                output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{documents} x {rows}, match {calculated}, {when}: {pages} pages, {fastest:F1} ms"));
+                Assert.Equal(calculated ? approved : null, since);
+                return pages;
+            }
+        }
+        finally
+        {
+            await StatisticsAsync(db, "DBCC UPDATEUSAGE (0, '{0}') WITH COUNT_ROWS, NO_INFOMSGS;");
+        }
+    }
+
+    /// <summary>An approved sheet with a formula that reads a registry changed after the approval, and the first run of the month.</summary>
+    private static async Task<long> SeedAsync(EcrDbContext db, TestDocument document, DateTime approved, bool calculated)
+    {
+        var registry = new RegistryDef(
+            EcrCode.Create($"FRP{Guid.NewGuid():N}"[..12].ToUpperInvariant()), new LocalizedText(new Dictionary<string, string> { ["en"] = "price" }), isTemporal: false);
+        registry.MarkDataChanged(approved.AddHours(1));
+        db.RegistryDefs.Add(registry);
+        var formula = new FormulaDef(document.TableDefId, FormulaScope.Column, "1", ExpressionDialect.Template);
+        formula.AssignColumn(document.ColumnDefIds[1]);
+        db.FormulaDefs.Add(formula);
+        await db.SaveChangesAsync();
+        db.RegistryUses.Add(RegistryUse.ForTemplateFormula(formula.Id, registry.Id, fieldPath: null));
+        foreach (var row in document.RowIds)
+        {
+            foreach (var column in document.ColumnDefIds.Skip(1))
+            {
+                db.CellValues.Add(new CellValue(
+                    new CellAddress(document.PeriodKey, row, column), document.TableDefId, new CellValueData { ValueNumeric = 1, IsCalculated = calculated }));
+            }
+        }
+
+        var state = new ApprovalState(document.DocumentId, document.SheetDefId, document.PeriodKey.Value);
+        state.Submit(1, approved);
+        state.Approve(1, approved);
+        var content = await new ApprovedContentStore(db).CaptureAsync(document.SheetDefId, CancellationToken.None);
+        state.HoldApprovedContent(content.BindingSetId, content.RowMark);
+        db.ApprovalStates.Add(state);
+        var run = new CalculationRun(document.ProjectId, document.PeriodKey.Value, null, approved.AddHours(2), document.DocumentId);
+        db.CalculationRuns.Add(run);
+        await db.SaveChangesAsync();
+        return run.Id;
+    }
+
+    private static Task<int> AddOthersAsync(EcrDbContext db, TestDocument document, int documents, int rows)
+        => db.Database.ExecuteSqlAsync(
+            $"""
+            SELECT TOP ({documents}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n INTO #d FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b;
+            SELECT TOP ({rows}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS n INTO #r FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b;
+            CREATE TABLE #doc (Id bigint PRIMARY KEY);
+            INSERT INTO doc.Document (ProjectId, BusinessKey, NameL10n, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+            OUTPUT inserted.Id INTO #doc (Id)
+            SELECT d.ProjectId, CONCAT(N'FRP_', d.Id, N'_', x.n), d.NameL10n, d.CreatedAt, d.CreatedByUserId, d.ModifiedAt, d.ModifiedByUserId, d.TemplateId
+              FROM doc.Document AS d CROSS JOIN #d AS x WHERE d.Id = {document.DocumentId};
+            INSERT INTO wf.ApprovalState (DocumentId, SheetDefId, PeriodKey, Status, SubmittedAt, SubmittedByUserId, ApprovedAt, ApprovedByUserId)
+            SELECT d.Id, s.SheetDefId, s.PeriodKey, s.Status, s.SubmittedAt, s.SubmittedByUserId, s.ApprovedAt, s.ApprovedByUserId
+              FROM wf.ApprovalState AS s CROSS JOIN #doc AS d WHERE s.DocumentId = {document.DocumentId};
+            CREATE TABLE #i (DocumentId bigint, Id bigint);
+            INSERT INTO #i (DocumentId, Id) SELECT Id, NEXT VALUE FOR doc.TableInstanceSeq FROM #doc;
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            SELECT i.PeriodKey, m.Id, m.DocumentId, i.TableDefId, i.CreatedAt, i.ModifiedAt
+              FROM #i AS m CROSS JOIN doc.TableInstance AS i WHERE i.PeriodKey = {document.PeriodKey.Value} AND i.Id = {document.TableInstanceId};
+            CREATE TABLE #row (InstanceId bigint, n int, Id bigint);
+            INSERT INTO #row (InstanceId, n, Id) SELECT i.Id, r.n, NEXT VALUE FOR doc.TableRowSeq FROM #i AS i CROSS JOIN #r AS r;
+            INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
+            SELECT {document.PeriodKey.Value}, m.Id, m.InstanceId, CONCAT(N'F', m.n), m.n, SYSUTCDATETIME() FROM #row AS m;
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+            SELECT {document.PeriodKey.Value}, m.Id, c.Id, c.TableDefId, 1, 1, 0
+              FROM #row AS m CROSS JOIN cfg.ColumnDef AS c WHERE c.TableDefId = {document.TableDefId} AND c.Id <> {document.ColumnDefIds[0]};
+            DROP TABLE #d, #r, #doc, #i, #row;
+            """);
+
+    private static Task<int> StatisticsAsync(EcrDbContext db, string statement)
+#pragma warning disable EF1002 // Constants of the test.
+        => db.Database.ExecuteSqlRawAsync(string.Concat(Tables.Select(t => statement.Replace("{0}", t, StringComparison.Ordinal))));
+#pragma warning restore EF1002
+}

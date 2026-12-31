@@ -106,7 +106,7 @@ internal static class ChildTelemetry
 
         private static readonly Meter Meter = new(Ecr.Infrastructure.Observability.InfrastructureMetrics.MeterName);
         private static readonly Histogram<double> Latency =
-            Meter.CreateHistogram<double>(InstrumentName, "ms", "Затримка від постановки задачі в чергу до її старту");
+            Meter.CreateHistogram<double>(InstrumentName, "ms", "Delay from putting a job into the queue to its start");
 
         /// <inheritdoc />
         public void RecordStartLatency(double milliseconds, string jobCode, string? lane = null)

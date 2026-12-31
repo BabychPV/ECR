@@ -50,21 +50,24 @@ public sealed class RegistryRowsQuery(EcrDbContext db) : IRegistryRowsQuery
 
         var ids = registryEntryIds.Distinct().ToList();
 
-        var values = await Project(Values(asOfUtc).Where(v => ids.Contains(v.RegistryEntryId)))
-            .ToListAsync(ct).ConfigureAwait(false);
-
-        var entryStarts = await Entries(asOfUtc)
-            .Where(e => ids.Contains(e.Id))
-            .Select(e => new { e.Id, Start = EF.Property<DateTime>(e, RegistryEntryConfiguration.PeriodStart) })
-            .ToListAsync(ct).ConfigureAwait(false);
-
+        // ⛔ F403: each statement sees its own moment (RCSI), so a version is read BEFORE what it stands for: the starts of the values, then the entries
+        // with their own starts, the values last. A save that commits in between leaves an old version beside new values, and the next save is compared
+        // or refused. The other way round it was a new version beside old values: the save after it replaced a change nobody had seen.
         var valueStarts = await Values(asOfUtc)
             .Where(v => ids.Contains(v.RegistryEntryId))
             .GroupBy(v => v.RegistryEntryId)
             .Select(g => new { Id = g.Key, Start = g.Max(v => EF.Property<DateTime>(v, RegistryEntryConfiguration.PeriodStart)) })
             .ToListAsync(ct).ConfigureAwait(false);
 
-        var versions = entryStarts.ToDictionary(e => e.Id, e => DateTime.SpecifyKind(e.Start, DateTimeKind.Utc));
+        var entries = await Entries(asOfUtc)
+            .Where(e => ids.Contains(e.Id))
+            .Select(e => new { Entry = e, Start = EF.Property<DateTime>(e, RegistryEntryConfiguration.PeriodStart) })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var values = await Project(Values(asOfUtc).Where(v => ids.Contains(v.RegistryEntryId)))
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        var versions = entries.ToDictionary(e => e.Entry.Id, e => DateTime.SpecifyKind(e.Start, DateTimeKind.Utc));
         foreach (var value in valueStarts)
         {
             var start = DateTime.SpecifyKind(value.Start, DateTimeKind.Utc);
@@ -80,7 +83,7 @@ public sealed class RegistryRowsQuery(EcrDbContext db) : IRegistryRowsQuery
             ? []
             : await Entries(asOfUtc).Where(e => targets.Contains(e.Id)).ToListAsync(ct).ConfigureAwait(false);
 
-        return new RegistryRowsSlice(values, versions, referenced);
+        return new RegistryRowsSlice(values, versions, referenced, entries.ToDictionary(e => e.Entry.Id, e => e.Entry));
     }
 
     /// <inheritdoc />

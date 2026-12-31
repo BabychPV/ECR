@@ -215,8 +215,10 @@ public sealed class FormulaJobFixedCostTests(SqlServerFixture sql, ITestOutputHe
     /// reads this month. One command for each month with changed numbers, however many cells and tables; it is not sent when a formula of the
     /// month's own version reads across months, then the months are read at once. ⛔ Not to be kept in the process: a move is made in another
     /// one, and an answer 30 seconds old left the readers of the new version without a calculation.
+    /// 24 since a write asks whether the job's document lock is still held (<c>SELECT APPLOCK_MODE</c> on the lock's own connection): one
+    /// command per write transaction, however many cells.
     /// </remarks>
-    private const int WarmCommands = 23;
+    private const int WarmCommands = 24;
 
     private async Task ExecuteAsync(string statement)
     {

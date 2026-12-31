@@ -18,11 +18,8 @@ public static class NamedMonths
     /// <param name="access">Access decisions.</param>
     /// <param name="profile">Rights of the reader.</param>
     /// <param name="documents">Where the sheets of a document are read (<see cref="SheetsAsync"/>).</param>
-    /// <param name="inEveryVersion">
-    /// A sheet counts when it is seen in every version of the template that the project uses: the month may stand on another one than the sheets that are read.
-    /// </param>
     public static Func<long, int, CancellationToken, Task<bool>> For(
-        IAccessDecisionService access, AccessProfile profile, IDocumentStore? documents, bool inEveryVersion = false)
+        IAccessDecisionService access, AccessProfile profile, IDocumentStore? documents)
     {
         var read = new Dictionary<long, (DocumentReadScope Scope, IReadOnlyCollection<int>? Sheets)>();
         return async (documentId, periodKey, ct) =>
@@ -39,9 +36,7 @@ public static class NamedMonths
                     await SheetsAsync(documents, documentId, ct).ConfigureAwait(false));
             }
 
-            return inEveryVersion && limits.Sheets is { } sheets
-                ? sheets.Any(s => limits.Scope.InOtherVersions(s).Append(s).All(id => Sheet(limits.Scope, periodKey, id)))
-                : MonthOfSheets(limits.Scope, periodKey, limits.Sheets);
+            return MonthOfSheets(limits.Scope, periodKey, limits.Sheets);
         };
     }
 

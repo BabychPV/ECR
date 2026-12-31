@@ -15,8 +15,9 @@ import { isProjectRecalculation, isRecalcActive, progressOf, recalcProgressText 
 import { JobAttempt, JobDocumentLink, JobFailure, JobResultLink, JobRetry } from './JobFacts';
 import { MyTasksLimit } from './api';
 import { queueText } from './queueEta';
-import { isActiveJob, isShownInMyTasks, myTaskIssuesHref, myTaskMessage } from './myTasks';
+import { isActiveJob, myTaskIssuesHref, myTaskMessage } from './myTasks';
 import { MyTasksSection } from './MyTasksSection';
+import './myTasksCards.css';
 
 /**
  * The "My tasks" drawer — a list of the user's OWN background tasks from the header (`UI-07`).
@@ -93,6 +94,7 @@ export function MyTasksDrawer({
 
   return (
     <Drawer
+      className="ecr-my-tasks"
       opened={opened}
       onClose={onClose}
       {...(onExited === undefined ? {} : { onExitTransitionEnd: onExited })}
@@ -114,7 +116,7 @@ export function MyTasksDrawer({
       <AsyncBoundary<readonly JobSummary[]>
         isPending={isPending}
         error={error}
-        data={jobs?.filter(isShownInMyTasks).slice(0, MyTasksLimit)}
+        data={jobs?.slice(0, MyTasksLimit)}
         isEmpty={(list) => list.length === 0}
         emptyTitle={t('jobs.recentEmpty')}
         emptyHint={t('jobs.myTasksHint')}

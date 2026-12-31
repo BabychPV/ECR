@@ -345,7 +345,10 @@
 }
 
 /* ── Role comparison: permissions are rows, roles are columns ── */
+/* F393: `relative`, or the words for a screen reader (`.ecr-sec-sr`, absolute) are not cut off by this box: they made the page itself as wide
+   as the table, and it slid under the side menu. */
 .ecr-sec-matrix-wrap {
+  position: relative;
   overflow: auto;
   max-height: calc(100vh - 260px);
   border: 1px solid var(--ecr-border);
@@ -413,6 +416,11 @@
   z-index: 4;
   background: var(--ecr-sunken);
   font-weight: 500;
+}
+
+.ecr-sec-dom-name {
+  position: sticky;
+  left: var(--mantine-spacing-sm);
 }
 
 .ecr-sec-matrix tr.ecr-sec-dom th {

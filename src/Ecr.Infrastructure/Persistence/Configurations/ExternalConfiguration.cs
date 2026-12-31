@@ -556,6 +556,30 @@ public sealed class DocumentRecalcMarkConfiguration : IEntityTypeConfiguration<D
     }
 }
 
+/// <summary>Configuration of <see cref="JobRequest"/>.</summary>
+public sealed class JobRequestConfiguration : IEntityTypeConfiguration<JobRequest>
+{
+    /// <inheritdoc />
+    public void Configure(EntityTypeBuilder<JobRequest> builder)
+    {
+        ArgumentNullException.ThrowIfNull(builder);
+
+        builder.ToTable("JobRequest", "itg");
+
+        // The key begins with the person: the list of "my tasks" seeks it, and it admits one request of a person for a job.
+        builder.HasKey(x => new { x.UserId, x.JobId }).HasName("PK_JobRequest");
+        builder.Property(x => x.JobId).HasMaxLength(100);
+        builder.Property(x => x.RequestedAt).HasColumnType("datetime2(3)");
+
+        // No foreign key: a cascade is not used here, and a request without its job is shown nowhere; the clean-up of the jobs takes it along
+        // (JobProgressStore.PurgeFinishedAsync), by this index.
+        builder.HasIndex(x => x.JobId).HasDatabaseName("IX_JobRequest_Job");
+
+        // The poll of "my tasks" reads the latest requests only.
+        builder.HasIndex(x => new { x.UserId, x.RequestedAt }).IsDescending(false, true).HasDatabaseName("IX_JobRequest_Latest");
+    }
+}
+
 /// <summary>Конфігурація <see cref="JobProgress"/>.</summary>
 public sealed class JobProgressConfiguration : IEntityTypeConfiguration<JobProgress>
 {
@@ -604,6 +628,17 @@ public sealed class JobProgressConfiguration : IEntityTypeConfiguration<JobProgr
         builder.HasIndex(x => new { x.CreatedByUserId, x.UpdatedAt }, "IX_JobProgress_CreatedBy_UpdatedAt")
                .IsDescending(false, true)
                .IncludeProperties(x => new { x.State, x.JobCode });
+
+        // The failed jobs of a person, whatever their age, among many that succeeded; those never enter this index.
+        builder.HasIndex(x => new { x.CreatedByUserId, x.UpdatedAt }, "IX_JobProgress_Own_Failed")
+               .IsDescending(false, true)
+               .HasFilter("[State] = N'Failed'");
+
+        // The jobs of a person that wait or run outside the queue in the database (IX_JobProgress_User_Active has those of the queue): a save that
+        // goes through the queue never enters this index.
+        builder.HasIndex(x => new { x.CreatedByUserId, x.UpdatedAt }, "IX_JobProgress_Own_Outside")
+               .IsDescending(false, true)
+               .HasFilter("[Lane] IS NULL AND [State] IN ('Queued', 'Running')");
 
         // Вимір 2026-10-01 (docs/build/perf/jobs-stale-health-2026-10-01.md, 500 тис. рядків):
         // `/health/ready` (анонімний) рахує `Message LIKE '%"key"%'` за State + UpdatedAt. Без

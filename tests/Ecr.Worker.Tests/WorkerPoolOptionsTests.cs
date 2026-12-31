@@ -77,7 +77,7 @@ public sealed class WorkerPoolOptionsTests
         var problems = WorkerPoolOptions.TryLoad(configuration, out _);
 
         var problem = Assert.Single(problems);
-        Assert.Contains($"Jobs:Workers:{key} = «{value}»", problem, StringComparison.Ordinal);
+        Assert.Contains($"Jobs:Workers:{key} = '{value}'", problem, StringComparison.Ordinal);
         Assert.Contains($"ECR_Jobs__Workers__{key}", problem, StringComparison.Ordinal);
     }
 
@@ -94,7 +94,9 @@ public sealed class WorkerPoolOptionsTests
             // ⛔ Без перевірки наглядач піднімає пул і живе — тоді тут таймаут.
             Assert.True(supervisor.WaitForExit(30_000), "наглядач із Count=0 мав зупинитися одразу");
             Assert.Equal(WorkerProgram.ExitInvalidConfiguration, supervisor.ExitCode);
-            Assert.Contains("Jobs:Workers:Count = «0»", supervisor.StandardError.ReadToEnd(), StringComparison.Ordinal);
+            var errors = supervisor.StandardError.ReadToEnd();
+            Assert.Contains("Jobs:Workers:Count = '0'", errors, StringComparison.Ordinal);
+            Assert.All(errors, c => Assert.True(char.IsAscii(c), errors)); // F346: a console of code page 866 shows "?" for the rest
         }
         finally
         {

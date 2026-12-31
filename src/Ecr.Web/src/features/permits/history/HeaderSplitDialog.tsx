@@ -12,6 +12,7 @@ import { formatCount } from '@/shared/format/plural';
 import { t } from '@/shared/i18n';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { rowKeyOfLine, type HeaderSplitLine } from './headerSplitModel';
+import { useOpenedVersions } from './openedVersions';
 import { rowDisplayName } from './rowName';
 import { useRowsRevision } from './rowsRevision';
 import { changedSince, seenNow, storedParts, type SeenCell } from './splitConflict';
@@ -94,6 +95,7 @@ export interface HeaderSplitDialogProps {
 export function HeaderSplitDialog({ documentId, periodKey, lines, current, slices, onClose }: HeaderSplitDialogProps): JSX.Element {
   const save = useSaveCellSplits(documentId);
   const saveLoading = usePendingLoading(save.isPending);
+  const versions = useOpenedVersions(new Map([...slices].map(([id, slice]) => [id, slice.templateVersionId])));
   const [texts, setTexts] = useState<ReadonlyMap<string, readonly string[]>>(new Map());
   // What the dialog showed: the cells it was opened with, then the ones the person has chosen in a conflict.
   const [chosen, setChosen] = useState<ReadonlyMap<string, SeenCell>>(new Map());
@@ -165,12 +167,13 @@ export function HeaderSplitDialog({ documentId, periodKey, lines, current, slice
       expected: { value: (seenOf(line).total ?? rawOf(line))?.value ?? null },
       expectedParts: [...storedParts(seenOf(line).cell, parts.length)],
       parts: [...parsedOf(line)],
+      ...versions.of(line.table?.tableInstanceId ?? 0),
     }));
     if (items.length === 0) {
       onClose();
       return;
     }
-    save.mutate({ body: { periodKey, items } }, { onSuccess: onClose });
+    save.mutate({ body: { periodKey, items } }, { onSuccess: onClose, onError: versions.onRefused });
   };
 
   return (

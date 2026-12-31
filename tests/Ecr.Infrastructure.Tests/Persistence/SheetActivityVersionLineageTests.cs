@@ -1,6 +1,7 @@
 using Ecr.Application.Audit;
 using Ecr.Application.Common;
 using Ecr.Application.Documents;
+using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
@@ -149,6 +150,57 @@ public sealed class SheetActivityVersionLineageTests(SqlServerFixture sql) : IDi
         var items = await RowActivityAsync(world, Reader(world));
 
         Assert.Equal(["rC", "rB", "rA"], items.Select(i => i.RowKey));
+    }
+
+    /// <summary>
+    /// The project stands on both versions, the months before this one on the former. A change of this month lies under a column of the former version: it is
+    /// there when what that column is in the version of the month is readable, for the history of the sheet by either id and for the journal. A change of a
+    /// month of the former version is not touched by what is closed on the later one.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-6.6")]
+    public async Task A_change_is_shown_by_the_version_its_month_stands_on()
+    {
+        const int formerMonth = 209901;
+        var world = await ArrangeAsync();
+        await AuditAsync(world);
+        int formerSheet;
+        await using (var db = CreateContext())
+        {
+            var former = await db.ColumnDefs.AsNoTracking().Where(c => c.Id == world.P0)
+                .Join(db.TableDefs, c => c.TableDefId, t => t.Id, (_, t) => t.SheetDefId)
+                .Join(db.SheetDefs, id => id, s => s.Id, (_, s) => new { s.Id, s.TemplateVersionId }).SingleAsync();
+            formerSheet = former.Id;
+            db.ProjectTemplateVersions.AddRange(
+                new ProjectTemplateVersion(world.Doc.ProjectId, world.Doc.TemplateId, formerMonth, former.TemplateVersionId),
+                new ProjectTemplateVersion(world.Doc.ProjectId, world.Doc.TemplateId, Key, world.Doc.TemplateVersionId));
+            await db.SaveChangesAsync();
+            var at = DateTime.UtcNow.AddDays(-302);
+            await db.Database.ExecuteSqlAsync($"""
+                INSERT INTO aud.CellChange
+                    (ChangedAt, PeriodKey, DocumentId, TableRowId, RowKey, ColumnDefId, OldValue, NewValue, ChangedByUserId, Origin)
+                VALUES ({at}, {formerMonth}, {world.Doc.DocumentId}, {world.Doc.RowIds[0]}, {world.RowKey}, {world.P1},
+                        NULL, {"1"}, {UserId}, N'UserEdit')
+                """);
+        }
+
+        AccessBuilder Closed() => Reader(world).Deny(ResourceKind.Column, world.C1);
+        async Task<IEnumerable<string?>> SheetAsync(AccessBuilder reader, int sheet)
+            => (await ActivityAsync(world, reader, sheetDefId: sheet)).Select(i => i.NewValue);
+
+        Assert.Equal(["8", "7", "a"], await SheetAsync(Reader(world), world.Doc.SheetDefId));
+        Assert.Equal(["8", "7", "99", "a"], await SheetAsync(Reader(world), formerSheet));
+        Assert.Equal(["a"], await SheetAsync(Closed(), world.Doc.SheetDefId));
+        Assert.Equal(["a"], await SheetAsync(Closed(), formerSheet));
+        await Assert.ThrowsAsync<NotFoundException>(
+            () => SheetAsync(Reader(world).Deny(ResourceKind.Sheet, world.Doc.SheetDefId), formerSheet));
+
+        Assert.Equal(["8", "7", "99", "a", "1"], await JournalAsync(world, Reader(world), columnDefId: null));
+        Assert.Equal(["a", "1"], await JournalAsync(world, Closed(), columnDefId: null));
+        Assert.Equal(["8", "7", "1"], await JournalAsync(world, Reader(world), world.C1));
+        Assert.Equal(["1"], await JournalAsync(world, Closed(), world.C1));
     }
 
     // ───────────────────────────── допоміжне ─────────────────────────────
@@ -301,10 +353,43 @@ public sealed class SheetActivityVersionLineageTests(SqlServerFixture sql) : IDi
     }
 
     private async Task<IReadOnlyList<SheetActivityItem>> ActivityAsync(
-        World world, AccessBuilder reader, string kind = SheetActivityKinds.CellEdit)
+        World world, AccessBuilder reader, string kind = SheetActivityKinds.CellEdit, int? sheetDefId = null)
     {
         await using var db = CreateContext();
         var metadata = new MetadataCache(_memory, db);
+        var (access, user) = Access(db, metadata, reader);
+
+        var handler = new GetSheetActivityHandler(
+            new GetDocumentHandler(new DocumentStore(db), access, user),
+            new SheetActivityQuery(new AuditReader(db), new WorkflowStore(db), clock: null, rowChanges: new RowChangeAudit(db)),
+            access, user,
+            monthRouter: null, metadata: metadata, columnPaths: new ColumnPathMapper(db));
+
+        var page = await handler.HandleAsync(
+            world.Doc.DocumentId, sheetDefId ?? world.Doc.SheetDefId, Key, byUserId: null, includeSystem: false, limit: 100,
+            cursor: null, CancellationToken.None);
+        return [.. page.Items.Where(i => i.Kind == kind)];
+    }
+
+    /// <summary>The values of the journal of the document, or of the history of one cell, without a month.</summary>
+    private async Task<IReadOnlyList<string?>> JournalAsync(World world, AccessBuilder reader, int? columnDefId)
+    {
+        await using var db = CreateContext();
+        var metadata = new MetadataCache(_memory, db);
+        var (access, user) = Access(db, metadata, reader.Permission(GetCellChangesHandler.Permission));
+        var handler = new GetCellChangesHandler(new AuditReader(db), access, user, metadata: metadata, columns: new ColumnPathMapper(db));
+        var now = DateTime.UtcNow;
+        var filter = new CellChangeFilter(now.AddDays(-310), now.AddDays(-290), world.Doc.DocumentId);
+        if (columnDefId is not null)
+        {
+            filter = filter with { RowKey = world.RowKey, ColumnDefId = columnDefId };
+        }
+
+        return [.. (await handler.HandleAsync(filter, new CursorRequest(), CancellationToken.None)).Items.Select(i => i.NewValue)];
+    }
+
+    private (IAccessDecisionService Access, ICurrentUser User) Access(EcrDbContext db, MetadataCache metadata, AccessBuilder reader)
+    {
         var real = new AccessDecisionService(
             db, metadata, new AccessProfileCache(_memory), new TestClock(DateTime.UtcNow), Substitute.For<ICurrentUser>(),
             new WorkflowStore(db));
@@ -322,16 +407,7 @@ public sealed class SheetActivityVersionLineageTests(SqlServerFixture sql) : IDi
 
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(UserId);
-
-        var handler = new GetSheetActivityHandler(
-            new GetDocumentHandler(new DocumentStore(db), access, user),
-            new SheetActivityQuery(new AuditReader(db), new WorkflowStore(db), clock: null, rowChanges: new RowChangeAudit(db)),
-            access, user, monthRouter: null, metadata: metadata, columnPaths: new ColumnPathMapper(db));
-
-        var page = await handler.HandleAsync(
-            world.Doc.DocumentId, world.Doc.SheetDefId, Key, byUserId: null, includeSystem: false, limit: 100,
-            cursor: null, CancellationToken.None);
-        return [.. page.Items.Where(i => i.Kind == kind)];
+        return (access, user);
     }
 
     private EcrDbContext CreateContext()

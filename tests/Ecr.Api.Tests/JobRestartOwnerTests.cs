@@ -119,6 +119,7 @@ public sealed class JobRestartOwnerTests
 
         Assert.IsType<AcceptedResult>(await Controller().Restart(JobId, CancellationToken.None));
         await _jobs.Received(1).RestartAsync(JobId, Arg.Any<CancellationToken>());
+        await _jobs.Received(1).MarkAskedAsync(JobId, Stranger, Arg.Any<CancellationToken>()); // F390: who repeated it sees the result
     }
 
     [Fact]

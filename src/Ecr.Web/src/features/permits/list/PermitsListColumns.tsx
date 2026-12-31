@@ -151,7 +151,7 @@ export function permitColumns(
       : {
           key: 'usedIn',
           label: t('permits.usage.listColumn'),
-          title: t('permits.usage.listColumnHint'),
+          title: `${t('permits.usage.listColumnHint')}. ${t('usage.closedNotCounted')}`,
           num: true,
           sortValue: (item) => item.usedInDocumentCount,
           render: (item) => usedInText(item),

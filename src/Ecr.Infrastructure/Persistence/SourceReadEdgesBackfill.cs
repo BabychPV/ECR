@@ -23,7 +23,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// ⛔ Наявні ребра формули не перенумеровуються: ребро шаблону лишається на своїй позиції, додаткові читання — після
 /// найбільшого <c>SortOrder</c> формули (позиції діапазонів читає <c>PublishedRanges</c>).
 /// </para>
-/// <para>⚠ Не кидає (крім скасування): збій — попередження в журнал, додане знімається з відстеження контексту старту.</para>
+/// <para>F374: a failure is thrown, so the caller repeats the step; what was added leaves the context.</para>
 /// </remarks>
 /// <param name="db">Контекст бази.</param>
 /// <param name="logger">Журнал старту; <c>null</c> — без журналу.</param>
@@ -41,7 +41,7 @@ public sealed partial class SourceReadEdgesBackfill(EcrDbContext db, ILogger? lo
 
     /// <summary>Виконує дозапис.</summary>
     /// <param name="ct">Токен скасування.</param>
-    /// <returns>Скільки ребер описано чи додано (0 — і при збої).</returns>
+    /// <returns>How many were described or added; 0 - nothing was missing. A failure is thrown (F374).</returns>
     public async Task<int> RunAsync(CancellationToken ct)
     {
         try
@@ -58,19 +58,14 @@ public sealed partial class SourceReadEdgesBackfill(EcrDbContext db, ILogger? lo
 
             return changed;
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch
         {
             foreach (var entry in db.ChangeTracker.Entries<FormulaDependency>().Where(e => e.State != EntityState.Unchanged).ToList())
             {
                 entry.State = EntityState.Detached;
             }
 
-            if (logger is not null)
-            {
-                LogFailed(logger, ex.GetType().Name, ex.Message);
-            }
-
-            return 0;
+            throw;
         }
     }
 
@@ -184,8 +179,4 @@ public sealed partial class SourceReadEdgesBackfill(EcrDbContext db, ILogger? lo
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "no-hardcode PR3: described/backfilled {Edges} DOCVALUE edges (table / source registry) in cfg.FormulaDependency.")]
     private static partial void LogBackfilled(ILogger logger, int edges);
-
-    [LoggerMessage(Level = LogLevel.Warning,
-        Message = "no-hardcode PR3: DOCVALUE edges backfill failed ({Kind}: {Error}) - the next startup retries.")]
-    private static partial void LogFailed(ILogger logger, string kind, string error);
 }

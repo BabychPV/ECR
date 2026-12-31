@@ -58,7 +58,7 @@ public sealed partial class SeedTextUpdateTests
         [
             "audit.archiveWindow", "audit.fromArchiveHint", "dates.*", "err.ECR-CELL-0422.ambiguousDate", "err.ECR-CELL-0422.importAmbiguousDate",
             "err.ECR-HDR-0422.ambiguousDate", "err.ECR-HDR-4223.permitChangeMidMonth", "err.ECR-REG-0422.valueAmbiguousDate",
-            "err.ECR-REQ-0422.auditRetentionOutOfRange", "inspector.noHistoryHint", "jobStats.periodMonth", "permits.history.addedWhole",
+            "err.ECR-REQ-0422.auditRetentionOutOfRange", "inspector.noHistoryHint", "jobs.partitionShortage", "jobStats.periodMonth", "permits.history.addedWhole",
             "permits.page.paste.issueDate", "permits.page.row.notDate", "registries.list.statChanged", "schedule.*", "security.session.*",
         ],
         ["names the choice \"From month\", which only a project of months has"] =

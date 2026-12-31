@@ -21,7 +21,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// компілюється, лишається без ребер — і на наступному старті знову нічого не дає.
 /// </para>
 /// <para>
-/// ⚠ Не кидає (крім скасування): збій — попередження в журнал, додані рядки знімаються з відстеження спільного контексту старту.
+/// F374: a failure is thrown, so the caller repeats the step; the added rows leave the context.
 /// Штамп складу розрахунків-суб'єктів від ребер не залежить цілком: він ще й виводить довідники зі скрипта сам.
 /// </para>
 /// <para>
@@ -42,26 +42,21 @@ public sealed partial class MethodologyRegistryUseBackfill(EcrDbContext db, ILog
 
     /// <summary>Виконує дозапис.</summary>
     /// <param name="ct">Токен скасування.</param>
-    /// <returns>Скільки ребер додано (0 — і при збої).</returns>
+    /// <returns>How many were added; 0 - nothing was missing. A failure is thrown (F374).</returns>
     public async Task<int> RunAsync(CancellationToken ct)
     {
         try
         {
             return await RunCoreAsync(ct).ConfigureAwait(false) + await RunImplicitAsync(ct).ConfigureAwait(false);
         }
-        catch (Exception ex) when (ex is not OperationCanceledException)
+        catch
         {
             foreach (var entry in db.ChangeTracker.Entries<RegistryUse>().Where(e => e.State == EntityState.Added).ToList())
             {
                 entry.State = EntityState.Detached;
             }
 
-            if (logger is not null)
-            {
-                LogFailed(logger, ex.GetType().Name, ex.Message);
-            }
-
-            return 0;
+            throw;
         }
     }
 
@@ -190,8 +185,4 @@ public sealed partial class MethodologyRegistryUseBackfill(EcrDbContext db, ILog
     [LoggerMessage(Level = LogLevel.Warning,
         Message = "AC-1: backfilled {Uses} 'script version -> registry' edges (cfg.RegistryUse) for {Versions} published versions.")]
     private static partial void LogBackfilled(ILogger logger, int uses, int versions);
-
-    [LoggerMessage(Level = LogLevel.Warning,
-        Message = "AC-1: script registry edges backfill failed ({Kind}: {Error}) - the next startup retries.")]
-    private static partial void LogFailed(ILogger logger, string kind, string error);
 }

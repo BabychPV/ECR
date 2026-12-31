@@ -149,9 +149,10 @@ public sealed partial class RestoreYearTests
             {
                 await restore;
             }
-            catch (SqlException)
+            catch (Exception failure) when (failure is SqlException or InvalidOperationException)
             {
-                // The failure the test has asked for.
+                // The failure the test has asked for, or a connection that a red test has closed: the trigger below goes in any case, or it
+                // would fail other tests of the shared database.
             }
         }
 

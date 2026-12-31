@@ -34,7 +34,8 @@ Invoke-WebRequest http://localhost:5000/health/ready -UseBasicParsing  # 200 = �
    розгортання.
 5. Генерація вʼюх `rpt.v_*` (збій — лише Warning і картка `reportviews`, п. 12).
 6. Запис `bootstrap` (`admin-guide.md` §2.2).
-7. Закриття покинутих фонових задач цієї машини й ролі (п. 1.1).
+7. Закриття покинутих фонових задач цієї машини й ролі (п. 1.1); відкладені задачі, які попередній процес не встиг
+   почати, стають у чергу знову.
 8. Прогрів кешу метаданих.
 
 **Скільки триває зупинка `EcrApi`.** Зазвичай кілька секунд: задачі отримують скасування одразу. Задачу, що
@@ -48,7 +49,9 @@ Invoke-WebRequest http://localhost:5000/health/ready -UseBasicParsing  # 200 = �
 (до 60 с); якщо не дочекався, схему не змінено, а відмова каже, що зробити.
 
 Розклади реєструє окрема фонова служба вже після старту (`RecurringScheduleService`, п. 4).
-Службу зупиняють збої кроків 1–4 і 6; збої кроків 5 і 8 старт не зупиняють. Причину шукайте
+Службу зупиняють збої кроків 1–4 і 6; збої кроків 5, 7 і 8 старт не зупиняють: лише Warning `Startup: left out`, а
+крок 7 служба повторює сама. Якщо база зникла під час кроків 2–4 чи 6, крок чекає на неї й виконується ще раз
+(до 10 разів, Warning `the database went away during`). Причину шукайте
 в лозі (п. 3.2) і в журналі подій Windows.
 
 ### 1.1. Одна служба кожної ролі на базу на одному хості
@@ -126,6 +129,7 @@ Api й воркер на **одному** хості — різні ролі й 
 | `Cache:SchemaName` / `Cache:TableName` | `dbo` / `Cache` | таблиця розподіленого кешу |
 | `Cache:MetadataSlidingMinutes` | 240 | кеш метаданих, хв |
 | `Cache:AccessProfileSlidingMinutes` | 60 | кеш профілю доступу, хв |
+| `Cache:PermitTaskPlacesMaxMegabytes` | 100 | найбільша пам'ять спільних місць для числа «Дозволи до поновлення», МБ, разом із тим, що займає їх пошук (це приблизно 350–500 тисяч різних поєднань документа, місяця і графи); понад неї кожного рахують окремо |
 | `Auth:CookieName` | `ecr.auth` | ім'я cookie сесії. Зміна розлогінює всіх відкритих користувачів |
 | `Auth:SlidingHours` | 8 | ковзний строк сесії, год |
 | `Auth:RequireHttps` | `true` | cookie лише через HTTPS (`Secure`). `false` пише лише `deploy-ecr.ps1 -AllowHttp` (стенд): у Production `transport` на `/health/ready` — Degraded (п. 11) |
@@ -405,6 +409,7 @@ IF @@ROWCOUNT = 0
 | `Auth:Windows:SyncEmailFromDirectory` | ні | — | `true` або `false`. |
 | `Cache:AccessProfileSlidingMinutes` | ні | `60` | Ціле число, не менше 1. |
 | `Cache:MetadataSlidingMinutes` | ні | `240` | Ціле число, не менше 1. |
+| `Cache:PermitTaskPlacesMaxMegabytes` | ні | `100` | Ціле число, не менше 1. |
 | `Cache:SchemaName` | ні | `dbo` | Значення на старті не перевіряється. |
 | `Cache:TableName` | ні | `Cache` | Значення на старті не перевіряється. |
 | `Calculations:ApprovedBindingsInMemory` | ні | `200000` | Ціле число, не менше 0. result bindings of approved months one process keeps in memory (about 200 bytes each); 0 - none |
@@ -3300,7 +3305,7 @@ F159: якщо стару збірку запущено на базі, де вж
 помилка `#N/A` пошуку в довіднику показується без формули і входів — доки документ не перерахують (запис `tableDefId = 0` у
 `calc.FormulaError.InputsJson` стара збірка вважає закритим входом). Даних це не змінює.
 
-### 9.1. Оновлення 12.2026: повернення без відновлення копії (міграції `CT01`, `CT02`, `UL01`, `JD01`, `PP01`, `SP01`, `DS01`)
+### 9.1. Оновлення 12.2026: повернення без відновлення копії (міграції `CT01`, `CT02`, `UL01`, `JD01`, `PP01`, `SP01`, `DS01`, `CR01`, `MT01`, `HV01`)
 
 Звичайний шлях - п. 9: відновити копію. Цей шлях потрібен лише тоді, коли дані, введені після оновлення, треба зберегти.
 Він прибирає з бази лише ті міграції, яких попередня версія не знає, і лишає введені дані.
@@ -3326,7 +3331,8 @@ SELECT MAX(MigrationId) AS LastMigration, COUNT(*) AS Migrations FROM dbo.__EFMi
 $back = [regex]::Matches((Get-Content -Raw -Encoding UTF8 '<пакет попередньої версії>\migration.sql'), "\d{14}_\w+").Value | Sort-Object | Select-Object -Last 1
 ```
 
-Приклад: пачка 22 закінчується на `20261226120000_UL01UnitLimits`, тож із пачки 23 прибираються лише `JD01`, `PP01`, `SP01` і `DS01`. До
+Приклад: пачка 22 закінчується на `20261226120000_UL01UnitLimits`, тож із пачки 23 прибираються лише `JD01`, `PP01`, `SP01` і `DS01`. Пачка 23 закінчується
+на `20261228170000_DS01DocumentSheetIndex`, тож скрипт наступної версії прибирає лише міграції, додані після неї. До
 `20261225230000_FD01FormulaRowIndex` повертайтеся лише тоді, коли попередня версія не мала `CT01`, `CT02` та `UL01`, тобто запит у копії назвав саме її.
 
 Скрипт пакета повертає до версії, виданої перед цією. Оновлювалися з давнішої, і рядок не збігся - інший скрипт готує розробник із вихідного коду нової версії, до оновлення
@@ -3384,6 +3390,9 @@ dotnet ef migrations script $from $back --idempotent `
 
 | Міграція | Що зникає | Що лишається |
 |---|---|---|
+| `HV01HeaderEntryIndex` | Індекс `IX_DocumentHeaderValue_Entry` на `doc.DocumentHeaderValue`. Попередня версія працює без нього, як і раніше | Усі дані |
+| `MT01JobRequest` | Таблиця `itg.JobRequest`: хто просив про яке завдання, і індекси `IX_JobProgress_Own_Failed` та `IX_JobProgress_Own_Outside` журналу завдань. Попередня версія її не знає й показує «Мої завдання» за автором завдання, як і раніше | Усі дані, також журнал завдань |
+| `CR01ColumnRenameProjectIndex` | Індекси `IX_ColumnRenameProject_Project` на `cfg.ColumnRenameProject` та `IX_ColumnRename_LegacyGlobal` на `cfg.ColumnRename`; індекс чатів `IX_TableDiscussionMessage_Chat` на `doc.TableDiscussionMessage` повертається до попереднього складу (без `EditedAt`). Попередня версія працює без них, як і раніше | Усі дані |
 | `DS01DocumentSheetIndex` | Індекс `IX_DocumentSheet_Document` на `doc.DocumentSheet`. Попередня версія працює без нього, як і раніше | Усі дані |
 | `SP01ReadIndexes` | Шість індексів для читання: `IX_ColumnDef_CascadeFromColumnId`, `IX_ColumnDef_TableLookup`, `IX_RowWindowValue_Map`, `IX_ApprovalState_NotApproved`, `IX_ApprovalState_WithoutBindings`, `IX_CalculationRun_CurrentMonth`; індекси `IX_Document_Template` та `IX_CalculationRun_Running` повертаються до попереднього складу (без проєкту). Попередня версія працює без них, як і раніше | Усі дані. Індекс `IX_SecurityEvent_Document` на `aud.SecurityEvent` і його копія на `arc.AuditSecurityEvent` лишаються: вони не заважають попередній версії. Видаляти їх можна лише обидва разом, інакше перенесення аудиту в архів зупиниться |
 | `PP01CellPermitPartResult` | Нічого. Попередня версія не вміє ділити числа методик, тому до наступного оновлення вони в неї цілі | Поділ таких чисел, також у погоджених і заархівованих місяцях, - у `doc.KeptResultPart`; скільки частин, у скількох документах і скільки з них в архіві, каже рядок `PP01:` у виводі. Наступне оновлення повертає поділ і видаляє цю таблицю. Не видаляйте її самі. Не повертається лише поділ того, що тим часом видалено (документ, дозвіл, копія аркуша), і комірки, яку тим часом поділили інакше. До наступного оновлення не переносьте документи на іншу версію шаблону: поділ повернеться до таблиць старої версії, і ні сторінка, ні звіт його не знайдуть; число методики знову ціле, у дозволу останнього дня місяця. Якщо документ уже перенесли, після наступного оновлення знайдіть такі частини: `SELECT q.DocumentId, q.PeriodKey, q.RowKey, c.Code, q.PartNo, q.RegistryEntryId, q.DayFrom, q.DayTo, q.ValueNumeric FROM doc.CellPermitPart AS q JOIN cfg.ColumnDef AS c ON c.Id = q.ColumnDefId WHERE q.MethodologyId IS NOT NULL AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS i WHERE i.DocumentId = q.DocumentId AND i.TableDefId = q.TableDefId AND (i.PeriodKey = q.PeriodKey OR (i.PeriodKey / 100 = q.PeriodKey / 100 AND NOT EXISTS (SELECT 1 FROM doc.TableInstance AS m WHERE m.DocumentId = q.DocumentId AND m.PeriodKey = q.PeriodKey))));` Запит показує документ, місяць, рядок, колонку і введені частини. Поділіть ці числа ще раз на сторінці документа тими самими частинами; погоджений місяць спершу поверніть у роботу. Старі частини не заважають, видаляти їх не треба |

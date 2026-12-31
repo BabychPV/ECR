@@ -257,7 +257,7 @@ public sealed class PiEventDataHandler(
 
         var rows = await store.RemovalsAsync(sourceEntityId, from, to, MaxRemovals + 1, ct).ConfigureAwait(false);
         var maps = (await store.MapsAsync(sourceEntityId, ct).ConfigureAwait(false)).ToDictionary(m => m.MapId);
-        var documents = new Dictionary<(long Document, int? Table), bool>();
+        var documents = new Dictionary<(long Document, int? Table), DocumentReadScope?>();
         var items = new List<PiEventRemovalView>();
         foreach (var row in rows.Take(MaxRemovals))
         {
@@ -267,11 +267,12 @@ public sealed class PiEventDataHandler(
                 && row.TableInstanceId is { } instance)
             {
                 int? table = row.MapId is { } id && maps.TryGetValue(id, out var map) ? map.TableDefId : null;
-                if (!documents.TryGetValue((documentId, table), out var visible))
+                if (!documents.TryGetValue((documentId, table), out var limits))
                 {
-                    visible = await DocumentVisibleAsync(profile, documentId, table, ct).ConfigureAwait(false) is not null;
-                    documents[(documentId, table)] = visible;
+                    documents[(documentId, table)] = limits = await DocumentVisibleAsync(profile, documentId, table, ct).ConfigureAwait(false);
                 }
+
+                var visible = limits is not null && (table is not { } own || IsShownIn(limits, own, periodKey));
 
                 var written = row.MapId is { } mid ? maps.GetValueOrDefault(mid) : null;
                 if (visible && written is not null)
@@ -502,9 +503,8 @@ public sealed class PiEventDataHandler(
                 ? null
                 : column => cellIndex.GetValueOrDefault(
                     (link.PeriodKey!.Value, link.TableInstanceId!.Value, link.RowKey!.ToUpperInvariant(), column));
-            var periodScope = scope is not null && link.PeriodKey is { } rowPeriod
-                ? scope.InPeriod(new PeriodKey(rowPeriod))
-                : null;
+            var rowShown = scope is not null && link.PeriodKey is { } rowPeriod && IsShownIn(scope, map.TableDefId, rowPeriod);
+            var periodScope = rowShown ? scope!.InPeriod(new PeriodKey(link.PeriodKey!.Value)) : null;
 
             var attributes = PiEventComparison.Compare(
                 link,
@@ -514,7 +514,7 @@ public sealed class PiEventDataHandler(
                 cellOf,
                 column => periodScope?.CanReadColumn(column) == true);
 
-            items.Add(ToView(link, map, context, tz, scope is not null, attributes));
+            items.Add(ToView(link, map, context, tz, rowShown, attributes));
         }
 
         var next = links.Count > size ? EncodeCursor(page[^1].StartUtc, page[^1].Id) : null;
@@ -582,7 +582,11 @@ public sealed class PiEventDataHandler(
                    });
     }
 
-    /// <summary>Область читання документа мапінгу, якщо читач бачить документ і таблицю; інакше <c>null</c>.</summary>
+    /// <summary>Whether the table is shown in the month of the row: its key and its document are told only then.</summary>
+    private static bool IsShownIn(DocumentReadScope scope, int tableDefId, int periodKey)
+        => scope.InPeriod(new PeriodKey(periodKey)).CanReadTable(tableDefId);
+
+    /// <summary>The limits in the document of a map; <c>null</c> - the reader sees the document, or its table, in no month.</summary>
     private Task<DocumentReadScope?> VisibleAsync(AccessProfile profile, PiEventMap map, CancellationToken ct)
         => DocumentVisibleAsync(profile, map.DocumentId, map.TableDefId, ct);
 
@@ -596,7 +600,7 @@ public sealed class PiEventDataHandler(
         }
 
         var scope = await access.ReadScopeAsync(profile, documentId, ct).ConfigureAwait(false);
-        return tableDefId is { } table && !scope.CanReadTable(table) ? null : scope;
+        return tableDefId is { } table && !scope.MonthSpans().Any(s => s.Scope.CanReadTable(table)) ? null : scope;
     }
 
     private Task<AccessProfile> RequireAsync(CancellationToken ct)

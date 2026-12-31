@@ -25,6 +25,9 @@ function OutOfRangeTable({
   readonly rows: readonly DatasetOutOfRangeRows[];
   readonly spec: DatasetSpec;
 }): JSX.Element {
+  // F392: a source is named once beside its periods; a period and its number are one row, so a long name can't move the numbers.
+  const sources = [...new Set(rows.map((row) => row.sourceOrdinal))];
+
   return (
     <Table.ScrollContainer minWidth={480}>
       <Table withTableBorder verticalSpacing="xs">
@@ -36,13 +39,21 @@ function OutOfRangeTable({
           </Table.Tr>
         </Table.Thead>
         <Table.Tbody>
-          {rows.map((row) => (
-            <Table.Tr key={`${String(row.sourceOrdinal)}:${String(row.periodKey)}`}>
-              <Table.Th scope="row">{sourceTitle(spec, row.sourceOrdinal)}</Table.Th>
-              <Table.Td>{periodNameOfKinds(row.periodKey, row.periodKinds)}</Table.Td>
-              <Table.Td>{row.rows}</Table.Td>
-            </Table.Tr>
-          ))}
+          {sources.map((source) => {
+            const own = rows.filter((row) => row.sourceOrdinal === source);
+
+            return own.map((row, index) => (
+              <Table.Tr key={`${String(source)}-${String(row.periodKey)}`}>
+                {index === 0 && (
+                  <Table.Th scope="rowgroup" rowSpan={own.length} style={{ verticalAlign: 'top' }}>
+                    {sourceTitle(spec, source)}
+                  </Table.Th>
+                )}
+                <Table.Td>{periodNameOfKinds(row.periodKey, row.periodKinds)}</Table.Td>
+                <Table.Td>{row.rows}</Table.Td>
+              </Table.Tr>
+            ));
+          })}
         </Table.Tbody>
       </Table>
     </Table.ScrollContainer>

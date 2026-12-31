@@ -86,10 +86,11 @@ export function useAddRow(
   const queryClient = useQueryClient();
 
   return useMutation({
-    mutationFn: () =>
+    // F381: version of the columns on the screen at the click - a repeat after «busy» says the same one.
+    mutationFn: (shownVersion: number | null | undefined | void) =>
       apiFetch<RowKeyResponse>(`/api/v1/documents/${documentId}/rows`, {
         method: 'POST',
-        body: JSON.stringify({ tableInstanceId, rowKey: null } satisfies CreateRowRequest),
+        body: JSON.stringify({ tableInstanceId, rowKey: null, templateVersionId: shownVersion ?? null } satisfies CreateRowRequest),
       }),
     // ✎ SHEETNAME (debt 09.11): a new row with a SHEETNAME() column gets a formula task - the grid follows it
     // by the same path as after PATCH/delete (`followRecalculation`), and updates the slice when the name is computed.

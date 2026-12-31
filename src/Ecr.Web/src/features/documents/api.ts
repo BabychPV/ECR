@@ -98,8 +98,8 @@ export function summarize(tables: readonly TableStatus[]): FillSummary {
 export type DocumentSummary = components['schemas']['DocumentSummary'];
 
 /*
- * ✎ Budget D-132: the list summary (`useDocumentListSummary`) lives in `./listSummary`: it is used by the shell menu badge,
- * and a static import of THIS file put the whole documents API into the entry chunk of every route. Re-export — for existing
+ * ✎ Budget D-132: the list summary (`useDocumentListSummary`) lives in `./listSummary`: the parts that need only it do not
+ * load the whole documents API with it. Re-export — for existing
  * imports.
  */
 export { useDocumentListSummary, type DocumentListSummaryPolicy } from './listSummary';

@@ -14,6 +14,7 @@ using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Caching.Memory;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Infrastructure.Tests.Jobs;
 
@@ -27,7 +28,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "fx-registry-use-complete")]
-public sealed class OtherSheetMarkAfterPartialRunTests(SqlServerFixture sql)
+public sealed class OtherSheetMarkAfterPartialRunTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private readonly TestDocumentBuilder _builder = new(sql.ConnectionString);
 
@@ -122,6 +123,52 @@ public sealed class OtherSheetMarkAfterPartialRunTests(SqlServerFixture sql)
              WHERE m.DocumentId = {document.DocumentId} AND m.Origin = {CellChangeOrigins.FormulasNotWorkedOut} AND t.SheetDefId = {sheetB}
             """).ToListAsync();
         Assert.Equal(marked, found.Order());
+    }
+
+    /// <summary>
+    /// The question looks for a waiting mark of a registry among the intents. Thousands of others, a few taken by a dispatcher, as after the
+    /// publication of a methodology, are not looked up one by one, also for a run of a year.
+    /// </summary>
+    /// <remarks>Mutation: name no index for the intents - each waiting one is looked up or the table is read. All is undone with the transaction.</remarks>
+    [Fact]
+    [Trait("Requirement", "fx-registry-change-month-without-run")]
+    public async Task Waiting_intents_of_other_kinds_cost_the_question_next_to_nothing()
+    {
+        var document = await _builder.BuildAsync();
+        _ = await SecondSheetAsync(document);
+        await using var db = _builder.CreateContext();
+        await using var undone = await db.Database.BeginTransactionAsync();
+        var year = new RecalculationRequest(document.ProjectId, document.DocumentId, null, TriggeredByUserId: 1, document.SheetDefId)
+        {
+            Year = document.PeriodKey.Value / 100,
+        };
+        await AddIntentsAsync(1);
+        var one = await PagesAsync();
+        await AddIntentsAsync(10_000);
+        var many = await PagesAsync();
+
+        output.WriteLine($"pages of the question: 1 other intent {one}, 10,001 other intents {many}");
+        Assert.True(many <= one + 200, $"1 other intent: {one} pages, 10,001: {many}");
+
+        async Task<long> PagesAsync()
+        {
+            var (pages, marked) = await PagesOf.SmallestAsync(db, AskAsync);
+            Assert.False(marked);
+            return pages;
+        }
+
+        Task<bool> AskAsync()
+            => RecalculationJob.OtherSheetIsMarkedAsync(db, document.ProjectId, year, document.SheetDefId, CancellationToken.None);
+
+        // A dispatcher takes one at a time: a few are taken.
+        Task<int> AddIntentsAsync(int count)
+            => db.Database.ExecuteSqlAsync(
+                $"""
+                INSERT itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts, ClaimedUntil)
+                SELECT {RecalcIntents.MethodologyDocument}, CONCAT(N'f398-', NEWID()), REPLICATE(N'x', 400), SYSUTCDATETIME(), SYSUTCDATETIME(), 0,
+                       CASE WHEN n.value % 2000 = 0 THEN DATEADD(minute, 2, SYSUTCDATETIME()) END
+                  FROM (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS value FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+                """);
     }
 
     private static Task<bool> WidenedAsync(EcrDbContext db, TestDocument document)

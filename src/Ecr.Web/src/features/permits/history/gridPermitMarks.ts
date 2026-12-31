@@ -54,7 +54,12 @@ export function withPermitMarks(
           return h(
             'span',
             { class: 'ecr-permit-history', 'data-permit-history-cell': '' },
-            permitHistoryLines(row.permits).map((line) => h('span', { class: 'ecr-permit-history-line' }, line)),
+            permitHistoryLines(row.permits).map(({ permit, date }) =>
+              h('span', { class: 'ecr-permit-history-line' }, [
+                h('span', { class: 'ecr-permit-history-name' }, date === null ? permit : `${permit} `),
+                ...(date === null ? [] : [h('span', { class: 'ecr-permit-history-date' }, date)]),
+              ]),
+            ),
           );
         }
       }
@@ -84,8 +89,11 @@ export function withPermitMarks(
       const mark = isSplit ? marks.cells.get(cellKey(rowKey, code)) : undefined;
       const credited = marks.credited.get(cellKey(rowKey, code));
       const whole = marks.whole.get(cellKey(rowKey, code));
+      const history = isPermit ? marks.rows.get(rowKey) : undefined;
       const note =
-        mark !== undefined
+        history !== undefined && history.columnCode === code
+          ? permitHistoryLines(history.permits).map(({ permit, date }) => (date === null ? permit : `${permit} ${date}`)).join('\n')
+          : mark !== undefined
           ? splitHint(mark)
           : credited !== undefined
             ? t('permits.cell.credited', {
@@ -126,14 +134,11 @@ export function splitTargetOfEditStart(
 }
 
 /** «KZ…A until 14.02», «KZ…B from 15.02» — what the permit cell of a row with history shows. */
-export function permitHistoryLines(permits: readonly { permit: string; from: string | null; until: string | null }[]): string[] {
-  return permits.map((item) =>
-    item.from === null
-      ? item.until === null
-        ? item.permit
-        : `${item.permit} ${t('permits.cell.until', { date: dayMonth(item.until) })}`
-      : `${item.permit} ${t('permits.cell.from', { date: dayMonth(item.from) })}`,
-  );
+export function permitHistoryLines(permits: readonly { permit: string; from: string | null; until: string | null }[]): { permit: string; date: string | null }[] {
+  return permits.map(({ permit, from, until }) => ({
+    permit,
+    date: from !== null ? t('permits.cell.from', { date: dayMonth(from) }) : until !== null ? t('permits.cell.until', { date: dayMonth(until) }) : null,
+  }));
 }
 
 function splitHint(mark: SplitCellMark): string {

@@ -56,4 +56,31 @@ public sealed class SourcesHealthGapCountTests
         Assert.Equal("GAP=2", result.Description);
         Assert.Equal(2, result.Data["sourcesWithGaps"]);
     }
+
+    [Fact]
+    [Trait("Finding", "F359")]
+    public async Task What_its_own_synchronisation_read_is_not_counted_as_never_read()
+    {
+        var result = await RunAsync(Entity(1, null) with { ReadElsewhereAt = DateTime.UtcNow.AddHours(-1) }, Entity(2, null));
+
+        Assert.Equal("GAP=1", result.Description);
+        var named = System.Text.Json.JsonSerializer.SerializeToElement(result.Data["problemSources"]);
+        Assert.Equal(1, named.GetProperty("Total").GetInt32());
+        Assert.Equal(2, Assert.Single(named.GetProperty("Items").EnumerateArray()).GetProperty("Id").GetInt32());
+    }
+
+    [Fact]
+    [Trait("Finding", "F369")]
+    public async Task A_failed_try_of_its_own_synchronisation_counts_as_a_failed_read()
+    {
+        var result = await RunAsync(
+            Entity(1, null) with { ReadElsewhereAt = DateTime.UtcNow.AddHours(-1), ReadElsewhereFailed = true },
+            Entity(2, null) with { ReadElsewhereAt = DateTime.UtcNow.AddHours(-1) });
+
+        Assert.Equal(HealthStatus.Unhealthy, result.Status);
+        Assert.Equal((1, 0), (result.Data["failedSources"], result.Data["sourcesWithGaps"]));
+        var named = System.Text.Json.JsonSerializer.SerializeToElement(result.Data["problemSources"]);
+        var one = Assert.Single(named.GetProperty("Items").EnumerateArray());
+        Assert.Equal((1, "Failed"), (one.GetProperty("Id").GetInt32(), one.GetProperty("Reason").GetString()));
+    }
 }

@@ -634,7 +634,7 @@ public sealed partial class PatchCellsHandler(
             {
                 // ⛔ D-6: схована від читача таблиця для нього НЕ ІСНУЄ — 404 ДО будь-якої відмови, що називає її.
                 await DocumentVisibility.RequireTableVisibleAsync(access, profile, instance, ct).ConfigureAwait(false);
-                EnsurePeriodMatches(item.Request, instance);
+                EnsureAddressMatches(item.Request, instance);
 
                 if (!snapshots.ContainsKey(instance.TemplateVersionId))
                 {
@@ -846,6 +846,9 @@ public sealed partial class PatchCellsHandler(
         /// <summary>Зміни зі справжніми Id нових рядків (поточна спроба).</summary>
         public CellChangeLists? Applied { get; set; }
 
+        /// <summary>What of <see cref="Applied"/> goes to the store: without the rows in which nothing changes; <c>null</c> - routed or not written yet.</summary>
+        public CellChangeLists? Written { get; set; }
+
         /// <summary>Q-17: запис у колонки з іншим власником (поточна спроба); <c>null</c> — без маршрутизації.</summary>
         public RoutedWrite? Routed { get; set; }
 
@@ -959,15 +962,22 @@ public sealed partial class PatchCellsHandler(
     /// іншим) «This sheet was updated by another user» без імені й часу. Данина — без змін даних: версія рядка про
     /// незмінене нічого не каже. Нові рядки (створені цим батчем), рядки зі зміненою коміркою й будь-який рядок, для якого
     /// <paramref name="previous"/> не знає комірки, лишаються як були (консервативно: зайвий дотик краще за пропущений).
-    /// Версія такого рядка у відповіді PATCH — поточна (запасне читання <c>TouchedRowVersionsAsync</c>).
+    /// ⛔ The cells of such a row are not written either: the row claims no version, so the write would lay the old value over what another person has entered
+    /// since <paramref name="previous"/> was read. The answer names the version that was sent and checked (<see cref="TouchedRowVersionsAsync"/>).
+    /// ⛔ A cell whose mark of a manual value is set or taken away is a change also with the same number: the mark is written already, and without the version
+    /// of the row it would stand beside a number of another person.
     /// </remarks>
-    private static (List<long> Touched, IReadOnlyDictionary<long, string>? Claimed) WithoutNoOpRows(
-        CellChangeLists changes, IReadOnlyDictionary<CellAddress, CellValueData> previous, HashSet<string> createdRowKeys)
+    private static CellChangeLists WithoutNoOpRows(
+        CellChangeLists changes, IReadOnlyDictionary<CellAddress, CellValueData> previous, HashSet<string> createdRowKeys,
+        FormulaOverridePlan? marks)
     {
+        bool Marked(CellAddress address)
+            => marks is not null && KeyOf(changes, address) is { } key && (marks.Reasons.ContainsKey(key) || marks.Restores.Contains(key));
+
         var changed = new HashSet<long>();
         foreach (var u in changes.Upserts)
         {
-            if (!(previous.TryGetValue(u.Address, out var was) && was == u.Value))
+            if (Marked(u.Address) || !(previous.TryGetValue(u.Address, out var was) && was == u.Value))
             {
                 changed.Add(u.Address.TableRowId);
             }
@@ -975,7 +985,7 @@ public sealed partial class PatchCellsHandler(
 
         foreach (var d in changes.Deletes)
         {
-            if (previous.ContainsKey(d))
+            if (Marked(d) || previous.ContainsKey(d))
             {
                 changed.Add(d.TableRowId);
             }
@@ -984,12 +994,37 @@ public sealed partial class PatchCellsHandler(
         bool Real(long id)
             => id < 0 || changed.Contains(id)
                || (changes.RowKeyById.TryGetValue(id, out var key) && createdRowKeys.Contains(key));
-        var touched = changes.Touched.Where(Real).ToList();
-        var claimed = changes.ExpectedRowVersions is { } expected
-            ? expected.Where(p => Real(p.Key)).ToDictionary(p => p.Key, p => p.Value)
-            : null;
+        return changes with
+        {
+            Upserts = [.. changes.Upserts.Where(u => Real(u.Address.TableRowId))],
+            Deletes = [.. changes.Deletes.Where(d => Real(d.TableRowId))],
+            Touched = [.. changes.Touched.Where(Real)],
+            ExpectedRowVersions = changes.ExpectedRowVersions.Where(p => Real(p.Key)).ToDictionary(p => p.Key, p => p.Value),
+        };
+    }
 
-        return (touched, claimed);
+    /// <summary>
+    /// The versions for the answer: of the write, and for a row that was only checked (<see cref="WithoutNoOpRows"/>) the one that was sent. ⛔ Never the version
+    /// of now for such a row: it may be of another person's save, and the next edit would go over a value that nobody here has seen.
+    /// </summary>
+    private static CellChangeLists WithVersions(PatchItem item, IReadOnlyDictionary<long, string> ofWrite)
+    {
+        var applied = item.Applied!;
+        if (item.Written is not { } written || written.Touched.Count == applied.Touched.Count)
+        {
+            return applied with { NewRowVersions = ofWrite };
+        }
+
+        var versions = new Dictionary<long, string>(ofWrite);
+        foreach (var id in applied.Touched.Except(written.Touched))
+        {
+            if (applied.ExpectedRowVersions.TryGetValue(id, out var sent))
+            {
+                versions[id] = sent;
+            }
+        }
+
+        return applied with { NewRowVersions = versions };
     }
 
     /// <summary>Зміни без комірок, чиє значення рівне попередньому (стерти відсутню комірку теж нема чого).</summary>
@@ -1276,7 +1311,7 @@ public sealed partial class PatchCellsHandler(
             .RequireTableVisibleAsync(
                 access, profile, instance, ct)
             .ConfigureAwait(false);
-        EnsurePeriodMatches(request, instance);
+        EnsureAddressMatches(request, instance);
 
         var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
 
@@ -1391,8 +1426,8 @@ public sealed partial class PatchCellsHandler(
             .ConfigureAwait(false);
     }
 
-    /// <summary>Період тіла запиту мусить бути періодом екземпляра.</summary>
-    private static void EnsurePeriodMatches(PatchCellsRequest request, TableInstanceRef instance)
+    /// <summary>The period of the request is the period of the table instance, and the version the page shows is its version (F381).</summary>
+    private static void EnsureAddressMatches(PatchCellsRequest request, TableInstanceRef instance)
     {
         // ⛔ Період із ТІЛА звіряється з періодом екземпляра таблиці
         // (`DIRECTIVE-14-ARCH.md`, `DAT-04`). Не звірявся ніде: розбіжність
@@ -1423,6 +1458,8 @@ public sealed partial class PatchCellsHandler(
                     ["tableInstanceId"] = request.TableInstanceId.ToString(System.Globalization.CultureInfo.InvariantCulture),
                 });
         }
+
+        DocumentStructure.EnsureShown(request.TemplateVersionId, instance.TemplateVersionId, instance.DocumentId);
     }
 
     /// <summary>
@@ -3733,6 +3770,7 @@ public sealed partial class PatchCellsHandler(
             {
                 item.TxFailure = null;
                 item.Applied = null;
+                item.Written = null;
                 item.Routed = null;
                 item.Context.MirrorIsPrepared = false;
                 item.Context.Held = null;
@@ -3845,11 +3883,12 @@ public sealed partial class PatchCellsHandler(
             var sets = plain
                 .Select(i =>
                 {
-                    var (touchedRows, claimedVersions) = WithoutNoOpRows(
-                        i.Applied!, previous, i.Context.Creations.Select(c => c.RowKey).ToHashSet(StringComparer.Ordinal));
+                    var written = WithoutNoOpRows(
+                        i.Applied!, previous, i.Context.Creations.Select(c => c.RowKey).ToHashSet(StringComparer.Ordinal), i.Context.OverridePlan);
+                    i.Written = written;
                     return new CellChangeSet(
-                        i.Request.TableInstanceId, i.Applied!.Upserts, i.Applied.Deletes, touchedRows,
-                        i.Context.UserId, i.IsLateEdit, claimedVersions);
+                        i.Request.TableInstanceId, written.Upserts, written.Deletes, written.Touched,
+                        i.Context.UserId, i.IsLateEdit, written.ExpectedRowVersions, i.Context.PeriodKey);
                 })
                 .ToList();
 
@@ -3869,7 +3908,7 @@ public sealed partial class PatchCellsHandler(
             {
                 writing.Item = plain[0];
                 var newVersions = await cellStore.ApplyAsync(sets[0], innerCt).ConfigureAwait(false);
-                plain[0].Applied = plain[0].Applied! with { NewRowVersions = newVersions };
+                plain[0].Applied = WithVersions(plain[0], newVersions);
             }
             else if (sets.Count > 1)
             {
@@ -3877,12 +3916,8 @@ public sealed partial class PatchCellsHandler(
                 var written = await cellStore.ApplyBatchAsync(sets, innerCt).ConfigureAwait(false);
                 foreach (var item in plain)
                 {
-                    item.Applied = item.Applied! with
-                    {
-                        NewRowVersions = written.TryGetValue(item.Request.TableInstanceId, out var own)
-                            ? own
-                            : new Dictionary<long, string>(),
-                    };
+                    item.Applied = WithVersions(
+                        item, written.TryGetValue(item.Request.TableInstanceId, out var own) ? own : new Dictionary<long, string>());
                 }
             }
 
@@ -3913,9 +3948,17 @@ public sealed partial class PatchCellsHandler(
                 item.Applied = item.Applied! with { Routed = item.Routed?.Groups };
 
                 // ✎ Feature (j) P2: a cleared month cell of a row with permit history takes its split parts with it — the
-                // same transaction (no parts without the value they split).
+                // same transaction (no parts without the value they split). A source has seen no parts: it takes only those of the cells it has really emptied.
+                var bySource = item.Context.Profile.IsIntegrationWriter;
+                bool HeldValue(CellAddress address) => previous.TryGetValue(address, out var was) && !was.IsEmpty;
                 await ClearPartsOfClearedCellsAsync(
-                        item.Context, item.Applied, seenByPerson: !item.Context.Profile.IsIntegrationWriter, innerCt).ConfigureAwait(false);
+                        item.Context, bySource && item.Written is { } real
+                            ? real with
+                            {
+                                Upserts = [.. real.Upserts.Where(u => HeldValue(u.Address))],
+                                Deletes = [.. real.Deletes.Where(HeldValue)],
+                            }
+                            : item.Applied, seenByPerson: !bySource, innerCt).ConfigureAwait(false);
             }
 
             writing.Item = null;
@@ -4702,9 +4745,8 @@ public sealed partial class PatchCellsHandler(
     /// такою версією його наступна правка того рядка отримає звичайний
     /// <c>ECR-CELL-0409</c>, як отримала б і без відповіді.
     ///
-    /// ⚠ Читання лишається запасним шляхом рівно для випадку, коли сховище не
-    /// назвало версію хоч одного «торкнутого» рядка (рядок зник між записом і
-    /// «дотиком»), — тоді відповідь збирається так само, як до `WR-04`.
+    /// ⚠ Читання лишається запасним шляхом рівно для записаного рядка, якого
+    /// сховище не назвало (зник між записом і «дотиком»).
     /// </remarks>
     private async Task<PatchCellsResponse> BuildResponseAsync(
         PatchCellsRequest request,
@@ -4737,45 +4779,39 @@ public sealed partial class PatchCellsHandler(
     private async Task<IReadOnlyDictionary<string, string>> TouchedRowVersionsAsync(
         long tableInstanceId, RequestContext context, CellChangeLists changes, CancellationToken ct)
     {
-        if (MergedRowVersions(changes) is { } merged)
-        {
-            return merged;
-        }
-
-        // Запасний шлях: сховище не назвало версію хоч одного «торкнутого» рядка - читаємо й відсіюємо за ключами.
-        var all = await rowStore.GetRowVersionsAsync(tableInstanceId, context.PeriodKey, ct).ConfigureAwait(false);
-        var touched = new Dictionary<string, string>(StringComparer.Ordinal);
+        var versions = new Dictionary<string, string>(StringComparer.Ordinal);
+        var unnamed = new List<string>();
         foreach (var id in changes.Touched)
         {
-            if (changes.RowKeyById.TryGetValue(id, out var rowKey) && all.TryGetValue(rowKey, out var version))
+            if (!changes.RowKeyById.TryGetValue(id, out var rowKey))
             {
-                touched[rowKey] = version;
+                continue;
+            }
+
+            if (changes.NewRowVersions?.GetValueOrDefault(id) is { } written)
+            {
+                versions[rowKey] = written;
+            }
+            else
+            {
+                unnamed.Add(rowKey);
             }
         }
 
-        return touched;
-    }
-
-    /// <summary>
-    /// Нові версії «торкнутих» рядків, що повернув запис; <c>null</c> - сховище не назвало версію хоч одного з них.
-    /// </summary>
-    private static Dictionary<string, string>? MergedRowVersions(CellChangeLists changes)
-    {
-        if (changes.NewRowVersions is not { } written || !changes.Touched.TrueForAll(written.ContainsKey))
+        if (unnamed.Count > 0)
         {
-            return null;
-        }
-
-        var merged = new Dictionary<string, string>(StringComparer.Ordinal);
-        foreach (var id in changes.Touched)
-        {
-            if (changes.RowKeyById.TryGetValue(id, out var rowKey))
+            // The safe path for a written row without a version. The store names every row it claims or touches, so no write of the product comes here.
+            var all = await rowStore.GetRowVersionsAsync(tableInstanceId, context.PeriodKey, ct).ConfigureAwait(false);
+            foreach (var rowKey in unnamed)
             {
-                merged[rowKey] = written[id];
+                if (all.TryGetValue(rowKey, out var version))
+                {
+                    versions[rowKey] = version;
+                }
             }
         }
 
-        return merged;
+        return versions;
     }
 
     /// <summary>Відповідь на батч одного екземпляра.</summary>
@@ -5182,14 +5218,16 @@ public sealed partial class PatchCellsHandler(
             // факт натиску Enter.
             // ✎ D-603: повернення до PI — запис журналу і тоді, коли число PI збіглося з ручним: знято позначку.
             var sourceRestore = restored?.Contains(u.Address) == true;
-            if (!sourceRestore && previous.TryGetValue(u.Address, out var was) && was == u.Value)
+
+            // ✎ D-461: ручне значення замість формули — власне походження й причина (перемагає Import).
+            // ✎ D-603: замість PI — SourceOverride; повернення до PI (значення PI в комірку) — SourceRestored.
+            // The same number with a reason is a line too: the mark and its reason are new, and the version of the row is raised (WithoutNoOpRows).
+            var overrideReason = overrideReasons?.GetValueOrDefault(u.Address);
+            if (!sourceRestore && overrideReason is null && previous.TryGetValue(u.Address, out var was) && was == u.Value)
             {
                 continue;
             }
 
-            // ✎ D-461: ручне значення замість формули — власне походження й причина (перемагає Import).
-            // ✎ D-603: замість PI — SourceOverride; повернення до PI (значення PI в комірку) — SourceRestored.
-            var overrideReason = overrideReasons?.GetValueOrDefault(u.Address);
             var bySource = sourced?.Contains(u.Address) == true;
             records.Add(new CellChangeRecord(
                 now, u.Address, DocumentId: documentId,

@@ -726,9 +726,11 @@ public sealed class UnarchiveProjectHandler(
         await ReturnGate.WaitAsync(ct).ConfigureAwait(false);
         try
         {
-            return Shown(await RecentReturnsAsync(jobs, task.ProjectId, ct).ConfigureAwait(false)) is { } running && IsActive(running)
+            var jobId = Shown(await RecentReturnsAsync(jobs, task.ProjectId, ct).ConfigureAwait(false)) is { } running && IsActive(running)
                 ? running.JobId
                 : await jobs.EnqueueCoalescedAsync<IUnarchiveProjectJob>(UnarchiveProjectTarget.Of(task.ProjectId), task, ct, userId).ConfigureAwait(false);
+            await jobs.MarkAskedAsync(jobId, userId, ct).ConfigureAwait(false);
+            return jobId;
         }
         finally
         {

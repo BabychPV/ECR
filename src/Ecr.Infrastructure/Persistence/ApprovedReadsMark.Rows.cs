@@ -32,8 +32,9 @@ internal static partial class ApprovedReadsMark
     /// <param name="At">When the first of them changed.</param>
     /// <param name="Was">They were there at the moment. A row added since is <c>false</c>, except in a month that was not compared.</param>
     /// <param name="SheetCopyId">The copy of the sheet they are on, 0 - the original; <c>null</c> - not known: in such a month, or the page is gone.</param>
+    /// <param name="ByMonth">The table had rows of its own in each month when they changed (<see cref="KeepsRowsByMonth"/>).</param>
     internal sealed record RowsChanged(
-        DateTime Since, int PeriodKey, string TableCode, long RowId, DateTime At, bool Was, long? SheetCopyId = null);
+        DateTime Since, int PeriodKey, string TableCode, long RowId, DateTime At, bool Was, long? SheetCopyId = null, bool ByMonth = false);
 
     /// <summary>
     /// The months are counted from the index alone. The records of the months with the fewest, up to <see cref="RowRecords"/> together, are looked up
@@ -85,7 +86,8 @@ internal static partial class ApprovedReadsMark
               JOIN @w AS w ON w.ChangedAt > s.Since)
         -- The pages are looked up once each, after the rows are put together. Of a month that is not compared they are not known: the index has none.
         SELECT f.Since AS Since, f.PeriodKey AS PeriodKey, t.Code AS TableCode, MIN(f.RowId) AS RowId, MIN(f.At) AS At, CAST(f.Was AS bit) AS Was,
-               CASE WHEN i.Id IS NULL THEN NULL ELSE ISNULL(i.SheetCopyId, 0) END AS SheetCopyId
+               CASE WHEN i.Id IS NULL THEN NULL ELSE ISNULL(i.SheetCopyId, 0) END AS SheetCopyId,
+               CAST(MIN(CASE WHEN t.LayoutKind = {(byte)TableLayoutKind.Static} THEN 1 ELSE 0 END) AS bit) AS ByMonth
           FROM (SELECT e.Since, e.PeriodKey, e.TableDefId, e.TableInstanceId, e.Was,
                        MIN(CASE WHEN e.Was = 1 THEN e.FirstId ELSE e.LastId END) AS RowId, MIN(e.At) AS At
                   FROM ends AS e
@@ -121,9 +123,12 @@ internal static partial class ApprovedReadsMark
     {
         public static RowApprovals None { get; } = new([], [], []);
 
+        /// <summary>The version of the table keeps one table for the year.</summary>
+        public bool IsOfYear(TableDef table) => YearSheets.Contains(table.SheetDefId);
+
         /// <summary>The approval that the rows of the table are held against; <c>null</c> - every row counts.</summary>
         public SheetMonthApproval? Of(TableDef table, int periodKey)
-            => YearSheets.Contains(table.SheetDefId) || RoutedTables.Contains(table.Id)
+            => IsOfYear(table) || RoutedTables.Contains(table.Id)
                 ? Approvals.GetValueOrDefault((table.SheetDefId, periodKey))
                 : null;
     }
@@ -257,7 +262,7 @@ internal static partial class ApprovedReadsMark
     /// </remarks>
     private static async Task<DateTime?> RowsReadAsync(
         EcrDbContext db, ScriptRuntimeStore runtime, IReadOnlyList<MethodologyEdge> edges, VersionReads version, Target target,
-        List<RowsChanged> rows, RowApprovals approvals,
+        List<RowsChanged> rows, RowApprovals approvals, FormulasOfVersion? formulas,
         Dictionary<(int Version, int Sheet, int Month, int Table), bool> known, CancellationToken ct)
     {
         DateTime? first = null;
@@ -280,6 +285,14 @@ internal static partial class ApprovedReadsMark
                 known[key] = reads = await ReadsChangedAsync(
                         runtime, edges, version, target.SheetDefId, month, [.. version.Columns.Where(c => c.TableDefId == table.Id).Select(c => c.Id)], ct)
                     .ConfigureAwait(false);
+            }
+
+            if (reads && change.ByMonth && change.PeriodKey != target.PeriodKey && KeepsRowsByMonth(table, approvals.IsOfYear(table))
+                && !await SeesOtherMonthsAsync(
+                        runtime, edges, version, formulas, target, table, [.. version.Columns.Where(c => c.TableDefId == table.Id).Select(c => c.Id)], ct)
+                    .ConfigureAwait(false))
+            {
+                continue;
             }
 
             if (reads && (change.PeriodKey <= target.PeriodKey || await ReadsRowsLaterAsync(table.Id, change.PeriodKey).ConfigureAwait(false)))

@@ -515,6 +515,14 @@ public sealed partial class RecalculationJob(
     /// A month the year is done with (<see cref="RecalculationRequest.ChainDone"/>) is not calculated again and doesn't count: its own step marks the sheets
     /// that read it.
     /// </summary>
+    /// <remarks>
+    /// ⛔ The mark of a changed registry is written by a job, but its moment is that of the change: a run of one sheet that began in between would end it, or
+    /// end before the job looks for months without a run, and the other sheets would count as current with old numbers. So the waiting intent of that job
+    /// counts as the mark, for a registry that a formula of the document reads in a month without a current run. One statement sees the intent or the mark:
+    /// the intent is closed after the marks are written.
+    /// The indexes of the intents are named, as in <see cref="SourceCascadePendingGate"/>: the seek finds the waiting ones, and the narrow index the ones a
+    /// dispatcher has taken, which are few.
+    /// </remarks>
     internal static async Task<bool> OtherSheetIsMarkedAsync(
         EcrDbContext db, int projectId, RecalculationRequest request, int sheetDefId, CancellationToken ct)
     {
@@ -532,7 +540,7 @@ public sealed partial class RecalculationJob(
             request.DocumentId, first, last, sheetDefId, projectId, .. OutOfDateMarks.Origins,
             JsonSerializer.Serialize(request.ChainDone ?? []),
         ];
-        return await db.Database
+        return (await db.Database
             .SqlQuery<int>(FormattableStringFactory.Create($$"""
                 SELECT COUNT(*) AS Value
                   FROM (SELECT rc.PeriodKey, MAX(rc.ChangedAt) AS MarkedAt
@@ -547,11 +555,34 @@ public sealed partial class RecalculationJob(
                                     WHERE r.ProjectId = {4} AND r.PeriodKey = m.PeriodKey AND (r.DocumentId = {0} OR r.DocumentId IS NULL)
                                       AND r.StartedAt > m.MarkedAt AND r.Status IN (N'Current', N'Superseded', N'Succeeded')
                                       AND {{Persistence.FullCalculation.OpenSheetsSince("r")}} > m.MarkedAt)
+                 UNION ALL
+                SELECT COUNT(*)
+                  FROM (SELECT w.DedupKey AS DedupKey
+                          FROM itg.RecalcOutbox AS w WITH (FORCESEEK (UX_RecalcOutbox_Dedup (Kind)))
+                         WHERE w.Kind = '{{RecalcIntents.RegistryMonthMark}}' AND w.DispatchedAt IS NULL AND w.ClaimedUntil IS NULL
+                        UNION ALL
+                        SELECT t.DedupKey
+                          FROM itg.RecalcOutbox AS t WITH (INDEX (IX_RecalcOutbox_Pending))
+                         WHERE t.Kind = '{{RecalcIntents.RegistryMonthMark}}' AND t.DispatchedAt IS NULL AND t.ClaimedUntil IS NOT NULL) AS o
+                 WHERE EXISTS (SELECT 1
+                                 FROM doc.Period AS p
+                                 JOIN doc.TableInstance AS ti ON ti.PeriodKey = p.PeriodKey AND ti.DocumentId = {0}
+                                 JOIN cfg.FormulaDef AS f ON f.TableDefId = ti.TableDefId AND f.IsDeleted = 0
+                                 JOIN cfg.RegistryUse AS u ON u.SourceKind = 0 AND u.SourceId = f.Id
+                                WHERE p.ProjectId = {4} AND p.PeriodKey BETWEEN {1} AND {2}
+                                  AND p.PeriodKey NOT IN (SELECT CAST(d.[value] AS int) FROM OPENJSON({{done}}) AS d)
+                                  AND u.RegistryDefId = TRY_CAST(SUBSTRING(o.DedupKey, 9, 20) AS int)
+                                  AND NOT EXISTS (SELECT 1 FROM calc.CalculationRun AS r
+                                                   WHERE r.ProjectId = {4} AND r.PeriodKey = p.PeriodKey AND (r.DocumentId = {0} OR r.DocumentId IS NULL)
+                                                     AND r.Status = N'Current'))
                 """,
                 arguments))
-            .SingleAsync(ct)
-            .ConfigureAwait(false) > 0;
+            .ToListAsync(ct)
+            .ConfigureAwait(false)).Exists(marked => marked > 0);
     }
+
+    /// <summary>A timer may ring this much too early, and the start is cut down to the millisecond.</summary>
+    private static readonly TimeSpan StepOfTheClock = TimeSpan.FromMilliseconds(17);
 
     /// <summary>Review MED-1: the in-process chain's cursor per job (queued payload, next month's payload, when).</summary>
     private static readonly System.Collections.Concurrent.ConcurrentDictionary<string, (string Queued, string Next, DateTime At)>
@@ -5958,11 +5989,25 @@ public sealed partial class RecalculationJob(
             // The change a registry had open when the run came: waited for one registry at a time, and nothing is held meanwhile.
             long? began = null;
             long passed = 0;
+            var apart = false;
             while (true)
             {
-                if (await saves.FreeAtAsync(ct).ConfigureAwait(false) is { } start)
+                if (await saves.FreeAsync(ct).ConfigureAwait(false) is { } free)
                 {
-                    return start;
+                    // A start so close behind a change that two clocks could not tell which came first would not end the mark of that change
+                    // (RegistryMonthMarks.ClockMargin), although the run has read it. It lets that time pass, once: a change that comes meanwhile may
+                    // leave one mark too many, and a run is not held up for ever. Without such a change nothing is waited for.
+                    // The change may even be a little ahead: its moment is rounded up, and another server may have written it.
+                    var margin = TimeSpan.FromMilliseconds(RegistryMonthMarks.ClockMargin);
+                    var behind = free.At - free.ChangedAt;
+                    if (apart || behind is not { } since || since < -margin || since > margin)
+                    {
+                        return free.At;
+                    }
+
+                    apart = true;
+                    await Task.Delay(margin - since + StepOfTheClock, ct).ConfigureAwait(false);
+                    continue;
                 }
 
                 if (began is null)

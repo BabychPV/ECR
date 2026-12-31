@@ -835,6 +835,7 @@ public sealed class GetTableSliceHandler(
             userStyles, StyleOf(styleById, table.HeaderStyleId), styleAccess)
         {
             HeaderGroups = headerGroups,
+            TemplateVersionId = instance.TemplateVersionId,
             FormulaOverride = formulaOverride,
             SourceCells = sourceCells,
             CalcErrors = calcErrors,

@@ -43,7 +43,8 @@ public interface ICellStore
     }
 
     /// <summary>
-    /// Slices of several tables in ONE query; an instance without a single non-empty
+    /// Slices of several tables of one period (the document-period of a recalculation)
+    /// in ONE query; an instance without a single non-empty
     /// cell does not appear in the result (look up its key via
     /// <see cref="IReadOnlyDictionary{TKey,TValue}.TryGetValue"/>, not via the
     /// indexer).
@@ -53,17 +54,9 @@ public interface ICellStore
     /// циклі по таблицях документа — це похід у базу на кожну з ~90 таблиць;
     /// сам метод-виклювач (<c>ValidateDocumentHandler</c>) вже документує
     /// бюджет 3с p95 на документ, у який ~90 запитів не вкладаються.
-    /// </remarks>
-    public Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesAsync(
-        IReadOnlyList<long> tableInstanceIds, CancellationToken ct);
-
-    /// <summary>
-    /// The same as <see cref="ReadSlicesAsync(IReadOnlyList{long}, CancellationToken)"/>
-    /// when all instances are of one known period (the document-period
-    /// of a recalculation).
-    /// </summary>
-    /// <remarks>
-    /// ⚠ O3b (<c>WR-05</c>): an instance of ANOTHER period does not appear in the result.
+    ///
+    /// ⚠ O3b (<c>WR-05</c>): an instance of ANOTHER period does not appear in the result. There is no form without the period:
+    /// it would read the whole of <c>doc.TableInstance</c>, so who needs several months asks for each of them.
     /// </remarks>
     public Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesAsync(
         IReadOnlyList<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct);

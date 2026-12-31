@@ -319,11 +319,16 @@ public sealed partial class SourceApprovalChangeTrigger(
     private Task<string> EnqueueAsync(
         SourceLink binding, int year, int? month, string reason, int? userId, CancellationToken ct,
         ApprovedRecalculationOverride? approvedOverride = null, int? sourceProjectId = null, bool approvedDropped = false)
-        => jobs.EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(
+    {
+        var queued = jobs.EnqueueCoalescedAsync<IRegistryImpactRecalculationJob>(
             binding.Target(year, month, includeApproved: approvedOverride is not null, sourceProjectId, approvedDropped),
             binding.Request(reason, year, month, hop: 0, sourceProjectId, approvedOverride, approvedDropped),
             ct,
             createdByUserId: userId);
+
+        // The recalculation of approved months is a decision of a person; without it the job follows a change.
+        return approvedOverride is null ? queued : queued.AskedByAsync(jobs, approvedOverride.UserId, ct);
+    }
 
     /// <summary>
     /// ✎ fx-calc-subject-approve-trigger: злита задача проходу штампів розрахунків-суб'єктів (та сама ціль, що в розкладу й у

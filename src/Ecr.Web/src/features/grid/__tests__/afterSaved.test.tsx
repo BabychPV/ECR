@@ -187,7 +187,7 @@ describe('F58: an error after the answer of the server does not turn a saved cha
     const { result } = renderHook(() => useDeleteRow(1, 1, 202609, onDeleted), {
       wrapper: ({ children }) => <QueryClientProvider client={client}>{children}</QueryClientProvider>,
     });
-    act(() => result.current.mutate('r1'));
+    act(() => result.current.mutate({ rowKey: 'r1' }));
 
     await waitFor(() => expect(result.current.isSuccess).toBe(true));
     expect(onDeleted).toHaveBeenCalledTimes(1);

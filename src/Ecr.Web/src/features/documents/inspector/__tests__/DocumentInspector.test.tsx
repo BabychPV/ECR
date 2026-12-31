@@ -576,7 +576,7 @@ describe('інспектор документа (UI-25)', () => {
 });
 
 describe('Scope: роль бачить один аркуш', () => {
-  it('⛔ прихований аркуш: ні тексту, ні назви, ні лічильника; null → «—»', async () => {
+  it('⛔ прихований аркуш: ні тексту, ні назви, ні лічильника; Info таблиці — числа Issues', async () => {
     vi.stubGlobal('fetch', fetchMock);
     render(<Harness entry="/documents/1?panel=issues" />);
 
@@ -591,8 +591,8 @@ describe('Scope: роль бачить один аркуш', () => {
     act(() => publishInspectedCell(Cell));
     fireEvent.click(within(aside).getByRole('tab', { name: /inspector\.tabInfo/ }));
 
-    // ⛔ errorCount/warningCount = null → «—», а не 0; лічильники прихованої таблиці (7/3) не протікають.
-    expect(await screen.findByText('⟦inspector.info.tableIssuesValue (errors=—, warnings=—)⟧')).toBeTruthy();
+    // F361: числа таблиці — ті самі, що в Issues поруч (1 і 1); лічильники прихованої таблиці (7/3) не протікають.
+    expect(await screen.findByText('⟦inspector.info.tableIssuesValue (errors=1, warnings=1)⟧')).toBeTruthy();
     expect(screen.getByRole('complementary').textContent).not.toMatch(/errors=7|warnings=3/);
   });
 });

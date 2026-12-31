@@ -591,7 +591,8 @@ public sealed partial class GasCompositionService(
             throw AlreadyImported();
         }
 
-        return await jobs.EnqueueCoalescedAsync<IFlertCompositionSyncJob>(ImportTarget, null, ct, profile.UserId).ConfigureAwait(false);
+        return await jobs.EnqueueCoalescedAsync<IFlertCompositionSyncJob>(ImportTarget, null, ct, profile.UserId)
+            .AskedByAsync(jobs, profile.UserId, ct).ConfigureAwait(false);
     }
 
     /// <summary>Відмова «імпорт уже був / у ECR уже є дані».</summary>

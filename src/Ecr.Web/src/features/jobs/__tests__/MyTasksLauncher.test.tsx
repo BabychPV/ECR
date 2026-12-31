@@ -197,8 +197,10 @@ function mockFetch(): void {
   );
 }
 
+let client: QueryClient;
+
 function mount(): void {
-  const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
 
   render(
     <MantineProvider theme={testTheme}>
@@ -382,7 +384,7 @@ describe('лічильник: завдання проєктів (project-window,
 });
 
 describe('the counter: permits to renew (F295)', () => {
-  function mountFor(permissions: readonly string[], hasMore: boolean): string[] {
+  function mountFor(permissions: readonly string[], hasMore: boolean, permits?: () => Promise<Response>, nothingElse = false): string[] {
     mockFetch();
     const calls: string[] = [];
     const inner = globalThis.fetch;
@@ -395,6 +397,7 @@ describe('the counter: permits to renew (F295)', () => {
         calls.push(url);
         if (url.endsWith('/api/v1/me')) return answer({ userId: 1, permissions, isSimulation: false });
         if (url.includes('/api/v1/me/permit-tasks')) {
+          if (permits !== undefined) return permits();
           const items = [-3, 5, 9].map((endsInDays, i) => ({
             id: i + 1, number: `P-${String(i)}`, typeCode: 'AIR', typeNameL10n: { en: 'Air' }, endsOn: '2027-01-10', endsInDays,
           }));
@@ -402,7 +405,9 @@ describe('the counter: permits to renew (F295)', () => {
           return answer({ items, hasMore });
         }
 
-        return inner(input);
+        if (!nothingElse || url.includes('/api/v1/jobs')) return inner(input);
+
+        return answer({ items: [], nextCursor: null, totalCount: 0, assignedToMe: [], awaitingMyValidation: [] });
       }),
     );
     mount();
@@ -424,6 +429,52 @@ describe('the counter: permits to renew (F295)', () => {
     mountFor(['Registry.View', 'Registry.EditData'], true);
 
     expect(await screen.findByLabelText('⟦myTasks.waitingBadge (n=7+)⟧')).toBeTruthy();
+  });
+
+  /** F354: at a large site the search may take long or fail: the number of the others alone would be a wrong one. */
+  it.each([
+    ['is on its way', () => new Promise<Response>(() => undefined)],
+    ['has failed', () => Promise.resolve(new Response('{"status":503}', { status: 503, headers: { 'Content-Type': 'application/problem+json' } }))],
+  ])('while their number %s, the number of the others is "at least"', async (_, permits) => {
+    mountFor(['Registry.View', 'Registry.EditData'], false, permits);
+
+    expect(await screen.findByLabelText('⟦myTasks.waitingBadge (n=4+)⟧')).toBeTruthy();
+    await new Promise((resolve) => setTimeout(resolve, 50));
+    expect(screen.queryByLabelText('⟦myTasks.waitingBadge (n=4)⟧')).toBeNull();
+  });
+
+  it('do not keep their old number after a failure', async () => {
+    const found = { items: [{ id: 1, number: 'P-1', typeCode: 'AIR', typeNameL10n: { en: 'Air' }, endsOn: '2027-01-10', endsInDays: 3 }], hasMore: false };
+    let status = 200;
+    mountFor(['Registry.View', 'Registry.EditData'], false, () =>
+      Promise.resolve(new Response(JSON.stringify(status === 200 ? found : { status }), { status, headers: { 'Content-Type': 'application/json' } })));
+    expect(await screen.findByLabelText('⟦myTasks.waitingBadge (n=5)⟧')).toBeTruthy();
+
+    status = 503;
+    await client.invalidateQueries();
+
+    expect(await screen.findByLabelText('⟦myTasks.waitingBadge (n=4+)⟧')).toBeTruthy();
+  });
+
+  it('are "?" when they have failed and nothing else waits', async () => {
+    mountFor(['Registry.View', 'Registry.EditData'], false, () => Promise.resolve(new Response('{"status":503}', { status: 503 })), true);
+
+    expect(await screen.findByLabelText('⟦myTasks.waitingBadge (n=?)⟧')).toBeTruthy();
+  });
+
+  /** F354: the server still searches. What it has found is certain; the drawer must not show it as the whole list. */
+  it.each([
+    [0, true, '?'],
+    [1, true, '1+'],
+    [0, false, '4+'],
+  ])('%i known while the server still searches (nothing else waits: %s) are "%s"', async (count, nothingElse, shown) => {
+    const items = Array.from({ length: count }, (_, i) => ({
+      id: i + 1, number: 'P-1', typeCode: 'AIR', typeNameL10n: { en: 'Air' }, endsOn: '2027-01-10', endsInDays: 3,
+    }));
+    mountFor(['Registry.View', 'Registry.EditData'], false, () =>
+      Promise.resolve(new Response(JSON.stringify({ items, hasMore: false, isPartial: true }), { status: 200, headers: { 'Content-Type': 'application/json' } })), nothingElse);
+
+    expect(await screen.findByLabelText(`⟦myTasks.waitingBadge (n=${shown})⟧`)).toBeTruthy();
   });
 
   it('are neither counted nor asked for when the person may only view permits', async () => {

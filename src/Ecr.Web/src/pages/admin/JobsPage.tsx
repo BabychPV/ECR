@@ -79,12 +79,12 @@ export function isCancellable(state: string): boolean {
 }
 
 /**
- * Whether to show «Cancel» (S-2 of the 2026-11 audit, `D-496`): the job is still active, and it is either the user's own or the
+ * Whether to show «Cancel» (S-2 of the 2026-11 audit, `D-496`): the job is still active or is kept until a person decides (`waitsForPerson`), and it is either the user's own or the
  * user has `System.RunJob`. Someone else's job with only `System.ViewHealth` the server rejects with `403`
  * (`CancelJobHandler`) — there must be no button that does not work.
  */
-export function canCancelJob(state: string, isOwnJob: boolean, hasRunJob: boolean): boolean {
-  return isCancellable(state) && (isOwnJob || hasRunJob);
+export function canCancelJob(state: string, isOwnJob: boolean, hasRunJob: boolean, waitsForPerson = false): boolean {
+  return (isCancellable(state) || waitsForPerson) && (isOwnJob || hasRunJob);
 }
 
 /**
@@ -558,10 +558,10 @@ export function JobsPage(): JSX.Element {
                       </Button>
                     )}
                     <JobResultLink resultUrl={resultUrl} />
-                    {/* ⛔ Only `Queued`/`Running`: there is nothing to cancel for a terminal job,
+                    {/* ⛔ Only `Queued`/`Running`, or a job that waits for a person: there is nothing to cancel for any other,
                         and the server would answer `409` (`ECR-JOB-0409`). Someone else's — only
                         with `System.RunJob` (S-2): otherwise `403`. */}
-                    {canCancelJob(openState, ownJob, hasRunJob) && (
+                    {canCancelJob(openState, ownJob, hasRunJob, detail.data?.waitsForPerson === true) && (
                       <Button variant="outline" color="statusError" onClick={() => setConfirming({ jobId: panel })}>
                         {t('jobs.cancel')}
                       </Button>

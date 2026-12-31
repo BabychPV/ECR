@@ -376,7 +376,7 @@ public sealed partial class MethodologyScriptEndToEndTests
     [Trait("Requirement", "fx-approve-outdated")]
     public async Task What_the_approval_reads_under_the_lock_does_not_grow_with_the_sources()
     {
-        using var app = AppWithoutAutomaticRecalculation();
+        using var app = CountedAppWithoutAutomaticRecalculation();
         var one = await PriceAsync(app, 1).ConfigureAwait(true);
         var many = await PriceAsync(app, ManySources).ConfigureAwait(true);
         var report = $"1 source: {one}; {ManySources} sources: {many}";

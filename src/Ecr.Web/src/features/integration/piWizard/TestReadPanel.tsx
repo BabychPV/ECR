@@ -183,7 +183,7 @@ function DryRunTable({ result }: { readonly result: PiDryRun }): JSX.Element {
                   <Group gap="xs" justify="flex-end" wrap="nowrap">
                     <Text size="sm">{formatNumber(month.events)}</Text>
                     {month.truncated && (
-                      <Badge size="xs" variant="light" color="statusWarning" tt="none">
+                      <Badge size="xs" miw="max-content" variant="light" color="statusWarning" tt="none">
                         {t('piWizard.testReadTruncated', { max: formatNumber(result.maxEventsPerMonth) })}
                       </Badge>
                     )}

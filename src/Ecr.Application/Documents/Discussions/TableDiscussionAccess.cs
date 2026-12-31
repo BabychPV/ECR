@@ -102,27 +102,38 @@ internal static class TableDiscussionAccess
         }
 
         // ⛔ Видимість — САМЕ цієї таблиці (код + аркуш): схована таблиця з тим самим кодом чату не відкриває й не закриває.
-        if (scope.CanReadTableCode(tableCode, sheet))
+        var readable = scope.CanReadTableCode(tableCode, sheet);
+        var byVersion = DiffersByVersion(profile, scope);
+        if (readable && !byVersion)
         {
             return new TableChatAccess(profile, currentUser.UserId!.Value, scope, null, copyKey, key, sheet);
         }
 
         // Роль, звужена періодами: таблиця видима лише в частині періодів документа. Профіль без такого звуження
         // (і без наданих учаснику) сюди не ходить: «не читається зараз» для нього означає «схована у всіх».
-        if (!MayBePeriodRestricted(profile))
+        if (!byVersion && !MayBePeriodRestricted(profile))
         {
             throw DocumentVisibility.DocumentNotFound(documentId);
         }
 
-        var periods = await store.DocumentPeriodsAsync(documentId, ct).ConfigureAwait(false);
-        var allowed = periods
-            .Where(p => new PeriodKey(p).IsValid && scope.CanReadTableCodeIn(tableCode, sheet, new PeriodKey(p)))
-            .ToList();
+        var periods = (await store.DocumentPeriodsAsync(documentId, ct).ConfigureAwait(false)).Where(p => new PeriodKey(p).IsValid).ToList();
+        var allowed = periods.Where(p => scope.CanReadTableCodeIn(tableCode, sheet, new PeriodKey(p))).ToList();
+        if (readable && allowed.Count == periods.Count)
+        {
+            return new TableChatAccess(profile, currentUser.UserId!.Value, scope, null, copyKey, key, sheet);
+        }
 
         return allowed.Count == 0
             ? throw DocumentVisibility.DocumentNotFound(documentId)
             : new TableChatAccess(profile, currentUser.UserId!.Value, scope, allowed, copyKey, key, sheet);
     }
+
+    /// <summary>
+    /// Whether the months of the document may show different tables to the reader because they stand on different versions of the template: then each month is
+    /// asked, also for a table that the version of the document shows.
+    /// </summary>
+    public static bool DiffersByVersion(AccessProfile profile, DocumentReadScope scope)
+        => scope.Snapshot.VersionsByMonth.Count > 0 && DocumentSheetVisibility.HasRestrictions(profile);
 
     /// <summary>Чи може профіль бути обмежений ПЕРІОДОМ (звужена роль D-214 або надання учасника документа).</summary>
     public static bool MayBePeriodRestricted(AccessProfile profile)

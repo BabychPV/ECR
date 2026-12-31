@@ -233,7 +233,7 @@ export function SourceEventProbePanel({
                           {event.attributes.map((attribute) => (
                             <Group key={`${attribute.scope}:${attribute.name}`} gap="xs" wrap="nowrap">
                               {attribute.scope === 'PrimaryElement' && (
-                                <Badge size="xs" variant="outline" color="gray">
+                                <Badge size="xs" variant="outline" color="gray" miw="max-content">
                                   {t('sourceEvents.scopePrimaryElement')}
                                 </Badge>
                               )}

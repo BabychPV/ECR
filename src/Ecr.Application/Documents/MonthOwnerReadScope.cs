@@ -27,12 +27,13 @@ public static class MonthOwnerReadScope
     /// <param name="viewPeriod">Period of the list.</param>
     /// <param name="anyPeriod">Read limits of the document without a period.</param>
     /// <param name="ct">Cancellation.</param>
-    /// <remarks>Routing off, or a reader without limits by month - the limits of the period themselves, no read of the database.</remarks>
+    /// <remarks>Routing off, or a reader whose limits are the same in all months of the year - the limits of the period themselves, no read of the database.</remarks>
     public static async Task<DocumentReadScope> InPeriodAsync(
         IMonthColumnRouter? router, IMetadataCache? metadata, long documentId, PeriodKey viewPeriod, DocumentReadScope anyPeriod, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(anyPeriod);
-        if (!anyPeriod.DependsOnPeriod)
+        // The month that keeps a value of another one is always of the same year.
+        if (!anyPeriod.DependsOnPeriodOf(viewPeriod.Year))
         {
             return anyPeriod.InPeriod(viewPeriod);
         }

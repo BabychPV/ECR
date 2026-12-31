@@ -1,7 +1,8 @@
-import { useEffect, useRef, useState, type JSX, type ReactNode } from 'react';
+import { useRef, type JSX, type ReactNode } from 'react';
 import { Badge, Menu, Tabs } from '@mantine/core';
 import { t } from '@/shared/i18n';
 import { badgeLook, StatusBadge } from '@/shared/ui/StatusBadge';
+import { useTabStrip } from '@/shared/ui/useTabStrip';
 import { useNeedsInputSummary } from '@/features/grid/needsInputState';
 import './documentSheetStrip.css';
 
@@ -46,56 +47,11 @@ const Chevron = ({ path }: { readonly path: string }): JSX.Element => (
 export function SheetStrip({ sheets, activeCode, onSelect, children }: SheetStripProps): JSX.Element {
   const needs = useNeedsInputSummary();
   const list = useRef<HTMLDivElement>(null);
-  const [edges, setEdges] = useState({ left: false, right: false });
 
   const previous = neighbourSheet(sheets, activeCode, -1);
   const next = neighbourSheet(sheets, activeCode, 1);
 
-  // Shadow state: whether there is something to scroll on each side.
-  useEffect(() => {
-    const element = list.current;
-    if (element === null) return;
-
-    const measure = (): void => {
-      const left = element.scrollLeft > 1;
-      const right = element.scrollLeft + element.clientWidth < element.scrollWidth - 1;
-      setEdges((current) => (current.left === left && current.right === right ? current : { left, right }));
-    };
-
-    measure();
-    element.addEventListener('scroll', measure, { passive: true });
-    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(measure);
-    observer?.observe(element);
-
-    // The mouse wheel over the strip scrolls it sideways (vertical delta → horizontal).
-    const onWheel = (event: WheelEvent): void => {
-      if (element.scrollWidth <= element.clientWidth || Math.abs(event.deltaY) <= Math.abs(event.deltaX)) return;
-      event.preventDefault();
-      element.scrollLeft += event.deltaY;
-    };
-    element.addEventListener('wheel', onWheel, { passive: false });
-
-    return () => {
-      element.removeEventListener('scroll', measure);
-      element.removeEventListener('wheel', onWheel);
-      observer?.disconnect();
-    };
-  }, [sheets.length]);
-
-  // The active tab is always in the visible zone of the strip.
-  // ⛔ PERIODNAV: HORIZONTALLY only, within the strip itself. `scrollIntoView` also scrolled the page: after a period change
-  // the strip mounts again, and a tab under the screen edge dragged the page scroll down.
-  useEffect(() => {
-    const strip = list.current;
-    const tab = strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-    if (strip === null || strip === undefined || tab === null || tab === undefined) return;
-
-    const tabBox = tab.getBoundingClientRect();
-    const tabLeft = tabBox.left - strip.getBoundingClientRect().left + strip.scrollLeft;
-    const tabRight = tabLeft + tabBox.width;
-    if (tabLeft < strip.scrollLeft) strip.scrollLeft = tabLeft;
-    else if (tabRight > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = tabRight - strip.clientWidth;
-  }, [activeCode]);
+  const edges = useTabStrip(list, activeCode, sheets.length);
 
   return (
     <div className="doc-sheet-bar" data-edge-left={edges.left ? '' : undefined} data-edge-right={edges.right ? '' : undefined}>

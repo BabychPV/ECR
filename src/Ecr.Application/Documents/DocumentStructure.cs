@@ -44,6 +44,32 @@ public static class DocumentStructure
     }
 
     /// <summary>
+    /// F381: <c>409 ECR-DOC-4091</c> when the page that sends the change shows another version than the data is on now. A move keeps the
+    /// table instance and the codes of the columns, so without this a number typed under a former title is saved under the new one.
+    /// </summary>
+    /// <remarks>
+    /// Costs no command: the version is already read for the request. A move after that is caught by <see cref="EnsureUnchanged"/> under the
+    /// lock. ⛔ It comes before the row versions are compared: «Keep mine» in that dialog would write under the new column.
+    /// </remarks>
+    /// <param name="shown">Version the page shows; <c>null</c> — the client doesn't say, nothing is compared.</param>
+    /// <param name="current">Version of the table instance (of its month), for the header — of the document.</param>
+    /// <param name="documentId">Document.</param>
+    /// <exception cref="ConcurrencyConflictException">The page shows another version.</exception>
+    public static void EnsureShown(int? shown, int current, long documentId)
+    {
+        if (shown is not { } seen || seen == current)
+        {
+            return;
+        }
+
+        throw Changed(
+            documentId,
+            string.Create(
+                CultureInfo.InvariantCulture,
+                $"The page shows template version {seen}, document {documentId} is on version {current}: nothing is saved."));
+    }
+
+    /// <summary>
     /// Кидає <c>409 ECR-DOC-4091</c>, якщо аркуша, що пройшов перевірку складу до
     /// транзакції, у версії під блокуванням уже немає (AN-36b).
     /// </summary>

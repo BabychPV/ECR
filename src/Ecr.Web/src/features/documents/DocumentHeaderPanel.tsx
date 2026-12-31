@@ -19,6 +19,7 @@ import {
 } from '@mantine/core';
 import { useMutation, useQueries, useQuery, useQueryClient } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
+import { refuseWhileMoving } from '@/shared/polling/movingReads';
 import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
 import type { RegistryEntryDto, UnitRef } from '@/api/types';
@@ -39,7 +40,7 @@ import { ComparedValue, sentenceWithValues } from '@/shared/ui/ComparedValue';
 import { ErrorAlert } from '@/shared/ui/ErrorAlert';
 import { keptRead } from '@/shared/ui/keptRead';
 import { partFilter } from '@/shared/ui/listPart';
-import { showDone } from '@/shared/ui/notify';
+import { showDone, showWarning } from '@/shared/ui/notify';
 import { registerUnsavedSource } from '@/shared/ui/unsavedSources';
 import { headerFieldRefusal } from './headerFieldRefusal';
 import { HeaderPermitSection } from '@/features/permits/history/HeaderPermitSection';
@@ -138,16 +139,19 @@ function documentHeader(documentId: number): Promise<DocumentHeaderDto> {
  * server rejects with `422`, and with a stale one — `409 ECR-DOC-0409`: two header
  * edits no longer silently overwrite each other.
  */
-function patchDocumentHeader(
+async function patchDocumentHeader(
   documentId: number,
   fields: readonly PatchHeaderField[],
   baseVersion: string,
+  templateVersionId: number | null,
 ): Promise<DocumentHeaderDto> {
+  refuseWhileMoving(documentId);
   return apiFetch<DocumentHeaderDto>(`/api/v1/documents/${String(documentId)}/header`, {
     method: 'PATCH',
     body: JSON.stringify({
       fields: [...fields],
       baseVersion,
+      ...(templateVersionId === null ? {} : { templateVersionId }),
     } satisfies components['schemas']['PatchDocumentHeaderRequest']),
   });
 }
@@ -231,7 +235,7 @@ function mergeAfterConflict(
   base: readonly DocumentHeaderField[],
   fresh: readonly DocumentHeaderField[],
   mine: Draft,
-): { draft: Draft; conflicts: HeaderConflict[] } {
+): { draft: Draft; conflicts: HeaderConflict[]; gone: DocumentHeaderField[] } {
   const baseByCode = new Map(base.map((field) => [field.code, field] as const));
   const freshDraft = draftOf(fresh);
   const draft: Draft = { ...freshDraft };
@@ -254,7 +258,11 @@ function mergeAfterConflict(
     }
   }
 
-  return { draft, conflicts };
+  // Changed by the person, but the header has no such field any more (the project was moved to another version): it has no place in the form.
+  const kept = new Set(fresh.map((field) => field.code));
+  const gone = base.filter((field) => !kept.has(field.code) && !sameHeaderValue(field, effectiveValueOf(field, mine[field.code]), field.value));
+
+  return { draft, conflicts, gone };
 }
 
 /** /** A field value in a conflict row: empty — as a word, not as an empty space. */
@@ -610,7 +618,14 @@ export function DocumentHeaderPanel({
    * edit made an untouched field "changed" — and "Save" silently returned the
    * old value, even with a NEW `baseVersion`, i.e. without `409`.
    */
-  const [seed, setSeed] = useState<{ documentId: number; dto: DocumentHeaderDto } | null>(null);
+  const [seed, setSeed] = useState<{
+    documentId: number;
+    dto: DocumentHeaderDto;
+    /** F381: version the draft was typed under, if the form shows another one by now. */
+    typedUnder?: number | null;
+  } | null>(null);
+  const shownVersion = seed?.dto?.templateVersionId ?? null;
+  const typedUnder = seed?.typedUnder ?? shownVersion;
   const seedFields = seed !== null && seed.documentId === documentId ? fieldsOf(seed.dto) : [];
 
   /*
@@ -654,7 +669,7 @@ export function DocumentHeaderPanel({
     header.data !== undefined &&
     (seed === null ||
       seed.documentId !== documentId ||
-      (seed.dto !== header.data && dirty.length === 0))
+      ((seed.dto !== header.data || seed.typedUnder !== undefined) && dirty.length === 0))
   ) {
     setSeed({ documentId, dto: header.data });
     setDraft(draftOf(fieldsOf(header.data)));
@@ -686,8 +701,8 @@ export function DocumentHeaderPanel({
   const recalc = useRecalculationStatus(recalculationJobId);
 
   const save = useMutation({
-    mutationFn: (fields: readonly PatchHeaderField[]) =>
-      patchDocumentHeader(documentId, fields, seed?.dto.version ?? header.data?.version ?? ''),
+    mutationFn: ({ fields, version }: { readonly fields: readonly PatchHeaderField[]; readonly version: number | null }) =>
+      patchDocumentHeader(documentId, fields, seed?.dto.version ?? header.data?.version ?? '', version),
     onSuccess: (result) => {
       queryClient.setQueryData(['document-header', documentId], result);
       adopt(result);
@@ -710,9 +725,13 @@ export function DocumentHeaderPanel({
         if (fresh.data === undefined) return;
 
         const merged = mergeAfterConflict(seedFields, fieldsOf(fresh.data), draft);
-        setSeed({ documentId, dto: fresh.data });
+        setSeed({ documentId, dto: fresh.data, typedUnder });
         setDraft(merged.draft);
         setHeaderConflict(merged.conflicts);
+        if (merged.gone.length > 0) {
+          const values = merged.gone.map((field) => `${localized(field.label)}: ${conflictValueText(field, draft[field.code], readable)}`);
+          showWarning(t('document.header.goneFields', { fields: values.join('; ') }), `header-gone-${String(documentId)}`);
+        }
       }
     },
   });
@@ -721,9 +740,11 @@ export function DocumentHeaderPanel({
 
   // ⚠ Snapshot for `UnsavedGuard`: it reads the state at the moment of the call (navigation,
   // tab close), not the one at registration.
-  const latest = useRef({ dirtyPatch, saveAsync: save.mutateAsync });
+  // ⛔ F381: this saving goes by itself, so it says the version the person typed under; only the button says the one shown now.
+  const saveAsync = (fields: readonly PatchHeaderField[]): Promise<DocumentHeaderDto> => save.mutateAsync({ fields, version: typedUnder });
+  const latest = useRef({ dirtyPatch, saveAsync });
   useEffect(() => {
-    latest.current = { dirtyPatch, saveAsync: save.mutateAsync };
+    latest.current = { dirtyPatch, saveAsync };
   });
 
   /*
@@ -798,18 +819,22 @@ export function DocumentHeaderPanel({
     };
   });
   const [stableReveal] = useState(() => () => revealRequired.current());
-  useEffect(() => {
-    publishRequiredHeader(savedMissingRequired > 0 ? { missing: savedMissingRequired, reveal: stableReveal } : null);
+  // `stableReveal` is one per panel, so it is also the panel's name in `publish…`. ⛔ F387: what was said is taken back in a LAYOUT cleanup:
+  // it runs before the panel that takes this one's place speaks; a passive one ran after it and erased the new word.
+  useLayoutEffect(() => {
+    publishRequiredHeader(savedMissingRequired > 0 ? { missing: savedMissingRequired, reveal: stableReveal } : null, stableReveal);
   }, [savedMissingRequired, stableReveal]);
-  useEffect(() => () => publishRequiredHeader(null), []);
 
   // Whether the "Document header" row is there: "Discussion · History" stand on it, or next to Issues when there is none.
   const { lost, notice } = keptRead(header);
   const headerRow = header.isPending ? 'pending' : lost === null && seedFields.length > 0 ? 'present' : 'absent';
   useLayoutEffect(() => {
-    if (collapsible) publishHeaderRow(headerRow);
-  }, [collapsible, headerRow]);
-  useEffect(() => () => publishHeaderRow(null), []);
+    if (collapsible) publishHeaderRow(headerRow, stableReveal);
+  }, [collapsible, headerRow, stableReveal]);
+  useLayoutEffect(() => () => {
+    publishRequiredHeader(null, stableReveal);
+    publishHeaderRow(null, stableReveal);
+  }, [stableReveal]);
 
   // ⚠ While the first request is in progress — nothing: the page already shows several
   // simultaneous loads (`summary`/`tables`/`validation`), and one more
@@ -950,6 +975,7 @@ export function DocumentHeaderPanel({
           registryCode={permitRegistry.code}
           currentEntryId={cellText(field.value).length > 0 && Number.isFinite(saved) ? saved : null}
           canEdit={canEdit && dirty.length === 0}
+          templateVersionId={shownVersion}
         />
       </Stack>
     );
@@ -1085,7 +1111,7 @@ export function DocumentHeaderPanel({
           <Button
             disabled={dirty.length === 0 || invalidDates.size > 0 || headerConflict.length > 0}
             loading={save.isPending}
-            onClick={() => save.mutate(dirtyPatch)}
+            onClick={() => save.mutate({ fields: dirtyPatch, version: shownVersion })}
           >
             {t('common.save')}
           </Button>

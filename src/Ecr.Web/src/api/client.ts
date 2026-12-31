@@ -40,7 +40,8 @@ export const DatabaseBusyMessageKey = 'err.ECR-SYS-0503.databaseBusy';
 
 /** Виняток клієнта API. */
 export class EcrApiError extends Error {
-  constructor(readonly problem: EcrProblem) {
+  /** `readPath` - the address of a refused reading (`GET`), so that a passing refusal can be asked about again. */
+  constructor(readonly problem: EcrProblem, readonly readPath?: string) {
     super(problem.detail ?? problem.title);
     this.name = 'EcrApiError';
   }
@@ -691,7 +692,7 @@ async function apiFetchRaw(
     // ⛔ AN-108 / S2-05: сервер бачить cookie ІНШОГО користувача — та сама реакція, що й на сповіщення
     // сусідньої вкладки: мережа закривається, незбережені правки лишаються в сліді їхнього власника.
     if (response.status === 409 && problem.errorCode === SESSION_USER_MISMATCH) abandonSwitchedSession();
-    throw new EcrApiError(problem);
+    throw (init?.method ?? 'GET') === 'GET' ? new EcrApiError(problem, path) : new EcrApiError(problem);
   }
 
   return response;

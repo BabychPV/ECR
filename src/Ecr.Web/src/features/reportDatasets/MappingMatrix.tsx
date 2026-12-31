@@ -314,10 +314,13 @@ const MatrixRow = memo(
 const AddColumnRow = memo(function AddColumnRow({
   columns,
   span,
+  bulk,
   onAdd,
 }: {
   readonly columns: readonly DatasetColumnSpec[];
+  /** Columns of the table after the name and the type. */
   readonly span: number;
+  readonly bulk: boolean;
   readonly onAdd: (column: DatasetColumnSpec) => void;
 }): JSX.Element {
   const [newCode, setNewCode] = useState('');
@@ -338,7 +341,9 @@ const AddColumnRow = memo(function AddColumnRow({
 
   return (
     <Table.Tfoot>
-      <Table.Tr>
+      {/* The last row of a table body has no line under it. */}
+      <Table.Tr style={{ borderTop: '1px solid var(--table-border-color)' }}>
+        {bulk && <Table.Td />}
         <Table.Td>
           <TextInput
             size="xs"
@@ -411,6 +416,9 @@ function useDrawnRows(total: number): number {
   return complete ? total : Math.min(drawn, total);
 }
 
+/** The bar, the table and the head of the application fit into one window; the pinned heading does not cover a cell that gets the focus. */
+const MatrixScrollStyle = { maxHeight: 'max(320px, calc(100dvh - 260px))', overflowY: 'auto', position: 'relative', scrollPaddingTop: 48 } as const;
+
 /**
  * The table body and the «new column» row. The description is taken from the store, not from props.
  *
@@ -482,7 +490,7 @@ const MatrixBody = memo(function MatrixBody({
           </Table.Tr>
         )}
       </Table.Tbody>
-      {!readOnly && <AddColumnRow columns={spec.columns} span={spec.sources.length + 1 + (bulk ? 1 : 0)} onAdd={onAddColumn} />}
+      {!readOnly && <AddColumnRow columns={spec.columns} span={spec.sources.length + 1} bulk={bulk} onAdd={onAddColumn} />}
     </>
   );
 });
@@ -702,8 +710,9 @@ export const MappingMatrix = memo(function MappingMatrix({
   // (columns, mappings) does not touch it, hence does not change the `Table` context and does not redraw the cells.
   const table = useMemo(
     () => (
-      <Table.ScrollContainer minWidth={480}>
-        <Table withTableBorder withColumnBorders verticalSpacing={4} data-dataset-matrix="">
+      // F392: the table scrolls in itself, under the bar and with its heading in view: a bar pinned to the page lay on the rows.
+      <Table.ScrollContainer minWidth={480} type="native" style={MatrixScrollStyle} data-matrix-scroll="">
+        <Table stickyHeader withTableBorder withColumnBorders verticalSpacing={4} data-dataset-matrix="">
           <Table.Thead>
             <Table.Tr>
               {bulk && (
@@ -774,7 +783,7 @@ export const MappingMatrix = memo(function MappingMatrix({
       }}
     >
       {bulk && (
-        <Box pos="sticky" top={72} bg="var(--mantine-color-body)" py="xs">
+        <Box py="xs">
           <Suspense fallback={null}>
             <ColumnBulkBar checks={checks} spec={specStore} onRemove={onRemoveColumns} onMove={onMoveColumns} removed={removedNotice ?? null} />
           </Suspense>

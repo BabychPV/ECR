@@ -125,7 +125,7 @@ internal sealed class PermitReader(
             var slice = await rows.ReadRowsAsync([.. chunk.Select(e => e.Id)], asOfUtc: null, ct).ConfigureAwait(false);
             var values = slice.Values.ToLookup(v => v.RegistryEntryId);
 
-            foreach (var entry in chunk)
+            foreach (var entry in chunk.Select(slice.OfVersion).Where(e => !e.IsDeleted))
             {
                 RegistryRowValue? Of(string role)
                     => roles.Find(role) is { } field ? values[entry.Id].FirstOrDefault(v => v.RegistryFieldDefId == field.Id) : null;

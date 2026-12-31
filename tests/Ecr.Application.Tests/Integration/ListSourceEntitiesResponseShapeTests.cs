@@ -16,7 +16,7 @@ public sealed class ListSourceEntitiesResponseShapeTests
     private static readonly string[] Allowed =
     [
         "id", "code", "displayName", "entityPath", "transport", "isActive", "lastRun", "oldestGap",
-        "dataSourceId", "dataSourceCode", "onMissingInSource", "validFromAttribute", "validToAttribute",
+        "dataSourceId", "dataSourceCode", "collectsNothing", "onMissingInSource", "validFromAttribute", "validToAttribute",
         "validToInclusive", "registryDefId",
         // D-597: вид сутності й власник — не секрет, потрібні вкладці Entities.
         "kind", "ownerEntityId",
@@ -26,6 +26,10 @@ public sealed class ListSourceEntitiesResponseShapeTests
         "gapOverDays", "target",
         // F294: two yes/no words about that gap: a mass deletion waits for a person; the schedule is off.
         "removalBlocked", "scheduleOff",
+        // F359, F369: a time and a yes/no word: when a synchronisation without a run last read this entity, and whether that try failed. The
+        // registry keys give the time per connection and registry, so it may come from another entity of the same connection; which one, its
+        // name, address or error is not said.
+        "readElsewhereAt", "readElsewhereFailed",
     ];
 
     // F294: the reason of a failed read is the one the run details give under the same right (an envelope of the run log, without

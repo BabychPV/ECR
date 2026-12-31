@@ -3252,12 +3252,12 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'jobs.archiveRange',                        N'en', N'Archiving {from}…{to}', 1),
     (N'jobs.archiveRunMissing',                   N'en', N'Run not recorded', 1),
     (N'jobs.archiveResult',                       N'en', N'{status}: moved {rowsMoved}, last period {lastPeriod}', 1),
-    (N'jobs.collectionRange',                     N'en', N'Collecting entity {sourceEntityId} for {from}…{to}', 1),
+    (N'jobs.collectionRange',                     N'en', N'Reading the source from {from} to {to}', 1),
     (N'jobs.consistencyOrphanedCells',            N'en', N'Orphaned cells', 1),
     (N'jobs.consistencyBrokenRefs',                N'en', N'Broken references', 1),
     (N'jobs.consistencyArchiveCheck',              N'en', N'Archive reconciliation', 1),
     (N'jobs.consistencyUnboundCalculated',         N'en', N'Calculated columns without a binding', 1),
-    (N'jobs.consistencyRecalcOrphaned',            N'en', N'Recalculating IsOrphaned', 1),
+    (N'jobs.consistencyRecalcOrphaned',            N'en', N'Checking rows whose registry entry is gone', 1),
     (N'jobs.consistencyIssuesFound',               N'en', N'Issues found: {count}', 1),
     (N'jobs.exportReadingDocument',                N'en', N'Reading document', 1),
     (N'jobs.exportSavingWorkbook',                 N'en', N'Saving workbook', 1),
@@ -3266,7 +3266,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'jobs.formulaRecalcNone',                    N'en', N'No changed cells.', 1),
     (N'jobs.formulaRecalcDone',                    N'en', N'Recalculated cells: {written}.', 1),
     (N'jobs.materializeReadingMappings',           N'en', N'Reading mappings', 1),
-    (N'jobs.materializeNoMappings',                N'en', N'No materialized mappings', 1),
+    (N'jobs.materializeNoMappings',                N'en', N'No document column takes its data from this source item.', 1),
     (N'jobs.materializePeriodClosed',              N'en', N'Period is closed: transfer skipped', 1),
     (N'jobs.materializeFolding',                   N'en', N'Folding points', 1),
     (N'jobs.materializeNoPoints',                  N'en', N'No points in interval', 1),
@@ -3280,7 +3280,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'jobs.orphanScanDone',                        N'en', N'Rows changed: {changed}', 1),
     (N'jobs.partitionUnavailable',                  N'en', N'Partitioning unavailable', 1),
     (N'jobs.partitionAhead',                        N'en', N'Partitions ahead: {ahead}', 1),
-    (N'jobs.partitionShortage',                     N'en', N'PARTITION SHORTAGE: {ahead}', 1),
+    (N'jobs.partitionShortage',                     N'en', N'The database is not prepared for enough months ahead (ready: {ahead}). Tell the database administrator.', 1),
     (N'jobs.retryScheduled',                        N'en', N'Attempt {attempt}/{max} in {delaySeconds}s after error: {error}', 1),
 
     -- ══ Підписи станів для `shared/ui/StatusBadge.tsx` (UI-04, директива №15 §2) ══
@@ -3907,7 +3907,6 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'document.staleResults.hintSince', N'en', N'Input data, calculation settings or the template version were changed on {date}, after the last calculation. Recalculate to refresh the results.', 1),
     (N'documents.filterStale', N'en', N'Needs recalculation ({count})', 1),
     (N'documents.filterStaleNoCount', N'en', N'Needs recalculation', 1),
-    (N'nav.documents.staleCount', N'en', N'{count} need recalculation', 1),
     -- COLL:stale-ui ── кінець секції ──
     -- MIGRATE-FAST: ключі повідомлень переносу версії (маркер, відновлення, підтвердження бекапу)
     (N'err.ECR-SCHM-0422.migrateResumeMismatch', N'en', N'The previous version migration of this project was interrupted. It can only be continued with the same mapping (columns, rows, header Lookup): the mapping differs from the saved one. Nothing was changed.', 1),

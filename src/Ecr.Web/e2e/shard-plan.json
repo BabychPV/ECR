@@ -48,7 +48,9 @@
       "templateLayout.spec.ts",
       "docHeadDiscussionPlace.spec.ts",
       "headerHiddenLine.spec.ts",
-      "headRowsNoJump.spec.ts"
+      "headRowsNoJump.spec.ts",
+      "pageFitsWindow.spec.ts",
+      "permitCounterLive.spec.ts"
     ],
     "3": [
       "uiMinorP3.spec.ts",
@@ -86,7 +88,10 @@
       "periodsReopenedDoc.spec.ts",
       "piEventsLive.spec.ts",
       "consistencyChecks.spec.ts",
-      "clickAfterEnterLive.spec.ts"
+      "clickAfterEnterLive.spec.ts",
+      "columnHeaderBadge.spec.ts",
+      "noPollingAfterRecalc.spec.ts",
+      "docHeadSheetPanel.spec.ts"
     ],
     "4": [
       "cellColorLive.spec.ts",
@@ -94,7 +99,6 @@
       "cellColorScopeLive.spec.ts",
       "gridPasteAfterEditor.spec.ts",
       "permitTypeDialogs.spec.ts",
-      "expressionEditor.spec.ts",
       "submissionTargetLive.spec.ts",
       "documentParticipantsLive.spec.ts",
       "periodNavBounds.spec.ts",
@@ -171,7 +175,8 @@
       "docNoPageScroll.spec.ts",
       "documentScreenFindings.spec.ts",
       "typedSeriesHiddenLive.spec.ts",
-      "filteredSortedKeysLive.spec.ts"
+      "filteredSortedKeysLive.spec.ts",
+      "helpFitsWindow.spec.ts"
     ],
     "6": [
       "tableChatLiveRefresh.spec.ts",
@@ -207,11 +212,17 @@
       "gridScreenFindings.spec.ts",
       "tableQueryFilterSort.spec.ts",
       "docHeadMonthActions.spec.ts",
-      "tableQueryResponsive.spec.ts"
+      "tableQueryResponsive.spec.ts",
+      "inspectorTabs.spec.ts",
+      "conflictValues.spec.ts",
+      "filterRowGeometry.spec.ts"
     ],
     "7": [
       "enterThenTypeLive.spec.ts",
-      "pasteAfterKeyLive.spec.ts"
+      "pasteAfterKeyLive.spec.ts",
+      "sourcesPageGeometry.spec.ts",
+      "sinceSubmission.spec.ts",
+      "monthLink.spec.ts"
     ]
   }
 }

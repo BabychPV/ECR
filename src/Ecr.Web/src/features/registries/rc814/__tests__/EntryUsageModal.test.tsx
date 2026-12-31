@@ -149,6 +149,17 @@ describe('EntryUsageReportView', () => {
     );
   });
 
+  it.each([
+    ['nothing was found', Empty],
+    ['a document was found', { ...Empty, documents: [{ id: '7', label: 'DOC-7', name: null, route: null }], documentsTotal: 1 }],
+  ])('says above the list that what is closed to the reader is not counted: %s', (_, report) => {
+    render(wrap(<EntryUsageReportView registryCode="SUBST" asOf="2026-09-30" report={report} />));
+
+    const first = document.querySelector('[data-entry-usage="report"]')?.firstElementChild;
+    expect(first?.getAttribute('data-usage-closed')).toBe('');
+    expect(first?.textContent).toBe('⟦usage.closedNotCounted⟧');
+  });
+
   it('обрізаний перелік довідника позначений', () => {
     render(wrap(<EntryUsageReportView registryCode="SUBST" asOf="2026-09-30" report={{ ...Empty, truncated: true }} />));
 

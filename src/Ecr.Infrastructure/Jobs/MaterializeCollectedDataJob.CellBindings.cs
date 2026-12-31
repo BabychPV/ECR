@@ -1173,7 +1173,7 @@ public sealed partial class MaterializeCollectedDataJob
     }
 
     /// <summary>A lost connection or a timeout of the database, not an answer about the data.</summary>
-    private static bool IsDatabaseAway(Exception error)
+    internal static bool IsDatabaseAway(Exception error)
     {
         for (var current = error; current is not null; current = current.InnerException)
         {

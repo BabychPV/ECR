@@ -139,7 +139,7 @@ public static class SubmitBlockChecks
     /// <remarks>
     /// <c>boundMethodologyIds</c> — методології, прив'язані до таблиць аркуша (порожньо — перевірки немає); <c>sheetTableIds</c> —
     /// живі таблиці аркуша. <c>year</c> - the caller asks several months in one request; <c>null</c> - only this one.
-    /// <c>names</c> - names of the periods; <c>null</c> - they are written as months.
+    /// <c>names</c> - names of the periods; <c>null</c> - they are written as months. <c>documents</c> - where the sheets of the document are read, for the months that may be named.
     /// </remarks>
     public static async Task<BusinessRuleException?> FindStaleMethodologyResultsAsync(
         IMethodologyStore methodologies,
@@ -156,7 +156,8 @@ public static class SubmitBlockChecks
         CancellationToken ct,
         OldNumbersRead? oldNumbers = null,
         Documents.Issues.SheetsOfYear? year = null,
-        PeriodNames? names = null, IDocumentStore? documents = null)
+        PeriodNames? names = null,
+        IDocumentStore? documents = null)
     {
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(boundMethodologyIds);
@@ -480,8 +481,7 @@ public static class SubmitBlockChecks
     {
         const string message = "The sheet cannot be submitted: it reads numbers of other months that are out of date.";
         // Which month is behind is not told to a person whose role does not reach it.
-        if (await Documents.NamedMonths.TextAsync(documentId, months, Documents.NamedMonths.For(access, profile, documents, inEveryVersion: true), ct, names)
-                .ConfigureAwait(false)
+        if (await Documents.NamedMonths.TextAsync(documentId, months, Documents.NamedMonths.For(access, profile, documents), ct, names).ConfigureAwait(false)
             is not { } named)
         {
             return new BusinessRuleException(

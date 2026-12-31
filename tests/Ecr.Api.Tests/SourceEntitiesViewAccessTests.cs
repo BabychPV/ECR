@@ -30,6 +30,11 @@ public sealed class SourceEntitiesViewAccessTests(SqlServerFixture sql)
         "gapOverDays", "target",
         // F294: two yes/no words about the gap the viewer already sees (oldestGap): a mass deletion waits for a person; the schedule is off.
         "removalBlocked", "scheduleOff",
+        // F359, F369: when a source without runs of its own was last read, and whether that try failed. A viewer sees the time and the result of a run
+        // (lastRun) already; without these two such a source would read "never read" for them only.
+        "readElsewhereAt", "readElsewhereFailed",
+        // F391: a yes/no word: "Read now" would read nothing here (no map, no registry, and a kind that is not read as points). It names none of them.
+        "collectsNothing",
     ];
 
     [Fact]

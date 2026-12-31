@@ -79,6 +79,9 @@ public sealed partial class LostRecalculations(
                             WHERE w.Kind = closed.Kind AND w.DedupKey = closed.DedupKey AND w.DispatchedAt IS NULL AND w.ClaimedUntil IS NULL);
         """;
 
+    /// <summary>The types this class stores: formulas, a document, the readers of a register.</summary>
+    internal static (string Formulas, string Document, string Registry) JobCodes => (Recalculations[0], Recalculations[1], Recalculations[2]);
+
     /// <summary>Whether a job of this type is stored for the next process.</summary>
     /// <param name="jobCode">Type name of the job.</param>
     internal static bool IsRecalculation(string? jobCode) => jobCode is not null && Recalculations.Contains(jobCode);

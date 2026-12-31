@@ -1500,7 +1500,8 @@ public sealed partial class SourceEventSyncJobTests(SqlServerFixture sql)
         }
 
         // Підтвердження вручну (Integration.Manage ставить прапор у payload) — видалення виконується.
-        await RunAsync(stand, source, trigger: trigger, confirm: [new SourceEventRemovalConfirmation(stand.MapId, 14)]);
+        await RunAsync(stand, source, trigger: trigger, confirm: [new SourceEventRemovalConfirmation(
+            stand.MapId, 14, SourceEventSyncOutcome.RowsOf((await LinksAsync(stand)).Where(l => l.SourceEventId is not ("M01" or "M02")).Select(l => (l.Id, l.PeriodKey!.Value, l.RowKey!))))]);
         Assert.Equal(["EF-M01", "EF-M02"], (await RowsAsync(stand)).Select(r => r.RowKey).Order(StringComparer.Ordinal));
         Assert.Equal(14, await JournalCountAsync(stand));
     }

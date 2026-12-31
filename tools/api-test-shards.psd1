@@ -156,6 +156,9 @@
 # with 500 s; 395 of them are one theory that took 5 to 20 s in every other run. Expected: no process over 20 minutes.
 # 2026-12-29 (batch 23; runs 52522839965 and 52549565996): process 24 took 26 and more than 35 minutes, and part 8 was cut off at the limit of the job. 'Removed'
 # (301 and 455 s) goes to 9 and 'My' (170 s and the new cases of F354) to 7: part 3 was the shortest of the full parts (processes 16 to 19 minutes).
+# 2026-12-30 (batch 24; runs 52664995776 and 52688544687): part 7 took 30 minutes, and on a runner 1.4 times slower it was cut off at the limit of the job. 'Pen'
+# goes to 10, 'Ed' to 16 and 'Security.DenyR' to 17: parts 4 and 6 were the shortest (21 to 25 minutes). 'P', 'E' and 'Security.D' are split for it. Seconds of
+# these six: 75 s + 1.1 x the sum of the tests in the first run. Expected: part 7 about 26 minutes.
 @{
     Measured = '2026-12-26'
     Shards   = @(
@@ -168,18 +171,18 @@
         @{ Id = 7; Part = 3; Seconds = 1200; Prefixes = @('My', 'RegistryB', 'RegistryC', 'RegistryD', 'RegistryEn', 'RegistryEx', 'RegistryF', 'RegistryH', 'RegistryK', 'RegistryR', 'RegistryV', 'RegistryW', 'F', 'DocumentKeyChangeTests') }
         @{ Id = 8; Part = 3; Seconds = 1030; Prefixes = @('MonthMirrorYearNumberTests', 'RegistryEdit', 'Security.U', 'DocumentPa', 'DocumentPu') }
         @{ Id = 9; Part = 3; Seconds = 1330; Prefixes = @('Removed', 'H', 'Security.C', 'Sh', 'Security.E', 'DocumentDeleteTests', 'DuplicateRequestHttpTests', 'Security.R', 'Security.HiddenSheetRouteMatrixTests', 'Security.I', 'ReopenedPeriodExpiryTests', 'RequestNumberCultureTests', 'Security.ForwardedClientAddressTests') }
-        @{ Id = 10; Part = 4; Seconds = 1190; Prefixes = @('MonthMirrorSharedNumberTests', 'DependentMonthsOwedWorkTests', 'MonthI', 'MonthS', 'DocumentT', 'Security.HiddenSheetHeader', 'Security.W', 'MainPathLocalizedErrorTests', 'AcceptLanguageTagTests', 'GenericMessageKeyLocalizationTests') }
+        @{ Id = 10; Part = 4; Seconds = 1165; Prefixes = @('MonthMirrorSharedNumberTests', 'DependentMonthsOwedWorkTests', 'MonthI', 'MonthS', 'DocumentT', 'Security.HiddenSheetHeader', 'Security.W', 'MainPathLocalizedErrorTests', 'AcceptLanguageTagTests', 'GenericMessageKeyLocalizationTests', 'Pen') }
         @{ Id = 11; Part = 4; Seconds = 1060; Prefixes = @('MonthMirrorLateRowsTests', 'MonthMirrorSharedNumberWaysTests', 'Den', 'Dependency', 'DocumentC', 'DocumentH', 'Security.GrantableProjectsApiTests') }
         @{ Id = 12; Part = 4; Seconds = 1045; Prefixes = @('DependentMonthsApiTests', 'Ro', 'J', 'Sy', 'DocumentR', 'SpaFallbackTests', 'Co', 'Cl', 'Cr', 'Cu') }
         @{ Id = 13; Part = 5; Seconds = 960; Prefixes = @('YearResultInApprovedMonthTests.T', 'YearResultInApprovedMonthTests.R', 'YearResultInApprovedMonthTests.O', 'YearResultInApprovedMonthTests.W', 'YearResultInApprovedMonthTests.N', 'YearResultInApprovedMonthTests.E', 'Ca', 'Security.S') }
         @{ Id = 14; Part = 5; Seconds = 1040; Prefixes = @('YearResultInApprovedMonthTests.A_', 'YearC', 'Security.T', 'DocumentPe') }
         @{ Id = 15; Part = 5; Seconds = 910; Prefixes = @('YearResultInApprovedMonthTests.An', 'Au', 'Security.A', 'Security.N', 'Rec', 'MonthC', 'U') }
-        @{ Id = 16; Part = 6; Seconds = 1140; Prefixes = @('MonthMirrorMovedFormulaTests', 'MonthMirrorRowsApiTests', 'AirLimitsImportHttpTests.A', 'AirLimitsImportHttpTests.N', 'AirLimitsImportHttpTests.S', 'AirLimitsImportHttpTests.I', 'AirLimitsImportHttpTests.L', 'AirLimitsImportHttpTests.T', 'AirLimitsImportHttpTests.G', 'AirLimitsImportHttpTests.P', 'AirLimitsImportHttpTests.W', 'AirLimitsImportHttpTests.D', 'AirT', 'SourceI') }
-        @{ Id = 17; Part = 6; Seconds = 1065; Prefixes = @('DependentMonthsRestartTests', 'DependentMonthsOwedStatusTests', 'AirLimitsImportHttpTests.R', 'AirLimitsImportHttpTests.C', 'Su', 'Security.HiddenSheetOracleTests', 'DocumentS', 'SmtpSettingsHttpTests') }
+        @{ Id = 16; Part = 6; Seconds = 1165; Prefixes = @('MonthMirrorMovedFormulaTests', 'MonthMirrorRowsApiTests', 'AirLimitsImportHttpTests.A', 'AirLimitsImportHttpTests.N', 'AirLimitsImportHttpTests.S', 'AirLimitsImportHttpTests.I', 'AirLimitsImportHttpTests.L', 'AirLimitsImportHttpTests.T', 'AirLimitsImportHttpTests.G', 'AirLimitsImportHttpTests.P', 'AirLimitsImportHttpTests.W', 'AirLimitsImportHttpTests.D', 'AirT', 'SourceI', 'Ed') }
+        @{ Id = 17; Part = 6; Seconds = 1250; Prefixes = @('DependentMonthsRestartTests', 'DependentMonthsOwedStatusTests', 'AirLimitsImportHttpTests.R', 'AirLimitsImportHttpTests.C', 'Su', 'Security.HiddenSheetOracleTests', 'DocumentS', 'SmtpSettingsHttpTests', 'Security.DenyR') }
         @{ Id = 18; Part = 6; Seconds = 990; Prefixes = @('DocumentListTemplateVersionTests', 'SourceB', 'SourceD', 'SourceE', 'SourceR', 'Sources') }
-        @{ Id = 19; Part = 7; Seconds = 930; Prefixes = @('P') }
-        @{ Id = 20; Part = 7; Seconds = 890; Prefixes = @('YearL', 'E', 'L', 'Ap', 'Da') }
-        @{ Id = 21; Part = 7; Seconds = 1030; Prefixes = @('Security.D', 'DocumentOwnerFilterApiTests', 'Security.HiddenSheetCalc', 'Security.VerifyValidateRateLimitTests', 'Sc') }
+        @{ Id = 19; Part = 7; Seconds = 1225; Prefixes = @('Pa', 'Per', 'Pi', 'Pr', 'Pu') }
+        @{ Id = 20; Part = 7; Seconds = 1220; Prefixes = @('YearL', 'Ec', 'Em', 'En', 'Er', 'Ev', 'Ex', 'L', 'Ap', 'Da') }
+        @{ Id = 21; Part = 7; Seconds = 1315; Prefixes = @('Security.DenyB', 'Security.Do', 'DocumentOwnerFilterApiTests', 'Security.HiddenSheetCalc', 'Security.VerifyValidateRateLimitTests', 'Sc') }
         @{ Id = 22; Part = 8; Seconds = 820; Prefixes = @('N', 'Ce', 'Tem') }
         @{ Id = 23; Part = 8; Seconds = 940; Prefixes = @('V', 'Ta', 'Ti', 'Tr') }
         @{ Id = 24; Part = 8; Seconds = 1080; Rest = $true }

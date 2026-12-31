@@ -117,21 +117,15 @@ public sealed class GetSheetActivityHandler(
 
         // ✎ B73 (V-4 для журналу аркуша): `aud.CellChange` незмінний і після переносу проєкту лишається на Id колонок
         // старої версії — межі журналу = видимі колонки поточної версії РАЗОМ з їхнім родоводом (і в парах власників).
-        (columns, owners, var mayMiss) = await WithLineageAsync(columnPaths, columns, owners, documentId, ct).ConfigureAwait(false);
+        (columns, owners, otherPeriods, var mayMiss) = await WithLineageAsync(
+            columnPaths, anyPeriod, periodKey, columns, owners, otherPeriods, documentId, ct).ConfigureAwait(false);
 
         // ✎ B102: так само `aud.RowChange` лишається на TableDefId старої версії — межі журналу рядків = видимі таблиці
         // РАЗОМ з їхнім родоводом (лише від уже видимих: схована таблиця не дає й свого родоводу).
-        tables = await WithTableLineageAsync(columnPaths, tables, documentId, ct).ConfigureAwait(false);
-        if (yearPeriods is not null)
-        {
-            var widened = new List<SheetActivityPeriod>(yearPeriods.Count);
-            foreach (var p in yearPeriods)
-            {
-                widened.Add(p with { VisibleTableIds = await WithTableLineageAsync(columnPaths, p.VisibleTableIds, documentId, ct).ConfigureAwait(false) });
-            }
-
-            yearPeriods = widened;
-        }
+        var widen = await TableLineageAsync(columnPaths, [.. tables.Union((yearPeriods ?? []).SelectMany(p => p.VisibleTableIds))], documentId, ct)
+            .ConfigureAwait(false);
+        tables = widen(tables, readable);
+        yearPeriods = yearPeriods?.Select(p => p with { VisibleTableIds = widen(p.VisibleTableIds, anyPeriod.InPeriod(new PeriodKey(p.PeriodKey))) }).ToList();
 
         var page = await query
             .ReadAsync(
@@ -139,7 +133,7 @@ public sealed class GetSheetActivityHandler(
                 {
                     YearPeriods = yearPeriods,
                     OtherPeriodKeys = otherPeriods,
-                    CanReadSheet = readable.CanReadSheet, SeesWholeSheet = readable.SeesWholeSheet,
+                    ReasonToTell = (reason, month) => Workflow.OutOfDateRecord.ForReader(reason, anyPeriod, month),
                 },
                 size, cursor, ct)
             .ConfigureAwait(false);
@@ -166,7 +160,7 @@ public sealed class GetSheetActivityHandler(
         foreach (var month in months.Where(m => m != viewPeriod))
         {
             var readable = anyPeriod.InPeriod(new PeriodKey(month));
-            if (readable.SheetCodeOf(sheetDefId) is not { } monthSheet || !readable.CanReadSheetCode(monthSheet))
+            if (!readable.CanReadSheet(sheetDefId))
             {
                 continue;
             }
@@ -184,7 +178,7 @@ public sealed class GetSheetActivityHandler(
                 }
             }
 
-            periods.Add(new SheetActivityPeriod(month, readable.VisibleTableIdsOfSheet(sheetDefId) ?? []) { CanReadSheet = readable.CanReadSheet, SeesWholeSheet = readable.SeesWholeSheet });
+            periods.Add(new SheetActivityPeriod(month, readable.VisibleTableIdsOfSheet(sheetDefId) ?? []));
         }
 
         return (pairs.Count == 0 ? null : pairs, whole.Count == 0 ? null : whole, periods);
@@ -199,43 +193,73 @@ public sealed class GetSheetActivityHandler(
     /// ⛔ Лише розширення від ВЖЕ видимих: колонка під Deny (чи поза межею D-214 власника) у <paramref name="columns"/> /
     /// <paramref name="owners"/> не потрапила, тож і її родоводу немає — правки до переносу так само приховані.
     /// Без маппера чи без інших версій — набори дослівно як були.
+    /// A column of another version that the project still uses is asked for its own limits, in the month of the changes
+    /// (<see cref="DocumentReadScope.MayShowColumn"/>). A month of <paramref name="otherPeriods"/> where that gives other columns than in the month of the view
+    /// goes over to the pairs.
     /// </remarks>
-    internal static async Task<(IReadOnlyList<int> Columns, IReadOnlyList<Ports.CellChangeOwnerColumns>? Owners, bool MayMiss)> WithLineageAsync(
-        Ports.IColumnPathMapper? columnPaths, IReadOnlyList<int> columns, IReadOnlyList<Ports.CellChangeOwnerColumns>? owners, long documentId, CancellationToken ct)
+    internal static async Task<(
+        IReadOnlyList<int> Columns, IReadOnlyList<Ports.CellChangeOwnerColumns>? Owners, IReadOnlyList<int>? OtherPeriods, bool MayMiss)> WithLineageAsync(
+        Ports.IColumnPathMapper? columnPaths, DocumentReadScope scope, int viewPeriod, IReadOnlyList<int> columns,
+        IReadOnlyList<Ports.CellChangeOwnerColumns>? owners, IReadOnlyList<int>? otherPeriods, long documentId, CancellationToken ct)
     {
         if (columnPaths is null || columns.Count == 0)
         {
-            return (columns, owners, false);
+            return (columns, owners, otherPeriods, false);
         }
 
         var (lineage, inDoubt) = await columnPaths.LineageWithDoubtAsync(columns, documentId, ct).ConfigureAwait(false);
 
-        IReadOnlyList<int> Widen(IEnumerable<int> ids)
-            => [.. ids.SelectMany(id => lineage.GetValueOrDefault(id) ?? [id]).Distinct().Order()];
+        IEnumerable<int> Same(IEnumerable<int> ids) => ids.SelectMany(id => lineage.GetValueOrDefault(id) ?? [id]).Distinct();
+        IReadOnlyList<int> Widen(IEnumerable<int> ids, int month)
+            => [.. Same(ids).Where(scope.InPeriod(new PeriodKey(month)).MayShowColumn).Order()];
 
-        var widened = Widen(columns);
-        var widenedOwners = owners is null
-            ? null
-            : (IReadOnlyList<Ports.CellChangeOwnerColumns>)[.. owners.Select(o => o with { ColumnDefIds = Widen(o.ColumnDefIds) })];
+        var widened = Widen(columns, viewPeriod);
+        List<Ports.CellChangeOwnerColumns> pairs = [.. (owners ?? []).Select(o => o with { ColumnDefIds = Widen(o.ColumnDefIds, o.PeriodKey) })];
+        var whole = new List<int>();
+        foreach (var month in otherPeriods ?? [])
+        {
+            var there = Widen(columns, month);
+            if (there.SequenceEqual(widened))
+            {
+                whole.Add(month);
+            }
+            else
+            {
+                pairs.Add(new Ports.CellChangeOwnerColumns(month, there));
+            }
+        }
 
-        return (widened, widenedOwners, GetCellChangesHandler.MayMiss(columns, inDoubt, widened.ToHashSet()));
+        return (
+            widened, pairs.Count == 0 ? null : pairs, whole.Count == 0 ? null : whole,
+            GetCellChangesHandler.MayMiss(
+                columns, inDoubt, Same(columns).ToHashSet(),
+                id => (otherPeriods ?? []).Concat((owners ?? []).Select(o => o.PeriodKey)).Prepend(viewPeriod)
+                    .Any(month => scope.InPeriod(new PeriodKey(month)).MayShowColumn(id))));
     }
 
     /// <summary>
     /// ✎ B102: видимі таблиці аркуша разом з Id тих самих таблиць у інших версіях шаблону
-    /// (<see cref="Ports.IColumnPathMapper.TableLineageAsync"/>, ОДИН виклик на запит).
+    /// (<see cref="Ports.IColumnPathMapper.TableLineageAsync"/>, ОДИН виклик на запит, скільки б місяців не було).
     /// </summary>
-    /// <remarks>⛔ Лише розширення від ВЖЕ видимих (Deny таблиці відсікає до родоводу). Без маппера — як було.</remarks>
-    internal static async Task<IReadOnlyList<int>> WithTableLineageAsync(
+    /// <param name="columnPaths">Lineage; <c>null</c> - the tables stay as they are.</param>
+    /// <param name="tables">Tables of all months that are asked.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>Tables of a month and its limits → the tables whose rows are shown in it.</returns>
+    /// <remarks>
+    /// ⛔ Лише розширення від ВЖЕ видимих (Deny таблиці відсікає до родоводу). Без маппера — як було.
+    /// A table of another version that the project still uses is asked for its own limits (<see cref="DocumentReadScope.MayShowTable"/>).
+    /// </remarks>
+    private static async Task<Func<IReadOnlyList<int>, DocumentReadScope, IReadOnlyList<int>>> TableLineageAsync(
         Ports.IColumnPathMapper? columnPaths, IReadOnlyList<int> tables, long documentId, CancellationToken ct)
     {
         if (columnPaths is null || tables.Count == 0)
         {
-            return tables;
+            return static (own, _) => own;
         }
 
         var lineage = await columnPaths.TableLineageAsync(tables, documentId, ct).ConfigureAwait(false);
-        return [.. tables.SelectMany(id => lineage.GetValueOrDefault(id) ?? [id]).Distinct().Order()];
+        return (own, month) => [.. own.SelectMany(id => lineage.GetValueOrDefault(id) ?? [id]).Distinct().Where(month.MayShowTable).Order()];
     }
 
     internal static NotFoundException NotFound(long documentId)

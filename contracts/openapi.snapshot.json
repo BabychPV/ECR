@@ -245,6 +245,14 @@
             "format": "int64",
             "type": "integer"
           },
+          "templateVersionId": {
+            "description": "Version of the template whose fields the page shows (`templateVersionId` of the header). Another version now — `409 ECR-DOC-4091`\n(`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
           "validFrom": {
             "description": "First day the new permit is in force for the document.",
             "format": "date",
@@ -279,6 +287,14 @@
             "description": "A table instance of the document (any period of the row).",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`\n(`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           },
           "validFrom": {
             "description": "First day the new permit is in force for the row.",
@@ -7633,6 +7649,14 @@
             "description": "A table instance of the document.",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`\n(`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -11695,6 +11719,14 @@
             "description": "Екземпляр таблиці.",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Template version the page shows (`templateVersionId` of the slice). The table is on another one: `409 ECR-DOC-4091`\n(`structureChanged`), no row is added. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -13849,7 +13881,7 @@
         "type": "object"
       },
       "DocumentCompareDto": {
-        "description": "Різниця двох версій документа. `ToVersionId = null` — порівняння з поточним станом;\n`Truncated` — хоч один перелік обрізано стелею int CompareDocumentVersionsHandler.MaxItems\n(лише клітинки й рядки — полів шапки завжди мало, окрема стеля для них не потрібна).",
+        "description": "Різниця двох версій документа. `ToVersionId = null` — порівняння з поточним станом;\n`Truncated` — хоч один перелік обрізано стелею int CompareDocumentVersionsHandler.MaxItems\n(лише клітинки й рядки — полів шапки завжди мало, окрема стеля для них не потрібна).\n`MayMissRows` - rows of a table that is shown now may be left out, because of what a version of the template before allowed.\nIt says so whether or not such a row is there.",
         "properties": {
           "addedRows": {
             "items": {
@@ -13876,6 +13908,9 @@
               "$ref": "#/components/schemas/HeaderFieldChangeDto"
             },
             "type": "array"
+          },
+          "mayMissRows": {
+            "type": "boolean"
           },
           "periodKey": {
             "format": "int32",
@@ -13907,7 +13942,8 @@
           "addedRows",
           "removedRows",
           "truncated",
-          "headerChanges"
+          "headerChanges",
+          "mayMissRows"
         ],
         "type": "object"
       },
@@ -13929,6 +13965,14 @@
             "type": [
               "null",
               "array"
+            ]
+          },
+          "templateVersionId": {
+            "description": "Template version of these fields; the client sends it back with the next `PATCH`.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
             ]
           },
           "version": {
@@ -20804,6 +20848,13 @@
             "description": "Стан.",
             "type": "string"
           },
+          "waitsForPerson": {
+            "description": "The service does not start this failed job again by itself, because its process has ended too often while it ran. It is kept until a person\nstarts it again or cancels it; `null` - any other job.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "writtenCount": {
             "description": "Скільки комірок записав `Succeeded` перерахунок формул після правки (`0` — нічого,\nклієнт не перечитує зрізи); `null` — інша задача, ще не завершена або число невідоме\n(AN-108 / P2-02, `FormulaRecalcOutcome`). Заповнює `GetJobStatusHandler`.",
             "format": "int32",
@@ -26328,6 +26379,14 @@
                 "description": "Оформлення ОБЛАСТЮ «рядки × колонки» одним запитом (фарбувати рядок/таблицю миттєво).\n`null` — лише Items. Обидва можна передати разом: на спільній комірці\nitems сильніші за scope."
               }
             ]
+          },
+          "templateVersionId": {
+            "description": "Template version the page shows (`templateVersionId` of the slice of this table). The data is on another one:\n`409 ECR-DOC-4091` (`structureChanged`), nothing is written. Without the field the version is not compared: after the project\nis moved to another version, the colour may go to a column with the same code and another meaning.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -26408,6 +26467,14 @@
             "description": "Екземпляр таблиці.",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Template version the page shows (`templateVersionId` of the slice of this table). The data is on another one:\n`409 ECR-DOC-4091` (`structureChanged`), nothing is written. Without the field the version is not compared: after the project\nis moved to another version, the number may go to a column with the same code and another meaning.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -26499,6 +26566,14 @@
               "$ref": "#/components/schemas/PatchHeaderField"
             },
             "type": "array"
+          },
+          "templateVersionId": {
+            "description": "Template version whose fields the page shows (`templateVersionId` of `GET …/header`). The document is on another one:\n`409 ECR-DOC-4091` (`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -28619,6 +28694,11 @@
         "properties": {
           "hasMore": {
             "description": "There are more than Items.",
+            "type": "boolean"
+          },
+          "isPartial": {
+            "default": false,
+            "description": "Only for the number on a button: the search is not finished, Items are certain and there may be more.",
             "type": "boolean"
           },
           "items": {
@@ -43762,6 +43842,11 @@
             "description": "Код у джерелі.",
             "type": "string"
           },
+          "collectsNothing": {
+            "default": false,
+            "description": "F391: a collection of this entity would read nothing: a template or a view without a registry, events and mapped columns.",
+            "type": "boolean"
+          },
           "dataSourceCode": {
             "description": "Код цього з'єднання.",
             "type": "string"
@@ -43843,6 +43928,19 @@
               "null",
               "integer"
             ]
+          },
+          "readElsewhereAt": {
+            "description": "F359: the entity has no collection run, but it was read by a synchronisation that writes none (events, registry, calculation stream):\nthe moment of that read; `null` - nobody read it, or it has a run.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "readElsewhereFailed": {
+            "default": false,
+            "description": "F369: `ReadElsewhereAt` is the moment of a try that failed: a calculation stream keeps one time only, that of its last try.",
+            "type": "boolean"
           },
           "registryDefId": {
             "description": "Довідник, до якого прив'язана сутність; `null` — не прив'язана.",
@@ -44482,6 +44580,13 @@
             "format": "int32",
             "type": "integer"
           },
+          "changed": {
+            "description": "A removal was confirmed for this run, but the events have changed since: that is why it is asked again.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "limit": {
             "description": "Дозволено без підтвердження (сума меж заблокованих мапінгів).",
             "format": "int32",
@@ -44497,14 +44602,28 @@
             "format": "int32",
             "type": "integer"
           },
+          "notConfirmed": {
+            "description": "A removal was confirmed for this run, but not in all the mappings that need it: it is asked for the others.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "perMap": {
-            "description": "✎ Аудит 31.10 (G3): заблоковані мапінги поіменно — саме їх (і не більше кандидатів) підтверджує людина\n(`POST …/source-events/sync` з `confirmRemovals`); `null` — конверт до цієї правки.",
+            "description": "The blocked mappings a person can confirm: exactly the rows shown in each. Fewer than `maps` when the summary has no room for all; the next\nrun asks about the others (`POST …/source-events/sync` with `confirmRemovals`); `null` - a summary written before they were named.",
             "items": {
               "$ref": "#/components/schemas/SourceEventRemovalConfirmation"
             },
             "type": [
               "null",
               "array"
+            ]
+          },
+          "withoutRows": {
+            "description": "A removal was confirmed for this run without `rows`, so nobody can tell which events were meant: it is asked again.",
+            "type": [
+              "null",
+              "boolean"
             ]
           }
         },
@@ -44517,7 +44636,7 @@
         "type": "object"
       },
       "SourceEventRemovalConfirmation": {
-        "description": "✎ Аудит 31.10 (G3): підтвердження масового видалення, прив'язане до того, що людина бачила: мапінг і скільки\nкандидатів на видалення в ньому було заблоковано. Задача видаляє понад ліміт лише в цьому мапінгу й лише якщо\nкандидатів зараз не більше; інакше — звичайні межі й новий банер.",
+        "description": "✎ Аудит 31.10 (G3): підтвердження масового видалення, прив'язане до того, що людина бачила: мапінг і скільки\nкандидатів на видалення в ньому було заблоковано. The job removes beyond the limit only in this mapping, and only\nexactly the rows that were shown; otherwise the ordinary limits hold and it asks again.",
         "properties": {
           "candidates": {
             "description": "Скільки рядків людина погодилась видалити (кандидатів у заблокованому прогоні).",
@@ -44528,6 +44647,13 @@
             "description": "Мапінг подій.",
             "format": "int32",
             "type": "integer"
+          },
+          "rows": {
+            "description": "Which rows these are, as it came with the block; without it nothing beyond the limit is removed.",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -47488,6 +47614,14 @@
             "description": "Екземпляр таблиці.",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Template version these columns are of (the one of the month of this table). The client sends it back with every change of the table (F381).",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -51486,6 +51620,14 @@
           "fieldCode": {
             "description": "Header field code.",
             "type": "string"
+          },
+          "templateVersionId": {
+            "description": "Version of the template whose fields the page shows (`templateVersionId` of the header). Another version now — `409 ECR-DOC-4091`\n(`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -51508,6 +51650,14 @@
             "description": "A table instance of the document.",
             "format": "int64",
             "type": "integer"
+          },
+          "templateVersionId": {
+            "description": "Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`\n(`structureChanged`), nothing is written. Without the field the version is not compared.",
+            "format": "int32",
+            "type": [
+              "null",
+              "integer"
+            ]
           }
         },
         "required": [
@@ -65582,6 +65732,26 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -65703,6 +65873,26 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -65827,6 +66017,26 @@
             },
             "description": "Not Found"
           },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
           "422": {
             "content": {
               "application/json": {
@@ -65949,6 +66159,26 @@
               }
             },
             "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
           },
           "422": {
             "content": {
@@ -69019,6 +69249,14 @@
             "required": true,
             "schema": {
               "type": "string"
+            }
+          },
+          {
+            "in": "query",
+            "name": "templateVersionId",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
             }
           }
         ],

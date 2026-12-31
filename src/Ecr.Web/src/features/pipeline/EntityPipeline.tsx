@@ -210,7 +210,19 @@ function SourceStep({
             label: t('pipeline.lastRun'),
             value:
               run === null ? (
-                t('pipeline.noRun')
+                // F369: read without a run of the log; the step takes its state from that read, so its words do too.
+                entity.readElsewhereAt == null ? (
+                  t('pipeline.noRun')
+                ) : (
+                  <Group gap="xs" data-read-elsewhere="">
+                    <Timestamp value={entity.readElsewhereAt} />
+                    {entity.readElsewhereFailed === true && (
+                      <Text size="sm" c="statusError">
+                        {t('sources.page.lastFailed')}
+                      </Text>
+                    )}
+                  </Group>
+                )
               ) : (
                 <Group gap="xs">
                   <CollectionRunStateBadge state={run.status} />

@@ -232,7 +232,17 @@ export function DocumentVersionCompare({
         />
       )}
 
-      {opened && shown !== undefined && !failed && isCompareEmpty(shown) && (
+      {/* Rows may be missing without any limit being reached; the answer does not say whether one is. */}
+      {opened && shown?.mayMissRows === true && (
+        <Banner
+          tone="warning"
+          testId="document-compare-may-miss"
+          title={t('document.compareTruncatedTitle')}
+          text={t('document.compareMayMissRows')}
+        />
+      )}
+
+      {opened && shown !== undefined && !failed && !shown.mayMissRows && isCompareEmpty(shown) && (
         <Text size="sm" data-testid="document-compare-identical">
           {t('document.compareIdentical')}
         </Text>

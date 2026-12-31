@@ -217,7 +217,7 @@ public sealed partial class WorkflowTransactionTests
         // насправді викликає.
         access.BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>())
               .Returns(call => new AccessBuilder { UserId = call.Arg<int>() }
-                  .Permission(ReopenDocumentHandler.Permission).Build());
+                  .Permission(ReopenDocumentHandler.Permission).Permission("Document.View").Build());
         access.CanReopenAsync(
                   Arg.Any<AccessProfile>(), Arg.Any<long>(), Arg.Any<int>(), Arg.Any<PeriodKey>(),
                   Arg.Any<CancellationToken>())

@@ -690,7 +690,7 @@ export function DocumentsPage(): JSX.Element {
                               {typeof document.modifiedByDisplayName === 'string' && (
                                 <Text size="sm">{document.modifiedByDisplayName}</Text>
                               )}
-                              <Group gap="xs" wrap="wrap">
+                              <Group gap="xs" wrap="wrap" className="ecr-doc-marks">
                                 <Text size="xs" c="dimmed">
                                   <Timestamp value={document.modifiedAt} />
                                 </Text>

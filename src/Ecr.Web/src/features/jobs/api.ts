@@ -87,12 +87,12 @@ export function storedStateOf(shown: string): string {
 export const MyTasksLimit = 20;
 
 /**
- * URL of the "My tasks" drawer in the header: own jobs WITHOUT successful formula recalculations.
+ * URL of the "My tasks" drawer in the header: the jobs the person asked for, and what a save of theirs has started while it runs or if it
+ * failed (F390). The server decides it from the record of the request: from the kind of a job it cannot be told.
  *
  * ⛔ F4-01 (audit-9): the server returns no more than the 50 freshest rows, and every autosave
- * after the start of the previous run adds a new formula-recalculation row. The client-side
- * `isShownInMyTasks` hid them only AFTER the ceiling, so after a few minutes of input a finished export
- * or import dropped out of the response - although `ExportButton` promises that the link stays here.
+ * after the start of the previous run adds a new formula-recalculation row. Hidden only AFTER the ceiling, they pushed a finished export
+ * or import out of the response after a few minutes of input - although `ExportButton` promises that the link stays here.
  * `hideRoutine=true` cuts routine off on the server, BEFORE the ceiling. The `#/admin/jobs` screen (`recentJobsUrl`)
  * still sees everything.
  */

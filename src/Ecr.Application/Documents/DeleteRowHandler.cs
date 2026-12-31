@@ -80,7 +80,10 @@ public sealed class DeleteRowHandler(
 
     private static readonly JsonSerializerOptions JsonOptions = new(JsonSerializerDefaults.Web);
 
-    /// <summary>Видаляє рядок <paramref name="rowKey"/> екземпляра таблиці.</summary>
+    /// <summary>
+    /// Deletes row <paramref name="rowKey"/> of the table instance; <paramref name="shownVersionId"/> - template version the page shows
+    /// (<c>null</c> - not compared, F381).
+    /// </summary>
     /// <exception cref="Errors.NotFoundException">
     /// Рядка немає АБО його вже видалено (однакова відповідь), документ чи таблиця недоступні.
     /// </exception>
@@ -88,7 +91,8 @@ public sealed class DeleteRowHandler(
     /// Рядок із шаблону або від джерела подій: <c>ECR-ROW-0409</c>.
     /// </exception>
     public async Task<DeleteRowResult> HandleAsync(
-        long documentId, long tableInstanceId, string rowKey, AccessProfile profile, CancellationToken ct)
+        long documentId, long tableInstanceId, string rowKey, AccessProfile profile, CancellationToken ct,
+        int? shownVersionId = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
@@ -135,6 +139,7 @@ public sealed class DeleteRowHandler(
             throw DocumentVisibility.DocumentNotFound(documentId);
         }
 
+        DocumentStructure.EnsureShown(shownVersionId, instance.TemplateVersionId, documentId);
         var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
         var table = snapshot.Sheets
             .SelectMany(sh => sh.Tables)
@@ -179,7 +184,8 @@ public sealed class DeleteRowHandler(
             async innerCt =>
             {
                 var seeds = await DeleteUnderLockAsync(
-                        instance, table, key, profile, rowDecision, readers, sheetCode, mirror, innerCt)
+                        instance, table, key, profile, rowDecision, readers, sheetCode, mirror,
+                        rowsOfEachMonth: snapshot.YearLayout && !AnnualPeriodRule.IsKeptOnce(table.LayoutKind), innerCt)
                     .ConfigureAwait(false);
 
                 // ⛔ MI-02 (в): черга в базі — постановка ВСЕРЕДИНІ транзакції останнім оператором; Quartz — після коміту.
@@ -374,7 +380,8 @@ public sealed class DeleteRowHandler(
     /// <returns>Насіння каскаду перерахунку (порожнє — перераховувати нічого).</returns>
     private async Task<IReadOnlyList<RecalculationSeed>> DeleteUnderLockAsync(
         TableInstanceRef instance, TableDef table, RowKey key, AccessProfile profile, EditDecision rowDecision,
-        Dictionary<int, IReadOnlyList<DependentReaderSheet>> readers, string? sheetCode, IReadOnlyList<int>? mirrorPeriods, CancellationToken ct)
+        Dictionary<int, IReadOnlyList<DependentReaderSheet>> readers, string? sheetCode, IReadOnlyList<int>? mirrorPeriods,
+        bool rowsOfEachMonth, CancellationToken ct)
     {
         var assignmentsPresent = rowDecision.AssignmentsPresent;
 
@@ -678,6 +685,13 @@ public sealed class DeleteRowHandler(
         await documents.TouchAsync(instance.DocumentId, profile.UserId, now, ct).ConfigureAwait(false);
 
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+
+        // As for a new row (CreateRowHandler): an empty one of a table that has rows of its own in each month concerns no other month, and changes no number of a
+        // formula. The journal has it, so its own month is out of date.
+        if (rowsOfEachMonth && filled.Count == 0 && Recalculation.ColumnDefaultValues.SeedColumns(table).Count == 0)
+        {
+            return [];
+        }
 
         return [.. columns.Select(c => new RecalculationSeed(row.Id, c.Id)), .. mirrorSeeds];
     }

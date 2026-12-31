@@ -196,6 +196,11 @@ public sealed class LayerRulesTests
         // The columns are the parameter; a filler left out would empty numbers that a methodology or a rollup gives.
         ("src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.WithoutFormula.cs", "SqlQuery<int>", 1),
 
+        // Places of the permits of the asked types: one row for each document, month and column that has such a permit, however many cells there are; so documents
+        // by twelve months by permit columns, and the rows of the documents alone for the count. It grows with the documents, up to a row a cell if each
+        // is in another table. One left out would count a document too few, or say of a place in use that it is free.
+        ("src/Ecr.Infrastructure/Persistence/PermitStore.cs", "SqlQuery<Use>", 1),
+
         // Time zones of the projects decide when a role ends; a cut ends it by a wrong midnight, a refusal closes the sign-in.
         ("src/Ecr.Infrastructure/Security/RoleValidityZones.cs", "db.Projects", 1),
 
@@ -246,6 +251,12 @@ public sealed class LayerRulesTests
         // The permits are the parameter, the text of the command stands in a constant: one row for each permit and document that uses it, as the same
         // question to the cells and the archive gives. They are counted together, so a limit would give a wrong number of documents (F340).
         ("src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs", "SqlQuery<ArchivedEntryUsage.EntryDocument>", 1),
+
+        // The same question with the months and columns, each once: from these places the documents a reader sees are counted (F300).
+        ("src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs", "SqlQuery<ArchivedEntryUsage.EntryPlace>", 1),
+
+        // One permit, each record by itself: above a list that is cut stands how many of them a reader sees (F300).
+        ("src/Ecr.Infrastructure/Persistence/PermitHistoryUsage.cs", "SqlQuery<RowRecord>", 1),
     ];
 
     /// <summary>

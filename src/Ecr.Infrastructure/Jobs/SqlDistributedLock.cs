@@ -142,6 +142,44 @@ public sealed class SqlDistributedLock : IAsyncDisposable
     /// <remarks>Помилка цих команд не тримає лок: сесію закрито, і СУБД забирає лок із собою.</remarks>
     public void BeforeRelease(SqlLockSideBatch? batch) => beforeRelease = batch;
 
+    /// <summary>
+    /// How long the server may take to say whether the lock is held. The one who asks holds the locks of the sheets, and submissions
+    /// wait for those: the default 30 s is too long.
+    /// </summary>
+    private const int AskSeconds = 5;
+
+    /// <summary>The server did not answer <see cref="IsHeldAsync"/>.</summary>
+    private bool unanswered;
+
+    /// <summary>Whether this session still holds the lock. One command on the lock's own connection.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>false</c> - the session ended and the server gave the lock away; it is not coming back.</returns>
+    /// <remarks>
+    /// The lock itself is asked for, not the connection: SqlClient reopens a broken idle connection by itself, so any other
+    /// command would succeed in a new session that holds nothing.
+    /// </remarks>
+    public async Task<bool> IsHeldAsync(CancellationToken ct)
+    {
+        try
+        {
+            await using var ask = connection.CreateCommand();
+            ask.CommandText = "SELECT APPLOCK_MODE('public', @Resource, 'Session');";
+            ask.CommandTimeout = AskSeconds;
+            ask.Parameters.AddWithValue("@Resource", resource);
+            return await ask.ExecuteScalarAsync(ct).ConfigureAwait(false) is "Exclusive";
+        }
+        catch (SqlException) when (ct.IsCancellationRequested)
+        {
+            throw new OperationCanceledException(ct);
+        }
+        catch (Exception ex) when (ex is SqlException or InvalidOperationException)
+        {
+            // Not answered, not opened again: without an answer the lock does not count as held.
+            unanswered = true;
+            return false;
+        }
+    }
+
     /// <inheritdoc />
     public async ValueTask DisposeAsync()
     {
@@ -171,6 +209,11 @@ public sealed class SqlDistributedLock : IAsyncDisposable
         {
             // З'єднання вже розірване (напр., SQL Server перезапущено) —
             // сесія й так забирає лок із собою, коли рветься.
+        }
+        catch (InvalidOperationException) when (unanswered || connection.State != System.Data.ConnectionState.Open)
+        {
+            // The same, noticed by an earlier command: the client has already closed the connection, or is about to (for a moment it
+            // refuses commands and still calls itself open). Thrown from here, it would take the place of the reason the job stopped for.
         }
         finally
         {

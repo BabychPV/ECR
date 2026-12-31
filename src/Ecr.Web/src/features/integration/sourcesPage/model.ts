@@ -15,15 +15,25 @@ import { sourceEntityLabel } from '../sourceEntityKind';
 export const ReadStates = ['failed', 'gap', 'never', 'inactive'] as const;
 export type ReadState = (typeof ReadStates)[number];
 
-type StateFields = Pick<SourceEntityStatus, 'isActive' | 'lastRun' | 'oldestGap'>;
+type StateFields = Pick<SourceEntityStatus, 'isActive' | 'lastRun' | 'oldestGap' | 'readElsewhereAt' | 'readElsewhereFailed'>;
+
+/** The last read failed, that of a collection run or of the item's own synchronisation (F369). */
+export function lastReadFailed(entity: Pick<SourceEntityStatus, 'lastRun' | 'readElsewhereFailed'>): boolean {
+  return entity.lastRun === null ? entity.readElsewhereFailed === true : entity.lastRun?.status === 'Failed';
+}
+
+/** Nobody read it by any route: events, registries and streams are read without a collection run (F359). */
+function neverRead(entity: Pick<SourceEntityStatus, 'lastRun' | 'readElsewhereAt'>): boolean {
+  return entity.lastRun === null && (entity.readElsewhereAt ?? null) === null;
+}
 
 /** An inactive item is counted only as inactive: nothing is collected from it, so nothing is wrong with it (as in Health). */
 export function inState(entity: StateFields, state: ReadState): boolean {
   if (state === 'inactive') return !entity.isActive;
   if (!entity.isActive) return false;
-  if (state === 'failed') return entity.lastRun?.status === 'Failed';
+  if (state === 'failed') return lastReadFailed(entity);
 
-  return state === 'gap' ? entity.oldestGap !== null : entity.lastRun === null;
+  return state === 'gap' ? entity.oldestGap !== null : neverRead(entity);
 }
 
 /** The rule of Health (`SourcesHealthCheck`): the last read failed, there was none, or there is a gap. */
@@ -78,6 +88,18 @@ export function writesTo(entity: Pick<SourceEntityStatus, 'target'>): WritesTo {
   };
 }
 
+/**
+ * What "Read now" starts (F391): the collection, or the synchronisation of the calculation that reads the item (a view of a stream is not
+ * collected); `null` - nothing reads the item.
+ */
+export function readerOf(
+  entity: Pick<SourceEntityStatus, 'collectsNothing' | 'target'>,
+): { readonly kind: 'Collection' } | { readonly kind: 'Calculation'; readonly id: number | null } | null {
+  if (entity.collectsNothing !== true) return { kind: 'Collection' };
+
+  return entity.target?.kind === 'Calculation' ? { kind: 'Calculation', id: entity.target.id } : null;
+}
+
 /** A calculation card on the "External calculations" page. */
 export function externalCalcHref(id: number): string {
   return `/admin/external-calculations?panel=subject-${String(id)}`;
@@ -95,10 +117,10 @@ export function scheduleText(schedule: Pick<CollectionSchedule, 'isEnabled' | 'c
 
 /** Draft: the item is created (e.g. by the wizard's probe read), but there is no schedule, read or destination yet. */
 export function isDraft(
-  entity: Pick<SourceEntityStatus, 'lastRun' | 'target'>,
+  entity: Pick<SourceEntityStatus, 'lastRun' | 'readElsewhereAt' | 'target'>,
   schedule: CollectionSchedule | undefined,
 ): boolean {
-  return entity.lastRun === null && (entity.target ?? null) === null && schedule === undefined;
+  return neverRead(entity) && (entity.target ?? null) === null && schedule === undefined;
 }
 
 /** What the filters above the list have chosen. */

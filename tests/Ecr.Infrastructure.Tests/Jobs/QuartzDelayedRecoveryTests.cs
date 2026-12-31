@@ -1,6 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/QuartzDelayedRecoveryTests.cs
 using System.Collections.Concurrent;
 using System.Collections.Specialized;
+using System.Data.Common;
 using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
@@ -10,8 +11,10 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Logging.Abstractions;
+using NSubstitute;
 using Quartz;
 using Quartz.Impl;
 using Quartz.Impl.Matchers;
@@ -29,7 +32,7 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// МУТАЦІЇ (локально): (1) <c>QuartzDelayedJobRecovery.RecoverAsync</c> одразу <c>return 0</c> — червоний «перезапуск»;
 /// (2) у <c>QuartzJobScheduler.EnqueueCoreAsync</c> прибрати <c>delayed.SaveAsync</c> — червоний «перезапуск»; (3) у
 /// <c>CoalesceAsync</c> прибрати <c>PersistMergeAsync</c> після злиття — червоний «перезапуск» (тіло першої постановки);
-/// (4) у <c>ClaimOrphansAsync</c> прибрати перше <c>DELETE</c> (виконані) — червоний «виконана не повторюється».
+/// (4) у <c>OrphansAsync</c> прибрати перше <c>DELETE</c> (виконані) — червоний «виконана не повторюється».
 /// </remarks>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -199,7 +202,315 @@ public sealed class QuartzDelayedRecoveryTests(SqlServerFixture sql) : IAsyncLif
         Assert.Equal(1, job.Runs);
     }
 
+    /// <summary>
+    /// F347: whatever fails, every row is in the table before, during and after each attempt, and the first pass that can queue them does. The database
+    /// that is gone ends a pass (the others would only wait for it too); a failure of one job does not keep the others back.
+    /// </summary>
+    /// <param name="away">The database is gone; otherwise the queue refuses.</param>
+    /// <remarks>Mutation: delete the row before its job is queued - red.</remarks>
+    [Theory]
+    [Trait("Finding", "F347")]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task No_row_is_lost_when_every_attempt_to_queue_fails(bool away)
+    {
+        var ids = await StoredRowsAsync(3, DateTime.UtcNow);
+        var during = new List<int>();
+        var quartz = Substitute.For<IBackgroundJobScheduler>();
+        quartz.EnqueueCoalescedDelayedAsync<IRecalculationJob>(default!, default, default, default, default).ReturnsForAnyArgs(_ => RefuseAsync());
+
+        for (var pass = 1; pass <= 6; pass++)
+        {
+            await Assert.ThrowsAnyAsync<Exception>(() => RecoverAsync(_ => quartz));
+            Assert.Equal(3, await StoredAsync(ids));
+            Assert.Equal(pass * (away ? 1 : 3), during.Count);
+        }
+
+        Assert.All(during, stored => Assert.Equal(3, stored));
+
+        var (jobs, job) = await StartedAsync();
+        Assert.Equal(3, await RecoverAsync(jobs));
+        Assert.Equal(0, await StoredAsync(ids));
+        await NothingLeftToRunAsync();
+        Assert.Equal(3, job.Runs);
+
+        async Task<string> RefuseAsync()
+        {
+            during.Add(await StoredAsync(ids));
+            throw away ? new TimeoutException("the database does not answer") : new InvalidOperationException("refused");
+        }
+    }
+
+    /// <summary>
+    /// F347: an overdue job is queued again, and the process ends before its scheduler starts (a later step of the start throws). The next process runs it.
+    /// </summary>
+    /// <remarks>Mutation: queue an overdue job without a delay - it has no row, and nothing knows it any more: red.</remarks>
+    [Fact]
+    [Trait("Finding", "F347")]
+    public async Task An_overdue_job_outlives_a_start_that_fails_after_it_was_queued()
+    {
+        var old = await StoredRowsAsync(1, DateTime.UtcNow.AddHours(-2));
+        var (failed, waiting) = await NotStartedAsync();
+        Assert.Equal(1, await RecoverAsync(waiting));
+
+        var again = Assert.Single(await failed.GetJobKeys(GroupMatcher<JobKey>.AnyGroup())).Name;
+        Assert.Equal(0, await StoredAsync(old));
+        Assert.Equal(1, await StoredAsync([again]));
+
+        await failed.Shutdown(waitForJobsToComplete: false);
+        await SweepAsync(again);
+
+        var (jobs, job) = await StartedAsync();
+        Assert.Equal(1, await RecoverAsync(jobs));
+        await NothingLeftToRunAsync();
+        Assert.Equal(1, job.Runs);
+        await using var db = Context();
+        Assert.False(await db.PendingDelayedJobs.AnyAsync());
+    }
+
+    /// <summary>
+    /// F347: the database does not answer, or its answer is lost, when the new row is written or the old one deleted. The next pass leaves one job in the
+    /// queue, not two, and the old row is gone.
+    /// </summary>
+    /// <param name="statement">The statement that fails once.</param>
+    /// <param name="done">It was done, only the answer is lost.</param>
+    [Theory]
+    [Trait("Finding", "F347")]
+    [InlineData("INSERT INTO itg.PendingDelayedJob", false)]
+    [InlineData("INSERT INTO itg.PendingDelayedJob", true)]
+    [InlineData("DELETE FROM itg.PendingDelayedJob", false)]
+    [InlineData("DELETE FROM itg.PendingDelayedJob", true)]
+    public async Task A_statement_that_fails_once_leaves_one_job(string statement, bool done)
+    {
+        var ids = await StoredRowsAsync(1, DateTime.UtcNow.AddHours(1));
+        var (quartz, jobs) = await NotStartedAsync();
+        await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+                         .UseSqlServer(sql.ConnectionString).AddInterceptors(new FailsOnce(statement, done)).Options))
+        {
+            await Assert.ThrowsAsync<TimeoutException>(() => QuartzDelayedJobRecovery.RecoverAsync(
+                new QuartzDelayedJobStore(db), jobs(db), new SystemClock(), null, CancellationToken.None));
+        }
+
+        var deleted = done && statement.StartsWith("DELETE", StringComparison.Ordinal);
+        Assert.Equal(deleted ? 0 : 1, await StoredAsync(ids));
+
+        Assert.Equal(deleted ? 0 : 1, await RecoverAsync(jobs));
+        Assert.Equal(0, await StoredAsync(ids));
+        var job = Assert.Single(await quartz.GetJobKeys(GroupMatcher<JobKey>.AnyGroup())).Name;
+        Assert.Equal(1, await StoredAsync([job]));
+    }
+
+    /// <summary>F347: the row joins a job that has no row of its own. That job is gone with the process, so the row stays.</summary>
+    /// <remarks>Mutation: delete the row whatever its job became - red.</remarks>
+    [Fact]
+    [Trait("Finding", "F347")]
+    public async Task A_row_that_joined_a_job_without_one_stays()
+    {
+        var ids = await StoredRowsAsync(1, DateTime.UtcNow.AddHours(-1));
+        var (quartz, jobs) = await NotStartedAsync();
+        await using (var db = Context())
+        {
+            await jobs(db).EnqueueCoalescedAsync<IRecalculationJob>(QuartzDelayedJobRecovery.TargetOf(ids[0])!, new { }, CancellationToken.None);
+        }
+
+        await Assert.ThrowsAsync<InvalidOperationException>(() => RecoverAsync(jobs));
+
+        Assert.Single(await quartz.GetJobKeys(GroupMatcher<JobKey>.AnyGroup()));
+        Assert.Equal(1, await StoredAsync(ids));
+    }
+
+    /// <summary>
+    /// F347: the first two of three rows cannot be written into the queue. The third is, and nothing says of the other two that they wait: a pass later
+    /// they do, each once.
+    /// </summary>
+    /// <remarks>Mutation: no <c>store.Forget()</c> - the save of the third row writes the two that failed too, as jobs that wait for ever: red.</remarks>
+    [Fact]
+    [Trait("Finding", "F347")]
+    public async Task A_row_that_fails_is_not_written_with_the_next_one()
+    {
+        var ids = await StoredRowsAsync(3, DateTime.UtcNow.AddHours(1));
+        var (quartz, jobs) = await NotStartedAsync();
+        await using (var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>()
+                         .UseSqlServer(sql.ConnectionString).AddInterceptors(new RefusesNewJobs(times: 2)).Options))
+        {
+            await Assert.ThrowsAsync<DbUpdateException>(() => QuartzDelayedJobRecovery.RecoverAsync(
+                new QuartzDelayedJobStore(db), jobs(db), new SystemClock(), null, CancellationToken.None));
+        }
+
+        Assert.Equal(await QueuedAsync(), await SaidToWaitAsync());
+        Assert.Single(await QueuedAsync());
+        Assert.Equal(2, await StoredAsync(ids));
+
+        Assert.Equal(2, await RecoverAsync(jobs));
+        Assert.Equal(await QueuedAsync(), await SaidToWaitAsync());
+        Assert.Equal(3, (await QueuedAsync()).Count);
+        Assert.Equal(0, await StoredAsync(ids));
+
+        async Task<List<string>> QueuedAsync()
+            => [.. (await quartz.GetJobKeys(GroupMatcher<JobKey>.AnyGroup())).Select(k => k.Name).Order(StringComparer.Ordinal)];
+
+        async Task<List<string>> SaidToWaitAsync()
+        {
+            var targets = ids.Select(i => i[..(i.LastIndexOf('~') + 1)]).ToList();
+            await using var db = Context();
+            var waiting = await db.JobProgresses.Where(p => p.State == "Queued").Select(p => p.JobId).ToListAsync();
+            return [.. waiting.Where(w => targets.Any(t => w.StartsWith(t, StringComparison.Ordinal))).Order(StringComparer.Ordinal)];
+        }
+    }
+
+    /// <summary>F347: a job of a newer version, or a key this version cannot read: the row belongs to a server that can.</summary>
+    /// <param name="jobCode">Type of the job; <c>null</c> - a known one.</param>
+    /// <param name="key">Beginning of the key.</param>
+    [Theory]
+    [Trait("Finding", "F347")]
+    [InlineData("Ecr.Application.Ports.IJobOfANewerVersion", "IJobOfANewerVersion~target~")]
+    [InlineData(null, "no-target-")]
+    public async Task A_row_this_version_does_not_know_stays(string? jobCode, string key)
+    {
+        var id = key + Guid.NewGuid().ToString("N");
+        await using (var db = Context())
+        {
+            await new QuartzDelayedJobStore(db).SaveAsync(
+                id, jobCode ?? typeof(IRecalculationJob).FullName!, "{}", DateTime.UtcNow.AddHours(-1), null, DateTime.UtcNow, CancellationToken.None);
+        }
+
+        var quartz = Substitute.For<IBackgroundJobScheduler>();
+        Assert.Equal(0, await RecoverAsync(_ => quartz));
+
+        Assert.Empty(quartz.ReceivedCalls());
+        Assert.Equal(1, await StoredAsync([id]));
+    }
+
+    /// <summary>F347: two servers start together and see the same rows. Each row becomes one job, in one of them; the one that comes second tries again.</summary>
+    /// <remarks>Mutation: no lock - both read the rows before either has deleted one: red.</remarks>
+    [Fact]
+    [Trait("Finding", "F347")]
+    public async Task Two_servers_queue_a_row_once()
+    {
+        var ids = await StoredRowsAsync(5, DateTime.UtcNow.AddHours(1));
+        var (first, firstJobs) = await NotStartedAsync();
+        var (second, secondJobs) = await NotStartedAsync();
+
+        var recovered = await Task.WhenAll(InTurnAsync(firstJobs), InTurnAsync(secondJobs)).WaitAsync(Safety);
+
+        Assert.Equal(5, recovered.Sum());
+        Assert.Equal(0, await StoredAsync(ids));
+        Assert.Equal(
+            5,
+            (await first.GetJobKeys(GroupMatcher<JobKey>.AnyGroup())).Count + (await second.GetJobKeys(GroupMatcher<JobKey>.AnyGroup())).Count);
+
+        async Task<int> InTurnAsync(Func<EcrDbContext, IBackgroundJobScheduler> jobs)
+        {
+            while (true)
+            {
+                try
+                {
+                    return await RecoverAsync(jobs);
+                }
+                catch (TimeoutException)
+                {
+                    await Task.Delay(20);
+                }
+            }
+        }
+    }
+
     // ───────────────────────────── допоміжне ─────────────────────────────
+
+    private async Task<int> RecoverAsync(Func<EcrDbContext, IBackgroundJobScheduler> scheduler)
+    {
+        await using var db = Context();
+        return await QuartzDelayedJobRecovery.RecoverAsync(
+            new QuartzDelayedJobStore(db), scheduler(db), new SystemClock(), null, CancellationToken.None);
+    }
+
+    /// <summary>Rows of a process that is gone: no job of theirs is alive.</summary>
+    private async Task<List<string>> StoredRowsAsync(int count, DateTime dueAt)
+    {
+        var ids = new List<string>();
+        await using var db = Context();
+        for (var i = 0; i < count; i++)
+        {
+            ids.Add($"{nameof(IRecalculationJob)}~doc{Random.Shared.NextInt64(1_000_000_000, 9_000_000_000)}-p202610-auto~{Guid.NewGuid():N}");
+            await new QuartzDelayedJobStore(db)
+                .SaveAsync(ids[i], typeof(IRecalculationJob).FullName!, "{}", dueAt, null, DateTime.UtcNow, CancellationToken.None);
+        }
+
+        return ids;
+    }
+
+    private async Task<int> StoredAsync(List<string> ids)
+    {
+        await using var db = Context();
+        return await db.PendingDelayedJobs.CountAsync(p => ids.Contains(p.JobId));
+    }
+
+    /// <summary>The queue of a process whose start is not over: jobs wait in it, and none runs.</summary>
+    private async Task<(IScheduler Quartz, Func<EcrDbContext, QuartzJobScheduler> Jobs)> NotStartedAsync()
+    {
+        var factory = Factory();
+        var quartz = await factory.GetScheduler();
+        schedulers.Add(quartz);
+        return (quartz, db => new QuartzJobScheduler(factory, new JobProgressStore(db), new SystemClock(), delayed: new QuartzDelayedJobStore(db)));
+    }
+
+    /// <summary>The first commands that write a new job are refused; the database itself answers.</summary>
+    private sealed class RefusesNewJobs(int times) : DbCommandInterceptor
+    {
+        private int left = times;
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Refuse(command);
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Refuse(command);
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        private void Refuse(DbCommand command)
+        {
+            if (left > 0 && command.CommandText.Contains("INSERT INTO [itg].[JobProgress]", StringComparison.Ordinal))
+            {
+                left--;
+                throw new InvalidOperationException("refused");
+            }
+        }
+    }
+
+    /// <summary>One statement fails once: before it is done, or after, when only its answer is lost.</summary>
+    private sealed class FailsOnce(string statement, bool done) : DbCommandInterceptor
+    {
+        private bool failed;
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Fail(command, now: !done);
+            return base.NonQueryExecutingAsync(command, eventData, result, cancellationToken);
+        }
+
+        public override ValueTask<int> NonQueryExecutedAsync(
+            DbCommand command, CommandExecutedEventData eventData, int result, CancellationToken cancellationToken = default)
+        {
+            Fail(command, now: done);
+            return base.NonQueryExecutedAsync(command, eventData, result, cancellationToken);
+        }
+
+        private void Fail(DbCommand command, bool now)
+        {
+            if (now && !failed && command.CommandText.StartsWith(statement, StringComparison.Ordinal))
+            {
+                failed = true;
+                throw new TimeoutException("the database does not answer");
+            }
+        }
+    }
 
     /// <summary>
     /// Every job of the running scheduler has run: no trigger waits and nothing executes. A job placed a second time would run

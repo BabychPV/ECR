@@ -1,11 +1,8 @@
-import { useQuery, type UseQueryResult } from '@tanstack/react-query';
+import { useQuery, type UseQueryOptions, type UseQueryResult } from '@tanstack/react-query';
 import { apiFetch } from '@/api/client';
 import type { components } from '@/api/schema';
 
-/*
- * Document list summary (`BE-09`) — a separate module from `./api` (budget `D-132`): it is used by the shell menu badge
- * (`useStaleResultsNavCount`), i.e. the entry chunk of EVERY route, and the rest of the documents API is not needed by it.
- */
+/* Document list summary (`BE-09`) — a separate module from `./api` (budget `D-132`). */
 
 /** Counters above the document list (`BE-09`); type — from the generated schema. */
 type DocumentListSummary = components['schemas']['DocumentListSummaryResponse'];
@@ -62,14 +59,6 @@ export function useDocumentListSummary(
   });
 }
 
-/**
- * The summary observer's own freshness policy (AN-108 / P2-01).
- *
- * ⚠ The menu badge is a hint, not a state that must be kept accurate to the second: the summary is the most expensive list
- * query (an aggregate over all documents + staleness counters from the edit log).
- */
-export interface DocumentListSummaryPolicy {
-  readonly staleTime?: number;
-  readonly refetchOnWindowFocus?: boolean;
-}
+/** How often one observer asks again; ⚠ the summary is the most expensive list query (an aggregate over all documents). */
+export type DocumentListSummaryPolicy = Pick<UseQueryOptions<DocumentListSummary>, 'refetchInterval'>;
 

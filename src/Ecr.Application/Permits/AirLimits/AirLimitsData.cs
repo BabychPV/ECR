@@ -287,12 +287,12 @@ internal sealed class AirLimitsData(
             {
                 var values = group.Where(v => codeById.ContainsKey(v.RegistryFieldDefId))
                     .ToDictionary(v => codeById[v.RegistryFieldDefId], v => v, StringComparer.OrdinalIgnoreCase);
-                result[group.Key] = new AirRow(entries[group.Key], values, VersionOf(slice, group.Key));
+                result[group.Key] = new AirRow(slice.OfVersion(entries[group.Key]), values, VersionOf(slice, group.Key));
             }
 
             foreach (var id in chunk.Where(c => !result.ContainsKey(c) && entries.ContainsKey(c)))
             {
-                result[id] = new AirRow(entries[id], new Dictionary<string, RegistryRowValue>(), VersionOf(slice, id));
+                result[id] = new AirRow(slice.OfVersion(entries[id]), new Dictionary<string, RegistryRowValue>(), VersionOf(slice, id));
             }
         }
 

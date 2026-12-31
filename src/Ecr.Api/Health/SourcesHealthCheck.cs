@@ -77,14 +77,14 @@ public sealed class SourcesHealthCheck(
             return HealthCheckResult.Healthy(noneActive, data: Data(0, 0, 0));
         }
 
-        var failed = active.Count(e => e.LastRun?.Status is "Failed");
+        var failed = active.Count(LastReadFailed);
 
         // ⛔ Сутність, яка НІКОЛИ не запускалася, рахується як прогалина, а не
         // як «поки що нічого». Саме так виглядає забуте налаштування: воно
         // мовчить, і мовчання приймають за спокій.
         // D5: рахуємо УНІКАЛЬНІ сутності (union): та, що має прогалину І ще не
         // запускалась, раніше рахувалась двічі.
-        var gaps = active.Count(e => e.OldestGap is not null || e.LastRun is null);
+        var gaps = active.Count(e => e.OldestGap is not null || NeverRead(e));
         var named = Problems(active);
 
         // Negotiate-джерело без PiWebApi:AllowedHosts: службові облікові дані
@@ -179,20 +179,27 @@ public sealed class SourcesHealthCheck(
     private static ProblemSourcesDto Problems(List<SourceEntityStatus> active)
     {
         var problems = active
-            .Where(e => e.LastRun is null or { Status: "Failed" } || e.OldestGap is not null)
-            .OrderBy(e => e.LastRun?.Status is "Failed" ? 0 : 1)
+            .Where(e => NeverRead(e) || LastReadFailed(e) || e.OldestGap is not null)
+            .OrderBy(e => LastReadFailed(e) ? 0 : 1)
             .ThenBy(e => e.Code, StringComparer.OrdinalIgnoreCase)
             .ThenBy(e => e.Id)
             .ToList();
         return new ProblemSourcesDto(problems.Count, problems.Take(MaxNamed).Select(Problem).ToList());
     }
 
+    /// <summary>F359: events, registries and streams are read without a collection run; those are read all the same.</summary>
+    private static bool NeverRead(SourceEntityStatus entity) => entity.LastRun is null && entity.ReadElsewhereAt is null;
+
+    /// <summary>F369: the last read failed, that of a collection run or of the entity's own synchronisation.</summary>
+    private static bool LastReadFailed(SourceEntityStatus entity)
+        => entity.LastRun is null ? entity.ReadElsewhereFailed : entity.LastRun.Status is "Failed";
+
     private static ProblemSourceDto Problem(SourceEntityStatus entity)
         => new(
             entity.Id,
             string.IsNullOrWhiteSpace(entity.DisplayName) ? entity.Code : entity.DisplayName,
             entity.DataSourceCode,
-            entity.LastRun switch { null => "NeverCollected", { Status: "Failed" } => "Failed", _ => "Gap" },
+            NeverRead(entity) ? "NeverCollected" : LastReadFailed(entity) ? "Failed" : "Gap",
             entity.OldestGap is { } gap ? DateTime.SpecifyKind(gap, DateTimeKind.Utc) : null);
 
     private static Dictionary<string, object> Data(int active, int failed, int gaps, ProblemSourcesDto? named = null)

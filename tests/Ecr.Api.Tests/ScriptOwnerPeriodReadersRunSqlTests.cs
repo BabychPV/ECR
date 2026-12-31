@@ -16,6 +16,7 @@ using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure;
+using Ecr.Infrastructure.Caching;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.Scripting;
@@ -1137,6 +1138,10 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests(SqlServerFixture
             _clock = new TestClock(now);
             services.AddSingleton<Ecr.Domain.Abstractions.IClock>(running ? new RunningClock(_clock) : _clock);
             services.AddSingleton(scheduler);
+
+            // ⛔ Kept revisions are read again after five seconds of the real clock. On a slow machine that falls into a measured step, and its number of
+            // commands says how fast the machine is. Here a revision is read once; every harness starts with an empty memory.
+            services.AddSingleton(new CacheLifetimes(CacheLifetimes.Default.Metadata, CacheLifetimes.Default.AccessProfile, TimeSpan.FromHours(1)));
             replace?.Invoke(services);
             _provider = services.BuildServiceProvider(new ServiceProviderOptions { ValidateScopes = false });
             StandaloneQuartz.DetachLog();

@@ -70,8 +70,9 @@ public sealed class CreateRowHandler(
     /// <param name="requestedKey">Бажаний ключ; <c>null</c> — згенерувати.</param>
     /// <param name="profile">Профіль доступу.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="shownVersionId">Template version the page shows; <c>null</c> - not compared (F381).</param>
     public async Task<CreateRowResult> CreateAsync(long documentId, long tableInstanceId, RowKey? requestedKey,
-                                                   AccessProfile profile, CancellationToken ct)
+                                                   AccessProfile profile, CancellationToken ct, int? shownVersionId = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
@@ -113,6 +114,7 @@ public sealed class CreateRowHandler(
                 access, profile, documentId, instance.TableInstanceId, instance.TableDefId, instance.PeriodKey, ct)
             .ConfigureAwait(false);
 
+        DocumentStructure.EnsureShown(shownVersionId, instance.TemplateVersionId, documentId);
         var snapshot = await metadata.GetAsync(instance.TemplateVersionId, ct).ConfigureAwait(false);
 
         var table = snapshot.Sheets
@@ -188,6 +190,16 @@ public sealed class CreateRowHandler(
         IReadOnlyList<int> seedColumns = jobs is null
             ? []
             : [.. sheetNameColumns.Union(NewRowDefaultColumns(table))];
+        // An empty row is told to the other months as well, rather once too often than not at all: see ColumnForOtherMonths. Not one of a table that has
+        // rows of its own in each month: a script of another month never sees it. A formula may read rows of another month, but an empty one changes no number
+        // of it, and one with defaults goes its own way (NewRowDefaultColumns).
+        if (jobs is not null && mirror is null && snapshot.YearLayout && AnnualPeriodRule.IsKeptOnce(table.LayoutKind)
+            && !table.Columns.Any(c => c.IsMonthColumn && seedColumns.Contains(c.Id))
+            && ColumnForOtherMonths(table) is { } any)
+        {
+            seedColumns = [.. seedColumns.Union([any])];
+        }
+
         var recalculation = jobs is null ? null : new ChangeRecalculation(jobs, outbox);
         long rowId = 0;
         IReadOnlySet<int>? closed = null;
@@ -243,6 +255,26 @@ public sealed class CreateRowHandler(
     /// </summary>
     private static IEnumerable<int> NewRowDefaultColumns(TableDef table)
         => Recalculation.ColumnDefaultValues.SeedColumns(table);
+
+    /// <summary>
+    /// A column to name the new row by when no month column of it has a value. In a year layout the row is kept once, under the first month, and a script of
+    /// another month may count the rows (<c>Count(T)</c>): only the job of the formulas tells those months, and a formula column is no input for it. A month
+    /// column, if the table has one: by it the job finds also the months that are not calculated again, to mark them. In other layouts every month has the row,
+    /// and its journal says so.
+    /// </summary>
+    /// <remarks>
+    /// A table whose rows are kept in every month (<see cref="TryResolveMirrorAsync"/>) does not come here: the journal of each month has the row. Both of these
+    /// keep to the safe side. The column named is the first one, so an empty row is told as an edit of January: February to December may be marked for it,
+    /// also where a script takes only January and the row has nothing there. And a table without month columns is named by its first common column, though
+    /// a script may take another one.
+    /// </remarks>
+    private static int? ColumnForOtherMonths(TableDef table)
+        => table.Columns
+            .Where(c => !c.IsDeleted && !c.IsComputed)
+            .OrderByDescending(c => c.IsMonthColumn)
+            .ThenBy(c => c.Ordinal)
+            .Select(c => (int?)c.Id)
+            .FirstOrDefault();
 
     /// <summary>Параметри дзеркального створення рядка.</summary>
     /// <param name="Document">Документ місячного проєкту.</param>

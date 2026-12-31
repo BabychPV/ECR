@@ -1,5 +1,5 @@
 import type { JSX } from 'react';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeAll, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -8,6 +8,9 @@ import { mantineProviderProps } from '@/shared/theme/provider';
 import { Catalog, Themes } from '@/test/__tests__/a11yFixtures';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { useSheetLiveRefresh } from '../SheetLiveRefresh';
+
+// The poll and the banners are lazy modules: load them before the tests, so their first import does not race the fake timers.
+beforeAll(async () => { await Promise.all([import('../SheetLivePart'), import('../SheetLiveBanners')]); });
 
 /**
  * LIVE-REFRESH B2/B3: axe without blocking violations in both themes — the toolbar "Refresh" and the polite banner
@@ -67,6 +70,7 @@ function Probe(): JSX.Element {
 
   return (
     <main>
+      {live.part}
       {live.banner}
       {live.button}
     </main>
@@ -112,6 +116,8 @@ describe('Live refresh — axe', () => {
     const container = mount(scheme);
     await expectClean(container);
 
+    // The beat counts from the moment the poll chunk is on the page: its `import()` takes real time, not that of the fake clock.
+    await vi.waitFor(() => expect(vi.getTimerCount(), 'the next poll is planned').toBeGreaterThan(0), { timeout: 10_000 });
     await vi.advanceTimersByTimeAsync(30_100);
     await screen.findByTestId('sheet-live-banner');
     await expectClean(container);

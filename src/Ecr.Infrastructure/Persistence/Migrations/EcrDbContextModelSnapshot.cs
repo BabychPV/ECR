@@ -2053,6 +2053,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex("ToColumnDefId")
                         .HasDatabaseName("IX_ColumnRename_To");
 
+                    b.HasIndex("FromColumnDefId", "ToColumnDefId")
+                        .HasDatabaseName("IX_ColumnRename_LegacyGlobal")
+                        .HasFilter("[IsLegacyGlobal] = 1");
+
                     b.ToTable("ColumnRename", "cfg");
                 });
 
@@ -2069,6 +2073,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("FromColumnDefId", "ToColumnDefId", "ProjectId")
                         .HasName("PK_ColumnRenameProject");
+
+                    b.HasIndex("ProjectId", "FromColumnDefId", "ToColumnDefId")
+                        .HasDatabaseName("IX_ColumnRenameProject_Project");
 
                     b.ToTable("ColumnRenameProject", "cfg");
                 });
@@ -4559,6 +4566,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     b.HasKey("DocumentId", "HeaderFieldDefId");
 
+                    b.HasIndex("ValueRegistryEntryId", "DocumentId")
+                        .HasDatabaseName("IX_DocumentHeaderValue_Entry")
+                        .HasFilter("[ValueRegistryEntryId] IS NOT NULL");
+
                     b.ToTable("DocumentHeaderValue", "doc", t =>
                         {
                             t.HasCheckConstraint("CK_DocumentHeaderValue_Empty", "IsEmpty = 0 OR (ValueString IS NULL AND ValueNumeric IS NULL AND ValueDate IS NULL AND ValueBool IS NULL AND ValueRegistryEntryId IS NULL AND ValueUnitId IS NULL)");
@@ -5653,7 +5664,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsDescending(false, false, false, true)
                         .HasDatabaseName("IX_TableDiscussionMessage_Chat");
 
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "TableDefCode", "SheetCopyKey", "Id"), new[] { "PeriodKey", "AuthorUserId", "CreatedAt", "DeletedAt" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("DocumentId", "TableDefCode", "SheetCopyKey", "Id"), new[] { "PeriodKey", "AuthorUserId", "CreatedAt", "DeletedAt", "EditedAt" });
 
                     b.HasIndex("DocumentId", "TableDefCode", "SheetCopyKey", "AuthorUserId", "ClientMessageId")
                         .IsUnique()
@@ -7521,6 +7532,14 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "FanOutParentJobId" }, "IX_JobProgress_FanOutParent"), new[] { "State" });
 
+                    b.HasIndex(new[] { "CreatedByUserId", "UpdatedAt" }, "IX_JobProgress_Own_Failed")
+                        .IsDescending(false, true)
+                        .HasFilter("[State] = N'Failed'");
+
+                    b.HasIndex(new[] { "CreatedByUserId", "UpdatedAt" }, "IX_JobProgress_Own_Outside")
+                        .IsDescending(false, true)
+                        .HasFilter("[Lane] IS NULL AND [State] IN ('Queued', 'Running')");
+
                     b.HasIndex(new[] { "State", "UpdatedAt" }, "IX_JobProgress_State_UpdatedAt");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "State", "UpdatedAt" }, "IX_JobProgress_State_UpdatedAt"), new[] { "Message" });
@@ -7542,6 +7561,31 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         {
                             t.HasCheckConstraint("CK_JobProgress_QueueShape", "[Lane] IS NULL OR [AvailableAt] IS NOT NULL");
                         });
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.Integration.JobRequest", b =>
+                {
+                    b.Property<int>("UserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("JobId")
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<DateTime>("RequestedAt")
+                        .HasColumnType("datetime2(3)");
+
+                    b.HasKey("UserId", "JobId")
+                        .HasName("PK_JobRequest");
+
+                    b.HasIndex("JobId")
+                        .HasDatabaseName("IX_JobRequest_Job");
+
+                    b.HasIndex("UserId", "RequestedAt")
+                        .IsDescending(false, true)
+                        .HasDatabaseName("IX_JobRequest_Latest");
+
+                    b.ToTable("JobRequest", "itg");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Integration.JobRunHistory", b =>

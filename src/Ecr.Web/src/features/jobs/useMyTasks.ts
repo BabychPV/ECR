@@ -102,3 +102,10 @@ export function useMyTasks(): UseQueryResult<JobSummary[]> {
     refetchInterval: (query) => myTasksRefetchInterval(query),
   });
 }
+
+/** How many own jobs are running, by the answer that the header has already got: this hook itself asks nothing. */
+export function useOwnActiveJobs(): number {
+  return (
+    useQuery({ queryKey: ['jobs', 'my-tasks'], queryFn: () => apiFetch<JobSummary[]>(myTasksUrl()), select: pollingJobCount, enabled: false }).data ?? 0
+  );
+}

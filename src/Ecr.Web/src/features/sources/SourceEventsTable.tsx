@@ -182,6 +182,8 @@ function EventRow({ row }: { readonly row: SourceEventRow }): JSX.Element {
       </Table.Td>
       <Table.Td>
         <Badge
+          miw="max-content"
+          tt="none"
           variant="light"
           color={statusColor(row.status)}
           title={statusExplanation(row.status)}
@@ -189,13 +191,6 @@ function EventRow({ row }: { readonly row: SourceEventRow }): JSX.Element {
         >
           {statusLabel(row.status)}
         </Badge>
-      </Table.Td>
-      <Table.Td>
-        {row.rowKey !== null && (
-          <Text size="xs" ff="monospace" data-event-row-key="">
-            {row.rowKey}
-          </Text>
-        )}
       </Table.Td>
       <Table.Td>
         <Anchor
@@ -211,6 +206,12 @@ function EventRow({ row }: { readonly row: SourceEventRow }): JSX.Element {
             {periodNameOf(row.periodKey, row.periodKind)}
           </Text>
         )}
+        {/* The row is one of this document: a column of its own pushed the details behind the edge at 1366 (F368). */}
+        {row.rowKey !== null && (
+          <Text size="xs" ff="monospace" data-event-row-key="">
+            {row.rowKey}
+          </Text>
+        )}
       </Table.Td>
       <Table.Td>
         <Stack gap="xs">
@@ -224,7 +225,7 @@ function EventRow({ row }: { readonly row: SourceEventRow }): JSX.Element {
                 {t("sourceEvents.keptManual")}
               </Text>
               {row.keptManual.map((column) => (
-                <Badge key={column} variant="outline" color="gray" size="sm">
+                <Badge key={column} miw="max-content" tt="none" variant="outline" color="gray" size="sm">
                   {column}
                 </Badge>
               ))}
@@ -335,6 +336,9 @@ export function SourceEventsTable({
     syncOutcome === "succeeded" ? (syncJob.data?.eventRemovalBlocked ?? null) : null;
   // ✎ Audit 31.10 (G3): exactly what was shown is confirmed: mappings and candidates; without a list (an old summary), nothing.
   const shownBlocks = removalBlocked?.perMap ?? [];
+  // The summary may have no room for all mappings: the button confirms those it names, the next run asks about the others.
+  const shownCount = shownBlocks.reduce((sum, block) => sum + block.candidates, 0);
+  const moreMaps = shownBlocks.length === 0 ? 0 : (removalBlocked?.maps ?? 0) - shownBlocks.length;
   const [confirming, setConfirming] = useState(false);
   const confirmRemoval = useMutation({
     meta: { handled: true },
@@ -387,17 +391,24 @@ export function SourceEventsTable({
         <Banner
           tone="warning"
           title={t("sourceEvents.removalBlockedTitle")}
-          text={t("sourceEvents.removalBlockedText", {
-            count: formatNumber(removalBlocked.candidates),
-            limit: formatNumber(removalBlocked.limit),
-            linked: formatNumber(removalBlocked.linked),
-          })}
+          text={[
+            // F373: something was confirmed before, and this is why it is asked again.
+            ...(removalBlocked.changed === true ? [t("sourceEvents.removalChanged")] : []),
+            ...(removalBlocked.withoutRows === true ? [t("sourceEvents.removalWithoutRows")] : []),
+            ...(removalBlocked.notConfirmed === true ? [t("sourceEvents.removalNotConfirmed")] : []),
+            t("sourceEvents.removalBlockedText", {
+              count: formatNumber(removalBlocked.candidates),
+              limit: formatNumber(removalBlocked.limit),
+              linked: formatNumber(removalBlocked.linked),
+            }),
+            ...(moreMaps > 0 ? [t("sourceEvents.removalMore", { count: formatNumber(moreMaps) })] : []),
+          ].join(" ")}
           actions={
             shownBlocks.length > 0
               ? [
                   {
                     label: t("sourceEvents.removalConfirmAction", {
-                      count: formatNumber(removalBlocked.candidates),
+                      count: formatNumber(shownCount),
                     }),
                     onClick: () => setConfirming(true),
                   },
@@ -414,7 +425,7 @@ export function SourceEventsTable({
         <ConfirmModal
           opened={confirming}
           title={t("sourceEvents.removalConfirmTitle", {
-            count: formatNumber(removalBlocked.candidates),
+            count: formatNumber(shownCount),
           })}
           text={t("sourceEvents.removalConfirmText")}
           verb={t("sourceEvents.removalConfirmVerb")}
@@ -459,16 +470,18 @@ export function SourceEventsTable({
           }
           data-source-events-filter-map=""
         />
-        <Stack gap="xs" data-source-events-filter-status="">
+        <Stack gap="xs" maw="100%" data-source-events-filter-status="">
           <Text size="xs" fw={500}>
             {t("sourceEvents.filterStatus")}
           </Text>
           {/* ⚠ Toggle buttons, not `MultiSelect`: that pulls the shared combobox chunk into the entry chunk and
               shifts the `DocumentPage` budget (248.6 → 253.5 KB, `D-132`). */}
           {/* ⚠ Buttons are shorter than the field: a box of the field's height centers them on
-              its line, not on the bottom edge (`FilterInline`). */}
+              its line, not on the bottom edge (`FilterInline`). Eight states in Russian are wider than the page at 1366: they take a
+              second line, and the box grows with them (F367). */}
           <FilterInline
             gap="xs"
+            wrap="wrap"
             role="group"
             aria-label={t("sourceEvents.filterStatus")}
           >
@@ -557,15 +570,14 @@ export function SourceEventsTable({
       )}
 
       {rows.length > 0 && (
-        <Table.ScrollContainer minWidth={900}>
+        <Table.ScrollContainer minWidth={760}>
           <Table data-source-events-table="" aria-label={t('sourceEvents.title')}>
             <Table.Thead>
               <Table.Tr>
                 <Table.Th>{t("sourceEvents.colTime")}</Table.Th>
                 <Table.Th>{t("sourceEvents.colName")}</Table.Th>
                 <Table.Th>{t("sourceEvents.colStatus")}</Table.Th>
-                <Table.Th>{t("sourceEvents.colRowKey")}</Table.Th>
-                <Table.Th>{t("sourceEvents.colDocument")}</Table.Th>
+                <Table.Th>{`${t("sourceEvents.colDocument")} · ${t("sourceEvents.colRowKey")}`}</Table.Th>
                 <Table.Th>{t("sourceEvents.colDetails")}</Table.Th>
               </Table.Tr>
             </Table.Thead>

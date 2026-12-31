@@ -5,6 +5,7 @@ using Ecr.Application.Security;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Units;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Expressions.Evaluation;
@@ -208,6 +209,132 @@ public sealed class SubmitRecalculationRaceTests(SqlServerFixture sql)
         Assert.Equal(FreshOutput, await LiveOutputAsync(doc));
     }
 
+    /// <summary>
+    /// A pass has worked out 42, a submission of the same sheet then works out and commits the same 42, and the pass writes last:
+    /// it changes nothing, so it writes nothing, journals nothing and does not mark the sheet "recalculated after submission".
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-9.17")]
+    public async Task The_same_number_submitted_meanwhile_is_not_written_journalled_or_marked_again()
+    {
+        var doc = await ArrangeAsync();
+        await using var submitDb = CreateContext();
+        await using var recalcDb = CreateContext();
+        var submit = BuildSubmit(submitDb, doc, insideTransaction: null);
+        var recalc = BuildRecalculation(recalcDb, doc, () => submit.HandleAsync(
+            doc.DocumentId, doc.SheetDefId, doc.PeriodKey.Value, CancellationToken.None));
+
+        var changed = new HashSet<(int TableDefId, int ColumnDefId)>();
+        var marked = new HashSet<(int SheetDefId, long? CopyId)>();
+        var written = await recalc
+            .RecalculateAllAsync(
+                doc.DocumentId, doc.PeriodKey, CancellationToken.None, changedColumns: changed, writeSubmitted: true, submittedWritten: marked)
+            .WaitAsync(HookTimeout);
+
+        await AssertSnapshotMatchesLiveAsync(doc);
+        Assert.Equal("1 lines, 0 without a change", await JournalAsync(doc));
+        Assert.Empty(marked);
+        Assert.Equal(0, written);
+
+        // The readers in other months are found from what the pass saw changed: the submission does not follow them.
+        Assert.Equal((doc.TableDefId, doc.ColumnDefIds[2]), Assert.Single(changed));
+    }
+
+    /// <summary>
+    /// The number is the same, the cell is not: it is typed, has a unit, is missing or explicitly empty. Then the pass writes it.
+    /// </summary>
+    /// <param name="meanwhile">What the cell has become after the pass worked out its number.</param>
+    [Theory]
+    [InlineData("typed")]
+    [InlineData("unit")]
+    [InlineData("missing")]
+    [InlineData("empty")]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-9.4")]
+    public async Task A_cell_that_differs_in_anything_but_the_number_is_written(string meanwhile)
+    {
+        var doc = await ArrangeAsync();
+        var unit = meanwhile == "unit" ? await AddUnitAsync() : 0;
+        var cell = $"WHERE PeriodKey = {doc.PeriodKey.Value} AND TableRowId = {doc.RowIds[0]} AND ColumnDefId = {doc.ColumnDefIds[2]}";
+        await using var recalcDb = CreateContext();
+        var recalc = BuildRecalculation(recalcDb, doc, () => ExecuteAsync(meanwhile switch
+        {
+            "typed" => $"UPDATE doc.CellValue SET ValueNumeric = 42, IsCalculated = 0 {cell}",
+            "unit" => $"UPDATE doc.CellValue SET ValueNumeric = 42, ValueUnitId = {unit} {cell}",
+            "missing" => $"DELETE FROM doc.CellValue {cell}",
+            _ => $"UPDATE doc.CellValue SET ValueNumeric = NULL, IsEmpty = 1 {cell}",
+        }));
+
+        var written = await recalc.RecalculateAllAsync(doc.DocumentId, doc.PeriodKey, CancellationToken.None);
+
+        Assert.Equal(1, written);
+        Assert.Equal(
+            "42 calculated=1 empty=0 unit=none",
+            await ScalarAsync<string>(
+                "SELECT CONCAT(CAST(ValueNumeric AS int), ' calculated=', IsCalculated, ' empty=', IsEmpty, ' unit=', "
+                + $"ISNULL(CAST(ValueUnitId AS varchar(12)), 'none')) FROM doc.CellValue {cell}"));
+    }
+
+    /// <summary>
+    /// The number is already there, the error of its formula is not gone yet: nothing is written into the cell, the error goes.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "ФВ-9.4")]
+    public async Task The_error_of_a_cell_goes_also_when_its_number_is_already_there()
+    {
+        var doc = await ArrangeAsync();
+        var rowKey = await ScalarAsync<string>(
+            $"SELECT RowKey FROM doc.TableRow WHERE PeriodKey = {doc.PeriodKey.Value} AND Id = {doc.RowIds[0]}");
+        await using (var db = CreateContext())
+        {
+            await new FormulaErrorStore(db).ApplyAsync(
+                [new FormulaErrorRow(
+                    doc.DocumentId, doc.PeriodKey.Value, doc.TableInstanceId, doc.TableDefId, null, doc.RowIds[0], rowKey,
+                    doc.ColumnDefIds[2], FormulaId, Ecr.Domain.Entities.Calculations.FormulaError.ErrorKind, "#DIV/0",
+                    null, null, null, null, null, new DateTime(2026, 2, 1, 8, 0, 0, DateTimeKind.Utc))],
+                [], CancellationToken.None);
+            await db.SaveChangesAsync();
+        }
+
+        await using var recalcDb = CreateContext();
+        var recalc = BuildRecalculation(
+            recalcDb, doc,
+            () => ExecuteAsync(
+                $"UPDATE doc.CellValue SET ValueNumeric = 42 WHERE PeriodKey = {doc.PeriodKey.Value} "
+                + $"AND TableRowId = {doc.RowIds[0]} AND ColumnDefId = {doc.ColumnDefIds[2]}"),
+            new FormulaErrorStore(recalcDb));
+
+        var written = await recalc.RecalculateAllAsync(doc.DocumentId, doc.PeriodKey, CancellationToken.None);
+
+        await using var reader = CreateContext();
+        Assert.Empty(await new FormulaErrorStore(reader).ReadInstancesAsync([doc.TableInstanceId], doc.PeriodKey, CancellationToken.None));
+        Assert.Equal(0, written);
+        Assert.Equal(FreshOutput, await LiveOutputAsync(doc));
+    }
+
+    /// <summary>The journal of the calculated cell: how many lines, and how many of them say the same before and after.</summary>
+    private Task<string> JournalAsync(TestDocument doc)
+        => ScalarAsync<string>(
+            "SELECT CONCAT(COUNT(*), ' lines, ', ISNULL(SUM(CASE WHEN OldValue = NewValue THEN 1 ELSE 0 END), 0), ' without a change') "
+            + $"FROM aud.CellChange WHERE DocumentId = {doc.DocumentId} AND ColumnDefId = {doc.ColumnDefIds[2]}");
+
+    private async Task<int> AddUnitAsync()
+    {
+        await using var db = CreateContext();
+        var dimension = await db.Dimensions.OrderBy(d => d.Id).FirstAsync();
+        var name = new LocalizedText(new Dictionary<string, string> { ["en"] = "Unit" });
+        var unit = new Unit(
+            EcrCode.Create("U" + Guid.NewGuid().ToString("N")[..8]), name, name, dimension.Id, isBase: false, factorToBase: 2m, offsetToBase: 0m);
+        db.Units.Add(unit);
+        await db.SaveChangesAsync();
+        return unit.Id;
+    }
+
     /// <summary>Сам інваріант — спільний для обох порядків.</summary>
     private async Task AssertSnapshotMatchesLiveAsync(TestDocument doc)
     {
@@ -273,7 +400,8 @@ public sealed class SubmitRecalculationRaceTests(SqlServerFixture sql)
     }
 
     /// <summary>Перерахунок на реальних сховищах; <paramref name="beforeWrite"/> — точка перемикання.</summary>
-    private static RecalculationService BuildRecalculation(EcrDbContext db, TestDocument doc, Func<Task>? beforeWrite)
+    private static RecalculationService BuildRecalculation(EcrDbContext db, TestDocument doc, Func<Task>? beforeWrite,
+        IFormulaErrorStore? formulaErrors = null)
     {
         var bulk = new BulkCellLoader(db.Database.GetConnectionString()!, 1000);
         var clock = new FixedClock(new DateTime(2026, 2, 1, 9, 0, 2, DateTimeKind.Utc));
@@ -308,7 +436,7 @@ public sealed class SubmitRecalculationRaceTests(SqlServerFixture sql)
         return new RecalculationService(
             new NormalizedCellStore(db), new RowStore(db, bulk, clock), periods, Metadata(doc), versions,
             new RealFormulaEngine(), units, Substitute.For<IRegistryStore>(), headers,
-            new AuditWriter(db), clock, new UnitOfWork(db), new SheetEditGate(db));
+            new AuditWriter(db), clock, new UnitOfWork(db), new SheetEditGate(db), formulaErrors: formulaErrors);
     }
 
     /// <summary>Подання на реальних сховищах; <paramref name="insideTransaction"/> — точка перемикання.</summary>

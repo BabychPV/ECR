@@ -157,6 +157,22 @@ describe('EntityPipeline', () => {
   );
 
   it(
+    'F369: an item read without a run of the log shows its time, and that the try failed',
+    async () => {
+      stub();
+      await show(true, { ...Entity, lastRun: null, readElsewhereAt: '2026-09-30T01:00:00Z', readElsewhereFailed: true });
+
+      await waitFor(() => expect(document.querySelector('[data-step="source"]')).not.toBeNull());
+      const read = step('source').querySelector('[data-read-elsewhere]')?.textContent;
+      expect(read).toContain('2026');
+      expect(read).toContain('sources.page.lastFailed');
+      expect(step('source').textContent).not.toContain('pipeline.noRun');
+      expect(step('source').querySelector('[data-step-state]')?.getAttribute('data-step-state')).toBe('error');
+    },
+    Slow,
+  );
+
+  it(
     'редагування на місці: розклад і «завести мапінг» у своїх кроках',
     async () => {
       stub();

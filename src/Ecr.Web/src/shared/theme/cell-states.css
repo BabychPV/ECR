@@ -749,7 +749,7 @@
  * ── Unit as the second line in the column header (UI-24) ───────────────────
  *
  * Mockup `docs/design/hybrid` ("Fuel gas / 10³ m³"): the name - weight 600, the unit
- * - a muted mono line of 11 px under it. The header row height is the same (45 px):
+ * - a muted mono line of 11 px under it. The header row height is the same (`--ecr-hg-row`, `headerGroups.css`):
  * both lines fit, so columns without a unit do not grow taller and the table slot
  * (`TableSlotMinHeight`) does not change.
  *
@@ -783,7 +783,7 @@
 
 /*
  * ✎ doc-header-1366-4 (AC-3, Water Report): a long column name - up to two lines (full one in `title`), not "Остаток н…" on one line.
- * Header height is the same: two name lines + a unit line fit in 45 px.
+ * Header height is the same: two name lines + a unit line fit in it.
  */
 :root revo-grid[theme] revogr-header .rgHeaderCell .ecr-header-two-line > .ecr-header-name {
   max-height: 2.2em;

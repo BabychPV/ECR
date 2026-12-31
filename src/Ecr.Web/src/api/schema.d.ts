@@ -8132,6 +8132,17 @@ export interface paths {
                         "text/plain": components["schemas"]["ProblemDetails"];
                     };
                 };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
                 /** @description Unprocessable Entity */
                 422: {
                     headers: {
@@ -8202,6 +8213,17 @@ export interface paths {
                 };
                 /** @description Not Found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -8296,6 +8318,17 @@ export interface paths {
                         "text/plain": components["schemas"]["ProblemDetails"];
                     };
                 };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
                 /** @description Unprocessable Entity */
                 422: {
                     headers: {
@@ -8369,6 +8402,17 @@ export interface paths {
                 };
                 /** @description Not Found */
                 404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
                     headers: {
                         [name: string]: unknown;
                     };
@@ -10249,7 +10293,9 @@ export interface paths {
          */
         delete: {
             parameters: {
-                query?: never;
+                query?: {
+                    templateVersionId?: number;
+                };
                 header?: never;
                 path: {
                     documentId: number;
@@ -42792,6 +42838,12 @@ export interface components {
              */
             registryEntryId: number;
             /**
+             * Format: int32
+             * @description Version of the template whose fields the page shows (`templateVersionId` of the header). Another version now — `409 ECR-DOC-4091`
+             *     (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
+            /**
              * Format: date
              * @description First day the new permit is in force for the document.
              */
@@ -42813,6 +42865,12 @@ export interface components {
              * @description A table instance of the document (any period of the row).
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`
+             *     (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
             /**
              * Format: date
              * @description First day the new permit is in force for the row.
@@ -46267,6 +46325,12 @@ export interface components {
              * @description A table instance of the document.
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`
+             *     (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
         };
         /** @description One month cell of a shared month. */
         CellSplitValueDto: {
@@ -48083,6 +48147,12 @@ export interface components {
              * @description Екземпляр таблиці.
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Template version the page shows (`templateVersionId` of the slice). The table is on another one: `409 ECR-DOC-4091`
+             *     (`structureChanged`), no row is added. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
         };
         /** @description Створення прив'язки. */
         CreateRowWindowMapCommand: {
@@ -49019,6 +49089,8 @@ export interface components {
          * @description Різниця двох версій документа. `ToVersionId = null` — порівняння з поточним станом;
          *     `Truncated` — хоч один перелік обрізано стелею int CompareDocumentVersionsHandler.MaxItems
          *     (лише клітинки й рядки — полів шапки завжди мало, окрема стеля для них не потрібна).
+         *     `MayMissRows` - rows of a table that is shown now may be left out, because of what a version of the template before allowed.
+         *     It says so whether or not such a row is there.
          */
         DocumentCompareDto: {
             addedRows: components["schemas"]["RowChangeDto"][];
@@ -49028,6 +49100,7 @@ export interface components {
             /** Format: int64 */
             fromVersionId: number;
             headerChanges: components["schemas"]["HeaderFieldChangeDto"][];
+            mayMissRows: boolean;
             /** Format: int32 */
             periodKey: number;
             removedRows: components["schemas"]["RowChangeDto"][];
@@ -49045,6 +49118,11 @@ export interface components {
              *     нікуди; `null` — відповідь `GET` (читання задач не ставить).
              */
             recalculationJobs?: null | components["schemas"]["HeaderRecalculationJobDto"][];
+            /**
+             * Format: int32
+             * @description Template version of these fields; the client sends it back with the next `PATCH`.
+             */
+            templateVersionId?: null | number;
             /**
              * @description Версія значень шапки — її клієнт повертає в `baseVersion` наступного
              *     `PATCH`. Виводиться зі ЗНАЧЕНЬ (хеш), а не з колонки: у
@@ -52573,6 +52651,11 @@ export interface components {
             /** @description Стан. */
             state: string;
             /**
+             * @description The service does not start this failed job again by itself, because its process has ended too often while it ran. It is kept until a person
+             *     starts it again or cancels it; `null` - any other job.
+             */
+            waitsForPerson?: null | boolean;
+            /**
              * Format: int32
              * @description Скільки комірок записав `Succeeded` перерахунок формул після правки (`0` — нічого,
              *     клієнт не перечитує зрізи); `null` — інша задача, ще не завершена або число невідоме
@@ -55156,6 +55239,13 @@ export interface components {
              */
             reset: boolean;
             scope?: null | components["schemas"]["CellStyleScope"];
+            /**
+             * Format: int32
+             * @description Template version the page shows (`templateVersionId` of the slice of this table). The data is on another one:
+             *     `409 ECR-DOC-4091` (`structureChanged`), nothing is written. Without the field the version is not compared: after the project
+             *     is moved to another version, the colour may go to a column with the same code and another meaning.
+             */
+            templateVersionId?: null | number;
         };
         /** @description Відповідь на `PATCH …/cell-styles`. */
         PatchCellStylesResponse: {
@@ -55219,6 +55309,13 @@ export interface components {
              * @description Екземпляр таблиці.
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Template version the page shows (`templateVersionId` of the slice of this table). The data is on another one:
+             *     `409 ECR-DOC-4091` (`structureChanged`), nothing is written. Without the field the version is not compared: after the project
+             *     is moved to another version, the number may go to a column with the same code and another meaning.
+             */
+            templateVersionId?: null | number;
         };
         /** @description Результат пакетної зміни. */
         PatchCellsResponse: {
@@ -55266,6 +55363,12 @@ export interface components {
             baseVersion: string;
             /** @description Зміни полів; поле, якого немає в списку, не чіпається. */
             fields: components["schemas"]["PatchHeaderField"][];
+            /**
+             * Format: int32
+             * @description Template version whose fields the page shows (`templateVersionId` of `GET …/header`). The document is on another one:
+             *     `409 ECR-DOC-4091` (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
         };
         /**
          * @description Зміна одного поля шапки. Той самий контракт, що `PatchCell` (R-B4):
@@ -56287,6 +56390,11 @@ export interface components {
         PermitTasksDto: {
             /** @description There are more than Items. */
             hasMore: boolean;
+            /**
+             * @description Only for the number on a button: the search is not finished, Items are certain and there may be more.
+             * @default false
+             */
+            isPartial: boolean;
             /** @description The permits: the ended ones first, then by the day of the end. */
             items: components["schemas"]["PermitTaskItemDto"][];
         };
@@ -63264,6 +63372,11 @@ export interface components {
         SourceEntityStatus: {
             /** @description Код у джерелі. */
             code: string;
+            /**
+             * @description F391: a collection of this entity would read nothing: a template or a view without a registry, events and mapped columns.
+             * @default false
+             */
+            collectsNothing: boolean;
             /** @description Код цього з'єднання. */
             dataSourceCode: string;
             /**
@@ -63306,6 +63419,17 @@ export interface components {
              * @description Сутність-власник; `null` — без власника.
              */
             ownerEntityId?: null | number;
+            /**
+             * Format: date-time
+             * @description F359: the entity has no collection run, but it was read by a synchronisation that writes none (events, registry, calculation stream):
+             *     the moment of that read; `null` - nobody read it, or it has a run.
+             */
+            readElsewhereAt?: null | string;
+            /**
+             * @description F369: `ReadElsewhereAt` is the moment of a try that failed: a calculation stream keeps one time only, that of its last try.
+             * @default false
+             */
+            readElsewhereFailed: boolean;
             /**
              * Format: int32
              * @description Довідник, до якого прив'язана сутність; `null` — не прив'язана.
@@ -63586,6 +63710,8 @@ export interface components {
              * @description Скільки рядків було б видалено (сума за заблокованими мапінгами).
              */
             candidates: number;
+            /** @description A removal was confirmed for this run, but the events have changed since: that is why it is asked again. */
+            changed?: null | boolean;
             /**
              * Format: int32
              * @description Дозволено без підтвердження (сума меж заблокованих мапінгів).
@@ -63601,16 +63727,20 @@ export interface components {
              * @description Скільки мапінгів прогону заблоковано.
              */
             maps: number;
+            /** @description A removal was confirmed for this run, but not in all the mappings that need it: it is asked for the others. */
+            notConfirmed?: null | boolean;
             /**
-             * @description ✎ Аудит 31.10 (G3): заблоковані мапінги поіменно — саме їх (і не більше кандидатів) підтверджує людина
-             *     (`POST …/source-events/sync` з `confirmRemovals`); `null` — конверт до цієї правки.
+             * @description The blocked mappings a person can confirm: exactly the rows shown in each. Fewer than `maps` when the summary has no room for all; the next
+             *     run asks about the others (`POST …/source-events/sync` with `confirmRemovals`); `null` - a summary written before they were named.
              */
             perMap?: null | components["schemas"]["SourceEventRemovalConfirmation"][];
+            /** @description A removal was confirmed for this run without `rows`, so nobody can tell which events were meant: it is asked again. */
+            withoutRows?: null | boolean;
         };
         /**
          * @description ✎ Аудит 31.10 (G3): підтвердження масового видалення, прив'язане до того, що людина бачила: мапінг і скільки
-         *     кандидатів на видалення в ньому було заблоковано. Задача видаляє понад ліміт лише в цьому мапінгу й лише якщо
-         *     кандидатів зараз не більше; інакше — звичайні межі й новий банер.
+         *     кандидатів на видалення в ньому було заблоковано. The job removes beyond the limit only in this mapping, and only
+         *     exactly the rows that were shown; otherwise the ordinary limits hold and it asks again.
          */
         SourceEventRemovalConfirmation: {
             /**
@@ -63623,6 +63753,8 @@ export interface components {
              * @description Мапінг подій.
              */
             mapId: number;
+            /** @description Which rows these are, as it came with the block; without it nothing beyond the limit is removed. */
+            rows?: null | string;
         };
         /** @description Рядок таблиці подій: зв'язок «подія джерела ↔ рядок документа» зі станом (HSE301 A6). */
         SourceEventRowDto: {
@@ -65009,6 +65141,11 @@ export interface components {
              * @description Екземпляр таблиці.
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Template version these columns are of (the one of the month of this table). The client sends it back with every change of the table (F381).
+             */
+            templateVersionId?: null | number;
         };
         /**
          * @description Заповненість однієї таблиці документа й кількість зауважень до неї
@@ -66554,6 +66691,12 @@ export interface components {
         UndoHeaderPermitRequest: {
             /** @description Header field code. */
             fieldCode: string;
+            /**
+             * Format: int32
+             * @description Version of the template whose fields the page shows (`templateVersionId` of the header). Another version now — `409 ECR-DOC-4091`
+             *     (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
         };
         /** @description Undo the latest permit added to a row's permit cell. */
         UndoRowPermitRequest: {
@@ -66566,6 +66709,12 @@ export interface components {
              * @description A table instance of the document.
              */
             tableInstanceId: number;
+            /**
+             * Format: int32
+             * @description Version of the template whose columns the page shows (`templateVersionId` of the slice). Another version now — `409 ECR-DOC-4091`
+             *     (`structureChanged`), nothing is written. Without the field the version is not compared.
+             */
+            templateVersionId?: null | number;
         };
         /** @description Одиниця для форми редагування — з усім, що форма показує, і версією. */
         UnitDetail: {

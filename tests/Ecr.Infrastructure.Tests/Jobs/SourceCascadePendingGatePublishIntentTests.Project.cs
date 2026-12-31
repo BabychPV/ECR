@@ -96,15 +96,69 @@ public sealed partial class SourceCascadePendingGatePublishIntentTests
         async Task<(CascadePendingReason Own, CascadePendingReason Consumer)> HeldAsync()
             => (await ConsumerReasonAsync(w, w.Source), await ConsumerReasonAsync(w, w.Consumer));
 
-        Task RunAsync(int month, DateTime startedAt, DateTime? fullAsOf = null)
-            => ExecuteAsync(sql.ConnectionString, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"""
-                UPDATE calc.CalculationRun SET Status = N'Superseded'
-                 WHERE ProjectId = {w.Source.ProjectId} AND PeriodKey = {month} AND DocumentId = {w.Source.DocumentId} AND Status = N'Current';
-                INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, StartedAt, FinishedAt, Status, FullAsOfUtc)
-                VALUES ({w.Source.ProjectId}, {month}, {w.Source.DocumentId}, '{startedAt:yyyy-MM-ddTHH:mm:ss.fff}', '{startedAt:yyyy-MM-ddTHH:mm:ss.fff}',
-                        N'Current', '{fullAsOf ?? startedAt:yyyy-MM-ddTHH:mm:ss.fff}');
-                """));
+        Task RunAsync(int month, DateTime startedAt, DateTime? fullAsOf = null) => RunOfAsync(w.Source, month, startedAt, fullAsOf);
     }
+
+    /// <summary>
+    /// A sheet of the opened month was approved before the recalculation was stored, so no run of the document counts as full since then: since the approval
+    /// if it is the first one, since the run before it otherwise. It has calculated every open sheet, and nobody waits for more. A run of one sheet has not.
+    /// </summary>
+    /// <param name="earlierRun">The month was calculated before.</param>
+    /// <remarks>Mutation: ask <c>FullCalculation.Since</c> in <c>ProjectRecalcIntents.Names</c> - the last answers are red.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-opened-period-intent-not-proven")]
+    public async Task Intent_of_opened_months_lets_a_document_with_an_approved_sheet_go_once_recalculated(bool earlierRun)
+    {
+        const int Approved = 1;
+        const int Open = 2;
+        var w = await ArrangeConsumerAsync();
+        var id = await InsertAsync(ProjectIntent("opened", w.Source.ProjectId, w.Source.DocumentId, March), Intent.Waiting);
+        DateTime stored;
+        await using (var db = Context(sql.ConnectionString))
+        {
+            stored = await db.Database.SqlQuery<DateTime>($"SELECT CAST(CreatedAt AS datetime2(3)) AS Value FROM itg.RecalcOutbox WHERE Id = {id}").SingleAsync();
+        }
+
+        var held = (CascadePendingReason.OwnRecalculation, CascadePendingReason.SourceCascade);
+        var since = stored.AddMinutes(-5); // the approval, or the run before it
+        SheetMoments.PreviousRun? previous = null;
+        if (earlierRun)
+        {
+            await RunOfAsync(w.Source, March, since);
+            previous = new(since, null, Full: true);
+        }
+
+        await RunOfAsync(w.Source, March + 1, stored.AddMinutes(1));
+        var sheetAt = stored.AddMinutes(1);
+        var ofSheet = Profile($"sheet:{Open}", NumbersSince.AfterSheet(previous, sheetAt, Open));
+        await RunOfAsync(w.Source, March, sheetAt, since, ofSheet);
+        Assert.Equal(held, await HeldAsync());
+
+        var documentAt = stored.AddMinutes(2);
+        await RunOfAsync(
+            w.Source, March, documentAt, since,
+            Profile(ModuleProfile.DocumentInputsScope, NumbersSince.AfterDocument(new(sheetAt, ofSheet), documentAt, [Approved])));
+        Assert.Equal((CascadePendingReason.None, CascadePendingReason.None), await HeldAsync());
+
+        async Task<(CascadePendingReason Own, CascadePendingReason Consumer)> HeldAsync()
+            => (await ConsumerReasonAsync(w, w.Source), await ConsumerReasonAsync(w, w.Consumer));
+
+        static string Profile(string scope, NumbersSince numbers)
+            => System.Text.Json.JsonSerializer.Serialize(
+                new Dictionary<string, object> { ["inputsScope"] = scope, [NumbersSince.ProfileKey] = numbers.ToProfile() });
+    }
+
+    private Task RunOfAsync(TestDocument document, int month, DateTime startedAt, DateTime? fullAsOf = null, string? profile = null)
+        => ExecuteAsync(sql.ConnectionString, string.Create(System.Globalization.CultureInfo.InvariantCulture, $"""
+            UPDATE calc.CalculationRun SET Status = N'Superseded'
+             WHERE ProjectId = {document.ProjectId} AND PeriodKey = {month} AND DocumentId = {document.DocumentId} AND Status = N'Current';
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, DocumentId, StartedAt, FinishedAt, Status, FullAsOfUtc, ModulesProfileJson)
+            VALUES ({document.ProjectId}, {month}, {document.DocumentId}, '{startedAt:yyyy-MM-ddTHH:mm:ss.fff}', '{startedAt:yyyy-MM-ddTHH:mm:ss.fff}',
+                    N'Current', '{fullAsOf ?? startedAt:yyyy-MM-ddTHH:mm:ss.fff}', {(profile is null ? "NULL" : $"N'{profile}'")});
+            """));
 
     /// <summary>The document itself is held by one command; the payloads cost a second one only a document that has sources.</summary>
     [Fact]

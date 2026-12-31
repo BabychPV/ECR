@@ -284,37 +284,6 @@ public sealed class NormalizedCellStore(EcrDbContext db, ArchiveAwareCellReader?
     }
 
     /// <inheritdoc />
-    /// <remarks>
-    /// ⚠ O3b: цей пакет лишився БЕЗ ключа партиції навмисно. Заміряно на
-    /// <c>EcrPerfI2</c> (90 екземплярів документо-періоду):
-    /// <see cref="RowStore.TableInstancesByIdQuery"/> дає 24 × 90 seek'ів —
-    /// 4 321 читання <c>doc.TableInstance</c> і ~700 мс ЦП проти 1 984 і ~440 мс
-    /// скану. Викликач, що знає період, бере перевантаження з
-    /// <see cref="PeriodKey"/> (181 читання, ~220 мс).
-    /// </remarks>
-    public async Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesAsync(
-        IReadOnlyList<long> tableInstanceIds, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(tableInstanceIds);
-        if (tableInstanceIds.Count == 0)
-        {
-            return new Dictionary<long, IReadOnlyList<CellRecord>>();
-        }
-
-        // The join hint also keeps the order as it is written: the asked tables, then their rows, then the cells (TablesByKey says why).
-        var rows = await SliceRowsAsync(
-                SliceQuery(
-                    db.TableInstances.FromSqlRaw(
-                        "SELECT y.* FROM (SELECT DISTINCT CAST(j.[value] AS bigint) AS Id FROM OPENJSON({0}) AS j) AS a INNER HASH JOIN doc.TableInstance AS y ON y.Id = a.Id",
-                        System.Text.Json.JsonSerializer.Serialize(tableInstanceIds)),
-                    RowsOfTheTables()),
-                byInstance: true, ct)
-            .ConfigureAwait(false);
-
-        return FormulaOverlay.Apply(tableInstanceIds, await SlicesOrArchiveAsync(tableInstanceIds, rows, ct).ConfigureAwait(false));
-    }
-
-    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<long, IReadOnlyList<CellRecord>>> ReadSlicesAsync(
         IReadOnlyList<long> tableInstanceIds, PeriodKey periodKey, CancellationToken ct)
     {

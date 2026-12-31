@@ -215,3 +215,25 @@
     display: none;
   }
 }
+
+/*
+ * F385: the marks of a document (late edits, a changed source, results out of date…), in the list and on a card: a mark longer than its
+ * place breaks its text and does not run out. `!important`: they give their size in `style` (`miw="fit-content"`, the height of one line).
+ */
+.ecr-doc-marks > * {
+  max-width: 100%;
+  overflow-wrap: break-word;
+}
+
+.ecr-doc-marks .mantine-Badge-root {
+  min-width: 0 !important;
+  max-width: 100%;
+  height: auto !important;
+  min-height: 20px;
+}
+
+.ecr-doc-marks .mantine-Badge-label {
+  overflow: visible;
+  white-space: normal;
+  overflow-wrap: break-word;
+}
