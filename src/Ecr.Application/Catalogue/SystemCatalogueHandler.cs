@@ -1,6 +1,11 @@
+using System.Globalization;
 using Ecr.Application.Common;
+using Ecr.Application.Errors;
+using Ecr.Application.GasComposition;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries;
 using Ecr.Application.Security;
+using Ecr.Domain.Errors;
 
 namespace Ecr.Application.Catalogue;
 
@@ -21,26 +26,100 @@ public sealed class SystemCatalogueHandler(ISystemCatalogueStore store, IAccessD
 
     private const string CalculationView = "Calculation.View";
     private const string DatasetView = "ReportDataset.View";
+    private const string RegistryView = "Registry.View";
 
     /// <summary>A page of the things that fit, by address.</summary>
     /// <param name="text">Part of a code, an address or a name in any language.</param>
     /// <param name="kind">One of <see cref="CatalogueKinds"/>; empty - all.</param>
     /// <param name="cursor">Last address of the page before.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="BusinessRuleException"><c>ECR-REQ-0422</c> <c>catalogueKindUnknown</c>.</exception>
     public async Task<CataloguePageDto> FindAsync(string? text, string? kind, string? cursor, CancellationToken ct)
     {
         var profile = await PermissionCheck.RequireAnyAsync(access, currentUser, [CalculationView, DatasetView], ct).ConfigureAwait(false);
-        _ = (profile, text, kind, cursor, await store.IndexAsync(ct).ConfigureAwait(false));
-        return new CataloguePageDto([], null, 0, 0, false);
+        var wanted = string.IsNullOrWhiteSpace(kind) ? null : kind.Trim();
+        if (wanted is not null && !CatalogueKinds.All.Contains(wanted, StringComparer.Ordinal))
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                $"The catalogue has no kind '{wanted}'.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.catalogueKindUnknown",
+                    ["kind"] = wanted.Length > 64 ? wanted[..64] : wanted,
+                    ["kinds"] = string.Join(", ", CatalogueKinds.All),
+                });
+        }
+
+        var index = await store.IndexAsync(ct).ConfigureAwait(false);
+        var ofKind = index.Entries.Values.Where(e => wanted is null || string.Equals(e.Item.Kind, wanted, StringComparison.Ordinal)).ToList();
+        var sees = Sight(profile);
+        var visible = ofKind.Where(sees).Select(e => e.Item).ToList();
+        var term = text?.Trim();
+        var found = visible
+            .Where(i => string.IsNullOrEmpty(term) || i.Address.Contains(term, StringComparison.OrdinalIgnoreCase) || i.Names.Contains(term)
+                        || i.OwnerNames?.Contains(term) == true)
+            .OrderBy(i => i.Address, StringComparer.OrdinalIgnoreCase)
+            .ToList();
+        var page = found
+            .Where(i => string.IsNullOrEmpty(cursor) || StringComparer.OrdinalIgnoreCase.Compare(i.Address, cursor) > 0)
+            .Take(PageSize + 1)
+            .ToList();
+        var more = page.Count > PageSize;
+        return new CataloguePageDto(
+            more ? page[..PageSize] : page, more ? page[PageSize - 1].Address : null, found.Count, ofKind.Count - visible.Count, index.Incomplete);
     }
 
     /// <summary>Fields and links of the things at the addresses, in the order asked. An address with nothing the person may see is "not found".</summary>
     /// <param name="addresses">1 to <see cref="MaxAddresses"/> addresses.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="BusinessRuleException"><c>ECR-REQ-0422</c> <c>catalogueAddressCount</c>.</exception>
     public async Task<IReadOnlyList<CatalogueDescriptionDto>> DescribeAsync(IReadOnlyList<string?>? addresses, CancellationToken ct)
     {
         var profile = await PermissionCheck.RequireAnyAsync(access, currentUser, [CalculationView, DatasetView], ct).ConfigureAwait(false);
-        _ = profile;
-        return [.. (addresses ?? []).Select(a => new CatalogueDescriptionDto(a ?? string.Empty, false, null, [], []))];
+        var asked = addresses ?? [];
+        if (asked.Count is 0 or > MaxAddresses)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                $"{asked.Count} addresses were sent, the catalogue describes 1 to {MaxAddresses} at a time.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.catalogueAddressCount",
+                    ["count"] = asked.Count.ToString(CultureInfo.InvariantCulture),
+                    ["limit"] = MaxAddresses.ToString(CultureInfo.InvariantCulture),
+                });
+        }
+
+        var entries = (await store.IndexAsync(ct).ConfigureAwait(false)).Entries;
+        var sees = Sight(profile);
+        CatalogueEntry? Seen(string? address)
+            => address is not null && entries.TryGetValue(address.Trim(), out var entry) && sees(entry) ? entry : null;
+
+        var found = asked.Select(Seen).OfType<CatalogueEntry>().DistinctBy(e => e.Item.Address, StringComparer.OrdinalIgnoreCase).ToList();
+        var details = await store.DetailsAsync(found, ct).ConfigureAwait(false);
+        return [.. asked.Select(address => Seen(address) is { } entry && details.TryGetValue(entry.Item.Address, out var detail)
+            ? new CatalogueDescriptionDto(
+                address!, true, entry.Item,
+                [.. detail.Fields.Select(f => f.LinksTo is null || Seen(f.LinksTo) is not null ? f : f with { LinksTo = null })],
+                [.. detail.Links.Where(l => Seen(l.To) is not null)])
+            : new CatalogueDescriptionDto(address ?? string.Empty, false, null, [], []))];
+    }
+
+    /// <summary>What the person sees, asked once for each right.</summary>
+    private static Func<CatalogueEntry, bool> Sight(AccessProfile profile)
+    {
+        var calculations = PermissionCheck.IsGranted(profile, CalculationView);
+        var datasets = PermissionCheck.IsGranted(profile, DatasetView);
+        var registries = PermissionCheck.IsGranted(profile, RegistryView);
+        var gas = PermissionCheck.IsGranted(profile, GasCompositionPermissions.View);
+        return entry => entry.Item.Kind switch
+        {
+            CatalogueKinds.Table or CatalogueKinds.Pi => calculations || datasets,
+            CatalogueKinds.Result => calculations,
+            CatalogueKinds.Registry or CatalogueKinds.Permit or CatalogueKinds.PermitTable => registries,
+            CatalogueKinds.Gas => gas,
+            _ => false,
+        } && !entry.RegistryIds.Any(id => RegistryAccess.IsDenied(profile, id));
     }
 }
