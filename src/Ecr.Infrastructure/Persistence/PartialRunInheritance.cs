@@ -26,6 +26,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// ⛔ Whether the first month counts is decided at the version and the column, before the rows: an ordinary template doesn't read January for each later month.
 /// ⛔ The seeks are named: without them the look read the rows of every document of the month, also with fresh statistics. The order is as written: with
 /// 2,000 other documents of the month the server chose another one that read 1,856 pages instead of 323.
+/// The sheets are kept as text: a table variable is made and its statements are planned again for every run, some 250 pages beside the 50 of the look.
 /// </para>
 /// <para>
 /// One statement for all such columns: the next one is one more line of its <c>SET</c>. The reader of <c>FullAsOfUtc</c> is
@@ -69,7 +70,7 @@ internal static class PartialRunInheritance
                           JOIN calc.CalculationRun AS w WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
                             ON w.ProjectId = r.ProjectId AND w.PeriodKey = r.PeriodKey AND w.DocumentId IS NULL AND w.Status = N'Current'
                          WHERE r.Id = {3};
-                    DECLARE @left TABLE (Id bigint NOT NULL PRIMARY KEY, ApprovedAt datetime2(3) NOT NULL);
+                    DECLARE @left nvarchar(max);
                     DECLARE @firstMonth int;
                     IF @before IS NULL AND {1} = CAST(1 AS bit)
                     BEGIN
@@ -78,7 +79,7 @@ internal static class PartialRunInheritance
                           JOIN doc.Project AS j ON j.Id = r.ProjectId AND j.PeriodKind = {{(byte)PeriodKind.Monthly}}
                           JOIN doc.Period AS m ON m.ProjectId = r.ProjectId AND m.PeriodKey BETWEEN r.PeriodKey / 100 * 100 AND r.PeriodKey
                          WHERE r.Id = {3};
-                        INSERT @left (Id, ApprovedAt)
+                        SELECT @left = (
                         SELECT st.Id, st.ApprovedAt
                           FROM calc.CalculationRun AS r
                           JOIN wf.ApprovalState AS st WITH (FORCESEEK) ON st.DocumentId = r.DocumentId AND st.PeriodKey = r.PeriodKey
@@ -108,9 +109,11 @@ internal static class PartialRunInheritance
                                          LEFT JOIN cfg.ColumnDef AS cc ON f.ColumnDefId IS NULL AND cc.Id = cv.ColumnDefId
                                         WHERE (k.PeriodKey = st.PeriodKey OR c.Id IS NOT NULL OR {{IsCommon("cc")}})
                                           AND (ti.SheetCopyId = st.SheetCopyId OR (ti.SheetCopyId IS NULL AND st.SheetCopyId IS NULL)))
+                         ORDER BY st.Id
+                           FOR JSON PATH)
                         OPTION (FORCE ORDER, LOOP JOIN);
                     END;
-                    DECLARE @approved datetime2(3) = (SELECT MIN(l.ApprovedAt) FROM @left AS l);
+                    DECLARE @approved datetime2(3) = (SELECT MIN(l.ApprovedAt) FROM OPENJSON(@left) WITH (ApprovedAt datetime2(3)) AS l);
                     UPDATE r
                        SET InputsCellChangeWatermark = COALESCE({0}, r.InputsCellChangeWatermark),
                            SourceStateJson = COALESCE({4}, r.SourceStateJson),
@@ -123,7 +126,7 @@ internal static class PartialRunInheritance
                         ON p.Id = @before
                      WHERE r.Id = {3};
                     SELECT CONCAT(NCHAR(123), N'"{{NumbersSince.FirstAtKey}}":"', CONVERT(nvarchar(23), r.StartedAt, 126), N'","{{NumbersSince.FirstHeldKey}}":[',
-                                  STUFF((SELECT CONCAT(N',', l.Id) FROM @left AS l ORDER BY l.Id FOR XML PATH(N'')), 1, 1, N''), N']', NCHAR(125)) AS [Value]
+                                  STUFF((SELECT CONCAT(N',', l.Id) FROM OPENJSON(@left) WITH (Id bigint) AS l ORDER BY l.Id FOR XML PATH(N'')), 1, 1, N''), N']', NCHAR(125)) AS [Value]
                       FROM calc.CalculationRun AS r
                      WHERE r.Id = {3} AND @approved IS NOT NULL
                     """,

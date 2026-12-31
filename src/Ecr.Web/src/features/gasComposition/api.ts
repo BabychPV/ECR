@@ -39,20 +39,25 @@ export const createStream = (request: GasStreamRequest): Promise<GasChangeResult
 export const updateStream = (id: number, request: GasStreamRequest): Promise<GasChangeResult> =>
   apiFetch<GasChangeResult>(`/api/v1/gas-composition/streams/${String(id)}`, { method: 'PUT', headers: JsonHeaders, body: JSON.stringify(request) });
 
-export const deleteStream = (id: number): Promise<GasChangeResult> =>
-  apiFetch<GasChangeResult>(`/api/v1/gas-composition/streams/${String(id)}`, { method: 'DELETE' });
+/** `contentVersion` — the stream as it was opened: the server refuses to delete one that is different by now (F418). */
+export const deleteStream = (id: number, contentVersion?: string | null): Promise<GasChangeResult> =>
+  contentVersion === null || contentVersion === undefined
+    ? apiFetch<GasChangeResult>(`/api/v1/gas-composition/streams/${String(id)}`, { method: 'DELETE' })
+    : apiFetch<GasChangeResult>(`/api/v1/gas-composition/streams/${String(id)}?baseVersion=${encodeURIComponent(contentVersion)}`, { method: 'DELETE' });
 
 export const createVersion = (streamId: number, request: GasVersionCreateRequest): Promise<GasChangeResult> =>
   apiFetch<GasChangeResult>(`/api/v1/gas-composition/streams/${String(streamId)}/versions`, { method: 'POST', headers: JsonHeaders, body: JSON.stringify(request) });
 
-export const renameCase = (streamId: number, from: string, to: string): Promise<GasChangeResult> =>
-  apiFetch<GasChangeResult>(`/api/v1/gas-composition/streams/${String(streamId)}/cases`, { method: 'PUT', headers: JsonHeaders, body: JSON.stringify({ from, to }) });
+export const renameCase = (streamId: number, from: string, to: string, baseVersion?: string | null): Promise<GasChangeResult> =>
+  apiFetch<GasChangeResult>(`/api/v1/gas-composition/streams/${String(streamId)}/cases`, { method: 'PUT', headers: JsonHeaders, body: JSON.stringify({ from, to, baseVersion: baseVersion ?? null }) });
 
 export const updateVersion = (versionId: number, request: GasVersionUpdateRequest): Promise<GasChangeResult> =>
   apiFetch<GasChangeResult>(`/api/v1/gas-composition/versions/${String(versionId)}`, { method: 'PUT', headers: JsonHeaders, body: JSON.stringify(request) });
 
-export const deleteVersion = (versionId: number): Promise<GasChangeResult> =>
-  apiFetch<GasChangeResult>(`/api/v1/gas-composition/versions/${String(versionId)}`, { method: 'DELETE' });
+export const deleteVersion = (versionId: number, version?: string | null): Promise<GasChangeResult> =>
+  version === null || version === undefined
+    ? apiFetch<GasChangeResult>(`/api/v1/gas-composition/versions/${String(versionId)}`, { method: 'DELETE' })
+    : apiFetch<GasChangeResult>(`/api/v1/gas-composition/versions/${String(versionId)}?baseVersion=${encodeURIComponent(version)}`, { method: 'DELETE' });
 
 /** One-time import from FLERT (only into an empty database): 202 with `jobId`. */
 export const startImport = (): Promise<{ jobId: string }> => apiEnqueue('/api/v1/gas-composition/import');

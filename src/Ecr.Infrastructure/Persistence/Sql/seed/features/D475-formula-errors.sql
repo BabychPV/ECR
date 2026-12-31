@@ -140,7 +140,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'document.formulaErrors.cellNamed', N'en', N'{column}, {row}', 1),
     (N'document.formulaErrors.dependents', N'en', N'{count} dependent cell(s) not updated', 1),
     (N'document.formulaErrors.blockedCells', N'en', N'{cell} and other cells, {count} in total', 1),
-    (N'document.formulaErrors.cellRows', N'en', N'{column}, rows {rows} ({count} cells)', 1),
+    (N'document.formulaErrors.cellRows', N'en', N'{column}, rows {rows} ({count} {count|cell|cells})', 1),
     (N'document.calcIssues.title', N'en', N'Calculation for {period}: some rows are not included', 1),
     (N'document.calcIssues.titleBlocked', N'en', N'Calculation for {period} is not finished · submission may be refused', 1),
     (N'document.calcIssues.listLabel', N'en', N'Calculation issues', 1),

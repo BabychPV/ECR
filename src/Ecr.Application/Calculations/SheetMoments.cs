@@ -141,5 +141,7 @@ public sealed class SheetMoments
     /// <param name="ProfileJson">Its profile.</param>
     /// <param name="Full">It is known to have calculated the whole month by itself.</param>
     /// <param name="FinishedAt">Its end; <c>null</c> - not known.</param>
-    public sealed record PreviousRun(DateTime StartedAt, string? ProfileJson, bool Full = false, DateTime? FinishedAt = null);
+    /// <param name="InputsAsOf">Since when it holds the inputs, if it carried older results over; <c>null</c> - it didn't.</param>
+    public sealed record PreviousRun(
+        DateTime StartedAt, string? ProfileJson, bool Full = false, DateTime? FinishedAt = null, DateTime? InputsAsOf = null);
 }

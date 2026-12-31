@@ -578,8 +578,9 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
 
     /// <inheritdoc />
     /// <remarks>
-    /// One command per job, as the scales. The bindings are made distinct first (twelve month columns are one row), then compared with what the versions
-    /// declare; a methodology whose results are in the units of their columns gives no rows.
+    /// One command per job, as the scales. The bindings and what the versions declare are each read once and grouped, then compared: the server doesn't make a
+    /// list distinct before it asks about its rows, so a question per row was asked for every binding. A methodology whose results are in the units of
+    /// their columns gives no rows.
     /// </remarks>
     /// <exception cref="InvalidOperationException">There are more pairs than the ceiling.</exception>
     public async Task<IReadOnlyDictionary<int, IReadOnlyList<OutputColumnUnit>>> ListOutputColumnUnitsAsync(
@@ -600,16 +601,34 @@ public sealed class CalculationBindingStore(EcrDbContext db) : ICalculationBindi
                 where !column.IsDeleted && column.DataType == CellDataType.Calculated && column.UnitId != null
                 select new { binding.MethodologyId, binding.OutputCode, column.TableDefId, UnitId = column.UnitId!.Value })
             .Distinct();
+        // Another unit than U is there when the smallest or the largest isn't U: the units are grouped once, not looked up again for every binding.
+        var ofColumns = pairs
+            .GroupBy(p => new { p.MethodologyId, p.OutputCode, p.TableDefId })
+            .Select(g => new { g.Key.MethodologyId, g.Key.OutputCode, g.Key.TableDefId, Low = g.Min(p => p.UnitId), High = g.Max(p => p.UnitId) });
+        var declared = (
+                from version in db.MethodologyVersions.AsNoTracking()
+                where ids.Contains(version.MethodologyId)
+                join output in db.MethodologyOutputs.AsNoTracking() on version.Id equals output.MethodologyVersionId
+                select new { version.MethodologyId, output.Code, UnitId = (int?)output.UnitId })
+            .Concat(
+                from version in db.MethodologyVersions.AsNoTracking()
+                where ids.Contains(version.MethodologyId)
+                join formula in db.MethodologyFormulas.AsNoTracking() on version.Id equals formula.MethodologyVersionId
+                where formula.OutputUnitId != null
+                select new { version.MethodologyId, formula.Code, UnitId = formula.OutputUnitId })
+            .GroupBy(d => new { d.MethodologyId, d.Code })
+            .Select(g => new { g.Key.MethodologyId, g.Key.Code, Low = g.Min(d => d.UnitId), High = g.Max(d => d.UnitId) });
         var ceiling = OutputScalePairsCap * ids.Count;
-        var rows = await pairs
-            .Where(p => db.MethodologyVersions.Any(v => v.MethodologyId == p.MethodologyId
-                && (db.MethodologyOutputs.Any(o => o.MethodologyVersionId == v.Id && o.Code == p.OutputCode && o.UnitId != p.UnitId)
-                    || db.MethodologyFormulas.Any(f => f.MethodologyVersionId == v.Id && f.Code == p.OutputCode
-                                                       && f.OutputUnitId != null && f.OutputUnitId != p.UnitId)))
+        var rows = await (
+                from p in pairs
+                join own in ofColumns
+                    on new { p.MethodologyId, p.OutputCode, p.TableDefId } equals new { own.MethodologyId, own.OutputCode, own.TableDefId }
+                join d in declared on new { p.MethodologyId, Code = p.OutputCode } equals new { d.MethodologyId, d.Code } into said
+                from d in said.DefaultIfEmpty()
 
                 // One stored number cannot be in two units: the column in the unit of the result has to be seen too, or its number would be converted.
-                || pairs.Any(o => o.MethodologyId == p.MethodologyId && o.OutputCode == p.OutputCode && o.TableDefId == p.TableDefId
-                                  && o.UnitId != p.UnitId))
+                where own.Low != own.High || (d.Low != null && (d.Low != p.UnitId || d.High != p.UnitId))
+                select p)
             .OrderBy(p => p.MethodologyId).ThenBy(p => p.OutputCode).ThenBy(p => p.TableDefId).ThenBy(p => p.UnitId)
             .Take(ceiling + 1)
             .TagWith(OutputColumnUnitsTag)

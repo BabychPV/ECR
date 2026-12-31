@@ -95,6 +95,7 @@ public sealed record GasLockDto(string Period, string Reason);
 /// <param name="NoComposition">Складу немає.</param>
 /// <param name="Components">Ненульові компоненти.</param>
 /// <param name="Locks">Замкнені періоди всередині вікна: значення змінювати не можна.</param>
+/// <param name="Version">Version of this composition, for changing and deleting it (F418).</param>
 public sealed record GasVersionDto(
     long Id,
     DateOnly ValidFrom,
@@ -110,12 +111,14 @@ public sealed record GasVersionDto(
     decimal Sum,
     bool NoComposition,
     IReadOnlyList<GasComponentValue> Components,
-    IReadOnlyList<GasLockDto> Locks);
+    IReadOnlyList<GasLockDto> Locks,
+    string? Version = null);
 
 /// <summary>Кейс потоку зі шкалою версій.</summary>
 /// <param name="Name">Назва кейсу.</param>
 /// <param name="Versions">Версії за датою дії.</param>
-public sealed record GasCaseDto(string Name, IReadOnlyList<GasVersionDto> Versions);
+/// <param name="Version">Version of the case with all of these, for renaming it (F418).</param>
+public sealed record GasCaseDto(string Name, IReadOnlyList<GasVersionDto> Versions, string? Version = null);
 
 /// <summary>Потік з кейсами.</summary>
 /// <param name="Id">Запис потоку.</param>
@@ -130,6 +133,8 @@ public sealed record GasCaseDto(string Name, IReadOnlyList<GasVersionDto> Versio
 /// <param name="Hidden">Прихований у списках.</param>
 /// <param name="Cases">Кейси.</param>
 /// <param name="CanEdit">Право змін.</param>
+/// <param name="Version">Version of the attributes, for changing them (F418).</param>
+/// <param name="ContentVersion">Version of the stream with everything below it, for deleting it (F418).</param>
 public sealed record GasStreamDetailDto(
     long Id,
     int StreamId,
@@ -142,7 +147,9 @@ public sealed record GasStreamDetailDto(
     int? Group,
     bool Hidden,
     IReadOnlyList<GasCaseDto> Cases,
-    bool CanEdit);
+    bool CanEdit,
+    string? Version = null,
+    string? ContentVersion = null);
 
 /// <summary>Результат зміни: потік після неї і поставлений перерахунок.</summary>
 /// <param name="Stream">Потік після зміни; <c>null</c> — потік видалено.</param>
@@ -159,8 +166,9 @@ public sealed record GasChangeResultDto(GasStreamDetailDto? Stream, IReadOnlyLis
 /// <param name="HmbDoc">Документ HMB.</param>
 /// <param name="Group">Група.</param>
 /// <param name="Hidden">Прихований у списках.</param>
+/// <param name="BaseVersion"><c>version</c> of the stream (F418): changed since - <c>409 ECR-REG-4093 gasStreamChanged</c>. Without it the last save wins.</param>
 public sealed record GasStreamRequest(
-    string Name, string? Number, bool IsOnshore, bool IsSour, bool IsHmb, string? HmbDoc, int? Group, bool Hidden);
+    string Name, string? Number, bool IsOnshore, bool IsSour, bool IsHmb, string? HmbDoc, int? Group, bool Hidden, string? BaseVersion = null);
 
 /// <summary>Нова версія кейсу (або перша версія нового кейсу).</summary>
 /// <param name="CaseName">Кейс.</param>
@@ -186,15 +194,18 @@ public sealed record GasVersionCreateRequest(
 /// <param name="MwHysys">Молярна маса.</param>
 /// <param name="Z">Стисливість.</param>
 /// <param name="Components">Компоненти (повний склад версії).</param>
+/// <param name="BaseVersion"><c>version</c> of the composition (F418): changed since - <c>409 ECR-REG-4093 gasVersionChanged</c>. Without it the last save wins.</param>
 public sealed record GasVersionUpdateRequest(
     DateOnly ValidFrom,
     decimal? TemperatureC,
     decimal? DensityOp,
     decimal? MwHysys,
     decimal? Z,
-    IReadOnlyList<GasComponentValue> Components);
+    IReadOnlyList<GasComponentValue> Components,
+    string? BaseVersion = null);
 
 /// <summary>Перейменування кейсу (усіх його версій).</summary>
 /// <param name="From">Поточна назва.</param>
 /// <param name="To">Нова назва.</param>
-public sealed record GasCaseRenameRequest(string From, string To);
+/// <param name="BaseVersion"><c>version</c> of the case (F418): changed since - <c>409 ECR-REG-4093 gasCaseChanged</c>. Without it the last save wins.</param>
+public sealed record GasCaseRenameRequest(string From, string To, string? BaseVersion = null);

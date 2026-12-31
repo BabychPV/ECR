@@ -16,7 +16,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'period.closesIn.many', N'kz', N'{count} күннен кейін жабылады'),
     (N'period.closesIn.other', N'ru', N'закрывается через {count} дня'),
     (N'period.closesIn.other', N'kz', N'{count} күннен кейін жабылады'),
-    (N'period.stateInProjects', N'ru', N'{state} в {count} из {total} проектов'),
+    (N'period.stateInProjects', N'ru', N'{state} в {count} из {total} {total|проекта|проектов}'),
     (N'period.stateInProjects', N'kz', N'{total} жобаның {count} жобасында: {state}')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
@@ -34,7 +34,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'period.closesIn.few', N'en', N'closes in {count} days', 1),
     (N'period.closesIn.many', N'en', N'closes in {count} days', 1),
     (N'period.closesIn.other', N'en', N'closes in {count} days', 1),
-    (N'period.stateInProjects', N'en', N'{state} in {count} of {total} projects', 1)
+    (N'period.stateInProjects', N'en', N'{state} in {count} of {total} {total|project|projects}', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

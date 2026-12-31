@@ -110,7 +110,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'tableChat.tooLong', N'en', N'The message is longer than {max} characters.', 1),
     (N'tableChat.mentionList', N'en', N'Mention suggestions', 1),
     (N'tableChat.readOnly', N'en', N'You can read this discussion but cannot write in it.', 1),
-    (N'tableChat.badgeLabel', N'en', N'Open discussion: {total} messages, {unread} new', 1),
+    (N'tableChat.badgeLabel', N'en', N'Open discussion: {total} {total|message|messages}, {unread} new', 1),
     (N'tableChat.badgeNew', N'en', N'{total} · {unread} new', 1),
     (N'tableChat.tasksTitle', N'en', N'You were mentioned', 1),
     (N'tableChat.taskLine', N'en', N'{author} · {table} · {period}', 1),

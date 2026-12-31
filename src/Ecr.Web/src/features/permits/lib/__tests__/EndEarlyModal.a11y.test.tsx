@@ -1,6 +1,6 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen } from '@testing-library/react';
-import { Catalog, Shell, Themes } from '@/test/__tests__/a11yFixtures';
+import { catalogText, Shell, Themes } from '@/test/__tests__/a11yFixtures';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { EndEarlyModal } from '../EndEarlyModal';
 
@@ -10,10 +10,7 @@ import { EndEarlyModal } from '../EndEarlyModal';
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 
 afterEach(cleanup);

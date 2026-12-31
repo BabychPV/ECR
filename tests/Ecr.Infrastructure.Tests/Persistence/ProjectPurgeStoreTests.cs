@@ -219,8 +219,7 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
 
     /// <remarks>
     /// ✎ R3 C2-b: мапа подій на ВЛАСНОМУ документі — у <c>EventMaps</c>, не в «залежних інших проєктів».
-    /// ✎ R3 C2-g: проєкт із кодом золотих тестів HSE400 — попередження <c>hse400Tools</c> (не блок).
-    /// Мутації: повернути мапи в <c>Dependants</c> — червоніє; прибрати попередження — червоніє.
+    /// Мутація: повернути мапи в <c>Dependants</c> — червоніє.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage6)]
@@ -242,8 +241,6 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
         await db.Database.ExecuteSqlAsync(
             $"INSERT INTO ext.SourceEventMap (SourceEntityId, DocumentId, TableDefId, VolumeMode, IsActive) VALUES ({entity.Id}, {a.DocumentId}, {a.TableDefId}, 0, 1)");
 
-        // ⚠ Попередження GOLD перевіряє PurgeProjectTests (ProjectPurgeWarnings.For): у спільній тестовій базі код HSE400_GOLD
-        // уже зайнятий іншими тестами (UQ_Project_Code), тож тут — лише те, що звичайний проєкт попередження не має.
         var facts = await Store(db, EmptyGraph()).ReadFactsAsync(a.ProjectId, lockForDelete: false, CancellationToken.None);
 
         var map = Assert.Single(facts!.EventMaps);
@@ -253,6 +250,27 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
         Assert.Equal(Ecr.Application.Projects.PurgeProjectHandler.EventMapKey, Ecr.Application.Projects.PurgeProjectHandler.BlockerKey(facts));
 
         await db.Database.ExecuteSqlAsync($"DELETE FROM ext.SourceEventMap WHERE DocumentId = {a.DocumentId}");
+    }
+
+    /// <summary>The warning is about the project's own mark, whatever its template and code are; an ordinary project has none.</summary>
+    /// <remarks>Mutation: tie the warning to a code of a template, or name one in it - red.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_project_of_any_template_kept_for_tools_or_tests_has_the_warning()
+    {
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var kept = await builder.BuildAsync(columnCount: 1, rowCount: 1);
+        var ordinary = await builder.BuildAsync(columnCount: 1, rowCount: 1);
+
+        await using var db = builder.CreateContext();
+        await db.Projects.Where(p => p.Id == kept.ProjectId).ExecuteUpdateAsync(s => s.SetProperty(p => p.ExcludeFromSources, true));
+
+        var facts = await Store(db, EmptyGraph()).ReadFactsAsync(kept.ProjectId, lockForDelete: false, CancellationToken.None);
+        Assert.Equal(["keptForTools"], facts!.Warnings);
+
+        var other = await Store(db, EmptyGraph()).ReadFactsAsync(ordinary.ProjectId, lockForDelete: false, CancellationToken.None);
+        Assert.Empty(other!.Warnings);
     }
 
     private sealed class JobRow

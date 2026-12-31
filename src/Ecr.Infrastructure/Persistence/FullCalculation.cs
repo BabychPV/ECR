@@ -136,6 +136,16 @@ internal static class FullCalculation
            """;
 
     /// <summary>
+    /// SQL condition: the change is named only because a number was kept for an approved later month (<see cref="NumbersSince.BeforeKept"/>). Without that
+    /// number the run vouches for every sheet of the month up to it.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    /// <param name="at">Moment of the change as it is written in the statement.</param>
+    public static string OnlyForKept(string run, string at)
+        => $"{at} <= TRY_CONVERT(datetime2(3), JSON_VALUE(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1 THEN {run}.ModulesProfileJson END, "
+           + $"'$.{NumbersSince.ProfileKey}.{NumbersSince.BeforeKeptKey}'), 126)";
+
+    /// <summary>
     /// SQL expression: when the sheet was calculated before a month of the approved sheet was approved (<see cref="NumbersBeforeApproval"/>), <c>NULL</c> -
     /// the run has not taken it over. A part of the record that is no object is left out, as <see cref="NumbersBeforeApproval.Read"/> does.
     /// </summary>
@@ -158,12 +168,16 @@ internal static class FullCalculation
     /// <param name="run">As in <see cref="Since"/>.</param>
     public static string IsKnownFull(string run) => $"{run}.FullAsOfUtc = {run}.StartedAt";
 
-    /// <summary>Strict, in memory: this very run calculated the whole month and took nothing over from an older one; unknown is <c>false</c>.</summary>
+    /// <summary>
+    /// Strict, in memory: this very run calculated the whole month and took nothing over from an older one; unknown is <c>false</c>. A number it kept for an
+    /// approved month (<see cref="NumbersSince.Kept"/>) is no reason to calculate again: the next run would keep it too.
+    /// </summary>
     /// <param name="startedAt">Start of the run.</param>
     /// <param name="fullAsOf">Since when it vouches for the month, as stored.</param>
     /// <param name="profileJson">Its profile.</param>
     public static bool ByItself(DateTime startedAt, DateTime? fullAsOf, string? profileJson)
-        => fullAsOf == startedAt && ModuleProfile.ReadInputsScope(profileJson) == ModuleProfile.DocumentInputsScope;
+        => ModuleProfile.ReadInputsScope(profileJson) == ModuleProfile.DocumentInputsScope
+           && (fullAsOf == startedAt || NumbersSince.Read(profileJson)?.Kept == true);
 
     /// <summary>
     /// In memory: this run calculated every open sheet of the month, or what it recorded says the others held every change up to it. ⚠ Says nothing

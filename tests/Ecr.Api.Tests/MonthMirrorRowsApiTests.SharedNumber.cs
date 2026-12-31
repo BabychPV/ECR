@@ -7,6 +7,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
@@ -250,11 +251,13 @@ public abstract partial class MonthMirrorTestsBase
     /// <param name="collected">What changes later is a collected value and not a typed one.</param>
     /// <param name="text">Another formula, from the text of the months and that of the number of entries of the registry.</param>
     /// <param name="stored">The number January has already, before anything is typed.</param>
+    /// <param name="layout">Layout of the template version.</param>
+    /// <param name="setting"><c>Collection:MonthColumnRouting</c>: without it only a year template keeps the number once a year.</param>
     /// <param name="changedAfterSubmission">January is submitted, not approved, and its number changes after that: the sheet says so.</param>
     private protected Task OnSharedNumberAsync(
         int[] approved, bool total, int expected, bool registry, Func<Scenario, EcrApiFactory, HttpClient, YearlyPage, Task> change,
         bool factor = false, bool? marks = null, bool collected = false, Func<string, string, string>? text = null, decimal? stored = null,
-        bool changedAfterSubmission = false)
+        bool changedAfterSubmission = false, TemplateLayout layout = TemplateLayout.YearWithMonthColumns, bool setting = false)
         => OnYearlyPageAsync(
             [],
             async (s, app, client, page) =>
@@ -368,7 +371,8 @@ public abstract partial class MonthMirrorTestsBase
                 db.RolePermissions.AddRange(
                     new RolePermission(role, "Registry.View"), new RolePermission(role, "Registry.EditData"), new RolePermission(role, "Calculation.Recalculate"));
                 await db.SaveChangesAsync().ConfigureAwait(false);
-            });
+            },
+            layout: layout, setting: setting);
 
     private protected static async Task CollectAsync(EcrApiFactory app, YearlyPage page, string alias, decimal value)
     {

@@ -105,10 +105,7 @@ internal static class OutdatedYearResults
     public static readonly string ListSql = $"""
         SELECT a.DocumentId, x.j, s.TemplateVersionId, i.Id, CAST(0 AS bigint), 0, c.Code, CAST(0 AS bit), a.PeriodKey, t.Id, t.Code, c.Id, c.Code, b.MethodologyId,
                (SELECT m.Code FROM calc.Methodology m WHERE m.Id = b.MethodologyId), shown.firstRow, shown.n, ISNULL(a.ApprovedAt, a.SubmittedAt), mark.since
-        FROM (SELECT d.Id AS d, d.ProjectId AS j
-              FROM (SELECT DISTINCT CAST(k.value AS bigint) AS id FROM OPENJSON(@lateDocuments) k) w
-              JOIN doc.Document d ON d.Id = w.id) x
-        {ApprovalsSql}
+        {LateRowYearResults.FromApprovedSheetsSql}
         {ColumnsSql}
         """;
 

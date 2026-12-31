@@ -2,7 +2,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { PermitBindingPage } from '@/pages/admin/PermitBindingPage';
 import { PermitBindingsPage } from '@/pages/admin/PermitBindingsPage';
-import { Catalog, RouteShell, Shell, Themes } from '@/test/__tests__/a11yFixtures';
+import { Catalog, catalogText, RouteShell, Shell, Themes } from '@/test/__tests__/a11yFixtures';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
 import { binding, envelope, json, template, version } from './bindingsFixture';
 
@@ -13,10 +13,7 @@ import { binding, envelope, json, template, version } from './bindingsFixture';
 // ⛔ `Catalog` читається під час виклику `t`, а не в фабриці: див. `PermitDefTable.a11y.test.tsx`.
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 vi.mock('@/shared/session/useSession', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/session/useSession')>()),
@@ -66,7 +63,7 @@ describe('Прив’язки аркушів — доступність', { time
         </Shell>,
       );
       await screen.findByRole('link', { name: 'TBL_B1' });
-      await screen.findByText(/Checked 1 of 1 templates/);
+      await screen.findByText(/Checked 1 of 1 template \(/);
 
       expect(container.textContent).not.toContain('⟦');
       const violations = await findViolations(container);

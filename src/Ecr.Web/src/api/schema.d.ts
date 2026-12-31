@@ -15392,7 +15392,10 @@ export interface paths {
         /** Логічне видалення потоку з усіма версіями. */
         delete: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description `contentVersion` of the stream (F418): changed by someone else since - `409 ECR-REG-4093`. Without it what was changed is deleted too. */
+                    baseVersion?: string;
+                };
                 header?: never;
                 path: {
                     /** @description Запис потоку. */
@@ -15726,7 +15729,10 @@ export interface paths {
         /** Видалення версії (попередня продовжується на її вікно). */
         delete: {
             parameters: {
-                query?: never;
+                query?: {
+                    /** @description `version` of the composition (F418): changed by someone else since - `409 ECR-REG-4093`. Without it what was changed is deleted too. */
+                    baseVersion?: string;
+                };
                 header?: never;
                 path: {
                     /** @description Версія. */
@@ -51939,11 +51945,15 @@ export interface components {
         GasCaseDto: {
             /** @description Назва кейсу. */
             name: string;
+            /** @description Version of the case with all of these, for renaming it (F418). */
+            version?: null | string;
             /** @description Версії за датою дії. */
             versions: components["schemas"]["GasVersionDto"][];
         };
         /** @description Перейменування кейсу (усіх його версій). */
         GasCaseRenameRequest: {
+            /** @description `version` of the case (F418): changed since - `409 ECR-REG-4093 gasCaseChanged`. Without it the last save wins. */
+            baseVersion?: null | string;
             /** @description Поточна назва. */
             from: string;
             /** @description Нова назва. */
@@ -52007,6 +52017,8 @@ export interface components {
             canEdit: boolean;
             /** @description Кейси. */
             cases: components["schemas"]["GasCaseDto"][];
+            /** @description Version of the stream with everything below it, for deleting it (F418). */
+            contentVersion?: null | string;
             /**
              * Format: int32
              * @description Група.
@@ -52036,6 +52048,8 @@ export interface components {
              * @description Id потоку.
              */
             streamId: number;
+            /** @description Version of the attributes, for changing them (F418). */
+            version?: null | string;
         };
         /** @description Перелік потоків. */
         GasStreamListDto: {
@@ -52106,6 +52120,8 @@ export interface components {
         };
         /** @description Атрибути потоку. */
         GasStreamRequest: {
+            /** @description `version` of the stream (F418): changed since - `409 ECR-REG-4093 gasStreamChanged`. Without it the last save wins. */
+            baseVersion?: null | string;
             /**
              * Format: int32
              * @description Група.
@@ -52232,6 +52248,8 @@ export interface components {
              * @description Кінець (виключно); `null` — чинна.
              */
             validTo: null | string;
+            /** @description Version of this composition, for changing and deleting it (F418). */
+            version?: null | string;
             /**
              * Format: decimal
              * @description Стисливість.
@@ -52240,6 +52258,8 @@ export interface components {
         };
         /** @description Зміна версії. */
         GasVersionUpdateRequest: {
+            /** @description `version` of the composition (F418): changed since - `409 ECR-REG-4093 gasVersionChanged`. Without it the last save wins. */
+            baseVersion?: null | string;
             /** @description Компоненти (повний склад версії). */
             components: components["schemas"]["GasComponentValue"][];
             /**
@@ -60339,8 +60359,9 @@ export interface components {
             /** @description `true` — вибірка вперлась у стелю, реальних документів більше. */
             truncated: boolean;
         };
-        /** @description What a preview shows. */
+        /** @description What a preview shows. `BaseVersion` goes back with the apply: it says which stored rows the person has seen (F418). */
         RegistryImportPreview: {
+            baseVersion?: null | string;
             canApply: boolean;
             diff: components["schemas"]["ImportDiffCounts"];
             /** Format: int32 */

@@ -79,7 +79,7 @@ describe('Дані довідника: табличний редактор', () 
     await screen.findByRole('grid');
 
     await editText(0, 2, '50.5');
-    expect(await screen.findByText(/1 unsaved changes/)).toBeDefined();
+    expect(await screen.findByText(/1 unsaved change(?!s)/)).toBeDefined();
 
     fireEvent.keyDown(window, { key: 's', ctrlKey: true });
 
@@ -157,7 +157,7 @@ describe('Дані довідника: табличний редактор', () 
       expect(cell(0, 2).getAttribute('aria-invalid')).toBe('true');
     });
     expect(cell(0, 2).getAttribute('title')).toBe('Use a dot, not a comma, as the decimal separator.');
-    expect(screen.getByRole('button', { name: /Save 1 changes/ }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: /Save 1 change$/ }).hasAttribute('disabled')).toBe(true);
   });
 
   it('помилка dryRun лягає в свою комірку, а не на весь рядок', async () => {
@@ -188,7 +188,7 @@ describe('Дані довідника: табличний редактор', () 
       { timeout: 3000 },
     );
     expect(cell(0, 1).getAttribute('aria-invalid')).toBeNull();
-    expect(await screen.findByText(/1 errors, 0 warnings/, {}, { timeout: 3000 })).toBeDefined();
+    expect(await screen.findByText(/1 error, 0 warnings/, {}, { timeout: 3000 })).toBeDefined();
   });
 
   it('дубль ключа в сітці видно одразу, і він блокує збереження', async () => {
@@ -199,7 +199,7 @@ describe('Дані довідника: табличний редактор', () 
 
     const notes = await screen.findAllByText(/Same key PK as row/);
     expect(notes).toHaveLength(2);
-    expect(screen.getByRole('button', { name: /Save 1 changes/ }).hasAttribute('disabled')).toBe(true);
+    expect(screen.getByRole('button', { name: /Save 1 change$/ }).hasAttribute('disabled')).toBe(true);
   });
 
   it('вставка блоку з Excel за край таблиці додає нові рядки', async () => {
@@ -317,7 +317,7 @@ describe('Дані довідника: табличний редактор', () 
     act(() => cell(0, 0).focus());
     fireEvent.paste(grid, { clipboardData: { getData: () => 'S162\tAutumn\n' } });
 
-    expect(await screen.findByText('1 pasted cells could not be matched and were left unchanged.')).toBeDefined();
+    expect(await screen.findByText('1 pasted cell could not be matched and was left unchanged.')).toBeDefined();
     expect(within(cell(0, 1)).getByText('Autumn')).toBeDefined();
     window.removeEventListener('unhandledrejection', unhandled);
     expect(unhandled).not.toHaveBeenCalled();
@@ -338,7 +338,7 @@ describe('Дані довідника: табличний редактор', () 
     fireEvent.paste(grid, { clipboardData: { getData: () => `${pasted}\n` } });
 
     if (shown === null) {
-      expect(await screen.findByText('1 pasted cells could not be matched and were left unchanged.')).toBeDefined();
+      expect(await screen.findByText('1 pasted cell could not be matched and was left unchanged.')).toBeDefined();
       expect(cell(0, 3).textContent).toBe('');
     } else {
       expect(await within(cell(0, 3)).findByText(shown)).toBeDefined();
@@ -372,7 +372,7 @@ describe('Дані довідника: табличний редактор', () 
     it('says that only a part was searched, not that there is no match', async () => {
       await pasteStream(partOf());
 
-      const banner = await screen.findByText(/pasted cells/);
+      const banner = await screen.findByText(/pasted cells?\b/);
       expect(banner.textContent).toContain('5,000 of 6,000 shown.');
       expect(banner.textContent).toContain('S16');
       expect(banner.textContent).not.toContain('could not be matched');
@@ -383,14 +383,14 @@ describe('Дані довідника: табличний редактор', () 
       await pasteStream(partOf({ page: 3, code: 'X1', display: 'S16' }));
 
       expect(cell(0, 0).textContent).toContain('1D-2 · HP Separator Gas');
-      expect((await screen.findByText(/pasted cells/)).textContent).toContain('5,000 of 6,000 shown.');
+      expect((await screen.findByText(/pasted cells?\b/)).textContent).toContain('5,000 of 6,000 shown.');
     });
 
     it('takes an equal code of the part: a code is unique in its registry', async () => {
       await pasteStream(partOf({ page: 3, code: 'S16', display: 'Gas 16' }));
 
       expect(await within(cell(0, 0)).findByText('Gas 16 (S16)')).toBeDefined();
-      expect(screen.queryByText(/pasted cells/)).toBeNull();
+      expect(screen.queryByText(/pasted cells?\b/)).toBeNull();
     });
   });
 

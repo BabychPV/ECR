@@ -18286,6 +18286,13 @@
             "description": "Назва кейсу.",
             "type": "string"
           },
+          "version": {
+            "description": "Version of the case with all of these, for renaming it (F418).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "versions": {
             "description": "Версії за датою дії.",
             "items": {
@@ -18303,6 +18310,13 @@
       "GasCaseRenameRequest": {
         "description": "Перейменування кейсу (усіх його версій).",
         "properties": {
+          "baseVersion": {
+            "description": "`version` of the case (F418): changed since - `409 ECR-REG-4093 gasCaseChanged`. Without it the last save wins.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "from": {
             "description": "Поточна назва.",
             "type": "string"
@@ -18475,6 +18489,13 @@
             },
             "type": "array"
           },
+          "contentVersion": {
+            "description": "Version of the stream with everything below it, for deleting it (F418).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "group": {
             "description": "Група.",
             "format": "int32",
@@ -18526,6 +18547,13 @@
             "description": "Id потоку.",
             "format": "int32",
             "type": "integer"
+          },
+          "version": {
+            "description": "Version of the attributes, for changing them (F418).",
+            "type": [
+              "null",
+              "string"
+            ]
           }
         },
         "required": [
@@ -18682,6 +18710,13 @@
       "GasStreamRequest": {
         "description": "Атрибути потоку.",
         "properties": {
+          "baseVersion": {
+            "description": "`version` of the stream (F418): changed since - `409 ECR-REG-4093 gasStreamChanged`. Without it the last save wins.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "group": {
             "description": "Група.",
             "format": "int32",
@@ -18934,6 +18969,13 @@
               "string"
             ]
           },
+          "version": {
+            "description": "Version of this composition, for changing and deleting it (F418).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "z": {
             "description": "Стисливість.",
             "format": "decimal",
@@ -18965,6 +19007,13 @@
       "GasVersionUpdateRequest": {
         "description": "Зміна версії.",
         "properties": {
+          "baseVersion": {
+            "description": "`version` of the composition (F418): changed since - `409 ECR-REG-4093 gasVersionChanged`. Without it the last save wins.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "components": {
             "description": "Компоненти (повний склад версії).",
             "items": {
@@ -35784,8 +35833,14 @@
         "type": "object"
       },
       "RegistryImportPreview": {
-        "description": "What a preview shows.",
+        "description": "What a preview shows. `BaseVersion` goes back with the apply: it says which stored rows the person has seen (F418).",
         "properties": {
+          "baseVersion": {
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "canApply": {
             "type": "boolean"
           },
@@ -77124,6 +77179,14 @@
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": "integer"
             }
+          },
+          {
+            "description": "`contentVersion` of the stream (F418): changed by someone else since - `409 ECR-REG-4093`. Without it what was changed is deleted too.",
+            "in": "query",
+            "name": "baseVersion",
+            "schema": {
+              "type": "string"
+            }
           }
         ],
         "responses": {
@@ -77737,6 +77800,14 @@
               "format": "int64",
               "pattern": "^-?(?:0|[1-9]\\d*)$",
               "type": "integer"
+            }
+          },
+          {
+            "description": "`version` of the composition (F418): changed by someone else since - `409 ECR-REG-4093`. Without it what was changed is deleted too.",
+            "in": "query",
+            "name": "baseVersion",
+            "schema": {
+              "type": "string"
             }
           }
         ],

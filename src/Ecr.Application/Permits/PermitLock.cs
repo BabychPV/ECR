@@ -23,6 +23,35 @@ internal static class PermitLock
         await rows.LockEntriesAsync([permitId], ct).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// The same with the tables of the permit, for a change that writes into them too (F418). All definitions in the order of their numbers, whoever
+    /// takes several of them: a renewal, a deletion, an import of the limits and a publication of the type then wait in one line.
+    /// </summary>
+    /// <param name="registries">Registries.</param>
+    /// <param name="rows">Records.</param>
+    /// <param name="view">Type with its tables.</param>
+    /// <param name="permitId">Permit.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="Errors.ConcurrencyConflictException">A registry was changed after it was read.</exception>
+    public static async Task TakeWithTablesAsync(IRegistryStore registries, IRegistryRowsQuery rows, PermitTypeView view, long permitId, CancellationToken ct)
+    {
+        await DefinitionsAsync(registries, [view.Header, .. view.Tables.Select(t => t.Def)], ct).ConfigureAwait(false);
+        await rows.LockEntriesAsync([permitId], ct).ConfigureAwait(false);
+    }
+
+    /// <summary>Takes several definitions in the order of their numbers.</summary>
+    /// <param name="registries">Registries.</param>
+    /// <param name="definitions">Definitions.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="Errors.ConcurrencyConflictException">A registry was changed after it was read.</exception>
+    public static async Task DefinitionsAsync(IRegistryStore registries, IEnumerable<RegistryDef> definitions, CancellationToken ct)
+    {
+        foreach (var definition in definitions.DistinctBy(d => d.Id).OrderBy(d => d.Id))
+        {
+            await DefinitionAsync(registries, definition, ct).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>Takes the definition alone: a new permit has no record yet.</summary>
     /// <param name="registries">Registries.</param>
     /// <param name="header">Registry of the permits.</param>

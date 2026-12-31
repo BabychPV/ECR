@@ -130,7 +130,7 @@ test('registryValueReaders: the table of records asks about a value that is read
     await input.press('Enter');
     await expect(cellOf(to)).toBeVisible();
   };
-  const save = page.getByRole('button', { name: 'Save 1 changes', exact: true });
+  const save = page.getByRole('button', { name: 'Save 1 change', exact: true });
   await expect(cellOf('North pump')).toBeVisible({ timeout: 60_000 });
 
   await change('first note', 'second note');

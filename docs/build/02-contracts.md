@@ -3001,7 +3001,7 @@ public interface IDocumentDeletionStore
 є документи-споживачі інших проєктів), `purgeHasEventMap` (✎ R3: мапи подій джерела на ВЛАСНИХ документах — прибрати в
 Sources), `purgeConcurrentChange` (FK 547 — у проєкті з'явився рядок, якого немає у фактах; відкат). Задачі документів
 проєкту в `itg.JobProgress` скасовуються (Queued → Cancelled, Running → `CancelRequestedAt`); у журнал — затверджені місяці,
-видалені без повернення, і кількість скасованих задач; `warnings` (`hse400Tools` для HSE400_GOLD) не блокують. `aud.*` не
+видалені без повернення, і кількість скасованих задач; `warnings` (`keptForTools` для проєкту з `ExcludeFromSources`, хоч би який шаблон) не блокують. `aud.*` не
 чіпається.
 
 ✎ project-window (етап 4, §7.8; рішення 16-B). Разом із проєктом видаляються дані НЕдовідкових потоків розрахунку за
@@ -6726,6 +6726,14 @@ public sealed class NotFoundException(string errorCode, string message)
 > полем форми `baseVersions`: рядок, чий запис хтось змінив, створив чи видалив після перевірки, не пишеться й названий у `conflicts`, решта
 > пишеться. Без поля — як раніше. Синхронізація так само лишає змінений тим часом запис і називає його в журналі запуску
 > (`err.ECR-REG-4093.syncEntryChanged`).
+>
+> ✎ 2026-12-31 (F418): the gas composition and the import of emission limits do the same. `GET /gas-composition/streams/{id}` gives `version` (attributes) and
+> `contentVersion` (the stream with everything below it), and a `version` for each case and each composition. `PUT` takes it back as `baseVersion` in the body,
+> `DELETE …/streams/{id}` (`contentVersion`) and `DELETE …/versions/{versionId}` as `?baseVersion=`: changed since - `409 ECR-REG-4093` `gasStreamChanged`
+> (`stream`), `gasCaseChanged` (`caseName`), `gasVersionChanged` (`caseName`, `from`), nothing is written. The preview of an import gives `baseVersion`, the
+> apply takes it in `request`: rows it replaces that were changed, created or deleted since are named, `409 ECR-REG-4093 importRowsReplaced` (`count`, `keys`:
+> the first 20), nothing is written. Renaming a case whose name is not in the stream (renamed or deleted since) - `404 ECR-REG-0404 gasCompositionCase`
+> (`caseName`). Without `baseVersion` the last save wins, as before; the import still refuses a change made while it is being applied.
 
 > ✎ 2026-09-21: `GET /sources/{id}/mapping/preview` — `fields[].isActive`
 > (обов'язкове; `false` — мапінг призупинений, `BE-27`, і його точки адрес не

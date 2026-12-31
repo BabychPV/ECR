@@ -29,7 +29,7 @@ public sealed partial class DocumentIssueProcedureTests(SqlServerFixture sql)
         CheckIssueCounts.EmptyRequiredInputRule, CheckIssueCounts.EmptyRequiredCellRule, ValidationMessageTemplates.UnitMore,
         FormulaErrorIssues.RuleCode, SheetMonthState.OutdatedRuleCode, CalculationIssue.YearResultHeldKind, CalculationIssue.CompositionSumKind,
         CalculationIssue.StepErrorKind, CalculationIssue.MissingInputsKind, CalculationIssue.CategoryRuleRejectedKind,
-        CalculationIssue.NoMatchingRuleKind, CalculationIssue.RowInactiveKind, ICalculationIssueStore.YearResultOutdated,
+        CalculationIssue.NoMatchingRuleKind, CalculationIssue.RowInactiveKind, CalculationIssue.RegistryNoteKind, ICalculationIssueStore.YearResultOutdated,
         ICalculationIssueStore.YearResultMissing, FormulaError.ErrorKind, FormulaError.ApprovedCode, FormulaError.NotCalculatedCode,
         FormulaError.YearApprovedCode, CalculationRun.CurrentStatus,
     ];

@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { DocumentTableDto } from '@/api/types';
 import { queryKeys } from '@/api/queryKeys';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { catalogText } from '@/test/__tests__/a11yFixtures';
 import { testTheme } from '@/test/render';
 import { deleteMessage, editMessage, getMentionCandidates, getMessages, markRead, postMessage, useMentionCandidates } from '../api';
 import { chatKey, parseChatKey } from '../chatKey';
@@ -22,10 +22,7 @@ import { FakeChatServer } from './fakeChatServer';
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 vi.mock('@/shared/session/useSession', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/session/useSession')>()),
@@ -202,10 +199,10 @@ describe('badge counters are matched by the summary key', () => {
     );
 
     expect(screen.getByTestId('orig').querySelector('[data-chat-badge]')?.getAttribute('aria-label')).toBe(
-      (Catalog['tableChat.badgeLabel'] ?? '').replace('{total}', '3').replace('{unread}', '1'),
+      catalogText('tableChat.badgeLabel', { total: 3, unread: 1 }),
     );
     expect(screen.getByTestId('copy').querySelector('[data-chat-badge]')?.getAttribute('aria-label')).toBe(
-      (Catalog['tableChat.badgeLabel'] ?? '').replace('{total}', '12').replace('{unread}', '5'),
+      catalogText('tableChat.badgeLabel', { total: 12, unread: 5 }),
     );
   });
 

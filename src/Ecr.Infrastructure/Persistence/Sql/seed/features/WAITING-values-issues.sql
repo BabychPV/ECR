@@ -12,7 +12,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'issues.waiting.whyClosed', N'en', N'{month} is closed for edits: its period has to be opened first, then the period is reopened and the values are written. Or leave the approved ones.', 1),
     (N'issues.waiting.askApprover', N'en', N'Ask the person who approves these sheets.', 1),
     (N'issues.waiting.alsoOtherSheet', N'en', N'A period of a sheet you have no access to holds them back too. Ask the person who approves the document.', 1),
-    (N'issues.waiting.leaveAll', N'en', N'"Leave as approved" is about all {count} values, also those not shown here.', 1),
+    (N'issues.waiting.leaveAll', N'en', N'"Leave as approved" is about all {count} {count|value|values}, also those not shown here.', 1),
     (N'workflow.eventAction.WaitingValuesDecided', N'en', N'Decision about values of the source', 1),
     (N'workflow.sourceRefreshed.leftAsApproved', N'en', N'The approved values stay; values of the source not taken: {count}', 1),
     (N'workflow.sourceRefreshed.leftTakenBack', N'en', N'The values of the source are shown as an issue again: {count}', 1),

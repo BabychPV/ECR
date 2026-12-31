@@ -131,7 +131,7 @@ public sealed partial class SeedTextUpdateTests
 
     /// <summary>A text on the screen does not name one source template: any template can be a source.</summary>
     /// <remarks>
-    /// Exception: the purge warning is about the tools of that very template. Mutation: put the code back into any text - red.
+    /// No exception, the warning before a project is deleted included. Mutation: put the code back into any text - red.
     /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -141,7 +141,7 @@ public sealed partial class SeedTextUpdateTests
     {
         var named = CatalogRows(SeedSql.Text)
             .Where(r => r.Value.Contains("HSE400", StringComparison.OrdinalIgnoreCase)
-                        && r.Key.Item1 != "projects.purge.warning.hse400Tools")
+                        || (r.Key.Item1.StartsWith("projects.purge.", StringComparison.Ordinal) && r.Value.Contains("tools/", StringComparison.OrdinalIgnoreCase)))
             .Select(r => $"  {r.Key.Item1} ({r.Key.Item2}): {r.Value}")
             .ToList();
 

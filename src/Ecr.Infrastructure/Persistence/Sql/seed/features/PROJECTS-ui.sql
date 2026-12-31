@@ -246,7 +246,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'documents.strip.current', N'en', N'Ringed box = current period', 1),
     (N'projects.lifecycle.delete', N'en', N'Delete draft project…', 1),
     (N'projects.lifecycle.delete.desc', N'en', N'Remove a draft project that has no documents. This cannot be undone; an audit entry is written.', 1),
-    (N'projects.lifecycle.delete.notAllowed', N'en', N'Only draft projects without documents can be deleted (this one: {status}, {count} documents)', 1),
+    (N'projects.lifecycle.delete.notAllowed', N'en', N'Only draft projects without documents can be deleted (this one: {status}, {count} {count|document|documents})', 1),
     (N'projects.delete.title', N'en', N'Delete {code}?', 1),
     (N'projects.delete.consequence', N'en', N'The project {code} and its settings are removed for good. This cannot be undone.', 1),
     (N'projects.delete.noData', N'en', N'It has no documents, so no report data is lost.', 1),

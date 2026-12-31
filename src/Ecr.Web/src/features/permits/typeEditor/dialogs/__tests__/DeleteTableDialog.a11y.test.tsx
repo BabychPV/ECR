@@ -1,7 +1,7 @@
 import type { JSX } from 'react';
 import { describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
-import { Catalog, Shell, Themes } from '@/test/__tests__/a11yFixtures';
+import { catalogText, Shell, Themes } from '@/test/__tests__/a11yFixtures';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
 import * as typesApi from '../../../api/typesApi';
 import { draftOf } from '../../draftModel';
@@ -14,10 +14,7 @@ import { DeleteTableDialog } from '../DeleteTableDialog';
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 vi.mock('@/features/permits/api/typesApi', () => ({ getPermitTypeUsage: vi.fn() }));
 

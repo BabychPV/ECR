@@ -130,8 +130,8 @@ describe('PermitsPage: дані', () => {
     expect(first.textContent).toContain('permits.list.rowsMany {"rows":43,"tables":2}');
     expect(first.textContent).not.toContain('permits.list.readByMany');
     expect(within(first).getAllByRole('cell')[4]?.textContent).toBe('12');
-    // Ніде не використаний дозвіл — порожня клітинка, а не «0» (D15-06).
-    expect(within(bodyRows()[1]!).getAllByRole('cell')[4]?.textContent).toBe('');
+    // The server has counted and found none: that is a 0 (F412). Empty means that the number was not given (D15-06).
+    expect(within(bodyRows()[1]!).getAllByRole('cell')[4]?.textContent).toBe('0');
     expect(first.textContent).toContain('permits.list.endsIn {"days":40}');
     expect(first.textContent).toContain('permits.state.Active');
 

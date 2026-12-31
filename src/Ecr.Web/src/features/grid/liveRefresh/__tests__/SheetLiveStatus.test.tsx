@@ -5,7 +5,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider, useQuery } from '@tanstack/react-query';
 import type { DocumentTableDto } from '@/api/types';
 import { useStatusStale } from '@/features/workflow/statusStale';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { Catalog, catalogText } from '@/test/__tests__/a11yFixtures';
 import { useSheetLiveRefresh } from '../SheetLiveRefresh';
 import { seenApprovalRevision, forgetApprovalRevision } from '@/features/workflow/approvalRevision';
 import { MemoryRouter } from 'react-router-dom';
@@ -23,10 +23,7 @@ beforeAll(async () => { await Promise.all([import('../SheetLivePart'), import('.
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 
 const Period = 202610;

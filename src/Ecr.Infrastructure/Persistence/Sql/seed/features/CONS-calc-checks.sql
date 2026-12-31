@@ -122,7 +122,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'consistency.checks.skipped', N'en', N'Not run', 1),
     (N'consistency.checks.partial', N'en', N'Partly checked', 1),
     (N'consistency.checks.found', N'en', N'Findings: {count}', 1),
-    (N'consistency.emptyChecked', N'en', N'The last check ran {count} checks — no findings', 1),
+    (N'consistency.emptyChecked', N'en', N'The last check ran {count} {count|check|checks} — no findings', 1),
     (N'consistency.openDocument', N'en', N'Open document {documentId}, period {period}', 1),
     (N'consistency.openMethodology', N'en', N'Open methodology {methodology}', 1)
        ) AS v ([Key], Lang, Val, Scope)

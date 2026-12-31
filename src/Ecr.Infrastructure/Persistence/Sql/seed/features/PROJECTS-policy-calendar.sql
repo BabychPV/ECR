@@ -122,7 +122,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'periods.policyCalendar.lane.pillMonthly', N'en', N'monthly rule', 1),
     (N'periods.policyCalendar.lane.pillPeriodic', N'en', N'period rule', 1),
     (N'periods.policyCalendar.lane.pillYear', N'en', N'year window', 1),
-    (N'periods.policyCalendar.lane.showAll', N'en', N'Show all {count} periods', 1),
+    (N'periods.policyCalendar.lane.showAll', N'en', N'Show all {count} {count|period|periods}', 1),
     (N'periods.policyCalendar.lane.showFewer', N'en', N'Show fewer', 1),
     (N'periods.policyCalendar.legend', N'en', N'Legend', 1),
     (N'periods.policyCalendar.newPolicy', N'en', N'New policy', 1),

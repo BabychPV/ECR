@@ -32,7 +32,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'piWizard.sqlQuery', N'en', N'SQL query (SELECT only)', 1),
     (N'piWizard.sqlQueryHint', N'en', N'Example: SELECT * FROM [Master].[Category].[FlareEventFull_Manual_V] WHERE StartTime >= @PeriodStart AND StartTime < @PeriodEnd', 1),
     (N'piWizard.sqlCheck', N'en', N'Check and preview', 1),
-    (N'piWizard.sqlOk', N'en', N'Query works · {columns} columns', 1),
+    (N'piWizard.sqlOk', N'en', N'Query works · {columns} {columns|column|columns}', 1),
     (N'piWizard.whatItIs', N'en', N'What it is', 1),
     (N'piWizard.columnsCount', N'en', N'Columns', 1),
     (N'piWizard.attributesCount', N'en', N'Attributes', 1),
@@ -43,7 +43,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'piWizard.elementTemplateNote', N'en', N'Elements of this template become rows; on the next step choose which attributes to read.', 1),
     (N'piWizard.latestRows', N'en', N'5 latest rows from PI', 1),
     (N'piWizard.latestEvents', N'en', N'5 latest events from PI', 1),
-    (N'piWizard.previewMeta', N'en', N'{rows} rows in {seconds} s · columns: {columns} · next step — choose columns and their roles', 1),
+    (N'piWizard.previewMeta', N'en', N'{rows} {rows|row|rows} in {seconds} s · columns: {columns} · next step — choose columns and their roles', 1),
     (N'piWizard.previewNoRows', N'en', N'PI returned no rows for this window.', 1),
     (N'piWizard.moreColumns', N'en', N'+ {count} cols', 1),
     (N'piWizard.colName', N'en', N'Name', 1),
@@ -171,7 +171,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'piWizard.closeEntityStays', N'en', N'The collection entity {name} has already been created and stays in the connection. You can finish its setup later from the Sources page.', 1),
     (N'piWizard.closeStay', N'en', N'Keep editing', 1),
     (N'piWizard.closeLeave', N'en', N'Close', 1),
-    (N'piWizard.lookbackCapped', N'en', N'The schedule reads at most the last {days} days; earlier months are not read by the schedule.', 1)
+    (N'piWizard.lookbackCapped', N'en', N'The schedule reads at most the last {days} {days|day|days}; earlier months are not read by the schedule.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -261,7 +261,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'piWizard.latestRows', N'kz', N'PI-дан соңғы 5 жол'),
     (N'piWizard.latestEvents', N'ru', N'5 последних событий из PI'),
     (N'piWizard.latestEvents', N'kz', N'PI-дан соңғы 5 оқиға'),
-    (N'piWizard.previewMeta', N'ru', N'{rows} строк за {seconds} с · колонок: {columns} · следующий шаг — выбрать колонки и их роли'),
+    (N'piWizard.previewMeta', N'ru', N'{rows} {rows|строка|строки|строк} за {seconds} с · колонок: {columns} · следующий шаг — выбрать колонки и их роли'),
     (N'piWizard.previewMeta', N'kz', N'{rows} жол {seconds} с ішінде · бағандар: {columns} · келесі қадам — бағандар мен рөлдерді таңдау'),
     (N'piWizard.previewNoRows', N'ru', N'PI не вернул строк за это окно.'),
     (N'piWizard.previewNoRows', N'kz', N'PI бұл терезе үшін жол қайтармады.'),
@@ -517,7 +517,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'piWizard.closeStay', N'kz', N'Жалғастыру'),
     (N'piWizard.closeLeave', N'ru', N'Закрыть'),
     (N'piWizard.closeLeave', N'kz', N'Жабу'),
-    (N'piWizard.lookbackCapped', N'ru', N'Расписание читает не более последних {days} дней; более ранние месяцы расписание не читает.'),
+    (N'piWizard.lookbackCapped', N'ru', N'Расписание читает не более последних {days} {days|дня|дней|дней}; более ранние месяцы расписание не читает.'),
     (N'piWizard.lookbackCapped', N'kz', N'Кесте соңғы {days} күннен артық оқымайды; ертерек айларды кесте оқымайды.')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
