@@ -29,6 +29,15 @@ public sealed class NumbersSince
     /// <summary>Key of <see cref="Whole"/>.</summary>
     public const string WholeKey = "whole";
 
+    /// <summary>Key of <see cref="First"/>.</summary>
+    public const string FirstKey = "first";
+
+    /// <summary>Key in <see cref="First"/>: start of that run.</summary>
+    public const string FirstAtKey = "at";
+
+    /// <summary>Key in <see cref="First"/>: ids of the approvals (<c>wf.ApprovalState</c>) that kept a number made before a change of a registry.</summary>
+    public const string FirstHeldKey = "held";
+
     /// <summary>As exact as the start of a run in the database.</summary>
     private const string Format = "yyyy-MM-ddTHH:mm:ss.fff";
 
@@ -53,6 +62,31 @@ public sealed class NumbersSince
     /// </summary>
     public DateTime? Whole { get; }
 
+    /// <summary>
+    /// F406: which approved sheets the FIRST run of the month left behind a registry, as JSON (<see cref="FirstAtKey"/>, <see cref="FirstHeldKey"/>); <c>null</c> -
+    /// none, or not known. That run vouches for the month since the earliest such approval, and the moment says nothing of the other approved sheets.
+    /// Handed on until a run of the whole month.
+    /// </summary>
+    public string? First { get; private init; }
+
+    /// <summary>The same record, of the first run of the month.</summary>
+    /// <param name="first">Value of <see cref="First"/>.</param>
+    public NumbersSince WithFirst(string first)
+    {
+        var result = new NumbersSince(Document, Whole) { First = first };
+        foreach (var (sheet, at) in _sheets)
+        {
+            result._sheets[sheet] = at;
+        }
+
+        foreach (var (sheet, at) in _years)
+        {
+            result._years[sheet] = at;
+        }
+
+        return result;
+    }
+
     /// <summary>Start of the last run that calculated the formulas of the sheet; <c>null</c> - not known.</summary>
     /// <param name="sheetDefId">Sheet.</param>
     public DateTime? Of(int sheetDefId) => _sheets.TryGetValue(sheetDefId, out var at) ? at : Document;
@@ -76,7 +110,7 @@ public sealed class NumbersSince
     {
         ArgumentNullException.ThrowIfNull(leftOut);
         var before = AfterPart(previous);
-        var result = new NumbersSince(startedAt, startedAt);
+        var result = new NumbersSince(startedAt, startedAt) { First = before.First };
         foreach (var sheet in leftOut)
         {
             result._sheets[sheet] = before.Of(sheet);
@@ -94,7 +128,7 @@ public sealed class NumbersSince
     {
         var before = AfterPart(previous);
         var ofSheet = before.Of(sheetDefId);
-        var result = new NumbersSince(before.Document, ofSheet is null || ofSheet < before.Whole ? ofSheet : before.Whole);
+        var result = new NumbersSince(before.Document, ofSheet is null || ofSheet < before.Whole ? ofSheet : before.Whole) { First = before.First };
         foreach (var (sheet, at) in before._sheets)
         {
             result._sheets[sheet] = at;
@@ -140,6 +174,12 @@ public sealed class NumbersSince
             result[WholeKey] = Text(whole);
         }
 
+        if (First is { } first)
+        {
+            using var parsed = JsonDocument.Parse(first);
+            result[FirstKey] = parsed.RootElement.Clone();
+        }
+
         foreach (var (sheet, at) in _sheets)
         {
             result[sheet.ToString(CultureInfo.InvariantCulture)] = at is { } moment ? Text(moment) : false;
@@ -179,7 +219,10 @@ public sealed class NumbersSince
 
     private static NumbersSince Parse(JsonElement entries)
     {
-        var result = new NumbersSince(At(entries, DocumentKey), At(entries, WholeKey));
+        var result = new NumbersSince(At(entries, DocumentKey), At(entries, WholeKey))
+        {
+            First = entries.TryGetProperty(FirstKey, out var first) && first.ValueKind == JsonValueKind.Object ? first.GetRawText() : null,
+        };
         foreach (var entry in entries.EnumerateObject())
         {
             if (int.TryParse(entry.Name, NumberStyles.None, CultureInfo.InvariantCulture, out var sheet))

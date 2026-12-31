@@ -71,7 +71,7 @@ public sealed class DeletePermitHandler(
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
             // Під блокуванням запису: дозвіл могли активувати між читанням і видаленням.
-            await rows.LockEntriesAsync([permitId], innerCt).ConfigureAwait(false);
+            await PermitLock.TakeAsync(registries, rows, view.Header, permitId, innerCt).ConfigureAwait(false);
             var fresh = await reader.HeadersAsync(view, [permitId], innerCt).ConfigureAwait(false);
             if (fresh.Count == 0)
             {

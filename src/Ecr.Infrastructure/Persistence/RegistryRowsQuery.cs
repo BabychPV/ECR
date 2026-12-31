@@ -88,21 +88,19 @@ public sealed class RegistryRowsQuery(EcrDbContext db) : IRegistryRowsQuery
         }
 
         var json = System.Text.Json.JsonSerializer.Serialize(codes.Distinct(StringComparer.OrdinalIgnoreCase));
-        return await StampsOfAsync(
-            $"""
-             WITH wanted AS (
-                 SELECT e.Id, e.RowVer, e.PeriodStart
-                   FROM [dic].[RegistryEntry] AS e
-                  WHERE e.RegistryDefId = {registryDefId}
-                    AND e.Code IN (SELECT j.Code FROM OPENJSON({json}) WITH (Code nvarchar(400) '$') AS j))
-             SELECT CAST(x.Id AS bigint) AS Id, MAX(CAST(x.RowVer AS bigint)) AS Number, MAX(x.PeriodStart) AS SinceUtc
-               FROM (SELECT w.Id, w.RowVer, w.PeriodStart FROM wanted AS w
-                     UNION ALL
-                     SELECT v.RegistryEntryId, v.RowVer, v.PeriodStart
-                       FROM wanted AS w JOIN [dic].[RegistryValue] AS v ON v.RegistryEntryId = w.Id) AS x
-              GROUP BY x.Id
-             """,
-            ct).ConfigureAwait(false);
+        var rows = await db.Database.SqlQuery<StampRow>($"""
+            WITH wanted AS (
+                SELECT e.Id, e.RowVer, e.PeriodStart
+                  FROM [dic].[RegistryEntry] AS e
+                 WHERE e.RegistryDefId = {registryDefId} AND e.Code IN (SELECT j.Code FROM OPENJSON({json}) WITH (Code nvarchar(400) '$') AS j))
+            SELECT CAST(x.Id AS bigint) AS Id, MAX(CAST(x.RowVer AS bigint)) AS Number, MAX(x.PeriodStart) AS SinceUtc
+              FROM (SELECT w.Id, w.RowVer, w.PeriodStart FROM wanted AS w
+                    UNION ALL
+                    SELECT v.RegistryEntryId, v.RowVer, v.PeriodStart
+                      FROM wanted AS w JOIN [dic].[RegistryValue] AS v ON v.RegistryEntryId = w.Id) AS x
+             GROUP BY x.Id
+            """).ToListAsync(ct).ConfigureAwait(false);
+        return rows.ToDictionary(r => r.Id, r => new RegistryRowStamp(r.Number, DateTime.SpecifyKind(r.SinceUtc, DateTimeKind.Utc)));
     }
 
     /// <summary>The newest number and the newest start over the entry and its values.</summary>
@@ -113,44 +111,31 @@ public sealed class RegistryRowsQuery(EcrDbContext db) : IRegistryRowsQuery
     private async Task<Dictionary<long, RegistryRowStamp>> StampsAsync(List<long> ids, DateTime? asOfUtc, CancellationToken ct)
     {
         var json = System.Text.Json.JsonSerializer.Serialize(ids);
-        if (asOfUtc is not { } asOf)
-        {
-            return await StampsOfAsync(NowSql(json), ct).ConfigureAwait(false);
-        }
-
-        return await StampsOfAsync(
-            $"""
-               SELECT CAST(x.Id AS bigint) AS Id, MAX(CAST(x.RowVer AS bigint)) AS Number, MAX(x.PeriodStart) AS SinceUtc
-                 FROM (SELECT e.Id, e.RowVer, e.PeriodStart
-                         FROM [dic].[RegistryEntry] FOR SYSTEM_TIME AS OF {asOf} AS e
-                        WHERE e.Id IN (SELECT CAST(j.value AS int) FROM OPENJSON({json}) AS j)
-                       UNION ALL
-                       SELECT v.RegistryEntryId, v.RowVer, v.PeriodStart
-                         FROM [dic].[RegistryValue] FOR SYSTEM_TIME AS OF {asOf} AS v
-                        WHERE v.RegistryEntryId IN (SELECT CAST(j.value AS int) FROM OPENJSON({json}) AS j)) AS x
-                GROUP BY x.Id
-               HAVING COUNT(x.RowVer) = COUNT(*)
-               """,
-            ct).ConfigureAwait(false);
-    }
-
-    private static FormattableString NowSql(string json)
-        => $"""
-               SELECT CAST(x.Id AS bigint) AS Id, MAX(CAST(x.RowVer AS bigint)) AS Number, MAX(x.PeriodStart) AS SinceUtc
-                 FROM (SELECT e.Id, e.RowVer, e.PeriodStart
-                         FROM [dic].[RegistryEntry] AS e
-                        WHERE e.Id IN (SELECT CAST(j.value AS int) FROM OPENJSON({json}) AS j)
-                       UNION ALL
-                       SELECT v.RegistryEntryId, v.RowVer, v.PeriodStart
-                         FROM [dic].[RegistryValue] AS v
-                        WHERE v.RegistryEntryId IN (SELECT CAST(j.value AS int) FROM OPENJSON({json}) AS j)) AS x
-                GROUP BY x.Id
-               """;
-
-    private async Task<Dictionary<long, RegistryRowStamp>> StampsOfAsync(FormattableString text, CancellationToken ct)
-    {
-        var rows = await db.Database.SqlQuery<StampRow>(text).ToListAsync(ct).ConfigureAwait(false);
-        return rows.ToDictionary(r => r.Id, r => new RegistryRowStamp(r.Number, Utc(r.SinceUtc)));
+        var rows = asOfUtc is { } asOf
+            ? await db.Database.SqlQuery<StampRow>($"""
+                SELECT CAST(x.Id AS bigint) AS Id, MAX(CAST(x.RowVer AS bigint)) AS Number, MAX(x.PeriodStart) AS SinceUtc
+                  FROM (SELECT e.Id, e.RowVer, e.PeriodStart
+                          FROM [dic].[RegistryEntry] FOR SYSTEM_TIME AS OF {asOf} AS e
+                         WHERE e.Id IN (SELECT CAST(j.value AS int) FROM OPENJSON({json}) AS j)
+                        UNION ALL
+                        SELECT v.RegistryEntryId, v.RowVer, v.PeriodStart
+                          FROM [dic].[RegistryValue] FOR SYSTEM_TIME AS OF {asOf} AS v
+                         WHERE v.RegistryEntryId IN (SELECT CAST(j.value AS int) FROM OPENJSON({json}) AS j)) AS x
+                 GROUP BY x.Id
+                HAVING COUNT(x.RowVer) = COUNT(*)
+                """).ToListAsync(ct).ConfigureAwait(false)
+            : await db.Database.SqlQuery<StampRow>($"""
+                SELECT CAST(x.Id AS bigint) AS Id, MAX(CAST(x.RowVer AS bigint)) AS Number, MAX(x.PeriodStart) AS SinceUtc
+                  FROM (SELECT e.Id, e.RowVer, e.PeriodStart
+                          FROM [dic].[RegistryEntry] AS e
+                         WHERE e.Id IN (SELECT CAST(j.value AS int) FROM OPENJSON({json}) AS j)
+                        UNION ALL
+                        SELECT v.RegistryEntryId, v.RowVer, v.PeriodStart
+                          FROM [dic].[RegistryValue] AS v
+                         WHERE v.RegistryEntryId IN (SELECT CAST(j.value AS int) FROM OPENJSON({json}) AS j)) AS x
+                 GROUP BY x.Id
+                """).ToListAsync(ct).ConfigureAwait(false);
+        return rows.ToDictionary(r => r.Id, r => new RegistryRowStamp(r.Number, DateTime.SpecifyKind(r.SinceUtc, DateTimeKind.Utc)));
     }
 
     /// <summary>One row of an answer with versions.</summary>

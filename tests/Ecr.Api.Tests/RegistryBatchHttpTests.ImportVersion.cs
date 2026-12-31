@@ -81,6 +81,14 @@ public sealed partial class RegistryBatchHttpTests
         Assert.False(report.GetProperty("applied").GetBoolean(), report.ToString());
         Assert.Equal(["2:E1"], Conflicts(report, fixture));
         Assert.Equal(0, report.GetProperty("changes").GetArrayLength());
+
+        // A record deleted before the check is not "changed since": applying the file gives the reason the check gave.
+        Assert.Equal(HttpStatusCode.OK, (await BatchAsync(client, fixture, dryRun: false, new { clientRowId = "d", op = "delete", id })).Status);
+        var refused = await ImportAsync(client, fixture, file, dryRun: true, null);
+        var applied = await ImportAsync(client, fixture, file, dryRun: false, BaseVersions(refused));
+        Assert.Equal("err.ECR-REG-0409.entryCodeTaken", refused.GetProperty("errors")[0].GetProperty("messageKey").GetString());
+        Assert.Equal("err.ECR-REG-0409.entryCodeTaken", applied.GetProperty("errors")[0].GetProperty("messageKey").GetString());
+        Assert.Empty(Conflicts(applied, fixture));
     }
 
     /// <summary>The record is deleted in every gap between two questions of the import, one after another: no value gets into it.</summary>
@@ -119,6 +127,44 @@ public sealed partial class RegistryBatchHttpTests
         }
 
         Assert.True(question > 3, $"only {question - 1} gaps");
+        Assert.True(written.Count == 0, string.Join('\n', written));
+    }
+
+    /// <summary>The same for a row without a code, applied without a check: only the key leads to the record.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_record_found_by_its_key_and_deleted_while_the_file_is_read_gets_no_value()
+    {
+        var between = new BetweenRegistryReads();
+        using var app = Watched(between);
+        using var client = await SignedInAsync(app, "Registry.View", "Registry.EditData");
+        var fixture = await SeedAsync(Ecr.Domain.Enums.RegistryCodeMode.Auto);
+        var written = new List<string>();
+        var question = 1;
+        for (; question < 20; question++)
+        {
+            var (status, body) = await BatchAsync(client, fixture, dryRun: false,
+                new { clientRowId = "k", op = "upsert", values = new Dictionary<string, object?> { ["STREAM"] = $"{question}", ["T_C"] = "1" } });
+            Assert.True(status == HttpStatusCode.OK && body.GetProperty("applied").GetBoolean(), $"{status}: {body}");
+            var id = Rows(body)[0].GetProperty("entryId").GetInt64();
+            between.Before(question, async () =>
+                Assert.Equal(HttpStatusCode.OK, (await BatchAsync(client, fixture, dryRun: false, new { clientRowId = "d", op = "delete", id })).Status));
+
+            var report = await ImportAsync(client, fixture, $"code,STREAM,T_C\n,{question},20\n", dryRun: false, null);
+            if (!between.Saved())
+            {
+                Assert.Equal(20m, await TemperatureAsync(id));
+                break;
+            }
+
+            if (await TemperatureAsync(id) != 1m || report.GetProperty("updated").GetInt32() != 0)
+            {
+                written.Add($"question {question}: {await TemperatureAsync(id)}, {report}");
+            }
+        }
+
+        Assert.True(question > 2, $"only {question - 1} gaps");
         Assert.True(written.Count == 0, string.Join('\n', written));
     }
 

@@ -71,7 +71,7 @@ public sealed class EndPermitHandler(
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
-            await rows.LockEntriesAsync([permitId], innerCt).ConfigureAwait(false);
+            await PermitLock.TakeAsync(registries, rows, view.Header, permitId, innerCt).ConfigureAwait(false);
             var current = (await reader.HeadersAsync(view, [permitId], innerCt).ConfigureAwait(false)).FirstOrDefault(h => h.Entry.Id == permitId)
                 ?? throw PermitErrors.NotFound(permitId);
             var status = current.StatusOn(reader.Today);
