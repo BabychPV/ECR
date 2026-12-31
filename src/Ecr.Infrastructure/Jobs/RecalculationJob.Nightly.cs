@@ -473,7 +473,7 @@ public sealed partial class RecalculationJob
 
     /// <summary>The current runs of the months of a document, its own and those of the whole project; the newest of a month first.</summary>
     internal static Task<List<NightlyBaseline>> NightlyBaselinesAsync(
-        EcrDbContext db, int projectId, long documentId, IReadOnlyCollection<int> months, CancellationToken ct)
+        Persistence.EcrDbContext db, int projectId, long documentId, IReadOnlyCollection<int> months, CancellationToken ct)
     {
         var setting = db.Database.SqlQuery<string>($"SELECT s.Value AS [Value] FROM sys_ecr.SystemSetting AS s WHERE s.[Key] = {HiddenOwnerRules.SettingKey}");
         return db.CalculationRuns
