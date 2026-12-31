@@ -399,6 +399,17 @@ function installStandServer(): void {
     if (path === `/api/v1/documents/${StandDocumentId}/tables/${StandTableInstanceId}`) return json(slice());
     // ✎ perf-doc93: сітка читає компактну форму — стенд віддає її так само, як сервер (`CompactTableSliceDto.From`).
     if (path === `/api/v1/documents/${StandDocumentId}/tables/${StandTableInstanceId}/compact`) return json(compactOf(slice() as unknown as Parameters<typeof compactOf>[0]));
+    // Rows by key: a save made while the refresh after a recalculation is on its way reads its row first (`missingRowKeys`: the loaded one is only
+    // stale). The count and the token are those of the opened table, as from the server; others would drop the loaded pages.
+    if (/\/tables\/\d+\/rows\/by-keys$/.test(path)) {
+      const wanted = (JSON.parse(String(init?.body)) as { rowKeys: string[] }).rowKeys;
+      const whole = compactOf(slice() as unknown as Parameters<typeof compactOf>[0]);
+
+      return json({
+        from: null, page: { ...whole, slice: { ...whole.slice, columns: [] }, rows: whole.rows.filter((row) => wanted.includes(row.k)) },
+        totalRows: whole.rows.length, rowsetToken: '', rowsetChanged: false,
+      });
+    }
     // ⛔ `/me/preferences` теж свій: у e2e-стенді зі справжнім API сторінка поза сесією отримувала 401 →
     // редірект на /login, і сітка не з'являлась (dev-сервер без API цього не бачив: там 500 без редіректу).
     if (path === '/api/v1/registries' || path === '/api/v1/units' || path === '/api/v1/me/preferences') return json([]);
