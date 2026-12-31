@@ -372,7 +372,7 @@ describe('Дані довідника: табличний редактор', () 
     it('says that only a part was searched, not that there is no match', async () => {
       await pasteStream(partOf());
 
-      const banner = await screen.findByText(/pasted cells/);
+      const banner = await screen.findByText(/pasted cells?\b/);
       expect(banner.textContent).toContain('5,000 of 6,000 shown.');
       expect(banner.textContent).toContain('S16');
       expect(banner.textContent).not.toContain('could not be matched');
@@ -383,14 +383,14 @@ describe('Дані довідника: табличний редактор', () 
       await pasteStream(partOf({ page: 3, code: 'X1', display: 'S16' }));
 
       expect(cell(0, 0).textContent).toContain('1D-2 · HP Separator Gas');
-      expect((await screen.findByText(/pasted cells/)).textContent).toContain('5,000 of 6,000 shown.');
+      expect((await screen.findByText(/pasted cells?\b/)).textContent).toContain('5,000 of 6,000 shown.');
     });
 
     it('takes an equal code of the part: a code is unique in its registry', async () => {
       await pasteStream(partOf({ page: 3, code: 'S16', display: 'Gas 16' }));
 
       expect(await within(cell(0, 0)).findByText('Gas 16 (S16)')).toBeDefined();
-      expect(screen.queryByText(/pasted cells/)).toBeNull();
+      expect(screen.queryByText(/pasted cells?\b/)).toBeNull();
     });
   });
 

@@ -51,8 +51,7 @@ vi.mock('@/features/permits/api/typesApi', () => ({
 
 const api = vi.mocked(airApi);
 const text = (key: string): string => Catalog[key] ?? key;
-const fill = (key: string, params: Record<string, string>): string =>
-  text(key).replace(/\{(\w+)\}/g, (match, name: string) => params[name] ?? match);
+const fill = catalogText;
 const button = (key: string): HTMLButtonElement => screen.getByRole('button', { name: text(key) });
 const NaeLabel = (): string => text('permits.air.import.field.naeCode');
 const TonsLabel = (): string => text('permits.air.substances.ty');
