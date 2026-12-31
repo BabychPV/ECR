@@ -1628,6 +1628,7 @@ public sealed class RegistrySyncJob(
     /// <param name="Now">Момент прогону (цілі секунди).</param>
     /// <param name="Links">Зв'язки на момент читання.</param>
     /// <param name="Marks">Позначки зникнення, які ставить цей прогін.</param>
+    /// <param name="Versions">Versions of the linked records, read before the records (F404).</param>
     private sealed record ApplyContext(
         int RegistryDefId,
         string RegistryCode,

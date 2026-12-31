@@ -88,7 +88,7 @@ public sealed class RegistryRowsQuery(EcrDbContext db) : IRegistryRowsQuery
         }
 
         var json = System.Text.Json.JsonSerializer.Serialize(codes.Distinct(StringComparer.OrdinalIgnoreCase));
-        return await StampsAsync(
+        return await StampsOfAsync(
             $"""
              WITH wanted AS (
                  SELECT e.Id, e.RowVer, e.PeriodStart
@@ -115,10 +115,10 @@ public sealed class RegistryRowsQuery(EcrDbContext db) : IRegistryRowsQuery
         var json = System.Text.Json.JsonSerializer.Serialize(ids);
         if (asOfUtc is not { } asOf)
         {
-            return await StampsAsync(NowSql(json), ct).ConfigureAwait(false);
+            return await StampsOfAsync(NowSql(json), ct).ConfigureAwait(false);
         }
 
-        return await StampsAsync(
+        return await StampsOfAsync(
             $"""
                SELECT CAST(x.Id AS bigint) AS Id, MAX(CAST(x.RowVer AS bigint)) AS Number, MAX(x.PeriodStart) AS SinceUtc
                  FROM (SELECT e.Id, e.RowVer, e.PeriodStart
@@ -147,13 +147,13 @@ public sealed class RegistryRowsQuery(EcrDbContext db) : IRegistryRowsQuery
                 GROUP BY x.Id
                """;
 
-    private async Task<Dictionary<long, RegistryRowStamp>> StampsAsync(FormattableString text, CancellationToken ct)
+    private async Task<Dictionary<long, RegistryRowStamp>> StampsOfAsync(FormattableString text, CancellationToken ct)
     {
         var rows = await db.Database.SqlQuery<StampRow>(text).ToListAsync(ct).ConfigureAwait(false);
         return rows.ToDictionary(r => r.Id, r => new RegistryRowStamp(r.Number, Utc(r.SinceUtc)));
     }
 
-    /// <summary>One row of <see cref="StampsAsync"/>.</summary>
+    /// <summary>One row of an answer with versions.</summary>
     private sealed record StampRow(long Id, long Number, DateTime SinceUtc);
 
     /// <inheritdoc />
