@@ -3,6 +3,7 @@ using System.Globalization;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
 
@@ -296,6 +297,9 @@ public sealed partial class RecalculationJob
                 .ConfigureAwait(false);
         var keys = yearOpen.Union(candidates).ToList();
 
+        // The switch is read by the command of the runs: a subquery, not one more command.
+        var setting = db.Database.SqlQuery<string>($"SELECT s.Value AS [Value] FROM sys_ecr.SystemSetting AS s WHERE s.[Key] = {HiddenOwnerRules.SettingKey}");
+
         // (1) Актуальний прогін місяця (документний або всього проєкту — найбільший Id) і новіший провалений документа.
         var known = db.CalculationRuns.AsNoTracking();
         var runs = await (probe is null
@@ -322,6 +326,7 @@ public sealed partial class RecalculationJob
 
                 // ✎ S1: the run whose numbers this run carries (an unchanged rerun points at the earlier one); NULL - itself.
                 Numbers = r.NumbersChangedRunId ?? r.Id,
+                Setting = setting.FirstOrDefault(),
             })
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -331,13 +336,29 @@ public sealed partial class RecalculationJob
             .GroupBy(r => r.Period)
             .ToDictionary(g => g.Key, g => g.MaxBy(r => r.Id)!);
 
+        // The profile is a large text. ⛔ Not in the command above: it would be read there even where the switch has no row, so where it was never turned on.
+        List<long> gaveReason = [];
+        if (current.Count > 0 && runs[0].Setting is not null)
+        {
+            var ofMonths = current.Values.Select(r => r.Id).ToList();
+            gaveReason = await db.CalculationRuns.AsNoTracking()
+                .Where(r => ofMonths.Contains(r.Id) && r.ModulesProfileJson != null && r.ModulesProfileJson.Contains(ModuleProfile.HiddenGivesReasonOn))
+                .Select(r => r.Id)
+                .ToListAsync(ct)
+                .ConfigureAwait(false);
+        }
+
         // ✎ Огляд H2: актуальний прогін усього ПРОЄКТУ (DocumentId IS NULL) чи прогін без межі журналу (до D-564) — межі
         // «записано після прогону» без годинників немає: місяць рахується.
+        // F400: numbers calculated with the other position of the switch are not those the document would have now. Approved months are no candidates.
+        var givesReason = runs.Count > 0
+                          && await MethodologyStore.OfJobAsync(HiddenOwnerRules.IsOn(runs[0].Setting), ct).ConfigureAwait(false);
         foreach (var month in measured)
         {
             if (!current.TryGetValue(month, out var run)
                 || run.DocumentId is null
                 || run.CellChangeWatermark is null
+                || gaveReason.Contains(run.Id) != givesReason
                 || runs.Exists(r => r.Period == month && r.Status == "Failed" && r.Id > run.Id))
             {
                 flagged.Add(month);

@@ -4393,6 +4393,16 @@
             },
             "type": "array"
           },
+          "notes": {
+            "description": "What the last calculation told about numbers it gave all the same (F400): one entry for each table, month and note. Not problems, nothing counts\nthem; `null` — none.",
+            "items": {
+              "$ref": "#/components/schemas/RegistryNoteDto"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
           "sourceIssues": {
             "description": "✎ B80 N4 (R3.2): проблеми документа-джерела (HSE400) для споживача зв'язки в стані `approvedOnly` — місяць\nспоживача не затверджено, а місяць джерела не затверджено; або місяць споживача затверджено, а джерело відтоді\nзмінилося. `null` — проблем немає, а також ЗАВЖДИ за стану зв'язки `any`, без споживача чи без\nдокумента-джерела за рік.",
             "items": {
@@ -35805,6 +35815,45 @@
           "Ignore"
         ]
       },
+      "RegistryNoteDto": {
+        "description": "How numbers of a table came about that were given all the same: the entry that owns the rows is not in force, or none is chosen.",
+        "properties": {
+          "note": {
+            "description": "Which one: `RegistryNote`.",
+            "type": "string"
+          },
+          "periodKey": {
+            "description": "The month.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "rows": {
+            "description": "How many rows of the table it is about.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "sheetCopyId": {
+            "description": "Copy of the sheet; `null` — the original.",
+            "format": "int64",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "tableCode": {
+            "description": "Table.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "periodKey",
+          "note",
+          "tableCode",
+          "sheetCopyId",
+          "rows"
+        ],
+        "type": "object"
+      },
       "RegistryRelationDto": {
         "description": "Зв'язок довідника з іншим довідником (`ФВ-8.4`).",
         "properties": {
@@ -41308,6 +41357,16 @@
           },
           "missing": {
             "description": "Обов'язкові поля, яких бракує (для `missingInputs`).",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "notes": {
+            "description": "What a run would tell about numbers it gives all the same (`RegistryNote`): the permit of the row is not in\nforce, nothing is chosen, there is no such row; `null` - nothing.",
             "items": {
               "type": "string"
             },

@@ -152,6 +152,7 @@ describe('PSS-21: межі перегляду пояснено окремо ві
               rowNumber: 1,
               values: [previewValue({ name: 'OUT', text: '1' })],
               valuesTruncated: true,
+              notes: ['Ended', 'NotChosen'],
             }),
             previewRow({
               rowKey: 'b',
@@ -172,6 +173,10 @@ describe('PSS-21: межі перегляду пояснено окремо ві
     expect(screen.getByTestId('script-preview-budget-exhausted').textContent).toMatch(/preview\.budgetExhausted/);
     expect(screen.getByTestId('script-preview-values-truncated').textContent).toMatch(/preview\.valuesTruncated/);
     expect(screen.getAllByTestId('script-preview-row-truncated')).toHaveLength(1);
+    expect(screen.getAllByTestId('script-preview-row-note').map((note) => note.textContent)).toEqual([
+      expect.stringMatching(/registryNote\.ended/),
+      expect.stringMatching(/registryNote\.notChosen/),
+    ]);
   });
 
   it('без прапорців відповіді пояснень немає', async () => {

@@ -91,6 +91,16 @@ public interface ICalculationRunner
     public void HoldResults(long calculationRunId, IReadOnlyList<HeldYearResults> held)
     {
     }
+
+    /// <summary>
+    /// A run that calculates only a part of a month works with the position of the switch of hidden owners the rest of the month was calculated with (F400):
+    /// otherwise one month would show numbers of both. Said before <c>RunAsync</c> of this run; not said - the present position.
+    /// </summary>
+    /// <param name="calculationRunId">Run.</param>
+    /// <param name="givesReason">The position.</param>
+    public void KeepHiddenGivesReason(long calculationRunId, bool givesReason)
+    {
+    }
 }
 
 /// <summary>Прив'язка методології до таблиці документа.</summary>

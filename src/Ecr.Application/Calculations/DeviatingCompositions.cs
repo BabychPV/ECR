@@ -145,6 +145,12 @@ public sealed class DeviatingCompositions
         public bool IsOwnerField(string registryCode, string fieldCode) => inner.IsOwnerField(registryCode, fieldCode);
 
         /// <inheritdoc />
+        public string? TargetOf(string registryCode, string fieldCode) => inner.TargetOf(registryCode, fieldCode);
+
+        /// <inheritdoc />
+        public IReadOnlyList<RegistryHidden> HiddenPartsOf(long ownerId) => inner.HiddenPartsOf(ownerId);
+
+        /// <inheritdoc />
         public IRegistryReasons? Reasons => inner.Reasons;
 
         private void NoteLookup(string registryCode, string field, long target)
