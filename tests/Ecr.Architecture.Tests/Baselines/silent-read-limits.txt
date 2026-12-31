@@ -116,6 +116,7 @@ told|src/Ecr.Application/Registries/Nae/NaeTreeManualHandler.cs|Take(MaxIssues)|
 told|src/Ecr.Application/Registries/RegistryDefinitionHandlers.cs|FindFieldChainConsumersAsync(UsageResponse.PageSize)|1|the answer has a mark or the total
 told|src/Ecr.Application/Registries/RegistryDefinitionHandlers.cs|Take(Limit)|1|the part field of the answer says so
 told|src/Ecr.Application/RegistryImport/RegistryImportService.cs|Take(20)|1|the count stands beside the examples
+told|src/Ecr.Application/RegistryImport/RegistryImportService.cs|Take(NamedRows)|1|the count stands in the message, the keys are examples
 told|src/Ecr.Application/ReportDatasets/ReportDatasetCoverageRules.cs|Take(MaxNamedColumns)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Security/AdminBypass.cs|Take(MaxScopes)|1|the count stands beside the examples
 told|src/Ecr.Application/Sources/Deletion/SourceDeleteHandler.cs|Take(20)|1|the whole list goes with the refusal
