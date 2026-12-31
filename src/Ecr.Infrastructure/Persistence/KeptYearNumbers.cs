@@ -27,9 +27,10 @@ internal static class KeptYearNumbers
             .SqlQuery<DateTime>(
                 FormattableStringFactory.Create(
                     $$"""
+                    -- Read by its key, not by OUTPUT of the change: that one read 606 pages where 350 are allowed.
+                    DECLARE @before datetime2(3) = (SELECT {{FullCalculation.SinceOrAssumed("r")}} FROM calc.CalculationRun AS r WHERE r.Id = {2});
                     UPDATE r
                        SET FullAsOfUtc = CASE WHEN r.FullAsOfUtc < kept.Since THEN r.FullAsOfUtc ELSE kept.Since END
-                    OUTPUT {{FullCalculation.SinceOrAssumed("deleted")}} AS [Value]
                       FROM calc.CalculationRun AS r
                      CROSS APPLY (SELECT MIN(later.ApprovedAt) AS Since
                                     FROM calc.FormulaError AS e WITH (FORCESEEK (IX_FormulaError_Document (DocumentId, PeriodKey)))
@@ -46,7 +47,8 @@ internal static class KeptYearNumbers
                                                       WHERE own.DocumentId = e.DocumentId AND own.PeriodKey = e.PeriodKey AND own.SheetDefId = td.SheetDefId
                                                         AND own.Status = {0}
                                                         AND (own.SheetCopyId = e.SheetCopyId OR (own.SheetCopyId IS NULL AND e.SheetCopyId IS NULL)))) AS kept
-                     WHERE r.Id = {2} AND kept.Since IS NOT NULL
+                     WHERE r.Id = {2} AND kept.Since IS NOT NULL;
+                    SELECT @before AS [Value] WHERE @@ROWCOUNT > 0;
                     """,
                     (byte)DocumentStatus.Approved, FormulaError.YearApprovedCode, runId))
             .ToListAsync(ct)
