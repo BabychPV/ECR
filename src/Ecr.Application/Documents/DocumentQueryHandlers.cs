@@ -429,7 +429,7 @@ public sealed class ListDocumentsHandler(
         //  • поза проєктами з грантом — лише документи з ПОРАХОВАНИМИ межами (`DocumentIds`, закрито за замовчуванням).
         // ✎ D-446: документ проєкту з роллю, що має ще й надання, звужується і парами проєкту (лише роль), і власними —
         // свідомо, як фільтр стану D-444: лише недолік позначки (надання, що відкриває схований роллю аркуш), не витік.
-        var participant = profile.HasDocumentParticipations && clock is not null;
+        var participant = profile.HasDocumentsOfOthers && clock is not null;
         HashSet<long> bounded = [];
         if (participant)
         {
@@ -454,7 +454,10 @@ public sealed class ListDocumentsHandler(
                                               || DocumentSheetVisibility.HidesInSomeMonth(
                                                   profile, s.Value, periodKey is null ? filter.Year : null))
                             .Select(s => s.Key)],
-                    DocumentIds: [.. bounded.Order()]),
+                    DocumentIds: [.. bounded.Order()],
+                    StandInDocumentIds: profile.StandIns.Count == 0
+                        ? null
+                        : [.. own.Where(s => profile.StandInFor(s.Value.ProjectId, s.Value.OwnerUserId, s.Key) is not null).Select(s => s.Key)]),
             };
         }
 
@@ -918,7 +921,7 @@ public sealed class GetDocumentHandler(
                      && (await access.DocumentsWithinRoleScopeAsync(profile, [document.Id], periodKey, ct).ConfigureAwait(false))
                         .Contains(document.Id))))
         {
-            if (!profile.HasDocumentParticipations
+            if (!profile.HasDocumentsOfOthers
                 || profile.DeniesProject(document.ProjectId)
                 || !await access.ParticipatesAsync(profile, document.Id, ct).ConfigureAwait(false))
             {
@@ -954,6 +957,11 @@ public sealed class GetDocumentHandler(
             };
         }
 
+        // In place of the owner: the same questions as in the actions themselves.
+        var standIn = profile.IsSimulation || document.ProjectIsReadOnly
+            ? null
+            : profile.StandInFor(document.ProjectId, document.OwnerUserId, document.Id);
+
         // EA-C: рішення сервера для пункту меню «Доступ до редагування»; автор береться з сховища, а не з
         // OwnerUserId відповіді (той null для звуженого читача).
         var result = narrowed with
@@ -965,13 +973,14 @@ public sealed class GetDocumentHandler(
             DocumentAccessMode = (profile.IsOwnerScoped(document.ProjectId)
                 ? Domain.Enums.DocumentAccessMode.OwnerScoped
                 : Domain.Enums.DocumentAccessMode.Legacy).ToString(),
-            MyAccess = AccessBasis(profile, document.ProjectId, document.OwnerUserId),
+            MyAccess = AccessBasis(profile, document.ProjectId, document.OwnerUserId, document.Id),
             CanReviewEditAccess = EditAssignments.EditAssignmentAccess.CanReview(
-                profile, document.ProjectId, document.OwnerUserId ?? 0, document.ProjectIsReadOnly),
+                profile, document.ProjectId, document.OwnerUserId ?? 0, document.ProjectIsReadOnly, document.Id),
             CanApproveSheets = !profile.IsOwnerScoped(document.ProjectId)
                 ? null
                 : !profile.IsSimulation && !document.ProjectIsReadOnly && !profile.DeniesProject(document.ProjectId)
                   && ((document.OwnerUserId == profile.UserId && profile.MayOwnDocumentsIn(document.ProjectId))
+                      || standIn is { MayApprove: true }
                       || profile.ApprovesSomewhereIn(document.ProjectId, CardPeriod(periodKey))),
             CanDelete = !document.ProjectIsReadOnly
                 && MayDelete(profile, document.ProjectId, document.OwnerUserId),
@@ -981,12 +990,17 @@ public sealed class GetDocumentHandler(
             // ✎ P-1201-LIMITS: звужений заступник — у періоді картки; у ВЛАСНОМУ документі діє власний доступ (AC-2).
             ActsAsDeputy = !profile.IsSimulation && !document.ProjectIsReadOnly
                 && (profile.ActsAsDeputyIn(document.ProjectId)
+                    || standIn is not null
                     || (document.OwnerUserId != profile.UserId
                         && profile.ActsAsDeputySomewhereIn(document.ProjectId, CardPeriod(periodKey)))),
+            InPlaceOf = standIn is null
+                ? null
+                : new DocumentInPlaceOf(standIn.Id, document.OwnerDisplayName ?? string.Empty, standIn.LastDay, standIn.MayApprove),
             CanReopenSheets = !profile.IsOwnerScoped(document.ProjectId)
                 ? null
                 : !profile.IsSimulation && !document.ProjectIsReadOnly && !profile.DeniesProject(document.ProjectId)
                   && ((document.OwnerUserId == profile.UserId && profile.MayOwnDocumentsIn(document.ProjectId))
+                      || standIn is not null
                       || (profile.ApprovesSomewhereIn(document.ProjectId, CardPeriod(periodKey))
                           && PermissionCheck.IsGrantedIn(profile, "Document.Reopen", document.ProjectId))),
         };
@@ -1074,12 +1088,13 @@ public sealed class GetDocumentHandler(
                    && PermissionCheck.IsGrantedIn(profile, DeleteDocumentHandler.CreatePermission, projectId)));
 
     /// <summary>✎ P-1129-ACCESS: за що читач бачить документ (<c>DocumentSummary.MyAccess</c>); документ уже видимий.</summary>
-    private static string AccessBasis(AccessProfile profile, int projectId, int? ownerUserId)
+    private static string AccessBasis(AccessProfile profile, int projectId, int? ownerUserId, long documentId)
         => !profile.IsOwnerScoped(projectId)
             ? (profile.SeesDocumentsOf(projectId) ? "Role" : "Participant")
             : ownerUserId == profile.UserId && profile.MayOwnDocumentsIn(projectId)
                 ? "Owner"
-                : profile.SeesDocumentsOf(projectId) || profile.HasDocumentRoleScopeIn(projectId) ? "ViewAll" : "Participant";
+                : profile.SeesDocumentsOf(projectId) || profile.HasDocumentRoleScopeIn(projectId) ? "ViewAll"
+                : profile.StandInFor(projectId, ownerUserId, documentId) is not null ? "StandIn" : "Participant";
 
     /// <summary>Період картки для ознак звуженої ролі; без періоду — ключ 0: роль, звужена періодами, ознак не дає (закрито).</summary>
     private static Ecr.Domain.ValueObjects.PeriodKey CardPeriod(int? periodKey) => new(periodKey ?? 0);

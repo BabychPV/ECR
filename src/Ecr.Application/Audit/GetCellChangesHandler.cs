@@ -29,7 +29,8 @@ public sealed class GetCellChangesHandler(
     IRegistryStore? registries = null,
     // ✎ DOCUX (b19): номер рядка на екрані (CellChangeRowPositions) — у порядку зрізу, не `doc.TableRow.Ordinal`.
     IRowStore? rows = null,
-    IPeriodStore? periods = null)
+    IPeriodStore? periods = null,
+    IOwnerStandInQuery? standIns = null)
 {
     /// <summary>Право, без якого ЗАГАЛЬНИЙ журнал не віддається.</summary>
     public const string Permission = "Security.ViewAudit";
@@ -175,6 +176,7 @@ public sealed class GetCellChangesHandler(
 
         var kinds = await PeriodKindNames.OfAsync(periods, labelled.Select(c => c.DocumentId), ct).ConfigureAwait(false);
         labelled = [.. labelled.Select(c => c with { PeriodKind = kinds.GetValueOrDefault(c.DocumentId) })];
+        labelled = await CellChangeStandIns.WithOwnersAsync(labelled, standIns, ct).ConfigureAwait(false);
 
         return (result with { Items = labelled, TotalCount = total }, mayMiss);
     }

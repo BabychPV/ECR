@@ -45,6 +45,17 @@ public sealed partial class ErrorTitleOverrideKeysTests
         "err.ECR-DOC-0422.standInNoDocuments.title",
         "err.ECR-DOC-0422.standInTooManyDocuments.title",
         "err.ECR-DOC-0409.standInOver.title",
+        "err.ECR-DOC-0404.standIn.title",
+        "err.ECR-DOC-0409.standInEnded.title",
+        "err.ECR-DOC-0409.standInOverlap.title",
+        "err.ECR-DOC-0409.standInStale.title",
+        "err.ECR-DOC-0422.standInArchived.title",
+        "err.ECR-DOC-0422.standInNotHere.title",
+        "err.ECR-DOC-0422.standInOtherDocuments.title",
+        "err.ECR-DOC-0422.standInOwnerNoRole.title",
+        "err.ECR-DOC-0422.standInPersonInvalid.title",
+        "err.ECR-ACCS-0403.standInForbidden.title",
+        "err.ECR-ACCS-0403.standInApprovalForbidden.title",
     ];
 
     [Fact]

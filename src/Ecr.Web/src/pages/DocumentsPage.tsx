@@ -96,6 +96,10 @@ const ProjectRecalcBannerSlot = lazyPart(async () => ({
   default: (await import('@/features/recalc/ProjectRecalcBannerSlot')).ProjectRecalcBannerSlot,
 }), PanelNotLoaded);
 
+const OwnerStandInBanner = lazyPart(async () => ({
+  default: (await import('@/features/standIns/OwnerStandInBanner')).OwnerStandInBanner,
+}), PanelNotLoaded);
+
 const DocumentQuickLook = lazyPart(async () => ({
   default: (await import('@/features/documents/DocumentQuickLook')).DocumentQuickLook,
 }), DrawerNotLoaded);
@@ -416,6 +420,11 @@ export function DocumentsPage(): JSX.Element {
       {/* ✎ UAT recalc-progress (a2): після повернення на перелік прогрес перерахунку відновлюється з сервера. */}
       {/* ✎ g2 (приймання 08.11): лише перерахунки проєктів ОБРАНОГО року (у яких є період цього року), а за
           обраним проєктом — лише його. Інакше «Finished: …» проєкту 2026 стояв над переліком 2024. */}
+      {session.data === undefined ? null : (
+        <Suspense fallback={null}>
+          <OwnerStandInBanner userId={session.data.userId} projectId={filters.projectId} />
+        </Suspense>
+      )}
       <Suspense fallback={null}>
         <ProjectRecalcBannerSlot
           projectId={filters.projectId}

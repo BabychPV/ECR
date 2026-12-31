@@ -19,7 +19,7 @@ public sealed record RecallAvailabilityDto(bool CanRecall);
 /// підписано (<c>BE-31</c>, рішення Q15-04): <c>Submitted → Draft</c> з причиною.
 /// </summary>
 /// <remarks>
-/// ⛔ Право — ті самі повноваження, що для подання (<see cref="EditRules.MeetsSubmit"/>:
+/// ⛔ Право — ті самі повноваження, що для подання (<see cref="EditRules.MeetsSubmit(AccessProfile, CellAccessContext)"/>:
 /// рівень <see cref="GrantLevel.Submit"/> АБО <see cref="GrantLevel.Write"/> разом із
 /// проєктним правом <c>Document.Submit</c>, D-285), але НЕ <c>CanSubmitAsync</c>: те рішення
 /// відмовляє на поданому аркуші ще до перевірки гранта. Рівень рахує те саме
@@ -117,8 +117,11 @@ public sealed class RecallSheetHandler(
 
         var firstStepId = await FirstStepIdAsync(documentId, projectId, key.Value, ct).ConfigureAwait(false);
 
+        var inPlaceOf = await access.OwnerInWhosePlaceAsync(
+            profile, documentId, own => access.HasSubmitGrantAsync(own, documentId, sheetDefId, key, sheetCopyId, ct)).ConfigureAwait(false);
+
         RecalcIntentRef? unlockedIntent = null;
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, profile, documentId, async innerCt =>
         {
             // ⚠ Той самий `UPDLOCK`, що й у `Reopen`: аркуш не має повернутися в
             // `Draft` у періоді, який паралельно закриває `PeriodStateJob`.
@@ -163,7 +166,8 @@ public sealed class RecallSheetHandler(
             state.Recall(reason, firstStepId);
 
             await workflow.AddEventAsync(
-                ApprovalEvent.For(state, fromStatus, ApprovalAction.Recall, userId, now, reason),
+                ApprovalEvent.For(state, fromStatus, ApprovalAction.Recall, userId, now, reason)
+                    .InPlaceOf(inPlaceOf),
                 innerCt).ConfigureAwait(false);
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);

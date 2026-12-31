@@ -420,13 +420,32 @@ public static class EditRules
     /// а не глобально. Заборона на ресурс уже в <paramref name="effective"/>
     /// (<see cref="GrantLevel.None"/>): право її не обходить.
     /// </remarks>
-    public static bool MeetsSubmit(AccessProfile profile, int projectId, GrantLevel effective)
+    internal static bool MeetsSubmit(AccessProfile profile, int projectId, GrantLevel effective)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
         return effective >= GrantLevel.Submit
                || (effective >= GrantLevel.Write
                    && PermissionCheck.IsGrantedIn(profile, SubmitRightPermission, projectId));
+    }
+
+    /// <summary>Whether the person may submit in this place, and so recall what they have submitted.</summary>
+    /// <param name="profile">Rights of the person.</param>
+    /// <param name="context">Conditions of the sheet, without a table and a column.</param>
+    /// <remarks>
+    /// ⛔ F384: the level Write and the permission to submit come from the same side. An entry in place of the owner gives Submit where the owner may
+    /// submit; where it gives only Write, a permission of the person's own does not complete it, unless they have Write here without the entry:
+    /// by a role of their own, or as the executor of the sheet.
+    /// </remarks>
+    public static bool MeetsSubmit(AccessProfile profile, CellAccessContext context)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        var level = Effective(profile, context);
+        return MeetsSubmit(profile, context.ProjectId, level)
+               && (level >= GrantLevel.Submit
+                   || profile.StandInFor(context.ProjectId, context.DocumentOwnerUserId, context.DocumentId) is null
+                   || Effective(profile.WithoutStandIns(), context) >= GrantLevel.Write);
     }
 
     /// <summary>Чи можна подати аркуш на погодження.</summary>
@@ -494,9 +513,9 @@ public static class EditRules
         // жодного доступу», хоча насправді доступ є — бракує саме рівня
         // Submit, і дія користувача інша: просити підвищення гранта, а не
         // грант із нуля.
-        var effective = Effective(profile, context);
-        if (!MeetsSubmit(profile, context.ProjectId, effective))
+        if (!MeetsSubmit(profile, context))
         {
+            var effective = Effective(profile, context);
             return effective == GrantLevel.None
                 ? EditDecision.Deny(EditDenyReason.NoGrant)
                 : EditDecision.Deny(
@@ -683,8 +702,16 @@ public static class EditRules
         var sheet = context with { TableDefId = 0, ColumnDefId = 0 };
         if (profile.StandInFor(context.ProjectId, context.DocumentOwnerUserId, context.DocumentId) is not { } standIn
             || standIn.LevelAt(sheet) < GrantLevel.Submit
-            || Effective(profile, sheet) < GrantLevel.Submit
-            || IsOwnerModeApprover(profile, context))
+            || Effective(profile, sheet) < GrantLevel.Submit)
+        {
+            return null;
+        }
+
+        // Who approves by a role of their own returns an approved sheet by that role alone: it needs the permission to return as well. Otherwise the
+        // entry would open an approved sheet to somebody whom neither the role nor the entry lets do it.
+        if (IsOwnerModeApprover(profile, context)
+            && (context.SheetStatus == DocumentStatus.Submitted
+                || PermissionCheck.IsGrantedIn(profile, Workflow.ReopenDocumentHandler.Permission, context.ProjectId)))
         {
             return null;
         }

@@ -3068,7 +3068,7 @@ public sealed partial class PatchCellsHandler(
     /// Змінені посилання на запис, що не належить цілі колонки (чужий довідник, поза складом групи, Deny на реєстр) -
     /// відмова «запису немає» (AN-93, S18): та сама, що й для неіснуючого запису, без оракула існування.
     /// </summary>
-    private static void CheckLookupsBelong(
+    private void CheckLookupsBelong(
         RequestContext context,
         List<(CellAddress Address, long? EntryId)> changed,
         Dictionary<long, RegistryEntryStanding> standings,
@@ -3079,10 +3079,11 @@ public sealed partial class PatchCellsHandler(
         // Рішення людини 25.10: без Registry.View вибір запису - теж «немає» (проєкт документа - лише для scoped-ролей).
         // HSE401: фільтр колонки `level=X` - запис іншого рівня відмовляється тією самою відповіддю, що й чужий довідник
         // (без оракула: рівень чужого запису не розкривається).
+        var chooser = access.ForChoosingIn(context.Profile, context.Instance.DocumentId);
         var foreign = changed
             .Where(cell => !Permits.Groups.LookupTargetMatcher.Belongs(
                 groups,
-                context.Profile,
+                chooser,
                 context.Snapshot.ColumnsById[cell.Address.ColumnDefId].LookupRegistryDefId,
                 standings[cell.EntryId!.Value].RegistryDefId,
                 viewProjectId)
@@ -3108,7 +3109,7 @@ public sealed partial class PatchCellsHandler(
 
     /// <summary>Проєкт документа для перевірки <c>Registry.View</c> у scoped-ролі; для решти - <c>null</c> без запиту.</summary>
     private async Task<int?> LookupViewProjectAsync(RequestContext context, CancellationToken ct)
-        => Permits.Groups.LookupTargetMatcher.ViewProjectNeeded(context.Profile)
+        => Permits.Groups.LookupTargetMatcher.ViewProjectNeeded(access.ForChoosingIn(context.Profile, context.Instance.DocumentId))
             ? await access.DocumentProjectIdAsync(context.Instance.DocumentId, ct).ConfigureAwait(false)
             : null;
 
@@ -3799,7 +3800,8 @@ public sealed partial class PatchCellsHandler(
                 .ThenBy(i => i.Context.PeriodKey.Value)
                 .ThenBy(i => i.Request.TableInstanceId)];
 
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        var documentIds = ordered.Select(i => i.Context.Instance.DocumentId).Distinct().ToList();
+        await uow.WriteDocumentsAsync(access, ordered[0].Context.Profile, documentIds, async innerCt =>
         {
             // ⚠ Стратегія повторів може виконати тіло вдруге: стан спроби — з чистого аркуша.
             recalculation.Reset();
@@ -4499,7 +4501,8 @@ public sealed partial class PatchCellsHandler(
                 gate.Facts,
                 new EditSliceFacts(
                     sheetCode, context.Table.Code, context.PeriodKey, column.IsMonthColumn, column.MonthNumber),
-                utcNow, context.Instance.ProjectId is { } projectId && profile.ActsAsDeputyAt(projectId, sheetCode, context.PeriodKey, column.IsMonthColumn ? column.MonthNumber : null));
+                utcNow, context.Instance.ProjectId is { } projectId && profile.PassesExclusiveAt(
+                    new((projectId, context.Instance.DocumentId, gate.OwnerUserId), context.Table.SheetDefId, context.Table.Id, column.Id), sheetCode, context.PeriodKey, column.IsMonthColumn ? column.MonthNumber : null));
 
             if (facts.Lock != EditDenyReason.None)
             {

@@ -324,6 +324,12 @@ public sealed partial class MonthColumnRoutedWriteApiTests(SqlServerFixture sql)
     {
         var slice = await GetSliceAsync(client, s, period).ConfigureAwait(false);
         var row = slice.GetProperty("rows").EnumerateArray().First(r => r.GetProperty("rowKey").GetString() == s.RowKey);
+        return await PatchRowAsync(client, s, period, row, version, cells).ConfigureAwait(false);
+    }
+
+    private static async Task<HttpResponseMessage> PatchRowAsync(
+        HttpClient client, Scenario s, int period, JsonElement row, string? version, params (string Alias, decimal Value)[] cells)
+    {
         version ??= row.GetProperty("rowVersion").GetString()!;
 
         return await client.PatchAsJsonAsync(

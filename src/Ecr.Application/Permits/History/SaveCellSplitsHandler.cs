@@ -105,7 +105,7 @@ public sealed class SaveCellSplitsHandler(
         // ExecuteInTransactionAsync JOINS the current transaction — and the parts with their audit. A failure of either
         // leaves neither: never a new total without its parts.
         var now = clock.UtcNow;
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, profile, documentId, async innerCt =>
         {
             // ✎ b28 (огляд R3, MED): усі замки аркушів пакета — наперед, одним проходом (аркуш ↑, копія ↑, період ↑).
             // Перевірки й PATCH нижче перезапитують уже взяті спільні замки; без цього змішаний пакет (вересень без суми +

@@ -354,7 +354,7 @@ public sealed partial class PatchCellsHandler
                 profile: active[0].Context.Profile)
             .ConfigureAwait(false);
 
-        await uow.ExecuteInTransactionAsync(
+        await uow.WriteDocumentAsync(access, active[0].Context.Profile, documentId,
             innerCt => PersistWorkbookAsync(
                 active, documentId, period, userId, now, isLateEdit, previous, structureHeld, innerCt),
             ct).ConfigureAwait(false);

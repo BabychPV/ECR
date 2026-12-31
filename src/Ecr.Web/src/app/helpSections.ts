@@ -84,6 +84,7 @@ const Rules: readonly HelpRule[] = [
   { route: routes.projectTemplates, admin: a('a08-detali-i-svyazi', 'sa8-5') },
   { route: routes.projectLifecycle, admin: a('a08-detali-i-svyazi', 'sa8-5') },
   { route: routes.projectGeneral, admin: a('a08-detali-i-svyazi', 'sa8-5') },
+  { route: routes.projectStandIns, admin: a('a08-detali-i-svyazi', 'sa8-5') },
 ];
 
 const Index: HelpTarget = { section: 'index' };

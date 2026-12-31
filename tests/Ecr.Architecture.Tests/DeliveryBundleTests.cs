@@ -313,7 +313,9 @@ public sealed class DeliveryBundleTests
         Assert.All(names, name =>
         {
             Assert.Contains($"\n| `{name}` |", section, StringComparison.Ordinal);
-            Assert.Contains($"`{name[..4]}`", heading, StringComparison.Ordinal);
+            // Letters, then digits: RG01, RDS04.
+            var letters = name.TakeWhile(char.IsAsciiLetterUpper).Count();
+            Assert.Contains($"`{name[..letters]}{string.Concat(name.Skip(letters).TakeWhile(char.IsAsciiDigit))}`", heading, StringComparison.Ordinal);
         });
     }
 }

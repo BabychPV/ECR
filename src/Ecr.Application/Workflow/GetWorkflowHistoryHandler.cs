@@ -24,6 +24,7 @@ namespace Ecr.Application.Workflow;
 /// Only <c>year=true</c>, on the last (oldest) event of an answer that was cut: <c>true</c> - the year has older events that did not
 /// fit; <c>null</c> - nothing is missing. The client asks for a month by itself only then.
 /// </param>
+/// <param name="InPlaceOfDisplayName">The owner of the document in whose place it was done; <c>null</c> - by an own right.</param>
 public sealed record WorkflowEventDto(
     string SheetCode,
     string FromState,
@@ -36,7 +37,8 @@ public sealed record WorkflowEventDto(
     bool ApprovedBySubmitter,
     long? SheetCopyId = null,
     int? PeriodKey = null,
-    bool? OlderOmitted = null);
+    bool? OlderOmitted = null,
+    string? InPlaceOfDisplayName = null);
 
 /// <summary>
 /// Журнал переходів документа за період. Право <c>Document.View</c>.
@@ -120,7 +122,8 @@ public sealed class GetWorkflowHistoryHandler(
                 e.Reason,
                 e.StepOrdinal,
                 e.ApprovedBySubmitter,
-                e.SheetCopyId))
+                e.SheetCopyId,
+                InPlaceOfDisplayName: OwnerName(e)))
             .ToList();
     }
 
@@ -175,7 +178,8 @@ public sealed class GetWorkflowHistoryHandler(
                 x.Event.StepOrdinal,
                 x.Event.ApprovedBySubmitter,
                 x.Event.SheetCopyId,
-                x.Period))];
+                x.Period,
+                InPlaceOfDisplayName: OwnerName(x.Event)))];
         var cut = monthCut || newest.Count > MaxEvents;
         if (newest.Count > MaxEvents)
         {
@@ -199,4 +203,7 @@ public sealed class GetWorkflowHistoryHandler(
         => e.ByUserId is null
             ? SystemActor
             : e.ByDisplayName ?? "#" + e.ByUserId.Value.ToString(CultureInfo.InvariantCulture);
+
+    private static string? OwnerName(ApprovalEventRecord e)
+        => e.StoodInForUserId is { } owner ? e.StoodInForDisplayName ?? "#" + owner.ToString(CultureInfo.InvariantCulture) : null;
 }

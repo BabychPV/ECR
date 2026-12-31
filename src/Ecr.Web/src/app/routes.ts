@@ -622,6 +622,11 @@ export const routes = {
     path: '/projects/:id/general',
     handle: { labelKey: 'projects.tab.general', permission: 'Period.Configure', numericParams: ['id'] },
   },
+  projectStandIns: {
+    id: 'project-stand-ins',
+    path: '/projects/:id/stand-ins',
+    handle: { labelKey: 'projects.tab.standIns', permission: 'Period.Configure', numericParams: ['id'] },
+  },
   adminSources: {
     id: 'admin-sources',
     path: '/admin/sources',

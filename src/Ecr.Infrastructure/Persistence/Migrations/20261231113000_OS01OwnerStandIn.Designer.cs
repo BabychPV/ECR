@@ -5032,11 +5032,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasDatabaseName("IX_OwnerStandIn_Person")
                         .HasFilter("[EndedAt] IS NULL");
 
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("StandInUserId", "LastDay"), new[] { "FirstDay" });
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("StandInUserId", "LastDay"), new[] { "FirstDay", "EndedAt" });
 
                     b.HasIndex("ProjectId", "OwnerUserId", "LastDay")
-                        .HasDatabaseName("IX_OwnerStandIn_Owner")
-                        .HasFilter("[EndedAt] IS NULL");
+                        .HasDatabaseName("IX_OwnerStandIn_Owner");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex("ProjectId", "OwnerUserId", "LastDay"), new[] { "StandInUserId", "EndedAt" });
 
                     b.ToTable("OwnerStandIn", "doc", t =>
                         {

@@ -2855,8 +2855,8 @@ CREATE TABLE doc.OwnerStandIn
     CONSTRAINT FK_OwnerStandIn_CreatedBy FOREIGN KEY (CreatedByUserId) REFERENCES sec.[User] (Id),
     CONSTRAINT FK_OwnerStandIn_EndedBy   FOREIGN KEY (EndedByUserId)   REFERENCES sec.[User] (Id)
 );
-CREATE INDEX IX_OwnerStandIn_Person ON doc.OwnerStandIn (StandInUserId, LastDay) INCLUDE (FirstDay) WHERE EndedAt IS NULL;
-CREATE INDEX IX_OwnerStandIn_Owner  ON doc.OwnerStandIn (ProjectId, OwnerUserId, LastDay) WHERE EndedAt IS NULL;
+CREATE INDEX IX_OwnerStandIn_Person ON doc.OwnerStandIn (StandInUserId, LastDay) INCLUDE (FirstDay, EndedAt) WHERE EndedAt IS NULL;
+CREATE INDEX IX_OwnerStandIn_Owner  ON doc.OwnerStandIn (ProjectId, OwnerUserId, LastDay) INCLUDE (StandInUserId, EndedAt);
 GO
 
 CREATE TABLE doc.OwnerStandInDocument

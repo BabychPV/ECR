@@ -62,6 +62,11 @@ const ExpiringPermitsSection = lazyPart(async () => ({
   default: (await import('./ExpiringPermitsSection')).ExpiringPermitsSection,
 }), PanelNotLoaded);
 
+// In whose place the person works: a separate chunk, asked only when the drawer is open.
+const StandInTasksSection = lazyPart(async () => ({
+  default: (await import('./StandInTasksSection')).StandInTasksSection,
+}), PanelNotLoaded);
+
 const EditAssignmentsSection = lazyPart(async () => ({
   default: (await import('./EditAssignmentsSection')).EditAssignmentsSection,
 }), PanelNotLoaded);
@@ -199,6 +204,9 @@ export function MyTasksLauncher(): JSX.Element {
             onRetry={() => void tasks.refetch()}
             staleSection={
               <>
+                <Suspense fallback={null}>
+                  <StandInTasksSection opened={opened} onNavigate={() => setOpened(false)} />
+                </Suspense>
                 {/* ✎ D-449: returned work - the most urgent for the author, hence first. */}
                 <Suspense fallback={null}>
                   <ReturnedSheetsSection opened={opened} onNavigate={() => setOpened(false)} />

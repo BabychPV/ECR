@@ -251,7 +251,7 @@ public sealed class ApproveSheetHandler(
         RecalcIntentRef? unlockedIntent = null;
         // ✎ B80 N5: перекриття «й затверджені залежні» (право + причина перевірено в транзакції); після коміту — у тригер.
         var approvedOverride = new System.Runtime.CompilerServices.StrongBox<ApprovedRecalculationOverride?>(null);
-        await OtherMonthBusy.ByRightAsync(documentId, Documents.NamedMonths.For(access, profile, documents), () => uow.ExecuteInTransactionAsync(
+        await OtherMonthBusy.ByRightAsync(documentId, Documents.NamedMonths.For(access, profile, documents), () => uow.WriteDocumentAsync(access, profile, documentId,
             async innerCt =>
             {
                 finalApproved = false;
@@ -487,6 +487,12 @@ public sealed class ApproveSheetHandler(
         // `BE-11`: стан ДО дії — для журналу переходів.
         var fromStatus = state.Status;
 
+        // Before the state changes: the question is about the sheet as it was.
+        var inPlaceOf = await access.OwnerInWhosePlaceAsync(
+            profile, documentId,
+            async own => (await access.CanApproveOfAsync(own, documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false)).IsAllowed)
+            .ConfigureAwait(false);
+
         if (approved)
         {
             // ✎ B80 (N2b, R3.1 A3): місяць документа-джерела не затверджено — затвердження неможливе на БУДЬ-ЯКОМУ кроці
@@ -581,7 +587,8 @@ public sealed class ApproveSheetHandler(
             // `BE-11`: проміжний крок — окрема дія, стан лишається `Submitted`.
             var action = step is { NextStepId: not null } ? ApprovalAction.ApproveStep : ApprovalAction.Approve;
             await workflow.AddEventAsync(
-                ApprovalEvent.For(state, fromStatus, action, userId, now, judged?.KnownOutOfDate, step?.Ordinal),
+                ApprovalEvent.For(state, fromStatus, action, userId, now, judged?.KnownOutOfDate, step?.Ordinal)
+                    .InPlaceOf(inPlaceOf),
                 ct).ConfigureAwait(false);
 
             // A change that is being saved now has taken its moment already: later than the calculation, not later than this approval.
@@ -635,7 +642,8 @@ public sealed class ApproveSheetHandler(
             // ⛔ `BE-11`: причина відхилення живе ТУТ. На рядку стану її зітре
             // наступне ж подання (`ApprovalState.Submit`).
             await workflow.AddEventAsync(
-                ApprovalEvent.For(state, fromStatus, ApprovalAction.Reject, userId, now, state.RejectedReason),
+                ApprovalEvent.For(state, fromStatus, ApprovalAction.Reject, userId, now, state.RejectedReason)
+                    .InPlaceOf(inPlaceOf),
                 ct).ConfigureAwait(false);
         }
 

@@ -275,7 +275,7 @@ bounded|src/Ecr.Infrastructure/Persistence/UnitStore.cs|Take(MaxRawPairs)|1|beyo
 bounded|src/Ecr.Worker/Isolation/WorkerSupervisor.cs|loop<Max.Ticks|1|timing of a loop, not a read
 batch|src/Ecr.Application/Calculations/Scripting/ScriptDerivedRulesBackfill.cs|GetScriptVersionsWithoutRulesAsync(MaxVersions)|1|versions of scripts at start; the next start goes on
 batch|src/Ecr.Application/Calculations/Subjects/CalcSubjectSync/SyncProbe.cs|Take(map.Count - (MaxEntries * 3 / 4))|1|eviction from a cache
-batch|src/Ecr.Application/Documents/EditAssignments/EditAssignmentHandlers.cs|SearchCandidatesAsync(PageSize)|1|a page of a search; the next page follows
+batch|src/Ecr.Application/Documents/EditAssignments/EditAssignmentCandidateSearch.cs|SearchCandidatesAsync(PageSize)|1|a page of a search; the next page follows
 batch|src/Ecr.Application/Documents/EditAssignments/EditAssignmentIssuerHandlers.cs|ListAsync(ListOrphanedEditAssignmentsHandler.MaxItems)|1|a portion per press; the counter shows how many are left
 told|src/Ecr.Application/Integration/JobMonthsByRight.cs|loop<MaxRange|1|a longer range is not split into months and is shown as "…"
 batch|src/Ecr.Application/Integration/GapFinder.cs|break at MaxGaps|1|gaps collected in one go; the next look finds the rest
@@ -331,3 +331,4 @@ told|src/Ecr.Application/Calculations/CompositionReads.cs|Take(MaxNamedPerTable)
 told|src/Ecr.Application/Calculations/Subjects/CalcSubjectCompositions.cs|Take(CompositionRead.MaxNamedPerTable)|1|the others are one more entry with their number
 told|src/Ecr.Application/Documents/VersionMigration/VersionMoveRecord.cs|Take(MaxColumns)|1|the record keeps the whole count and the history says that others are not named; the security event of the move keeps all
 told|src/Ecr.Infrastructure/Persistence/JobProgressStore.cs|Take(LatestRequests)|1|only the first page of own jobs, which shows at most 50: with more than 100 requests it is full and says that there are more
+told|src/Ecr.Application/Documents/StandIns/OwnerStandInReader.cs|Take(MaxItems)|3|one more is read; the answer says that it is a part (ListPart)

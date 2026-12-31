@@ -136,7 +136,7 @@ public sealed class AccessDecisionService(
         var profile = await profileCache
             .GetOrCreateAsync(
                 userId, account.SecurityStamp, cacheVariant,
-                token => LoadAsync(userId, account.SecurityStamp, groupSids, cacheVariant, participates, ownerScoped, token), ct)
+                token => LoadAsync(userId, account.SecurityStamp, groupSids, cacheVariant, participates, ownerScoped, known: null, token), ct)
             .ConfigureAwait(false);
 
         // ⛔ Право запису інтеграції — ПОВЕРХ кешованого профілю, на кожен
@@ -171,8 +171,9 @@ public sealed class AccessDecisionService(
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Profiles in the same order.</returns>
     /// <remarks>
-    /// Two statements for any number of people, entries and documents. The profile of an owner is the one the owner gets, from the same
-    /// cache, except for roles by Windows groups: the server knows the groups only of the person who is signed in.
+    /// Two statements for any number of people, entries and documents, and one more for the time zones when an owner has a role with dates. The profile of
+    /// an owner is the one the owner gets, from the same cache (its first building reads the roles of that owner), except for roles by Windows groups: the
+    /// server knows the groups only of the person who is signed in.
     /// </remarks>
     private async Task<IReadOnlyList<AccessProfile>> WithStandInsAsync(List<AccessProfile> people, CancellationToken ct)
     {
@@ -219,6 +220,8 @@ public sealed class AccessDecisionService(
 
         var ownerScoped = people[0].OwnerScopedProjectIds;
         var owners = new Dictionary<int, AccessProfile>();
+        var dated = inForce.Exists(e => e.Rows.Exists(r => r.ValidFrom is not null || r.ValidTo is not null));
+        var calendar = await CalendarAsync(dated, ct).ConfigureAwait(false);
         foreach (var e in inForce)
         {
             if (owners.ContainsKey(e.OwnerUserId))
@@ -227,12 +230,11 @@ public sealed class AccessDecisionService(
             }
 
             // The key the owner's own profile has without groups (BuildProfilesAsync).
-            var calendar = await CalendarAsync(e.Rows.Exists(r => r.ValidFrom is not null || r.ValidTo is not null), ct).ConfigureAwait(false);
             var variant = OwnerScopedKeyed(ParticipationKeyed(AssignmentRowsFingerprint(e.Rows, calendar), e.Participates), ownerScoped);
             var owner = await profileCache
                 .GetOrCreateAsync(
                     e.OwnerUserId, e.SecurityStamp, variant,
-                    token => LoadAsync(e.OwnerUserId, e.SecurityStamp, [], variant, e.Participates, ownerScoped, token), ct)
+                    token => LoadAsync(e.OwnerUserId, e.SecurityStamp, [], variant, e.Participates, ownerScoped, dated ? calendar : null, token), ct)
                 .ConfigureAwait(false);
             owners[e.OwnerUserId] = await AdministratorAsync(owner, ct).ConfigureAwait(false);
         }
@@ -545,10 +547,11 @@ public sealed class AccessDecisionService(
     /// Ознака учасника, прочитана разом зі штампом (<see cref="BuildProfileAsync"/>) — та сама, що в ключі кешу.
     /// </param>
     /// <param name="ownerScoped">✎ P-1129-ACCESS: проєкти режиму власника — той самий набір, що в ключі кешу.</param>
+    /// <param name="known">The days of the projects, when the caller has read them; <c>null</c> - read here if a role has dates.</param>
     /// <param name="ct">Токен скасування.</param>
     private async Task<AccessProfile> LoadAsync(
         int userId, string securityStamp, IReadOnlyList<string> groupSids, string groupsFingerprint,
-        bool participates, IReadOnlySet<int> ownerScoped, CancellationToken ct)
+        bool participates, IReadOnlySet<int> ownerScoped, RoleValidityCalendar? known, CancellationToken ct)
     {
         // ✎ P-1201-LIMITS (людина 01.12; замінює `D2-78` «доба — UTC»): дати діють за місцевою північчю — поясу проєкту області,
         // для ролі на всі проєкти — поясу майданчика (`RoleValidityCalendar`). Профіль один на всі проєкти, тож область з
@@ -577,7 +580,7 @@ public sealed class AccessDecisionService(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        var calendar = await CalendarAsync(assignments.Exists(HasDates), ct).ConfigureAwait(false);
+        var calendar = known ?? await CalendarAsync(assignments.Exists(HasDates), ct).ConfigureAwait(false);
 
         return await AssembleProfileAsync(
                 userId, securityStamp, groupsFingerprint, participates, ownerScoped, assignments, calendar, null, null, ct)
@@ -592,7 +595,7 @@ public sealed class AccessDecisionService(
 
     /// <summary>
     /// Збирає профіль із призначень користувача. ОДНЕ місце побудови і для поштучного (<see cref="LoadAsync"/>), і для
-    /// пакетного (<see cref="BuildProfilesAsync"/>) шляхів: пакетний лише наперед читає права й гранти ВСІХ ролей одним запитом.
+    /// пакетного (<c>BuildProfilesAsync</c>) шляхів: пакетний лише наперед читає права й гранти ВСІХ ролей одним запитом.
     /// </summary>
     /// <param name="userId">Користувач.</param>
     /// <param name="securityStamp">Штамп безпеки.</param>
@@ -1022,6 +1025,9 @@ public sealed class AccessDecisionService(
         // ✎ P-1129-ACCESS: власник документа — у тому самому запиті, що й проєкт (+1 колонка, 0 нових звернень).
         var (projectId, ownerUserId) = await ProjectAndOwnerAsync(documentId, ct).ConfigureAwait(false);
 
+        // Also where the roles are enough: a write asks for this answer.
+        _ = profile.StandInFor(projectId, ownerUserId, documentId);
+
         var byRoles = ReadDecision(profile, projectId, ownerUserId, documentId, participates: false);
         if (byRoles.IsAllowed)
         {
@@ -1079,6 +1085,7 @@ public sealed class AccessDecisionService(
 
         foreach (var owner in owners)
         {
+            _ = profile.StandInFor(owner.ProjectId, owner.CreatedByUserId, owner.Id);
             result[owner.Id] = ReadDecision(profile, owner.ProjectId, owner.CreatedByUserId, owner.Id, participates: false);
         }
 
@@ -1221,6 +1228,11 @@ public sealed class AccessDecisionService(
     {
         ArgumentNullException.ThrowIfNull(profile);
 
+        if (await StandsInAsync(profile, documentId, ct).ConfigureAwait(false))
+        {
+            return true;
+        }
+
         if (!profile.HasDocumentParticipations || profile.IsIntegrationWriter)
         {
             return false;
@@ -1252,17 +1264,71 @@ public sealed class AccessDecisionService(
     }
 
     /// <inheritdoc />
+    public Task<IReadOnlyDictionary<long, StandInRight>> StandInDocumentsAsync(AccessProfile profile, CancellationToken ct)
+        => StandInDocumentsAsync(profile, among: null, ct);
+
+    private static readonly IReadOnlyDictionary<long, StandInRight> NoStandInDocuments = new Dictionary<long, StandInRight>();
+
+    /// <summary>The documents of the entries in force, at most those of <paramref name="among"/>; each is asked by the one question of the profile.</summary>
+    private async Task<IReadOnlyDictionary<long, StandInRight>> StandInDocumentsAsync(AccessProfile profile, long[]? among, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        var entries = profile.StandIns.Where(s => profile.StandsInWithin(s.ProjectId)).ToList();
+        if (entries.Count == 0 || among is { Length: 0 })
+        {
+            return NoStandInDocuments;
+        }
+
+        var chosen = entries.SelectMany(s => s.DocumentIds ?? Enumerable.Empty<long>()).Distinct().ToArray();
+        var whole = entries.FindAll(s => s.DocumentIds is null);
+        var projects = whole.Select(s => s.ProjectId).Distinct().ToArray();
+        var owners = whole.Select(s => s.OwnerUserId).Distinct().ToArray();
+        var asked = db.Documents.AsNoTracking();
+        if (among is not null)
+        {
+            asked = asked.Where(d => among.Contains(d.Id));
+        }
+
+        var rows = await asked
+            .Where(d => chosen.Contains(d.Id) || (projects.Contains(d.ProjectId) && owners.Contains(d.CreatedByUserId)))
+            .Select(d => new { d.Id, d.ProjectId, d.CreatedByUserId })
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        return rows
+            .Select(d => (d.Id, Right: profile.StandInFor(d.ProjectId, d.CreatedByUserId, d.Id)))
+            .Where(d => d.Right is not null)
+            .ToDictionary(d => d.Id, d => d.Right!);
+    }
+
+    private readonly StandInGate standInGate = new(db);
+
+    /// <inheritdoc />
+    public Task HoldStandInsAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        return standInGate.HoldAsync(profile, documentIds, ct);
+    }
+
+    /// <inheritdoc />
     /// <remarks>The rule of <see cref="ParticipatesAsync"/>, which keeps its own statement: one document is asked on every read.</remarks>
     public async Task<IReadOnlyList<long>> ParticipatingAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
     {
-        var found = await ParticipatedDocumentsAsync(profile, documentIds, ct).ConfigureAwait(false);
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        var ids = documentIds.Distinct().ToArray();
+        var inPlace = await StandInDocumentsAsync(profile, ids, ct).ConfigureAwait(false);
+        var found = await ExecutorDocumentsAsync(profile, ids, ct).ConfigureAwait(false);
         if (found.Count == 0)
         {
-            return [];
+            return [.. inPlace.Keys];
         }
 
         var grants = await ParticipationGrantsAsync(profile, found, ct).ConfigureAwait(false);
-        return [.. found.Where(id => grants.TryGetValue(id, out var active) && active.Count > 0)];
+        return [.. found.Where(id => grants.TryGetValue(id, out var active) && active.Count > 0).Union(inPlace.Keys)];
     }
 
     /// <inheritdoc />
@@ -1272,12 +1338,21 @@ public sealed class AccessDecisionService(
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(documentIds);
 
-        if (!profile.HasDocumentParticipations || profile.IsIntegrationWriter || documentIds.Count == 0)
+        var ids = documentIds.Distinct().ToArray();
+        var inPlace = await StandInDocumentsAsync(profile, ids, ct).ConfigureAwait(false);
+        var found = await ExecutorDocumentsAsync(profile, ids, ct).ConfigureAwait(false);
+        found.UnionWith(inPlace.Keys);
+        return found;
+    }
+
+    /// <summary>Of the documents, those handed over to the person who enters or approves data in them.</summary>
+    private async Task<HashSet<long>> ExecutorDocumentsAsync(AccessProfile profile, long[] ids, CancellationToken ct)
+    {
+        if (!profile.HasDocumentParticipations || profile.IsIntegrationWriter || ids.Length == 0)
         {
-            return new HashSet<long>();
+            return [];
         }
 
-        var ids = documentIds.Distinct().ToArray();
         var found = await EditAssignmentFactsReader.ParticipatedDocuments(db, profile.UserId, clock.UtcNow)
             .Where(id => ids.Contains(id))
             .Distinct()
@@ -1291,6 +1366,11 @@ public sealed class AccessDecisionService(
     public async Task<bool> ParticipatesInProjectAsync(AccessProfile profile, int projectId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(profile);
+
+        if (profile.StandsInWithin(projectId))
+        {
+            return true;
+        }
 
         if (!profile.HasDocumentParticipations || profile.IsIntegrationWriter || profile.DeniesProject(projectId))
         {
@@ -1349,7 +1429,7 @@ public sealed class AccessDecisionService(
     /// що гейт запису <c>DelegatedWrite</c>): лише всередині транзакції дії, див. <see cref="WithParticipationAsync"/>.
     /// </param>
     private async Task<IReadOnlyDictionary<long, IReadOnlyList<ParticipationGrant>>> ParticipationGrantsAsync(
-        AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct, bool locked = false)
+        AccessProfile profile, HashSet<long> documentIds, CancellationToken ct, bool locked = false)
     {
         if (!profile.HasDocumentParticipations || profile.IsIntegrationWriter || documentIds.Count == 0)
         {
@@ -2464,7 +2544,9 @@ public sealed class AccessDecisionService(
                     new EditSliceFacts(
                         slice.Shared.SheetCode, delegation.TableCode, slice.PeriodKey,
                         ColumnIsMonth: false, ColumnMonthNumber: null, IsRowLevel: true),
-                    delegation.UtcNow, profile.ActsAsDeputyAt(slice.Shared.ProjectId, slice.Shared.SheetCode, rowContext.Period));
+                    delegation.UtcNow, profile.PassesExclusiveAt(
+                        new((slice.Shared.ProjectId, slice.Shared.DocumentId, delegation.OwnerUserId), slice.Shared.SheetDefId, slice.TableDefId, ColumnDefId: 0),
+                        slice.Shared.SheetCode, rowContext.Period));
 
                 rowContext = rowContext with { AssignmentLock = facts.Lock, IsAssignmentExecutor = facts.IsExecutor };
             }
@@ -2648,7 +2730,9 @@ public sealed class AccessDecisionService(
                     slice.Shared.SheetCode, delegation.TableCode, slice.PeriodKey,
                     cellMonth is not null, cellMonth),
                 delegation.UtcNow,
-                profile.ActsAsDeputyAt(slice.Shared.ProjectId, shared.SheetCode, shared.Period, context.ColumnMonth));
+                profile.PassesExclusiveAt(
+                    new((slice.Shared.ProjectId, slice.Shared.DocumentId, delegation.OwnerUserId), slice.Shared.SheetDefId, slice.TableDefId, column.Id),
+                    shared.SheetCode, shared.Period, context.ColumnMonth));
 
             context = context with
             {
@@ -4646,8 +4730,7 @@ public sealed class AccessDecisionService(
         context = await WithSheetCodeAsync(profile, documentId, context, ct).ConfigureAwait(false);
         context = await WithParticipationAsync(profile, documentId, context, ct).ConfigureAwait(false);
 
-        return EditRules.MeetsSubmit(
-            profile, context.ProjectId, EditRules.Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 }));
+        return EditRules.MeetsSubmit(profile, context with { TableDefId = 0, ColumnDefId = 0 });
     }
 
     /// <inheritdoc />
@@ -4753,8 +4836,15 @@ public sealed class AccessDecisionService(
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyDictionary<int, AccessProfile>> BuildProfilesAsync(
-        IReadOnlyCollection<int> userIds, CancellationToken ct)
+    public async Task<AccessProfile?> BuildProfileByOwnRolesAsync(int userId, CancellationToken ct)
+        => (await BuildProfilesAsync([userId], withGroups: false, ct).ConfigureAwait(false)).GetValueOrDefault(userId);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<int, AccessProfile>> BuildProfilesAsync(IReadOnlyCollection<int> userIds, CancellationToken ct)
+        => BuildProfilesAsync(userIds, withGroups: true, ct);
+
+    private async Task<IReadOnlyDictionary<int, AccessProfile>> BuildProfilesAsync(
+        IReadOnlyCollection<int> userIds, bool withGroups, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(userIds);
 
@@ -4763,7 +4853,7 @@ public sealed class AccessDecisionService(
         foreach (var id in userIds.Distinct())
         {
             // Групи беруться з токена лише для власної сесії — її профіль будується поштучно (як і в BuildProfileAsync).
-            if (GroupSidsFor(id).Count > 0)
+            if (withGroups && GroupSidsFor(id).Count > 0)
             {
                 try
                 {
@@ -5049,7 +5139,7 @@ public sealed class AccessDecisionService(
 
             var context = contexts[key];
             if (!profile.IsSimulation
-                && EditRules.MeetsSubmit(profile, context.ProjectId, EditRules.Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 })))
+                && EditRules.MeetsSubmit(profile, context with { TableDefId = 0, ColumnDefId = 0 }))
             {
                 granted.Add(key);
             }
