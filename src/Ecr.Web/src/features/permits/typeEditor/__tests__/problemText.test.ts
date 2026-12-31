@@ -1,7 +1,7 @@
 import { readFileSync } from 'node:fs';
 import path from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { catalogText } from '@/test/__tests__/a11yFixtures';
 import { problemText } from '../problemText';
 
 /**
@@ -13,10 +13,7 @@ import { problemText } from '../problemText';
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 
 const source = readFileSync(path.resolve(__dirname, '../draftValidate.ts'), 'utf8');

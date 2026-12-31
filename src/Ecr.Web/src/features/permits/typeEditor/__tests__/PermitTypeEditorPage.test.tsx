@@ -6,7 +6,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { apiFetch, EcrApiError } from '@/api/client';
 import { PermitTypeEditorPage } from '@/pages/admin/PermitTypeEditorPage';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { catalogText } from '@/test/__tests__/a11yFixtures';
 import { TestProviders } from '@/test/render';
 import * as typesApi from '../../api/typesApi';
 import { AutosaveDelayMs } from '../useTypeEditor';
@@ -22,10 +22,7 @@ import { permitType } from './fixtures';
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
@@ -210,7 +207,7 @@ describe('структура', () => {
     await user.clear(within(inspector).getByLabelText(/Name \(English\)/));
     await user.type(within(inspector).getByLabelText(/Name \(English\)/), 'Yearly');
     expect(screen.getByRole('row', { name: 'Yearly' })).toBeTruthy();
-    expect(screen.getByText('1 unsaved changes')).toBeTruthy();
+    expect(screen.getByText('1 unsaved change')).toBeTruthy();
   });
 
   it('позначили стовпець ключем — підказка ключа й «обовʼязковий» оновились', async () => {
@@ -301,7 +298,7 @@ describe('Check і вади копії', () => {
     expect(screen.getByText('1 to fix before this can be saved')).toBeTruthy();
     expect(screen.getAllByText(/has no key column/).length).toBeGreaterThanOrEqual(1);
     expect(screen.getByText('Unique rows: Permit (no key column yet)')).toBeTruthy();
-    expect(screen.getByText(/1 unsaved changes · 1 to fix before saving/)).toBeTruthy();
+    expect(screen.getByText(/1 unsaved change · 1 to fix before saving/)).toBeTruthy();
     fireEvent.click(screen.getByRole('button', { name: 'Check' }));
     expect(screen.getAllByText('1 to fix before this can be saved')).toHaveLength(2);
   });

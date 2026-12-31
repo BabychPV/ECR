@@ -717,7 +717,7 @@ const PlaceholderPattern = /\{(\w+)\}(\.(?!\.))?/g;
  *
  * ⚠ A number may come already written for the reader ("1,234", "1 234"); what is not a number takes the last form.
  */
-function withForms(template: string, params: Record<string, string | number>, lang: Language): string {
+export function withForms(template: string, params: Record<string, string | number>, lang: Language): string {
   if (!template.includes('|')) return template;
 
   return template.replace(/\{(\w+)\|([^{}|]*)\|(?:([^{}|]*)\|)?([^{}|]*)\}/g, (match, name: string, one: string, few: string | undefined, rest: string) => {

@@ -199,7 +199,7 @@ SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
     (N'tablePreview.truncated', N'ru', N'Показаны только первые {shown} строк; ещё {more} не показаны.', N'Показаны только первые {shown} {shown|строка|строки|строк}; ещё {more} не показаны.'),
     (N'treeEditor.matches', N'en', N'{count} matches', N'{count} {count|match|matches}'),
     (N'treeEditor.move.limited', N'en', N'Showing the first {count} places. Narrow the search to see others.', N'Showing the first {count} {count|place|places}. Narrow the search to see others.'),
-    (N'treeEditor.move.limited', N'ru', N'Показаны первые {count} мест. Уточните поиск, чтобы увидеть остальные.', N'Показаны первые {count} {count|место|места|мест}. Уточните поиск, чтобы увидеть остальные.'),
+    (N'treeEditor.move.limited', N'ru', N'Показаны первые {count} мест. Уточните поиск, чтобы увидеть остальные.', N'Показаны первые {count} {count|место|места|мест}. Уточните поиск, чтобы увидеть остальные.')
        ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO
