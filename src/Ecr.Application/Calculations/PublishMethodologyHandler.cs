@@ -621,6 +621,8 @@ public sealed class PublishMethodologyHandler(
                 (methodology.Code, RegistryReadResolver.FieldReads(
                     RegistryReadScopeBuilder.Of(own, library), columns, shapes, methodology.Kind == MethodologyKind.Library, shapes.Codes)),
             ],
+            access,
+            currentUser.UserId,
             ct).ConfigureAwait(false);
     }
 
