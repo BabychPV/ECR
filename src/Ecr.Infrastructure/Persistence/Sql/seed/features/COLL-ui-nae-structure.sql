@@ -167,7 +167,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.nae.import.level', N'en', N'Level', 1),
     (N'permits.nae.import.create', N'en', N'To create', 1),
     (N'permits.nae.import.existing', N'en', N'Already exist', 1),
-    (N'permits.nae.import.skipped', N'en', N'{count} elements skipped', 1),
+    (N'permits.nae.import.skipped', N'en', N'{count} {count|element|elements} skipped', 1),
     (N'permits.nae.import.issues', N'en', N'Findings', 1),
     (N'permits.nae.import.severity.warning', N'en', N'Warning', 1),
     (N'permits.nae.import.severity.skipped', N'en', N'Skipped', 1),

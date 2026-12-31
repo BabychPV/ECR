@@ -679,7 +679,8 @@ let settleTimer: ReturnType<typeof setTimeout> | null = null;
  * зламаний інтерфейс.
  */
 export function t(key: string, params?: Record<string, string | number>): string {
-  const template = lookup(current, key) ?? lookup(DefaultLanguage, key);
+  const own = lookup(current, key);
+  const template = own ?? lookup(DefaultLanguage, key);
 
   if (template === undefined) {
     report(key);
@@ -698,13 +699,33 @@ export function t(key: string, params?: Record<string, string | number>): string
 
   if (params === undefined) return template;
 
-  // A list cut short ("January, February, March…") closes the sentence itself: no second ending after it.
-  return template.replace(/\{(\w+)\}(\.(?!\.))?/g, (match, name: string, end: string = '') => {
+  return withForms(template, params, own === undefined ? DefaultLanguage : current).replace(PlaceholderPattern, (match, name: string, end: string = '') => {
     if (!(name in params)) return match;
     const given = params[name];
     const value = Counts.test(name) && /^\d{4,}$/.test(String(given)) ? countText(Number(given)) : String(given);
 
+    // A list cut short ("January, February, March…") closes the sentence itself: no second ending after it.
     return value.endsWith('…') ? value : value + end;
+  });
+}
+
+const PlaceholderPattern = /\{(\w+)\}(\.(?!\.))?/g;
+
+/**
+ * F412: the word beside a number has its forms in the text itself: `Ends in {days} {days|day|days}`. Two forms are "one" and the rest, three are
+ * "one", "few" and the rest (`ru`). A text whose number comes from outside the browser keeps one form: the server does not know this notation.
+ *
+ * ⚠ A number may come already written for the reader ("1,234", "1 234"); what is not a number takes the last form.
+ */
+function withForms(template: string, params: Record<string, string | number>, lang: Language): string {
+  if (!template.includes('|')) return template;
+
+  return template.replace(/\{(\w+)\|([^{}|]*)\|(?:([^{}|]*)\|)?([^{}|]*)\}/g, (match, name: string, one: string, few: string | undefined, rest: string) => {
+    if (!(name in params)) return match;
+    const count = Number(String(params[name]).replace(/[\s,]/g, ''));
+    const form = Number.isFinite(count) ? new Intl.PluralRules(languageTag(lang)).select(count) : 'other';
+
+    return form === 'one' ? one : form === 'few' ? (few ?? rest) : rest;
   });
 }
 

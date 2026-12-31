@@ -207,7 +207,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'sources.delete.title.CalcSubject', N'en', N'Delete stream “{name}”', 1),
     (N'sources.delete.subtitle', N'en', N'Everything below is checked before deletion — read it before you confirm.', 1),
     (N'sources.delete.warningLead', N'en', N'This hides the object and stops collection now.', 1),
-    (N'sources.delete.warning', N'en', N'Its collected data, streams and calculation results are purged after {days} days; until then it can be restored. Values already in draft documents stay.', 1),
+    (N'sources.delete.warning', N'en', N'Its collected data, streams and calculation results are purged after {days} {days|day|days}; until then it can be restored. Values already in draft documents stay.', 1),
     (N'sources.delete.allowed', N'en', N'Nothing approved, archived or read by STREAMVALUE uses it — deletion is allowed.', 1),
     (N'sources.delete.count.entities', N'en', N'entities', 1),
     (N'sources.delete.count.streams', N'en', N'streams', 1),

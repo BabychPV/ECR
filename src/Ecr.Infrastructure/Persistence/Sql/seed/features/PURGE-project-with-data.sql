@@ -14,7 +14,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'projects.purge.irreversible',              N'en', N'This cannot be undone. Everything listed below is deleted permanently; only the security log keeps a summary.', 1),
     (N'projects.purge.documents',                 N'en', N'Documents ({count})', 1),
     (N'projects.purge.noDocuments',               N'en', N'The project has no documents.', 1),
-    (N'projects.purge.documentCells',             N'en', N'{key} · {template} · {cells} cells', 1),
+    (N'projects.purge.documentCells',             N'en', N'{key} · {template} · {cells} {cells|cell|cells}', 1),
     (N'projects.purge.counts',                    N'en', N'Cells: {cells} · calculation results: {results} · calculation runs: {runs} · issues: {issues} · approval events: {events} · sheet states: {states} · submission snapshots: {snapshots} · periods: {periods}', 1),
     (N'projects.purge.months',                    N'en', N'Periods with data: {months}', 1),
     (N'projects.purge.dependants',                N'en', N'Other projects read this one — deletion is blocked:', 1),

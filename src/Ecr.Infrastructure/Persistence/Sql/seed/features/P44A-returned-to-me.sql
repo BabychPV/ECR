@@ -42,7 +42,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'myTasks.returned.reason', N'en', N'Reason', 1),
     (N'myTasks.returned.reasonMore', N'en', N'Show full reason', 1),
     (N'myTasks.returned.reasonLess', N'en', N'Collapse', 1),
-    (N'myTasks.waitingBadge', N'en', N'{n} tasks waiting for you', 1),
+    (N'myTasks.waitingBadge', N'en', N'{n} {n|task|tasks} waiting for you', 1),
     (N'err.ECR-REQ-0422.returnedSheetsCursorInvalid', N'en', N'The page cursor of returned sheets is not valid. Reload the list.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

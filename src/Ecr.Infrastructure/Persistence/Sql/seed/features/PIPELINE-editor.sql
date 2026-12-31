@@ -81,7 +81,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'nav.pipeline',                  N'en', N'Data pipeline', 1),
     (N'pipeline.title',                N'en', N'Data pipeline', 1),
     (N'pipeline.pickHint',             N'en', N'Pick a source entity above to see its pipeline: the steps the system runs for it, real rows after each step and the step where the data runs out.', 1),
-    (N'pipeline.intro',                N'en', N'The steps the system runs for this source entity, with real collected rows of the last {days} days after each step. The step that narrows the data to zero is highlighted.', 1),
+    (N'pipeline.intro',                N'en', N'The steps the system runs for this source entity, with real collected rows of the last {days} {days|day|days} after each step. The step that narrows the data to zero is highlighted.', 1),
     (N'pipeline.points',               N'en', N'Rows out: {points}', 1),
     (N'pipeline.narrowedTitle',        N'en', N'The data narrows to zero at this step', 1),
     (N'pipeline.step.source',          N'en', N'Source', 1),
@@ -110,7 +110,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'pipeline.collectionOff',        N'en', N'Off', 1),
     (N'pipeline.lastRun',              N'en', N'Last run', 1),
     (N'pipeline.noRun',                N'en', N'No runs yet', 1),
-    (N'pipeline.retrieved',            N'en', N'{points} rows received', 1),
+    (N'pipeline.retrieved',            N'en', N'{points} {points|row|rows} received', 1),
     (N'pipeline.openSources',          N'en', N'Open connections', 1)
     -- ru/kz — окремою порцією `PIPELINE:editor` у блоці I18N нижче.
        ) AS v ([Key], Lang, Val, Scope)

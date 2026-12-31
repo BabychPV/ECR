@@ -20,7 +20,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'piBinding.window.startDaysBeforeEnd', N'en', N'Start: days before the end of the previous month', 1),
     (N'piBinding.window.endDaysBeforeEnd', N'en', N'End (exclusive): days before the end of the month', 1),
-    (N'piBinding.window.monthEndSummary', N'en', N'From {start} days before the end of the previous month to {end} days before the end of the current one', 1)
+    (N'piBinding.window.monthEndSummary', N'en', N'From {start} {start|day|days} before the end of the previous month to {end} {end|day|days} before the end of the current one', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

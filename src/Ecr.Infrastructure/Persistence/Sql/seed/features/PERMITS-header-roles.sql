@@ -88,13 +88,13 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.headerRole.reportTox', N'en', N'Column TOx', 1),
     (N'permits.headerRole.columnsTitle', N'en', N'Fixed flag columns of the permit report ({used} of {total} used)', 1),
     (N'permits.headerRole.columnsNote', N'en', N'Only for these existing columns. Rules can use any flag without them.', 1),
-    (N'permits.headerRole.impact.permitNumber', N'en', N'After publishing, permit pages, documents and reports show the number of all {count} permits from the new field.', 1),
-    (N'permits.headerRole.impact.permitLocation', N'en', N'After publishing, a permit is matched to the facility of a document by the new field, for all {count} permits.', 1),
-    (N'permits.headerRole.impact.permitIssueDate', N'en', N'After publishing, permit pages and reports take the issue date of all {count} permits from the new field.', 1),
-    (N'permits.headerRole.impact.permitActualEnd', N'en', N'After publishing, permit pages and reports take the actual end date of all {count} permits from the new field.', 1),
+    (N'permits.headerRole.impact.permitNumber', N'en', N'After publishing, permit pages, documents and reports show the number of all {count} {count|permit|permits} from the new field.', 1),
+    (N'permits.headerRole.impact.permitLocation', N'en', N'After publishing, a permit is matched to the facility of a document by the new field, for all {count} {count|permit|permits}.', 1),
+    (N'permits.headerRole.impact.permitIssueDate', N'en', N'After publishing, permit pages and reports take the issue date of all {count} {count|permit|permits} from the new field.', 1),
+    (N'permits.headerRole.impact.permitActualEnd', N'en', N'After publishing, permit pages and reports take the actual end date of all {count} {count|permit|permits} from the new field.', 1),
     (N'permits.headerRole.impact.reportDays', N'en', N'The validity period of the permits doesn’t change, but reports decide by this date which permit a day belongs to, past periods included. If that would change approved periods, publishing is refused.', 1),
     (N'permits.headerRole.impact.reportColumn', N'en', N'The report column of the same name shows the new field after publishing.', 1),
-    (N'permits.headerRole.fields', N'en', N'{count} fields', 1),
+    (N'permits.headerRole.fields', N'en', N'{count} {count|field|fields}', 1),
     (N'permits.headerRole.addField', N'en', N'Add field', 1),
     (N'permits.headerRole.addFlag', N'en', N'Add flag', 1)
        ) AS v ([Key], Lang, Val, Scope)

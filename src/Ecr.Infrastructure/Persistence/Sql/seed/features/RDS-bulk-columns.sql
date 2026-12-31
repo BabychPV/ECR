@@ -14,10 +14,10 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'reportDatasets.matrix.bulkDown',            N'en', N'Move down', 1),
     (N'reportDatasets.matrix.bulkToEnd',           N'en', N'To bottom', 1),
     (N'reportDatasets.matrix.bulkRemove',          N'en', N'Remove selected ({count})', 1),
-    (N'reportDatasets.matrix.bulkRemoveTitle',     N'en', N'Remove {count} columns?', 1),
+    (N'reportDatasets.matrix.bulkRemoveTitle',     N'en', N'Remove {count} {count|column|columns}?', 1),
     (N'reportDatasets.matrix.bulkRemoveText',      N'en', N'The selected columns and their mappings in every source will be removed from the draft.', 1),
     (N'reportDatasets.matrix.bulkRemoveNote',      N'en', N'Nothing is saved until you press Save. Right after the removal you can undo it.', 1),
-    (N'reportDatasets.matrix.bulkRemoveVerb',      N'en', N'Remove {count} columns', 1),
+    (N'reportDatasets.matrix.bulkRemoveVerb',      N'en', N'Remove {count} {count|column|columns}', 1),
     (N'reportDatasets.matrix.removedNotice',       N'en', N'Columns removed: {count}.', 1),
     (N'reportDatasets.matrix.undo',                N'en', N'Undo', 1)
        ) AS v ([Key], Lang, Val, Scope)
