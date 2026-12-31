@@ -112,6 +112,10 @@ public sealed class DatabaseHealthCheck(
 
             data["limitations"] = await LimitationsAsync(rcsi, cancellationToken).ConfigureAwait(false);
 
+            // F413: every finding is named. One that returned at once hid the next until it was repaired. The most serious are asked first:
+            // the first one gives the public reason.
+            var findings = new List<Finding>();
+
             if (!rcsi)
             {
                 // Not Degraded but Unhealthy: without RCSI the peak of the last day of the period
@@ -122,8 +126,7 @@ public sealed class DatabaseHealthCheck(
                 var message = await Text(
                     "health.db.rcsiDisabled", "RCSI is disabled.", null, cancellationToken)
                     .ConfigureAwait(false);
-                data[PublicHealthReason.DataKey] = PublicHealthReason.RcsiDisabled;
-                return HealthCheckResult.Unhealthy($"{message} [{RcsiScript}]", data: data);
+                findings.Add(new Finding(HealthStatus.Unhealthy, PublicHealthReason.RcsiDisabled, $"{message} [{RcsiScript}]"));
             }
 
             if (missing.Count > 0)
@@ -132,8 +135,7 @@ public sealed class DatabaseHealthCheck(
                     "health.db.missingFilegroups", "Missing filegroups: {names}.",
                     Param("names", string.Join(", ", missing)), cancellationToken)
                     .ConfigureAwait(false);
-                data[PublicHealthReason.DataKey] = PublicHealthReason.FilegroupsMissing;
-                return HealthCheckResult.Unhealthy(message, data: data);
+                findings.Add(new Finding(HealthStatus.Unhealthy, PublicHealthReason.FilegroupsMissing, message));
             }
 
             // ⛔ S11: in Production an unprotected ring starts only with the explicit consent
@@ -147,8 +149,7 @@ public sealed class DatabaseHealthCheck(
                 var message = await Text(
                     "health.db.limitation.dataProtectionKeys", UnprotectedKeysFallback, null, cancellationToken)
                     .ConfigureAwait(false);
-                data[PublicHealthReason.DataKey] = PublicHealthReason.SessionKeysUnprotected;
-                return HealthCheckResult.Degraded(message, data: data);
+                findings.Add(new Finding(HealthStatus.Degraded, PublicHealthReason.SessionKeysUnprotected, message));
             }
 
             // D-267: ring keys encrypted with a certificate the service cannot
@@ -170,13 +171,13 @@ public sealed class DatabaseHealthCheck(
                 data["unreadableKeyCertificates"] = unreadable;
                 if (unreadable.Count > 0)
                 {
-                    data[PublicHealthReason.DataKey] = PublicHealthReason.KeyCertificateUnavailable;
-                    return HealthCheckResult.Degraded(
+                    findings.Add(new Finding(
+                        HealthStatus.Degraded,
+                        PublicHealthReason.KeyCertificateUnavailable,
                         "Data Protection key ring holds keys encrypted with certificate(s) that are not available to the service: "
                         + string.Join(", ", unreadable)
                         + ". Install them in LocalMachine\\My and list the thumbprints in "
-                        + "Auth:DataProtection:PreviousCertificateThumbprints, otherwise sessions and channel secrets protected by them cannot be read.",
-                        data: data);
+                        + "Auth:DataProtection:PreviousCertificateThumbprints, otherwise sessions and channel secrets protected by them cannot be read."));
                 }
             }
 
@@ -189,8 +190,7 @@ public sealed class DatabaseHealthCheck(
                         ("minimum", MinimumPartitionsAhead.ToString(CultureInfo.InvariantCulture))),
                     cancellationToken)
                     .ConfigureAwait(false);
-                data[PublicHealthReason.DataKey] = PublicHealthReason.PartitionsLow;
-                return HealthCheckResult.Degraded(message, data: data);
+                findings.Add(new Finding(HealthStatus.Degraded, PublicHealthReason.PartitionsLow, message));
             }
 
             // R2-rescope: size of ext.RawDataPoint against the review threshold (sys.partitions, 10 min cache).
@@ -224,15 +224,19 @@ public sealed class DatabaseHealthCheck(
                             : "ext.RawDataPoint holds about {rows} rows and is approaching the R2 review threshold of {threshold}.",
                         RawDataPointHealth.Parameters(rows, threshold), cancellationToken)
                         .ConfigureAwait(false);
-                    if (rawStatus == HealthStatus.Degraded)
-                    {
-                        data[PublicHealthReason.DataKey] = PublicHealthReason.RawDataVolume;
-                    }
-
-                    return rawStatus == HealthStatus.Degraded
-                        ? HealthCheckResult.Degraded(message, data: data)
-                        : HealthCheckResult.Healthy(message, data);
+                    findings.Add(new Finding(rawStatus, rawStatus == HealthStatus.Degraded ? PublicHealthReason.RawDataVolume : null, message));
                 }
+            }
+
+            if (findings.Count > 0)
+            {
+                if (findings[0].Reason is { } reason)
+                {
+                    data[PublicHealthReason.DataKey] = reason;
+                }
+
+                return new HealthCheckResult(
+                    findings.Min(finding => finding.Status), string.Join(" ", findings.Select(finding => finding.Text)), data: data);
             }
 
             var available = await Text("health.db.available", "Database is available.", null, cancellationToken)
@@ -248,6 +252,9 @@ public sealed class DatabaseHealthCheck(
             return HealthCheckResult.Unhealthy(message, ex, data);
         }
     }
+
+    /// <summary>One thing the check has found; without a reason it is a note and does not change the status.</summary>
+    private sealed record Finding(HealthStatus Status, string? Reason, string Text);
 
     /// <summary>Wrapper over <see cref="HealthCatalogText.ResolveAsync"/> with its own catalog/user.</summary>
     private Task<string> Text(
