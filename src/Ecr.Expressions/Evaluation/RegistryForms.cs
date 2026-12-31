@@ -680,26 +680,47 @@ public static class RegistryForms
     /// <summary>The links named under <c>AND</c> and <c>OR</c>: a row of any of them would have counted. Not under <c>NOT</c>, nor inside a function.</summary>
     /// <remarks>
     /// Under <c>AND</c> an owner decides: a row of a visible owner that is not there is just not there, whatever else is asked of it. Beside it
-    /// under <c>OR</c> another link asks for rows of its own.
+    /// under <c>OR</c> another link asks for rows of its own. ⛔ No recursion: a condition may be a chain of any length, and a full stack ends the process.
     /// </remarks>
     private static List<RowLink> Links(string code, AstNode filter, IRegistrySnapshot snapshot)
     {
-        if (filter is BinaryNode { Operator: BinaryOperator.And or BinaryOperator.Or } both)
+        var pending = new Stack<(AstNode Node, bool SidesDone)>();
+        var found = new Stack<(List<RowLink> Links, bool HasOwner)>();
+        pending.Push((filter, false));
+        while (pending.TryPop(out var next))
         {
-            var left = Links(code, both.Left, snapshot);
-            var right = Links(code, both.Right, snapshot);
-            if (both.Operator == BinaryOperator.And)
+            if (next.Node is not BinaryNode { Operator: BinaryOperator.And or BinaryOperator.Or } both)
             {
-                var (ownerLeft, ownerRight) = (left.Exists(l => l.Owner), right.Exists(l => l.Owner));
-                left.RemoveAll(l => ownerRight && !l.Owner);
-                right.RemoveAll(l => ownerLeft && !l.Owner);
+                var link = LinkOf(code, next.Node, snapshot);
+                found.Push((link is null ? [] : [link], link?.Owner == true));
+                continue;
             }
 
-            left.AddRange(right);
-            return left;
+            if (!next.SidesDone)
+            {
+                pending.Push((both, true));
+                pending.Push((both.Right, false));
+                pending.Push((both.Left, false));
+                continue;
+            }
+
+            var right = found.Pop();
+            var left = found.Pop();
+            if (both.Operator == BinaryOperator.And && right.HasOwner)
+            {
+                left.Links.RemoveAll(l => !l.Owner);
+            }
+
+            if (both.Operator == BinaryOperator.And && left.HasOwner)
+            {
+                right.Links.RemoveAll(l => !l.Owner);
+            }
+
+            left.Links.AddRange(right.Links);
+            found.Push((left.Links, left.HasOwner || right.HasOwner));
         }
 
-        return LinkOf(code, filter, snapshot) is { } link ? [link] : [];
+        return found.Pop().Links;
     }
 
     private static RowLink? LinkOf(string code, AstNode condition, IRegistrySnapshot snapshot)

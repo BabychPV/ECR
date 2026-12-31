@@ -8,6 +8,7 @@ using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Expressions;
+using Ecr.Expressions.Ast;
 using Ecr.Expressions.Evaluation;
 using Ecr.TestKit;
 using Xunit;
@@ -406,6 +407,83 @@ public sealed class HiddenOwnerReasonTests
         Assert.All(stored, s => Assert.Equal(ICalculationIssueStore.RegistryNote, s.Kind));
     }
 
+    /// <summary>The links are looked for without recursion: a condition of any length does not fill the stack, which would end the process.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    [InlineData("AND")]
+    [InlineData("OR")]
+    public void A_very_long_condition_does_not_fill_the_stack(string join)
+    {
+        // Longer than the parser lets through, so the tree is made here.
+        var sum = (FunctionNode)new Ecr.Expressions.Parsing.Parser()
+            .Parse($"REGSUM('PART', ROW.AMOUNT = 1000 {join} ROW.VARIANT = @Owner, ROW.AMOUNT)", ExpressionDialect.Methodology).Expression!.Root;
+        var both = (BinaryNode)sum.Arguments[1];
+        var chain = both.Left;
+        for (var i = 0; i < 10_000; i++)
+        {
+            chain = both with { Left = chain, Right = both.Left };
+        }
+
+        sum = sum with { Arguments = [sum.Arguments[0], both with { Left = chain }, sum.Arguments[2]] };
+        ExpressionValue? value = null;
+        Exception? failure = null;
+        var thread = new Thread(
+            () =>
+            {
+                try
+                {
+                    var context = new Context(EndedBefore, Reasons().OfMonth(Source().Build(MonthEnd))) { Budget = new EvaluationBudget(int.MaxValue) };
+                    value = Evaluate(sum, context);
+                }
+                catch (Exception e)
+                {
+                    failure = e;
+                }
+            },
+            maxStackSize: 256 * 1024);
+        thread.Start();
+        thread.Join();
+
+        Assert.Null(failure);
+        Assert.Equal(RegistryMissCause.Ended, value?.Miss?.Cause);
+    }
+
+    /// <summary>Damaged data: two hidden entries own each other. The way up ends, and the sum has its reason.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    public void Owners_that_own_each_other_end_with_a_reason()
+    {
+        var source = Source((_, values) =>
+        {
+            values.RemoveAll(v => v.FieldDefId == VariantOwner && v.EntryId is (Draft or EndedBefore));
+            values.AddRange([Link(Draft, VariantOwner, EndedBefore), Link(EndedBefore, VariantOwner, Draft)]);
+        });
+
+        var value = Eval(Sum, EndedBefore, Reasons().OfMonth(source.Build(MonthEnd)));
+
+        Assert.Equal(ExpressionErrors.NotAvailable, value.ErrorCode);
+    }
+
+    /// <summary>A name that stands for itself: it is not followed for ever, and it is not taken for the permit of the row.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    public void A_name_that_stands_for_itself_is_not_the_permit_of_the_row()
+    {
+        var reasons = Reasons(new PermitHistoryStarts(null, new Dictionary<(int, string), DateOnly> { [(5, "R1")] = new(2099, 6, 16) }));
+        reasons.Next(5, "R2");
+        var itself = new Ecr.Expressions.Parsing.Parser().Parse("!OWNER", ExpressionDialect.Methodology).Expression!.Root;
+
+        var value = Evaluate(
+            "REGSUM('PART', ROW.VARIANT = !OWNER, ROW.AMOUNT)",
+            new Context(EndedBefore, reasons.OfMonth(Source().Build(MonthEnd))) { Meaning = itself });
+
+        Assert.Equal(0m, value.AsNumber());
+        Assert.Equal([RegistryNote.HistoryNotRead], reasons.TakeNew());
+    }
+
     internal const string Sum = "REGSUM('PART', ROW.VARIANT = @Owner, ROW.AMOUNT)";
 
     internal static HiddenOwnerReasons Reasons(PermitHistoryStarts? histories = null)
@@ -432,8 +510,11 @@ public sealed class HiddenOwnerReasonTests
     {
         var parsed = new Ecr.Expressions.Parsing.Parser().Parse(expression, ExpressionDialect.Methodology);
         Assert.True(parsed.IsSuccess, expression);
-        return new Evaluator(new Ecr.Expressions.Functions.FunctionRegistry()).Evaluate(parsed.Expression!.Root, context, ExpressionDialect.Methodology);
+        return Evaluate(parsed.Expression!.Root, context);
     }
+
+    private static ExpressionValue Evaluate(AstNode root, IEvaluationContext context)
+        => new Evaluator(new Ecr.Expressions.Functions.FunctionRegistry()).Evaluate(root, context, ExpressionDialect.Methodology);
 
     /// <summary>The registries.</summary>
     /// <param name="change">Changes the entries and their values first.</param>
@@ -528,7 +609,12 @@ public sealed class HiddenOwnerReasonTests
     {
         public EvaluationBudget? Budget { get; set; }
 
+        /// <summary>What every name stands for.</summary>
+        public Ecr.Expressions.Ast.AstNode? Meaning { get; init; }
+
         public IRegistrySnapshot? Registries => snapshot;
+
+        public Ecr.Expressions.Ast.AstNode? StandsFor(string name) => Meaning;
 
         public PeriodContext Period { get; } = new(MonthStart, MonthEnd, CalendarMode.Actual, 2099, 6);
 

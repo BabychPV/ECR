@@ -504,12 +504,11 @@ public sealed partial class RecalculationJob
             .ToListAsync(ct);
     }
 
-    /// <summary>The switch of hidden owners as it stands; <c>null</c> - it has no row, so it was never turned on.</summary>
-    private async Task<string?> HiddenSettingAsync(CancellationToken ct)
-        => (await db.Database
+    /// <summary>The switch of hidden owners as it stands: one row by its key; <c>null</c> - it has no row, so it was never turned on.</summary>
+    private Task<string?> HiddenSettingAsync(CancellationToken ct)
+        => db.Database
             .SqlQuery<string>($"SELECT s.Value AS [Value] FROM sys_ecr.SystemSetting AS s WHERE s.[Key] = {HiddenOwnerRules.SettingKey}")
-            .ToListAsync(ct)
-            .ConfigureAwait(false)).FirstOrDefault();
+            .SingleOrDefaultAsync(ct);
 
     /// <summary>The decisions in the order of the documents: one question about the changes for all that need it.</summary>
     /// <param name="asked">The documents with what is known without that question.</param>
