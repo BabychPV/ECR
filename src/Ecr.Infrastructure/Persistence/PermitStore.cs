@@ -614,18 +614,18 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
     /// <remarks>
     /// ⛔ FORCE ORDER keeps the cells of the types first: else the server went through every live row and looked for a cell of each, also with true statistics
     /// (a million pages for 50 cells beside 200 000 rows). How the rows of those cells are read is left to the server, unlike for one permit: a type may have most
-    /// cells of a month, and a search for each of 100 000 was 307 000 pages instead of 2 400 and 2.5 times the processor. The hint is for a whole statement,
-    /// so nothing may be added to this one.
+    /// cells of a month, and a search for each of 100 000 was 307 000 pages instead of 2 000 and 1.5 times the processor. The hint keeps the order
+    /// of the joins, so the types stand in FROM: in WHERE they might be looked at last. It is for a whole statement: nothing may be added to this one.
     /// </remarks>
     private Task<List<Use>> CellPlacesOfTypesAsync(List<int> types, bool withPlaces, CancellationToken ct)
         => db.Database.SqlQuery<Use>($"""
             SELECT DISTINCT CAST(0 AS bigint) AS Owner, e.RegistryDefId AS TypeOwner, i.DocumentId AS Document,
                    CASE WHEN {withPlaces} = 1 THEN c.PeriodKey ELSE 0 END AS Period, CASE WHEN {withPlaces} = 1 THEN c.ColumnDefId ELSE 0 END AS [Column]
-              FROM dic.RegistryEntry AS e
+              FROM OPENJSON({System.Text.Json.JsonSerializer.Serialize(types)}) WITH (Id int '$') AS t
+              JOIN dic.RegistryEntry AS e ON e.RegistryDefId = t.Id AND e.IsDeleted = 0
               JOIN doc.CellValue AS c ON c.ValueRegistryEntryId = e.Id AND c.ValueRegistryEntryId IS NOT NULL
               JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId AND r.IsDeleted = 0
               JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-             WHERE e.IsDeleted = 0 AND EXISTS (SELECT 1 FROM OPENJSON({System.Text.Json.JsonSerializer.Serialize(types)}) WITH (Id int '$') AS t WHERE t.Id = e.RegistryDefId)
             OPTION (FORCE ORDER)
             """).ToListAsync(ct);
 

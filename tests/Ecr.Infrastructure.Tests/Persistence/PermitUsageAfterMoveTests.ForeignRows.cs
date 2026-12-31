@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/PermitUsageAfterMoveTests.ForeignRows.cs
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -59,32 +60,102 @@ public sealed partial class PermitUsageAfterMoveTests
                      WHERE NOT EXISTS (SELECT 1 FROM doc.TableRow AS r WHERE r.PeriodKey = {foreign.PeriodKey.Value} AND r.Id = -n.i);
                     """);
 
-                // Few rows and many permits in cells, as it looks to the server before it counts a table that is being filled.
-                await db.Database.ExecuteSqlRawAsync("""
-                    UPDATE STATISTICS doc.TableRow WITH ROWCOUNT = 2, PAGECOUNT = 1;
-                    UPDATE STATISTICS doc.CellValue IX_CellValue_RegistryEntry WITH ROWCOUNT = 1000000, PAGECOUNT = 5000;
-                    EXEC sys.sp_recompile N'doc.TableRow';
-                    EXEC sys.sp_recompile N'doc.CellValue';
+                await SayRowsAreFewAsync(db);
+            }
+
+            output.WriteLine($"The dearest steps beside {rows} rows of others:");
+            return await PagesOfAsync(Questions(world).Select(q => (q.Name, q.Ask)));
+        }
+    }
+
+    /// <summary>The cells of a type are found by the type: those of another type are not followed to their rows one by one.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_cells_of_another_type_are_not_followed_to_their_rows(bool rowsAreSaidToBeFew)
+    {
+        const int own = 50;
+        const int others = 20_000;
+        var world = await CostWorldAsync(1, oldVersions: 1);
+        var other = await PermitsAsync(1);
+        var foreign = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync(periodKey: Months[2], columnCount: 1, rowCount: 1);
+        try
+        {
+            await using (var db = sql.CreateContext())
+            {
+                db.Database.SetCommandTimeout(300);
+                await db.Database.ExecuteSqlAsync($"""
+                    INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
+                    SELECT {foreign.PeriodKey.Value}, -n.i, {foreign.TableInstanceId}, CONCAT(N'F', n.i), n.i, SYSUTCDATETIME()
+                      FROM (SELECT TOP ({own + others}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n;
+                    INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueRegistryEntryId, IsCalculated, IsEmpty)
+                    SELECT r.PeriodKey, r.Id, {foreign.ColumnDefIds[0]}, {foreign.TableDefId}, CASE WHEN r.Id >= {-own} THEN {world.InCell} ELSE {other.Ids[0]} END, 0, 0
+                      FROM doc.TableRow AS r WHERE r.PeriodKey = {foreign.PeriodKey.Value} AND r.TableInstanceId = {foreign.TableInstanceId} AND r.Id < 0;
+                    UPDATE STATISTICS doc.TableRow WITH FULLSCAN;
+                    UPDATE STATISTICS doc.CellValue WITH FULLSCAN;
+                    """);
+                if (rowsAreSaidToBeFew)
+                {
+                    await SayRowsAreFewAsync(db);
+                }
+            }
+
+            var pages = await PagesOfAsync(Questions(world).Where(q => q.Name.EndsWith("of a type", StringComparison.Ordinal)).Select(q => (q.Name, q.Ask)));
+            var shown = string.Join(Environment.NewLine, pages.Select(q => $"{q.Name}: {q.Pages} pages beside {others} cells of another type"));
+            output.WriteLine(shown);
+            Assert.Equal(2, pages.Count);
+
+            // The server may read the whole index by entry and the rows of the month once, tens of rows a page; a search for each is two pages a cell or more.
+            Assert.True(pages.All(q => q.Pages < others / 10), shown);
+        }
+        finally
+        {
+            await using (var db = sql.CreateContext())
+            {
+                db.Database.SetCommandTimeout(300);
+                await db.Database.ExecuteSqlAsync($"""
+                    DELETE FROM doc.CellValue WHERE PeriodKey = {foreign.PeriodKey.Value} AND TableRowId < 0 AND TableDefId = {foreign.TableDefId};
+                    DELETE FROM doc.TableRow WHERE PeriodKey = {foreign.PeriodKey.Value} AND TableInstanceId = {foreign.TableInstanceId} AND Id < 0;
                     """);
             }
 
-            // From the plans, not from the counter of the session: that one holds the compiling and the table variables too, up to 1 000 pages either way.
-            var pages = new List<(string Name, long Pages)>();
-            output.WriteLine($"The dearest steps beside {rows} rows of others:");
-            foreach (var (name, _, ask) in Questions(world))
-            {
-                var recorder = new PlanRecorder { IsOn = true };
-                await using var db = sql.CreateContext(recorder);
-                await ask(db);
-                recorder.IsOn = false;
-                await db.Database.OpenConnectionAsync();
-                var steps = await PlanStep.ReplayAsync((SqlConnection)db.Database.GetDbConnection(), transaction: null, recorder);
-                var ofDocuments = steps.Where(s => s.Table is "TableRow" or "TableInstance" or "CellValue" or "Document").ToList();
-                output.WriteLine(string.Join(Environment.NewLine, ofDocuments.OrderByDescending(s => s.Pages).Take(3).Select(s => $"{name}: {s}")));
-                pages.Add((name, ofDocuments.Sum(s => s.Pages)));
-            }
-
-            return pages;
+            await ServerRowCounts.RestoreAsync(sql.ConnectionString, "doc.TableRow");
+            await ServerRowCounts.RestoreAsync(sql.ConnectionString, "doc.CellValue");
+            await RemoveArchivedAsync(world);
         }
+    }
+
+    /// <summary>Few rows and many permits in cells, as it looks to the server before it counts a table that is being filled.</summary>
+    private static Task<int> SayRowsAreFewAsync(EcrDbContext db)
+        => db.Database.ExecuteSqlRawAsync("""
+            UPDATE STATISTICS doc.TableRow WITH ROWCOUNT = 2, PAGECOUNT = 1;
+            UPDATE STATISTICS doc.CellValue IX_CellValue_RegistryEntry WITH ROWCOUNT = 1000000, PAGECOUNT = 5000;
+            EXEC sys.sp_recompile N'doc.TableRow';
+            EXEC sys.sp_recompile N'doc.CellValue';
+            """);
+
+    /// <summary>
+    /// Pages of the document tables in each question. From the plans, not from the counter of the session: that one holds the compiling and the table variables
+    /// too, up to 1 000 pages either way.
+    /// </summary>
+    private async Task<List<(string Name, long Pages)>> PagesOfAsync(IEnumerable<(string Name, Func<EcrDbContext, Task> Ask)> questions)
+    {
+        var pages = new List<(string Name, long Pages)>();
+        foreach (var (name, ask) in questions)
+        {
+            var recorder = new PlanRecorder { IsOn = true };
+            await using var db = sql.CreateContext(recorder);
+            await ask(db);
+            recorder.IsOn = false;
+            await db.Database.OpenConnectionAsync();
+            var steps = await PlanStep.ReplayAsync((SqlConnection)db.Database.GetDbConnection(), transaction: null, recorder);
+            var ofDocuments = steps.Where(s => s.Table is "TableRow" or "TableInstance" or "CellValue" or "Document").ToList();
+            output.WriteLine(string.Join(Environment.NewLine, ofDocuments.OrderByDescending(s => s.Pages).Take(3).Select(s => $"{name}: {s}")));
+            pages.Add((name, ofDocuments.Sum(s => s.Pages)));
+        }
+
+        return pages;
     }
 }
