@@ -7117,6 +7117,13 @@
             "description": "НФ-8.9.6 / D-247: рядок прочитано з архіву аудиту (`arc.AuditCellChange`, партиція перенесена\n`arc.usp_ArchiveAudit`), а не з гарячої `aud.CellChange`. Лише позначка джерела: значення, автор і\nмежі читання ті самі, що в гарячого рядка.",
             "type": "boolean"
           },
+          "inPlaceOfDisplayName": {
+            "description": "The owner of the document in whose place the author was working in it at that moment, filled by the list; `null` - in nobody's, or a recalculation.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "isLateEdit": {
             "description": "Зміна в `Grace` або після `Reopen` (D-70).",
             "type": "boolean"
@@ -8450,6 +8457,51 @@
           "businessKey",
           "expectedBusinessKey",
           "reason"
+        ],
+        "type": "object"
+      },
+      "ChangeOwnerStandInRequest": {
+        "description": "All the terms of an entry as they become.",
+        "properties": {
+          "baseVersion": {
+            "description": "The version the reader saw.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documentIds": {
+            "description": "The chosen documents; `null` - all.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "firstDay": {
+            "description": "First day, included.",
+            "format": "date",
+            "type": "string"
+          },
+          "lastDay": {
+            "description": "Last day, included.",
+            "format": "date",
+            "type": "string"
+          },
+          "mayApprove": {
+            "description": "The person may approve as well.",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "firstDay",
+          "lastDay",
+          "documentIds",
+          "mayApprove",
+          "baseVersion"
         ],
         "type": "object"
       },
@@ -11633,6 +11685,55 @@
         ],
         "type": "object"
       },
+      "CreateOwnerStandInRequest": {
+        "description": "A new entry.",
+        "properties": {
+          "documentIds": {
+            "description": "The chosen documents; `null` - all of the owner in the project.",
+            "items": {
+              "format": "int64",
+              "type": "integer"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          },
+          "firstDay": {
+            "description": "First day, included.",
+            "format": "date",
+            "type": "string"
+          },
+          "lastDay": {
+            "description": "Last day, included.",
+            "format": "date",
+            "type": "string"
+          },
+          "mayApprove": {
+            "description": "The person may approve as well.",
+            "type": "boolean"
+          },
+          "ownerUserId": {
+            "description": "Whose documents.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "standInUserId": {
+            "description": "Who works in place of the owner.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "ownerUserId",
+          "standInUserId",
+          "firstDay",
+          "lastDay",
+          "documentIds",
+          "mayApprove"
+        ],
+        "type": "object"
+      },
       "CreatePeriodPolicyRequest": {
         "description": "Запит на створення політики періодів (T6/#37).",
         "properties": {
@@ -14381,6 +14482,36 @@
         ],
         "type": "object"
       },
+      "DocumentInPlaceOf": {
+        "description": "In whose place the reader works in the document.",
+        "properties": {
+          "lastDay": {
+            "description": "Last day, included, in the time zone of the project.",
+            "format": "date",
+            "type": "string"
+          },
+          "mayApprove": {
+            "description": "The reader may approve as well.",
+            "type": "boolean"
+          },
+          "ownerDisplayName": {
+            "description": "Name of the owner.",
+            "type": "string"
+          },
+          "standInId": {
+            "description": "The entry.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "standInId",
+          "ownerDisplayName",
+          "lastDay",
+          "mayApprove"
+        ],
+        "type": "object"
+      },
       "DocumentListSummaryResponse": {
         "description": "Смуга лічильників над переліком документів (`BE-09`).",
         "properties": {
@@ -15171,6 +15302,17 @@
             "format": "int64",
             "type": "integer"
           },
+          "inPlaceOf": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/DocumentInPlaceOf",
+                "description": "The reader works in this document in place of its owner today; `null` - no. Only the card."
+              }
+            ]
+          },
           "issuesAtLeast": {
             "description": "The number `errorCount + warningCount` is «at least»: the source document or the results changed after the last check, or the\nsource changed after an approval; the document's Issues panel shows all of it. `null` — no number. Only the list.",
             "type": [
@@ -15194,7 +15336,7 @@
             ]
           },
           "myAccess": {
-            "description": "✎ P-1129-ACCESS: за що читач бачить документ — `Owner`, `ViewAll`, `Participant` (передачі) або `Role`\n(Legacy). Клієнт бере з нього: роль у чужому документі режиму власника прав не дає. Лише картка.",
+            "description": "✎ P-1129-ACCESS: за що читач бачить документ — `Owner`, `ViewAll`, `Participant` (передачі), `StandIn` (у дні заміни власника) або `Role`\n(Legacy). Клієнт бере з нього: роль у чужому документі режиму власника прав не дає. Лише картка.",
             "type": [
               "null",
               "string"
@@ -24875,6 +25017,93 @@
         ],
         "type": "object"
       },
+      "MyStandInProjectDto": {
+        "description": "A project where the reader may set somebody in their own place.",
+        "properties": {
+          "documentCount": {
+            "description": "How many documents the reader owns there.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "projectCode": {
+            "description": "Code.",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Project.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "today": {
+            "description": "Today in its time zone.",
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "projectCode",
+          "today",
+          "documentCount"
+        ],
+        "type": "object"
+      },
+      "MyStandInsDto": {
+        "description": "What concerns the reader.",
+        "properties": {
+          "byMe": {
+            "description": "In whose place the reader works now or will work.",
+            "items": {
+              "$ref": "#/components/schemas/OwnerStandInDto"
+            },
+            "type": "array"
+          },
+          "byMePart": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "The same of ByMe."
+              }
+            ]
+          },
+          "forMe": {
+            "description": "Who works, will work or worked in place of the reader.",
+            "items": {
+              "$ref": "#/components/schemas/OwnerStandInDto"
+            },
+            "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "There are more entries ForMe than are given."
+              }
+            ]
+          },
+          "projects": {
+            "description": "Where the reader may set somebody in their own place.",
+            "items": {
+              "$ref": "#/components/schemas/MyStandInProjectDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "projects",
+          "forMe",
+          "byMe",
+          "part",
+          "byMePart"
+        ],
+        "type": "object"
+      },
       "NaeAfImportReport": {
         "description": "Result of `POST /api/v1/nae-tree/af-import`.",
         "properties": {
@@ -25485,7 +25714,8 @@
           "PeriodGraceStarted",
           "SheetSubmitted",
           "SheetReturned",
-          "SheetApproved"
+          "SheetApproved",
+          "OwnerStandInChanged"
         ]
       },
       "NotificationMailAudience": {
@@ -25967,6 +26197,168 @@
           "children"
         ],
         "type": "object"
+      },
+      "OwnerStandInDocumentDto": {
+        "description": "A document chosen in an entry.",
+        "properties": {
+          "businessKey": {
+            "description": "Its key.",
+            "type": "string"
+          },
+          "id": {
+            "description": "Document.",
+            "format": "int64",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "id",
+          "businessKey"
+        ],
+        "type": "object"
+      },
+      "OwnerStandInDto": {
+        "description": "One person works for some days in the documents of one owner in their place.",
+        "properties": {
+          "allDocuments": {
+            "description": "All documents of the owner, those that come later too.",
+            "type": "boolean"
+          },
+          "canChange": {
+            "description": "The reader may change it.",
+            "type": "boolean"
+          },
+          "canEnd": {
+            "description": "The reader may end it.",
+            "type": "boolean"
+          },
+          "createdByDisplayName": {
+            "description": "Who made it.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "documents": {
+            "description": "The chosen documents that still belong to the owner; empty for all.",
+            "items": {
+              "$ref": "#/components/schemas/OwnerStandInDocumentDto"
+            },
+            "type": "array"
+          },
+          "endedAt": {
+            "description": "When it was ended before the last day, UTC.",
+            "format": "date-time",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "endedByDisplayName": {
+            "description": "Who ended it.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "firstDay": {
+            "description": "First day, included, in the time zone of the project.",
+            "format": "date",
+            "type": "string"
+          },
+          "id": {
+            "description": "Entry.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "lastDay": {
+            "description": "Last day, included.",
+            "format": "date",
+            "type": "string"
+          },
+          "mayApprove": {
+            "description": "The person may approve as well.",
+            "type": "boolean"
+          },
+          "ownerDisplayName": {
+            "description": "Name of the owner.",
+            "type": "string"
+          },
+          "ownerDocumentCount": {
+            "description": "How many documents the owner has in the project now.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "ownerUserId": {
+            "description": "Owner.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "projectCode": {
+            "description": "Code of the project.",
+            "type": "string"
+          },
+          "projectId": {
+            "description": "Project.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "standInDisplayName": {
+            "description": "Name of that person.",
+            "type": "string"
+          },
+          "standInIsActive": {
+            "description": "`false` - the account of that person is off.",
+            "type": "boolean"
+          },
+          "standInUserId": {
+            "description": "Who works in place of the owner.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "state": {
+            "$ref": "#/components/schemas/OwnerStandInState",
+            "description": "Where the entry is in time."
+          },
+          "version": {
+            "description": "Version for a change.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "id",
+          "projectId",
+          "projectCode",
+          "ownerUserId",
+          "ownerDisplayName",
+          "standInUserId",
+          "standInDisplayName",
+          "standInIsActive",
+          "firstDay",
+          "lastDay",
+          "allDocuments",
+          "documents",
+          "ownerDocumentCount",
+          "mayApprove",
+          "state",
+          "createdByDisplayName",
+          "endedAt",
+          "endedByDisplayName",
+          "canChange",
+          "canEnd",
+          "version"
+        ],
+        "type": "object"
+      },
+      "OwnerStandInState": {
+        "description": "Where an entry is in time, by the days of its project.",
+        "enum": [
+          "Planned",
+          "OnNow",
+          "Ended",
+          "EndedEarly",
+          "Cancelled"
+        ]
       },
       "PagedResultOfBindingRowDto": {
         "description": "Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —\nперевіряється архітектурним тестом.",
@@ -31522,6 +31914,69 @@
           "effectiveRolloverEnabled",
           "effectiveRolloverLeadDays",
           "activationWarnings"
+        ],
+        "type": "object"
+      },
+      "ProjectStandInsDto": {
+        "description": "The entries of a project that the reader may see.",
+        "properties": {
+          "canSet": {
+            "description": "The reader may set somebody here, for one of Owners.",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "Entries: those that are not over first.",
+            "items": {
+              "$ref": "#/components/schemas/OwnerStandInDto"
+            },
+            "type": "array"
+          },
+          "managesAll": {
+            "description": "The reader does it for every owner of the project, not only for their own documents.",
+            "type": "boolean"
+          },
+          "ownerGetsLetter": {
+            "description": "The owner gets a letter when somebody else sets, changes or ends an entry.",
+            "type": "boolean"
+          },
+          "owners": {
+            "description": "For whom the reader may set somebody.",
+            "items": {
+              "$ref": "#/components/schemas/StandInOwnerDto"
+            },
+            "type": "array"
+          },
+          "part": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/ListPart",
+                "description": "There are more than is given."
+              }
+            ]
+          },
+          "projectId": {
+            "description": "Project.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "today": {
+            "description": "Today in the time zone of the project.",
+            "format": "date",
+            "type": "string"
+          }
+        },
+        "required": [
+          "projectId",
+          "today",
+          "canSet",
+          "managesAll",
+          "ownerGetsLetter",
+          "owners",
+          "items",
+          "part"
         ],
         "type": "object"
       },
@@ -46178,6 +46633,36 @@
         ],
         "type": "object"
       },
+      "StandInOwnerDto": {
+        "description": "An owner for whom the reader may set a person.",
+        "properties": {
+          "canAllowApproval": {
+            "description": "The reader may let the person approve as well: the owner, or who may approve in the whole project; otherwise the page says who can.",
+            "type": "boolean"
+          },
+          "displayName": {
+            "description": "Name.",
+            "type": "string"
+          },
+          "documentCount": {
+            "description": "How many documents the owner has in the project.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "userId": {
+            "description": "Owner.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "userId",
+          "displayName",
+          "documentCount",
+          "canAllowApproval"
+        ],
+        "type": "object"
+      },
       "StartSimulationRequest": {
         "description": "Запит на початок симуляції.",
         "properties": {
@@ -54251,6 +54736,13 @@
             "description": "Стан до дії (`DocumentStatus`).",
             "type": "string"
           },
+          "inPlaceOfDisplayName": {
+            "description": "The owner of the document in whose place it was done; `null` - by an own right.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
           "olderOmitted": {
             "description": "Only `year=true`, on the last (oldest) event of an answer that was cut: `true` - the year has older events that did not\nfit; `null` - nothing is missing. The client asks for a month by itself only then.",
             "type": [
@@ -54360,6 +54852,13 @@
           "fromStatus": {
             "description": "Стан до дії.",
             "type": "string"
+          },
+          "inPlaceOfDisplayName": {
+            "description": "The owner of the document in whose place it was done; `null` - by an own right.",
+            "type": [
+              "null",
+              "string"
+            ]
           },
           "periodKey": {
             "description": "Звітний період.",
@@ -79392,6 +79891,36 @@
         ]
       }
     },
+    "/api/v1/me/stand-ins": {
+      "get": {
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStandInsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStandInsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/MyStandInsDto"
+                }
+              }
+            },
+            "description": "OK"
+          }
+        },
+        "summary": "Who works in place of the reader, and in whose place the reader works.",
+        "tags": [
+          "OwnerStandIns"
+        ]
+      }
+    },
     "/api/v1/me/table-discussion-mentions": {
       "get": {
         "parameters": [
@@ -92865,6 +93394,347 @@
         "summary": "Скасовує зняття з очікування: аркуш знову очікується (уже скасоване — `204` без змін).",
         "tags": [
           "ProjectArchiveReadiness"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectId}/stand-ins": {
+      "get": {
+        "description": "`403` - the reader neither owns documents here nor manages the project.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStandInsDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStandInsDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProjectStandInsDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "The entries of the project: all for who manages it, their own for an owner.",
+        "tags": [
+          "OwnerStandIns"
+        ]
+      },
+      "post": {
+        "description": "`403` - not for this owner, or the approval may be allowed only by the owner or who may approve in the whole project; `409` - another\nperson works in these documents on these days; `422` - the days, the documents or the people do not fit.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOwnerStandInRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOwnerStandInRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/CreateOwnerStandInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Sets a person in place of an owner.",
+        "tags": [
+          "OwnerStandIns"
+        ]
+      }
+    },
+    "/api/v1/projects/{projectId}/stand-ins/candidates": {
+      "get": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "projectId",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "ownerUserId",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          },
+          {
+            "in": "query",
+            "name": "q",
+            "schema": {
+              "type": "string"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditAssignmentCandidatesDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditAssignmentCandidatesDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/EditAssignmentCandidatesDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "People who may be set, by a part of the name (at least 2 characters, at most 20 people; names only).",
+        "tags": [
+          "OwnerStandIns"
         ]
       }
     },
@@ -106355,6 +107225,231 @@
         ]
       }
     },
+    "/api/v1/stand-ins/{id}": {
+      "put": {
+        "description": "`403`, `422` - as for a new one; `409` - it is over, was changed meanwhile, or another person works there then.",
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeOwnerStandInRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeOwnerStandInRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/ChangeOwnerStandInRequest"
+              }
+            }
+          },
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          },
+          "409": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Conflict"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Changes the days, the documents or the approval of an entry that is not over.",
+        "tags": [
+          "OwnerStandIns"
+        ]
+      }
+    },
+    "/api/v1/stand-ins/{id}/end": {
+      "post": {
+        "parameters": [
+          {
+            "in": "path",
+            "name": "id",
+            "required": true,
+            "schema": {
+              "format": "int32",
+              "pattern": "^-?(?:0|[1-9]\\d*)$",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/OwnerStandInDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "404": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Not Found"
+          }
+        },
+        "summary": "Ends an entry now; one that is over already stays as it is.",
+        "tags": [
+          "OwnerStandIns"
+        ]
+      }
+    },
     "/api/v1/tables/{tableDefId}/cell-binding-support": {
       "get": {
         "description": "The table does not exist or was deleted: `404 ECR-INT-0405` (`table`).",
@@ -115189,6 +116284,9 @@
     },
     {
       "name": "NotificationRules"
+    },
+    {
+      "name": "OwnerStandIns"
     },
     {
       "name": "Periods"
