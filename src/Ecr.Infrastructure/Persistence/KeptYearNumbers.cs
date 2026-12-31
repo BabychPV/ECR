@@ -26,17 +26,21 @@ internal static class KeptYearNumbers
         var before = await db.Database
             .SqlQuery<DateTime>(
                 FormattableStringFactory.Create(
-                    // Once for each formula, not for each of its cells. TOP keeps it so: as MIN needs no DISTINCT, the server may leave that out.
                     $$"""
+                    -- The formulas first, by themselves: then the approvals are looked up once for each of them, not for each of its cells.
+                    DECLARE @kept TABLE (TableDefId int NOT NULL, SheetCopyId bigint NULL, FormulaDefId int NOT NULL);
+                    INSERT @kept (TableDefId, SheetCopyId, FormulaDefId)
+                    SELECT DISTINCT fe.TableDefId, fe.SheetCopyId, fe.FormulaDefId
+                      FROM calc.CalculationRun AS r
+                      JOIN calc.FormulaError AS fe WITH (FORCESEEK (IX_FormulaError_Document (DocumentId, PeriodKey)))
+                        ON fe.DocumentId = r.DocumentId AND fe.PeriodKey = r.PeriodKey AND fe.ErrorCode = {1}
+                     WHERE r.Id = {2};
                     UPDATE r
                        SET FullAsOfUtc = CASE WHEN r.FullAsOfUtc < kept.Since THEN r.FullAsOfUtc ELSE kept.Since END
                     OUTPUT {{FullCalculation.SinceOrAssumed("deleted")}} AS [Value]
                       FROM calc.CalculationRun AS r
                      CROSS APPLY (SELECT MIN(later.ApprovedAt) AS Since
-                                    FROM (SELECT TOP (2147483647) k.TableDefId, k.SheetCopyId, k.FormulaDefId
-                                            FROM (SELECT DISTINCT fe.TableDefId, fe.SheetCopyId, fe.FormulaDefId
-                                                    FROM calc.FormulaError AS fe WITH (FORCESEEK (IX_FormulaError_Document (DocumentId, PeriodKey)))
-                                                   WHERE fe.DocumentId = r.DocumentId AND fe.PeriodKey = r.PeriodKey AND fe.ErrorCode = {1}) AS k) AS e
+                                    FROM @kept AS e
                                     JOIN cfg.TableDef AS td ON td.Id = e.TableDefId
                                     JOIN wf.ApprovalState AS later WITH (FORCESEEK (IX_ApprovalState_Document (DocumentId, PeriodKey)))
                                       ON later.DocumentId = r.DocumentId AND later.PeriodKey > r.PeriodKey AND later.PeriodKey < (r.PeriodKey / 100 + 1) * 100
@@ -54,6 +58,6 @@ internal static class KeptYearNumbers
                     (byte)DocumentStatus.Approved, FormulaError.YearApprovedCode, runId))
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return before.Count == 0 ? null : before[0];
+        return before.Count == 0 ? null : DateTime.SpecifyKind(before[0], DateTimeKind.Utc);
     }
 }
