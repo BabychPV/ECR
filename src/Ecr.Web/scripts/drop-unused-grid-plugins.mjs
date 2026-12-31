@@ -12,6 +12,15 @@
  */
 export const RevoGridPluginsModule = /[\\/]@revolist[\\/]revogrid[\\/]dist[\\/]esm[\\/]column\.drag\.plugin-[^\\/]+\.js$/;
 
+/** Replaces a text that must be there exactly once: another version of the library stops the build. */
+function replaceOnce(text, from, to) {
+  if (text.split(from).length !== 2) {
+    throw new Error(`RevoGrid: "${from.slice(0, 60)}" was not found as expected. Compare the new version of the library with scripts/drop-unused-grid-plugins.mjs.`);
+  }
+
+  return text.replace(from, () => to);
+}
+
 /** The plugin class -> the grid property that turns it on. */
 export const UnusedGridPlugins = {
   AutoSizeColumnPlugin: 'autoSizeColumn',
@@ -48,5 +57,71 @@ export function dropUnusedGridPlugins(code) {
     result = result.slice(0, start) + stub + result.slice(end);
   }
 
-  return result;
+  // The one question to `size` is how many columns are in the object the sorting plugin has made itself: no text, map or set comes here.
+  return replaceOnce(
+    result,
+    `  if (isArrayLike(collection)) {
+    return isString(collection) ? stringSize(collection) : collection.length;
+  }
+  var tag = getTag(collection);
+  if (tag == mapTag || tag == setTag) {
+    return collection.size;
+  }
+  return baseKeys(collection).length;
+`,
+    '  return Object.keys(collection).length;\n',
+  );
+}
+
+/**
+ * The library's copy of lodash. It reads "what to look for" in four forms (a function, a field name, a pair, a sample object), and the last
+ * two bring in the deep comparison of any two values and the parser of paths: 3 KB gzip that every table loaded and never ran. The library
+ * itself asks with a function, with one plain field name, and in one place with a sample of one field, which is a function here.
+ * ⛔ Another form is refused by name, not answered wrongly.
+ */
+export const RevoGridHelpersModule = /[\\/]@revolist[\\/]revogrid[\\/]dist[\\/]esm[\\/]dimension\.helpers-[^\\/]+\.js$/;
+
+/** @param {string} code The text of the helpers. @returns {string} The same module without the deep comparison. */
+export function dropDeepLookup(code) {
+  let result = replaceOnce(
+    code,
+    'findIndex(source, { prop })',
+    "findIndex(source, (item) => item != null && item.prop === prop && (prop !== undefined || 'prop' in Object(item)))",
+  );
+  result = replaceOnce(
+    result,
+    `  if (typeof value == 'object') {
+    return isArray$1(value)
+      ? baseMatchesProperty(value[0], value[1])
+      : baseMatches(value);
+  }
+  return property(value);
+`,
+    `  if (typeof value == 'string' && /^\\w+$/.test(value)) {
+    return baseProperty(value);
+  }
+  throw new Error('RevoGrid: this way to look for an item is not in the build: scripts/drop-unused-grid-plugins.mjs');
+`,
+  );
+
+  // Corrects the names of built-in types in Internet Explorer 11; the comparison and `size` were the only ones to ask for them.
+  const fallback = result.indexOf('// Fallback for data views, maps, sets, and weak maps in IE 11');
+  const after = result.indexOf('const getTag$1 = getTag;', fallback);
+  if (fallback < 0 || after < 0) {
+    throw new Error('RevoGrid: the names of types were not found as expected. Compare the new version of the library with scripts/drop-unused-grid-plugins.mjs.');
+  }
+  result = result.slice(0, fallback) + result.slice(after);
+
+  // The five kinds of cache are made by the comparison and by the parser of paths only; their methods are set outside them, which keeps them in.
+  const methods = /^(?:(?:ListCache|Hash|MapCache|Stack|SetCache)\.prototype\b|memoize\.Cache = ).*;\n/gm;
+  if ((result.match(methods) ?? []).length !== 23) {
+    throw new Error('RevoGrid: the caches were not found as expected. Compare the new version of the library with scripts/drop-unused-grid-plugins.mjs.');
+  }
+  result = result.replace(methods, '');
+
+  // The parser of paths kept its answers in such a cache. The names of built-in types are asked for by calls: a bundler is told they do nothing else.
+  return replaceOnce(result, 'var stringToPath = memoizeCapped(', 'var stringToPath = (').replace(
+    /^(var [\w$]+ = )(getNative\()/gm,
+    '$1/* @__PURE__ */ $2',
+  );
 }
