@@ -48508,11 +48508,8 @@ export interface components {
             table?: null | string;
             time?: null | components["schemas"]["DatasetBaseTime"];
         };
-        /**
-         * @description How a permit or an entry, which has no month, stands in the dataset.
-         * @enum {unknown}
-         */
-        DatasetBaseTime: "AsIs" | "EachMonth";
+        /** @enum {unknown} */
+        DatasetBaseTime: "AsIs" | "EachMonth" | null;
         /** @description Потік розрахунку для джерела «зовнішній розрахунок» (вибір у редакторі й перевірка опису). */
         DatasetCalcSubject: {
             /** @description Код потоку — частина імені вʼюхи `rpt.cs_&lt;Код&gt;`. */
@@ -48565,16 +48562,10 @@ export interface components {
          * @enum {unknown}
          */
         DatasetDiagnosticLevel: "Info" | "Warning" | "Error";
-        /**
-         * @description Level of the gas composition one row of a source is about; the registries of the levels are found by their roles.
-         * @enum {unknown}
-         */
-        DatasetGasLevel: "Flow" | "Variant" | "Component";
-        /**
-         * @description The day "in force" is asked for.
-         * @enum {unknown}
-         */
-        DatasetInForceDay: "Today" | "Date" | "Range";
+        /** @enum {unknown} */
+        DatasetGasLevel: "Flow" | "Variant" | "Component" | null;
+        /** @enum {unknown} */
+        DatasetInForceDay: "Today" | "Date" | "Range" | null;
         /** @description Скільки записів приєднання відповідає рядкам джерела. */
         DatasetJoinCardinality: {
             /**
@@ -48739,11 +48730,8 @@ export interface components {
             /** @description Значення для `eq` / `in`. */
             values?: null | string[];
         };
-        /**
-         * @description The answer of the author to "drafts" and to "not in force". There is no default: without an answer the source is not complete.
-         * @enum {unknown}
-         */
-        DatasetRowsAnswer: "LeaveOut" | "Show";
+        /** @enum {unknown} */
+        DatasetRowsAnswer: "LeaveOut" | "Show" | null;
         /** @description Колонка стабільної вʼюхи-джерела. */
         DatasetSourceColumn: {
             /** @description Супутник довідника чи одиниці (`_Id` / `_Text`). */
