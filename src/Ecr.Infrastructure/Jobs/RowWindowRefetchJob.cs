@@ -42,16 +42,22 @@ public sealed partial class RowWindowRefetchJob(
     /// <summary>Стеля екземплярів за прогін: решта — наступної години.</summary>
     public const int MaxInstances = 1_000;
 
+    private const string Refused = $"v.Status = N'{nameof(RowWindowValueStatus.SourceError)}' AND v.ErrorCode = '{ErrorCodes.AccessDenied}'";
+
     /// <summary>Tables that wait for late data: a window without a full answer that is not too old, or one that went on when it was read.</summary>
     /// <remarks>
     /// F401: only months that are open in the project of the table. The load does nothing in the others (<see cref="RowWindowFetchJob"/>), and a window that
     /// was still running when its month was closed brought its table here every hour for ever and took a place of <see cref="MaxInstances"/>. Step by step
     /// and with the seek named, as in <see cref="EmptiedWindowCells"/>: the closed months are not read.
+    /// <para>
+    /// F417: a number refused by an approved sheet, its own or one that reads the cell, is not asked for here: the return of that sheet does it
+    /// (<see cref="MaterializationScheduler"/>). One refused by the rule of a template is, nothing else tells that the month is open again.
+    /// </para>
     /// </remarks>
     internal const string LateSql = $"""
         SET NOCOUNT ON;
         SELECT DISTINCT p.PeriodKey INTO #open FROM doc.Period AS p WHERE p.State IN (@open, @grace);
-        SELECT DISTINCT v.PeriodKey, v.TableInstanceId
+        SELECT DISTINCT v.PeriodKey, v.TableInstanceId, CASE WHEN {Refused} THEN v.RowKey END AS RowKey, CASE WHEN {Refused} THEN v.ColumnDefId END AS ColumnDefId
           INTO #late
           FROM #open AS o
          INNER LOOP JOIN ext.RowWindowValue AS v WITH (FORCESEEK (PK_RowWindowValue (PeriodKey))) ON v.PeriodKey = o.PeriodKey
@@ -60,20 +66,41 @@ public sealed partial class RowWindowRefetchJob(
            AND (v.ToUtc > v.RetrievedAt
                 OR (v.Status IN (N'{nameof(RowWindowValueStatus.NoData)}', N'{nameof(RowWindowValueStatus.Partial)}', N'{nameof(RowWindowValueStatus.SourceError)}')
                     AND DATEADD(day, m.RefetchWithinDays, v.ToUtc) >= @now));
-        SELECT TOP (@take) l.TableInstanceId, l.PeriodKey
+        SELECT DISTINCT TOP (@take) l.TableInstanceId, l.PeriodKey
           FROM #late AS l
           JOIN doc.TableInstance AS i ON i.PeriodKey = l.PeriodKey AND i.Id = l.TableInstanceId AND i.SheetCopyId IS NULL
           JOIN doc.Document AS d ON d.Id = i.DocumentId
           JOIN doc.Period AS p ON p.ProjectId = d.ProjectId AND p.PeriodKey = l.PeriodKey AND p.State IN (@open, @grace)
+          JOIN doc.Project AS j ON j.Id = d.ProjectId
+          JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
+          JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId
+          JOIN cfg.TemplateVersion AS o ON o.Id = s.TemplateVersionId
+          LEFT JOIN cfg.ColumnDef AS c ON c.Id = l.ColumnDefId AND c.IsMonthColumn = 1 AND j.PeriodKind = @monthly
+                                      AND ((o.Layout = @yearLayout AND t.LayoutKind IN (@monthsInColumns, @perPeriod)) -- as in EmptiedWindowCells
+                                           OR (@allYearTables = 1 AND t.LayoutKind = @monthsInColumns))
+         WHERE l.RowKey IS NULL
+            OR (NOT EXISTS (SELECT 1 FROM wf.ApprovalState AS a
+                             WHERE a.DocumentId = i.DocumentId AND a.SheetDefId = t.SheetDefId AND a.SheetCopyId IS NULL AND a.Status = @approved
+                               AND a.PeriodKey = CASE WHEN c.Id IS NULL THEN l.PeriodKey ELSE l.PeriodKey / 100 * 100 + c.MonthNumber END)
+                AND NOT EXISTS (SELECT 1 FROM ext.WaitingCellValue AS w
+                                 WHERE w.PeriodKey = l.PeriodKey AND w.TableInstanceId = l.TableInstanceId AND w.RowKey = l.RowKey
+                                   AND w.ColumnDefId = l.ColumnDefId AND w.Reason = @approvedMonth))
          ORDER BY l.TableInstanceId;
         """;
 
-    internal static object[] LateParameters(DateTime now) =>
+    internal static object[] LateParameters(DateTime now, bool allYearTables = false) =>
     [
         new SqlParameter("@open", SqlDbType.TinyInt) { Value = (byte)PeriodState.Open },
         new SqlParameter("@grace", SqlDbType.TinyInt) { Value = (byte)PeriodState.Grace },
         new SqlParameter("@now", SqlDbType.DateTime2) { Value = now },
         new SqlParameter("@take", SqlDbType.Int) { Value = MaxInstances },
+        new SqlParameter("@approved", SqlDbType.TinyInt) { Value = (byte)DocumentStatus.Approved },
+        new SqlParameter("@approvedMonth", SqlDbType.TinyInt) { Value = (byte)WaitingValueReason.ApprovedMonth },
+        new SqlParameter("@allYearTables", SqlDbType.Bit) { Value = allYearTables },
+        new SqlParameter("@yearLayout", SqlDbType.TinyInt) { Value = (byte)TemplateLayout.YearWithMonthColumns },
+        new SqlParameter("@monthsInColumns", SqlDbType.TinyInt) { Value = (byte)TableLayoutKind.MonthsInColumns },
+        new SqlParameter("@perPeriod", SqlDbType.TinyInt) { Value = (byte)TableLayoutKind.PerPeriodInstance },
+        new SqlParameter("@monthly", SqlDbType.TinyInt) { Value = (byte)PeriodKind.Monthly },
     ];
 
     /// <inheritdoc />
@@ -81,7 +108,10 @@ public sealed partial class RowWindowRefetchJob(
     {
         ArgumentNullException.ThrowIfNull(progress);
 
-        var late = await db.Database.SqlQueryRaw<EmptiedWindowCells.Table>(LateSql, LateParameters(clock.UtcNow)).ToListAsync(ct).ConfigureAwait(false);
+        var late = await db.Database
+            .SqlQueryRaw<EmptiedWindowCells.Table>(LateSql, LateParameters(clock.UtcNow, monthRouter?.AllVersions == true))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
 
         // They go into the queue first: the look below may fail, and they would wait another hour.
         await EnqueueAsync(late, ct).ConfigureAwait(false);
