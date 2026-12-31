@@ -3,7 +3,7 @@ import { act, cleanup, render, screen } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { catalogText } from '@/test/__tests__/a11yFixtures';
 import { testTheme } from '@/test/render';
 import { SummaryPollMs } from '../api';
 import { publishSummary } from '../chatStore';
@@ -17,10 +17,7 @@ import { TableChatButton } from '../TableChatEntry';
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 
 interface Seen {

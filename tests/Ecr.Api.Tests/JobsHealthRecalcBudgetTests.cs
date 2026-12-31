@@ -117,6 +117,28 @@ public sealed class JobsHealthRecalcBudgetTests(SqlServerFixture sql) : IAsyncLi
         Assert.Equal("Degraded", jobs.GetProperty("status").GetString());
     }
 
+    /// <summary>F413: the first finding hid the next one until it was repaired.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Two_findings_are_both_named()
+    {
+        var at = new DateTime(2036, 7, 10, 9, 0, 0, DateTimeKind.Utc);
+        await SweepAtAsync(at);
+        await FinishAsync(at.AddHours(-1), "Succeeded", OverBudgetEnvelope());
+        await FinishAsync(
+            at.AddHours(-1), "Failed",
+            JobDeferral.Envelope(new JobDeferredException(TimeSpan.Zero, "busy", "ecr:recalc:doc:1"), TimeSpan.FromMinutes(31)));
+
+        var degraded = await CheckAtAsync(at);
+
+        Assert.Equal(HealthStatus.Degraded, degraded.Status);
+        Assert.Equal(1, degraded.Data["deferralExhausted"]);
+        Assert.Equal(1, degraded.Data["recalcOverBudget"]);
+        Assert.Contains("deferral limit", degraded.Description, StringComparison.Ordinal);
+        Assert.Contains("time budget", degraded.Description, StringComparison.Ordinal);
+    }
+
     /// <inheritdoc />
     public Task InitializeAsync() => Task.CompletedTask;
 

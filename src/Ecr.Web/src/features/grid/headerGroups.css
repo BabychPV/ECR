@@ -43,7 +43,8 @@
 }
 
 :root revo-grid[theme] revogr-header .rgHeaderCell.ecr-hg-grp .header-content {
-  line-height: 1.2;
+  /* Lower than that takes the tails off «g» and «p»; the largest text (19 px) still fits the row of 32 px. */
+  line-height: 1.5;
   text-align: center;
 }
 
@@ -94,4 +95,16 @@
 /* Vertical border between columns of the column row - only in a grid with groups (`ecr-hg-col` is set by the mapper). */
 :root revo-grid[theme] revogr-header .rgHeaderCell.ecr-hg-col {
   border-right: 1px solid var(--ecr-border-strong);
+}
+
+/* F412: a heading under a group is wrapped once more (the path for the screen reader); the lines stand in the middle there too, and the box does not take the tops off high letters. */
+:root revo-grid[theme] revogr-header .rgHeaderCell > .header-content:has(> .ecr-hg-leaf) {
+  min-width: 0;
+  height: 100%;
+  overflow: clip visible;
+}
+
+:root revo-grid[theme] revogr-header .rgHeaderCell .ecr-hg-leaf {
+  display: block;
+  height: 100%;
 }

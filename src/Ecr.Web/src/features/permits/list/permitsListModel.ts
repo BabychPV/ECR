@@ -166,9 +166,9 @@ export function readByText(item: PermitListItem): string | null {
     : t('permits.list.readByMany', { count: item.boundSheetCount });
 }
 
-/** In how many documents the permit is chosen as a value: a number; nowhere — `null` (D15-06: empty is not drawn). */
-export function usedInText(item: PermitListItem): string | null {
-  return item.usedInDocumentCount > 0 ? formatNumber(item.usedInDocumentCount) : null;
+/** In how many documents the permit is chosen as a value. Nowhere is 0: the server has counted, and an empty cell reads as "not known" (F412). A number that has not come stays empty. */
+export function usedInText(item: { readonly usedInDocumentCount?: number | null }): string | null {
+  return typeof item.usedInDocumentCount === 'number' ? formatNumber(item.usedInDocumentCount) : null;
 }
 
 /** Permit page address (`/admin/permits/:id`). */

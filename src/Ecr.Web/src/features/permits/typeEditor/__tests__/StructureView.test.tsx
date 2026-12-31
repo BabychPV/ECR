@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within } from '@testing-library/react';
 import { MemoryRouter } from 'react-router-dom';
 import { TestProviders } from '@/test/render';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { catalogText } from '@/test/__tests__/a11yFixtures';
 import { ColumnsTable } from '../ColumnsTable';
 import { addTable, withListScope, newColumn, addColumn } from '../draftModel';
 import { HeadNode } from '../editorActions';
@@ -21,10 +21,7 @@ import { column, draftFixture, permitType } from './fixtures';
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 
 afterEach(cleanup);

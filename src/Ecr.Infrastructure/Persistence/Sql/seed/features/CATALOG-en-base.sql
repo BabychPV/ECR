@@ -1105,7 +1105,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     -- веде до дії: людина не знає, яку комірку вводити заново.
     (N'document.restoreEdits.title',     N'en', N'Unsaved changes were kept in this browser', 1),
     (N'document.restoreEdits.text',      N'en', N'{count} change(s) never reached the server. Restore them into the sheet, or discard them.', 1),
-    (N'document.restoreEdits.partial',   N'en', N'Only {count} of {total} changes were kept; the rest have to be entered again.', 1),
+    (N'document.restoreEdits.partial',   N'en', N'Only {count} of {total} {total|change|changes} {count|was|were} kept; the rest have to be entered again.', 1),
     (N'document.restoreEdits.apply',     N'en', N'Restore changes', 1),
     (N'document.restoreEdits.discard',   N'en', N'Discard', 1),
     (N'document.restoreEdits.applied',   N'en', N'{count} change(s) restored', 1),
@@ -1843,7 +1843,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'grid.formulaBarValue',            N'en', N'Value: {value}', 1),
     (N'grid.formulaBarNoValue',          N'en', N'(empty)', 1),
     (N'grid.totalsRowLabel',             N'en', N'Total', 1),
-    (N'grid.totalsCellHint',             N'en', N'Sum of {count} filled cells of the ordinary rows in this column. Balance, group and note rows are not added.', 1),
+    (N'grid.totalsCellHint',             N'en', N'Sum of {count} filled {count|cell|cells} of the ordinary rows in this column. Balance, group and note rows are not added.', 1),
     (N'health.noChecks',                 N'en', N'No health checks are registered', 1),
     (N'health.noChecksHint',             N'en', N'The server returned an empty report. That is a server configuration problem, not an empty system.', 1),
     (N'health.noDbDetails',              N'en', N'The database check returned no details', 1),
@@ -2162,7 +2162,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'documents.sheetsHint',            N'en', N'Composition rules are checked by the server: a group may require all of its sheets, or exactly one.', 1),
     (N'documents.name',                  N'en', N'Document name', 1),
     (N'documents.nameHint',              N'en', N'Optional. Shown next to the business key; does not replace it.', 1),
-    (N'documents.groupRuleRequiresAll',  N'en', N'Group "{group}": {picked} of {total} sheets selected — the group requires all of them.', 1),
+    (N'documents.groupRuleRequiresAll',  N'en', N'Group "{group}": {picked} of {total} {total|sheet|sheets} selected — the group requires all of them.', 1),
     (N'documents.groupRuleRequiresOne',  N'en', N'Group "{group}": requires at least one sheet.', 1),
     (N'documents.summaryLabel',          N'en', N'Documents by state', 1),
     (N'documents.summaryWithIssues',     N'en', N'With issues', 1),
@@ -2665,7 +2665,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'mapping.entity',                  N'en', N'Source entity', 1),
     (N'mapping.pick',                    N'en', N'Pick an entity', 1),
     (N'mapping.pickHint',                N'en', N'Pick a source entity above to see where its rows land and what is missing.', 1),
-    (N'mapping.window',                  N'en', N'Last {days} days; {points} collected rows.', 1),
+    (N'mapping.window',                  N'en', N'Last {days} {days|day|days}; {points} collected {points|row|rows}.', 1),
     (N'mapping.truncated',               N'en', N'Only part of the window is shown', 1),
     (N'mapping.truncatedHint',           N'en', N'There are more rows than the preview reads, so the folded values are incomplete. Narrow the window before trusting a number.', 1),
     (N'mapping.gaps',                    N'en', N'Gaps', 1),
@@ -2736,7 +2736,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'mapping.deleteConsequence',       N'en', N'{target} stops being filled from the source; people type it by hand again.', 1),
     (N'mapping.deleteNote',              N'en', N'The value already in the cell stays. The source field returns to the list of fields that land nowhere.', 1),
     (N'mapping.deleteDone',              N'en', N'Mapping removed.', 1),
-    (N'mapping.deleteBlocked',           N'en', N'{points} collected rows are explained by this mapping, so it is not removed: deleting it would leave them without an explanation. Pause it instead — a paused mapping keeps its settings and writes nothing.', 1),
+    (N'mapping.deleteBlocked',           N'en', N'{points} collected {points|row|rows} {points|is|are} explained by this mapping, so it is not removed: deleting it would leave them without an explanation. Pause it instead — a paused mapping keeps its settings and writes nothing.', 1),
     -- Зміна одиниці джерела (ФВ-16.9): збір цього мапінгу на паузі, доки
     -- людина не вирішить, чи нова одиниця правильна.
     (N'mapping.unitChangeTitle',         N'en', N'Source unit changed', 1),
@@ -3912,7 +3912,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'err.ECR-SCHM-0422.migrateResumeMismatch', N'en', N'The previous version migration of this project was interrupted. It can only be continued with the same mapping (columns, rows, header Lookup): the mapping differs from the saved one. Nothing was changed.', 1),
     (N'err.ECR-SCHM-0422.migrateBackupRequired', N'en', N'Nothing was moved: this migration moves {transferredValues} values (the limit without a backup confirmation is {threshold}). Take a database backup and repeat the request with backupConfirmation (backup path and/or time).', 1),
     (N'documents.migrateBackupLabel', N'en', N'Backup confirmation', 1),
-    (N'documents.migrateBackupHint', N'en', N'This migration moves {count} values (the limit without a backup confirmation is {threshold}). Take a database backup first and enter its path and/or time.', 1),
+    (N'documents.migrateBackupHint', N'en', N'This migration moves {count} {count|value|values} (the limit without a backup confirmation is {threshold}). Take a database backup first and enter its path and/or time.', 1),
     (N'documents.migrateBackupMissing', N'en', N'Enter the backup path or time to start the migration.', 1)
     -- MIGRATE-FAST: кінець секції
     -- D16: кінець секції

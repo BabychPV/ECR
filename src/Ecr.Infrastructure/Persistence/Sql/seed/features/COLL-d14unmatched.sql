@@ -71,7 +71,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'document.unmatchedRows.rowValue', N'en', N'Row {row}: «{value}»', 1),
     (N'document.unmatchedRows.emptyValue', N'en', N'empty', 1),
     (N'document.unmatchedRows.methodology', N'en', N'Methodology: {name}', 1),
-    (N'document.unmatchedRows.showAllTables', N'en', N'Show all {count} tables', 1),
+    (N'document.unmatchedRows.showAllTables', N'en', N'Show all {count} {count|table|tables}', 1),
     (N'document.unmatchedRows.anyValue', N'en', N'any', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

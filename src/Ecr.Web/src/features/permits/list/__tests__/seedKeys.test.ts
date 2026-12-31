@@ -78,7 +78,9 @@ describe('каталог переліку дозволів', () => {
   });
 
   it('жоден ключ секції не повторює ключ з іншого місця сіду (дубль у MERGE)', () => {
-    const outside = seed.slice(0, seed.indexOf(marker.en)) + seed.slice(seed.indexOf(marker.end, seed.indexOf(marker.en)));
+    // The list of changed texts names a key with its former text: that is no second row of the catalogue.
+    const outside = (seed.slice(0, seed.indexOf(marker.en)) + seed.slice(seed.indexOf(marker.end, seed.indexOf(marker.en))))
+      .replace(/INSERT INTO #UiChanged[\s\S]*?;\r?\n/g, '');
     const duplicates = [...en.keys()].filter((key) => outside.includes(`N'${key}', N'en'`));
     expect(duplicates).toEqual([]);
   });

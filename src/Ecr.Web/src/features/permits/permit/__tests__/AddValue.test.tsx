@@ -5,7 +5,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import { PermitPage } from '@/pages/admin/PermitPage';
 import * as rowsApi from '@/features/registries/rows/api';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { catalogText } from '@/test/__tests__/a11yFixtures';
 import { TestProviders } from '@/test/render';
 import * as permitsApi from '../../api/permitsApi';
 import * as typesApi from '../../api/typesApi';
@@ -25,10 +25,7 @@ import { permit, permitType, registryRow, rowsFor } from './permitFixtures';
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
   language: () => 'en',
 }));
 vi.mock('@/api/client', async (importOriginal) => ({

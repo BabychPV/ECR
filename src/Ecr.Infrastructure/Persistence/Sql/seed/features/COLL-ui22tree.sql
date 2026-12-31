@@ -24,7 +24,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'grid.tree.state.none', N'kz', N'Толтыратын ештеңе жоқ'),
     (N'grid.tree.state.empty', N'ru', N'Не заполнена'),
     (N'grid.tree.state.empty', N'kz', N'Толтырылмаған'),
-    (N'grid.tree.state.partial', N'ru', N'Заполнена частично: {filled} из {total} ячеек'),
+    (N'grid.tree.state.partial', N'ru', N'Заполнена частично: {filled} из {total} {total|ячейки|ячеек}'),
     (N'grid.tree.state.partial', N'kz', N'Ішінара толтырылған: {filled} / {total} ұяшық'),
     (N'grid.tree.state.filled', N'ru', N'Заполнена'),
     (N'grid.tree.state.filled', N'kz', N'Толтырылған'),
@@ -51,7 +51,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'grid.tree.state.unknown', N'en', N'Status not loaded yet', 1),
     (N'grid.tree.state.none', N'en', N'Nothing to fill', 1),
     (N'grid.tree.state.empty', N'en', N'Not filled', 1),
-    (N'grid.tree.state.partial', N'en', N'Partially filled: {filled} of {total} cells', 1),
+    (N'grid.tree.state.partial', N'en', N'Partially filled: {filled} of {total} {total|cell|cells}', 1),
     (N'grid.tree.state.filled', N'en', N'Filled', 1),
     (N'grid.tree.state.error', N'en', N'Errors: {count}', 1),
     (N'grid.tree.warnings', N'en', N'Warnings: {count}', 1)

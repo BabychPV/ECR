@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
-import { Catalog, Shell, Themes } from '@/test/__tests__/a11yFixtures';
+import { Catalog, catalogText, Shell, Themes } from '@/test/__tests__/a11yFixtures';
 import { describe as describeViolations, findViolations } from '@/test/a11y';
 import * as airApi from '@/features/permits/air/airApi';
 import * as typesApi from '@/features/permits/api/typesApi';
@@ -19,10 +19,7 @@ import { airPermitType, analysis, card, preview, profile, profiles, result, scop
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 vi.mock('@/features/permits/air/airApi', () => ({
   getAirLimits: vi.fn(),

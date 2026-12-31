@@ -56,7 +56,7 @@ SELECT v.[Key], v.Lang, v.Val
     (N'permits.page.paste.derived', N'kz', N'НАЕ көзінен толтырылды: {count}'),
     (N'permits.page.paste.derivedItem', N'ru', N'Строка {row}, {column}: {value} (из НАЕ)'),
     (N'permits.page.paste.derivedItem', N'kz', N'{row}-жол, {column}: {value} (НАЕ-ден)'),
-    (N'permits.page.paste.underived', N'ru', N'Не удалось определить по источнику НАЕ ({columns}) в {count} ячейках — они останутся пустыми.'),
+    (N'permits.page.paste.underived', N'ru', N'Не удалось определить по источнику НАЕ ({columns}) в {count} {count|ячейке|ячейках} — они останутся пустыми.'),
     (N'permits.page.paste.underived', N'kz', N'НАЕ көзі бойынша ({columns}) {count} ұяшықта анықтау мүмкін болмады — олар бос қалады.'),
     (N'err.ECR-REG-0409.importMappingChanged', N'ru', N'Сопоставление столбцов таблицы {registryCode} изменил другой пользователь. Откройте диалог заново.'),
     (N'err.ECR-REG-0409.importMappingChanged', N'kz', N'{registryCode} кестесінің бағандарын сәйкестендіруді басқа пайдаланушы өзгертті. Диалогты қайта ашыңыз.'),
@@ -97,7 +97,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.page.paste.derivedAmbiguous', N'en', N'several entries match the region or area of the source', 1),
     (N'permits.page.paste.derived', N'en', N'Filled from the NAE source: {count}', 1),
     (N'permits.page.paste.derivedItem', N'en', N'Row {row}, {column}: {value} (from NAE)', 1),
-    (N'permits.page.paste.underived', N'en', N'{columns} could not be found from the NAE source in {count} cells — they stay empty.', 1),
+    (N'permits.page.paste.underived', N'en', N'{columns} could not be found from the NAE source in {count} {count|cell|cells} — they stay empty.', 1),
     (N'err.ECR-REG-0409.importMappingChanged', N'en', N'Someone else changed the column mapping of table {registryCode}. Open the dialog again.', 1),
     (N'err.ECR-IMP-0422.permitImportFileTooLarge', N'en', N'The workbook is larger than {max} MB. Split it into several files.', 1)
        ) AS v ([Key], Lang, Val, Scope)

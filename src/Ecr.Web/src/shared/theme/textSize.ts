@@ -12,6 +12,9 @@ import { applyDensity, density } from './preferences';
  */
 export type TextSize = 'normal' | 'large' | 'xlarge';
 
+/** How much larger the text is: `--mantine-scale` of `tokens.css`, for widths that are counted from letters. */
+export const TextScale: Readonly<Record<TextSize, number>> = { normal: 1, large: 1.15, xlarge: 1.3 };
+
 export const TextSizes: readonly TextSize[] = ['normal', 'large', 'xlarge'];
 
 /** Setting key on the server. */

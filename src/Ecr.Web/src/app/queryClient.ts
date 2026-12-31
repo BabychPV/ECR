@@ -1,6 +1,7 @@
 import { followMovingReads, readAnewIfChanged } from '@/shared/polling/movingReads';
 import { randomJittered } from '@/shared/polling/pollBackoff';
 import { MutationCache, QueryClient } from '@tanstack/react-query';
+import { MyTasksQueryKey } from '@/features/jobs/myTasksKey';
 import { applySliceCachePolicy } from '@/features/grid/sliceCachePolicy';
 import { showApiError } from '@/shared/ui/notify';
 
@@ -10,6 +11,11 @@ export function queryRetryDelayMs(failureCount: number, error: unknown, random: 
   const base = advised !== undefined && advised > 0 ? advised * 1000 : 1000 * 2 ** failureCount;
 
   return randomJittered(Math.min(base, 30_000), 0.2, random);
+}
+
+/** What `202` leaves: the id of the job (`apiEnqueue`). */
+function isAcceptedJob(data: unknown): boolean {
+  return typeof (data as { jobId?: unknown } | null | undefined)?.jobId === 'string';
 }
 
 /**
@@ -43,6 +49,10 @@ export function queryRetryDelayMs(failureCount: number, error: unknown, random: 
 export function createQueryClient(): QueryClient {
   const client = new QueryClient({
     mutationCache: new MutationCache({
+      // F412: a job the server has just accepted is in «My tasks» at once; the panel itself asks once in half a minute while nothing runs.
+      onSuccess: (data) => {
+        if (isAcceptedJob(data)) void client.invalidateQueries({ queryKey: MyTasksQueryKey });
+      },
       onError: (error, _variables, _context, mutation) => {
         readAnewIfChanged(error);
         /*

@@ -538,8 +538,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'extcalc.ed.cronHint', N'en', N'Five fields, for example "0 3 * * *"; empty means manual only.', 1),
     (N'extcalc.cron.manual', N'en', N'Manual only', 1),
     (N'extcalc.cron.daily', N'en', N'Every day at {time}', 1),
-    (N'extcalc.cron.everyMinutes', N'en', N'Every {count} minutes', 1),
-    (N'extcalc.cron.everyHours', N'en', N'Every {count} hours at minute {minute}', 1),
+    (N'extcalc.cron.everyMinutes', N'en', N'Every {count} {count|minute|minutes}', 1),
+    (N'extcalc.cron.everyHours', N'en', N'Every {count} {count|hour|hours} at minute {minute}', 1),
     (N'extcalc.cron.hourly', N'en', N'Every hour at minute {minute}', 1),
     (N'extcalc.cron.custom', N'en', N'Custom schedule: {cron}', 1)
        ) AS v ([Key], Lang, Val, Scope)

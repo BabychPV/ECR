@@ -36,9 +36,9 @@ INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
     (N'sourceEvents.removalBlockedTitle', N'en', N'Events missing from PI were not removed', 1),
-    (N'sourceEvents.removalBlockedText', N'en', N'{count} events are missing from PI (limit without confirmation: {limit}; linked rows in the window: {linked}). Nothing was removed. Check the source; if the events were really deleted in PI, confirm the removal.', 1),
+    (N'sourceEvents.removalBlockedText', N'en', N'{count} {count|event|events} {count|is|are} missing from PI (limit without confirmation: {limit}; linked rows in the window: {linked}). Nothing was removed. Check the source; if the events were really deleted in PI, confirm the removal.', 1),
     (N'sourceEvents.removalConfirmAction', N'en', N'Confirm removal ({count})', 1),
-    (N'sourceEvents.removalConfirmTitle', N'en', N'Remove {count} event rows missing from PI?', 1),
+    (N'sourceEvents.removalConfirmTitle', N'en', N'Remove {count} event {count|row|rows} missing from PI?', 1),
     (N'sourceEvents.removalConfirmText', N'en', N'The next synchronization deletes the document rows of events that are no longer in PI, together with their values. Rows with manual edits, closed periods and submitted sheets are not touched. Each removal is recorded in the change log.', 1),
     (N'sourceEvents.removalConfirmVerb', N'en', N'Remove missing events', 1),
     (N'sourceEvents.removalConfirmQueued', N'en', N'Removal confirmed; synchronization queued: {job}.', 1),

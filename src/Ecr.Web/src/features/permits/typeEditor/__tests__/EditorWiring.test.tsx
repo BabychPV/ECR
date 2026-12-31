@@ -7,7 +7,7 @@ import { MemoryRouter, Route, Routes, useLocation } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import { PermitTypeEditorPage } from '@/pages/admin/PermitTypeEditorPage';
 import { showDone, showWarning } from '@/shared/ui/notify';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { catalogText } from '@/test/__tests__/a11yFixtures';
 import { TestProviders } from '@/test/render';
 import * as typesApi from '../../api/typesApi';
 import { permitType } from './fixtures';
@@ -23,10 +23,7 @@ import { permitType } from './fixtures';
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
@@ -127,7 +124,7 @@ describe('вкладка Checks: право поточного користув�
     expect(screen.queryByRole('button', { name: 'Add check' })).toBeNull();
   });
 
-  it('додана перевірка лягає в робочу копію: лічильник вкладки й «1 unsaved changes»', async () => {
+  it('додана перевірка лягає в робочу копію: лічильник вкладки й «1 unsaved change»', async () => {
     const user = userEvent.setup();
     await open('/admin/permits/types/WaterDischarge?tab=rules&dialog=add-rule');
     const dialog = await screen.findByRole('dialog', { name: 'Add a check' });
@@ -137,7 +134,7 @@ describe('вкладка Checks: право поточного користув�
 
     expect(await screen.findByText('Annual is not negative')).toBeTruthy();
     expect(screen.getByRole('tab', { name: /Checks/ }).textContent).toBe('Checks1');
-    expect(screen.getByText('1 unsaved changes')).toBeTruthy();
+    expect(screen.getByText('1 unsaved change')).toBeTruthy();
     expect(params().has('dialog')).toBe(false);
   });
 });
@@ -203,7 +200,7 @@ describe('видалення таблиці', () => {
     fireEvent.click(within(dialog).getByRole('button', { name: 'Remove table' }));
 
     await waitFor(() => expect(screen.queryByRole('button', { name: /^Storage/ })).toBeNull());
-    expect(screen.getByText('1 unsaved changes')).toBeTruthy();
+    expect(screen.getByText('1 unsaved change')).toBeTruthy();
     expect(params().has('dialog')).toBe(false);
   });
 
