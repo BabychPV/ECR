@@ -149,6 +149,39 @@ describe('D-610: шторка потоку', () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
+  // F418. ⛔ Proof: keep "gone" for the drawer and not for the case - the second dialog says it is gone and cannot be saved.
+  it('the late refusal of a rename that was cancelled says nothing about the next case', async () => {
+    let answer = (_: Response): void => undefined;
+    vi.stubGlobal('fetch', vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) =>
+      init?.method === 'PUT' ? new Promise<Response>((resolve) => { answer = resolve; }) : new Response('null', { headers: { 'Content-Type': 'application/json' } })));
+    const one = stream([version(1, '2026-03-01', null)]);
+    show({ ...one, cases: [{ ...one.cases[0]!, name: 'First' }, { ...one.cases[0]!, name: 'Second' }] });
+    const rename = async (index: number): Promise<HTMLElement> => {
+      fireEvent.click(screen.getAllByRole('button', { name: Catalog['gasComposition.renameCase']!, hidden: true })[index]!);
+      const dialog = await screen.findByRole('dialog');
+      fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Other' } });
+      return dialog;
+    };
+    const save = (dialog: HTMLElement): HTMLButtonElement => within(dialog).getByRole('button', { name: Catalog['gasComposition.editor.save']! });
+
+    const first = await rename(0);
+    fireEvent.click(save(first));
+    await waitFor(() => expect(vi.mocked(fetch)).toHaveBeenCalled());
+    fireEvent.click(within(first).getByRole('button', { name: Catalog['common.cancel']! }));
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+
+    const second = await rename(1);
+    expect(save(second).disabled).toBe(true);
+    answer(new Response(JSON.stringify({ title: 'Gone', status: 404, errorCode: 'ECR-REG-0404', messageKey: 'err.ECR-REG-0404.gasCompositionCase', correlationId: 'c' }), {
+      status: 404,
+      headers: { 'Content-Type': 'application/json' },
+    }));
+
+    await waitFor(() => expect(save(second).disabled).toBe(false));
+    expect(within(second).queryByTestId('gas-gone-meanwhile')).toBeNull();
+    expect(within(second).getByRole<HTMLInputElement>('textbox').value).toBe('Other');
+  });
+
   it('a version off 100 % carries its mark after saving, also in a closed month, where nothing can be changed', () => {
     const off = { ...version(1, '2022-01-01', '2026-03-01', [{ period: '2025-03', reason: 'approved' }]), sum: '95' };
     show(stream([off, version(2, '2026-03-01', null)]));

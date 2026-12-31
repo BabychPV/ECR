@@ -51,6 +51,7 @@ describe('Gas composition: the stream is deleted while a form of it is open', ()
   it.each([
     ['gasComposition.editStream', 'gasComposition.stream.name', 'My name'],
     ['gasComposition.edit', 'gasComposition.editor.temperature', '21'],
+    ['gasComposition.renameCase', 'gasComposition.caseName', 'My case'],
   ])('%s: what was typed stays after the list has lost the stream, and closing the form closes the drawer', async (open, field, value) => {
     let deleted = false;
     vi.stubGlobal(
@@ -72,7 +73,7 @@ describe('Gas composition: the stream is deleted while a form of it is open', ()
           });
         }
         if (init?.method === 'PUT') deleted = true;
-        if (deleted && /gas-composition\/(streams|versions)\/\d+$/.test(url)) {
+        if (deleted && /gas-composition\/(streams|versions)\/\d+(\/cases)?$/.test(url)) {
           return json({ title: 'Gone', status: 404, errorCode: 'ECR-REG-0404', messageKey: 'err.ECR-REG-0404.gasCompositionStream', correlationId: 'c' }, 404);
         }
         if (url.endsWith('/api/v1/gas-composition/streams')) {

@@ -60,7 +60,9 @@ export default function StreamDetailBody({ stream, components, sumCheck, onChang
   const [deleting, setDeleting] = useState<{ version: GasVersion; previous: GasVersion | undefined } | null>(null);
   const [renaming, setRenaming] = useState<GasCase | null>(null);
   const [newName, setNewName] = useState('');
-  const [caseGone, setCaseGone] = useState(false);
+  // By name: an answer that comes after its dialog was closed says nothing about the case whose dialog is open now.
+  const [goneCase, setGoneCase] = useState<string | null>(null);
+  const caseGone = renaming !== null && renaming.name === goneCase;
 
   const typingIn = editor !== null || renaming !== null ? stream.id : undefined;
   useEffect(() => {
@@ -89,24 +91,24 @@ export default function StreamDetailBody({ stream, components, sumCheck, onChang
   });
 
   const rename = useMutation({
-    mutationFn: () => renameCase(stream.id, renaming?.name ?? '', newName.trim(), renaming?.version),
-    onSuccess: (result) => {
-      setRenaming(null);
+    mutationFn: ({ from, to }: { from: GasCase; to: string }) => renameCase(stream.id, from.name, to, from.version),
+    onSuccess: (result, { from }) => {
+      setRenaming((shown) => (shown?.name === from.name ? null : shown));
       onChanged(result);
     },
-    onError: async (error) => {
+    onError: async (error, { from }) => {
       showApiError(error);
       if (rereadIfGone(error)) {
-        setCaseGone(true);
+        setGoneCase(from.name);
         return;
       }
       if (!isChangedMeanwhile(error)) return;
       // The new name stays; the case it belongs to is the one stored now.
       const read = await reread(stream.id);
       if (read === null) return;
-      const now = read.cases.find((c) => c.name === renaming?.name);
-      if (now === undefined) setCaseGone(true);
-      else setRenaming((shown) => (shown === null ? null : now));
+      const now = read.cases.find((c) => c.name === from.name);
+      if (now === undefined) setGoneCase(from.name);
+      else setRenaming((shown) => (shown?.name === from.name ? now : shown));
     },
   });
   const renameLoading = usePendingLoading(rename.isPending);
@@ -161,7 +163,7 @@ export default function StreamDetailBody({ stream, components, sumCheck, onChang
                       variant="subtle"
                       onClick={() => {
                         setNewName(item.name);
-                        setCaseGone(false);
+                        setGoneCase(null);
                         setRenaming(item);
                       }}
                     >
@@ -331,7 +333,7 @@ export default function StreamDetailBody({ stream, components, sumCheck, onChang
               loading={renameLoading}
               onClick={() => {
                 if (caseGone || renaming === null || rename.isPending) return;
-                rename.mutate();
+                rename.mutate({ from: renaming, to: newName.trim() });
               }}
             >
               {t('gasComposition.editor.save')}
