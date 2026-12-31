@@ -887,6 +887,7 @@ ROUNDDOWN 5 · TEXT 3 · CHAR 3 · CONCATENATE 2 · TEXTBEFORE 2 · TEXTAFTER 2
 | `REGAVG` | `REGAVG(R, f, e)` | `Number` | середнє не-`null`; порожня множина → `null` | заплановано RT-20b |
 | `REGMIN`, `REGMAX` | `REGMIN(R, f, e)` | `Number` / `Date` | мінімум / максимум не-`null`; порожня множина → `null` | заплановано RT-20b |
 | `REGCOUNT` | `REGCOUNT(R, f)` | `Number` | кількість рядків, де `f` = `TRUE` | заплановано RT-20b |
+| `IfAbsent` | `IfAbsent(x, y)` | тип `x` | F400: `y`, лише коли `x` не має значення з причини закритого переліку (`RegistryMissCause`); інші помилки йдуть далі. Лише діалект методологій | реалізовано |
 
 - Агрегати — **спецформи** з лінивими аргументами, як `IFERROR` і `if`: `f` і
   `e` обчислюються для кожного рядка у власній області `ROW`. `f` дає `null` —

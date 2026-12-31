@@ -1598,7 +1598,7 @@ public sealed partial class RecalculationJobSheetScopeResultsTests(SqlServerFixt
     private static async Task<WritingRunner> RunJobAsync(
         Arranged arranged, RecalculationRequest request, decimal label, Func<Task>? during = null,
         ISheetEditGate? gate = null, IAuditWriter? audit = null, decimal? secondLabel = null, bool stampTables = false,
-        DateTime? at = null, EcrDbContext? context = null, IClock? live = null)
+        DateTime? at = null, EcrDbContext? context = null, IClock? live = null, IMonthColumnRouter? router = null)
     {
         await using var db = context ?? arranged.Builder.CreateContext();
         var clock = live ?? new TestClock(at ?? Now);
@@ -1611,7 +1611,8 @@ public sealed partial class RecalculationJobSheetScopeResultsTests(SqlServerFixt
             FormulaService(),
             clock,
             sheetGate: gate,
-            audit: audit)
+            audit: audit,
+            monthRouter: router)
         {
             CompletionBusyDelay = TimeSpan.Zero,
         };

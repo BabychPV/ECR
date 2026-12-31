@@ -465,6 +465,8 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     /// The process is named the way the server sees it: by the computer and the process id of this very connection. All pools and hosts of the test
     /// share them; the application name differs between the hosts. A child process of a worker would not be counted; no measured step starts one.
     /// The plans are recorded with what each operator read; that takes processor time, which is printed and not judged.
+    /// On a loaded server the plans come faster than they are written to the file: 274 events were lost. Now the statement waits for a free buffer, so its clock
+    /// may say more; pages and commands stay the same.
     /// </remarks>
     private async Task StartWatchingAsync(string session)
     {
@@ -480,7 +482,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
                 + N', ADD EVENT sqlserver.sql_batch_completed' + @where
                 + N', ADD EVENT sqlserver.query_post_execution_showplan (ACTION (sqlserver.sql_text)' + STUFF(@where, 1, 2, N' ')
                 + N' ADD TARGET package0.event_file (SET filename = N''{session}.xel'', max_file_size = 64)'
-                + N' WITH (MAX_MEMORY = 64 MB, MAX_DISPATCH_LATENCY = 1 SECONDS)';
+                + N' WITH (MAX_MEMORY = 64 MB, EVENT_RETENTION_MODE = NO_EVENT_LOSS, MAX_DISPATCH_LATENCY = 1 SECONDS)';
             EXEC (@create);
             ALTER EVENT SESSION [{session}] ON SERVER STATE = START;
             """;

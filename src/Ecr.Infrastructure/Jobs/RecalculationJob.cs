@@ -1614,9 +1614,9 @@ public sealed partial class RecalculationJob(
                         : sourceStates;
 
                     // Review MED-1(b): all in one statement per run (a known value only; an unknown one leaves the column).
-                    await PartialRunInheritance
-                        .ApplyAsync(db, run.Id, previousRunIds.GetValueOrDefault(period), partial, watermark, state, ct)
-                        .ConfigureAwait(false);
+                    runProfile.RecordFirstRun(await PartialRunInheritance
+                        .ApplyAsync(db, run.Id, previousRunIds.GetValueOrDefault(period), partial, watermark, state, ct, monthRouter is { AllVersions: true })
+                        .ConfigureAwait(false));
                 }
             }
 

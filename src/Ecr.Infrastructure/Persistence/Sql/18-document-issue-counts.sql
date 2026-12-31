@@ -181,7 +181,7 @@ BEGIN
     JOIN calc.CalculationIssue q ON q.DocumentId = x.d AND q.PeriodKey >= @issueFrom AND q.PeriodKey <= @issueTo
     JOIN cfg.TableDef t ON t.Id = q.TableDefId
     JOIN cfg.SheetDef s ON s.Id = t.SheetDefId
-    WHERE q.Kind <> N'RowInactive'
+    WHERE q.Kind NOT IN (N'RowInactive', N'RegistryNote')
       AND NOT EXISTS (SELECT 1 FROM @excluded h WHERE h.d = q.DocumentId AND h.code = s.Code AND h.copy = ISNULL(q.SheetCopyId, 0));
 
     -- A wrong gas composition is one of a month, whatever the number of its tables and copies that read it.

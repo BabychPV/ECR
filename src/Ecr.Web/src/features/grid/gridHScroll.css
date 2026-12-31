@@ -96,7 +96,7 @@
   padding: 8px 10px 0;
 }
 
-.ecr-sheet-panel > .doc-sheet-bar {
+.ecr-sheet-panel .doc-sheet-bar {
   margin: 4px -10px 0;
   border-radius: 0 0 5px 5px;
 }

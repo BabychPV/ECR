@@ -418,14 +418,16 @@ public sealed partial class MonthColumnRoutedWriteApiTests(SqlServerFixture sql)
         IEnumerable<int> instanceMonths,
         Func<int, PeriodState>? stateOf = null,
         IEnumerable<int>? skipPeriods = null,
-        IEnumerable<int>? dropRowIn = null)
+        IEnumerable<int>? dropRowIn = null,
+        int columnCount = 2,
+        int rowCount = 1)
     {
         stateOf ??= _ => PeriodState.Open;
         var skipped = (skipPeriods ?? []).ToHashSet();
 
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
-            Oct, columnCount: 2, rowCount: 1, rowMode: TableRowMode.Mixed,
+            Oct, columnCount: columnCount, rowCount: rowCount, rowMode: TableRowMode.Mixed,
             layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12).ConfigureAwait(false);
 
         await using (var db = builder.CreateContext())

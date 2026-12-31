@@ -177,16 +177,18 @@ public sealed class PatchCellsYearLayoutPreviousTests
 
     [Fact] [Trait(TestCategories.Stage, TestCategories.Stage6)]
     [Trait("Requirement", "D-474")] [Trait("Finding", "C7")]
-    public async Task Річна_розкладка_той_самий_вимкнений_запис_у_власника_проходить_і_пишеться_у_власника()
+    public async Task Річна_розкладка_той_самий_вимкнений_запис_у_власника_проходить_і_нічого_не_пише()
     {
         var response = await Write(Router(yearLayout: true));
 
         Assert.Equal(1, response.AppliedCells);
+        Assert.Equal("0x0A", response.RowVersions[RowKeyValue]);
+
+        // The month that keeps the cell holds this record already: no row of either month is claimed, touched or written.
         await _cells.Received(1).ApplyBatchAsync(
-            Arg.Is<IReadOnlyCollection<CellChangeSet>>(sets => sets.Any(
-                s => s.TableInstanceId == OwnerInstance
-                     && s.Upserts.Any(u => u.Address == new CellAddress(PeriodKey.Parse(OwnerPeriod), OwnerRow, LookupColumnId)
-                                           && u.Value.ValueRegistryEntryId == EntryId))),
+            Arg.Is<IReadOnlyCollection<CellChangeSet>>(sets => sets.All(
+                s => s.TableInstanceId == ViewInstance && s.Upserts.Count == 0 && s.Deletes.Count == 0
+                     && s.TouchedRowIds.Count == 0 && s.ExpectedRowVersions!.Count == 0)),
             Arg.Any<CancellationToken>());
     }
 

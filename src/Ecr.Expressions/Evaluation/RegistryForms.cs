@@ -54,6 +54,9 @@ public static class RegistryForms
     /// <summary>Кількість рядків, що пройшли фільтр; порожньо — <c>0</c>.</summary>
     public const string Count = "REGCOUNT";
 
+    /// <summary>The second value where the source of the first is absent; not a read of a registry, only a decision by its cause.</summary>
+    public const string IfAbsent = "IfAbsent";
+
     /// <summary>
     /// Функції, що відкривають область рядка: другий і наступні аргументи
     /// обчислюються над кожним рядком довідника.
@@ -227,8 +230,10 @@ public static class RegistryForms
             return Single(found);
         }
 
+        // A record that is only hidden is not "no such name": then the cause is not known.
         return args.All(IsOfRow)
-            ? ExpressionValue.NotFound(new RegistryMiss(code, parts))
+            ? ExpressionValue.NotFound(new RegistryMiss(
+                code, parts, snapshot.HasHidden(code) ? RegistryMissCause.Unknown : RegistryMissCause.NoName))
             : ExpressionValue.Error(ExpressionErrors.NotAvailable);
     }
 
@@ -240,7 +245,7 @@ public static class RegistryForms
     {
         "ABS", "ACOS", "ASIN", "ATAN", "CEILING", "COS", "EXP", "FLOOR", "IEEEREMAINDER", "LN", "LOG", "LOG10", "MAX", "MIN", "POW", "ROUND",
         "SIGN", "SIN", "SQRT", "TAN", "TRUNCATE", "SUM", "AVERAGE", "COUNT", "PRODUCT", "CONVERT", "CONTAINS", "IN", "IF", "IFS", "IFERROR",
-        "$key", "$month", "$periodEndKey", "$stripSpaces",
+        IfAbsent, "$key", "$month", "$periodEndKey", "$stripSpaces",
     }.ToFrozenSet(StringComparer.OrdinalIgnoreCase);
 
     /// <summary>
@@ -438,12 +443,14 @@ public static class RegistryForms
             return codeFailure;
         }
 
-        if (context.Registries is not { } snapshot || Rows(code, args[1], snapshot, context, evaluate) is not { } entries)
+        var read = context.Registries?.Reasons is null ? null : new List<(AstNode Target, ExpressionValue Value)>();
+        if (context.Registries is not { } snapshot || Rows(code, args[1], snapshot, context, evaluate, read) is not { } entries)
         {
             return ExpressionValue.Error(ExpressionErrors.BadReference);
         }
 
         var accumulator = new Accumulator(kind);
+        var counted = false;
         foreach (var entryId in entries)
         {
             if (!budget.TryConsume())
@@ -473,6 +480,7 @@ public static class RegistryForms
                 continue;
             }
 
+            counted = true;
             if (kind == AggregateKind.Count)
             {
                 accumulator.CountRow();
@@ -496,8 +504,90 @@ public static class RegistryForms
             }
         }
 
-        return accumulator.Outcome();
+        return !counted && read is not null && snapshot.Reasons is { } reasons
+               && WhyNothing(kind, code, args[1], snapshot, reasons, read, context, budget, evaluate) is { } reason
+            ? reason
+            : accumulator.Outcome();
     }
+
+    /// <summary>No row counted: tells why, or gives the reason that stands in place of the number.</summary>
+    /// <remarks>
+    /// The budget is given back: a formula that fits in it does so whether or not anybody listens. An owner the search did not read is read only
+    /// where the listener allows it.
+    /// </remarks>
+    /// <returns><c>null</c> - the number stays.</returns>
+    private static ExpressionValue? WhyNothing(
+        AggregateKind kind,
+        string code,
+        AstNode filter,
+        IRegistrySnapshot snapshot,
+        IRegistryReasons reasons,
+        List<(AstNode Target, ExpressionValue Value)> read,
+        IEvaluationContext context,
+        EvaluationBudget budget,
+        Func<AstNode, IEvaluationContext, ExpressionValue> evaluate)
+    {
+        var known = -1;
+        if (TopConjuncts(filter).Select(c => RowEquality(c)).FirstOrDefault(e => e is { } found && snapshot.IsOwnerField(code, found.Field))
+                is not { } owner
+            || ((known = read.FindIndex(r => ReferenceEquals(r.Target, owner.Target))) < 0 && !reasons.MayRead))
+        {
+            if (snapshot.HasHidden(code))
+            {
+                reasons.Tell(RegistryNote.Unclear);
+            }
+
+            return null;
+        }
+
+        var spent = budget.Spent;
+        var value = known < 0 ? evaluate(owner.Target, context) : read[known].Value;
+        budget.GiveBackTo(spent);
+
+        if (value.IsNull)
+        {
+            if (kind != AggregateKind.Count)
+            {
+                reasons.Tell(RegistryNote.NotChosen);
+            }
+
+            return null;
+        }
+
+        if (AsEntryId(value) is not { } ownerId)
+        {
+            return null;
+        }
+
+        if (snapshot.HiddenAs(ownerId) is not { } hidden)
+        {
+            if (kind != AggregateKind.Count && snapshot.RegistryOf(ownerId) is not null)
+            {
+                reasons.Tell(RegistryNote.NoRow);
+            }
+
+            return null;
+        }
+
+        if (reasons.OwnerHidden(hidden, summed: kind == AggregateKind.Sum) is not { } named)
+        {
+            return null;
+        }
+
+        var miss = new RegistryMiss(named.RegistryCode, [ExpressionValue.Text(named.EntryCode)], named.Cause);
+        return ExpressionValue.NotFound(IsOfRow(owner.Target) ? miss : miss.OnlyCause());
+    }
+
+    /// <summary><c>ROW.&lt;field&gt; == &lt;expression without ROW&gt;</c>, in either order; <c>null</c> - another condition.</summary>
+    private static (string Field, AstNode Target)? RowEquality(AstNode conjunct)
+        => conjunct is BinaryNode { Operator: BinaryOperator.Equal } equality
+            ? equality switch
+            {
+                { Left: RowFieldNode { Path.Count: 1 } left } when !ReadsRow(equality.Right) => (left.Path[0], equality.Right),
+                { Right: RowFieldNode { Path.Count: 1 } right } when !ReadsRow(equality.Left) => (right.Path[0], equality.Left),
+                _ => null,
+            }
+            : null;
 
     /// <summary>
     /// Рядки, які перебирає агрегат чи <c>REGONE</c>: за індексом, якщо фільтр
@@ -508,6 +598,7 @@ public static class RegistryForms
     /// <param name="snapshot">Знімок.</param>
     /// <param name="context">Зовнішній контекст (НЕ область рядка).</param>
     /// <param name="evaluate">Делегат обчислювача.</param>
+    /// <param name="read">Takes what the search has read outside the rows; <c>null</c> - nobody asks.</param>
     /// <returns>Рядки в порядку <c>(Ordinal, Id)</c>; <c>null</c> — довідника немає.</returns>
     /// <remarks>
     /// ⚠ **Індексний шлях (§5.4).** Верхній кон'юнкт <c>f</c> (гілки <c>AND</c>)
@@ -534,29 +625,20 @@ public static class RegistryForms
         AstNode filter,
         IRegistrySnapshot snapshot,
         IEvaluationContext context,
-        Func<AstNode, IEvaluationContext, ExpressionValue> evaluate)
+        Func<AstNode, IEvaluationContext, ExpressionValue> evaluate,
+        List<(AstNode Target, ExpressionValue Value)>? read = null)
     {
         (string Field, long Target, IReadOnlyList<long> Children)? first = null;
         foreach (var conjunct in TopConjuncts(filter))
         {
-            if (conjunct is not BinaryNode { Operator: BinaryOperator.Equal } equality)
+            if (RowEquality(conjunct) is not var (field, target))
             {
                 continue;
             }
 
-            var (field, target) = equality switch
-            {
-                { Left: RowFieldNode { Path.Count: 1 } left } when !ReadsRow(equality.Right) => (left.Path[0], equality.Right),
-                { Right: RowFieldNode { Path.Count: 1 } right } when !ReadsRow(equality.Left) => (right.Path[0], equality.Left),
-                _ => ((string?)null, (AstNode?)null),
-            };
-
-            if (field is null || target is null)
-            {
-                continue;
-            }
-
-            if (AsEntryId(evaluate(target, context)) is { } targetId
+            var asked = evaluate(target, context);
+            read?.Add((target, asked));
+            if (AsEntryId(asked) is { } targetId
                 && snapshot.FindReferencing(code, field, targetId) is { } children)
             {
                 // ✎ SGF-flaring (вимір 26.11): ДРУГИЙ індексний кон'юнкт — індекс пари полів (склад газу: кейс + компонент),
