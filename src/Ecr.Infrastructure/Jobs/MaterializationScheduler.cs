@@ -3,7 +3,6 @@ using Ecr.Application.Permits.Bindings;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
-using Ecr.Domain.Errors;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -79,6 +78,7 @@ public sealed partial class MaterializationScheduler(
         // D-464: мапінги подій документів проєкту — негайний синк (правило — SourceEventSyncTrigger).
         // The events come first, as after the return of a sheet: both hold the locks of the job targets to the end of their transactions.
         await SourceEventSyncTrigger.EnqueueForPeriodsAsync(db, jobs, projectId, periodKeys, ct).ConfigureAwait(false);
+        await EnqueueWindowsOfOpenedAsync(projectId, periodKeys, ct).ConfigureAwait(false);
         await MaterializationTargets.EnqueueAsync(jobs, targets, range: null, ct).ConfigureAwait(false);
     }
 
@@ -144,7 +144,7 @@ public sealed partial class MaterializationScheduler(
                 .ConfigureAwait(false))
             .ToHashSet();
 
-        await EnqueueRefusedWindowsAsync(months, instances, ct).ConfigureAwait(false);
+        await EnqueueRefusedWindowsAsync(projectId.Value, months, instances, ct).ConfigureAwait(false);
 
         var targets = await MaterializationTargets
             .FindAsync(db, sourceEntityId: null, projectId, months, null, null, ct)
@@ -237,50 +237,5 @@ public sealed partial class MaterializationScheduler(
             .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
-    }
-
-    /// <summary>Queues the row windows whose value was refused by the state of a sheet.</summary>
-    /// <remarks>
-    /// The hourly job reads a refused window again only for some days after its end (<c>RefetchWithinDays</c>), and a month is often
-    /// returned later. So the refusal stops being the current record: a window without one is read again whatever its age.
-    /// </remarks>
-    private async Task EnqueueRefusedWindowsAsync(List<int> months, HashSet<long> instances, CancellationToken ct)
-    {
-        if (instances.Count == 0)
-        {
-            return;
-        }
-
-        var ids = instances.ToList();
-        var refused = db.RowWindowValues.Where(v => v.IsCurrent
-                                                    && months.Contains(v.PeriodKey)
-                                                    && ids.Contains(v.TableInstanceId)
-                                                    && v.Status == RowWindowValueStatus.SourceError
-                                                    && v.ErrorCode == ErrorCodes.AccessDenied);
-        var windows = await refused
-            .AsNoTracking()
-            .Select(v => new { v.TableInstanceId, v.PeriodKey })
-            .Distinct()
-            .OrderBy(v => v.TableInstanceId)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        if (windows.Count == 0)
-        {
-            return;
-        }
-
-        // Queued first: if the queue fails, the refusal stays current and a later return finds it again.
-        foreach (var window in windows)
-        {
-            await jobs
-                .EnqueueCoalescedAsync<IRowWindowFetchJob>(
-                    RowWindowFetchTarget.Of(window.TableInstanceId),
-                    new RowWindowFetchRequest(window.TableInstanceId, window.PeriodKey),
-                    ct,
-                    createdByUserId: null)
-                .ConfigureAwait(false);
-        }
-
-        await refused.ExecuteUpdateAsync(set => set.SetProperty(v => v.IsCurrent, false), ct).ConfigureAwait(false);
     }
 }

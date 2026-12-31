@@ -382,6 +382,27 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
             count: () => PagesOfTableAsync(w.Db, "RowWindowValue", RowWindowRefetchJob.LateSql, [.. RowWindowRefetchJob.LateParameters(At).Cast<SqlParameter>()]));
     }
 
+    /// <summary>A month is opened again: the records of its own tables are asked for, not the former readings nor the records of other tables.</summary>
+    /// <remarks>Mutation: seek PK_RowWindowValue instead of the index of the current records.</remarks>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [Trait("Card", "F417")]
+    public async Task The_windows_of_an_opened_month_do_not_cost_the_records_of_others(bool freshStatistics, bool current)
+    {
+        await using var w = await WindowsAsync();
+        var period = w.Doc.PeriodKey.Value;
+        await WindowValuesAsync(w.Db, 3, map: 1_000_001, period);
+        await CompareAsync(
+            w, "ext.RowWindowValue", 100, 19_900, freshStatistics,
+            n => WindowValuesAsync(w.Db, n, map: 1_000_002, period, current),
+            () => Task.CompletedTask,
+            count: () => PagesOfTableAsync(
+                w.Db, "RowWindowValue", MaterializationScheduler.UnansweredSql,
+                [MaterializationScheduler.UnansweredTables([new(9_000_000_000 + 1_000_001, period)])]));
+    }
+
     /// <summary>The month of the document is open, the oldest ones are closed.</summary>
     private async Task<World> WindowsAsync()
     {
