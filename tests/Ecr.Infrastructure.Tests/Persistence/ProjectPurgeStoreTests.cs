@@ -3,6 +3,7 @@ using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -47,12 +48,17 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
         await PopulateAsync(builder, a);
         await PopulateAsync(builder, b);
 
+        // The document of the second entry has moved to another project meanwhile: the entry goes with its own.
+        var moved = await builder.BuildAsync(columnCount: 3, rowCount: 2);
+        await AddStandInsAsync(builder, a, moved.DocumentId);
+
         var beforeA = await RowCountsAsync(builder, a.ProjectId);
         var beforeB = await RowCountsAsync(builder, b.ProjectId);
 
         // Наповнення справді дійшло до таблиць, які видалення чернетки НЕ чіпає (історія погодження, прогони проєкту).
         foreach (var table in new[] { "doc.Document", "doc.CellValue", "doc.TableRow", "wf.ApprovalState", "wf.ApprovalEvent",
-                     "calc.SubmissionSnapshot", "calc.CalculationRun", "calc.CalculationIssue", "doc.Period", "doc.Project" })
+                     "calc.SubmissionSnapshot", "calc.CalculationRun", "calc.CalculationIssue", "doc.Period", "doc.Project",
+                     "doc.OwnerStandIn", "doc.OwnerStandInDocument" })
         {
             Assert.True(beforeA.GetValueOrDefault(table) > 0, $"{table}: наповнення не дійшло");
         }
@@ -399,6 +405,24 @@ public sealed class ProjectPurgeStoreTests(SqlServerFixture sql)
             INSERT INTO calc.CalculationIssue (DocumentId, PeriodKey, TableDefId, RowKey, RowNumber, Kind, CalculationRunId, DetectedAt)
             VALUES ({doc.DocumentId}, {doc.PeriodKey.Value}, {doc.TableDefId}, N'R-1', 1, {CalculationIssue.MissingInputsKind}, {projectRun.Id}, {At})
             """);
+    }
+
+    /// <summary>F384: two people work in place of an owner: in a document of the project and in the one given.</summary>
+    private static async Task AddStandInsAsync(TestDocumentBuilder builder, TestDocument doc, long otherDocument)
+    {
+        await using var db = builder.CreateContext();
+        var people = Enumerable.Range(0, 3).Select(_ => $"pps_{Guid.NewGuid():N}"[..20]).Select(n => new User(n, n, AuthProvider.Local)).ToList();
+        people.ForEach(p => p.SetPassword("not-a-real-hash"));   // CK_User_Provider
+        db.Users.AddRange(people);
+        await db.SaveChangesAsync();
+        var day = DateOnly.FromDateTime(At);
+        db.OwnerStandIns.AddRange(
+            Entry(people[1].Id, doc.DocumentId),
+            Entry(people[2].Id, otherDocument));
+        await db.SaveChangesAsync();
+
+        OwnerStandIn Entry(int person, long document) => OwnerStandIn.Create(
+            doc.ProjectId, people[0].Id, person, new OwnerStandInTerms(day, day, [document], MayApprove: false), people[0].Id, day, At);
     }
 
     /// <summary>Рядки проєкту в кожній таблиці з посиланням на документ або проєкт — перелік із каталогу бази.</summary>

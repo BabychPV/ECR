@@ -341,12 +341,35 @@ public sealed class ContractIntegrityTests
                 DependentMonthsRule.BlockingMonths([209901, 209902], p => p == 209901 ? DocumentStatus.Approved : DocumentStatus.Submitted))
             .Reason);
 
+        // F384: an approved sheet, and a person who works in place of the owner without the right to approve.
+        produced.Add(StandInReopenReason());
+
         var unreachable = Enum.GetValues<EditDenyReason>()
             .Except(produced)
             .Select(r => r.ToString())
             .ToList();
 
         Assert.Empty(unreachable);
+    }
+
+    /// <summary>The answer of the rule itself to returning an approved sheet in place of its owner.</summary>
+    private static EditDenyReason StandInReopenReason()
+    {
+        const int Owner = 99;
+        const long Document = 501;
+        var ownerDecides = new HashSet<int> { AccessBuilder.ProjectId };
+        var owner = new AccessBuilder { UserId = Owner, OwnerScopedProjects = ownerDecides }
+            .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Submit)
+            .Build();
+        var person = new AccessBuilder { OwnerScopedProjects = ownerDecides }.Build().WithStandIns(
+        [
+            new StandInRight(
+                1, "v1", AccessBuilder.ProjectId, Owner, DocumentIds: null, MayApprove: false, new DateOnly(2027, 1, 15), owner),
+        ]);
+
+        return EditRules.CanReopen(
+            person,
+            AccessBuilder.Cell(sheet: DocumentStatus.Approved) with { DocumentOwnerUserId = Owner, DocumentId = Document }).Reason;
     }
 
     /// <summary>Виконавець із Read у місяці, якого його передача не стосується (RC20 D-3).</summary>

@@ -52,7 +52,8 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
     /// <param name="calculated">The own sheet has numbers of the formula: the look finds one. Without them it goes through all rows.</param>
     /// <param name="kept">Where the numbers are.</param>
     /// <param name="everyVersion">The switch of the installation: tables with months in columns keep the common columns once a year in every template.</param>
-    /// <remarks>Mutation: take the seeks of the rows and the cells away - all cases but 20 documents without a match are red.</remarks>
+    /// <remarks>Mutations: take the seeks of the rows and the cells away - all cases where May shows the numbers are red, the ones of January read no rows and stay green.
+    /// Decide after the cells whether January counts - the ones of January are red, with the right answer.</remarks>
     [Theory]
     [InlineData(2_000, 10, true)]
     [InlineData(2_000, 10, false)]
@@ -151,17 +152,23 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
     /// named with the registry. Both cost the same few pages whatever the other documents of the month have.
     /// </summary>
     /// <param name="documents">Documents of the month with a kept number.</param>
-    /// <remarks>Mutation: without the kept numbers in <see cref="StaleFormulaRegistries"/>, or without moving the moment, no document is named.</remarks>
+    /// <param name="ownRows">Rows of the own table.</param>
+    /// <param name="keptRows">Its rows with a kept number: a row without one costs nothing, a row with one the look for its mark, not for the approvals.</param>
+    /// <remarks>Mutations: the approvals looked up for each number instead of each formula - the case of 400 is red; without the kept numbers in <see cref="StaleFormulaRegistries"/>, or without moving the moment, no document is named.</remarks>
     [Theory]
-    [InlineData(1)]
-    [InlineData(10)]
+    [InlineData(1, OwnRows, OwnRows)]
+    [InlineData(10, OwnRows, OwnRows)]
+    [InlineData(1, 400, OwnRows)]
+    [InlineData(1, 400, 400)]
     [Trait("Requirement", "F419")]
-    public async Task A_kept_number_is_looked_for_only_in_its_document(int documents)
+    public async Task A_kept_number_is_looked_for_only_in_its_document(int documents, int ownRows, int keptRows)
     {
-        const long Allowed = 350;
+        const int PerNumber = 3;
+        var allowed = 350 + (PerNumber * (keptRows - OwnRows));
         var approved = new DateTime(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
         var builder = new TestDocumentBuilder(sql.ConnectionString);
-        var document = await builder.BuildAsync(rowCount: OwnRows);
+        var document = await builder.BuildAsync(rowCount: ownRows);
+        var lastKept = document.RowIds.Order().ElementAt(keptRows - 1);
         await builder.AddPeriodAsync(document, new PeriodKey(document.PeriodKey.Value + 4));
         await using var db = builder.CreateContext();
         db.Database.SetCommandTimeout(300);
@@ -187,7 +194,7 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
               FROM doc.TableInstance AS i
               JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
               JOIN cfg.FormulaDef AS f ON f.TableDefId = i.TableDefId
-             WHERE i.PeriodKey = {month} AND i.TableDefId = {document.TableDefId};
+             WHERE i.PeriodKey = {month} AND i.TableDefId = {document.TableDefId} AND (i.Id <> {document.TableInstanceId} OR r.Id <= {lastKept});
             """);
         var runs = await db.CalculationRuns.Where(r => r.PeriodKey == month && r.ProjectId == document.ProjectId).Select(r => new { r.Id, r.DocumentId }).ToListAsync();
         Assert.Equal(documents, runs.Count);
@@ -208,15 +215,59 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
             db, () => new MethodologyStore(db).GetCalculationFreshnessAsync(document.DocumentId, month, null, CancellationToken.None));
         Assert.True(Assert.Single(freshness.FormulaRegistries).IsKept);
         var (list, named) = await PagesOf.SmallestAsync(db, NamedAsync);
-        var seen = $"{documents} documents: moment of a run {held} pages, panel {panel}, list of the month {listBefore} without and {list} with kept numbers";
+        var seen = $"{documents} documents, {keptRows} of {ownRows} rows: moment of a run {held} pages, panel {panel}, list of the month {listBefore} without and {list} with kept numbers";
         output.WriteLine(seen);
         Assert.Equal(documents, named);
 
         // The list goes over the month of the whole database, so only what the kept numbers add is measured there.
-        Assert.True(held <= Allowed && panel <= Allowed && list - listBefore <= Allowed, $"{seen}; allowed {Allowed}");
+        Assert.True(held <= allowed && panel <= allowed && list - listBefore <= allowed, $"{seen}; allowed {allowed}");
 
         Task<int> NamedAsync()
             => StaleResultsQuery.Documents(db, month).Where(r => ids.Contains(r.DocumentId)).Select(r => r.DocumentId).Distinct().CountAsync();
+    }
+
+    /// <summary>
+    /// Two approved sheets are left behind by the first run of the month, the sheet and its copy: both are named, in the order of their numbers, and the month
+    /// counts since the earlier approval, whichever of the two it is.
+    /// </summary>
+    /// <param name="minutes">The copy was approved so much later than the sheet.</param>
+    /// <remarks>Mutation: only the first of the sheets kept, or the latest approval taken.</remarks>
+    [Theory]
+    [InlineData(-10)]
+    [InlineData(10)]
+    [Trait("Requirement", "F406")]
+    public async Task Every_approved_sheet_left_behind_is_named_and_the_earliest_approval_counts(int minutes)
+    {
+        var approved = new DateTime(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync(rowCount: 1);
+        await using var db = builder.CreateContext();
+        await using var undone = await db.Database.BeginTransactionAsync();
+        var run = await SeedAsync(db, document, approved, calculated: true, Kept.InTheMonth);
+        var month = document.PeriodKey.Value;
+        var copy = await CopyAsync(db, document);
+        var ofCopy = new ApprovalState(document.DocumentId, document.SheetDefId, month, copy);
+        ofCopy.Submit(1, approved.AddMinutes(minutes));
+        ofCopy.Approve(1, approved.AddMinutes(minutes));
+        db.ApprovalStates.Add(ofCopy);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            DECLARE @row bigint = NEXT VALUE FOR doc.TableRowSeq;
+            INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
+            SELECT i.PeriodKey, @row, i.Id, N'COPY', 1, SYSUTCDATETIME() FROM doc.TableInstance AS i WHERE i.PeriodKey = {month} AND i.SheetCopyId = {copy};
+            INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+            VALUES ({month}, @row, {document.ColumnDefIds[1]}, {document.TableDefId}, 1, 1, 0);
+            """);
+        var states = await db.ApprovalStates.Where(s => s.DocumentId == document.DocumentId && s.PeriodKey == month).Select(s => s.Id).OrderBy(id => id).ToListAsync();
+        Assert.Equal(2, states.Count);
+
+        var first = await PartialRunInheritance.ApplyAsync(db, run, null, partial: true, null, null, CancellationToken.None);
+
+        using var told = System.Text.Json.JsonDocument.Parse(first!);
+        Assert.Equal(states, told.RootElement.GetProperty(Application.Calculations.NumbersSince.FirstHeldKey).EnumerateArray().Select(x => x.GetInt64()));
+        Assert.Equal(
+            approved.AddMinutes(Math.Min(0, minutes)), await db.CalculationRuns.Where(r => r.Id == run).Select(r => r.FullAsOfUtc).SingleAsync());
     }
 
     /// <summary>
@@ -241,18 +292,8 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
         await SeedAsync(db, document, approved, calculated: true, Kept.OnceAYear);
 
         var month = document.PeriodKey.Value;
-        var original = await db.DocumentSheets.FirstOrDefaultAsync(s => s.DocumentId == document.DocumentId && s.SheetDefId == document.SheetDefId && s.CopyOfId == null);
-        if (original is null)
-        {
-            original = new DocumentSheet(document.DocumentId, document.SheetDefId);
-            db.DocumentSheets.Add(original);
-            await db.SaveChangesAsync();
-        }
-
-        var copy = original.CreateCopy(2);
-        db.DocumentSheets.Add(copy);
-        await db.SaveChangesAsync();
-        var state = new ApprovalState(document.DocumentId, document.SheetDefId, month, copy.Id);
+        var copy = await CopyAsync(db, document);
+        var state = new ApprovalState(document.DocumentId, document.SheetDefId, month, copy);
         state.Submit(1, before.AddMinutes(30));
         state.Approve(1, before.AddMinutes(30));
         db.ApprovalStates.Add(state);
@@ -264,9 +305,6 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
         profile.RecordNumbersSince(Application.Calculations.NumbersSince.AfterDocument(new(before, ofPrevious.ToJson(), Full: true), startedAt, []));
         await db.Database.ExecuteSqlAsync(
             $"""
-            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, SheetCopyId, CreatedAt, ModifiedAt)
-            SELECT i.PeriodKey, NEXT VALUE FOR doc.TableInstanceSeq, i.DocumentId, i.TableDefId, {copy.Id}, i.CreatedAt, i.ModifiedAt
-              FROM doc.TableInstance AS i WHERE i.PeriodKey = {month} AND i.Id = {document.TableInstanceId};
             INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, StartedAt, FinishedAt, Status, DocumentId, FullAsOfUtc)
             VALUES ({document.ProjectId}, {month}, {startedAt}, {startedAt}, N'Current', {document.DocumentId}, {(handedOn ? approved : before)});
             INSERT INTO calc.FormulaError (DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, ColumnDefId, FormulaDefId, Kind, ErrorCode, Since)
@@ -297,6 +335,29 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
             var freshness = await new MethodologyStore(db).GetCalculationFreshnessAsync(document.DocumentId, month, null, CancellationToken.None);
             return [.. freshness.FormulaRegistries.Select(r => r.IsKept)];
         }
+    }
+
+    /// <summary>A copy of the sheet with its own table in the month, without rows.</summary>
+    private static async Task<long> CopyAsync(EcrDbContext db, TestDocument document)
+    {
+        var original = await db.DocumentSheets.FirstOrDefaultAsync(s => s.DocumentId == document.DocumentId && s.SheetDefId == document.SheetDefId && s.CopyOfId == null);
+        if (original is null)
+        {
+            original = new DocumentSheet(document.DocumentId, document.SheetDefId);
+            db.DocumentSheets.Add(original);
+            await db.SaveChangesAsync();
+        }
+
+        var copy = original.CreateCopy(2);
+        db.DocumentSheets.Add(copy);
+        await db.SaveChangesAsync();
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, SheetCopyId, CreatedAt, ModifiedAt)
+            SELECT i.PeriodKey, NEXT VALUE FOR doc.TableInstanceSeq, i.DocumentId, i.TableDefId, {copy.Id}, i.CreatedAt, i.ModifiedAt
+              FROM doc.TableInstance AS i WHERE i.PeriodKey = {document.PeriodKey.Value} AND i.Id = {document.TableInstanceId};
+            """);
+        return copy.Id;
     }
 
     /// <summary>An approved sheet with a formula that reads a registry changed after the approval, and the first run of the month.</summary>

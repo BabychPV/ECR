@@ -225,7 +225,7 @@ function JoinCard({
           <Text size="sm" c={target.data.exists ? 'dimmed' : 'statusWarning'}>
             {target.data.exists
               ? t('reportDatasets.joins.viewFound', { view: `rpt.${target.data.viewName}`, count: target.data.columns.length })
-              : t('reportDatasets.joins.viewMissing', { view: `rpt.${target.data.viewName}` })}
+              : t('reportDatasets.joins.viewMissing')}
           </Text>
         )}
         <ErrorAlert error={target.error} />

@@ -35,6 +35,9 @@ public sealed class ApprovalEventConfiguration : IEntityTypeConfiguration<Approv
                .HasForeignKey(x => x.SheetDefId)
                .HasConstraintName("FK_ApprEvent_Sheet");
 
+        // F384: no FK, as for ByUserId - the log outlives what it speaks of.
+        builder.Property(x => x.StoodInForUserId);
+
         // The history is read by document for a period, newest first.
         builder.HasIndex(x => new { x.DocumentId, x.PeriodKey, x.At })
                .IsDescending(false, false, true)

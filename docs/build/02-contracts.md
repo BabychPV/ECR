@@ -7846,6 +7846,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   `CanCreateRowsAsync`, колір/очищення). Порядок: після симуляції, архіву, періоду, стану аркуша й ознак
   колонки/рядка/комірки, ДО гранта (поруч із забороною передачі). Власник блокування пише (Q1); інтеграція (збір) і
   перерахунок блокування не бачать (Q2). Блокування — на весь рядок, усі місячні колонки (Q3).
+- **F384. `EditDenyReason.StandInMayNotReopenApproved = 23`** (`deny.StandInMayNotReopenApproved`): аркуш погоджено, людина
+  працює замість власника без права погоджувати — повернути в роботу може власник або заступник із цим правом. Одне правило —
+  `EditRules.InPlaceOfOwnerReopens`.
 - **Право `Document.RowLock`** — проєктне, не звужуване, не небезпечне; `SystemAdministrator` отримує його шаблоном `%`.
 - **F13 (B75).** Код таблиці унікальний лише в межах аркуша — рядок ідентифікує `(SheetCopyId, SheetCode, TableCode,
   RowKey)`. Стан аркуша під замком (`SheetEditGate`) для версії документа за період із `WorkflowMode = None` — `Draft`
@@ -8524,7 +8527,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   (`Status`: 0 чернетка, 1 опублікована, 2 замінена; одна чернетка й одна опублікована на набір — унікальні
   фільтровані індекси), `cfg.ReportDatasetColumn` (`Kind`: 0 текст `nvarchar(4000)`, 1 число `decimal(34,16)`, 2 дата
   `datetime2(3)`, 3 так/ні `bit`, 4 ключ `bigint`), `cfg.ReportDatasetSource` (шаблон, аркуш, таблиця, форма 0 широка /
-  1 «місяць — рядок», межі `FromYearMonth`/`ToYearMonth` у форматі `yyyymm`, перелік версій, відбір рядків),
+  1 «місяць — рядок», межі `FromYearMonth`/`ToYearMonth` у форматі `yyyymm`, перелік версій, відбір рядків; F399: форми 4 permit,
+  5 table of a permit, 6 registry, 7 gas composition have no template table, `BaseJson` keeps the codes, the answers about drafts and validity and
+  the form of time; without a month they take no month bounds),
   `cfg.ReportDatasetMap` (вид: 0 колонка, 1 стала, 2 порожньо, 3 перша непорожня, 4 службове значення). Опублікована й
   замінена редакції незмінні: тригери `TR_ReportDataset{Revision,Column,Source,Map}_Immutable`, помилка 50433.
 - **Вʼюха** — `UNION ALL` гілок, по одній на джерело; гілка читає стабільну вʼюху таблиці (`rpt.v_<Шаблон>_<Аркуш>_<Таблиця>`

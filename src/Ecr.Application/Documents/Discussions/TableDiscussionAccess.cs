@@ -138,7 +138,8 @@ internal static class TableDiscussionAccess
     /// <summary>Чи може профіль бути обмежений ПЕРІОДОМ (звужена роль D-214 або надання учасника документа).</summary>
     public static bool MayBePeriodRestricted(AccessProfile profile)
         => profile.HasDocumentParticipations
-           || profile.Scoped.Values.Any(s => s.Narrowed.Any(l => l.PeriodFrom is not null || l.PeriodTo is not null));
+           || profile.Scoped.Values.Any(s => s.Narrowed.Any(l => l.PeriodFrom is not null || l.PeriodTo is not null))
+           || profile.StandIns.Any(s => MayBePeriodRestricted(s.Owner));
 
     /// <summary>Чи має користувач <c>Document.Discuss</c> у проєкті документа; не кидає.</summary>
     public static async Task<bool> CanDiscussAsync(

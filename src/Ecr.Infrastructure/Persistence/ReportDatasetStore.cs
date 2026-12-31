@@ -550,7 +550,8 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
                 maps.Where(m => m.SourceId == s.Id)
                     .ToDictionary(m => columnCode[m.ColumnId], m => DatasetMapSpec.FromArgsJson(m.Kind, m.ArgsJson), StringComparer.OrdinalIgnoreCase),
                 s.JoinsJson is null ? null : JsonSerializer.Deserialize<List<DatasetJoinSpec>>(s.JoinsJson, FilterJson),
-                s.CalcSubjectCode))]);
+                s.CalcSubjectCode,
+                s.BaseJson is null ? null : JsonSerializer.Deserialize<DatasetBaseSpec>(s.BaseJson, FilterJson)))]);
 
         return new ReportDatasetRevisionSpec(datasetId, revision.Id, revision.Revision, revision.Status, spec, revision.RowVersion);
     }
@@ -579,6 +580,9 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
             // integ-calc-pi-3: «зовнішній розрахунок» — лише код потоку; таблиці шаблону немає (CK_ReportDatasetSource_CalcSubject).
             var source = s.Shape == ReportDatasetSourceShape.CalcSubject
                 ? ReportDatasetSource.ForCalcSubject(revisionId, ++ordinal, (s.CalcSubjectCode ?? string.Empty).Trim(), s.FromYearMonth, s.ToYearMonth)
+                : ReportDatasetSource.HasBase(s.Shape)
+                ? ReportDatasetSource.ForBase(
+                    revisionId, ++ordinal, s.Shape, JsonSerializer.Serialize(s.Base?.WithTrimmedCodes(), FilterJson), s.FromYearMonth, s.ToYearMonth)
                 : new ReportDatasetSource(
                     revisionId, ++ordinal, s.TemplateCode.Trim(), s.SheetCode.Trim(), s.TableCode.Trim(), s.Shape, s.FromYearMonth, s.ToYearMonth);
             source.SetOptions(
@@ -586,7 +590,8 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
                 s.TemplateVersions is { Count: > 0 } ? JsonSerializer.Serialize(s.TemplateVersions) : null,
                 s.RowFilter is { Count: > 0 } ? JsonSerializer.Serialize(s.RowFilter, FilterJson) : null,
                 s.Succeeds);
-            source.SetJoins(s.Joins is { Count: > 0 } ? JsonSerializer.Serialize(s.Joins, FilterJson) : null);
+            var joins = s.Joins?.Select(j => j with { Target = j.Target?.WithTrimmedCodes()! }).ToList();
+            source.SetJoins(joins is { Count: > 0 } ? JsonSerializer.Serialize(joins, FilterJson) : null);
             db.ReportDatasetSources.Add(source);
 
             foreach (var (code, map) in s.Map ?? new Dictionary<string, DatasetMapSpec>())
@@ -625,6 +630,34 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
         return [.. subjects.Zip(dto, (s, d) => new DatasetCalcSubjectDetail(
             d,
             [.. columns.Where(c => c.CalcSubjectId == s.Id).Select(c => new DatasetCalcSubjectColumn(c.ColumnName, c.Kind.ToString(), c.SourceName))]))];
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, int>> PermitTypeRegistriesAsync(IReadOnlyCollection<string> codes, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        var wanted = codes.ToList();
+        return await db.PermitTypeDefs.AsNoTracking().Where(t => wanted.Contains(t.Code)).Select(t => new { t.Code, t.HeaderRegistryDefId })
+            .ToDictionaryAsync(t => t.Code, t => t.HeaderRegistryDefId, StringComparer.OrdinalIgnoreCase, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<DatasetPermitTableRegistry>> PermitTableRegistriesAsync(IReadOnlyCollection<string> permitTypes, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(permitTypes);
+        var wanted = permitTypes.ToList();
+        return await db.PermitTypeDefs.AsNoTracking().Where(t => wanted.Contains(t.Code))
+            .Join(db.PermitTypeTables.AsNoTracking(), t => t.Id, x => x.PermitTypeDefId, (t, x) => new DatasetPermitTableRegistry(t.Code, x.Code, x.RegistryDefId))
+            .ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, int>> RegistryIdsAsync(IReadOnlyCollection<string> codes, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        var wanted = codes.ToList();
+        var found = await db.RegistryDefs.AsNoTracking().Where(r => wanted.Contains(r.Code)).Select(r => new { r.Code, r.Id }).ToListAsync(ct).ConfigureAwait(false);
+        return found.DistinctBy(r => r.Code, StringComparer.OrdinalIgnoreCase).ToDictionary(r => r.Code, r => r.Id, StringComparer.OrdinalIgnoreCase);
     }
 
     /// <inheritdoc />

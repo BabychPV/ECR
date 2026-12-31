@@ -50,7 +50,7 @@ public sealed class OwnerModeAdministratorTests
         var admin = Admin().Build();
 
         Assert.True(admin.SeesDocumentsOf(Project));
-        Assert.True(admin.SeesDocument(Project, owner));
+        Assert.True(admin.SeesDocument(Project, owner, documentId: 1));
         Assert.True(admin.MayOwnDocumentsIn(Project));
         Assert.True(admin.RoleGrantsApplyIn(Project, owner));
         Assert.Equal(GrantLevel.Manage, admin.LevelFor(ResourceKind.Project, Project));

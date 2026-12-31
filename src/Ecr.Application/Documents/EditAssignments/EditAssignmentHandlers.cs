@@ -117,11 +117,11 @@ public sealed class ListEditAssignmentsHandler(
                     a.Level, a.SheetCode, a.TableCode,
                     a.PeriodKeyValue is { } p ? new Domain.ValueObjects.PeriodKey(p) : null, a.MonthNumber))
                 .ToList();
-            var byRoles = recipientProfile.SeesDocument(document.ProjectId, document.CreatedByUserId)
+            var byRoles = recipientProfile.SeesDocument(document.ProjectId, document.CreatedByUserId, documentId)
                           && PermissionCheck.IsGrantedIn(recipientProfile, "Document.View", document.ProjectId);
             recipientScopes[recipientId] = recipientProfile.DeniesProject(document.ProjectId) || (!byRoles && grants.Count == 0)
                 ? null
-                : DocumentReadScope.ForParticipant(recipientProfile, document.ProjectId, scope.Snapshot, grants, document.CreatedByUserId);
+                : DocumentReadScope.ForParticipant(recipientProfile, document.ProjectId, scope.Snapshot, grants, document.CreatedByUserId, documentId);
         }
 
         var items = visible.Select(a => EditAssignmentMapper.ToDto(a, users, recipientScopes)).ToList();
@@ -1351,7 +1351,7 @@ public sealed class ListMyEditAssignmentsHandler(
 
         // ✎ D-443: власні рядки виконавця видно й без ролі на проєкт (надання дає видимість), крім заборони проєкту.
         var projectVisible = rows
-            .Where(r => profile.SeesDocument(r.ProjectId, r.DocumentOwnerUserId)
+            .Where(r => profile.SeesDocument(r.ProjectId, r.DocumentOwnerUserId, r.DocumentId)
                         || (r.MyStatus is not null && profile.HasDocumentParticipations && !profile.DeniesProject(r.ProjectId))
                         || (Overdue(profile, r, now) && !profile.DeniesProject(r.ProjectId)))
             .ToList();

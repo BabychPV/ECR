@@ -295,11 +295,11 @@ public sealed partial class AnswersFollowRoleMonthsTests
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(Reader, Arg.Any<CancellationToken>()).Returns(profile);
         access.ReadScopeAsync(profile, DocumentId, Arg.Any<CancellationToken>())
-            .Returns(DocumentReadScope.For(profile, AccessBuilder.ProjectId, _snapshot, Reader));
+            .Returns(DocumentReadScope.For(profile, AccessBuilder.ProjectId, _snapshot, Reader, DocumentId));
         access.ReadScopesAsync(profile, Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
             .Returns(new Dictionary<long, DocumentReadScope>
             {
-                [DocumentId] = DocumentReadScope.For(profile, AccessBuilder.ProjectId, _snapshot, Reader),
+                [DocumentId] = DocumentReadScope.For(profile, AccessBuilder.ProjectId, _snapshot, Reader, DocumentId),
             });
         access.CanReadDocumentAsync(profile, DocumentId, Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
         access.CanReadDocumentAsync(profile, DocumentId, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());

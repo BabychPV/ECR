@@ -363,7 +363,13 @@ public enum EditDenyReason : byte
     /// серед яких є ЗАТВЕРДЖЕНІ. Подані, чернетки й відхилені місяці не блокують. Щоб змінити значення, затверджені
     /// місяці повертають на редагування; їхні ключі періодів — у подробиці <c>months</c> відмови.
     /// </summary>
-    DependentMonthsLocked = 22
+    DependentMonthsLocked = 22,
+
+    /// <summary>
+    /// The sheet is approved, and the person works in the document in place of its owner without the right to approve: the owner can
+    /// return it for editing, or a person in the owner's place who may approve.
+    /// </summary>
+    StandInMayNotReopenApproved = 23
 }
 
 /// <summary>

@@ -53,7 +53,7 @@ public sealed class OwnerDeputyRulesTests
         Assert.True(EditRules.CanSubmit(deputy, Sheet(DocumentStatus.Draft), hasBlockingErrors: false).IsAllowed);
         Assert.True(EditRules.CanApprove(deputy, Sheet(DocumentStatus.Submitted)).IsAllowed);
         Assert.True(EditRules.CanReopen(deputy, Sheet(DocumentStatus.Approved)).IsAllowed);
-        Assert.Equal(GrantLevel.Submit, deputy.FillLevelForDocument(Project, Owner));
+        Assert.Equal(GrantLevel.Submit, deputy.FillLevelForDocument(Project, Owner, documentId: 1));
 
         // Read-роль на проєкт заступника не знижує, ширша — не знижується; дрібніший грант звужує точково.
         Assert.Equal(
@@ -85,7 +85,7 @@ public sealed class OwnerDeputyRulesTests
             GrantLevel.Read,
             EditRules.Effective(
                 Deputy(ownerScoped: false).Grant(ResourceKind.Project, Project, GrantLevel.Read).Build(), Cell()));
-        Assert.Equal(GrantLevel.None, Deputy(ownerScoped: false).Build().FillLevelForDocument(Project, Owner));
+        Assert.Equal(GrantLevel.None, Deputy(ownerScoped: false).Build().FillLevelForDocument(Project, Owner, documentId: 1));
 
         // Без ViewAll право саме по собі не діє.
         var withoutViewAll = Deputy(viewAll: false).Build();
@@ -125,7 +125,7 @@ public sealed class OwnerDeputyRulesTests
         }
 
         Assert.False(Deputy().Deny(ResourceKind.Project, Project).Build().ActsAsDeputyIn(Project));
-        Assert.Equal(GrantLevel.None, Deputy().Deny(ResourceKind.Project, Project).Build().FillLevelForDocument(Project, Owner));
+        Assert.Equal(GrantLevel.None, Deputy().Deny(ResourceKind.Project, Project).Build().FillLevelForDocument(Project, Owner, documentId: 1));
 
         var deputy = Deputy().Build();
         Assert.Equal(EditDenyReason.PeriodClosed, EditRules.CanEdit(deputy, Cell(period: PeriodState.Closed)).Reason);
@@ -224,7 +224,7 @@ public sealed class OwnerDeputyRulesTests
             Assert.Equal(GrantLevel.None, EditRules.Effective(profile, Cell() with { SheetCode = code }));
         }
 
-        Assert.False(profile.SeesDocument(Project, Owner));
+        Assert.False(profile.SeesDocument(Project, Owner, documentId: 1));
         Assert.False(profile.ApprovesAnyIn(Project));
         Assert.False(profile.ActsAsDeputyIn(Project));
     }

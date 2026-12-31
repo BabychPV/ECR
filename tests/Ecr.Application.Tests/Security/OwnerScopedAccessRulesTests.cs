@@ -50,7 +50,7 @@ public sealed class OwnerScopedAccessRulesTests
         Assert.Equal(GrantLevel.Submit, EditRules.Effective(profile, Cell(Other)));
         Assert.Equal(GrantLevel.Submit, EditRules.Effective(profile, Cell(null)));
         Assert.True(profile.SeesDocumentsOf(Project));
-        Assert.True(profile.SeesDocument(Project, Other));
+        Assert.True(profile.SeesDocument(Project, Other, documentId: 1));
     }
 
     [Fact]
@@ -63,7 +63,7 @@ public sealed class OwnerScopedAccessRulesTests
         Assert.Equal(GrantLevel.None, EditRules.Effective(profile, Cell(Other)));
         Assert.Equal(EditDenyReason.NoGrant, EditRules.CanEdit(profile, Cell(Other)).Reason);
         Assert.False(profile.SeesDocumentsOf(Project));
-        Assert.False(profile.SeesDocument(Project, Other));
+        Assert.False(profile.SeesDocument(Project, Other, documentId: 1));
     }
 
     [Fact]
@@ -74,7 +74,7 @@ public sealed class OwnerScopedAccessRulesTests
         var profile = Author().Build();
 
         Assert.Equal(GrantLevel.None, EditRules.Effective(profile, Cell(null)));
-        Assert.False(profile.SeesDocument(Project, null));
+        Assert.False(profile.SeesDocument(Project, null, documentId: 1));
         Assert.False(EditRules.CanReadIn(profile, Project, AccessBuilder.SheetId, null, AccessBuilder.TableId, 0, null));
     }
 
@@ -87,9 +87,9 @@ public sealed class OwnerScopedAccessRulesTests
 
         Assert.Equal(GrantLevel.Submit, EditRules.Effective(profile, Cell(Me)));
         Assert.True(EditRules.CanEdit(profile, Cell(Me)).IsAllowed);
-        Assert.True(profile.SeesDocument(Project, Me));
+        Assert.True(profile.SeesDocument(Project, Me, documentId: 1));
         Assert.True(EditRules.CanReadIn(
-            profile, Project, AccessBuilder.SheetId, null, AccessBuilder.TableId, 0, null, GrantLevel.None, Me));
+            profile, Project, AccessBuilder.SheetId, null, AccessBuilder.TableId, 0, null, GrantLevel.None, Me, documentId: 1));
     }
 
     [Fact]
@@ -128,7 +128,7 @@ public sealed class OwnerScopedAccessRulesTests
         var supervisor = Supervisor();
 
         Assert.Equal(GrantLevel.Read, EditRules.Effective(supervisor, Cell(Other)));
-        Assert.True(supervisor.SeesDocument(Project, Other));
+        Assert.True(supervisor.SeesDocument(Project, Other, documentId: 1));
         Assert.Equal(EditDenyReason.InsufficientGrantLevel, EditRules.CanEdit(supervisor, Cell(Other)).Reason);
     }
 
@@ -199,7 +199,7 @@ public sealed class OwnerScopedAccessRulesTests
             .Build();
 
         Assert.False(EditRules.CanApprove(approver, SheetOf(Other, DocumentStatus.Submitted), StepRole).IsAllowed);
-        Assert.False(approver.SeesDocument(Project, Other));
+        Assert.False(approver.SeesDocument(Project, Other, documentId: 1));
     }
 
     [Fact]
@@ -244,7 +244,7 @@ public sealed class OwnerScopedAccessRulesTests
         var grants = new[] { new ParticipationGrant(GrantLevel.Write, "SA", "T201", null, MonthNumber: 3) };
         var executor = new AccessBuilder { UserId = Me, OwnerScopedProjects = OwnerScoped, Participant = true }.Build();
 
-        var scope = DocumentReadScope.ForParticipant(executor, Project, snapshot, grants, documentOwnerUserId: Other);
+        var scope = DocumentReadScope.ForParticipant(executor, Project, snapshot, grants, documentOwnerUserId: Other, documentId: 1);
 
         Assert.True(scope.CanReadTable(Table));
         Assert.True(scope.CanReadColumn(KeyColumn));
@@ -261,7 +261,7 @@ public sealed class OwnerScopedAccessRulesTests
         var grants = new[] { new ParticipationGrant(GrantLevel.Write, "SA", "T201", null, MonthNumber: 3) };
         var executor = new AccessBuilder { UserId = Me, Participant = true }.Build();
 
-        var scope = DocumentReadScope.ForParticipant(executor, Project, snapshot, grants, documentOwnerUserId: Other);
+        var scope = DocumentReadScope.ForParticipant(executor, Project, snapshot, grants, documentOwnerUserId: Other, documentId: 1);
 
         Assert.True(scope.CanReadColumn(April));
     }
@@ -274,12 +274,28 @@ public sealed class OwnerScopedAccessRulesTests
         var snapshot = MonthSnapshot();
         var author = Author().Build();
 
-        Assert.True(DocumentReadScope.For(author, Project, snapshot, Me).CanReadTable(Table));
-        Assert.False(DocumentReadScope.For(author, Project, snapshot, Other).CanReadTable(Table));
+        Assert.True(DocumentReadScope.For(author, Project, snapshot, Me, documentId: 1).CanReadTable(Table));
+        Assert.False(DocumentReadScope.For(author, Project, snapshot, Other, documentId: 1).CanReadTable(Table));
         Assert.False(DocumentReadScope.For(author, Project, snapshot).CanReadTable(Table));
 
         // InPeriod зберігає власника.
-        Assert.True(DocumentReadScope.For(author, Project, snapshot, Me).InPeriod(new PeriodKey(202603)).CanReadTable(Table));
+        Assert.True(DocumentReadScope.For(author, Project, snapshot, Me, documentId: 1).InPeriod(new PeriodKey(202603)).CanReadTable(Table));
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "F384")]
+    public void Limits_name_the_document_they_were_made_for()
+    {
+        var snapshot = MonthSnapshot();
+        var limits = DocumentReadScope.For(Author().Build(), Project, snapshot, Me, documentId: 17);
+
+        Assert.Equal(17, limits.DocumentId);
+        Assert.Equal(17, limits.InPeriod(new PeriodKey(202603)).DocumentId);
+        Assert.Equal(17, limits.Of(snapshot).DocumentId);
+        Assert.Equal(17, limits.Without([April]).DocumentId);
+        Assert.Null(limits.ForOtherOwner().DocumentId);
+        Assert.Null(DocumentReadScope.For(Author().Build(), Project, snapshot).DocumentId);
     }
 
     private static AccessProfile Supervisor()

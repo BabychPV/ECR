@@ -152,6 +152,10 @@ public sealed class SimulationAwareAccessDecisionService(
         => inner.ReadScopesAsync(profile, documentIds, ct);
 
     /// <inheritdoc />
+    public Task<bool> StandsInAsync(AccessProfile profile, long documentId, CancellationToken ct)
+        => inner.StandsInAsync(profile, documentId, ct);
+
+    /// <inheritdoc />
     public Task<bool> ParticipatesAsync(AccessProfile profile, long documentId, CancellationToken ct)
         => inner.ParticipatesAsync(profile, documentId, ct);
 

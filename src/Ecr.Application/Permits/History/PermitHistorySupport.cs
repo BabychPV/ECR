@@ -241,7 +241,7 @@ internal sealed record PermitHistoryHeader(
     {
         var profile = await Periods.OpenDocumentPeriodReopenHandler.ProfileAsync(access, currentUser, ct).ConfigureAwait(false);
         var document = await documents.FindAsync(documentId, new PeriodKeyFilter(null), ct).ConfigureAwait(false);
-        if (document is null || !profile.SeesDocument(document.ProjectId, document.OwnerUserId))
+        if (document is null || !profile.SeesDocument(document.ProjectId, document.OwnerUserId, documentId))
         {
             throw DocumentVisibility.NotFound(documentId);
         }
@@ -250,7 +250,7 @@ internal sealed record PermitHistoryHeader(
         await DocumentVisibility.RequireInDocumentAsync(access, profile, documentId, document.ProjectId, "Document.View", ct)
             .ConfigureAwait(false);
 
-        if (profile.FillLevelForDocument(document.ProjectId, document.OwnerUserId) < GrantLevel.Write)
+        if (profile.FillLevelForDocument(document.ProjectId, document.OwnerUserId, documentId) < GrantLevel.Write)
         {
             throw new AccessDeniedException(
                 "ECR-AUTH-0403", $"No write grant on project {document.ProjectId}.",
@@ -263,7 +263,7 @@ internal sealed record PermitHistoryHeader(
 
         var project = await periods.FindProjectAsync(document.ProjectId, ct).ConfigureAwait(false)
                       ?? throw DocumentVisibility.NotFound(documentId);
-        PatchDocumentHeaderHandler.EnsureEditable(profile, project, DocumentStatus.Draft, document.OwnerUserId);
+        PatchDocumentHeaderHandler.EnsureEditable(profile, project, DocumentStatus.Draft, document.OwnerUserId, documentId);
 
         var templateVersionId = await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
         DocumentStructure.EnsureShown(shownVersionId, templateVersionId, documentId);

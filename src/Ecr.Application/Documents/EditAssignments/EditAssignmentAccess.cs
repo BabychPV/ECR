@@ -155,7 +155,7 @@ internal static class EditAssignmentAccess
             .Where(profile => !profile.DeniesProject(document.ProjectId)
                               && (assignment.SheetCode is not { } sheet
                                   || CanReadSheetIn(
-                                      DocumentReadScope.ForParticipant(profile, document.ProjectId, snapshot, [given], document.CreatedByUserId),
+                                      DocumentReadScope.ForParticipant(profile, document.ProjectId, snapshot, [given], document.CreatedByUserId, assignment.DocumentId),
                                       sheet, assignment.PeriodKeyValue)))
             .Select(profile => profile.UserId)
             .ToHashSet();
@@ -277,7 +277,7 @@ internal static class EditAssignmentAccess
                        ?? throw NotFound(documentId);
 
         // ✎ P-1129-ACCESS (3a): у проєкті режиму власника за ролями — власний документ або носій ViewAll.
-        if (profile.SeesDocument(document.ProjectId, document.CreatedByUserId))
+        if (profile.SeesDocument(document.ProjectId, document.CreatedByUserId, documentId))
         {
             return document;
         }
@@ -330,7 +330,7 @@ internal static class EditAssignmentAccess
         ArgumentNullException.ThrowIfNull(slice);
 
         var roles = profile.WithoutParticipations();
-        var scope = DocumentReadScope.For(roles, projectId, snapshot, documentOwnerUserId);
+        var scope = DocumentReadScope.For(roles, projectId, snapshot, documentOwnerUserId, documentId: null); // own rights only, like the levels below
         var period = slice.PeriodKey is { } key ? new PeriodKey(key) : (PeriodKey?)null;
         var own = GrantLevel.Manage;
         var matched = false;
@@ -359,6 +359,7 @@ internal static class EditAssignmentAccess
                 SheetCode = sheet.Code,
                 Period = period,
                 DocumentOwnerUserId = documentOwnerUserId,
+                DocumentId = null,
                 OwnRightsOnly = true,
             };
 
@@ -721,7 +722,7 @@ internal static class EditAssignmentAccess
         ArgumentNullException.ThrowIfNull(snapshot);
         ArgumentNullException.ThrowIfNull(slice);
 
-        var scope = DocumentReadScope.For(profile, projectId, snapshot, documentOwnerUserId);
+        var scope = DocumentReadScope.For(profile, projectId, snapshot, documentOwnerUserId, documentId: null); // own rights only, like the levels below
         var period = slice.PeriodKey is { } key ? new PeriodKey(key) : (PeriodKey?)null;
 
         var beyond = new SortedSet<string>(StringComparer.Ordinal);
@@ -782,6 +783,7 @@ internal static class EditAssignmentAccess
                         SheetCode = sheet.Code,
                         Period = period,
                         DocumentOwnerUserId = documentOwnerUserId,
+                        DocumentId = null,
                         OwnRightsOnly = true,
                     };
 

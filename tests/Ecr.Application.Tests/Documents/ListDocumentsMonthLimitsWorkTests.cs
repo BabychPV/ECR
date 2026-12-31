@@ -69,7 +69,7 @@ public sealed class ListDocumentsMonthLimitsWorkTests
             int? year = period is null && random.Next(2) == 0 ? Year : null;
             int? staleYear = random.Next(2) == 0 ? Year : null;
             var owner = random.Next(2) == 0 ? UserId : 77;
-            DocumentReadScope Fresh() => DocumentReadScope.ForParticipant(profile, Project, snapshot, shared, owner);
+            DocumentReadScope Fresh() => DocumentReadScope.ForParticipant(profile, Project, snapshot, shared, owner, documentId: 1);
             string[] sheets = random.Next(2) == 0 ? ["S1", "S2"] : ["S1", "S2", "S3"];
             var document = Document(1, sheets) with { OwnerUserId = owner };
             var access = Substitute.For<IAccessDecisionService>();
@@ -123,7 +123,7 @@ public sealed class ListDocumentsMonthLimitsWorkTests
         var profile = Profile(months, ownerDecides, ownerDecides ? denies : new HashSet<string>(), readsProject: ownerDecides, participates: false);
         var access = Substitute.For<IAccessDecisionService>();
         access.ReadScopeAsync(profile, Arg.Any<long>(), Arg.Any<CancellationToken>())
-            .Returns(_ => DocumentReadScope.For(profile, Project, snapshot, UserId));
+            .Returns(_ => DocumentReadScope.For(profile, Project, snapshot, UserId, documentId: 1));
 
         var rows = await DocumentSheetVisibility.ApplyAsync(
             access, profile, [.. Enumerable.Range(1, documents).Select(i => Document(i, ["S1", "S2", "S3"]) with { OwnerUserId = UserId })], 202603, known: null, CancellationToken.None, staleYear: Year);

@@ -97,7 +97,7 @@ public sealed class ReportDatasetSourceConfiguration : IEntityTypeConfiguration<
 
         builder.ToTable("ReportDatasetSource", "cfg", t =>
         {
-            t.HasCheckConstraint("CK_ReportDatasetSource_Shape", "[Shape] IN (0, 1, 2, 3)");
+            t.HasCheckConstraint("CK_ReportDatasetSource_Shape", "[Shape] IN (0, 1, 2, 3, 4, 5, 6, 7)");
 
             // integ-calc-pi-3: «зовнішній розрахунок» (3) — лише код потоку, без таблиці шаблону; решта форм — навпаки.
             t.HasCheckConstraint(
@@ -105,6 +105,13 @@ public sealed class ReportDatasetSourceConfiguration : IEntityTypeConfiguration<
                 "([Shape] = 3 AND [CalcSubjectCode] IS NOT NULL AND LEN([CalcSubjectCode]) > 0"
                 + " AND [TemplateCode] = N'' AND [SheetCode] = N'' AND [TableCode] = N'')"
                 + " OR ([Shape] <> 3 AND [CalcSubjectCode] IS NULL)");
+
+            // F399: a permit, a table of a permit, a registry and the gas composition (4 to 7) are described in BaseJson, without a template table.
+            t.HasCheckConstraint(
+                "CK_ReportDatasetSource_Base",
+                "([Shape] BETWEEN 4 AND 7 AND [BaseJson] IS NOT NULL AND ISJSON([BaseJson]) = 1"
+                + " AND [TemplateCode] = N'' AND [SheetCode] = N'' AND [TableCode] = N'')"
+                + " OR ([Shape] NOT BETWEEN 4 AND 7 AND [BaseJson] IS NULL)");
             t.HasCheckConstraint("CK_ReportDatasetSource_Ordinal", "[Ordinal] >= 1");
 
             // yyyymm: місяць 1–12; межа «від» не пізніша за «до».

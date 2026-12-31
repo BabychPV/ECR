@@ -394,7 +394,7 @@ public sealed class GetRegistryEntriesHandler(
 
         // ✎ P-1129-ACCESS (3c): у режимі власника — власний документ, ViewAll або діюче надання саме в ньому; Legacy — як було.
         var visible = document is not null
-                      && (profile!.SeesDocument(document.ProjectId, document.OwnerUserId)
+                      && (profile!.SeesDocument(document.ProjectId, document.OwnerUserId, documentId)
                           || (profile.IsOwnerScoped(document.ProjectId)
                               && profile.HasDocumentParticipations
                               && !profile.DeniesProject(document.ProjectId)

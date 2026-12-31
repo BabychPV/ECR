@@ -296,6 +296,32 @@ public sealed class CanReadDocumentsBatchTests(SqlServerFixture sql) : IDisposab
         Assert.Equal((false, false), (first.HasParticipation, second.HasParticipation));
     }
 
+    /// <summary>Two documents of one project, one structure and one owner: each has limits of its own that name it.</summary>
+    [Fact]
+    [Trait("Requirement", "F384")]
+    public async Task The_limits_follow_the_document_alone()
+    {
+        var (reader, documents) = await ArrangeAsync([Way.ProjectGrant]);
+        var document = documents[0];
+        await using var db = sql.CreateContext();
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT doc.Document (ProjectId, BusinessKey, CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId)
+            SELECT ProjectId, N'SAME-PROJECT', CreatedAt, CreatedByUserId, ModifiedAt, ModifiedByUserId, TemplateId FROM doc.Document WHERE Id = {document.DocumentId};
+            """);
+        var next = await db.Documents.Where(d => d.ProjectId == document.ProjectId && d.BusinessKey == "SAME-PROJECT").Select(d => d.Id).SingleAsync();
+        var service = Service(db);
+        var profile = await service.BuildProfileAsync(reader, CancellationToken.None);
+
+        var first = await service.ReadScopeAsync(profile, document.DocumentId, CancellationToken.None);
+        var second = await service.ReadScopeAsync(profile, next, CancellationToken.None);
+        var ofMany = await service.ReadScopeOfManyAsync([profile], next, CancellationToken.None);
+
+        Assert.Equal((document.DocumentId, next, next), (first.DocumentId, second.DocumentId, ofMany[0].DocumentId));
+        Assert.Equal(first.OwnerUserId, second.OwnerUserId);
+        Assert.Same(first.Snapshot, second.Snapshot);
+        Assert.Same(second, await service.ReadScopeAsync(profile, next, CancellationToken.None));
+    }
+
     /// <summary>The later months of the project go over to another version within the request.</summary>
     [Fact]
     public async Task The_limits_follow_the_structure_alone()

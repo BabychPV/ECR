@@ -16,6 +16,7 @@ import {
 } from './draftModel';
 import { sourceTitle } from './MappingMatrix';
 import { neutralBadgeProps } from './neutralBadge';
+import { baseShapeText, baseTitle } from './sourceBase';
 import { YearMonthInput } from './YearMonthInput';
 import { lazyPart } from '@/shared/ui/lazyPart';
 // The join and row filter dialogs open on demand — as separate chunks (route budget D-132).
@@ -110,7 +111,7 @@ export function SourcesPanel({
                         <Text size="sm" ff="monospace">
                           {source.shape === 'CalcSubject'
                             ? `${String(ordinal)}. ${t('reportDatasets.sources.calcSubjectTitle', { code: source.calcSubjectCode ?? '' })}`
-                            : `${String(ordinal)}. ${source.templateCode} / ${source.sheetCode} / ${source.tableCode}`}
+                            : `${String(ordinal)}. ${baseTitle(source) ?? `${source.templateCode} / ${source.sheetCode} / ${source.tableCode}`}`}
                         </Text>
                         <Group gap="xs">
                           <Badge size="sm" {...neutralBadgeProps}>
@@ -120,7 +121,7 @@ export function SourcesPanel({
                           ? t('reportDatasets.shape.permitFact')
                           : source.shape === 'CalcSubject'
                             ? t('reportDatasets.shape.calcSubject')
-                            : t('reportDatasets.shape.wide')}
+                            : (baseShapeText(source) ?? t('reportDatasets.shape.wide'))}
                           </Badge>
                           {(joins > 0 || !readOnly) && (
                             <Button size="xs" variant="default" onClick={() => setJoinsOf(ordinal)}>

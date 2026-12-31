@@ -228,7 +228,7 @@ public sealed class PatchDocumentHeaderHandler(
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
 
         var document = await documents.FindAsync(documentId, new PeriodKeyFilter(null), ct).ConfigureAwait(false);
-        if (document is null || !profile.SeesDocument(document.ProjectId, document.OwnerUserId))
+        if (document is null || !profile.SeesDocument(document.ProjectId, document.OwnerUserId, document.Id))
         {
             throw new NotFoundException(
                 ErrorCodes.DocumentNotFound, $"Document {documentId} not found.",
@@ -240,7 +240,7 @@ public sealed class PatchDocumentHeaderHandler(
         }
 
         // ✎ P-1129-ACCESS (3b, AC-14): рівень ролі — за правилом власника (як видимість вище).
-        if (profile.FillLevelForDocument(document.ProjectId, document.OwnerUserId) < GrantLevel.Write)
+        if (profile.FillLevelForDocument(document.ProjectId, document.OwnerUserId, document.Id) < GrantLevel.Write)
         {
             throw new AccessDeniedException(
                 "ECR-AUTH-0403", $"No write grant on project {document.ProjectId}.",
@@ -271,7 +271,7 @@ public sealed class PatchDocumentHeaderHandler(
         // ⚠ Швидка відмова ДО блокувань: симуляція, архів, закритий рік, грант.
         // Стан аркушів тут ще не відомий — його читає транзакція нижче під
         // блокуванням, і те саме правило питається вдруге вже з ним.
-        EnsureEditable(profile, project, DocumentStatus.Draft, document.OwnerUserId);
+        EnsureEditable(profile, project, DocumentStatus.Draft, document.OwnerUserId, documentId);
 
         var templateVersionId = await documents.GetTemplateVersionIdAsync(documentId, ct).ConfigureAwait(false);
         DocumentStructure.EnsureShown(request.TemplateVersionId, templateVersionId, documentId);
@@ -503,7 +503,7 @@ public sealed class PatchDocumentHeaderHandler(
             strictest = DocumentStatus.Submitted;
         }
 
-        EnsureEditable(profile, project, strictest, ownerUserId);
+        EnsureEditable(profile, project, strictest, ownerUserId, documentId);
 
         // ⚠ Прочитано ПІСЛЯ блокування (вище): під RCSI знімок береться на початку
         // оператора, тож той оператор бачить правку, яка зафіксувалася, поки
@@ -824,8 +824,10 @@ public sealed class PatchDocumentHeaderHandler(
     /// <param name="project">Проєкт документа разом із періодами.</param>
     /// <param name="sheetStatus">Найсуворіший стан аркуша × період документа.</param>
     /// <param name="documentOwnerUserId">✎ P-1129-ACCESS: власник документа (режим власника — гранти лише у власному).</param>
+    /// <param name="documentId">The document.</param>
     internal static void EnsureEditable(
-        AccessProfile profile, Domain.Entities.Documents.Project project, DocumentStatus sheetStatus, int? documentOwnerUserId)
+        AccessProfile profile, Domain.Entities.Documents.Project project, DocumentStatus sheetStatus, int? documentOwnerUserId,
+        long documentId)
     {
         // ⚠ Шапка не належить періоду: закритий рік (усі періоди Closed)
         // замикає її, окремий закритий місяць — ні (див. remarks класу).
@@ -839,6 +841,7 @@ public sealed class PatchDocumentHeaderHandler(
             sheetStatus, ColumnIsComputed: false, ColumnIsReadOnly: false, RowIsReadOnly: false)
         {
             DocumentOwnerUserId = documentOwnerUserId,
+            DocumentId = documentId,
         });
 
         if (decision.IsAllowed)

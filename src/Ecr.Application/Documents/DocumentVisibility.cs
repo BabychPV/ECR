@@ -268,6 +268,14 @@ public static class DocumentVisibility
             return;
         }
 
+        // In place of an owner: the same permissions, in the documents of the entry.
+        if (profile.StandIns.Any(s => s.ProjectId == projectId)
+            && DocumentParticipation.ImpliedPermissions.Contains(permission)
+            && await access.StandsInAsync(profile, documentId, ct).ConfigureAwait(false))
+        {
+            return;
+        }
+
         if (profile.HasDocumentParticipations
             && DocumentParticipation.ImpliedPermissions.Contains(permission)
             && !profile.DeniesProject(projectId)

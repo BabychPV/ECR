@@ -166,3 +166,26 @@ reason and the restart, and the next start of the program builds what is missing
 the views of older template versions last. The job writes how long each step took: `ReportViewsJob: template10: stable views took 41.0 s.`
 
 No new rights: the new function `rpt.fn_ReportViewRebuilds` is read through `db_datareader`. SSRS views are not changed.
+
+## Sources that start from a permit, a registry or the gas composition (F399, portion 1)
+
+- The description of a dataset can keep four more kinds of source: a permit, a table of a permit, a registry, and the gas composition by flow,
+  variant or component. They are kept by codes, exported and read from a file with the rest.
+- Two things are always asked and never guessed: what to do with drafts, and what to do with rows not in force (and on which day). A draft of a
+  dataset may wait for the answers; the check says which one is missing.
+- Such rows have no month and no project. Bounds of months on them are refused when the dataset is saved or read from a file, because the rows would
+  vanish without a word.
+- A dataset that starts from a permit can be published and previewed: one row is one permit of the chosen type, with the fields of its header, whether
+  it is a draft, and its days in force. Drafts and permits not in force come or not as the author said; the day is today by the clock of the database
+  server, one date, or any day of a range. A permit is in force from its first day up to, and not on, the day kept as its end. Deleted permits
+  never come. The preview shows these rows whatever months are chosen. If a source shows drafts, the check and the publication warn that every reader
+  of the reports will see them. The column `_PermitStatus` of the view is `Draft`, `Active` or `Expired`, the words of the list of
+  permits, on the day the source asks about (today if none, the first day of a range); a permit that has not begun is `Active`. The names in every
+  language are in `rpt.v_StateName`, kind `Permit`. Only datasets with such a source have the column. The journal of publications keeps which sources show drafts or permits not in force.
+  To check, preview or publish such a dataset a person must be able to view the permits of that type.
+- Before a field of a registry is retired, the published datasets that take it from a permit or from a table of a permit are named too, not only those that join the registry.
+- This version does not read the rows of the other three kinds yet, and the editor offers none of the four: such a source comes from a file. A draft
+  that has one of the three is kept, and the check, the preview and the publication say so. One such source also blocks the preview and the count of a join for the other sources of the same draft
+  until it is removed. Datasets and files made before are not changed.
+- **Migration `RDS04DatasetBases`** adds the column `cfg.ReportDatasetSource.BaseJson` and widens the checks of the table; no row is changed. The way back
+  refuses while a dataset has such a source and names the datasets.

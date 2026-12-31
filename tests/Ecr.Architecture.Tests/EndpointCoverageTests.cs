@@ -443,6 +443,7 @@ public sealed partial class EndpointCoverageTests
                 "deny.SimulationReadOnly", "deny.OutsidePermitWindow", "deny.InsufficientGrantLevel",
                 "deny.LockedByOwner", "deny.AssignmentFilled", "deny.AssignmentValidated", "deny.AssignmentExpired",
                 "deny.NotAssignedToYou", "deny.RowLocked", "deny.DependentMonthsLocked",
+                "deny.StandInMayNotReopenApproved",
             ],
             "Підказка сірої комірки за причиною заборони."),
 

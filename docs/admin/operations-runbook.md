@@ -3310,7 +3310,7 @@ F159: якщо стару збірку запущено на базі, де вж
 помилка `#N/A` пошуку в довіднику показується без формули і входів — доки документ не перерахують (запис `tableDefId = 0` у
 `calc.FormulaError.InputsJson` стара збірка вважає закритим входом). Даних це не змінює.
 
-### 9.1. Оновлення 12.2026: повернення без відновлення копії (міграції `CT01`, `CT02`, `UL01`, `JD01`, `PP01`, `SP01`, `DS01`, `CR01`, `MT01`, `HV01`, `RG01`)
+### 9.1. Оновлення 12.2026: повернення без відновлення копії (міграції `CT01`, `CT02`, `UL01`, `JD01`, `PP01`, `SP01`, `DS01`, `CR01`, `MT01`, `HV01`, `RG01`, `OS01`, `PS01`, `RDS04`)
 
 Звичайний шлях - п. 9: відновити копію. Цей шлях потрібен лише тоді, коли дані, введені після оновлення, треба зберегти.
 Він прибирає з бази лише ті міграції, яких попередня версія не знає, і лишає введені дані.
@@ -3396,6 +3396,9 @@ dotnet ef migrations script $from $back --idempotent `
 
 | Міграція | Що зникає | Що лишається |
 |---|---|---|
+| `RDS04DatasetBases` | Колонка `BaseJson` таблиці `cfg.ReportDatasetSource` і дозвіл на джерела звітних наборів, що починаються з дозволу, довідника чи складу газу. Поки такі джерела є, повернення зупиняється (помилка 50436) і називає набори: експортуйте їхні описи, приберіть ці джерела з чернеток у програмі й повторіть. Набір в архіві програма вже не змінює: для нього - «`RDS04`: чернетки наборів в архіві» під таблицею | Усі інші набори та їхні джерела |
+| `PS01ReadIndexes` | Індекси `IX_PermitSegment_Entry` на `doc.PermitSegment` та `IX_RowWindowValue_Instance` на `ext.RowWindowValue`. Попередня версія працює без них, як і раніше | Усі дані |
+| `OS01OwnerStandIn` | Таблиці `doc.OwnerStandIn` і `doc.OwnerStandInDocument` (хто кілька днів працює замість власника) та колонка `StoodInForUserId` журналу погоджень. Після наступного оновлення ці записи не повертаються: заміну треба призначити знову | Усі дані, також самі рядки журналу погоджень і хто діяв |
 | `RG01RegistryRowVersion` | Номер версії `RowVer` записів довідників і їхніх значень (і в історії); `UQ_RegistryValue` перебудовується без нього. Попередня версія його не знає і порівнює час, як і раніше. Відкрита сторінка на збереження запису довідника відповідає «запис змінено»: її треба оновити | Усі дані й уся історія |
 | `HV01HeaderEntryIndex` | Індекс `IX_DocumentHeaderValue_Entry` на `doc.DocumentHeaderValue`. Попередня версія працює без нього, як і раніше | Усі дані |
 | `MT01JobRequest` | Таблиця `itg.JobRequest`: хто просив про яке завдання, і індекси `IX_JobProgress_Own_Failed` та `IX_JobProgress_Own_Outside` журналу завдань. Попередня версія її не знає й показує «Мої завдання» за автором завдання, як і раніше | Усі дані, також журнал завдань |
@@ -3407,6 +3410,48 @@ dotnet ef migrations script $from $back --idempotent `
 | `UL01UnitLimits` | Нічого. Попередня версія приймає будь-які числа | Межі одиниць, одиниці рядків і перелік версій, які відмовляють, - у `cfg.KeptUnitLimit`, `cfg.KeptRowUnit`, `cfg.KeptUnitLimitVersion`. Наступне оновлення повертає їх і видаляє ці таблиці. Не видаляйте їх самі |
 | `CT02CalcSubjectShadowOf` | Позначки «тінь розрахунку» (`calc.CalcSubject.ShadowOfId`), поставлені або зняті вручну. Тінь з іншим кодом, ніж `X_PI`, знову рахується у звітах як окремий розрахунок; потік `X_PI` без позначки знову не потрапляє у звіти поруч із `X` | Потоки, їхні події та результати. Наступне оновлення знову ставить позначки за кодами `X`/`X_PI`; решту поставте вручну за рядками `CT02:` у виводі |
 | `CT01ColumnShowTotal` | Перелік колонок, у яких вимкнено підсумок (`cfg.ColumnDef.ShowTotal`): усі підсумки знову видно | Усі числа. Після наступного оновлення вимкніть підсумки знову за рядками `CT01:` у виводі |
+
+**`RDS04`: чернетки наборів в архіві.** Набір, який опублікували, а потім прибрали в архів, зберігає свою чернетку, і програма її вже не зберігає
+й не видаляє. Якщо в ній є джерело від дозволу, довідника чи складу газу, `RDS04DatasetBases` не повертається (помилка 50436). Служби
+зупинено, резервну копію зроблено. Спершу подивіться, що буде видалено, і збережіть цю відповідь: описи джерел назад не прийдуть.
+Експортуйте опис набору ще до кроку 2: після видалення номери в «продовжує» інших джерел не змінюються, тож можуть вказувати на інше джерело або на жодне.
+
+```sql
+-- RDS04, крок 1: що є в чернетках наборів в архіві (нічого не змінює)
+SELECT d.Code, r.Revision, s.Ordinal, s.Shape, s.Label, s.BaseJson, s.JoinsJson, s.RowFilterJson
+  FROM cfg.ReportDatasetSource AS s
+  JOIN cfg.ReportDatasetRevision AS r ON r.Id = s.RevisionId
+  JOIN cfg.ReportDataset AS d ON d.Id = r.DatasetId
+ WHERE s.Shape BETWEEN 4 AND 7 AND r.Status = 0 AND d.IsActive = 0
+ ORDER BY d.Code, s.Ordinal;
+```
+
+Далі впишіть коди з відповіді замість прикладу `PermitListOld`. Скрипт видаляє лише такі джерела цих наборів і їхні відповідності колонкам;
+опубліковані редакції, інші джерела й набори, що діють, він не чіпає. Якщо для якогось коду нічого не знайдено, він відмовляє й нічого не змінює.
+
+```sql
+-- RDS04, крок 2: видалити ці джерела
+SET XACT_ABORT ON;
+DECLARE @codes TABLE (Code nvarchar(100) NOT NULL PRIMARY KEY);
+INSERT INTO @codes (Code) VALUES (N'PermitListOld');
+DECLARE @sources TABLE (Id int NOT NULL PRIMARY KEY, Code nvarchar(100) NOT NULL);
+BEGIN TRAN;
+INSERT INTO @sources (Id, Code)
+SELECT s.Id, d.Code
+  FROM cfg.ReportDatasetSource AS s WITH (UPDLOCK, HOLDLOCK)
+  JOIN cfg.ReportDatasetRevision AS r ON r.Id = s.RevisionId
+  JOIN cfg.ReportDataset AS d ON d.Id = r.DatasetId
+  JOIN @codes AS c ON c.Code = d.Code
+ WHERE s.Shape BETWEEN 4 AND 7 AND r.Status = 0 AND d.IsActive = 0;
+IF EXISTS (SELECT 1 FROM @codes AS c WHERE NOT EXISTS (SELECT 1 FROM @sources AS s WHERE s.Code = c.Code))
+    THROW 50437, N'RDS04: a code has no such source in the draft of an archived dataset. Nothing is changed: check the codes with step 1.', 1;
+DELETE m FROM cfg.ReportDatasetMap AS m JOIN @sources AS x ON x.Id = m.SourceId;
+DELETE s FROM cfg.ReportDatasetSource AS s JOIN @sources AS x ON x.Id = s.Id;
+COMMIT;
+SELECT Code, COUNT(*) AS Removed FROM @sources GROUP BY Code;
+```
+
+Повторіть крок 1: відповідь має бути порожня. Тоді повторіть повернення.
 
 Налаштування бази `CE_FEEDBACK_FOR_EXPRESSIONS = OFF` (SQL Server 2025) теж лишається і попередній версії не заважає; повертати його не треба.
 
