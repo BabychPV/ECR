@@ -36,7 +36,7 @@ public sealed class MeasuredClassGrowthTests(SqlServerFixture sql)
         try
         {
             attribute.Before(test);
-            attribute.After(test);
+            Assert.Null(Record.Exception(() => attribute.After(test)));
         }
         finally
         {
