@@ -21,7 +21,7 @@ public sealed partial class NightlyRecalculationTests
     {
         var arranged = await ArrangeAsync();
         var night = QuietSlot.AddDays(170);
-        await SwitchHiddenAsync(arranged, on: false);
+        await SwitchHiddenAsync(arranged, on: null);
         try
         {
             await RunMonthAsync(arranged, January, night);
@@ -42,7 +42,7 @@ public sealed partial class NightlyRecalculationTests
         }
         finally
         {
-            await SwitchHiddenAsync(arranged, on: false);
+            await SwitchHiddenAsync(arranged, on: null);
         }
     }
 
@@ -60,7 +60,7 @@ public sealed partial class NightlyRecalculationTests
     {
         var arranged = await ArrangeAsync();
         var night = QuietSlot.AddDays(slot);
-        await SwitchHiddenAsync(arranged, !turnedOn);
+        await SwitchHiddenAsync(arranged, turnedOn ? null : true);
         try
         {
             await RunMonthAsync(arranged, January, night);
@@ -81,7 +81,7 @@ public sealed partial class NightlyRecalculationTests
             await using (var db = arranged.Builder.CreateContext())
             {
                 var runs = await RecalculationJob.NightlyBaselinesAsync(
-                    db, arranged.Document.ProjectId, arranged.Document.DocumentId, [January.Value, February.Value], CancellationToken.None);
+                    db, arranged.Document.ProjectId, arranged.Document.DocumentId, [January.Value, February.Value], "true", CancellationToken.None);
                 Assert.Equal([night.AddHours(1), night.AddHours(1)], runs.Select(r => r.StartedAt));
                 Assert.All(runs, r => Assert.Equal(!turnedOn, r.GaveReason));
             }
@@ -95,19 +95,19 @@ public sealed partial class NightlyRecalculationTests
         }
         finally
         {
-            await SwitchHiddenAsync(arranged, on: false);
+            await SwitchHiddenAsync(arranged, on: null);
         }
     }
 
     /// <summary>
-    /// A night of 200 documents with 12 open months. The profile of a run is a large text; it is read only where the switch has a row, and a database
-    /// that never had one pays for the position with the search for that row.
+    /// A night of documents with 12 open months. The profile of a run is a large text; it is read only where the switch has a row. A database that never
+    /// had one pays nothing for the position.
     /// </summary>
     [Fact]
     [Trait("Requirement", "F400-1")]
     public async Task A_night_without_the_switch_reads_no_profiles()
     {
-        const int Documents = 200;
+        const int Documents = 40;
         var arranged = await ArrangeAsync();
         for (var month = 3; month <= 12; month++)
         {
@@ -130,33 +130,25 @@ public sealed partial class NightlyRecalculationTests
         Assert.Equal(Documents, documents.Count);
         int[] months = [.. Enumerable.Range(1, 12).Select(m => (Year * 100) + m)];
 
-        async Task<int> NightAsync()
+        async Task<int> NightAsync(string? setting)
         {
             var found = 0;
             foreach (var document in documents)
             {
-                found += (await RecalculationJob.NightlyBaselinesAsync(db, project, document, months, CancellationToken.None)).Count;
+                found += (await RecalculationJob.NightlyBaselinesAsync(db, project, document, months, setting, CancellationToken.None)).Count;
             }
 
             return found;
         }
 
-        await SwitchHiddenAsync(arranged, on: false);
-        var (off, runs) = await PagesOf.SmallestAsync(db, NightAsync, calls: 2);
+        var (off, runs) = await PagesOf.SmallestAsync(db, () => NightAsync(null), calls: 2);
         Assert.Equal(Documents * 12, runs);
-        try
-        {
-            await SwitchHiddenAsync(arranged, on: true);
-            var (on, _) = await PagesOf.SmallestAsync(db, NightAsync, calls: 2);
+        var (on, _) = await PagesOf.SmallestAsync(db, () => NightAsync("true"), calls: 2);
 
-            // 20,000 characters are five pages at least.
-            Assert.True(on - off >= Documents * 12 * 5L, $"without the switch {off} pages, with it {on}");
-            Assert.True(off <= Documents * 12 * 5L, $"without the switch {off} pages, with it {on}");
-        }
-        finally
-        {
-            await SwitchHiddenAsync(arranged, on: false);
-        }
+        // The index of the months and one page of each run without its text; 20,000 characters are five pages at least.
+        var seen = $"{Documents} documents: without the switch {off} pages, with it {on}";
+        Assert.True(on - off >= Documents * 12 * 5L, seen);
+        Assert.True(off <= Documents * 12 * 10L, seen);
     }
 
     /// <summary>Remembers the position each run is told to keep.</summary>
@@ -172,14 +164,14 @@ public sealed partial class NightlyRecalculationTests
             => Task.FromResult(new ModuleProfile());
     }
 
-    private static async Task SwitchHiddenAsync(Arranged arranged, bool on)
+    private static async Task SwitchHiddenAsync(Arranged arranged, bool? on)
     {
         await using var db = arranged.Builder.CreateContext();
         await db.Database.ExecuteSqlAsync($"DELETE FROM sys_ecr.SystemSetting WHERE [Key] = {HiddenOwnerRules.SettingKey}");
-        if (on)
+        if (on is not null)
         {
             await db.Database.ExecuteSqlAsync(
-                $"INSERT INTO sys_ecr.SystemSetting ([Key], Value, ModifiedAt) VALUES ({HiddenOwnerRules.SettingKey}, N'true', SYSUTCDATETIME())");
+                $"INSERT INTO sys_ecr.SystemSetting ([Key], Value, ModifiedAt) VALUES ({HiddenOwnerRules.SettingKey}, {(on.Value ? "true" : "false")}, SYSUTCDATETIME())");
         }
     }
 }

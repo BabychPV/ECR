@@ -121,7 +121,7 @@ public sealed class HiddenOwnerRunTests
     [InlineData("var first = row.O;\nvar o = first;", "o", true)]
     [InlineData("var o = row.O;", "(row.O > 0 ? o : row.O)", true)]
     // Out of registries for the row: they hold no permit of another row.
-    [InlineData("var o = row.O + 0 * REGCOUNT(\"PART\", ROW.AMOUNT > 1000 && ROW.VARIANT == row.O);", "o", true)]
+    [InlineData("var o = row.O + 0 * REGCOUNT(\"PART\", ROW.AMOUNT > 0);", "o", true)]
     [InlineData("var o = row.O + 0 * Count(G where G.K == \"none\");", "o", false)]
     [InlineData("var o = row.O;\nvar second = o + 0 * Count(G where G.K == \"none\");", "second", false)]
     public async Task A_variable_stands_for_what_it_was_given(string variables, string owner, bool reason)
