@@ -99,6 +99,37 @@ public sealed class LateRowYearResultsPlanTests(ITestOutputHelper output)
         }
     }
 
+    /// <summary>The approved sheets are read first and asked about after that. A sheet returned in between is not approved any more and gives no entry.</summary>
+    [Fact]
+    public async Task Sheet_returned_between_the_two_reads_drops_out()
+    {
+        var own = SqlServerFixture.WithOwnDatabase("_latereturned");
+        await own.InitializeAsync();
+        try
+        {
+            var (few, _, _) = await ArrangeAsync(own, TemplateLayout.YearWithMonthColumns);
+            await using (var untouched = own.CreateContext())
+            {
+                Assert.Equal(FewRows, await AskAsync(untouched, few, Year));
+            }
+
+            var between = new BeforeTheSecondRead(async () =>
+            {
+                await using var other = own.CreateContext();
+                Assert.Equal(1, await other.ApprovalStates.Where(a => a.DocumentId == few)
+                    .ExecuteUpdateAsync(u => u.SetProperty(a => a.Status, DocumentStatus.Rejected)));
+            });
+            await using var db = own.CreateContext(between);
+
+            Assert.Equal(0, await AskAsync(db, few, Year));
+            Assert.Equal(1, between.Times);
+        }
+        finally
+        {
+            await own.DisposeAsync();
+        }
+    }
+
     private static int[] Year => [.. Enumerable.Range(0, 12).Select(m => First + m)];
 
     /// <summary>The late rows of the document's columns, the most of one column.</summary>
@@ -144,6 +175,24 @@ public sealed class LateRowYearResultsPlanTests(ITestOutputHelper output)
             .SetProperty(a => a.Status, DocumentStatus.Approved).SetProperty(a => a.ApprovedRowMark, 0L));
         await db.Database.ExecuteSqlRawAsync("EXEC sys.sp_updatestats");
         return (documents[0].Id, documents[1].Id, documents[2].Id);
+    }
+
+    /// <summary>Does something once the approved sheets are known and before anything is asked about them.</summary>
+    private sealed class BeforeTheSecondRead(Func<Task> act) : DbCommandInterceptor
+    {
+        public int Times { get; private set; }
+
+        public override async ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            if (Times == 0 && command.Parameters.Contains("@lateApprovals"))
+            {
+                Times++;
+                await act();
+            }
+
+            return await base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     private sealed class Recorder : DbCommandInterceptor
