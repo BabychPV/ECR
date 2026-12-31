@@ -159,6 +159,18 @@ public sealed class ServiceAccountLeastPrivilegeTests(ServiceAccountLeastPrivile
         }
     }
 
+    /// <summary>The cells of a permit type are put aside in temporary tables, which need no right of their own.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_uses_of_a_permit_type_are_read_by_the_service()
+    {
+        await database.ArrangeAsync();
+        await using var db = database.LowPrivContext();
+
+        Assert.Empty((await new PermitStore(db).FindTypePlacesAsync([int.MaxValue], null, default)).Places);
+    }
+
     /// <summary>The names of month columns come from table functions of several statements: reading the database is enough for them.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
