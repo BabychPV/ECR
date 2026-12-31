@@ -51,4 +51,52 @@ public sealed partial class CellSourceOverrideHttpFlowTests
             .Where(o => o.PeriodKeyValue == s.PeriodKey && o.TableRowId == s.Document.RowIds[0]).Select(o => o.Reason).ToListAsync().ConfigureAwait(true);
         Assert.Equal(["theirs"], reasons);
     }
+
+    /// <summary>
+    /// A number that does not change, typed with a reason: the mark is new, so it stands in the journal with its reason, and another person is told who it was.
+    /// </summary>
+    /// <param name="first">The first manual value, equal to the value of PI; otherwise the same manual value with another reason.</param>
+    /// <remarks>Mutation: skip every cell with an unchanged number in the journal - no line, and the notice names nobody.</remarks>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "coord-b24-cell-noop")]
+    public async Task The_same_number_with_a_reason_has_a_line_in_the_journal_and_an_author(bool first)
+    {
+        var s = await ArrangeAsync(rows: 1, bound: [0], stored: [0], forbidden: []).ConfigureAwait(true);
+        var mine = await NewUserAsync(s, GrantLevel.Write, EditRules.OverrideFormulaPermission).ConfigureAwait(true);
+        var theirs = await NewUserAsync(s, GrantLevel.Write, EditRules.OverrideFormulaPermission).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var me = await SignInAsync(app, mine).ConfigureAwait(true);
+        using var other = await SignInAsync(app, theirs).ConfigureAwait(true);
+        var row = s.RowKeys[0];
+        var same = StoredPi.ToString(CultureInfo.InvariantCulture);
+        if (!first)
+        {
+            await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(me, s, row, same, "first", await VersionAsync(me, s, row).ConfigureAwait(true)))
+                .ConfigureAwait(true);
+        }
+
+        await using var db = s.Builder.CreateContext();
+        var sheet = await db.TableDefs.Where(t => t.Id == s.Document.TableDefId).Select(t => t.SheetDefId).SingleAsync().ConfigureAwait(true);
+        var changes = $"/api/v1/documents/{s.Document.DocumentId}/sheets/{sheet}/changes?periodKey={s.PeriodKey}";
+        var before = Json(await ExpectAsync(app, HttpStatusCode.OK, other.GetAsync(new Uri(changes, UriKind.Relative))).ConfigureAwait(true));
+
+        await ExpectAsync(app, HttpStatusCode.OK, PatchAsync(me, s, row, same, "again", await VersionAsync(me, s, row).ConfigureAwait(true)))
+            .ConfigureAwait(true);
+
+        var reasons = await db.Database.SqlQuery<string>(
+            $"""
+            SELECT Reason AS Value FROM aud.CellChange
+             WHERE DocumentId = {s.Document.DocumentId} AND ColumnDefId = {s.ColumnId} AND RowKey = {row} AND Origin = N'SourceOverride'
+             ORDER BY Id
+            """).ToListAsync().ConfigureAwait(true);
+        Assert.Equal(first ? ["again"] : ["first", "again"], reasons);
+        var since = Uri.EscapeDataString(before.GetProperty("marker").GetString()!);
+        var told = Json(await ExpectAsync(app, HttpStatusCode.OK, other.GetAsync(new Uri($"{changes}&since={since}", UriKind.Relative))).ConfigureAwait(true));
+        Assert.True(told.GetProperty("changed").GetBoolean(), told.ToString());
+        Assert.Equal(mine, told.GetProperty("lastChangedBy").GetString());
+    }
 }

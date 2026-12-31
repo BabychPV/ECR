@@ -187,6 +187,19 @@ public sealed class PatchCellsLookupValidityTests
             Arg.Any<CancellationToken>());
     }
 
+    /// <summary>The save is accepted, and nothing is written over the value: neither the cell nor the version of its row.</summary>
+    private async Task AssertAcceptedUnchanged()
+    {
+        var response = await Write();
+
+        Assert.Equal(1, response.AppliedCells);
+        Assert.Equal("0x0A", response.RowVersions["7001001"]);
+        await _cells.Received(1).ApplyAsync(Arg.Any<CellChangeSet>(), Arg.Any<CancellationToken>());
+        await _cells.Received(1).ApplyAsync(
+            Arg.Is<CellChangeSet>(c => c.Upserts.Count == 0 && c.Deletes.Count == 0 && c.TouchedRowIds.Count == 0 && c.ExpectedRowVersions!.Count == 0),
+            Arg.Any<CancellationToken>());
+    }
+
     // ⛔ AN-93 (аудит R11): запис чужого довідника — та сама відповідь, що й неіснуючий (`missingEntry`), а не окрема
     // `foreignRegistry`: різниця казала б, чи існує запис у довіднику, якого читач не бачить (оракул існування).
     // Мутація: повернути окремий арм `foreignRegistry` у `CheckLookupStandings` — ключ відмови інший, червоніє.
@@ -272,7 +285,7 @@ public sealed class PatchCellsLookupValidityTests
         Entry(isActive: false, isDeleted: true, registryDefId: OtherRegistryDefId);
         StoredValue(EntryId);
 
-        await AssertWritten();
+        await AssertAcceptedUnchanged();
     }
 
     [Fact] [Trait(TestCategories.Stage, TestCategories.Stage2)] [Trait("Finding", "C7")]
@@ -342,7 +355,7 @@ public sealed class PatchCellsLookupValidityTests
         Entry(registryDefId: OtherRegistryDefId);
         StoredValue(EntryId);
 
-        await AssertWritten();
+        await AssertAcceptedUnchanged();
     }
 
     [Fact] [Trait(TestCategories.Stage, TestCategories.Stage2)] [Trait("Finding", "PRMG")]
@@ -670,7 +683,7 @@ public sealed class PatchCellsLookupValidityTests
         Entry();
         StoredValue(EntryId);
 
-        await AssertWritten();
+        await AssertAcceptedUnchanged();
     }
 
     [Fact] [Trait(TestCategories.Stage, TestCategories.Stage2)] [Trait("Finding", "C7")]
