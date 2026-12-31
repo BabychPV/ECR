@@ -76,6 +76,15 @@ public sealed partial class GasCompositionService(
     /// <summary>Ключ: порожнє або задовге текстове поле.</summary>
     public const string TextFieldKey = "err.ECR-REG-0422.gasCompositionText";
 
+    /// <summary>Key: the stream, or something below it, was changed by someone else since it was opened (F418).</summary>
+    public const string StreamChangedKey = "err.ECR-REG-4093.gasStreamChanged";
+
+    /// <summary>Key: a version of the case was changed by someone else since it was opened (F418).</summary>
+    public const string CaseChangedKey = "err.ECR-REG-4093.gasCaseChanged";
+
+    /// <summary>Key: the composition version was changed by someone else since it was opened (F418).</summary>
+    public const string VersionChangedKey = "err.ECR-REG-4093.gasVersionChanged";
+
     /// <summary>Ключ: на потік посилаються дані поза складом газу.</summary>
     public const string StreamReferencedKey = "err.ECR-REG-0409.gasCompositionStreamReferenced";
 
@@ -232,8 +241,10 @@ public sealed partial class GasCompositionService(
         await uow.ExecuteInTransactionAsync(
             async tx =>
             {
+                var seen = await store.ReadMarksAsync(ids, streamEntryId, tx).ConfigureAwait(false);
                 var streams = await store.ListStreamsAsync(ids, tx).ConfigureAwait(false);
                 var stream = streams.FirstOrDefault(s => s.Id == streamEntryId) ?? throw StreamNotFound(streamEntryId);
+                RequireSame(request.BaseVersion, seen.Stream, () => StreamChanged(stream));
                 RequireUniqueName(streams, name, request.IsOnshore, exceptId: streamEntryId);
 
                 calcChanged = stream.Number != values[FlertCompositionSchema.StreamNumber] as string
@@ -245,6 +256,7 @@ public sealed partial class GasCompositionService(
                     await RequireUnlockedAsync(ids, versions.Select(v => GasCompositionRules.AffectedByEdit(v.Slot)), tx).ConfigureAwait(false);
                 }
 
+                await RequireStillAsync(ids, [ids.Stream], streamEntryId, seen, m => calcChanged ? m.Content : m.Stream, tx).ConfigureAwait(false);
                 if (!string.Equals(stream.Name, name, StringComparison.Ordinal)
                     && await registries.FindEntryAsync(streamEntryId, tx).ConfigureAwait(false) is { } entry)
                 {
@@ -278,7 +290,8 @@ public sealed partial class GasCompositionService(
     /// <summary>Логічне видалення потоку разом з усіма версіями й рядками складу.</summary>
     /// <param name="streamEntryId">Запис потоку.</param>
     /// <param name="ct">Скасування.</param>
-    public async Task<GasChangeResultDto> DeleteStreamAsync(long streamEntryId, CancellationToken ct)
+    /// <param name="baseVersion"><c>contentVersion</c> of the stream (F418); <c>null</c> - what was changed since is deleted too.</param>
+    public async Task<GasChangeResultDto> DeleteStreamAsync(long streamEntryId, CancellationToken ct, string? baseVersion = null)
     {
         var userId = await RequireEditAsync(ct).ConfigureAwait(false);
         var ids = await store.FindRegistriesAsync(ct).ConfigureAwait(false) ?? throw StreamNotFound(streamEntryId);
@@ -288,10 +301,13 @@ public sealed partial class GasCompositionService(
         await uow.ExecuteInTransactionAsync(
             async tx =>
             {
+                var seen = await store.ReadMarksAsync(ids, streamEntryId, tx).ConfigureAwait(false);
                 var streams = await store.ListStreamsAsync(ids, tx).ConfigureAwait(false);
                 var stream = streams.FirstOrDefault(s => s.Id == streamEntryId) ?? throw StreamNotFound(streamEntryId);
+                RequireSame(baseVersion, seen.Content, () => StreamChanged(stream));
                 var versions = await store.ListVersionsAsync(ids, streamEntryId, tx).ConfigureAwait(false);
                 await RequireUnlockedAsync(ids, versions.Select(v => GasCompositionRules.AffectedByEdit(v.Slot)), tx).ConfigureAwait(false);
+                await RequireStillAsync(ids, [ids.Stream, ids.Case, ids.Composition], streamEntryId, seen, m => m.Content, tx).ConfigureAwait(false);
                 affected = Union(versions.Select(v => GasCompositionRules.AffectedByEdit(v.Slot)));
 
                 // Посилання ЗЗОВНІ набору (комірки документів, константи методологій): склад самого потоку не рахується.
@@ -347,6 +363,7 @@ public sealed partial class GasCompositionService(
         await uow.ExecuteInTransactionAsync(
             async tx =>
             {
+                var seen = await store.ReadMarksAsync(ids, streamEntryId, tx).ConfigureAwait(false);
                 var stream = (await store.ListStreamsAsync(ids, tx).ConfigureAwait(false)).FirstOrDefault(s => s.Id == streamEntryId)
                     ?? throw StreamNotFound(streamEntryId);
                 var versions = await store.ListVersionsAsync(ids, streamEntryId, tx).ConfigureAwait(false);
@@ -354,6 +371,7 @@ public sealed partial class GasCompositionService(
 
                 var plan = GasCompositionRules.PlanInsert([.. timeline.Select(v => v.Slot)], request.ValidFrom);
                 await RequireUnlockedAsync(ids, [plan.Affected], tx).ConfigureAwait(false);
+                await RequireStillAsync(ids, [ids.Case, ids.Composition], streamEntryId, seen, m => m.Content, tx).ConfigureAwait(false);
                 var validated = await ValidateAsync(ids, Values(request), tx).ConfigureAwait(false);
                 affected = plan.Affected;
 
@@ -409,7 +427,7 @@ public sealed partial class GasCompositionService(
         await uow.ExecuteInTransactionAsync(
             async tx =>
             {
-                var (version, timeline) = await FindVersionAsync(ids, versionId, tx).ConfigureAwait(false);
+                var (version, timeline, seen) = await FindVersionAsync(ids, versionId, tx).ConfigureAwait(false);
                 streamEntryId = version.StreamEntryId;
                 var (values, validated) = KeepPrecision(version, Values(request), await ValidateAsync(ids, Values(request), tx).ConfigureAwait(false));
 
@@ -420,10 +438,12 @@ public sealed partial class GasCompositionService(
                     return;
                 }
 
+                RequireSame(request.BaseVersion, seen.Of([versionId]), () => VersionChanged(version));
                 var plan = moved
                     ? GasCompositionRules.PlanMove([.. timeline.Select(v => v.Slot)], versionId, request.ValidFrom, valuesChanged)
                     : new GasTimelinePlan(version.Slot.Window, [], GasCompositionRules.AffectedByEdit(version.Slot));
                 await RequireUnlockedAsync(ids, [plan.Affected], tx).ConfigureAwait(false);
+                await RequireStillAsync(ids, [ids.Case, ids.Composition], streamEntryId, seen, m => m.Content, tx).ConfigureAwait(false);
                 affected = plan.Affected;
 
                 // Перенесення на пізніше: спершу сама версія (звільнити місце), потім сусід; на раніше — навпаки.
@@ -474,7 +494,8 @@ public sealed partial class GasCompositionService(
     /// <summary>Видалення версії; попередня (якщо стикується) продовжується на її вікно.</summary>
     /// <param name="versionId">Версія.</param>
     /// <param name="ct">Скасування.</param>
-    public async Task<GasChangeResultDto> DeleteVersionAsync(long versionId, CancellationToken ct)
+    /// <param name="baseVersion"><c>version</c> of the composition (F418); <c>null</c> - what was changed since is deleted too.</param>
+    public async Task<GasChangeResultDto> DeleteVersionAsync(long versionId, CancellationToken ct, string? baseVersion = null)
     {
         var userId = await RequireEditAsync(ct).ConfigureAwait(false);
         var ids = await store.FindRegistriesAsync(ct).ConfigureAwait(false) ?? throw VersionNotFound(versionId);
@@ -485,10 +506,12 @@ public sealed partial class GasCompositionService(
         await uow.ExecuteInTransactionAsync(
             async tx =>
             {
-                var (version, timeline) = await FindVersionAsync(ids, versionId, tx).ConfigureAwait(false);
+                var (version, timeline, seen) = await FindVersionAsync(ids, versionId, tx).ConfigureAwait(false);
                 streamEntryId = version.StreamEntryId;
+                RequireSame(baseVersion, seen.Of([versionId]), () => VersionChanged(version));
                 var plan = GasCompositionRules.PlanDelete([.. timeline.Select(v => v.Slot)], versionId);
                 await RequireUnlockedAsync(ids, [plan.Affected], tx).ConfigureAwait(false);
+                await RequireStillAsync(ids, [ids.Case, ids.Composition], streamEntryId, seen, m => m.Content, tx).ConfigureAwait(false);
                 affected = plan.Affected;
 
                 // Спершу видалити (звільнити ключ у вікні), потім продовжити попередню.
@@ -526,11 +549,13 @@ public sealed partial class GasCompositionService(
         await uow.ExecuteInTransactionAsync(
             async tx =>
             {
+                var seen = await store.ReadMarksAsync(ids, streamEntryId, tx).ConfigureAwait(false);
                 var versions = await store.ListVersionsAsync(ids, streamEntryId, tx).ConfigureAwait(false);
                 var timeline = versions.Where(v => SameCase(v.CaseName, request.From)).ToList();
                 if (timeline.Count == 0)
                 {
-                    throw StreamNotFound(streamEntryId);
+                    // The stream may still be there: only the case is gone.
+                    throw NotFound(VersionNotFoundKey, $"Case '{request.From}' does not exist in stream {streamEntryId}.", streamEntryId);
                 }
 
                 if (string.Equals(timeline[0].CaseName, to, StringComparison.Ordinal))
@@ -538,6 +563,7 @@ public sealed partial class GasCompositionService(
                     return;
                 }
 
+                RequireSame(request.BaseVersion, seen.Of(timeline.Select(v => v.Id)), () => CaseChanged(timeline[0]));
                 if (!SameCase(request.From, to) && versions.Any(v => SameCase(v.CaseName, to)))
                 {
                     throw GasCompositionRules.Rule(ErrorCodes.RegistryEntryInUse, CaseNameTakenKey,
@@ -545,6 +571,7 @@ public sealed partial class GasCompositionService(
                 }
 
                 await RequireUnlockedAsync(ids, timeline.Select(v => GasCompositionRules.AffectedByEdit(v.Slot)), tx).ConfigureAwait(false);
+                await RequireStillAsync(ids, [ids.Case, ids.Composition], streamEntryId, seen, m => m.Content, tx).ConfigureAwait(false);
                 affected = Union(timeline.Select(v => GasCompositionRules.AffectedByEdit(v.Slot)));
 
                 foreach (var version in timeline)
@@ -832,26 +859,73 @@ public sealed partial class GasCompositionService(
         atCommit?.Add(ids.All, list);
     }
 
-    private async Task<(GasVersionRecord Version, IReadOnlyList<GasVersionRecord> Timeline)> FindVersionAsync(
+    /// <summary>F418: the record is the one the person opened; without a version from the client the last save wins.</summary>
+    private static void RequireSame(string? baseVersion, GasMark now, Func<ConcurrencyConflictException> refusal)
+    {
+        if (baseVersion is not null && !string.Equals(baseVersion, now.Text, StringComparison.Ordinal))
+        {
+            throw refusal();
+        }
+    }
+
+    /// <summary>
+    /// F418: from here to the end of the transaction nobody else writes into these registries, and what was read before is still so. Every way to change
+    /// an entry takes the lock of its registry first; here they are taken in the order of their numbers, as a publication does.
+    /// </summary>
+    /// <exception cref="ConcurrencyConflictException">
+    /// <c>ECR-CELL-0409</c>: changed between the reading and the lock. <see cref="RegistryWriteRetry"/> reads and compares once more.
+    /// </exception>
+    private async Task RequireStillAsync(
+        GasRegistryIds ids, IEnumerable<int> registryIds, long streamEntryId, GasStreamMarks seen, Func<GasStreamMarks, GasMark> what, CancellationToken ct)
+    {
+        foreach (var registryId in registryIds.Order())
+        {
+            if (await registries.FindDefinitionByIdAsync(registryId, ct).ConfigureAwait(false) is { } definition
+                && await registries.LockDefinitionIsStaleAsync(registryId, definition.DefinitionVersion, ct).ConfigureAwait(false))
+            {
+                throw SaveRegistryDefinitionHandler.DefinitionChanged(definition);
+            }
+        }
+
+        if (what(await store.ReadMarksAsync(ids, streamEntryId, ct).ConfigureAwait(false)) != what(seen))
+        {
+            throw new ConcurrencyConflictException(
+                ErrorCodes.CellConflict,
+                $"Gas stream {streamEntryId} was changed at the same moment.",
+                new Dictionary<string, object?> { ["messageKey"] = "err.ECR-CELL-0409.concurrentChange" });
+        }
+    }
+
+    private static ConcurrencyConflictException StreamChanged(GasStreamRecord stream) => Changed(StreamChangedKey, ("stream", Label(stream)));
+
+    private static ConcurrencyConflictException CaseChanged(GasVersionRecord version) => Changed(CaseChangedKey, ("caseName", version.CaseName));
+
+    private static ConcurrencyConflictException VersionChanged(GasVersionRecord version)
+        => Changed(
+            VersionChangedKey,
+            ("caseName", version.CaseName),
+            ("from", version.ValidFrom?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "-"));
+
+    private static ConcurrencyConflictException Changed(string messageKey, params (string Key, string Value)[] args)
+    {
+        var details = new Dictionary<string, object?> { ["messageKey"] = messageKey };
+        foreach (var (key, value) in args)
+        {
+            details[key] = value;
+        }
+
+        return new ConcurrencyConflictException(ErrorCodes.RegistryEntryChanged, "The gas composition was changed after it was opened.", details);
+    }
+
+    private async Task<(GasVersionRecord Version, IReadOnlyList<GasVersionRecord> Timeline, GasStreamMarks Seen)> FindVersionAsync(
         GasRegistryIds ids, long versionId, CancellationToken ct)
     {
-        var entry = await registries.FindEntryAsync(versionId, ct).ConfigureAwait(false);
-        if (entry is null || entry.IsDeleted || entry.RegistryDefId != ids.Case)
-        {
-            throw VersionNotFound(versionId);
-        }
-
-        var streamEntryId = (await registries.ListValuesAsync(versionId, ct).ConfigureAwait(false))
-            .Select(v => v.ValueRefEntryId)
-            .FirstOrDefault(v => v is not null);
-        if (streamEntryId is not { } streamId)
-        {
-            throw VersionNotFound(versionId);
-        }
-
+        // Not tracked: an entry kept from before the lock would be written back as it was then.
+        var streamId = await store.FindStreamOfVersionAsync(ids, versionId, ct).ConfigureAwait(false) ?? throw VersionNotFound(versionId);
+        var seen = await store.ReadMarksAsync(ids, streamId, ct).ConfigureAwait(false);
         var versions = await store.ListVersionsAsync(ids, streamId, ct).ConfigureAwait(false);
         var version = versions.FirstOrDefault(v => v.Id == versionId) ?? throw VersionNotFound(versionId);
-        return (version, [.. versions.Where(v => SameCase(v.CaseName, version.CaseName))]);
+        return (version, [.. versions.Where(v => SameCase(v.CaseName, version.CaseName))], seen);
     }
 
     private async Task AdjustAsync(GasRegistryIds ids, IReadOnlyList<GasVersionAdjustment> adjustments, CancellationToken ct)
@@ -1184,6 +1258,7 @@ public sealed partial class GasCompositionService(
 
     private async Task<GasStreamDetailDto> DetailAsync(GasRegistryIds ids, long streamEntryId, bool canEdit, CancellationToken ct)
     {
+        var marks = await store.ReadMarksAsync(ids, streamEntryId, ct).ConfigureAwait(false);
         var stream = (await store.ListStreamsAsync(ids, ct).ConfigureAwait(false)).FirstOrDefault(s => s.Id == streamEntryId)
                      ?? throw StreamNotFound(streamEntryId);
         var versions = await store.ListVersionsAsync(ids, streamEntryId, ct).ConfigureAwait(false);
@@ -1208,13 +1283,15 @@ public sealed partial class GasCompositionService(
                     Sum(v),
                     !v.ActiveRows.Any(),
                     [.. v.ActiveRows.OrderBy(r => r.Component, StringComparer.Ordinal).Select(r => new GasComponentValue(r.Component, r.MolPct))],
-                    [.. GasCompositionRules.LocksOf(GasCompositionRules.AffectedByEdit(v.Slot), locked).Select(p => new GasLockDto(p.Label, p.Reason))]))]))
+                    [.. GasCompositionRules.LocksOf(GasCompositionRules.AffectedByEdit(v.Slot), locked).Select(p => new GasLockDto(p.Label, p.Reason))],
+                    marks.Of([v.Id]).Text))],
+                marks.Of(g.Select(v => v.Id)).Text))
             .OrderBy(c => c.Name, StringComparer.OrdinalIgnoreCase)
             .ToList();
 
         return new GasStreamDetailDto(
             stream.Id, stream.StreamId, stream.Number, stream.Name ?? string.Empty, stream.IsOnshore, stream.IsSour, stream.IsHmb,
-            stream.HmbDoc, stream.Group, stream.Hidden, cases, canEdit);
+            stream.HmbDoc, stream.Group, stream.Hidden, cases, canEdit, marks.Stream.Text, marks.Content.Text);
     }
 
     [LoggerMessage(Level = LogLevel.Warning,

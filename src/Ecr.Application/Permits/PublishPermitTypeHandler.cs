@@ -41,7 +41,10 @@ public sealed class PublishPermitTypeHandler(
 
     // ✎ e2e 42630598595: the permit-type index learns the new header at once (not within its 30 s interval).
     // `null` (direct constructor in tests) — no index.
-    IPermitRegistryIndex? permitIndex = null)
+    IPermitRegistryIndex? permitIndex = null,
+
+    // `null` (direct constructor in tests) - nothing deletes a registry meanwhile.
+    IRegistryBindingLock? bindingLock = null)
 {
     /// <summary>Право на публікацію опису довідників.</summary>
     public const string Permission = "Permit.PublishType";
@@ -143,6 +146,8 @@ public sealed class PublishPermitTypeHandler(
         var existingTables = (await permits.ListTablesAsync(type.Id, ct).ConfigureAwait(false)).ToDictionary(t => t.Code, StringComparer.OrdinalIgnoreCase);
         var metas = (await permits.ListFieldMetasAsync(type.Id, ct).ConfigureAwait(false)).ToDictionary(m => m.RegistryFieldDefId);
 
+        await LockRegistriesAsync(type, existingTables.Values, ct).ConfigureAwait(false);
+
         // 1. Реєстри таблиць, яких ще немає: порожні контейнери, щоб сестринські посилання мали ціль.
         var tableDefs = new Dictionary<string, RegistryDef>(StringComparer.OrdinalIgnoreCase);
         foreach (var table in content.Tables)
@@ -227,6 +232,27 @@ public sealed class PublishPermitTypeHandler(
                 ChangedByUserId: userId,
                 CorrelationId: actor.CorrelationId),
             ct).ConfigureAwait(false);
+    }
+
+    /// <summary>
+    /// F418: the registries the type has already, in the order of their numbers, as a renewal and a deletion of a permit take them. The header and
+    /// the tables are written one by one below, in the order of the draft: without this two of them could wait for each other. The lock against a
+    /// deletion of a registry comes before the rows, as in every change of a definition.
+    /// </summary>
+    private async Task LockRegistriesAsync(PermitTypeDef type, IEnumerable<PermitTypeTable> tables, CancellationToken ct)
+    {
+        if (bindingLock is not null)
+        {
+            _ = await bindingLock.EnterBindAsync(type.HeaderRegistryDefId, ct).ConfigureAwait(false);
+        }
+
+        var definitions = new List<RegistryDef>();
+        foreach (var id in tables.Select(t => t.RegistryDefId).Prepend(type.HeaderRegistryDefId))
+        {
+            definitions.Add(await registries.FindDefinitionByIdAsync(id, ct).ConfigureAwait(false) ?? throw PermitTypeErrors.NotFound(type.Code));
+        }
+
+        await PermitLock.DefinitionsAsync(registries, definitions, ct).ConfigureAwait(false);
     }
 
     private async Task ApplyHeaderAsync(

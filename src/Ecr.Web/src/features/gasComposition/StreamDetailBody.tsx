@@ -20,6 +20,7 @@ import {
   type GasSumCheck,
   type GasVersion,
 } from './api';
+import { isChangedMeanwhile, useCloseIfGone, useRereadStream } from './changedMeanwhile';
 import { rounded, sumText } from './sumText';
 import { VersionEditorModal, type VersionEditorTarget } from './VersionEditorModal';
 
@@ -57,22 +58,37 @@ export default function StreamDetailBody({ stream, components, sumCheck, onChang
   const [renaming, setRenaming] = useState<GasCase | null>(null);
   const [newName, setNewName] = useState('');
 
+  const reread = useRereadStream();
+  const closeIfGone = useCloseIfGone();
+
   const remove = useMutation({
-    mutationFn: (versionId: number) => deleteVersion(versionId),
+    mutationFn: (version: GasVersion) => deleteVersion(version.id, version.version),
     onSuccess: (result) => {
       setDeleting(null);
       onChanged(result);
     },
-    onError: showApiError,
+    onError: async (error) => {
+      showApiError(error);
+      if (closeIfGone(error, () => setDeleting(null)) || !isChangedMeanwhile(error)) return;
+      // Deleting is asked again from the values stored now.
+      setDeleting(null);
+      await reread(stream.id);
+    },
   });
 
   const rename = useMutation({
-    mutationFn: () => renameCase(stream.id, renaming?.name ?? '', newName.trim()),
+    mutationFn: () => renameCase(stream.id, renaming?.name ?? '', newName.trim(), renaming?.version),
     onSuccess: (result) => {
       setRenaming(null);
       onChanged(result);
     },
-    onError: showApiError,
+    onError: async (error) => {
+      showApiError(error);
+      if (closeIfGone(error, () => setRenaming(null)) || !isChangedMeanwhile(error)) return;
+      // The new name stays; the case it belongs to is the one stored now.
+      const now = (await reread(stream.id))?.cases.find((c) => c.name === renaming?.name);
+      setRenaming((shown) => (shown === null ? null : (now ?? null)));
+    },
   });
   const renameLoading = usePendingLoading(rename.isPending);
 
@@ -263,7 +279,7 @@ export default function StreamDetailBody({ stream, components, sumCheck, onChang
         verb={t('common.delete')}
         isPending={remove.isPending}
         onConfirm={() => {
-          if (deleting !== null) remove.mutate(deleting.version.id);
+          if (deleting !== null) remove.mutate(deleting.version);
         }}
         onClose={() => setDeleting(null)}
       >

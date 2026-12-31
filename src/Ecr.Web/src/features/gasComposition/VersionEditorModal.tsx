@@ -21,6 +21,7 @@ import {
   type GasSumCheck,
   type GasVersion,
 } from './api';
+import { isChangedMeanwhile, mergeTyped, useCloseIfGone, useRereadStream } from './changedMeanwhile';
 import { componentName } from './componentNames';
 import { rounded, sumText } from './sumText';
 
@@ -83,6 +84,37 @@ function asText(value: string | null | undefined): string {
   return value ?? '';
 }
 
+/** The version as the form holds it: month, properties, and the components under `c:`. */
+const fieldsOf = (version: GasVersion): Record<string, string> => ({
+  validFrom: version.validFrom,
+  temperature: asText(version.temperatureC),
+  density: asText(version.densityOp),
+  mw: asText(version.mwHysys),
+  z: asText(version.z),
+  ...Object.fromEntries(version.components.map((c) => [`c:${c.code}`, c.molPct])),
+});
+
+/** A field with its value, for "stored now". */
+function fieldText(key: string, value: string, components: readonly GasComponent[]): string {
+  const text = value.length === 0 ? '—' : value;
+  switch (key) {
+    case 'validFrom':
+      return `${t('gasComposition.editor.effectiveFrom')}: ${monthOf(value)}`;
+    case 'temperature':
+      return `${t('gasComposition.editor.temperature')}: ${text}`;
+    case 'density':
+      return `${t('gasComposition.editor.density')}: ${text}`;
+    case 'mw':
+      return `${t('gasComposition.editor.mw')}: ${text}`;
+    case 'z':
+      return `${t('gasComposition.editor.z')}: ${text}`;
+    default: {
+      const component = components.find((c) => `c:${c.code}` === key);
+      return `${(component === undefined ? undefined : componentName(component)) ?? key.slice(2)}: ${text}`;
+    }
+  }
+}
+
 /**
  * Field parsing: empty — `null`; not a number — `undefined` (error); otherwise — a normalized `decimal` string (a dot,
  * without spaces). ⚠ A string, not `Number`: an unchanged FLERT `decimal(20,16)` value must return to the server the same.
@@ -127,6 +159,11 @@ function Editor({ streamId, target, components, sumCheck, onClose, onSaved }: Pr
     Object.fromEntries((source?.components ?? []).map((c) => [c.code, c.molPct])),
   );
   const [onlyFilled, setOnlyFilled] = useState(readOnly);
+  // What the typed values are compared with; after a refusal it is the version as it is stored now.
+  const [opened, setOpened] = useState(target.kind === 'edit' ? target.version : undefined);
+  const [storedNow, setStoredNow] = useState<readonly string[]>([]);
+  const reread = useRereadStream();
+  const closeIfGone = useCloseIfGone();
 
   const previousValues = useMemo(
     () => new Map((previous?.components ?? []).map((c) => [c.code, c.molPct] as const)),
@@ -160,11 +197,42 @@ function Editor({ streamId, target, components, sumCheck, onClose, onSaved }: Pr
         components: filled.map((p) => ({ code: p.code, molPct: p.value })),
       };
       return target.kind === 'edit'
-        ? updateVersion(target.version.id, body)
+        ? updateVersion(target.version.id, { ...body, baseVersion: opened?.version ?? null })
         : createVersion(streamId, { ...body, caseName: caseName.trim() });
     },
     onSuccess: onSaved,
-    onError: showApiError,
+    onError: async (error) => {
+      showApiError(error);
+      if (closeIfGone(error, onClose) || opened === undefined || !isChangedMeanwhile(error)) return;
+      const now = (await reread(streamId))?.cases.flatMap((c) => c.versions).find((v) => v.id === opened.id);
+      if (now === undefined) return;
+      const theirs = fieldsOf(now);
+      const typed = {
+        validFrom,
+        temperature,
+        density,
+        mw,
+        z,
+        ...Object.fromEntries(Object.entries(values).map(([code, value]) => [`c:${code}`, value])),
+      };
+      const merged = mergeTyped(fieldsOf(opened), typed, theirs);
+      const [nextYear, nextMonth] = splitDate(merged.values['validFrom']);
+      setYear(String(nextYear));
+      setMonth(String(nextMonth));
+      setTemperature(merged.values['temperature'] ?? '');
+      setDensity(merged.values['density'] ?? '');
+      setMw(merged.values['mw'] ?? '');
+      setZ(merged.values['z'] ?? '');
+      setValues(
+        Object.fromEntries(
+          Object.entries(merged.values)
+            .filter(([key]) => key.startsWith('c:'))
+            .map(([key, value]) => [key.slice(2), value]),
+        ),
+      );
+      setStoredNow(merged.both.map((key) => fieldText(key, theirs[key] ?? '', components)));
+      setOpened(now);
+    },
   });
   const saveLoading = usePendingLoading(save.isPending);
 
@@ -372,6 +440,12 @@ function Editor({ streamId, target, components, sumCheck, onClose, onSaved }: Pr
           <Text size="xs" c="dimmed">
             {t('gasComposition.editor.flertAliases', { values: source.flertAliases })}
           </Text>
+        )}
+
+        {storedNow.length > 0 && (
+          <Alert color="statusWarning" data-testid="gas-changed-meanwhile">
+            {t('gasComposition.changedMeanwhile', { values: storedNow.join('; ') })}
+          </Alert>
         )}
 
         <Group justify="flex-end" gap="sm">

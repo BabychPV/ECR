@@ -115,6 +115,7 @@ export function buildOptions(
     readonly missing?: readonly MissingReference[];
     readonly ownerKeys?: readonly string[];
     readonly fingerprint?: string;
+    readonly baseVersion?: string | null | undefined;
   } = {},
 ): AirImportOptions {
   const resolutions = toRequestResolutions(extra.missing ?? [], draft.resolutions);
@@ -128,6 +129,7 @@ export function buildOptions(
     ...(resolutions.length > 0 ? { resolutions } : {}),
     ...(extra.ownerKeys !== undefined && extra.ownerKeys.length > 0 ? { confirmedOtherOwners: extra.ownerKeys } : {}),
     ...(extra.fingerprint === undefined ? {} : { expectedFingerprint: extra.fingerprint }),
+    ...(extra.baseVersion === undefined || extra.baseVersion === null ? {} : { baseVersion: extra.baseVersion }),
   };
 }
 

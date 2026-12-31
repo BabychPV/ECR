@@ -96,6 +96,52 @@ describe('D-610: шторка потоку', () => {
     expect(calls).toContain('DELETE /api/v1/gas-composition/versions/2');
   });
 
+  // F418. ⛔ Proof: without the version in the call the address has no `baseVersion`; without the refusal branch the dialog stays with the old values.
+  it('deleting sends the version that is shown; after a refusal the dialog closes and the stream is read again', async () => {
+    const calls: string[] = [];
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+        calls.push(`${init?.method ?? 'GET'} ${String(url)}`);
+        return init?.method === 'DELETE'
+          ? new Response(JSON.stringify({ title: 'Changed', status: 409, errorCode: 'ECR-REG-4093', messageKey: 'err.ECR-REG-4093.gasVersionChanged', correlationId: 'c' }), {
+              status: 409,
+              headers: { 'Content-Type': 'application/json' },
+            })
+          : new Response(JSON.stringify(stream([])), { headers: { 'Content-Type': 'application/json' } });
+      }),
+    );
+    const onChanged = show(stream([{ ...version(2, '2026-03-01', null), version: '3.0A' }]));
+    fireEvent.click(screen.getByRole('button', { name: Catalog['gasComposition.deleteVersion']! }));
+    fireEvent.click(within(await screen.findByRole('dialog')).getByRole('button', { name: Catalog['common.delete']! }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    await waitFor(() => expect(calls.some((c) => c.startsWith('GET ') && c.endsWith('/gas-composition/streams/11'))).toBe(true));
+    expect(calls).toContain('DELETE /api/v1/gas-composition/versions/2?baseVersion=3.0A');
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
+  // F418. ⛔ Proof: without `closeIfGone` in the two `onError` the dialog stays open on what is not there.
+  it.each(['deleteVersion', 'renameCase'])('%s of what someone else deleted: the dialog closes', async (action) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ title: 'Gone', status: 404, errorCode: 'ECR-REG-0404', messageKey: 'err.ECR-REG-0404.gasCompositionVersion', correlationId: 'c' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+    const onChanged = show(stream([version(2, '2026-03-01', null)]));
+    fireEvent.click(screen.getByRole('button', { name: Catalog[`gasComposition.${action}`]! }));
+    const dialog = await screen.findByRole('dialog');
+    if (action === 'renameCase') fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Other' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: Catalog[action === 'renameCase' ? 'gasComposition.editor.save' : 'common.delete']! }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
   it('a version off 100 % carries its mark after saving, also in a closed month, where nothing can be changed', () => {
     const off = { ...version(1, '2022-01-01', '2026-03-01', [{ period: '2025-03', reason: 'approved' }]), sum: '95' };
     show(stream([off, version(2, '2026-03-01', null)]));

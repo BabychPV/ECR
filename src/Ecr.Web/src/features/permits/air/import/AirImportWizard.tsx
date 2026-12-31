@@ -277,6 +277,7 @@ export function AirImportWizard({ permitId, typeCode, permitNumber, mayImport, m
           missing: preview.preview.missing,
           ownerKeys: confirmedOwnerKeys(preview, draft.confirmedReplace),
           fingerprint: preview.preview.fingerprint,
+          baseVersion: preview.preview.baseVersion,
         }),
         scope: scopeForm(draft),
       },
