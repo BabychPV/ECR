@@ -44,6 +44,7 @@ public sealed class CalculationJobCache : IDisposable
 
     private long? _writesDocument;
     private long _foreignGeneration;
+    private (bool Known, string? Setup) _setup;
 
     /// <summary>
     /// ✎ integ-recalc-stamp: whether THIS job may change the rows of document <paramref name="documentId"/>. A job that writes an unknown
@@ -67,6 +68,46 @@ public sealed class CalculationJobCache : IDisposable
     /// a new source write), so the next read fetches them again.
     /// </summary>
     public void ForgetForeignData() => Interlocked.Increment(ref _foreignGeneration);
+
+    /// <summary>
+    /// F429: everything kept was read under one setup (tables, bindings and published versions of the document). The months of a claim share the cache,
+    /// and a binding or a version may come between two of them: a unit or a scale kept from before stores a wrong number that nothing marks.
+    /// Asked at the start of a month, when nothing reads the cache.
+    /// </summary>
+    /// <param name="setup">Setup the month begins with; <c>null</c> - not known, and then nothing of the months before is trusted.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns><c>true</c> - it was all forgotten; the next reads fetch it again.</returns>
+    public async Task<bool> ForgetOtherSetupAsync(string? setup, CancellationToken ct)
+    {
+        var before = _setup;
+        _setup = (true, setup);
+        if (!before.Known || (setup is not null && setup == before.Setup))
+        {
+            return false;
+        }
+
+        await _batchGate.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            _values.Clear();
+            _sources.Clear();
+            _dated.Clear();
+            _snapshots.Clear();
+            _lookupRegistryIds.Clear();
+            _outputScales.Clear();
+            _outputColumnUnits.Clear();
+            _methodologyRevisions.Clear();
+            _revisionMethodologies.Clear();
+            _registryIdsByCode.Clear();
+        }
+        finally
+        {
+            _batchGate.Release();
+        }
+
+        ForgetForeignData();
+        return true;
+    }
 
     /// <summary>Cache of the current job run; <c>null</c> = outside a job (old path).</summary>
     public static CalculationJobCache? Current => Ambient.Value;
