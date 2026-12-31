@@ -1,6 +1,6 @@
 import type { JSX, ReactNode } from 'react';
 import { afterEach, expect, it, vi } from 'vitest';
-import { act, fireEvent, render, screen } from '@testing-library/react';
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react';
 import { MantineProvider } from '@mantine/core';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
@@ -153,6 +153,7 @@ it(
 
     // The button goes down before the grid is there, and up after it.
     second.focus();
+    fireEvent.pointerDown(second);
     fireEvent.mouseDown(second);
     await act(async () => {
       grid.arrive();
@@ -163,15 +164,22 @@ it(
     expect(screen.getByRole('tablist')).toBe(strip);
     expect(screen.getByRole('tab', { name: /Sheet GEN/ })).toBe(first);
     expect(screen.getByRole('tab', { name: /Sheet AIR/ })).toBe(second);
-    expect(panel.contains(strip)).toBe(true);
+    // A browser gives no click to an element that moved under a press: the tabs go into the panel after it.
+    expect(panel.contains(strip)).toBe(false);
     expect(strip.closest('.doc-sheet-bar')?.contains(screen.getByTestId('grid-scroll'))).toBe(true);
     expect(document.activeElement).toBe(second);
 
+    fireEvent.pointerUp(second);
     fireEvent.mouseUp(second);
     fireEvent.click(second);
     expect(second.getAttribute('aria-selected')).toBe('true');
     expect(screen.getByTestId('grid-panel').getAttribute('data-table')).toBe('T_AIR');
+    await waitFor(() => {
+      expect(screen.getByTestId('grid-panel').contains(strip)).toBe(true);
+    });
     expect(screen.getByRole('tablist')).toBe(strip);
+    expect(screen.getByRole('tab', { name: /Sheet AIR/ })).toBe(second);
+    expect(document.activeElement).toBe(second);
   },
   SlowEnvTimeout,
 );
