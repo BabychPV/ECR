@@ -124,15 +124,21 @@ internal static class FullCalculation
     /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
     /// <param name="approval">Alias of <c>wf.ApprovalState</c> of the sheet.</param>
     /// <param name="at">Moment of the change as it is written in the statement.</param>
+    /// <remarks>
+    /// F423: the moment is read as one value, and the list is opened only when the moment does not decide. As a table with both, it was opened for each
+    /// table and registry of a document, also when the run had no such record.
+    /// </remarks>
     public static string NotLeftBehindByFirst(string run, string approval, string at)
         => $"""
            EXISTS (SELECT 1
-                     FROM OPENJSON(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
-                                        THEN JSON_QUERY({run}.ModulesProfileJson, '$.{NumbersSince.ProfileKey}.{NumbersSince.FirstKey}') END)
-                          WITH (StartedAt datetime2(3) '$.{NumbersSince.FirstAtKey}', Held nvarchar(max) '$.{NumbersSince.FirstHeldKey}' AS JSON) AS fr
+                     FROM (SELECT TRY_CONVERT(datetime2(3), JSON_VALUE(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1 THEN {run}.ModulesProfileJson END,
+                                                                       '$.{NumbersSince.ProfileKey}.{NumbersSince.FirstKey}.{NumbersSince.FirstAtKey}'), 126) AS StartedAt) AS fr
                     WHERE {approval}.ApprovedAt < fr.StartedAt AND {at} <= fr.StartedAt
                       AND ({at} <= {approval}.ApprovedAt
-                           OR NOT EXISTS (SELECT 1 FROM OPENJSON(fr.Held) AS fh WHERE CAST(fh.[value] AS bigint) = {approval}.Id)))
+                           OR NOT EXISTS (SELECT 1
+                                            FROM OPENJSON(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
+                                                               THEN JSON_QUERY({run}.ModulesProfileJson, '$.{NumbersSince.ProfileKey}.{NumbersSince.FirstKey}.{NumbersSince.FirstHeldKey}') END) AS fh
+                                           WHERE CAST(fh.[value] AS bigint) = {approval}.Id)))
            """;
 
     /// <summary>
