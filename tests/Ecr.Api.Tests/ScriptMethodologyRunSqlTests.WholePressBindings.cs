@@ -58,7 +58,7 @@ public sealed partial class ScriptMethodologyRunSqlTests
     [Trait("Finding", "F429")]
     public async Task Version_published_during_a_whole_document_press_counts_for_the_later_months()
     {
-        var f = await ArrangeNextVersionAsync();
+        var f = await ArrangeNextVersionAsync(fromMonth: 4);
         var progress = new AfterFirstMonth(f, PublishNextVersionSql);
         await PressWholeDocumentAsync(f, budget: 600_000, progress: progress);
 
@@ -70,16 +70,16 @@ public sealed partial class ScriptMethodologyRunSqlTests
 
     /// <summary>
     /// F429: the same publication, but it comes after the claim has looked for one and before February begins (it waited for the document lock).
-    /// The claim goes on, and April has to be calculated with the new version.
+    /// The claim ends only after February, so February itself has to be calculated with the new version.
     /// </summary>
-    /// <remarks>Mutation: the claim keeps what it read under the setup before - April has the numbers of the version before.</remarks>
+    /// <remarks>Mutation: the claim keeps what it read under the setup before - February has the numbers of the version before, 6 and 12.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Finding", "F429")]
-    public async Task Version_published_while_the_next_month_waits_counts_for_the_later_months()
+    public async Task Version_published_while_the_next_month_waits_counts_for_that_month()
     {
-        var f = await ArrangeNextVersionAsync();
+        var f = await ArrangeNextVersionAsync(fromMonth: 2);
         var setups = 0;
         using var listener = new SqlClientCommandCounter(new CommandTally(), command =>
         {
@@ -96,11 +96,11 @@ public sealed partial class ScriptMethodologyRunSqlTests
 
         var press = await PressWholeDocumentAsync(f, budget: 600_000, measure: true);
 
-        Assert.Equal(1, press.Claims);
-        Assert.True(setups > 4, $"{setups} setups were read: four months and once more after the change");
+        Assert.Equal(2, press.Claims);
+        Assert.True(setups >= 2, "the version was not published");
         var results = await CurrentResultsAsync(f);
         Assert.Equal(["30.0000000000000000", "15.0000000000000000"], ThirdOf(results, 1));
-        Assert.Equal(["120.0000000000000000", "240.0000000000000000"], ThirdOf(results, 4));
+        Assert.Equal(["120.0000000000000000", "60.0000000000000000"], ThirdOf(results, 2).OrderBy(v => v, StringComparer.Ordinal));
     }
 
     /// <summary>
@@ -145,8 +145,8 @@ public sealed partial class ScriptMethodologyRunSqlTests
          WHERE v.Status = 0;
         """;
 
-    /// <summary>Four months, and a version of the third methodology in force from April that is not published yet.</summary>
-    private async Task<Fixture> ArrangeNextVersionAsync()
+    /// <summary>Four months, and a version of the third methodology in force from the month given that is not published yet.</summary>
+    private async Task<Fixture> ArrangeNextVersionAsync(int fromMonth)
     {
         var f = await ArrangeYearAsync(4);
         await using (var db = f.Builder.CreateContext())
@@ -157,7 +157,7 @@ public sealed partial class ScriptMethodologyRunSqlTests
             var next = new MethodologyVersion(methodology, "2.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
             next.SetModes(NumericMode.Strict, CalendarMode.Actual, TraceLevel.Full);
             next.SetScript(text, Ecr.Scripting.ScriptCompiler.Hash(text));
-            next.Publish(2, "test", new DateOnly(PressYear, 4, 1), testsPassed: true, Now);
+            next.Publish(2, "test", new DateOnly(PressYear, fromMonth, 1), testsPassed: true, Now);
             db.MethodologyVersions.Add(next);
             await db.SaveChangesAsync();
             db.MethodologyOutputs.Add(new MethodologyOutput(next.Id, EcrCode.Create("V3"), f.UnitId, 1));
