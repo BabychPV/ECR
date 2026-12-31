@@ -133,6 +133,85 @@ public sealed class ReportDatasetPermitSourceTests
         await _views.DidNotReceive().DescribeJoinAsync(ReportDatasetJoinKind.PermitHeader, "TYPE_B", null, Arg.Any<CancellationToken>());
     }
 
+    /// <summary>A join is read only when it is known: the preview and the count of a join do not run the whole check, so they ask for it themselves.</summary>
+    [Theory]
+    [InlineData("other", ReportDatasetJoinKind.PermitHeader, "TYPE_A", null, true)]
+    [InlineData("\t", ReportDatasetJoinKind.PermitHeader, "TYPE_A", null, false)]
+    [InlineData("other", (ReportDatasetJoinKind)255, "TYPE_A", null, false)]
+    [InlineData("other", ReportDatasetJoinKind.TemplateTable, "TYPE_A", "OPEN", false)]
+    [InlineData("other", ReportDatasetJoinKind.PermitHeader, " ", null, false)]
+    [InlineData("other", ReportDatasetJoinKind.PermitTable, "TYPE_A", null, false)]
+    [InlineData("other", ReportDatasetJoinKind.PermitTable, "TYPE_A", "OPEN", true)]
+    [InlineData("other", ReportDatasetJoinKind.PermitTable, "TYPE_A", "CLOSED", false)]
+    [InlineData("other", ReportDatasetJoinKind.PermitTable, "TYPE_A", "NOPE", false)]
+    [InlineData("other", ReportDatasetJoinKind.Registry, "OPEN", null, true)]
+    [InlineData("other", ReportDatasetJoinKind.Registry, "CLOSED", null, false)]
+    [InlineData("other", ReportDatasetJoinKind.Registry, "NOPE", null, false)]
+    [InlineData("other", ReportDatasetJoinKind.Registry, null, null, false)]
+    public async Task A_join_is_read_only_when_it_is_known(string alias, ReportDatasetJoinKind kind, string? code, string? table, bool known)
+    {
+        const int Open = 41, Closed = 42;
+        _store.PermitTableRegistriesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns([new DatasetPermitTableRegistry("TYPE_A", "OPEN", Open), new DatasetPermitTableRegistry("TYPE_A", "CLOSED", Closed)]);
+        _store.RegistryIdsAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<string, int> { ["OPEN"] = Open, ["CLOSED"] = Closed });
+        var spec = Joined(new DatasetJoinSpec(alias, kind, new DatasetJoinTarget(PermitType: code, Table: table, Registry: code, Sheet: "S"), [new("Number", "Number")]));
+        Use("right", spec);
+        _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>()).Returns(
+            new AccessBuilder { UserId = UserId }.Permission(PreviewReportDatasetHandler.Permission).Permission(SaveReportDatasetHandler.Permission)
+                .Permission("Registry.View").Deny(ResourceKind.Registry, Closed).Build());
+        var checker = new ReportDatasetChecker(_store, _views, new ReportDatasetLimits());
+        Func<Task>[] reads =
+        [
+            () => new PreviewReportDatasetHandler(_store, _views, Substitute.For<IAuditWriter>(), _access, _user, Substitute.For<IClock>())
+                .HandleAsync(5, new PreviewReportDatasetRequest(1, null, null, null, null), CancellationToken.None),
+            () => new ReportDatasetQueries(_store, _views, checker, new ReportDatasetCoverage(_store), _access, _user)
+                .CheckJoinAsync(5, new CheckReportDatasetJoinRequest(1, alias), CancellationToken.None),
+        ];
+
+        foreach (var read in reads)
+        {
+            var refusal = await Record.ExceptionAsync(read);
+            if (known)
+            {
+                Assert.Null(refusal);
+                continue;
+            }
+
+            var said = (IReadOnlyList<DatasetDiagnostic>)Assert.IsType<BusinessRuleException>(refusal).Details!["diagnostics"]!;
+            Assert.Equal("rds.check.joinTargetMissing", Assert.Single(said).MessageKey);
+        }
+    }
+
+    [Theory]
+    [InlineData(ReportDatasetJoinKind.PermitHeader, null)]
+    [InlineData(ReportDatasetJoinKind.PermitTable, "OPEN")]
+    public async Task A_shared_name_of_a_joined_view_is_told_and_the_code_that_is_read_has_no_spaces(ReportDatasetJoinKind kind, string? table)
+    {
+        _store.PermitTableRegistriesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns([new DatasetPermitTableRegistry("TYPE_A", "OPEN", Registry)]);
+        var schema = new DatasetSourceSchema("v", Exists: true, [new DatasetSourceColumn("Number", "nvarchar", ReportDatasetColumnKind.Text, false, false)]);
+        _views.DescribeJoinAsync(ReportDatasetJoinKind.PermitHeader, "TYPE_A", null, Arg.Any<CancellationToken>()).Returns(schema);
+        var padded = table is null ? null : $"{table}\t";
+        var spec = Joined(new DatasetJoinSpec("other", kind, new DatasetJoinTarget(PermitType: " TYPE_A ", Table: padded), [new("Number", "Number")]));
+        var checker = new ReportDatasetChecker(_store, _views, new ReportDatasetLimits());
+
+        // The header is the view of the base too: one reading serves both, and both say it.
+        _views.DescribeJoinAsync(kind, "TYPE_A", table, Arg.Any<CancellationToken>()).Returns(schema with { NameShared = true });
+
+        var found = await checker.CheckAsync(spec, null, Profile("right"), CancellationToken.None);
+
+        var errors = found.Where(d => d.Level == DatasetDiagnosticLevel.Error).ToList();
+        Assert.Equal(kind == ReportDatasetJoinKind.PermitHeader ? 2 : 1, errors.Count);
+        Assert.All(errors, e => Assert.Equal("rds.check.permitViewShared", e.MessageKey));
+    }
+
+    private static ReportDatasetSpec Joined(DatasetJoinSpec join)
+    {
+        var spec = Spec("TYPE_A");
+        return spec with { Sources = [spec.Sources[0] with { Joins = [join] }] };
+    }
+
     [Theory]
     [InlineData(ReportDatasetSourceShape.Permit, false)]
     [InlineData(ReportDatasetSourceShape.PermitTable, true)]

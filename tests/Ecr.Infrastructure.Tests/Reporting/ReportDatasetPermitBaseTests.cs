@@ -156,6 +156,50 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
         Assert.Equal(before.Select(Line), (await QueryAsync("SELECT Code FROM rpt.ds_Shared ORDER BY Code")).Select(Line));
     }
 
+    [Fact]
+    public async Task A_join_is_built_only_from_the_view_of_the_code_it_names()
+    {
+        // A table of the first type; another type shares the name of the header's view, not of the table's.
+        await ExecuteAsync("""
+            INSERT INTO cfg.PermitTypeTable (PermitTypeDefId, Code, NameL10n, Ordinal, RegistryDefId)
+            SELECT t.Id, N'T1', N'{"en":"x"}', 1, r.Id FROM cfg.PermitTypeDef AS t CROSS JOIN cfg.RegistryDef AS r WHERE t.Code = N'W''1]x' AND r.Code = N'PRM_TWO';
+            INSERT INTO cfg.PermitTypeDef (Code, NameL10n, Category, HeaderRegistryDefId, Status, PublishedAt)
+            SELECT N'W-1-x', N'{"en":"x"}', 1, Id, 1, SYSUTCDATETIME() FROM cfg.RegistryDef WHERE Code = N'PRM_TWO';
+            """);
+        await using (var db = _sql.CreateContext())
+        {
+            var generator = new ReportDatasetViewGenerator(db);
+            Assert.True((await generator.DescribeJoinAsync(ReportDatasetJoinKind.PermitHeader, HostileType, null, default)).NameShared);
+            Assert.False((await generator.DescribeJoinAsync(ReportDatasetJoinKind.PermitTable, HostileType, "T1", default)).NameShared);
+        }
+
+        var good = Source(Start(DatasetRowsAnswer.LeaveOut, DatasetRowsAnswer.Show)) with
+        {
+            Base = Start(DatasetRowsAnswer.LeaveOut, DatasetRowsAnswer.Show) with { PermitType = "TWO" },
+            Map = new Dictionary<string, DatasetMapSpec> { ["Number"] = new(ReportDatasetMapKind.Column, Column: "Permit_Number", Join: "other") },
+        };
+        DatasetSourceSpec With(ReportDatasetJoinKind kind, string? type, string? registry = null) => good with
+        {
+            Joins = [new DatasetJoinSpec("other", kind, new DatasetJoinTarget(PermitType: type, Registry: registry), [new("_EntryCode", "_EntryCode")])],
+        };
+        await RefusedAsync("JShared", With(ReportDatasetJoinKind.PermitHeader, HostileType), "join other");
+        await RefusedAsync("JKind", With((ReportDatasetJoinKind)255, "TWO"), "join other");
+        await RefusedAsync("JNone", With(ReportDatasetJoinKind.Registry, null, "NOPE"), "join other");
+
+        // A code with spaces is kept without them; one kept with them before is not taken for another view.
+        await using var context = _sql.CreateContext();
+        var store = new ReportDatasetStore(context);
+        var id = (await store.CreateAsync(Spec("JSpaces", With(ReportDatasetJoinKind.PermitHeader, " TWO ")), Now, default))!.Value;
+        var draft = (await store.GetDraftAsync(id, default))!;
+        Assert.Equal("TWO", draft.Spec.Sources[0].Joins![0].Target.PermitType);
+        var preview = await new ReportDatasetViewGenerator(context).PreviewAsync(draft.RevisionId, projectId: 1, null, null, null, top: 10, default);
+        Assert.Equal("No'other", Assert.Single(preview.Rows)[preview.Columns.ToList().IndexOf("Number")]);
+        await ExecuteAsync($"UPDATE cfg.ReportDatasetSource SET JoinsJson = REPLACE(JoinsJson, N'\"TWO\"', N'\"TWO \"') WHERE RevisionId = {draft.RevisionId};");
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => new ReportDatasetViewGenerator(context).PreviewAsync(draft.RevisionId, projectId: 1, null, null, null, top: 10, default));
+        Assert.Contains("join other", (string)refusal.Details!["reason"]!, StringComparison.Ordinal);
+    }
+
     private async Task<bool> SharedAsync()
     {
         await using var db = _sql.CreateContext();
@@ -215,6 +259,13 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
         Assert.Equal(
             ["current|No'current", "inside|", "openStart|No'openStart"],
             preview.Rows.Select(r => Line([r[code], r[number]])).Order(StringComparer.Ordinal));
+
+        // The published view has no months to choose and every project: all rows of both, each with its own service columns.
+        Assert.NotNull(await store.PublishDraftAsync(id, (await store.GetDraftAsync(id, default))!.RowVersion, 1, "test", Now, default));
+        Assert.Equal("Created", (await GenerateAsync(id)).Action);
+        Assert.Equal(
+            ["after|202604|1", "before|202512|1", "current||", "elsewhere|202602|2", "inside|202602|1", "openStart||"],
+            (await QueryAsync("SELECT Code, _PeriodKey, _ProjectId FROM rpt.ds_Both")).Select(Line).Order(StringComparer.Ordinal));
     }
 
     private async Task RefusedAsync(string code, DatasetSourceSpec source, string said)
