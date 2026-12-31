@@ -80,6 +80,33 @@ public sealed class ReportDatasetPermitSourceTests
         await _views.DidNotReceiveWithAnyArgs().GenerateAsync(default, default);
     }
 
+    /// <summary>Drafts in a published data set are seen by every reader of its reports: the author is told, and the journal says who published them.</summary>
+    /// <remarks>Mutation: the warning or the numbers in the journal left out - red.</remarks>
+    [Theory]
+    [InlineData(DatasetRowsAnswer.LeaveOut, DatasetRowsAnswer.LeaveOut, "{\"dataset\":\"D\",\"revision\":1}")]
+    [InlineData(DatasetRowsAnswer.Show, DatasetRowsAnswer.LeaveOut, "{\"dataset\":\"D\",\"revision\":1,\"sourcesWithDrafts\":[1],\"sourcesWithRowsNotInForce\":[]}")]
+    [InlineData(DatasetRowsAnswer.LeaveOut, DatasetRowsAnswer.Show, "{\"dataset\":\"D\",\"revision\":1,\"sourcesWithDrafts\":[],\"sourcesWithRowsNotInForce\":[1]}")]
+    public async Task Drafts_that_a_published_data_set_shows_are_told_and_kept_in_the_journal(
+        DatasetRowsAnswer drafts, DatasetRowsAnswer notInForce, string kept)
+    {
+        var spec = Spec("TYPE_A");
+        spec = spec with { Code = "D", Sources = [spec.Sources[0] with { Base = spec.Sources[0].Base! with { Drafts = drafts, NotInForce = notInForce } }] };
+        Use("right", spec);
+        _store.PublishDraftAsync(5, Arg.Any<byte[]>(), UserId, "first", Arg.Any<DateTime>(), Arg.Any<CancellationToken>())
+            .Returns(new ReportDatasetRevisionInfo(50, 1, ReportDatasetRevisionStatus.Published, null, null, null));
+        _views.GenerateAsync(5, Arg.Any<CancellationToken>()).Returns([new DatasetViewResult("ds_D", "Created", null)]);
+        var journal = Substitute.For<IAuditWriter>();
+
+        var published = await new PublishReportDatasetHandler(
+                _store, _views, new ReportDatasetChecker(_store, _views, new ReportDatasetLimits()), journal, _access, _user, Substitute.For<IClock>())
+            .HandleAsync(5, new PublishReportDatasetRequest(Convert.ToBase64String(Version), "first"), CancellationToken.None);
+
+        Assert.Equal(
+            drafts == DatasetRowsAnswer.Show ? ["rds.check.baseDraftsShown"] : [],
+            published.Diagnostics.Where(d => d.Level == DatasetDiagnosticLevel.Warning).Select(d => d.MessageKey));
+        await journal.Received(1).WritePublicationEventAsync(Arg.Is<PublicationEventRecord>(e => e.ResultDiffJson == kept), Arg.Any<CancellationToken>());
+    }
+
     [Fact]
     public async Task A_name_of_a_view_that_two_types_share_is_told_by_the_check()
     {

@@ -178,7 +178,9 @@ No new rights: the new function `rpt.fn_ReportViewRebuilds` is read through `db_
 - A dataset that starts from a permit can be published and previewed: one row is one permit of the chosen type, with the fields of its header, whether
   it is a draft, and its days in force. Drafts and permits not in force come or not as the author said; the day is today by the clock of the database
   server, one date, or any day of a range. A permit is in force from its first day up to, and not on, the day kept as its end. Deleted permits
-  never come. The preview shows these rows whatever months are chosen.
+  never come. The preview shows these rows whatever months are chosen. If a source shows drafts, the check and the publication warn that every reader
+  of the reports will see them, and the journal of publications keeps which sources show drafts or permits not in force.
+- Before a field of a registry is retired, the published datasets that take it from a permit or from a table of a permit are named too, not only those that join the registry.
   To check, preview or publish such a dataset a person must be able to view the permits of that type.
 - This version does not read the rows of the other three kinds yet, and the editor offers none of the four: such a source comes from a file. A draft
   that has one of the three is kept, and the check, the preview and the publication say so. One such source also blocks the preview and the count of a join for the other sources of the same draft

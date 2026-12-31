@@ -148,6 +148,14 @@ internal static class ReportDatasetBaseRules
         {
             result.Add(Error("rds.check.baseDrafts", $"Source {ordinal}: say whether drafts are left out or shown.", ordinal));
         }
+        else if (drafts == DatasetRowsAnswer.Show)
+        {
+            result.Add(new DatasetDiagnostic(
+                DatasetDiagnosticLevel.Warning,
+                "rds.check.baseDraftsShown",
+                $"Source {ordinal}: it shows drafts. Once the dataset is published, every reader of its reports sees them.",
+                ordinal));
+        }
 
         if (start.NotInForce is not { } notInForce || !Enum.IsDefined(notInForce))
         {

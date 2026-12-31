@@ -1001,7 +1001,7 @@ public sealed class PublishReportDatasetHandler(
                 now,
                 AuditEntityType,
                 published.RevisionId,
-                JsonSerializer.Serialize(new { dataset = draft.Spec.Code, revision = published.Revision }),
+                WhatIsPublished(draft.Spec, published.Revision),
                 request.Reason.Trim(),
                 profile.UserId),
             ct).ConfigureAwait(false);
@@ -1020,6 +1020,17 @@ public sealed class PublishReportDatasetHandler(
             view.Action,
             view.Warning,
             [.. diagnostics.Where(d => d.Level != DatasetDiagnosticLevel.Error)]);
+    }
+
+    /// <summary>What the journal keeps of a publication; the numbers of the sources that show drafts or rows not in force only when there are such.</summary>
+    private static string WhatIsPublished(ReportDatasetSpec spec, int revision)
+    {
+        var bases = spec.Sources.Select((s, i) => (s.Base, Ordinal: i + 1)).Where(x => x.Base is not null).ToList();
+        var drafts = bases.Where(x => x.Base!.Drafts == DatasetRowsAnswer.Show).Select(x => x.Ordinal).ToList();
+        var notInForce = bases.Where(x => x.Base!.NotInForce == DatasetRowsAnswer.Show).Select(x => x.Ordinal).ToList();
+        return drafts.Count == 0 && notInForce.Count == 0
+            ? JsonSerializer.Serialize(new { dataset = spec.Code, revision })
+            : JsonSerializer.Serialize(new { dataset = spec.Code, revision, sourcesWithDrafts = drafts, sourcesWithRowsNotInForce = notInForce });
     }
 }
 

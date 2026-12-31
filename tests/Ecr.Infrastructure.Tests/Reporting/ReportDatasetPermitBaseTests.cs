@@ -6,6 +6,7 @@ using Ecr.Infrastructure.Persistence;
 using Ecr.Infrastructure.Reporting;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
 using Xunit;
 
 namespace Ecr.Infrastructure.Tests.Reporting;
@@ -198,6 +199,67 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
         var refusal = await Assert.ThrowsAsync<BusinessRuleException>(
             () => new ReportDatasetViewGenerator(context).PreviewAsync(draft.RevisionId, null, projectId: 1, null, null, null, top: 10, default));
         Assert.Contains("join other", (string)refusal.Details!["reason"]!, StringComparison.Ordinal);
+    }
+
+    /// <summary>A field that is no longer in the registry leaves its column empty: the reports go on and the permits stay.</summary>
+    [Fact]
+    public async Task A_field_deleted_from_the_registry_is_empty()
+    {
+        const string Rows = "SELECT Code, Number, Volume FROM rpt.ds_Gone WHERE Code IN (N'current', N'ended') ORDER BY Code";
+        var id = await PublishedAsync("Gone", Source(Start(DatasetRowsAnswer.LeaveOut, DatasetRowsAnswer.Show)));
+        Assert.Equal("Created", (await GenerateAsync(id)).Action);
+        Assert.Equal(["current|No'current|12.5", "ended|No'ended|"], (await QueryAsync(Rows)).Select(Line));
+
+        await ExecuteAsync("""
+            DELETE v FROM dic.RegistryValue AS v JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId WHERE f.Code = N'Volume';
+            DELETE FROM cfg.RegistryFieldDef WHERE Code = N'Volume';
+            """);
+        await using (var db = _sql.CreateContext())
+        {
+            await new ReportDatasetViewGenerator(db).GenerateRegistryViewsAsync(null, default);
+        }
+
+        Assert.True((await GenerateAsync(id)).IsCurrent);
+        Assert.Equal(["current|No'current|", "ended|No'ended|"], (await QueryAsync(Rows)).Select(Line));
+    }
+
+    /// <summary>A permit costs the same pages among seven and among a thousand: the values are looked up by it, not in all values of the registries.</summary>
+    /// <remarks>Mutation: the values read without a seek by the entry.</remarks>
+    [Fact]
+    public async Task A_permit_costs_the_same_among_many()
+    {
+        const int Added = 1_000;
+        const long PerPermit = 12, Beside = 300;
+        var id = await PublishedAsync("Price", Source(Start(DatasetRowsAnswer.Show, DatasetRowsAnswer.Show)));
+        Assert.Equal("Created", (await GenerateAsync(id)).Action);
+        var (few, page) = await PriceAsync(7);
+        await ExecuteAsync($"""
+            DECLARE @a int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'PRM_ONE');
+            INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, IsActive, IsDeleted, Ordinal, CreatedAt, CreatedByUserId)
+            SELECT TOP ({Added}) @a, CONCAT(N'more', ROW_NUMBER() OVER (ORDER BY (SELECT NULL))), N'{"{"}"en":"x"{"}"}', 1, 0, 9, SYSUTCDATETIME(), 0
+              FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b;
+            INSERT INTO dic.RegistryValue (RegistryEntryId, RegistryFieldDefId, ValueString, ValueNumeric)
+            SELECT e.Id, f.Id, CASE f.Code WHEN N'Permit_Number' THEN e.Code END, CASE f.Code WHEN N'Volume' THEN 1 END
+              FROM dic.RegistryEntry AS e JOIN cfg.RegistryFieldDef AS f ON f.RegistryDefId = e.RegistryDefId WHERE e.RegistryDefId = @a AND e.Code LIKE N'more%';
+            """);
+
+        var (many, laterPage) = await PriceAsync(7 + Added);
+
+        var seen = $"view: {few} pages of 7 permits, {many} of {7 + Added}; preview of 5: {page} and {laterPage}";
+        Assert.True(many - few <= Beside + (PerPermit * Added) && laterPage - page <= Beside + (PerPermit * Added), seen);
+
+        async Task<(long View, long Preview)> PriceAsync(int permits)
+        {
+            await using var db = _sql.CreateContext();
+            var revision = (await new ReportDatasetStore(db).GetPublishedAsync(id, default))!.RevisionId;
+            var (view, rows) = await PagesOf.SmallestAsync(
+                db, () => db.Database.SqlQueryRaw<int>("SELECT COUNT(Number) + COUNT(Volume) * 0 AS Value FROM rpt.ds_Price").SingleAsync());
+            Assert.Equal(permits, rows);
+            var (preview, first) = await PagesOf.SmallestAsync(
+                db, () => new ReportDatasetViewGenerator(db).PreviewAsync(revision, null, null, null, null, null, top: 5, default));
+            Assert.Equal(5, first.Rows.Count);
+            return (view, preview);
+        }
     }
 
     private async Task<bool> SharedAsync()
