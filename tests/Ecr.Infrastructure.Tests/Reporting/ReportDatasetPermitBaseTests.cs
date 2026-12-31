@@ -256,7 +256,7 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
                 db, () => db.Database.SqlQueryRaw<int>("SELECT COUNT(Number) + COUNT(Volume) * 0 AS Value FROM rpt.ds_Price").SingleAsync());
             Assert.Equal(permits, rows);
             var (preview, first) = await PagesOf.SmallestAsync(
-                db, () => new ReportDatasetViewGenerator(db).PreviewAsync(revision, null, null, null, null, null, top: 5, default));
+                db, () => new ReportDatasetViewGenerator(db).PreviewAsync(revision, null, projectId: 1, null, null, null, top: 5, default));
             Assert.Equal(5, first.Rows.Count);
             return (view, preview);
         }
