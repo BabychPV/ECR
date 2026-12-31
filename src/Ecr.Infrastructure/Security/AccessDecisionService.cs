@@ -595,7 +595,7 @@ public sealed class AccessDecisionService(
 
     /// <summary>
     /// Збирає профіль із призначень користувача. ОДНЕ місце побудови і для поштучного (<see cref="LoadAsync"/>), і для
-    /// пакетного (<see cref="BuildProfilesAsync"/>) шляхів: пакетний лише наперед читає права й гранти ВСІХ ролей одним запитом.
+    /// пакетного (<c>BuildProfilesAsync</c>) шляхів: пакетний лише наперед читає права й гранти ВСІХ ролей одним запитом.
     /// </summary>
     /// <param name="userId">Користувач.</param>
     /// <param name="securityStamp">Штамп безпеки.</param>
@@ -1444,7 +1444,7 @@ public sealed class AccessDecisionService(
     /// що гейт запису <c>DelegatedWrite</c>): лише всередині транзакції дії, див. <see cref="WithParticipationAsync"/>.
     /// </param>
     private async Task<IReadOnlyDictionary<long, IReadOnlyList<ParticipationGrant>>> ParticipationGrantsAsync(
-        AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct, bool locked = false)
+        AccessProfile profile, HashSet<long> documentIds, CancellationToken ct, bool locked = false)
     {
         if (!profile.HasDocumentParticipations || profile.IsIntegrationWriter || documentIds.Count == 0)
         {

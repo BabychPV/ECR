@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Security/OwnerStandInDecisionTests.Lists.cs
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Workflow;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Notifications;
@@ -13,6 +14,44 @@ namespace Ecr.Infrastructure.Tests.Security;
 /// <summary>F384: the documents of the entries for lists, and the people of the entries for letters and names on the page.</summary>
 public sealed partial class OwnerStandInDecisionTests
 {
+    /// <summary>The page of a project costs the same with one entry as with several, chosen documents and names included.</summary>
+    [Fact]
+    public async Task The_page_of_entries_costs_the_same_for_one_and_for_several()
+    {
+        var world = await ArrangeAsync();
+        try
+        {
+            await AddAsync(world, 0, 1, world.First);
+            var one = await ReadAsync(1);
+            await AddAsync(world, 2, 3, world.First, world.Second);
+            await AddAsync(world, 4, 5);
+            await AddAsync(world, 6, 7, world.Second);
+            Assert.Equal(one, await ReadAsync(4));
+        }
+        finally
+        {
+            await CleanAsync(world);
+        }
+
+        async Task<int> ReadAsync(int expected)
+        {
+            await using var db = sql.CreateContext();
+            var query = new OwnerStandInQuery(db, new TestClock(Evening));
+            using var counter = new SqlClientCommandCounter(new CommandTally(), _ => Measuring.Value);
+            Measuring.Value = true;
+            try
+            {
+                var rows = await query.ListAsync(new OwnerStandInFilter(ProjectId: world.Document.ProjectId, OwnerUserId: world.Owner), 200, CancellationToken.None);
+                Assert.Equal(expected, rows.Count);
+                return counter.Tally.Snapshot().Total;
+            }
+            finally
+            {
+                Measuring.Value = false;
+            }
+        }
+    }
+
     /// <summary>One statement for one chosen document and for all the owner has; what the owner gave away is not among them.</summary>
     [Fact]
     public async Task The_documents_of_the_entries_are_found_by_one_command()
