@@ -1,5 +1,7 @@
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -43,6 +45,50 @@ public sealed partial class ScriptMethodologyRunSqlTests
 
         AssertThirdOnlyInJanuary(await PressWithChangeAsync(f, SquareSumBindings.SwitchSql));
     }
+
+    /// <summary>
+    /// F429: a version of the third methodology, in force from April, is published once January is ready. April has no numbers and no run yet, so the
+    /// publication marks nobody, and April has to be calculated with it.
+    /// </summary>
+    /// <remarks>Mutation: the claim does not look for a publication between its months - April has the numbers of the version before.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F429")]
+    public async Task Version_published_during_a_whole_document_press_counts_for_the_later_months()
+    {
+        var f = await ArrangeYearAsync(4);
+        await using (var db = f.Builder.CreateContext())
+        {
+            var methodology = await db.CalculationBindings
+                .Where(b => b.TableDefId == f.Document.TableDefId && b.OutputCode == "V3").Select(b => b.MethodologyId).SingleAsync();
+            var text = $"rows from {f.TableCode} where row.{f.C1} == \"gas\";\noutput V3: kg = row.{f.C2} * 30;";
+            var next = new MethodologyVersion(methodology, "2.0", CalculationLevel.Configuration, 1, Now, MethodologyEngine.Script);
+            next.SetModes(NumericMode.Strict, CalendarMode.Actual, TraceLevel.Full);
+            next.SetScript(text, Ecr.Scripting.ScriptCompiler.Hash(text));
+            next.Publish(2, "test", new DateOnly(PressYear, 4, 1), testsPassed: true, Now);
+            db.MethodologyVersions.Add(next);
+            await db.SaveChangesAsync();
+            db.MethodologyOutputs.Add(new MethodologyOutput(next.Id, EcrCode.Create("V3"), f.UnitId, 1));
+            await db.SaveChangesAsync();
+            await db.Database.ExecuteSqlAsync($"UPDATE calc.MethodologyVersion SET Status = 0 WHERE Id = {next.Id}");
+        }
+
+        var progress = new AfterFirstMonth(f, """
+            UPDATE v SET Status = 1 FROM calc.MethodologyVersion AS v
+              JOIN cfg.CalculationBinding AS b ON b.MethodologyId = v.MethodologyId AND b.TableDefId = @table AND b.OutputCode = @output
+             WHERE v.Status = 0;
+            """);
+        await PressWholeDocumentAsync(f, budget: 600_000, progress: progress);
+
+        Assert.True(progress.Fired);
+        var results = await CurrentResultsAsync(f);
+        Assert.Equal(["30.0000000000000000", "15.0000000000000000"], ThirdOf(results, 1));
+        Assert.Equal(["120.0000000000000000", "240.0000000000000000"], ThirdOf(results, 4));
+    }
+
+    private static IEnumerable<string> ThirdOf(SortedDictionary<int, List<string>> results, int month)
+        => results[(PressYear * 100) + month].Where(l => l.StartsWith("V3|", StringComparison.Ordinal)).Select(l => l.Split('|')[2]);
 
     private static SqlParameter[] ThirdBinding(Fixture f) => [new("@table", f.Document.TableDefId), new("@output", "V3")];
 

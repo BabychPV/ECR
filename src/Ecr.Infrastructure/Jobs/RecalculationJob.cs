@@ -8,6 +8,7 @@ using Ecr.Application.Documents;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -303,6 +304,7 @@ public sealed partial class RecalculationJob(
         // an entered cell queues its formulas (IFormulaRecalculationJob), with the automatic recalculation off too, and a waiting formula job
         // ends the claim after this month (TryContinueInPlaceAsync, 'edit'). What is parked instead makes the store forget (ParkAsync).
         using var ownerYear = first is { DocumentId: > 0, PeriodKey: null } ? formulas.BeginMultiPeriodOwnerSession() : null;
+        var versions = await PublishedVersionsAsync(ct).ConfigureAwait(false);
         var started = Stopwatch.GetTimestamp();
         while (true)
         {
@@ -314,6 +316,13 @@ public sealed partial class RecalculationJob(
             catch (JobContinuedException next)
             {
                 if (next.Delay > TimeSpan.Zero)
+                {
+                    throw;
+                }
+
+                // F429: the claim reads the versions of methodologies once. A publication marks the months with numbers or with a run that goes on;
+                // a later month of this claim has neither, and with the version read before it would look up to date. The next claim reads anew.
+                if (await PublishedVersionsAsync(ct).ConfigureAwait(false) != versions)
                 {
                     throw;
                 }
@@ -332,6 +341,18 @@ public sealed partial class RecalculationJob(
                 InPlaceSteps++;
             }
         }
+    }
+
+    /// <summary>What a publication of any methodology changes: how many versions are published and when the last one was.</summary>
+    private async Task<(int Count, DateTime? Last)> PublishedVersionsAsync(CancellationToken ct)
+    {
+        var published = await db.MethodologyVersions.AsNoTracking()
+            .Where(v => v.Status != TemplateVersionStatus.Draft)
+            .GroupBy(_ => 1)
+            .Select(g => new { Count = g.Count(), Last = g.Max(v => v.PublishedAt) })
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        return (published?.Count ?? 0, published?.Last);
     }
 
     /// <summary>
