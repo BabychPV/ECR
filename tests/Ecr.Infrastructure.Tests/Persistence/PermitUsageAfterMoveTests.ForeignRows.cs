@@ -112,9 +112,9 @@ public sealed partial class PermitUsageAfterMoveTests
             await using (var db = sql.CreateContext())
             {
                 var places = (await new PermitStore(db).FindTypePlacesAsync([world.RegistryId], [foreign.ProjectId], default)).Places;
-                Assert.Equal(foreign.DocumentId, Assert.Single(places).DocumentId);
+                var place = Assert.Single(places);
+                Assert.Equal((foreign.DocumentId, foreign.PeriodKey.Value, foreign.ColumnDefIds[0]), (place.DocumentId, place.PeriodKey, place.ColumnDefId));
             }
-
 
             // A search for each cell of another type, or for each of many own cells, is two pages a cell or more; the month read once has tens of rows a page.
             Assert.True(pages.All(q => q.Pages < others / 10), shown);
