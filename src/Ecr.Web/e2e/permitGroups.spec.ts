@@ -487,7 +487,7 @@ test.describe('Permit groups', () => {
         await shoot(page, `groups-drawer-edit-${scheme}-${String(width)}`);
 
         await page.goto('/admin/permits/groups?panel=AIRUSED');
-        await expect(page.getByText(/Used in 1 templates/)).toBeVisible();
+        await expect(page.getByText(/Used in 1 template /)).toBeVisible();
         await shoot(page, `groups-drawer-used-${scheme}-${String(width)}`);
       });
     }
