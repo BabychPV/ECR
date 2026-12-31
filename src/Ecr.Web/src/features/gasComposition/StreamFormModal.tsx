@@ -1,9 +1,10 @@
 import { useState, type JSX } from 'react';
-import { Button, Checkbox, Group, Modal, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
+import { Alert, Button, Checkbox, Group, Modal, SegmentedControl, Stack, Text, TextInput } from '@mantine/core';
 import { useMutation } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
+import { isChangedMeanwhile, mergeTyped, useRereadStream } from './changedMeanwhile';
 import { createStream, streamNumber, updateStream, type GasChangeResult, type GasStreamDetail } from './api';
 
 interface Props {
@@ -11,6 +12,42 @@ interface Props {
   readonly target: GasStreamDetail | 'new' | null;
   readonly onClose: () => void;
   readonly onSaved: (result: GasChangeResult) => void;
+}
+
+/** The attributes as the form holds them. */
+const fieldsOf = (stream: GasStreamDetail): Record<string, string> => ({
+  name: stream.name,
+  number: streamNumber(stream.number) ?? '',
+  onshore: String(stream.isOnshore),
+  sour: String(stream.isSour),
+  hmb: String(stream.isHmb),
+  hmbDoc: stream.hmbDoc ?? '',
+  group: stream.group === null || stream.group === undefined ? '' : String(stream.group),
+  hidden: String(stream.hidden),
+});
+
+/** A field with its value, for "stored now". */
+function fieldText(key: string, value: string): string {
+  const yesNo = value === 'true' ? t('gasComposition.yes') : t('gasComposition.no');
+  const text = value.length === 0 ? '—' : value;
+  switch (key) {
+    case 'name':
+      return `${t('gasComposition.stream.name')}: ${text}`;
+    case 'number':
+      return `${t('gasComposition.stream.number')}: ${text}`;
+    case 'onshore':
+      return `${t('gasComposition.location')}: ${value === 'true' ? t('gasComposition.onshore') : t('gasComposition.offshore')}`;
+    case 'sour':
+      return `${t('gasComposition.sour')}: ${yesNo}`;
+    case 'hmb':
+      return `${t('gasComposition.detail.hmb')}: ${yesNo}`;
+    case 'hmbDoc':
+      return `${t('gasComposition.detail.hmbDoc')}: ${text}`;
+    case 'group':
+      return `${t('gasComposition.detail.group')}: ${text}`;
+    default:
+      return `${t('gasComposition.detail.hidden')}: ${yesNo}`;
+  }
 }
 
 /**
@@ -23,7 +60,10 @@ export function StreamFormModal({ target, onClose, onSaved }: Props): JSX.Elemen
 }
 
 function Form({ target, onClose, onSaved }: Props & { readonly target: GasStreamDetail | 'new' }): JSX.Element {
-  const existing = target === 'new' ? undefined : target;
+  // What the typed values are compared with; after a refusal it is the stream as it is stored now.
+  const [existing, setExisting] = useState(target === 'new' ? undefined : target);
+  const [storedNow, setStoredNow] = useState<readonly string[]>([]);
+  const reread = useRereadStream();
   const [name, setName] = useState(existing?.name ?? '');
   const [number, setNumber] = useState(streamNumber(existing?.number) ?? '');
   const [onshore, setOnshore] = useState(existing?.isOnshore ?? true);
@@ -47,10 +87,27 @@ function Form({ target, onClose, onSaved }: Props & { readonly target: GasStream
         group: groupValue,
         hidden,
       };
-      return existing === undefined ? createStream(body) : updateStream(existing.id, body);
+      return existing === undefined ? createStream(body) : updateStream(existing.id, { ...body, baseVersion: existing.version ?? null });
     },
     onSuccess: onSaved,
-    onError: showApiError,
+    onError: async (error) => {
+      showApiError(error);
+      const now = existing !== undefined && isChangedMeanwhile(error) ? await reread(existing.id) : null;
+      if (existing === undefined || now === null) return;
+      const theirs = fieldsOf(now);
+      const typed = { name, number, onshore: String(onshore), sour: String(sour), hmb: String(hmb), hmbDoc, group, hidden: String(hidden) };
+      const { values, both } = mergeTyped(fieldsOf(existing), typed, theirs);
+      setName(values['name'] ?? '');
+      setNumber(values['number'] ?? '');
+      setOnshore(values['onshore'] === 'true');
+      setSour(values['sour'] === 'true');
+      setHmb(values['hmb'] === 'true');
+      setHmbDoc(values['hmbDoc'] ?? '');
+      setGroup(values['group'] ?? '');
+      setHidden(values['hidden'] === 'true');
+      setStoredNow(both.map((key) => fieldText(key, theirs[key] ?? '')));
+      setExisting(now);
+    },
   });
 
   const canSave = name.trim().length > 0 && !groupInvalid && !save.isPending;
@@ -123,6 +180,11 @@ function Form({ target, onClose, onSaved }: Props & { readonly target: GasStream
           <Text size="xs" c="dimmed">
             {t('gasComposition.stream.calcFieldsHint')}
           </Text>
+        )}
+        {storedNow.length > 0 && (
+          <Alert color="statusWarning" data-testid="gas-changed-meanwhile">
+            {t('gasComposition.changedMeanwhile', { values: storedNow.join('; ') })}
+          </Alert>
         )}
         <Group justify="flex-end" mt="sm">
           <Button variant="default" onClick={onClose}>

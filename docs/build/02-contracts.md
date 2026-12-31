@@ -6712,6 +6712,13 @@ public sealed class NotFoundException(string errorCode, string message)
 > полем форми `baseVersions`: рядок, чий запис хтось змінив, створив чи видалив після перевірки, не пишеться й названий у `conflicts`, решта
 > пишеться. Без поля — як раніше. Синхронізація так само лишає змінений тим часом запис і називає його в журналі запуску
 > (`err.ECR-REG-4093.syncEntryChanged`).
+>
+> ✎ 2026-12-31 (F418): the gas composition and the import of emission limits do the same. `GET /gas-composition/streams/{id}` gives `version` (attributes) and
+> `contentVersion` (the stream with everything below it), and a `version` for each case and each composition. `PUT` takes it back as `baseVersion` in the body,
+> `DELETE …/streams/{id}` (`contentVersion`) and `DELETE …/versions/{versionId}` as `?baseVersion=`: changed since - `409 ECR-REG-4093` `gasStreamChanged`
+> (`stream`), `gasCaseChanged` (`caseName`), `gasVersionChanged` (`caseName`, `from`), nothing is written. The preview of an import gives `baseVersion`, the
+> apply takes it in `request`: rows it replaces that were changed, created or deleted since are named, `409 ECR-REG-4093 importRowsReplaced` (`count`, `keys`:
+> the first 20), nothing is written. Without `baseVersion` the last save wins, as before; the import still refuses a change made while it is being applied.
 
 > ✎ 2026-09-21: `GET /sources/{id}/mapping/preview` — `fields[].isActive`
 > (обов'язкове; `false` — мапінг призупинений, `BE-27`, і його точки адрес не

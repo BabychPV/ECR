@@ -37,7 +37,7 @@ namespace Ecr.Api.Tests;
 /// </para>
 /// </remarks>
 [Collection("SqlServer")]
-public sealed class GasCompositionApiTests(SqlServerFixture sql)
+public sealed partial class GasCompositionApiTests(SqlServerFixture sql)
 {
     private const string Password = "Gas-Composition-Api-2026!";
 

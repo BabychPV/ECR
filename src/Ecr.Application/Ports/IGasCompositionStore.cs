@@ -100,6 +100,33 @@ public sealed record GasRowRecord(long Id, string Code, string Component, decima
 public sealed record GasComponentRecord(
     long Id, string Code, IReadOnlyDictionary<string, string> Names, string? Formula, decimal? Mw, int Ordinal, string? Group = null);
 
+/// <summary>State of one or several registry entries: it differs after any change of them or of their values.</summary>
+/// <param name="Items">Number of rows, so that one that is gone is noticed.</param>
+/// <param name="Last">The newest number the database gave to one of them.</param>
+public readonly record struct GasMark(long Items, long Last)
+{
+    /// <summary>The version a client sends back; it says nothing by itself.</summary>
+    public string Text => $"{Items.ToString(System.Globalization.CultureInfo.InvariantCulture)}.{Last.ToString(System.Globalization.CultureInfo.InvariantCulture)}";
+
+    /// <summary>State of both together.</summary>
+    /// <param name="a">One.</param>
+    /// <param name="b">The other.</param>
+    public static GasMark operator +(GasMark a, GasMark b) => new(a.Items + b.Items, Math.Max(a.Last, b.Last));
+}
+
+/// <summary>States of a stream and of its composition versions (F418).</summary>
+/// <param name="Stream">Attributes of the stream.</param>
+/// <param name="Versions">Composition versions with their rows, by entry.</param>
+public sealed record GasStreamMarks(GasMark Stream, IReadOnlyDictionary<long, GasMark> Versions)
+{
+    /// <summary>The stream with everything below it.</summary>
+    public GasMark Content => Versions.Values.Aggregate(Stream, (sum, mark) => sum + mark);
+
+    /// <summary>These versions together.</summary>
+    /// <param name="versionIds">Entries.</param>
+    public GasMark Of(IEnumerable<long> versionIds) => versionIds.Aggregate(default(GasMark), (sum, id) => sum + Versions.GetValueOrDefault(id));
+}
+
 /// <summary>Reading the gas composition for the "Gas composition" page (D-610).</summary>
 public interface IGasCompositionStore
 {
@@ -129,6 +156,18 @@ public interface IGasCompositionStore
     /// <param name="streamEntryId">Потік; <c>null</c> — усі (без рядків складу, лише Σ у <see cref="GasVersionRecord.Rows"/>).</param>
     /// <param name="ct">Скасування.</param>
     public Task<IReadOnlyList<GasVersionRecord>> ListVersionsAsync(GasRegistryIds ids, long? streamEntryId, CancellationToken ct);
+
+    /// <summary>States of a stream and its versions, one command of one moment. Read before the values: a change between the two is then noticed.</summary>
+    /// <param name="ids">Registries.</param>
+    /// <param name="streamEntryId">Stream.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<GasStreamMarks> ReadMarksAsync(GasRegistryIds ids, long streamEntryId, CancellationToken ct);
+
+    /// <summary>The stream of a composition version; <c>null</c> - there is no such version.</summary>
+    /// <param name="ids">Registries.</param>
+    /// <param name="versionId">Version.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<long?> FindStreamOfVersionAsync(GasRegistryIds ids, long versionId, CancellationToken ct);
 
     /// <summary>Компоненти.</summary>
     /// <param name="ids">Довідники.</param>

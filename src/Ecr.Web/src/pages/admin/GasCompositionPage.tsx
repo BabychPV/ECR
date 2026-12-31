@@ -16,6 +16,7 @@ import {
   type GasStreamDetail,
   type GasStreamListItem,
 } from '@/features/gasComposition/api';
+import { isChangedMeanwhile, useRereadStream } from '@/features/gasComposition/changedMeanwhile';
 import { rounded, sumNotCheckedText } from '@/features/gasComposition/sumText';
 import { StreamFormModal } from '@/features/gasComposition/StreamFormModal';
 import { formatDateTime } from '@/shared/format';
@@ -148,8 +149,9 @@ export function GasCompositionPage(): JSX.Element {
     }
   };
 
+  const reread = useRereadStream();
   const remove = useMutation({
-    mutationFn: (id: number) => deleteStream(id),
+    mutationFn: (stream: GasStreamDetail) => deleteStream(stream.id, stream.contentVersion),
     onSuccess: async (result) => {
       // LOW: «Deleted.» without a subject — we name what exactly was deleted.
       const deletedName = deleting?.name ?? '';
@@ -159,7 +161,13 @@ export function GasCompositionPage(): JSX.Element {
       showDone(withRecalculation(deletedName.length > 0 ? t('gasComposition.deletedNamed', { name: deletedName }) : t('gasComposition.deleted'), result));
       if (result.failedYears.length > 0) showWarning(t('gasComposition.recalcFailed', { years: result.failedYears.join(', ') }));
     },
-    onError: showApiError,
+    onError: async (error, stream) => {
+      showApiError(error);
+      if (!isChangedMeanwhile(error)) return;
+      // Deleting is asked again from the values stored now.
+      setDeleting(null);
+      await reread(stream.id);
+    },
   });
 
   const runImport = useMutation({
@@ -297,7 +305,7 @@ export function GasCompositionPage(): JSX.Element {
           verb={t('common.delete')}
           isPending={remove.isPending}
           onConfirm={() => {
-            if (deleting !== null) remove.mutate(deleting.id);
+            if (deleting !== null) remove.mutate(deleting);
           }}
           onClose={() => setDeleting(null)}
         >

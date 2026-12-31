@@ -18,6 +18,9 @@ public static class RegistryImportKeys
     /// <summary>The plan applied differs from the plan previewed.</summary>
     public const string PlanChanged = "err.ECR-IMP-0422.regPlanChanged";
 
+    /// <summary>Rows the import replaces were changed, created or deleted after the preview (F418).</summary>
+    public const string RowsChanged = "err.ECR-REG-4093.importRowsReplaced";
+
     /// <summary>A required column was not found in the header.</summary>
     public const string ColumnMissing = "err.ECR-IMP-0422.regColumnMissing";
 

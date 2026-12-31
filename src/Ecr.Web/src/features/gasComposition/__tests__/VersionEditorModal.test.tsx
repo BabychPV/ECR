@@ -209,6 +209,43 @@ describe('D-610: редактор версії складу газу', () => {
     ]);
   });
 
+  // F418. ⛔ Proof: without `mergeTyped` in `onError` the untouched temperature stays old; without `setOpened` the second save sends "v1" again.
+  it('changed by someone else meanwhile: typed values stay, untouched ones follow, and the next save goes from the new version', async () => {
+    const sent: Array<Record<string, unknown>> = [];
+    const mine = { ...version(7, '2022-01-01', null, [['Methane', '97'], ['Ethane', '3']]), version: 'v1' };
+    const theirs = { ...version(7, '2022-01-01', null, [['Methane', '95'], ['Ethane', '3']]), temperatureC: '25', version: 'v2' };
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async (_url: RequestInfo | URL, init?: RequestInit) => {
+        const json = (body: unknown, status = 200): Response =>
+          new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } });
+        if (init?.method !== 'PUT') return json({ id: 5, cases: [{ name: 'SOR', versions: [theirs] }] });
+        sent.push(JSON.parse(String(init.body)) as Record<string, unknown>);
+        return sent.length === 1
+          ? json({ title: 'Changed', status: 409, errorCode: 'ECR-REG-4093', messageKey: 'err.ECR-REG-4093.gasVersionChanged', correlationId: 'c' }, 409)
+          : json({ stream: null, queuedYears: [], failedYears: [] });
+      }),
+    );
+    const onSaved = show({ kind: 'edit', caseName: 'SOR', version: mine, previous: undefined, readOnly: false });
+    const temperature = (): HTMLInputElement => screen.getByRole('textbox', { name: Catalog['gasComposition.editor.temperature']! });
+
+    fireEvent.change(input('Methane'), { target: { value: '96' } });
+    fireEvent.click(saveButton());
+
+    const notice = await screen.findByTestId('gas-changed-meanwhile');
+    expect(notice.textContent).toContain('Methane');
+    expect(notice.textContent).toContain('95');
+    expect(input('Methane').value).toBe('96');
+    expect(temperature().value).toBe('25');
+    expect(onSaved).not.toHaveBeenCalled();
+
+    await waitFor(() => expect(saveButton().disabled).toBe(false));
+    fireEvent.click(saveButton());
+    await waitFor(() => expect(onSaved).toHaveBeenCalled());
+    expect(sent.map((body) => body['baseVersion'])).toEqual(['v1', 'v2']);
+    expect(sent[1]).toMatchObject({ temperatureC: '25' });
+  });
+
   it('замкнена версія — лише перегляд: поля незмінні, кнопки збереження немає', () => {
     const locked = { ...version(3, '2025-01-01', null, [['Methane', '100']]), locks: [{ period: '2025-03', reason: 'approved' }] };
     show({ kind: 'edit', caseName: 'SOR', version: locked, previous: undefined, readOnly: true });

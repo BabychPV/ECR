@@ -1,3 +1,5 @@
+using Ecr.Application.Errors;
+
 namespace Ecr.Application.RegistryImport;
 
 /// <summary>Where the import lands: who owns the rows and which bucket they replace.</summary>
@@ -38,13 +40,15 @@ public sealed record ExistingChild(string Key, IReadOnlyDictionary<string, objec
 /// otherwise the label of the OTHER bucket of the same owner it lies in: the owner's last uploaded table is the only current one,
 /// so such a row is never matched and is always removed.
 /// </param>
+/// <param name="Version">Version of the row with its children (F418); it differs after any change of them.</param>
 public sealed record ExistingParent(
     string OwnerKey,
     string? OwnerLabel,
     string Key,
     IReadOnlyDictionary<string, object?> Values,
     IReadOnlyList<ExistingChild> Children,
-    string? Scope = null);
+    string? Scope = null,
+    string? Version = null);
 
 /// <summary>Reference to a stored parent that the plan deletes.</summary>
 /// <param name="OwnerKey">Owner.</param>
@@ -88,7 +92,24 @@ public sealed record ImportApplyPlan(
     string? ProfileCode,
     ImportStats Stats,
     string? FileName = null,
-    string? SpecJson = null);
+    string? SpecJson = null)
+{
+    /// <summary>What was stored when the plan was made (F418).</summary>
+    internal ImportBase? Seen { get; init; }
+
+    /// <summary>
+    /// Under the locks of the target: what the plan replaces is still what it was made from.
+    /// </summary>
+    /// <param name="stored">The rows as they are now: of the owner and of the keys of the file.</param>
+    /// <exception cref="ConcurrencyConflictException"><c>ECR-REG-4093</c>: changed since; the rows are named.</exception>
+    public void RequireSame(IEnumerable<ExistingParent> stored)
+    {
+        if (Seen is not null)
+        {
+            RegistryImportService.RequireSame(Seen, ImportBase.Of(stored), Scope.OwnerKey, Insert);
+        }
+    }
+}
 
 /// <summary>
 /// Storage side of an import. Implemented with the permit tables (plan phase N3); the engine only fakes it in tests.
