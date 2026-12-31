@@ -196,6 +196,11 @@ public sealed class LayerRulesTests
         // The columns are the parameter; a filler left out would empty numbers that a methodology or a rollup gives.
         ("src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.WithoutFormula.cs", "SqlQuery<int>", 1),
 
+        // Places of the permits of the asked types: one row for each document, month and column that has such a permit, however many cells there are; so documents
+        // by twelve months by permit columns, and the rows of the documents alone for the count. It grows with the documents, up to a row a cell if each
+        // is in another table. One left out would count a document too few, or say of a place in use that it is free.
+        ("src/Ecr.Infrastructure/Persistence/PermitStore.cs", "SqlQuery<Use>", 1),
+
         // Time zones of the projects decide when a role ends; a cut ends it by a wrong midnight, a refusal closes the sign-in.
         ("src/Ecr.Infrastructure/Security/RoleValidityZones.cs", "db.Projects", 1),
 

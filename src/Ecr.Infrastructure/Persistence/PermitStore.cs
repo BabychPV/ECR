@@ -612,22 +612,40 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
 
     /// <summary>The cells with permits of the types, in documents of all projects: each document of a type once, or each month and column of it.</summary>
     /// <remarks>
-    /// ⛔ FORCE ORDER keeps the cells of the types first: else the server went through every live row and looked for a cell of each, also with true statistics
-    /// (a million pages for 50 cells beside 200 000 rows). How the rows of those cells are read is left to the server, unlike for one permit: a type may have most
-    /// cells of a month, and a search for each of 100 000 was 307 000 pages instead of 2 000 and 1.5 times the processor. The hint keeps the order
-    /// of the joins, so the types stand in FROM: in WHERE they might be looked at last. It is for a whole statement: nothing may be added to this one.
+    /// ⛔ One command, but the cells are put aside first, and their number says how their rows are read; the server cannot be asked to choose, as it may take
+    /// <c>doc.TableRow</c> for a small table. Few cells: each row is sought by its key, whatever the month holds. Left to the server, 50 cells beside 200 000 rows
+    /// were a million pages, and with the order of the joins kept still a reading of the whole month. Many cells: the server may read the month once, as a search
+    /// for each of 100 000 was 307 000 pages instead of 2 000. The permits of the types are put aside too, for the server to know how many there are.
     /// </remarks>
     private Task<List<Use>> CellPlacesOfTypesAsync(List<int> types, bool withPlaces, CancellationToken ct)
-        => db.Database.SqlQuery<Use>($"""
-            SELECT DISTINCT CAST(0 AS bigint) AS Owner, e.RegistryDefId AS TypeOwner, i.DocumentId AS Document,
-                   CASE WHEN {withPlaces} = 1 THEN c.PeriodKey ELSE 0 END AS Period, CASE WHEN {withPlaces} = 1 THEN c.ColumnDefId ELSE 0 END AS [Column]
+    {
+        FormattableString sql = $"""
+            SET NOCOUNT ON;
+            SELECT e.Id, e.RegistryDefId INTO #permits
               FROM OPENJSON({System.Text.Json.JsonSerializer.Serialize(types)}) WITH (Id int '$') AS t
-              JOIN dic.RegistryEntry AS e ON e.RegistryDefId = t.Id AND e.IsDeleted = 0
-              JOIN doc.CellValue AS c ON c.ValueRegistryEntryId = e.Id AND c.ValueRegistryEntryId IS NOT NULL
-              JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId AND r.IsDeleted = 0
-              JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
-            OPTION (FORCE ORDER)
-            """).ToListAsync(ct);
+              JOIN dic.RegistryEntry AS e ON e.RegistryDefId = t.Id AND e.IsDeleted = 0;
+            SELECT e.RegistryDefId, c.PeriodKey, c.TableRowId, c.ColumnDefId INTO #cells
+              FROM #permits AS e
+              JOIN doc.CellValue AS c ON c.ValueRegistryEntryId = e.Id AND c.ValueRegistryEntryId IS NOT NULL;
+            IF @@ROWCOUNT <= {CellsSoughtOneByOne}
+                SELECT DISTINCT CAST(0 AS bigint) AS Owner, c.RegistryDefId AS TypeOwner, i.DocumentId AS Document,
+                       CASE WHEN {withPlaces} = 1 THEN c.PeriodKey ELSE 0 END AS Period, CASE WHEN {withPlaces} = 1 THEN c.ColumnDefId ELSE 0 END AS [Column]
+                  FROM #cells AS c
+                  JOIN doc.TableRow AS r WITH (FORCESEEK (PK_TableRow (PeriodKey, Id))) ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId AND r.IsDeleted = 0
+                  JOIN doc.TableInstance AS i WITH (FORCESEEK (PK_TableInstance (PeriodKey, Id))) ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId;
+            ELSE
+                SELECT DISTINCT CAST(0 AS bigint) AS Owner, c.RegistryDefId AS TypeOwner, i.DocumentId AS Document,
+                       CASE WHEN {withPlaces} = 1 THEN c.PeriodKey ELSE 0 END AS Period, CASE WHEN {withPlaces} = 1 THEN c.ColumnDefId ELSE 0 END AS [Column]
+                  FROM #cells AS c
+                  JOIN doc.TableRow AS r ON r.PeriodKey = c.PeriodKey AND r.Id = c.TableRowId AND r.IsDeleted = 0
+                  JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
+                OPTION (FORCE ORDER);
+            """;
+        return db.Database.SqlQuery<Use>(sql).ToListAsync(ct);
+    }
+
+    /// <summary>Up to so many cells of the types their rows are sought one by one: about 0.1 s of processor.</summary>
+    private const int CellsSoughtOneByOne = 10_000;
 
     /// <inheritdoc />
     public async Task<PermitPlaces> FindPlacesAsync(

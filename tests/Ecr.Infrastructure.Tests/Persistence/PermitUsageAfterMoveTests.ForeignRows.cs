@@ -68,15 +68,18 @@ public sealed partial class PermitUsageAfterMoveTests
         }
     }
 
-    /// <summary>The cells of a type are found by the type: those of another type are not followed to their rows one by one.</summary>
+    /// <summary>
+    /// The cells of a type are found by the type: those of another type are not followed to their rows. The rows of few cells are sought one by one, and for many
+    /// cells the server may read the month once.
+    /// </summary>
     [Theory]
-    [InlineData(false)]
-    [InlineData(true)]
+    [InlineData(50, false)]
+    [InlineData(50, true)]
+    [InlineData(12_000, false)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task The_cells_of_another_type_are_not_followed_to_their_rows(bool rowsAreSaidToBeFew)
+    public async Task The_cells_of_another_type_are_not_followed_to_their_rows(int own, bool rowsAreSaidToBeFew)
     {
-        const int own = 50;
         const int others = 20_000;
         var world = await CostWorldAsync(1, oldVersions: 1);
         var other = await PermitsAsync(1);
@@ -106,8 +109,14 @@ public sealed partial class PermitUsageAfterMoveTests
             var shown = string.Join(Environment.NewLine, pages.Select(q => $"{q.Name}: {q.Pages} pages beside {others} cells of another type"));
             output.WriteLine(shown);
             Assert.Equal(2, pages.Count);
+            await using (var db = sql.CreateContext())
+            {
+                var places = (await new PermitStore(db).FindTypePlacesAsync([world.RegistryId], [foreign.ProjectId], default)).Places;
+                Assert.Equal(foreign.DocumentId, Assert.Single(places).DocumentId);
+            }
 
-            // The server may read the whole index by entry and the rows of the month once, tens of rows a page; a search for each is two pages a cell or more.
+
+            // A search for each cell of another type, or for each of many own cells, is two pages a cell or more; the month read once has tens of rows a page.
             Assert.True(pages.All(q => q.Pages < others / 10), shown);
         }
         finally
