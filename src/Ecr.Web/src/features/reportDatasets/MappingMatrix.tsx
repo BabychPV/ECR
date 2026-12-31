@@ -14,6 +14,7 @@ import {
   type DatasetMapSpec,
   type DatasetSpec,
 } from './draftModel';
+import { baseTitle } from './sourceBase';
 import { copyText, liveCells, pasteResult, rectangle, sameCell, toggleCell, type MapChange } from './matrixSelection';
 import { createValueStore, useStoreValue, type ValueStore } from './valueStore';
 import { lazyPart } from '@/shared/ui/lazyPart';
@@ -35,7 +36,8 @@ export function sourceTitle(spec: DatasetSpec, ordinal: number): string {
     return String(ordinal);
   }
 
-  const fallback = source.shape === 'CalcSubject' ? (source.calcSubjectCode ?? '') : `${source.templateCode}.${source.tableCode}`;
+  const fallback =
+    baseTitle(source) ?? (source.shape === 'CalcSubject' ? (source.calcSubjectCode ?? '') : `${source.templateCode}.${source.tableCode}`);
   const label = source.label !== null && source.label.length > 0 ? source.label : fallback;
   return `${String(ordinal)}. ${label}`;
 }

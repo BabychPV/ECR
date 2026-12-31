@@ -141,8 +141,8 @@ public sealed class ReportDatasetCalcSubjectSourceTests : IAsyncLifetime
         var draft = await new ReportDatasetStore(db).GetDraftAsync(id, default);
         var generator = new ReportDatasetViewGenerator(db);
 
-        var project1 = await generator.PreviewAsync(draft!.RevisionId, projectId: 1, null, null, null, top: 100, default);
-        var project2 = await generator.PreviewAsync(draft.RevisionId, projectId: 2, null, null, null, top: 100, default);
+        var project1 = await generator.PreviewAsync(draft!.RevisionId, null, projectId: 1, null, null, null, top: 100, default);
+        var project2 = await generator.PreviewAsync(draft.RevisionId, null, projectId: 2, null, null, null, top: 100, default);
 
         // Чотири рядки без проєкту + рядок проєкту 2: проєкт 1 бачить чотири, проєкт 2 — пʼять.
         Assert.Equal((4, 5), (project1.Rows.Count, project2.Rows.Count));

@@ -258,6 +258,8 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
     [InlineData("doc.Document", "IX_Document_Template", "TemplateId,ProjectId", "")]
     [InlineData("doc.DocumentSheet", "IX_DocumentSheet_Document", "DocumentId", "")]
     [InlineData("ext.RowWindowValue", "IX_RowWindowValue_Map", "RowWindowMapId", "")]
+    [InlineData("ext.RowWindowValue", "IX_RowWindowValue_Instance", "PeriodKey,TableInstanceId", "")]
+    [InlineData("doc.PermitSegment", "IX_PermitSegment_Entry", "RegistryEntryId", "")]
     [InlineData("wf.ApprovalState", "IX_ApprovalState_NotApproved", "DocumentId,PeriodKey,SheetDefId", "([Status] IN ((0), (1), (3)))")]
     [InlineData("wf.ApprovalState", "IX_ApprovalState_WithoutBindings", "SheetDefId,DocumentId,PeriodKey", "([Status]=(2) AND [ApprovedBindingSetId] IS NULL)")]
     [InlineData("calc.CalculationRun", "IX_CalculationRun_CurrentMonth", "PeriodKey,ProjectId,DocumentId,CalcSubjectId", "([Status]='Current')")]

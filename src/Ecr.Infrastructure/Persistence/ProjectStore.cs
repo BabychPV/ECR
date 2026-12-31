@@ -161,6 +161,10 @@ public sealed class ProjectStore(
                  DELETE FROM doc.ProjectTemplateVersion WHERE ProjectId = {projectId};
                  DELETE FROM doc.ProjectTemplate WHERE ProjectId = {projectId};
                  DELETE FROM doc.ProjectWindowChange WHERE ProjectId = {projectId};
+                 DELETE d FROM doc.OwnerStandInDocument d
+                   JOIN doc.OwnerStandIn s ON s.Id = d.StandInId
+                  WHERE s.ProjectId = {projectId};
+                 DELETE FROM doc.OwnerStandIn WHERE ProjectId = {projectId};
                  DELETE FROM calc.CalcSubjectProjectFilter WHERE ProjectId = {projectId};
                  DELETE FROM calc.CalcSubjectProject WHERE ProjectId = {projectId};
                  DELETE FROM calc.CalcSubjectSourceProject WHERE ProjectId = {projectId};

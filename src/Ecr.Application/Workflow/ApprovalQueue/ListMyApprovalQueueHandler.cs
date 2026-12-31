@@ -280,11 +280,12 @@ public sealed class ListMyApprovalQueueHandler(
                 profile.RoleGrantsApplyIn(project.ProjectId, row.DocumentOwnerUserId) ? 0L : row.DocumentId);
             if (grants is not null)
             {
-                scope = DocumentReadScope.ForParticipant(profile, project.ProjectId, snapshot, grants, row.DocumentOwnerUserId);
+                scope = DocumentReadScope.ForParticipant(profile, project.ProjectId, snapshot, grants, row.DocumentOwnerUserId, row.DocumentId);
             }
             else if (!scopes.TryGetValue(cacheKey, out scope))
             {
-                scope = DocumentReadScope.For(profile, project.ProjectId, snapshot, row.DocumentOwnerUserId);
+                // Shared by the documents of one key above, so no single document is named.
+                scope = DocumentReadScope.For(profile, project.ProjectId, snapshot, row.DocumentOwnerUserId, documentId: null);
                 scopes[cacheKey] = scope;
             }
 
@@ -327,6 +328,7 @@ public sealed class ListMyApprovalQueueHandler(
             SheetCode = sheet.Code,
             Period = period,
             DocumentOwnerUserId = row.DocumentOwnerUserId,
+            DocumentId = row.DocumentId,
 
             // ✎ D-444 (AN-131): рівень надання на аркуш — ТА САМА формула, що в `WithParticipationAsync` служби
             // (`DocumentParticipation.LevelAt`, таблиця = null: надання на таблицю аркуша не погоджує). Роль кроку

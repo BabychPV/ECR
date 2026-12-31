@@ -372,7 +372,7 @@ public sealed class GetCampaignDocumentsHandler(
             .Where(d => PermissionCheck.IsGrantedIn(profile, ListDocumentsHandler.Permission, d.Fact.ProjectId))
             .ToList();
         var open = permitted
-            .Where(d => profile.SeesDocument(d.Fact.ProjectId, d.Fact.OwnerUserId))
+            .Where(d => profile.SeesDocument(d.Fact.ProjectId, d.Fact.OwnerUserId, d.Fact.DocumentId))
             .Select(d => d.Fact.DocumentId)
             .ToHashSet();
 

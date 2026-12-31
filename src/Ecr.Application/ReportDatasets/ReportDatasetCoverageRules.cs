@@ -70,6 +70,12 @@ public static class ReportDatasetCoverageRules
             var source = sources[i];
             var ordinal = i + 1;
 
+            // F399: a permit, a registry or the gas composition has no versions of a template.
+            if (ReportDatasetBaseRules.IsBase(source))
+            {
+                continue;
+            }
+
             // Потік розрахунку — не таблиця шаблону: історії версій немає, звіряються колонки вʼюхи потоку з конфігурацією.
             if (source.Shape == Domain.Entities.ReportDatasets.ReportDatasetSourceShape.CalcSubject)
             {

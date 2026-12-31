@@ -226,6 +226,15 @@ public interface IAccessDecisionService
     /// <remarks>⛔ Заборону проєкту не враховує: це робить викликач (<see cref="AccessProfile.DeniesProject"/>).</remarks>
     public Task<bool> ParticipatesAsync(AccessProfile profile, long documentId, CancellationToken ct);
 
+    /// <summary>
+    /// Whether the person works in the document in place of its owner today (<see cref="AccessProfile.StandInFor"/>), for a caller that does
+    /// not know the owner. For a person without such entries - no, without the database.
+    /// </summary>
+    /// <param name="profile">Rights of the person.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<bool> StandsInAsync(AccessProfile profile, long documentId, CancellationToken ct);
+
     /// <summary>Of the documents, those where <see cref="ParticipatesAsync"/> says yes.</summary>
     /// <param name="profile">Rights of the person.</param>
     /// <param name="documentIds">Documents.</param>

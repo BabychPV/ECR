@@ -1259,7 +1259,7 @@ SELECT v._RowKey, v.[VALUE]
 | `_ProjectId`, `_ProjectCode`, `_DocumentId`, `_DocumentKey` | проєкт і документ рядка |
 | `_PeriodKey` | період `РРРРММ`. **Фільтруйте завжди**: за ним SQL Server відсікає партиції гарячих даних і сегменти архіву. Останні дві цифри — номер періоду в році, а не завжди місяць: у проєкті кварталів `202602` — це квітень-червень. Так само `[Month]` у `rpt.v_CalculationRowStatus`. Календарний місяць — `MONTH(PeriodStart)` з `doc.Period` за `ProjectId` і `PeriodKey` |
 | `_Status` | стан подання аркуша: 0 Draft, 1 Submitted, 2 Approved, 3 Rejected. Вʼюха не фільтрує — звіт регулятору обирає `_Status = 2` сам (`D-380`) |
-| `_RowId`, `_RowKey`, `_RowOrdinal` | рядок таблиці |
+| `_RowId`, `_RowKey`, `_RowOrdinal` | рядок таблиці; у рядку, що починається з дозволу, `_RowId` – Id запису дозволу, решта порожні |
 | `_TemplateVersion` | версія шаблону, якій належить САМЕ ЦЕЙ рядок (один проєкт може мати періоди різних версій) |
 | `_SheetCopyOrdinal`, `_SheetDisplayName` | копії аркушів: 1 — оригінал, 2… — копії; звіт «лише оригінал» фільтрує `_SheetCopyOrdinal = 1` |
 | `<Код>_Text` | для колонок `Formula`/`Calculated` — рядковий результат обчислення |

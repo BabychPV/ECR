@@ -614,7 +614,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
         }
 
         await using var context = _sql.CreateContext();
-        var preview = await new ReportDatasetViewGenerator(context).PreviewAsync(revision, project, null, null, null, 3, default);
+        var preview = await new ReportDatasetViewGenerator(context).PreviewAsync(revision, null, project, null, null, null, 3, default);
         var at = preview.Columns.ToList();
         Assert.Equal(
             [(doc, "R1"), (doc, "R2"), (second, "R1")],
@@ -1162,7 +1162,7 @@ public sealed class ReportViewWideTableTests(WideTableDatabase database) : IClas
     private async Task<List<Dictionary<string, object?>>> PreviewRowsAsync(int revision, long document)
     {
         await using var db = _sql.CreateContext();
-        var preview = await new ReportDatasetViewGenerator(db).PreviewAsync(revision, await ProjectOfAsync(document), null, null, null, 100, default);
+        var preview = await new ReportDatasetViewGenerator(db).PreviewAsync(revision, null, await ProjectOfAsync(document), null, null, null, 100, default);
         return [.. preview.Rows.Select(r => preview.Columns.Select((name, i) => (name, r[i])).ToDictionary(x => x.name, x => x.Item2, StringComparer.Ordinal))];
     }
 

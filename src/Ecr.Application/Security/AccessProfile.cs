@@ -159,14 +159,16 @@ public sealed class AccessProfile
     /// </summary>
     /// <param name="projectId">Проєкт документа.</param>
     /// <param name="ownerUserId">Власник документа; <c>null</c> — невідомий (у режимі власника — закрито).</param>
+    /// <param name="documentId">The document itself; <c>null</c> - not known. A right given for single documents is asked by it.</param>
     /// <remarks>
     /// ✎ P-1201-LIMITS (R3): чужого документа роль заступника чи супервізора, звужена аркушами чи періодами, тут НЕ відкриває —
     /// для неї потрібен склад документа: <see cref="SeesWithinRoleScope"/> (аркуш області в складі) або
     /// <see cref="SeesDocumentAt"/> (рішення про конкретний аркуш і період). Викликач без цих фактів — закрито.
     /// </remarks>
-    public bool SeesDocument(int projectId, int? ownerUserId)
+    public bool SeesDocument(int projectId, int? ownerUserId, long? documentId)
         => SeesDocumentsOf(projectId)
-           || (IsOwnerScoped(projectId) && ownerUserId is { } owner && owner == UserId && MayOwnDocumentsIn(projectId));
+           || (IsOwnerScoped(projectId) && ownerUserId is { } owner && owner == UserId && MayOwnDocumentsIn(projectId))
+           || StandInFor(projectId, ownerUserId, documentId) is not null;
 
     /// <summary>
     /// ✎ P-1201-LIMITS (R3): чужий документ, який відкриває звужена роль заступника чи супервізора: у складі документа є хоч один
@@ -190,10 +192,11 @@ public sealed class AccessProfile
     /// </summary>
     /// <param name="projectId">Проєкт документа.</param>
     /// <param name="ownerUserId">Власник документа.</param>
+    /// <param name="documentId">The document itself; <c>null</c> - not known. A right given for single documents is asked by it.</param>
     /// <param name="sheetCode">Код аркуша рішення; <c>null</c> — невідомий (закрито).</param>
     /// <param name="period">Період рішення; <c>null</c> — невідомий (звуження періодами — закрито).</param>
-    public bool SeesDocumentAt(int projectId, int? ownerUserId, string? sheetCode, PeriodKey? period)
-        => SeesDocument(projectId, ownerUserId)
+    public bool SeesDocumentAt(int projectId, int? ownerUserId, long? documentId, string? sheetCode, PeriodKey? period)
+        => SeesDocument(projectId, ownerUserId, documentId)
            || (sheetCode is not null && DocumentRoleLayers(projectId).Any(l => l.AppliesTo(sheetCode, period)));
 
     /// <summary>
@@ -281,6 +284,41 @@ public sealed class AccessProfile
     /// заповнити» означало б Legacy, тобто ДОЗВІЛ у проєкті власника. Порожньо — усі проєкти Legacy.
     /// </remarks>
     public required IReadOnlySet<int> OwnerScopedProjectIds { get; init; }
+
+    /// <summary>
+    /// Entries in force today by which this person works in documents of other owners in their place. Put over the cached profile for
+    /// every request (<see cref="WithStandIns"/>); empty for everybody else.
+    /// </summary>
+    public IReadOnlyList<StandInRight> StandIns { get; private init; } = [];
+
+    /// <summary>
+    /// ⛔ The one question whether this person works in the document in place of its owner. No, where the owner does not decide, where the
+    /// owner or the document is not known, where a role of the person closes the project, and where the owner has no access to own
+    /// documents any more.
+    /// </summary>
+    /// <param name="projectId">Project of the document.</param>
+    /// <param name="ownerUserId">Owner of the document; <c>null</c> - not known.</param>
+    /// <param name="documentId">The document; <c>null</c> - not known.</param>
+    /// <returns>The entry; <c>null</c> - there is none.</returns>
+    public StandInRight? StandInFor(int projectId, int? ownerUserId, long? documentId)
+        => StandIns.Count == 0 || IsIntegrationWriter || !IsOwnerScoped(projectId) || DeniesProject(projectId)
+            ? null
+            : StandIns.FirstOrDefault(s => s.Covers(projectId, ownerUserId, documentId) && s.Owner.MayOwnDocumentsIn(projectId));
+
+    /// <summary>
+    /// The roles limited to sheets or periods that have a say in this document: those of the person and, where the person works in
+    /// place of the owner, those of the owner.
+    /// </summary>
+    /// <param name="projectId">Project of the document.</param>
+    /// <param name="ownerUserId">Owner of the document.</param>
+    /// <param name="documentId">The document.</param>
+    public IReadOnlyList<NarrowedAccess> NarrowedLayersFor(int projectId, int? ownerUserId, long? documentId)
+    {
+        IReadOnlyList<NarrowedAccess> own = Scoped.TryGetValue(projectId, out var scoped) ? scoped.Narrowed : [];
+        return StandInFor(projectId, ownerUserId, documentId)?.Owner.NarrowedLayersFor(projectId, ownerUserId, documentId) is { Count: > 0 } owners
+            ? [.. own, .. owners]
+            : own;
+    }
 
     /// <summary>Право «бачити всі документи проєкту» (діє лише в режимі власника; у Legacy нічого не змінює).</summary>
     public const string ViewAllPermission = "Document.ViewAll";
@@ -459,10 +497,24 @@ public sealed class AccessProfile
     /// </summary>
     /// <param name="projectId">Проєкт документа.</param>
     /// <param name="ownerUserId">Власник документа; <c>null</c> — невідомий.</param>
-    public GrantLevel FillLevelForDocument(int projectId, int? ownerUserId)
+    /// <param name="documentId">The document itself; <c>null</c> - not known. A right given for single documents is asked by it.</param>
+    public GrantLevel FillLevelForDocument(int projectId, int? ownerUserId, long? documentId)
     {
         var level = ProjectLevelForDocument(projectId, ownerUserId);
-        return level < GrantLevel.Submit && ActsAsDeputyIn(projectId) ? GrantLevel.Submit : level;
+        if (level < GrantLevel.Submit && ActsAsDeputyIn(projectId))
+        {
+            return GrantLevel.Submit;
+        }
+
+        // In place of the owner: what the owner may fill in as a whole, at most Submit.
+        if (level < GrantLevel.Submit
+            && StandInFor(projectId, ownerUserId, documentId)?.Owner.FillLevelForDocument(projectId, ownerUserId, documentId) is { } owners
+            && owners > level)
+        {
+            return owners > GrantLevel.Submit ? GrantLevel.Submit : owners;
+        }
+
+        return level;
     }
 
     /// <summary>
@@ -613,13 +665,29 @@ public sealed class AccessProfile
     public AccessProfile ForSourceValues()
         => Copy(CacheKey, HasDocumentParticipations, AdministeredProjectIds, BypassJournal, bringsSourceValues: true);
 
+    /// <summary>The same person with the entries by which they work in place of owners today; without entries - this profile.</summary>
+    /// <param name="standIns">Entries in force.</param>
+    /// <remarks>⛔ A new copy: the cached profile is shared by the requests of the person, and the entries are read for each.</remarks>
+    public AccessProfile WithStandIns(IReadOnlyList<StandInRight> standIns)
+    {
+        ArgumentNullException.ThrowIfNull(standIns);
+
+        return standIns.Count == 0 && StandIns.Count == 0
+            ? this
+            : Copy(
+                CacheKey + string.Concat(standIns.Select(s => string.Create(
+                    System.Globalization.CultureInfo.InvariantCulture, $"|in-place:{s.Id}.{s.Version}({s.Owner.CacheKey})"))),
+                HasDocumentParticipations, AdministeredProjectIds, BypassJournal, standIns: standIns);
+    }
+
     private AccessProfile Copy(
         string cacheKey,
         bool hasDocumentParticipations,
         IReadOnlySet<int> administered,
         AdminBypassJournal? journal,
         int? simulationActorUserId = null,
-        bool? bringsSourceValues = null)
+        bool? bringsSourceValues = null,
+        IReadOnlyList<StandInRight>? standIns = null)
         => new()
         {
             CacheKey = cacheKey,
@@ -640,16 +708,17 @@ public sealed class AccessProfile
             OwnerScopedProjectIds = OwnerScopedProjectIds,
             AdministeredProjectIds = administered,
             BypassJournal = journal,
+            StandIns = standIns ?? StandIns,
         };
 
     /// <summary>
     /// Той самий профіль БЕЗ ознаки учасника (D-443): межі «лише за ролями» для фільтрів переліку, що діють на
-    /// весь проєкт (межа одного документа-надання на інші документи проєкту не поширюється).
+    /// весь проєкт (межа одного документа-надання на інші документи проєкту не поширюється). Work in place of an owner is not a role either.
     /// </summary>
     public AccessProfile WithoutParticipations()
-        => !HasDocumentParticipations
+        => !HasDocumentParticipations && StandIns.Count == 0
             ? this
-            : Copy(CacheKey + "|roles-only", hasDocumentParticipations: false, AdministeredProjectIds, BypassJournal);
+            : Copy(CacheKey + "|roles-only", hasDocumentParticipations: false, AdministeredProjectIds, BypassJournal, standIns: []);
 
     /// <summary>Проєкти з забороною ролі на сам проєкт (D-443: надання учасника їх не відкриває).</summary>
     public IReadOnlyList<int> DeniedProjectIds()
@@ -764,7 +833,7 @@ public sealed class AccessProfile
         => Permissions.Contains(permissionCode)
            || Scoped.Values.Any(s => s.Permissions.Contains(permissionCode)
                                      || s.Narrowed.Any(l => l.Permissions.Contains(permissionCode)))
-           || (HasDocumentParticipations && DocumentParticipation.ImpliedPermissions.Contains(permissionCode));
+           || ((HasDocumentParticipations || StandIns.Count > 0) && DocumentParticipation.ImpliedPermissions.Contains(permissionCode));
 
     /// <summary>Ефективний рівень гранта на ресурс з урахуванням заборон.</summary>
     public GrantLevel LevelFor(ResourceKind kind, int resourceId)
