@@ -13,12 +13,11 @@ function isGone(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.status === 404 && error.problem.errorCode === 'ECR-REG-0404';
 }
 
-/** `true` — the record is deleted (the message says so): the form is closed and the list is read again, so the page no longer offers it. */
-export function useCloseIfGone(): (error: unknown, close: () => void) => boolean {
+/** `true` — the record is gone: the lists are read again, so the page no longer offers it. A form with typed values stays open (`GoneMeanwhile`). */
+export function useRereadIfGone(): (error: unknown) => boolean {
   const queryClient = useQueryClient();
-  return (error, close) => {
+  return (error) => {
     if (!isGone(error)) return false;
-    close();
     void queryClient.invalidateQueries({ queryKey: queryKeys.gasComposition.all() });
     return true;
   };

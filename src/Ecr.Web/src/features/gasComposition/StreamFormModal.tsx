@@ -4,7 +4,8 @@ import { useMutation } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
-import { isChangedMeanwhile, mergeTyped, useCloseIfGone, useRereadStream } from './changedMeanwhile';
+import { isChangedMeanwhile, mergeTyped, useRereadIfGone, useRereadStream } from './changedMeanwhile';
+import { GoneMeanwhile } from './GoneMeanwhile';
 import { createStream, streamNumber, updateStream, type GasChangeResult, type GasStreamDetail } from './api';
 
 interface Props {
@@ -64,7 +65,8 @@ function Form({ target, onClose, onSaved }: Props & { readonly target: GasStream
   const [existing, setExisting] = useState(target === 'new' ? undefined : target);
   const [storedNow, setStoredNow] = useState<readonly string[]>([]);
   const reread = useRereadStream();
-  const closeIfGone = useCloseIfGone();
+  const rereadIfGone = useRereadIfGone();
+  const [gone, setGone] = useState(false);
   const [name, setName] = useState(existing?.name ?? '');
   const [number, setNumber] = useState(streamNumber(existing?.number) ?? '');
   const [onshore, setOnshore] = useState(existing?.isOnshore ?? true);
@@ -93,7 +95,10 @@ function Form({ target, onClose, onSaved }: Props & { readonly target: GasStream
     onSuccess: onSaved,
     onError: async (error) => {
       showApiError(error);
-      if (closeIfGone(error, onClose)) return;
+      if (rereadIfGone(error)) {
+        setGone(true);
+        return;
+      }
       const now = existing !== undefined && isChangedMeanwhile(error) ? await reread(existing.id) : null;
       if (existing === undefined || now === null) return;
       const theirs = fieldsOf(now);
@@ -112,7 +117,7 @@ function Form({ target, onClose, onSaved }: Props & { readonly target: GasStream
     },
   });
 
-  const canSave = name.trim().length > 0 && !groupInvalid && !save.isPending;
+  const canSave = !gone && name.trim().length > 0 && !groupInvalid && !save.isPending;
   const saveLoading = usePendingLoading(save.isPending);
 
   return (
@@ -188,6 +193,7 @@ function Form({ target, onClose, onSaved }: Props & { readonly target: GasStream
             {t('gasComposition.changedMeanwhile', { values: storedNow.join('; ') })}
           </Alert>
         )}
+        <GoneMeanwhile shown={gone} />
         <Group justify="flex-end" mt="sm">
           <Button variant="default" onClick={onClose}>
             {t('common.cancel')}
