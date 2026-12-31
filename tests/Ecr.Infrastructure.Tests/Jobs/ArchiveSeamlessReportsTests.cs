@@ -260,7 +260,7 @@ public sealed class ArchiveSeamlessReportsTests(SqlServerFixture sql)
         var generator = new ReportDatasetViewGenerator(db);
         foreach (var (shape, revisionId) in kit.Datasets)
         {
-            var preview = await generator.PreviewAsync(revisionId, kit.ProjectId, null, null, null, top: 1000, default);
+            var preview = await generator.PreviewAsync(revisionId, null, kit.ProjectId, null, null, null, top: 1000, default);
             var key = "preview:" + shape;
             var flag = preview.Columns.ToList().FindIndex(c => Flags.Contains(c, StringComparer.Ordinal));
             var lines = new List<string>();

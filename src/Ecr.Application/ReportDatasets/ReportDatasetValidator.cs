@@ -613,9 +613,11 @@ public static class ReportDatasetValidator
 
             var columns = Columns(join.Alias, required: true);
             known[join.Alias] = columns;
-            if (isBase && joinSchemas is not null && joinSchemas.TryGetValue((ordinal, join.Alias), out var joined) && joined.NameShared)
+            if (joinSchemas is not null && joinSchemas.TryGetValue((ordinal, join.Alias), out var joined) && joined.NameShared)
             {
-                result.Add(ReportDatasetBaseRules.ViewShared(join.Target!.PermitType, ordinal));
+                // F421: a dataset that already works this way goes on being published, so there it is only a warning.
+                var shared = ReportDatasetBaseRules.ViewShared(join.Target!.PermitType, ordinal);
+                result.Add(isBase ? shared : shared with { Level = DatasetDiagnosticLevel.Warning });
             }
 
             if (join.Keys is null || join.Keys.Count == 0)
@@ -746,7 +748,7 @@ public static class ReportDatasetValidator
                 return schema.Columns.ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
             }
 
-            if (required && isBase)
+            if (required && (isBase || schema.ViewName.Length == 0))   // no name: not known to this reader
             {
                 result.Add(ReportDatasetBaseRules.JoinTargetMissing(ordinal, alias));
             }

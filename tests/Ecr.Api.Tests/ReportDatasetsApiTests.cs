@@ -406,7 +406,7 @@ public sealed partial class ReportDatasetsApiTests(SqlServerFixture sql)
     }
 
     /// <summary>
-    /// Приєднання крізь API: колонки вʼюхи приєднання, перевірка опису (вʼюху реєстру вона будує сама), кратність під
+    /// Приєднання крізь API: колонки вʼюхи приєднання, перевірка опису (вʼюхи реєстру вона не лишає), кратність під
     /// правом редагування, і опублікована вʼюха, що читає реєстр через шапку документа.
     /// </summary>
     [Fact]
@@ -431,8 +431,9 @@ public sealed partial class ReportDatasetsApiTests(SqlServerFixture sql)
             "CAST(N'Op' AS nvarchar(1000)) AS Operator;").ConfigureAwait(true);
 
         using var app = new EcrApiFactory(sql);
-        using var client = await SignedInAsync(app, Author).ConfigureAwait(true);
-        using var reader = await SignedInAsync(app, ["ReportDataset.View"]).ConfigureAwait(true);
+        using var client = await SignedInAsync(app, [.. Author, "Registry.View"]).ConfigureAwait(true);
+        using var reader = await SignedInAsync(app, ["ReportDataset.View", "Registry.View"]).ConfigureAwait(true);
+        using var narrow = await SignedInAsync(app, ["ReportDataset.View"]).ConfigureAwait(true);
         using var stranger = await SignedInAsync(app, ["Document.View"]).ConfigureAwait(true);
         var created = await CreateAsync(client, s, app).ConfigureAwait(true);
 
@@ -475,11 +476,11 @@ public sealed partial class ReportDatasetsApiTests(SqlServerFixture sql)
             },
         };
 
-        // Перевірка опису сама будує вʼюху реєстру, якої ще не було.
+        // F421: a check describes a registry without a view and leaves none; the view comes with the publication.
         Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM sys.views WHERE name = N'reg_{registry}'").ConfigureAwait(true));
         var check = await JsonAsync(await client.PostAsJsonAsync(At(created.DatasetId, "draft/validate"), joined).ConfigureAwait(true)).ConfigureAwait(true);
         Assert.True(check.GetProperty("canPublish").GetBoolean(), check.GetRawText());
-        Assert.Equal(1, await ScalarAsync($"SELECT COUNT(*) FROM sys.views WHERE name = N'reg_{registry}'").ConfigureAwait(true));
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM sys.views WHERE name = N'reg_{registry}'").ConfigureAwait(true));
 
         // Колонки приєднання: реєстр, шапка документа; неповна ціль — 422; без права — 403.
         var columns = await JsonAsync(
@@ -487,6 +488,10 @@ public sealed partial class ReportDatasetsApiTests(SqlServerFixture sql)
         Assert.Equal($"reg_{registry}", columns.GetProperty("viewName").GetString());
         Assert.True(columns.GetProperty("exists").GetBoolean());
         Assert.Contains(columns.GetProperty("columns").EnumerateArray(), c => c.GetProperty("name").GetString() == "Title");
+        // Without the right to the registry: the answer of one that does not exist.
+        var closed = await narrow.GetStringAsync(new Uri($"{Root}/join-columns?kind=Registry&code={registry}", UriKind.Relative)).ConfigureAwait(true);
+        Assert.Equal(await narrow.GetStringAsync(new Uri($"{Root}/join-columns?kind=Registry&code=NO_SUCH", UriKind.Relative)).ConfigureAwait(true), closed);
+        Assert.DoesNotContain(registry, closed, StringComparison.Ordinal);
         var header = await JsonAsync(
             await reader.GetAsync(new Uri($"{Root}/join-columns?code={s.Template}", UriKind.Relative)).ConfigureAwait(true)).ConfigureAwait(true);
         Assert.Equal($"hdr_{s.Template}", header.GetProperty("viewName").GetString());

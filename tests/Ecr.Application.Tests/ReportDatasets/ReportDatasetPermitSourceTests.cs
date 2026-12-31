@@ -34,7 +34,7 @@ public sealed class ReportDatasetPermitSourceTests
             .Returns(new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase) { ["TYPE_A"] = Registry });
         _views.DescribeJoinAsync(ReportDatasetJoinKind.PermitHeader, "TYPE_A", null, Arg.Any<CancellationToken>()).Returns(
             new DatasetSourceSchema("pt_TYPE_A", Exists: true, [new DatasetSourceColumn("Number", "nvarchar", ReportDatasetColumnKind.Text, false, false)]));
-        _views.PreviewAsync(50, 1, null, null, null, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new DatasetPreview([], []));
+        _views.PreviewAsync(50, Arg.Any<byte[]?>(), 1, null, null, null, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new DatasetPreview([], []));
     }
 
     [Theory]
@@ -73,10 +73,10 @@ public sealed class ReportDatasetPermitSourceTests
             }
 
             await _views.DidNotReceiveWithAnyArgs().DescribeJoinAsync(default, default!, default, default);
-            await _views.DidNotReceiveWithAnyArgs().PreviewAsync(default, default, default, default, default, default, default);
+            await _views.DidNotReceiveWithAnyArgs().PreviewAsync(default, default, default, default, default, default, default, default);
         }
 
-        await _views.DidNotReceiveWithAnyArgs().GenerateRegistryViewAsync(default!, default);
+
         await _views.DidNotReceiveWithAnyArgs().GenerateAsync(default, default);
     }
 

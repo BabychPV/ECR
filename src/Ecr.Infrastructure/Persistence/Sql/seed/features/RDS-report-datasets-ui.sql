@@ -205,7 +205,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'reportDatasets.joins.registry',                 N'en', N'Registry code', 1),
     (N'reportDatasets.joins.table',                    N'en', N'Table code', 1),
     (N'reportDatasets.joins.viewFound',                N'en', N'View {view}, columns: {count}', 1),
-    (N'reportDatasets.joins.viewMissing',              N'en', N'View {view} does not exist. Check the code; a permit type must be published.', 1),
+    (N'reportDatasets.joins.viewMissing',              N'en', N'There are no entries to join. Check the code, that the permit type is published, and that you may view the entries.', 1),
     (N'reportDatasets.joins.keys',                     N'en', N'Keys', 1),
     (N'reportDatasets.joins.noKeys',                   N'en', N'No keys yet. A join needs at least one.', 1),
     (N'reportDatasets.joins.keyFrom',                  N'en', N'Key taken from', 1),
@@ -684,8 +684,8 @@ SELECT v.[Key], v.Lang, v.Val
     (N'reportDatasets.joins.table',                    N'kz', N'Кесте коды'),
     (N'reportDatasets.joins.viewFound',                N'ru', N'Представление {view}, колонок: {count}'),
     (N'reportDatasets.joins.viewFound',                N'kz', N'{view} көрінісі, бағандар: {count}'),
-    (N'reportDatasets.joins.viewMissing',              N'ru', N'Представления {view} нет. Проверьте код; тип разрешения должен быть опубликован.'),
-    (N'reportDatasets.joins.viewMissing',              N'kz', N'{view} көрінісі жоқ. Кодты тексеріңіз; рұқсат түрі жариялануы керек.'),
+    (N'reportDatasets.joins.viewMissing',              N'ru', N'Присоединять нечего. Проверьте код, опубликован ли тип разрешения и можете ли вы просматривать эти записи.'),
+    (N'reportDatasets.joins.viewMissing',              N'kz', N'Қосатын жазба жоқ. Кодты, рұқсат түрінің жарияланғанын және бұл жазбаларды көре алатыныңызды тексеріңіз.'),
     (N'reportDatasets.joins.keys',                     N'ru', N'Ключи'),
     (N'reportDatasets.joins.keys',                     N'kz', N'Кілттер'),
     (N'reportDatasets.joins.noKeys',                   N'ru', N'Ключей пока нет. Присоединению нужен хотя бы один.'),
@@ -797,6 +797,15 @@ SELECT v.[Key], v.Lang, v.Val
     (N'reportDatasets.sources.addUnreadHint',          N'ru', N'Колонки таблицы, которые этот источник ещё не читает. Каждая станет колонкой набора с соответствием для этого источника; ячейки других источников останутся пустыми.'),
     (N'reportDatasets.sources.addUnreadHint',          N'kz', N'Осы дереккөз әлі оқымайтын кесте бағандары. Әрқайсысы осы дереккөзге сәйкестігі бар жиынтық бағанына айналады; басқа дереккөздердің ұяшықтары бос қалады.')
        ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+INSERT INTO #UiChanged ([Key], Lang, OldVal, NewVal)
+SELECT v.[Key], v.Lang, v.OldVal, v.NewVal
+  FROM (VALUES
+    (N'reportDatasets.joins.viewMissing', N'en', N'View {view} does not exist. Check the code; a permit type must be published.', N'There are no entries to join. Check the code, that the permit type is published, and that you may view the entries.'),
+    (N'reportDatasets.joins.viewMissing', N'ru', N'Представления {view} нет. Проверьте код; тип разрешения должен быть опубликован.', N'Присоединять нечего. Проверьте код, опубликован ли тип разрешения и можете ли вы просматривать эти записи.'),
+    (N'reportDatasets.joins.viewMissing', N'kz', N'{view} көрінісі жоқ. Кодты тексеріңіз; рұқсат түрі жариялануы керек.', N'Қосатын жазба жоқ. Кодты, рұқсат түрінің жарияланғанын және бұл жазбаларды көре алатыныңызды тексеріңіз.')
+       ) AS v ([Key], Lang, OldVal, NewVal)
 OPTION (RECOMPILE);
 GO
 -- RDS:report-datasets-ui ── кінець секції ──

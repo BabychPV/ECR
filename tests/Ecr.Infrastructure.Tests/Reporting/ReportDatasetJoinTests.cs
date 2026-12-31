@@ -220,7 +220,7 @@ public sealed class ReportDatasetJoinTests : IAsyncLifetime
 
         // Документ 10 — період 202601 (поза межею), документ 11 — 202602: лишаються рядки 3 і 4.
         Assert.Equal(
-            new DatasetJoinCardinality(2, 1, 1), await new ReportDatasetViewGenerator(db).CheckJoinAsync(revisionId, 1, "limits", default));
+            new DatasetJoinCardinality(2, 1, 1), await new ReportDatasetViewGenerator(db).CheckJoinAsync(revisionId, null, 1, "limits", default));
     }
 
     [Theory]
@@ -254,6 +254,112 @@ public sealed class ReportDatasetJoinTests : IAsyncLifetime
         Assert.Equal("Kept", result.Action);
         Assert.Contains(reason, result.Warning, StringComparison.Ordinal);
         Assert.Null(await DefinitionAsync("ds_Bad_" + problem));
+    }
+
+    /// <summary>
+    /// F421: the preview and the count of a draft read a registry that has no view and leave none; the publication makes it. A join from which no column is
+    /// taken makes none at all.
+    /// </summary>
+    [Fact]
+    public async Task A_registry_gets_its_view_when_the_dataset_is_published()
+    {
+        await ExecuteAsync("""
+            INSERT INTO cfg.RegistryDef (Code, NameL10n) VALUES (N'PLACES', N'{"en":"P"}'), (N'SPARE', N'{"en":"S"}');
+            DECLARE @r int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'PLACES');
+            INSERT INTO cfg.RegistryFieldDef (RegistryDefId, Code, NameL10n, DataType, Ordinal, RelationKind) VALUES (@r, N'Title', N'{"en":"T"}', 0, 1, 0);
+            INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, IsActive, IsDeleted, Ordinal, CreatedAt, CreatedByUserId)
+            VALUES (@r, N'NOx', N'{"en":"N"}', 1, 0, 0, SYSUTCDATETIME(), 0), (@r, N'SO2', N'{"en":"S"}', 1, 0, 1, SYSUTCDATETIME(), 0);
+            INSERT INTO dic.RegistryValue (RegistryEntryId, RegistryFieldDefId, ValueString)
+            SELECT e.Id, (SELECT Id FROM cfg.RegistryFieldDef WHERE RegistryDefId = @r), CONCAT(N'of ', e.Code) FROM dic.RegistryEntry AS e WHERE e.RegistryDefId = @r;
+            """);
+        const string Made = "SELECT COUNT(*) FROM sys.views WHERE name IN (N'reg_PLACES', N'reg_SPARE')";
+        var source = Source(
+            new DatasetJoinSpec("place", ReportDatasetJoinKind.Registry, new DatasetJoinTarget(Registry: "PLACES"), [new("Substance", "_EntryCode")]),
+            new DatasetJoinSpec("spare2", ReportDatasetJoinKind.Registry, new DatasetJoinTarget(Registry: "SPARE"), [new("Substance", "_EntryCode")])) with
+        {
+            Map = new Dictionary<string, DatasetMapSpec>
+            {
+                ["Vol"] = new(ReportDatasetMapKind.Column, Column: "Vol"),
+                ["SiteTitle"] = new(ReportDatasetMapKind.Column, Column: "Title", Join: "place"),
+            },
+        };
+        var id = await CreateAsync("Places", source);
+        await using var db = _sql.CreateContext();
+        var generator = new ReportDatasetViewGenerator(db);
+        var draft = (await new ReportDatasetStore(db).GetDraftAsync(id, default))!;
+
+        var preview = await generator.PreviewAsync(draft.RevisionId, draft.RowVersion, projectId: 1, null, null, null, top: 10, default);
+        Assert.Equal(["of NOx", "of SO2", "of NOx", null], preview.Rows.Select(r => r[preview.Columns.ToList().IndexOf("SiteTitle")]));
+        Assert.Equal(new DatasetJoinCardinality(4, 1, 0), await generator.CheckJoinAsync(draft.RevisionId, draft.RowVersion, 1, "place", default));
+        Assert.Equal(new DatasetJoinCardinality(4, 4, 0), await generator.CheckJoinAsync(draft.RevisionId, draft.RowVersion, 1, "spare2", default));
+        Assert.Equal(0, (await QueryAsync(Made))[0][0]);
+
+        await PublishAsync(id);
+        Assert.Equal("Created", (await GenerateAsync(id)).Action);
+        Assert.Equal(1, (await QueryAsync(Made))[0][0]);
+        Assert.Equal(
+            ["of NOx", "of SO2", "of NOx", null], (await QueryAsync("SELECT SiteTitle FROM rpt.ds_Places ORDER BY _RowId")).Select(r => r[0]));
+        Assert.Equal("Unchanged", (await GenerateAsync(id)).Action);
+    }
+
+    /// <summary>F421: the rows are read only of the version whose joins were allowed.</summary>
+    [Fact]
+    public async Task A_draft_changed_after_it_was_read_is_refused()
+    {
+        var id = await CreateAsync("Changed", Source(Permit, Limits, Site, HeaderPermit));
+        await using var db = _sql.CreateContext();
+        var draft = (await new ReportDatasetStore(db).GetDraftAsync(id, default))!;
+        await using (var other = _sql.CreateContext())
+        {
+            Assert.NotNull(await new ReportDatasetStore(other).SaveDraftAsync(id, draft.Spec, draft.RowVersion, Now, default));
+        }
+
+        var generator = new ReportDatasetViewGenerator(db);
+        Func<Task>[] reads =
+        [
+            () => generator.PreviewAsync(draft.RevisionId, draft.RowVersion, projectId: 1, null, null, null, top: 10, default),
+            () => generator.CheckJoinAsync(draft.RevisionId, draft.RowVersion, 1, "permit", default),
+            () => generator.PreviewAsync(-1, draft.RowVersion, projectId: 1, null, null, null, top: 10, default),
+        ];
+        foreach (var read in reads)
+        {
+            Assert.Equal("err.ECR-RDS-0409.draftChanged", (await Assert.ThrowsAsync<ConcurrencyConflictException>(read)).Details!["messageKey"]);
+        }
+
+        Assert.NotEmpty((await generator.PreviewAsync(draft.RevisionId, null, projectId: 1, null, null, null, top: 10, default)).Rows);
+    }
+
+    /// <summary>F421: a kind that is none of a join's, or a code that would name another view, is not read; a code is kept without the spaces around it.</summary>
+    [Theory]
+    [InlineData("\"kind\":0", "\"kind\":255")]
+    [InlineData("\"AIR\"", "\"AIR \"")]
+    [InlineData("\"AIR\"", "\"\\tAIR\"")]
+    public async Task A_kind_or_a_code_that_is_not_of_a_join_is_not_read(string kept, string stored)
+    {
+        await ExecuteAsync("""
+            CREATE VIEW rpt.hdr_AIR AS SELECT * FROM rpt.pt_AIR;
+            GO
+            CREATE VIEW rpt.pt_AIR_ AS SELECT * FROM rpt.pt_AIR;
+            GO
+            CREATE VIEW rpt.pt__AIR AS SELECT * FROM rpt.pt_AIR;
+            """);
+        var join = Permit with { Target = new DatasetJoinTarget(PermitType: " AIR\t") };
+        var id = await CreateAsync("Strange", Source(join) with
+        {
+            Map = new Dictionary<string, DatasetMapSpec> { ["PermitNo"] = new(ReportDatasetMapKind.Column, Column: "Permit_Number", Join: "permit") },
+        });
+        await using var db = _sql.CreateContext();
+        var draft = (await new ReportDatasetStore(db).GetDraftAsync(id, default))!;
+        Assert.Equal("AIR", draft.Spec.Sources[0].Joins![0].Target.PermitType);
+        var generator = new ReportDatasetViewGenerator(db);
+        Assert.NotEmpty((await generator.PreviewAsync(draft.RevisionId, draft.RowVersion, projectId: 1, null, null, null, top: 10, default)).Rows);
+
+        await ExecuteAsync(
+            $"UPDATE cfg.ReportDatasetSource SET JoinsJson = REPLACE(JoinsJson, N'{kept}', N'{stored}') WHERE RevisionId = {draft.RevisionId} AND CHARINDEX(N'{kept}', JoinsJson) > 0;");
+
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => generator.PreviewAsync(draft.RevisionId, null, projectId: 1, null, null, null, top: 10, default));
+        Assert.Contains("a join has no alias or no target", (string)refusal.Details!["reason"]!, StringComparison.Ordinal);
     }
 
     [Fact]
@@ -356,7 +462,7 @@ public sealed class ReportDatasetJoinTests : IAsyncLifetime
     private async Task<DatasetJoinCardinality> CheckAsync(int revisionId, string alias)
     {
         await using var db = _sql.CreateContext();
-        return await new ReportDatasetViewGenerator(db).CheckJoinAsync(revisionId, 1, alias, default);
+        return await new ReportDatasetViewGenerator(db).CheckJoinAsync(revisionId, null, 1, alias, default);
     }
 
     private async Task<string?> DefinitionAsync(string view)

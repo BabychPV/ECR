@@ -289,6 +289,7 @@ public interface IReportDatasetViewGenerator
 
     /// <summary>
     /// Колонки вʼюхи приєднання (<c>rpt.usp_DescribeDatasetJoin</c>): шапка чи таблиця дозволу, реєстр, шапка документа.
+    /// A registry without a view is described as well; the view itself is created when a dataset that joins it is published.
     /// </summary>
     /// <param name="kind">Вид приєднання; <c>null</c> — шапка документа шаблону <paramref name="code"/>.</param>
     /// <param name="code">Код типу дозволу, реєстру або шаблону.</param>
@@ -300,19 +301,13 @@ public interface IReportDatasetViewGenerator
     /// Кратність приєднання одного джерела редакції (<c>rpt.usp_CheckDatasetJoin</c>). ⚠ Читає дані джерела: на вимогу.
     /// </summary>
     /// <param name="revisionId">Редакція (чернетка теж).</param>
+    /// <param name="rowVersion">The version the caller has read and allowed; <c>null</c> - whatever is there.</param>
     /// <param name="sourceOrdinal">Номер джерела з 1.</param>
     /// <param name="alias">Псевдонім приєднання.</param>
     /// <param name="ct">Скасування.</param>
+    /// <exception cref="Errors.ConcurrencyConflictException">The revision is not of that version any more.</exception>
     /// <exception cref="Errors.BusinessRuleException">Опис редакції не збирається або приєднання в ній немає.</exception>
-    public Task<DatasetJoinCardinality> CheckJoinAsync(int revisionId, int sourceOrdinal, string alias, CancellationToken ct);
-
-    /// <summary>
-    /// Будує вʼюху одного звичайного реєстру <c>rpt.reg_&lt;Код&gt;</c> за його кодом: набір приєднує реєстр, вʼюхи якого
-    /// ще немає. Невідомий код — порожній результат.
-    /// </summary>
-    /// <param name="registryCode">Код реєстру.</param>
-    /// <param name="ct">Скасування.</param>
-    public Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewAsync(string registryCode, CancellationToken ct);
+    public Task<DatasetJoinCardinality> CheckJoinAsync(int revisionId, byte[]? rowVersion, int sourceOrdinal, string alias, CancellationToken ct);
 
     /// <summary>Стан вʼюх усіх діючих наборів з опублікованою редакцією.</summary>
     /// <param name="ct">Скасування.</param>
@@ -359,7 +354,8 @@ public interface IReportDatasetViewGenerator
     public Task<DatasetRangeCheck> LastRangeCheckAsync(int datasetId, CancellationToken ct);
 
     /// <summary>Перші рядки редакції (чернетки теж) для одного проєкту.</summary>
+    /// <exception cref="Errors.ConcurrencyConflictException">The revision is not of the version the caller has read (<c>rowVersion</c>).</exception>
     /// <exception cref="Errors.BusinessRuleException">Опис редакції не збирається у вʼюху.</exception>
     public Task<DatasetPreview> PreviewAsync(
-        int revisionId, int projectId, int? periodFrom, int? periodTo, int? sourceOrdinal, int top, CancellationToken ct);
+        int revisionId, byte[]? rowVersion, int projectId, int? periodFrom, int? periodTo, int? sourceOrdinal, int top, CancellationToken ct);
 }

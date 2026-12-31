@@ -120,7 +120,7 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
         // Months chosen in the preview do not hide rows that have none.
         await using var db = _sql.CreateContext();
         var revision = (await new ReportDatasetStore(db).GetPublishedAsync(id, default))!.RevisionId;
-        var preview = await new ReportDatasetViewGenerator(db).PreviewAsync(revision, projectId: 1, 202601, 202603, null, top: 100, default);
+        var preview = await new ReportDatasetViewGenerator(db).PreviewAsync(revision, null, projectId: 1, 202601, 202603, null, top: 100, default);
         var at = Columns.Split(", ").Select(c => preview.Columns.ToList().IndexOf(c)).ToArray();
         Assert.Equal(
             rows.Select(Line), preview.Rows.Select(r => Line([.. at.Select(i => r[i])])).Order(StringComparer.Ordinal));
@@ -192,11 +192,11 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
         var id = (await store.CreateAsync(Spec("JSpaces", With(ReportDatasetJoinKind.PermitHeader, " TWO ")), Now, default))!.Value;
         var draft = (await store.GetDraftAsync(id, default))!;
         Assert.Equal("TWO", draft.Spec.Sources[0].Joins![0].Target.PermitType);
-        var preview = await new ReportDatasetViewGenerator(context).PreviewAsync(draft.RevisionId, projectId: 1, null, null, null, top: 10, default);
+        var preview = await new ReportDatasetViewGenerator(context).PreviewAsync(draft.RevisionId, null, projectId: 1, null, null, null, top: 10, default);
         Assert.Equal("No'other", Assert.Single(preview.Rows)[preview.Columns.ToList().IndexOf("Number")]);
         await ExecuteAsync($"UPDATE cfg.ReportDatasetSource SET JoinsJson = REPLACE(JoinsJson, N'\"TWO\"', N'\"TWO \"') WHERE RevisionId = {draft.RevisionId};");
         var refusal = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => new ReportDatasetViewGenerator(context).PreviewAsync(draft.RevisionId, projectId: 1, null, null, null, top: 10, default));
+            () => new ReportDatasetViewGenerator(context).PreviewAsync(draft.RevisionId, null, projectId: 1, null, null, null, top: 10, default));
         Assert.Contains("join other", (string)refusal.Details!["reason"]!, StringComparison.Ordinal);
     }
 
@@ -253,7 +253,7 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
         var id = (await store.CreateAsync(spec, Now, default))!.Value;
         var revision = (await store.GetDraftAsync(id, default))!.RevisionId;
 
-        var preview = await new ReportDatasetViewGenerator(db).PreviewAsync(revision, projectId: 1, 202601, 202603, null, top: 100, default);
+        var preview = await new ReportDatasetViewGenerator(db).PreviewAsync(revision, null, projectId: 1, 202601, 202603, null, top: 100, default);
 
         var (code, number) = (preview.Columns.ToList().IndexOf("Code"), preview.Columns.ToList().IndexOf("Number"));
         Assert.Equal(
@@ -313,7 +313,7 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
 
         foreach (var top in new[] { 4, 6, 100 })
         {
-            var page = await new ReportDatasetViewGenerator(db).PreviewAsync(draft.RevisionId, projectId: 1, null, null, null, top, default);
+            var page = await new ReportDatasetViewGenerator(db).PreviewAsync(draft.RevisionId, null, projectId: 1, null, null, null, top, default);
             var (code, row) = (page.Columns.ToList().IndexOf("Code"), page.Columns.ToList().IndexOf("_RowId"));
             Assert.Equal(
                 ["row1|99", "row2|98", "row3|97", .. entries.Take(top - 3)],
@@ -333,7 +333,7 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
         var id = (await store.CreateAsync(Spec(code, source), Now, default))!.Value;
         var draft = (await store.GetDraftAsync(id, default))!;
         var refusal = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => new ReportDatasetViewGenerator(db).PreviewAsync(draft.RevisionId, projectId: 1, null, null, null, top: 10, default));
+            () => new ReportDatasetViewGenerator(db).PreviewAsync(draft.RevisionId, null, projectId: 1, null, null, null, top: 10, default));
         Assert.Contains(said, (string)refusal.Details!["reason"]!, StringComparison.Ordinal);
     }
 

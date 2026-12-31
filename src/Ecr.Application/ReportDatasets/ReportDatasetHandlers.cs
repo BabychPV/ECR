@@ -311,8 +311,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
 
                 joinSchemas[(i + 1, join.Alias)] = notKnown.Contains((i + 1, join.Alias))
                     ? new DatasetSourceSchema(string.Empty, Exists: false, [])
-                    : await Cached(join.Kind, ReportDatasetBaseRules.IsBase(s) ? code.Trim() : code, ReportDatasetBaseRules.IsBase(s) ? table?.Trim() : table)
-                        .ConfigureAwait(false);
+                    : await Cached(join.Kind, code.Trim(), table?.Trim()).ConfigureAwait(false);
             }
         }
 
@@ -324,7 +323,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
         {
             if (!knownJoins.TryGetValue((kind, code, table), out var schema))
             {
-                schema = await DescribeJoinAsync(kind, code, table, ct).ConfigureAwait(false);
+                schema = await views.DescribeJoinAsync(kind, code, table, ct).ConfigureAwait(false);
                 knownJoins[(kind, code, table)] = schema;
             }
 
@@ -339,8 +338,8 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
             .Select(x => ReportDatasetBaseRules.NotBuilt(x.Ordinal));
 
     /// <summary>
-    /// What a source with a base starts from or joins that is not known to this reader (<c>null</c> - the base itself, otherwise the alias of the join): the rule of
-    /// the registries it is kept in. The joined types are checked like the base.
+    /// What a source starts from or joins that is not known to this reader (<c>null</c> - the base itself, otherwise the alias of the join): the rule of the
+    /// registries it is kept in. The joined types are checked like the base; the tables of the source's own template are not asked for here.
     /// </summary>
     private static async Task<HashSet<(int Ordinal, string? Alias)>> UnknownTargetsAsync(
         IReportDatasetStore store, ReportDatasetSpec spec, AccessProfile profile, CancellationToken ct)
@@ -348,7 +347,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
         var types = new List<(int Ordinal, string? Alias, string Type, string? Table)>();
         var registries = new List<(int Ordinal, string? Alias, string Code)>();
         var refused = new List<(int Ordinal, string? Alias)>();
-        foreach (var (source, ordinal) in (spec.Sources ?? []).Select((s, i) => (s, i + 1)).Where(x => ReportDatasetBaseRules.IsBase(x.s)))
+        foreach (var (source, ordinal) in (spec.Sources ?? []).Select((s, i) => (s, i + 1)))
         {
             if (source.Shape == ReportDatasetSourceShape.Permit && !string.IsNullOrWhiteSpace(source.Base?.PermitType))
             {
@@ -370,6 +369,8 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
                         break;
                     case ReportDatasetJoinKind.Registry when !string.IsNullOrWhiteSpace(join.Alias) && !string.IsNullOrEmpty(target?.Registry):
                         registries.Add((ordinal, join.Alias, target.Registry));
+                        break;
+                    case ReportDatasetJoinKind.TemplateTable when !ReportDatasetBaseRules.IsBase(source):
                         break;
                     default:
                         refused.Add((ordinal, join.Alias ?? string.Empty));
@@ -416,6 +417,16 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
         }
     }
 
+    /// <summary>Whether a permit type, its table or a registry is known to this reader, by the rule of the joins.</summary>
+    internal static async Task<bool> IsKnownAsync(
+        IReportDatasetStore store, ReportDatasetJoinKind kind, string code, string? table, AccessProfile profile, CancellationToken ct)
+    {
+        var join = new DatasetJoinSpec("j", kind, new DatasetJoinTarget(PermitType: code, Table: table, Registry: code), []);
+        var source = new DatasetSourceSpec(null, string.Empty, string.Empty, string.Empty, ReportDatasetSourceShape.Wide, null, null, null, null, null, null!, [join]);
+        var spec = new ReportDatasetSpec(ReportDatasetSpec.CurrentSchema, string.Empty, new Dictionary<string, string>(), null, null, [], [source]);
+        return (await UnknownTargetsAsync(store, spec, profile, ct).ConfigureAwait(false)).Count == 0;
+    }
+
     /// <summary>Refuses to read the rows of a description with such a source.</summary>
     internal static void RequireBuilt(ReportDatasetSpec spec)
     {
@@ -433,22 +444,6 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
         {
             throw Invalid([ReportDatasetBaseRules.NotBuilt(1) with { SourceOrdinal = null }]);
         }
-    }
-
-    /// <summary>
-    /// Колонки вʼюхи приєднання. Вʼюху звичайного реєстру генератор будує лише на вимогу — тут: набір приєднує реєстр, вʼюхи
-    /// якого ще немає (далі вона йде слідом за змінами полів сама, фоновою задачею вʼюх).
-    /// </summary>
-    public async Task<DatasetSourceSchema> DescribeJoinAsync(ReportDatasetJoinKind? kind, string code, string? table, CancellationToken ct)
-    {
-        var schema = await views.DescribeJoinAsync(kind, code, table, ct).ConfigureAwait(false);
-        if (!schema.Exists && kind == ReportDatasetJoinKind.Registry)
-        {
-            await views.GenerateRegistryViewAsync(code, ct).ConfigureAwait(false);
-            schema = await views.DescribeJoinAsync(kind, code, table, ct).ConfigureAwait(false);
-        }
-
-        return schema;
     }
 
     /// <summary>Відмова «набору немає».</summary>
@@ -598,7 +593,7 @@ public sealed class ReportDatasetQueries(
     /// <param name="ct">Скасування.</param>
     public async Task<DatasetSourceSchema> DescribeJoinAsync(ReportDatasetJoinKind? kind, string? code, string? table, CancellationToken ct)
     {
-        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
         // Колонки «іншої таблиці документа» віддає source-columns (це стабільна вʼюха таблиці), не цей запит.
         if (string.IsNullOrWhiteSpace(code) || (kind is { } k && !Enum.IsDefined(k)) || kind == ReportDatasetJoinKind.TemplateTable
             || (kind == ReportDatasetJoinKind.PermitTable && string.IsNullOrWhiteSpace(table)))
@@ -612,8 +607,14 @@ public sealed class ReportDatasetQueries(
             ]);
         }
 
-        return await checker.DescribeJoinAsync(kind, code.Trim(), kind == ReportDatasetJoinKind.PermitTable ? table!.Trim() : null, ct)
-            .ConfigureAwait(false);
+        code = code.Trim();
+        table = kind == ReportDatasetJoinKind.PermitTable ? table!.Trim() : null;
+        if (kind is { } joined && !await ReportDatasetChecker.IsKnownAsync(store, joined, code, table, profile, ct).ConfigureAwait(false))
+        {
+            return new DatasetSourceSchema(string.Empty, Exists: false, []); // one answer, whatever the reason
+        }
+
+        return await views.DescribeJoinAsync(kind, code, table, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -649,7 +650,7 @@ public sealed class ReportDatasetQueries(
 
         ReportDatasetChecker.RequireBuilt(revision.Spec);
         await ReportDatasetChecker.RequireTargetsAsync(store, revision.Spec, profile, ct).ConfigureAwait(false);
-        return await views.CheckJoinAsync(revision.RevisionId, request.SourceOrdinal, request.Alias, ct).ConfigureAwait(false);
+        return await views.CheckJoinAsync(revision.RevisionId, revision.RowVersion, request.SourceOrdinal, request.Alias, ct).ConfigureAwait(false);
     }
 
     /// <summary>
@@ -869,6 +870,15 @@ public sealed class SaveReportDatasetHandler(
             var s = spec.Sources![i];
             var boundsOk = IsYearMonth(s.FromYearMonth) && IsYearMonth(s.ToYearMonth)
                            && !(s.FromYearMonth > s.ToYearMonth);
+            foreach (var join in (s.Joins ?? []).Where(j => !Enum.IsDefined(j.Kind)))
+            {
+                problems.Add(new DatasetDiagnostic(
+                    DatasetDiagnosticLevel.Error, "rds.check.joinTarget",
+                    $"Source {i + 1}, join '{join.Alias}': choose what to join — a permit type, a permit type table or a registry.",
+                    SourceOrdinal: i + 1,
+                    MessageParams: new Dictionary<string, string> { ["join"] = join.Alias ?? string.Empty }));
+            }
+
             if (ReportDatasetBaseRules.NotStorable(s, i + 1) is { } refused)
             {
                 problems.Add(refused);
@@ -1063,7 +1073,7 @@ public sealed class PreviewReportDatasetHandler(
         var rebuilds = await store.ViewRebuildsAsync(ct).ConfigureAwait(false);
         var top = Math.Clamp(request.Top ?? DefaultTop, 1, MaxTop);
         var preview = await views.PreviewAsync(
-            revision.RevisionId, projectId, request.PeriodFrom, request.PeriodTo, request.SourceOrdinal, top, ct).ConfigureAwait(false);
+            revision.RevisionId, revision.RowVersion, projectId, request.PeriodFrom, request.PeriodTo, request.SourceOrdinal, top, ct).ConfigureAwait(false);
         if (preview.Rows.Count == 0 && DatasetSourceSchema.CutsYear(request.PeriodFrom, request.PeriodTo))
         {
             await RequireNoYearRowAsync(revision.Spec, request.SourceOrdinal, ct).ConfigureAwait(false);

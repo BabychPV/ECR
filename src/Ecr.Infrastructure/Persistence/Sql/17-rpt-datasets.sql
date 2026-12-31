@@ -24,7 +24,7 @@ GO
 -- має SELECT на схему rpt.
 --
 -- Номери помилок цього файла: 50431 (невідомий набір чи редакція), 50432 (опис набору не збирається у вʼюху),
--- 50433 (опублікована редакція незмінна), 50434 (хибний параметр).
+-- 50433 (опублікована редакція незмінна), 50434 (хибний параметр), 50437 (the revision was changed after it was read).
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
@@ -134,6 +134,24 @@ BEGIN
                   FROM cfg.PermitTypeTable AS x JOIN cfg.PermitTypeDef AS t ON t.Id = x.PermitTypeDefId WHERE t.Status = 1) AS n
          WHERE n.V = @own AND (n.T <> @Type OR n.Tab <> COALESCE(@Table, N''))) THEN 1 ELSE 0 END;
 END;
+GO
+
+-- F421: the registries a revision takes columns from (or whose join @CheckAlias is counted) that have no view yet. It is created when the revision
+-- is published; a draft is described and read without leaving one (rpt.usp_BuildDatasetSelectAhead).
+CREATE OR ALTER FUNCTION rpt.fn_DatasetRegistriesWithoutView (@RevisionId int, @CheckAlias nvarchar(64))
+RETURNS TABLE
+AS
+RETURN
+    SELECT MIN(r.Code) AS Code, x.V AS ViewName
+      FROM cfg.ReportDatasetSource AS s
+     CROSS APPLY OPENJSON(CASE WHEN ISJSON(s.JoinsJson) = 1 THEN s.JoinsJson END)
+                 WITH (alias nvarchar(64) N'$.alias', kind nvarchar(20) N'$.kind', registry nvarchar(100) N'$.target.registry') AS a
+      JOIN cfg.RegistryDef AS r ON r.Code = a.registry
+     CROSS APPLY (SELECT rpt.fn_DatasetJoinView(2, r.Code, NULL) AS V) AS x
+     WHERE s.RevisionId = @RevisionId AND a.kind = N'2' AND OBJECT_ID(N'rpt.' + QUOTENAME(x.V)) IS NULL
+       AND (a.alias = @CheckAlias
+            OR EXISTS (SELECT 1 FROM cfg.ReportDatasetMap AS m WHERE m.SourceId = s.Id AND m.Kind IN (0, 3) AND JSON_VALUE(m.ArgsJson, N'$.join') = a.alias))
+     GROUP BY x.V;
 GO
 
 -- -----------------------------------------------------------------------------
@@ -795,6 +813,7 @@ AS
 BEGIN
     SET NOCOUNT ON;
     SELECT @Body = NULL, @Error = NULL, @CheckSql = NULL;
+    DECLARE @blank nvarchar(10) = N'[' + NCHAR(9) + N'-' + NCHAR(13) + NCHAR(32) + NCHAR(160) + N']';
 
     -- SqlType — тип службової колонки в стабільних вʼюхах (05-rpt-views.sql): гілка «зовнішній розрахунок» (форма 3), де
     -- документа, рядка й версії шаблону немає, віддає NULL саме цього типу, щоб UNION ALL з гілками таблиць не міняв типів.
@@ -992,7 +1011,13 @@ BEGIN
              CROSS APPLY (SELECT CASE WHEN a.kind = N'3'
                                       THEN CASE WHEN @shape < 3 AND NULLIF(a.sheet, N'') IS NOT NULL AND NULLIF(a.tbl, N'') IS NOT NULL
                                                 THEN rpt.fn_DatasetSourceView(@tpl, a.sheet, a.tbl, 0) END
-                                      ELSE rpt.fn_DatasetJoinView(TRY_CAST(a.kind AS tinyint),
+                                      -- F421: only the three kinds a join can have, and no code with a space at its end: it would name another view.
+                                      -- A source with a base has its own guard below, which names the join.
+                                      WHEN @shape >= 4 OR a.kind IN (N'0', N'1', N'2')
+                                           AND NOT EXISTS (SELECT 1 FROM (VALUES (CASE a.kind WHEN N'2' THEN a.registry ELSE a.permitType END),
+                                                                                 (CASE a.kind WHEN N'1' THEN a.tbl END)) AS c (Code)
+                                                            WHERE c.Code COLLATE Latin1_General_BIN2 LIKE @blank + N'%' OR c.Code COLLATE Latin1_General_BIN2 LIKE N'%' + @blank)
+                                      THEN rpt.fn_DatasetJoinView(TRY_CAST(a.kind AS tinyint),
                                                                   CASE a.kind WHEN N'2' THEN a.registry ELSE a.permitType END, a.tbl)
                                  END AS V) AS x;
         IF EXISTS (SELECT 1 FROM @join WHERE Alias IS NULL OR ViewName IS NULL)
@@ -1419,6 +1444,67 @@ UNION ALL
         SET @Body = @sql;
 END;
 GO
+
+-- -----------------------------------------------------------------------------
+-- F421: the text of a revision that is read before it is published (preview, count of a join).
+-- -----------------------------------------------------------------------------
+-- A registry it joins may have no view yet, and a look must not leave one: the view is made in a transaction that is rolled back before a row is read,
+-- and its SELECT stands in the text in place of its name. @RowVersion - the version whose joins were allowed to this reader: another one is refused. It
+-- is compared after the build, so a change saved between two statements of the build is seen as well.
+CREATE OR ALTER PROCEDURE rpt.usp_BuildDatasetSelectAhead
+    @RevisionId int,
+    @RowVersion binary(8),
+    @Body nvarchar(max) = NULL OUTPUT,
+    @Error nvarchar(2000) = NULL OUTPUT,
+    @CheckOrdinal int = NULL,
+    @CheckAlias nvarchar(64) = NULL,
+    @CheckSql nvarchar(max) = NULL OUTPUT
+WITH EXECUTE AS OWNER
+AS
+BEGIN
+    SET NOCOUNT ON;
+    SET XACT_ABORT OFF;
+    DECLARE @ahead TABLE (N int IDENTITY(1, 1) PRIMARY KEY, Code nvarchar(100) NOT NULL, ViewName sysname NOT NULL, Sql nvarchar(max) NULL);
+    INSERT INTO @ahead (Code, ViewName)
+    SELECT m.Code, m.ViewName FROM rpt.fn_DatasetRegistriesWithoutView(@RevisionId, @CheckAlias) AS m ORDER BY m.Code;
+
+    DECLARE @n int = 1, @last int = (SELECT COUNT(*) FROM @ahead), @code nvarchar(100), @view sysname, @sql nvarchar(max);
+    IF @last = 0
+        EXEC rpt.usp_BuildDatasetSelect @RevisionId = @RevisionId, @Body = @Body OUTPUT, @Error = @Error OUTPUT,
+             @CheckOrdinal = @CheckOrdinal, @CheckAlias = @CheckAlias, @CheckSql = @CheckSql OUTPUT;
+    ELSE
+    BEGIN
+        BEGIN TRY
+            BEGIN TRANSACTION;
+            WHILE @n <= @last
+            BEGIN
+                SELECT @code = a.Code, @view = a.ViewName FROM @ahead AS a WHERE a.N = @n;
+                EXEC rpt.usp_GenerateRegistryViews @RegistryCode = @code, @Quiet = 1;
+                SET @sql = OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V'));
+                -- The SELECT begins on the line after the mark of the generator and ends with a semicolon.
+                SET @sql = STUFF(@sql, 1, CHARINDEX(NCHAR(10), @sql, CHARINDEX(N'-- ECR registry view', @sql)), N'');
+                UPDATE @ahead SET Sql = LEFT(@sql, LEN(@sql) - CHARINDEX(N';', REVERSE(@sql))) WHERE N = @n;
+                SET @n += 1;
+            END
+            EXEC rpt.usp_BuildDatasetSelect @RevisionId = @RevisionId, @Body = @Body OUTPUT, @Error = @Error OUTPUT,
+                 @CheckOrdinal = @CheckOrdinal, @CheckAlias = @CheckAlias, @CheckSql = @CheckSql OUTPUT;
+            ROLLBACK TRANSACTION;
+        END TRY
+        BEGIN CATCH
+            -- A generator that could not make the view has rolled everything back itself (266).
+            SET @Error = LEFT(CONCAT(N'registry ', @code, N': the view cannot be made: ', ERROR_MESSAGE()), 2000);
+            IF XACT_STATE() <> 0
+                ROLLBACK TRANSACTION;
+        END CATCH
+        SELECT @Body = REPLACE(@Body, N' rpt.' + QUOTENAME(a.ViewName) + N' AS ', N' (' + a.Sql + N') AS '),
+               @CheckSql = REPLACE(@CheckSql, N' rpt.' + QUOTENAME(a.ViewName) + N' AS ', N' (' + a.Sql + N') AS ')
+          FROM @ahead AS a WHERE a.Sql IS NOT NULL;
+    END
+
+    IF @RowVersion IS NOT NULL AND NOT EXISTS (SELECT 1 FROM cfg.ReportDatasetRevision AS r WHERE r.Id = @RevisionId AND r.RowVersion = @RowVersion)
+        THROW 50437, N'The revision of the report dataset was changed after it was read [ECR-RDS-0409 draftChanged].', 1;
+END;
+GO
 -- -----------------------------------------------------------------------------
 -- Вʼюха джерела «факт за дозволом» (PLAN.md 14.4): rpt.<стабільна вʼюха таблиці>_p.
 -- -----------------------------------------------------------------------------
@@ -1566,6 +1652,25 @@ BEGIN
     END
     CLOSE cur_pf;
     DEALLOCATE cur_pf;
+
+    -- F421: a registry a published revision joins gets its view here, not at a look or a check of the draft.
+    DECLARE @regCode nvarchar(100);
+    DECLARE cur_reg CURSOR LOCAL STATIC FOR
+        SELECT DISTINCT m.Code
+          FROM cfg.ReportDataset AS d
+          JOIN cfg.ReportDatasetRevision AS r ON r.DatasetId = d.Id AND r.Status = 1
+         CROSS APPLY rpt.fn_DatasetRegistriesWithoutView(r.Id, NULL) AS m
+         WHERE d.IsActive = 1 AND (@DatasetId IS NULL OR d.Id = @DatasetId);
+    OPEN cur_reg;
+    FETCH NEXT FROM cur_reg INTO @regCode;
+    WHILE @@FETCH_STATUS = 0
+    BEGIN
+        -- Not made - the dataset below says that the view does not exist, and the next run tries again.
+        EXEC rpt.usp_GenerateRegistryViews @DdlLockTimeoutMs = @ddlWait, @LockTimeoutMs = @lockWait, @RegistryCode = @regCode, @Quiet = 1;
+        FETCH NEXT FROM cur_reg INTO @regCode;
+    END
+    CLOSE cur_reg;
+    DEALLOCATE cur_reg;
 
     DECLARE cur_ds CURSOR LOCAL STATIC FOR
         SELECT d.Id, d.Code, r.Id, r.Revision
@@ -1759,6 +1864,30 @@ BEGIN
         THROW 50434, N'rpt.usp_DescribeDatasetJoin: невідомий вид приєднання або не задано код.', 1;
     DECLARE @oid int = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
 
+    -- F421: a registry gets its view when a dataset that joins it is published. Until then its columns are taken from a view that is rolled back.
+    IF @oid IS NULL AND @Kind = 2 AND EXISTS (SELECT 1 FROM cfg.RegistryDef AS r WHERE r.Code = @Code)
+    BEGIN
+        DECLARE @col TABLE (Name sysname NOT NULL, Ordinal int NOT NULL, TypeName nvarchar(128) NULL, Kind tinyint NOT NULL, IsService bit NOT NULL,
+                            IsCompanion bit NOT NULL);
+        BEGIN TRY
+            BEGIN TRANSACTION;
+            EXEC rpt.usp_GenerateRegistryViews @RegistryCode = @Code, @Quiet = 1;
+            INSERT INTO @col (Name, Ordinal, TypeName, Kind, IsService, IsCompanion)
+            SELECT c.Name, c.Ordinal, c.TypeName, c.Kind, c.IsService, c.IsCompanion
+              FROM rpt.fn_DatasetViewColumns(OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V'), 1) AS c;
+            ROLLBACK TRANSACTION;
+        END TRY
+        BEGIN CATCH
+            -- The view cannot be made, so the publication could not make it either: it is told as missing.
+            IF XACT_STATE() <> 0
+                ROLLBACK TRANSACTION;
+        END CATCH
+
+        SELECT @view AS ViewName, CAST(CASE WHEN EXISTS (SELECT 1 FROM @col) THEN 1 ELSE 0 END AS bit) AS ViewExists, CAST(0 AS bit) AS NameShared;
+        SELECT c.Name, c.Ordinal, c.TypeName, c.Kind, c.IsService, c.IsCompanion FROM @col AS c ORDER BY c.Ordinal;
+        RETURN;
+    END
+
     SELECT @view AS ViewName, CAST(CASE WHEN @oid IS NULL THEN 0 ELSE 1 END AS bit) AS ViewExists,
            CASE WHEN @Kind IN (0, 1) THEN rpt.fn_PermitViewShared(@Code, @Table) ELSE CAST(0 AS bit) END AS NameShared;
 
@@ -1777,7 +1906,8 @@ GO
 CREATE OR ALTER PROCEDURE rpt.usp_CheckDatasetJoin
     @RevisionId int,
     @SourceOrdinal int,
-    @Alias nvarchar(64)
+    @Alias nvarchar(64),
+    @RowVersion binary(8) = NULL   -- the version the caller has read and allowed; another one is refused (50437)
 WITH EXECUTE AS OWNER
 AS
 BEGIN
@@ -1786,7 +1916,7 @@ BEGIN
         THROW 50431, N'rpt.usp_CheckDatasetJoin: редакції звітного набору не знайдено.', 1;
 
     DECLARE @body nvarchar(max), @err nvarchar(2000), @check nvarchar(max), @msg nvarchar(2048);
-    EXEC rpt.usp_BuildDatasetSelect @RevisionId = @RevisionId, @Body = @body OUTPUT, @Error = @err OUTPUT,
+    EXEC rpt.usp_BuildDatasetSelectAhead @RevisionId = @RevisionId, @RowVersion = @RowVersion, @Body = @body OUTPUT, @Error = @err OUTPUT,
          @CheckOrdinal = @SourceOrdinal, @CheckAlias = @Alias, @CheckSql = @check OUTPUT;
     IF @err IS NOT NULL OR @check IS NULL
     BEGIN
@@ -1811,7 +1941,8 @@ CREATE OR ALTER PROCEDURE rpt.usp_PreviewDataset
     @PeriodFrom int = NULL,
     @PeriodTo int = NULL,
     @SourceOrdinal int = NULL,
-    @Top int = 200
+    @Top int = 200,
+    @RowVersion binary(8) = NULL   -- the version the caller has read and allowed; another one is refused (50437)
 WITH EXECUTE AS OWNER
 AS
 BEGIN
@@ -1824,7 +1955,7 @@ BEGIN
         THROW 50431, N'rpt.usp_PreviewDataset: редакції звітного набору не знайдено.', 1;
 
     DECLARE @body nvarchar(max), @err nvarchar(2000), @msg nvarchar(2048), @sql nvarchar(max);
-    EXEC rpt.usp_BuildDatasetSelect @RevisionId = @RevisionId, @Body = @body OUTPUT, @Error = @err OUTPUT;
+    EXEC rpt.usp_BuildDatasetSelectAhead @RevisionId = @RevisionId, @RowVersion = @RowVersion, @Body = @body OUTPUT, @Error = @err OUTPUT;
     IF @err IS NOT NULL
     BEGIN
         SET @msg = LEFT(CONCAT(N'rpt.usp_PreviewDataset: ', @err), 2048);
@@ -2196,7 +2327,8 @@ CREATE OR ALTER PROCEDURE rpt.usp_GenerateRegistryViews
     @RegistryDefId int = NULL,
     @DdlLockTimeoutMs int = NULL,
     @LockTimeoutMs int = NULL,
-    @RegistryCode nvarchar(100) = NULL
+    @RegistryCode nvarchar(100) = NULL,
+    @Quiet bit = 0   -- called from another procedure of this file: no rows of the result
 WITH EXECUTE AS OWNER
 AS
 BEGIN
@@ -2209,8 +2341,9 @@ BEGIN
         SET @RegistryDefId = (SELECT TOP (1) d.Id FROM cfg.RegistryDef AS d WHERE d.Code = @RegistryCode ORDER BY d.Id);
         IF @RegistryDefId IS NULL
         BEGIN
-            SELECT CAST(NULL AS sysname) AS ViewName, CAST(NULL AS nvarchar(16)) AS Action, CAST(NULL AS nvarchar(2000)) AS Warning
-             WHERE 1 = 0;
+            IF @Quiet = 0
+                SELECT CAST(NULL AS sysname) AS ViewName, CAST(NULL AS nvarchar(16)) AS Action, CAST(NULL AS nvarchar(2000)) AS Warning
+                 WHERE 1 = 0;
             RETURN;
         END
     END
@@ -2438,7 +2571,8 @@ next_reg:
     CLOSE cur_reg;
     DEALLOCATE cur_reg;
 
-    SELECT ViewName, Action, Warning FROM @result ORDER BY ViewName;
+    IF @Quiet = 0
+        SELECT ViewName, Action, Warning FROM @result ORDER BY ViewName;
 END;
 GO
 -- =============================================================================
