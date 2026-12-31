@@ -108,6 +108,10 @@ public sealed class RefreshFromSourceHandler(
 
         var now = clock.UtcNow;
 
+        var inPlaceOf = await access.OwnerInWhosePlaceAsync(
+            profile, documentId, own => access.TakesPartInSheetAsync(own, documentId, sheetDefId, PeriodKey.Parse(periodKey), sheetCopyId, ct))
+            .ConfigureAwait(false);
+
         // The line first: a refresh nobody can see the author of is worse than a line about one that could not be queued.
         await uow.WriteDocumentAsync(
             access, profile, documentId,
@@ -115,7 +119,7 @@ public sealed class RefreshFromSourceHandler(
             {
                 await workflow.AddEventAsync(
                     ApprovalEvent.SourceRefreshRequested(documentId, sheetDefId, periodKey, sheetCopyId, status, userId, now)
-                        .InPlaceOf(access.OwnerInWhosePlace(profile, documentId)), innerCt)
+                        .InPlaceOf(inPlaceOf), innerCt)
                     .ConfigureAwait(false);
                 await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
             },

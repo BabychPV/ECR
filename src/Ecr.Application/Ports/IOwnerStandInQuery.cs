@@ -38,6 +38,32 @@ public interface IOwnerStandInQuery
     /// <param name="documentIds">Documents, without repeats.</param>
     /// <param name="ct">Cancellation token.</param>
     public Task<int> CountOwnedAsync(int projectId, int ownerUserId, IReadOnlyCollection<long> documentIds, CancellationToken ct);
+
+    /// <summary>When these people worked in these documents in place of their present owners, ended entries too; one statement.</summary>
+    /// <param name="userIds">People, without repeats.</param>
+    /// <param name="documentIds">Documents, without repeats.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<StandInTime>> ListTimesAsync(
+        IReadOnlyCollection<int> userIds, IReadOnlyCollection<long> documentIds, CancellationToken ct);
+}
+
+/// <summary>A time in which a person works in a document in place of its owner.</summary>
+/// <param name="DocumentId">Document.</param>
+/// <param name="StandInUserId">The person.</param>
+/// <param name="OwnerDisplayName">Name of the owner.</param>
+/// <param name="FirstDay">First day in the time zone of the project.</param>
+/// <param name="LastDay">Last day, included.</param>
+/// <param name="CreatedAt">When the entry was made, UTC.</param>
+/// <param name="EndedAt">When it was ended before the last day, UTC; <c>null</c> - it was not.</param>
+/// <param name="TimeZoneId">Time zone of the project.</param>
+public sealed record StandInTime(
+    long DocumentId, int StandInUserId, string OwnerDisplayName, DateOnly FirstDay, DateOnly LastDay, DateTime CreatedAt, DateTime? EndedAt, string TimeZoneId)
+{
+    /// <summary>Whether the moment is in it.</summary>
+    /// <param name="utc">Moment, UTC.</param>
+    public bool Holds(DateTime utc)
+        => utc >= CreatedAt && (EndedAt is not { } ended || utc < ended)
+           && Security.RoleValidityCalendar.DateIn(TimeZoneId, utc) is var day && day >= FirstDay && day <= LastDay;
 }
 
 /// <summary>A project as entries need it.</summary>

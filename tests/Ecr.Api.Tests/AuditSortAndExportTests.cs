@@ -284,7 +284,7 @@ public sealed class AuditSortAndExportTests(SqlServerFixture sql)
 
         var rows = ParseCsv(Encoding.UTF8.GetString(bytes[3..]));
         Assert.Equal(
-            "changedAtUtc,documentId,documentBusinessKey,periodKey,rowKey,columnDefId,columnCode,oldValue,newValue,changedByUserId,changedBy,origin,isLateEdit,isOutOfWindow,isOverwrite,fromArchive",
+            "changedAtUtc,documentId,documentBusinessKey,periodKey,rowKey,columnDefId,columnCode,oldValue,newValue,changedByUserId,changedBy,origin,isLateEdit,isOutOfWindow,isOverwrite,fromArchive,inPlaceOf",
             string.Join(',', rows[0]));
 
         // Порядок типовий (найновіші першими); фільтр origin не пускає чужий рядок.

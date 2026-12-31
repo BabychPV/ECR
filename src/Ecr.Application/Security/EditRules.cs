@@ -683,8 +683,16 @@ public static class EditRules
         var sheet = context with { TableDefId = 0, ColumnDefId = 0 };
         if (profile.StandInFor(context.ProjectId, context.DocumentOwnerUserId, context.DocumentId) is not { } standIn
             || standIn.LevelAt(sheet) < GrantLevel.Submit
-            || Effective(profile, sheet) < GrantLevel.Submit
-            || IsOwnerModeApprover(profile, context))
+            || Effective(profile, sheet) < GrantLevel.Submit)
+        {
+            return null;
+        }
+
+        // Who approves by a role of their own returns an approved sheet by that role alone: it needs the permission to return as well. Otherwise the
+        // entry would open an approved sheet to somebody whom neither the role nor the entry lets do it.
+        if (IsOwnerModeApprover(profile, context)
+            && (context.SheetStatus == DocumentStatus.Submitted
+                || PermissionCheck.IsGrantedIn(profile, Workflow.ReopenDocumentHandler.Permission, context.ProjectId)))
         {
             return null;
         }

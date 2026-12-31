@@ -71,6 +71,83 @@ public sealed class OwnerStandInRulesTests
         Assert.True(with.IsAllowed);
     }
 
+    /// <summary>A role that approves but may not return, and an entry that may not either, do not make a right together.</summary>
+    [Theory]
+    [InlineData(false, false, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "F384")]
+    public void A_role_that_approves_returns_an_approved_sheet_only_with_its_own_permission(bool roleReturns, bool mayApprove, bool allowed)
+    {
+        var role = Person(Me).Permission(AccessProfile.ViewAllPermission).Permission(AccessProfile.ApproveAnyPermission);
+        if (roleReturns)
+        {
+            role = role.Permission("Document.Reopen");
+        }
+
+        var person = role.Build().WithStandIns([Entry(OwnerWith(GrantLevel.Submit).Build(), mayApprove)]);
+
+        Assert.Equal(allowed, EditRules.CanReopen(person, Sheet(DocumentStatus.Approved)).IsAllowed);
+        Assert.True(EditRules.CanReopen(person, Sheet(DocumentStatus.Submitted)).IsAllowed);
+    }
+
+    /// <summary>What a write asks for later: the first answer about each document, whichever right was enough to see it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "F384")]
+    public void The_first_answer_about_a_document_is_kept_also_where_another_right_was_enough()
+    {
+        var all = Person(Me).Permission(AccessProfile.ViewAllPermission).Build()
+            .WithStandIns([Entry(OwnerWith(GrantLevel.Submit).Build(), documents: Document)]);
+        Assert.False(all.FirstStandInFor(Document, out _));
+
+        Assert.True(all.SeesDocument(Project, Owner, Document));
+        Assert.True(all.SeesDocument(Project, Me, OtherDocument));
+
+        Assert.True(all.FirstStandInFor(Document, out var right));
+        Assert.Equal(Owner, right?.OwnerUserId);
+        Assert.True(all.FirstStandInFor(OtherDocument, out var none));
+        Assert.Null(none);
+
+        // The document has another owner since: the first answer stays, the write compares with it.
+        Assert.Null(all.StandInFor(Project, Owner + 1, Document));
+        Assert.True(all.FirstStandInFor(Document, out right));
+        Assert.Equal(Owner, right?.OwnerUserId);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "F384")]
+    public void Without_the_entries_only_the_own_rights_are_left()
+    {
+        var person = StandIn(mayApprove: true);
+        var own = person.WithoutStandIns();
+
+        Assert.False(own.SeesDocument(Project, Owner, Document));
+        Assert.NotEqual(person.CacheKey, own.CacheKey);
+        Assert.True(person.SeesDocument(Project, Owner, Document));
+        Assert.Same(own, own.WithoutStandIns());
+    }
+
+    [Theory]
+    [InlineData("2027-01-10T18:59:00Z", false)]   // the 10th still, by the days of the project (UTC+5)
+    [InlineData("2027-01-10T19:00:00Z", true)]
+    [InlineData("2027-01-12T18:59:00Z", true)]
+    [InlineData("2027-01-12T19:00:00Z", false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "F384")]
+    public void The_time_of_an_entry_goes_by_the_days_of_the_project(string moment, bool holds)
+    {
+        var utc = DateTime.Parse(moment, System.Globalization.CultureInfo.InvariantCulture, System.Globalization.DateTimeStyles.AdjustToUniversal);
+        var time = new Ecr.Application.Ports.StandInTime(
+            Document, Me, "A", new DateOnly(2027, 1, 11), new DateOnly(2027, 1, 12), new DateTime(2027, 1, 1), EndedAt: null, "Asia/Atyrau");
+
+        Assert.Equal(holds, time.Holds(utc));
+        Assert.False((time with { CreatedAt = utc.AddSeconds(1) }).Holds(utc));
+        Assert.False((time with { EndedAt = utc }).Holds(utc));
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage5)]
     [Trait("Requirement", "F384")]

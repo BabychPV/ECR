@@ -96,6 +96,20 @@ public sealed class ReopenDocumentHandler(
         => await HasPermissionAsync(access, profile, documentId, ct).ConfigureAwait(false)
            || await OwnsInOwnerModeAsync(documents, profile, documentId, ct).ConfigureAwait(false);
 
+    /// <summary>Whether the person may return the sheet for editing: the right to return at all, and the decision about this sheet.</summary>
+    /// <param name="access">Access decisions.</param>
+    /// <param name="documents">Documents.</param>
+    /// <param name="profile">Rights of the person.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheet">The sheet, or a copy of it.</param>
+    /// <param name="period">Month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<bool> MayReopenAsync(
+        IAccessDecisionService access, IDocumentStore documents, AccessProfile profile, long documentId, (int DefId, long? CopyId) sheet,
+        PeriodKey period, CancellationToken ct)
+        => await MayReturnAsync(access, documents, profile, documentId, ct).ConfigureAwait(false)
+           && (await access.CanReopenOfAsync(profile, documentId, sheet.DefId, period, sheet.CopyId, ct).ConfigureAwait(false)).IsAllowed;
+
     /// <summary>Документ проєкту режиму власника, і викликач — його власник або працює замість нього (Legacy — <c>false</c> без запиту).</summary>
     private static async Task<bool> OwnsInOwnerModeAsync(
         IDocumentStore documents, AccessProfile profile, long documentId, CancellationToken ct)
@@ -292,6 +306,9 @@ public sealed class ReopenDocumentHandler(
                     .ConfigureAwait(false);
             }
 
+            var inPlaceOf = await access.OwnerInWhosePlaceAsync(
+                profile, documentId, own => MayReopenAsync(access, documents, own, documentId, (sheetDefId, sheetCopyId), key, innerCt)).ConfigureAwait(false);
+
             var approvedAt = fromStatus == DocumentStatus.Approved ? state.ApprovedAt : null;
             var approvedRowMark = state.ApprovedRowMark;
             state.Reopen(userId, reason, now);
@@ -302,7 +319,7 @@ public sealed class ReopenDocumentHandler(
             // `BE-11`: перехід і його причина — у журнал тим самим комітом.
             await workflow.AddEventAsync(
                 ApprovalEvent.For(state, fromStatus, ApprovalAction.Reopen, userId, now, reason)
-                    .InPlaceOf(access.OwnerInWhosePlace(profile, documentId)),
+                    .InPlaceOf(inPlaceOf),
                 innerCt).ConfigureAwait(false);
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);

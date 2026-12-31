@@ -973,12 +973,17 @@ public sealed class SubmitSheetHandler(
             .CurrentApprovalStepOfAsync(documentId, sheetDefId, key, sheetCopyId, ct)
             .ConfigureAwait(false);
 
+        var inPlaceOf = await access.OwnerInWhosePlaceAsync(
+            profile, documentId,
+            async own => (await access.CanSubmitOfAsync(own, documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false)).IsAllowed)
+            .ConfigureAwait(false);
+
         var fromStatus = state.Status;
         state.Submit(userId, now, step?.StepId);
 
         // `BE-11`: перехід лягає в журнал тим самим комітом, що й стан.
         await workflow.AddEventAsync(
-            ApprovalEvent.For(state, fromStatus, ApprovalAction.Submit, userId, now).InPlaceOf(access.OwnerInWhosePlace(profile, documentId)), ct).ConfigureAwait(false);
+            ApprovalEvent.For(state, fromStatus, ApprovalAction.Submit, userId, now).InPlaceOf(inPlaceOf), ct).ConfigureAwait(false);
 
         // ⛔ Подання СПОВІЩЕННЯ НЕ ПОРОДЖУЄ (`D-119`). Тут раніше стояла
         // постановка події в чергу — прибрано за рішенням замовника: лист про

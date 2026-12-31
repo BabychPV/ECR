@@ -239,8 +239,6 @@ public sealed class PatchDocumentHeaderHandler(
                 });
         }
 
-        access.NoteDocumentOwner(profile, documentId, document.ProjectId, document.OwnerUserId);
-
         // ✎ P-1129-ACCESS (3b, AC-14): рівень ролі — за правилом власника (як видимість вище).
         if (profile.FillLevelForDocument(document.ProjectId, document.OwnerUserId, document.Id) < GrantLevel.Write)
         {

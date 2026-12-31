@@ -487,6 +487,12 @@ public sealed class ApproveSheetHandler(
         // `BE-11`: стан ДО дії — для журналу переходів.
         var fromStatus = state.Status;
 
+        // Before the state changes: the question is about the sheet as it was.
+        var inPlaceOf = await access.OwnerInWhosePlaceAsync(
+            profile, documentId,
+            async own => (await access.CanApproveOfAsync(own, documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false)).IsAllowed)
+            .ConfigureAwait(false);
+
         if (approved)
         {
             // ✎ B80 (N2b, R3.1 A3): місяць документа-джерела не затверджено — затвердження неможливе на БУДЬ-ЯКОМУ кроці
@@ -582,7 +588,7 @@ public sealed class ApproveSheetHandler(
             var action = step is { NextStepId: not null } ? ApprovalAction.ApproveStep : ApprovalAction.Approve;
             await workflow.AddEventAsync(
                 ApprovalEvent.For(state, fromStatus, action, userId, now, judged?.KnownOutOfDate, step?.Ordinal)
-                    .InPlaceOf(access.OwnerInWhosePlace(profile, documentId)),
+                    .InPlaceOf(inPlaceOf),
                 ct).ConfigureAwait(false);
 
             // A change that is being saved now has taken its moment already: later than the calculation, not later than this approval.
@@ -637,7 +643,7 @@ public sealed class ApproveSheetHandler(
             // наступне ж подання (`ApprovalState.Submit`).
             await workflow.AddEventAsync(
                 ApprovalEvent.For(state, fromStatus, ApprovalAction.Reject, userId, now, state.RejectedReason)
-                    .InPlaceOf(access.OwnerInWhosePlace(profile, documentId)),
+                    .InPlaceOf(inPlaceOf),
                 ct).ConfigureAwait(false);
         }
 

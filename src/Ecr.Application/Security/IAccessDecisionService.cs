@@ -237,28 +237,13 @@ public interface IAccessDecisionService
 
     /// <summary>
     /// F384: in the transaction of a write, before anything else: the entries by which the person works in the documents in place of the owners are locked
-    /// until the commit and still the ones that opened the documents (<see cref="CanReadDocumentAsync(AccessProfile, long, CancellationToken)"/>,
-    /// <see cref="NoteDocumentOwner"/>). For a person without entries it asks nothing.
+    /// until the commit and still the ones that opened the documents (<see cref="AccessProfile.FirstStandInFor"/>). For a person without entries it asks nothing.
     /// </summary>
     /// <param name="profile">Rights the write was allowed by.</param>
     /// <param name="documentIds">Documents.</param>
     /// <param name="ct">Cancellation token.</param>
     /// <exception cref="Ecr.Application.Errors.ConcurrencyConflictException"><c>ECR-DOC-0409</c>: an entry was ended or changed, or a document has another owner.</exception>
     public Task HoldStandInsAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct);
-
-    /// <summary>
-    /// For a caller that found the owner of the document itself and decided by it without <see cref="CanReadDocumentAsync(AccessProfile, long, CancellationToken)"/>.
-    /// </summary>
-    /// <param name="profile">Rights of the person.</param>
-    /// <param name="documentId">Document.</param>
-    /// <param name="projectId">Its project.</param>
-    /// <param name="ownerUserId">Its owner.</param>
-    public void NoteDocumentOwner(AccessProfile profile, long documentId, int projectId, int? ownerUserId);
-
-    /// <summary>The entry by which a document was opened to the person, without the database; <c>null</c> - by none.</summary>
-    /// <param name="profile">Rights of the person.</param>
-    /// <param name="documentId">Document.</param>
-    public StandInRight? StandInIn(AccessProfile profile, long documentId);
 
     /// <summary>
     /// The documents that the person works in today in place of their owners, with the entry of each; one statement for any number of entries and

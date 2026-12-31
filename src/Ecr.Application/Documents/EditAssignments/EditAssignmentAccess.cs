@@ -289,8 +289,6 @@ internal static class EditAssignmentAccess
         var document = await store.FindDocumentAsync(documentId, ct).ConfigureAwait(false)
                        ?? throw NotFound(documentId);
 
-        access.NoteDocumentOwner(profile, documentId, document.ProjectId, document.CreatedByUserId);
-
         // ✎ P-1129-ACCESS (3a): у проєкті режиму власника за ролями — власний документ або носій ViewAll.
         if (profile.SeesDocument(document.ProjectId, document.CreatedByUserId, documentId))
         {
@@ -598,6 +596,20 @@ internal static class EditAssignmentAccess
         }
 
         throw NotManager(document);
+    }
+
+    /// <summary>The owner in whose place the person accepts or returns the work of an executor, for the journal; <c>null</c> - in their own name.</summary>
+    /// <param name="profile">Rights of the person, who may review.</param>
+    /// <param name="document">Document.</param>
+    public static int? OwnerInWhosePlace(AccessProfile profile, EditAssignmentDocumentRef document)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(document);
+
+        return profile.StandInFor(document.ProjectId, document.CreatedByUserId, document.Id) is { } right
+               && !CanReview(profile.WithoutStandIns(), document.ProjectId, document.CreatedByUserId, ReadOnly(document), document.Id)
+            ? right.OwnerUserId
+            : null;
     }
 
     /// <summary>Вимагає права керування (видачі передач) або 403 <c>notEditAssignmentManager</c>.</summary>
