@@ -122,6 +122,42 @@ public sealed partial class RegistryBatchHttpTests
         Assert.True(written.Count == 0, string.Join('\n', written));
     }
 
+    /// <summary>The same for a row without a code, applied without a check: only the key leads to the record.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_record_found_by_its_key_and_deleted_while_the_file_is_read_gets_no_value()
+    {
+        var between = new BetweenRegistryReads();
+        using var app = Watched(between);
+        using var client = await SignedInAsync(app, "Registry.View", "Registry.EditData");
+        var fixture = await SeedAsync(RegistryCodeModeManual);
+        var written = new List<string>();
+        var question = 1;
+        for (; question < 20; question++)
+        {
+            var id = await CreateAsync(client, fixture, $"K{question}", $"{question}");
+            await SetTemperatureAsync(client, fixture, id, "1");
+            between.Before(question, async () =>
+                Assert.Equal(HttpStatusCode.OK, (await BatchAsync(client, fixture, dryRun: false, new { clientRowId = "d", op = "delete", id })).Status));
+
+            var report = await ImportAsync(client, fixture, $"code,STREAM,T_C\n,{question},20\n", dryRun: false, null);
+            if (!between.Saved())
+            {
+                Assert.Equal(20m, await TemperatureAsync(id));
+                break;
+            }
+
+            if (await TemperatureAsync(id) != 1m || report.GetProperty("updated").GetInt32() != 0)
+            {
+                written.Add($"question {question}: {await TemperatureAsync(id)}, {report}");
+            }
+        }
+
+        Assert.True(question > 2, $"only {question - 1} gaps");
+        Assert.True(written.Count == 0, string.Join('\n', written));
+    }
+
     private static string File(Fixture fixture, params (string Code, string Stream, string Temperature)[] rows)
         => "code,STREAM,T_C\n" + string.Concat(rows.Select(r => $"{r.Code}{fixture.Tag},{r.Stream},{r.Temperature}\n"));
 
