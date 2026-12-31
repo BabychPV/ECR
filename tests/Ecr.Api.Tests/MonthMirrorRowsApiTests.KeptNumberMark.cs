@@ -16,13 +16,31 @@ namespace Ecr.Api.Tests;
 /// </summary>
 public sealed partial class MonthMirrorSharedNumberTests
 {
+    /// <summary>Where every month has a table of its own, no number is shared: January gets its new one, and nothing is behind.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F419")]
+    public Task A_month_with_its_own_table_keeps_no_number_for_an_approved_one()
+        => OnSharedNumberAsync(
+            [1, 3], total: false, expected: 15, registry: true,
+            async (s, app, client, page) =>
+            {
+                await AddEntryAsync(s, app, client).ConfigureAwait(false);
+                await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                await ExpectAsync(app, HttpStatusCode.NoContent, ReopenAsync(client, s, 1)).ConfigureAwait(false);
+                await AfterTheMoveAsync(client, page).ConfigureAwait(false);
+                await CalculateAllAsync(app, client, page).ConfigureAwait(false);
+                Assert.Empty(await BehindInJanuaryAsync(s).ConfigureAwait(false));
+            },
+            marks: false, layout: TemplateLayout.PerMonthCopies, setting: true);
+
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "F419")]
     [InlineData(TemplateLayout.YearWithMonthColumns, false)]
     [InlineData(TemplateLayout.YearWithMonthColumns, true)]
-    [InlineData(TemplateLayout.PerMonthCopies, true)]
     public Task A_month_with_a_number_kept_for_an_approved_one_stays_behind_the_registry(TemplateLayout layout, bool setting)
         => OnSharedNumberAsync(
             [1, 3], total: false, expected: 15, registry: true,
