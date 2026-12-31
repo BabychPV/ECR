@@ -2,6 +2,10 @@
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Documents;
+using Ecr.Application.Documents.Dto;
+using Ecr.Domain.Enums;
+using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
@@ -85,6 +89,44 @@ public sealed partial class SheetChangesApiTests
         Assert.True(w.Between.Done);
         Assert.True(status == HttpStatusCode.Conflict, $"{status}: {body}");
         Assert.Equal(42m, await w.StoredAsync(0).ConfigureAwait(true));
+    }
+
+    /// <summary>A source writes two tables at once and one of them does not change: what a person entered there meanwhile stays, the other is written.</summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "coord-b24-cell-noop")]
+    public async Task Of_two_tables_written_at_once_the_unchanged_one_is_left_alone()
+    {
+        await using var w = await RaceAsync("10").ConfigureAwait(true);
+        await using var db = sql.CreateContext();
+        var second = await db.TableRows.AsNoTracking()
+            .Where(r => r.PeriodKeyValue == w.S.Period && r.Id == w.S.Table2RowId).Select(r => new { r.TableInstanceId, r.RowKeyValue }).SingleAsync()
+            .ConfigureAwait(true);
+        var column = await db.ColumnDefs.Where(c => c.Id == w.S.Table2ColumnId).Select(c => new { c.Code, c.DataType }).SingleAsync().ConfigureAwait(true);
+        object value = column.DataType == CellDataType.Decimal ? 7m : "7";
+        await using var scope = w.App.Services.CreateAsyncScope();
+        using var author = await scope.ServiceProvider.GetRequiredService<IntegrationActor>().EnterAsync(CancellationToken.None).ConfigureAwait(true);
+        w.Between.Of = scope.ServiceProvider.GetRequiredService<EcrDbContext>();
+        w.Between.Arm(() => w.SaveAsync(w.Bob, [(0, w.Number, "42")]));
+
+        var outcomes = await scope.ServiceProvider.GetRequiredService<PatchCellsHandler>().HandleManyAsync(
+            [
+                new PatchCellsRequest(w.S.Table1InstanceId, w.S.Period, CellChangeOrigins.Integration, [new PatchRow(w.Keys[0], w.Versions[w.Keys[0]], [new PatchCell(w.Number, 10m)])]),
+                new PatchCellsRequest(
+                    second.TableInstanceId, w.S.Period, CellChangeOrigins.Integration,
+                    [new PatchRow(second.RowKeyValue, await VersionOfAsync(w.S.Table2RowId).ConfigureAwait(true), [new PatchCell(column.Code, value)])]),
+            ],
+            CancellationToken.None).ConfigureAwait(true);
+
+        Assert.True(w.Between.Done);
+        Assert.All(outcomes, o => Assert.Null(o.Refusal));
+        Assert.Equal(42m, await w.StoredAsync(0).ConfigureAwait(true));
+        Assert.True(await db.CellValues.AsNoTracking().AnyAsync(
+            c => c.PeriodKeyValue == w.S.Period && c.TableRowId == w.S.Table2RowId && c.ColumnDefId == w.S.Table2ColumnId).ConfigureAwait(true));
+
+        async Task<string> VersionOfAsync(long rowId)
+            => Convert.ToBase64String(await db.TableRows.AsNoTracking()
+                .Where(r => r.PeriodKeyValue == w.S.Period && r.Id == rowId).Select(r => r.RowVersion).SingleAsync().ConfigureAwait(false));
     }
 
     private static string Version(JsonElement answer, string rowKey) => answer.GetProperty("rowVersions").GetProperty(rowKey).GetString()!;
