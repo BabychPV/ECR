@@ -371,14 +371,15 @@ public sealed partial class RowWindowFetchJobTests
     {
         var jobs = Substitute.For<IBackgroundJobScheduler>();
         jobs.EnqueuesInBatch.Returns(true);
-        var cost = new StatementCost();
-        await using var db = cost.Context(sql.ConnectionString);
+        var cost = new DbCommandCounter();
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(cost).Options);
         await new MaterializationScheduler(db, jobs).EnqueueAfterTransitionAsync(stand.ProjectId, [202601], CancellationToken.None);
         var batch = Assert.Single(
             jobs.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(IBackgroundJobScheduler.EnqueueCoalescedManyAsync));
         Assert.Equal(typeof(IRowWindowFetchJob), batch.GetMethodInfo().GetGenericArguments()[0]);
         Assert.Equal(tables, ((IReadOnlyList<(string, object?)>)batch.GetArguments()[0]!).Count);
-        return cost.Commands;
+        return cost.Tally.Snapshot().Total;
     }
 
     private static FakeWindowSource Answering(RowWindowValueStatus status) => status switch
