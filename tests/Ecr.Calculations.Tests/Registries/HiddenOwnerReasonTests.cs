@@ -168,8 +168,11 @@ public sealed class HiddenOwnerReasonTests
     [InlineData(Sum, null, "R1", 7, "R1", true)]
     [InlineData(Sum, 6, null, 6, "R2", false)]
     [InlineData(Sum, 7, null, 6, "R2", true)]
-    // The owner does not come from the row: any permit of the document may be the one.
-    [InlineData("REGSUM('PART', ROW.VARIANT = 102, ROW.AMOUNT)", null, "R1", 6, "R2", false)]
+    // What the named formula read is not seen here: any permit of the document may be the one.
+    [InlineData("REGSUM('PART', ROW.VARIANT = !OWNER, ROW.AMOUNT)", null, "R1", 6, "R2", false)]
+    [InlineData("REGSUM('PART', ROW.VARIANT = !OWNER, ROW.AMOUNT)", null, "R1", 7, "R2", true)]
+    // Written in the formula: no permit of the document is the one.
+    [InlineData("REGSUM('PART', ROW.VARIANT = 102, ROW.AMOUNT)", null, "R1", 6, "R2", true)]
     public void A_history_of_another_row_or_a_later_month_takes_no_reason(
         string expression, int? headerFrom, string? rowWithHistory, int rowFrom, string row, bool reason)
     {
@@ -451,7 +454,7 @@ public sealed class HiddenOwnerReasonTests
 
         public ExpressionValue GetConstant(string name) => ExpressionValue.Null;
 
-        public ExpressionValue GetFormulaResult(string name) => ExpressionValue.Null;
+        public ExpressionValue GetFormulaResult(string name) => owner is { } id ? ExpressionValue.Number(id) : ExpressionValue.Null;
 
         public ExpressionValue GetHeader(string name) => ExpressionValue.Null;
 
