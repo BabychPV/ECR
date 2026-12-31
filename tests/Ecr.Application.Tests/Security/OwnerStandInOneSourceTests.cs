@@ -183,6 +183,49 @@ public sealed class OwnerStandInOneSourceTests
         Assert.Equal(allowed, string.Join(' ', may));
     }
 
+    /// <summary>
+    /// Somebody else has the month for themselves alone. The person has it too, not alone, and an entry: the entry passes only where the owner may fill in.
+    /// </summary>
+    [Theory]
+    [InlineData("Read", false, false)]
+    [InlineData("Read", true, false)]
+    [InlineData("Write", false, true)]
+    [InlineData("Write", true, true)]
+    [InlineData("Submit", true, true)]
+    [InlineData("Write, but not this column", true, false)]
+    [InlineData("no entry", true, false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    public void An_exclusive_handover_to_somebody_else_stops_whom_the_owner_would_not_pass(string ofOwner, bool ownAssignment, bool passes)
+    {
+        var person = Rights(Me).Build();
+        if (ofOwner != "no entry")
+        {
+            var owner = Rights(Owner).Grant(ResourceKind.Project, Project, Enum.Parse<GrantLevel>(ofOwner.Split(',')[0]));
+            person = InPlaceOf(
+                person, (ofOwner.Contains(',', StringComparison.Ordinal) ? owner.Deny(ResourceKind.Column, AccessBuilder.ColumnId) : owner).Build(),
+                mayApprove: true);
+        }
+
+        var period = new PeriodKey(202603);
+        List<EditAssignmentFact> facts = [Handover(isExclusive: true, mine: null)];
+        if (ownAssignment)
+        {
+            facts.Add(Handover(isExclusive: false, AssigneeProgress.Assigned));
+        }
+
+        var found = EditAssignmentGuard.Evaluate(
+            Me, Owner, isIntegrationWriter: false, facts, new EditSliceFacts("SA", "T1", period, ColumnIsMonth: true, ColumnMonthNumber: 3),
+            new DateTime(2026, 3, 10, 0, 0, 0, DateTimeKind.Utc),
+            person.PassesExclusiveAt(
+                new((Project, Document, Owner), AccessBuilder.SheetId, AccessBuilder.TableId, AccessBuilder.ColumnId), "SA", period, 3));
+
+        Assert.Equal(passes, found.Lock == EditDenyReason.None);
+    }
+
+    private static EditAssignmentFact Handover(bool isExclusive, AssigneeProgress? mine) => new(
+        "SA", TableCode: null, MonthNumber: 3, Period: null, isExclusive, IsValidated: false, DelegatorActive: true, DelegatedByUserId: Owner,
+        ExpiresAt: null, mine);
+
     private static AccessProfile InPlaceOf(AccessProfile person, AccessProfile owner, bool mayApprove)
         => person.WithStandIns([new StandInRight(1, "v1", Project, Owner, DocumentIds: null, mayApprove, new DateOnly(2027, 1, 15), owner)]);
 

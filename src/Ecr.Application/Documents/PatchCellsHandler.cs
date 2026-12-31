@@ -4501,7 +4501,8 @@ public sealed partial class PatchCellsHandler(
                 gate.Facts,
                 new EditSliceFacts(
                     sheetCode, context.Table.Code, context.PeriodKey, column.IsMonthColumn, column.MonthNumber),
-                utcNow, context.Instance.ProjectId is { } projectId && profile.PassesExclusiveAt((projectId, context.Instance.DocumentId, gate.OwnerUserId), sheetCode, context.PeriodKey, column.IsMonthColumn ? column.MonthNumber : null));
+                utcNow, context.Instance.ProjectId is { } projectId && profile.PassesExclusiveAt(
+                    new((projectId, context.Instance.DocumentId, gate.OwnerUserId), context.Table.SheetDefId, context.Table.Id, column.Id), sheetCode, context.PeriodKey, column.IsMonthColumn ? column.MonthNumber : null));
 
             if (facts.Lock != EditDenyReason.None)
             {

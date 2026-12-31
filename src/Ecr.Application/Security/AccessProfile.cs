@@ -517,14 +517,19 @@ public sealed class AccessProfile
            || DocumentRoleLayers(projectId).Any(l => l.ActsAsDeputy && l.AppliesToColumn(sheetCode, period, columnMonth));
 
     /// <summary>Whether an exclusive handover to somebody else does not stop the person, as it does not stop the owner.</summary>
-    /// <param name="document">Project, document and owner.</param>
+    /// <param name="place">The document and the place in it.</param>
     /// <param name="sheetCode">Code of the sheet.</param>
     /// <param name="period">Period.</param>
     /// <param name="columnMonth">Month of a column that is a month.</param>
-    public bool PassesExclusiveAt(
-        (int ProjectId, long? DocumentId, int? OwnerUserId) document, string? sheetCode, PeriodKey? period, byte? columnMonth = null)
-        => ActsAsDeputyAt(document.ProjectId, sheetCode, period, columnMonth)
-           || StandInFor(document.ProjectId, document.OwnerUserId, document.DocumentId) is not null;
+    /// <remarks>⛔ F384: in place of the owner only where the owner may fill in now: where they only read, the entry gives nothing to write with.</remarks>
+    public bool PassesExclusiveAt(ExclusivePlace place, string? sheetCode, PeriodKey? period, byte? columnMonth = null)
+        => ActsAsDeputyAt(place.Document.ProjectId, sheetCode, period, columnMonth)
+           || StandInFor(place.Document.ProjectId, place.Document.OwnerUserId, place.Document.DocumentId)?.LevelAt(new CellAccessContext
+           {
+               ProjectId = place.Document.ProjectId, DocumentId = place.Document.DocumentId, DocumentOwnerUserId = place.Document.OwnerUserId,
+               SheetDefId = place.SheetDefId, TableDefId = place.TableDefId, ColumnDefId = place.ColumnDefId,
+               SheetCode = sheetCode, Period = period, ColumnMonth = columnMonth,
+           }) >= GrantLevel.Write;
 
     /// <summary><see cref="ApprovesAnyIn"/> або роль погодження, звужена так, що аркуш і період у неї входять.</summary>
     /// <param name="projectId">Проєкт.</param>
