@@ -121,7 +121,7 @@ public sealed partial class DocumentLockOrderDeadlockTests
         return (
             new TransferDocumentOwnerHandler(
                 new EditAssignmentManagementStore(db), access, new UnitOfWork(db), new AuditWriter(db), User(), new FixedClock(),
-                new SheetEditGate(db)),
+                new SheetEditGate(db), new OwnerStandInStore(db)),
             newOwner);
     }
 

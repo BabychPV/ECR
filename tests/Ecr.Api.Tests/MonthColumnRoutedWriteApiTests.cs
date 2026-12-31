@@ -21,7 +21,7 @@ namespace Ecr.Api.Tests;
 /// змінною оточення на час старту хоста.
 /// </summary>
 [Collection("SqlServer")]
-public sealed class MonthColumnRoutedWriteApiTests(SqlServerFixture sql)
+public sealed partial class MonthColumnRoutedWriteApiTests(SqlServerFixture sql)
 {
     private const string Password = "Month-Routed-Write-Q17!";
     private const string FlagVariable = "ECR_Collection__MonthColumnRouting";
@@ -324,6 +324,12 @@ public sealed class MonthColumnRoutedWriteApiTests(SqlServerFixture sql)
     {
         var slice = await GetSliceAsync(client, s, period).ConfigureAwait(false);
         var row = slice.GetProperty("rows").EnumerateArray().First(r => r.GetProperty("rowKey").GetString() == s.RowKey);
+        return await PatchRowAsync(client, s, period, row, version, cells).ConfigureAwait(false);
+    }
+
+    private static async Task<HttpResponseMessage> PatchRowAsync(
+        HttpClient client, Scenario s, int period, JsonElement row, string? version, params (string Alias, decimal Value)[] cells)
+    {
         version ??= row.GetProperty("rowVersion").GetString()!;
 
         return await client.PatchAsJsonAsync(

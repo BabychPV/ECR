@@ -55,7 +55,7 @@ public sealed class AccessModeBusyCountsTests
             .Returns(call => call.Arg<Func<CancellationToken, Task>>()(CancellationToken.None));
 
         var handler = new ChangeDocumentAccessModeHandler(
-            store, access, uow, Substitute.For<IAuditWriter>(), user, Substitute.For<IClock>());
+            store, access, uow, Substitute.For<IAuditWriter>(), user, Substitute.For<IClock>(), Substitute.For<IOwnerStandInStore>());
 
         var error = await Assert.ThrowsAsync<DomainException>(
             () => handler.HandleAsync(ProjectId, DocumentAccessMode.OwnerScoped, CancellationToken.None));

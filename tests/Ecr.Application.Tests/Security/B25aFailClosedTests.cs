@@ -71,7 +71,7 @@ public sealed class B25aFailClosedTests
         var store = Substitute.For<IDocumentAccessModeStore>();
         store.FindForUpdateAsync(ProjectId, Arg.Any<CancellationToken>()).Returns(project);
         var handler = new ChangeDocumentAccessModeHandler(
-            store, AccessFor(profile), Uow(), Substitute.For<IAuditWriter>(), User(), Substitute.For<IClock>());
+            store, AccessFor(profile), Uow(), Substitute.For<IAuditWriter>(), User(), Substitute.For<IClock>(), Substitute.For<IOwnerStandInStore>());
         await Task.CompletedTask;
         return (handler, project);
     }
