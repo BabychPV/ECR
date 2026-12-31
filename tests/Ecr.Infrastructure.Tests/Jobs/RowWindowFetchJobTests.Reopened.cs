@@ -339,6 +339,17 @@ public sealed partial class RowWindowFetchJobTests
                   FROM ext.RowWindowValue AS v
                  CROSS JOIN (SELECT TOP ({many}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
                  WHERE v.PeriodKey = 202601 AND v.TableInstanceId = {stand.InstanceId};
+                INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+                SELECT r.PeriodKey, NEXT VALUE FOR doc.TableRowSeq, r.TableInstanceId, v.RowKey, r.Ordinal, 0, 0, r.ModifiedAt
+                  FROM doc.TableRow AS r
+                  JOIN ext.RowWindowValue AS v ON v.PeriodKey = r.PeriodKey AND v.TableInstanceId = r.TableInstanceId AND v.RowKey LIKE N'M%'
+                 WHERE r.PeriodKey = 202601 AND r.TableInstanceId = {stand.InstanceId} AND r.RowKey = N'R1';
+                INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueDate, IsCalculated, IsEmpty)
+                SELECT m.PeriodKey, m.Id, c.ColumnDefId, c.TableDefId, c.ValueDate, 0, 0
+                  FROM doc.TableRow AS r
+                  JOIN doc.CellValue AS c ON c.PeriodKey = r.PeriodKey AND c.TableRowId = r.Id AND c.ValueDate IS NOT NULL
+                  JOIN doc.TableRow AS m ON m.PeriodKey = r.PeriodKey AND m.TableInstanceId = r.TableInstanceId AND m.RowKey LIKE N'M%'
+                 WHERE r.PeriodKey = 202601 AND r.TableInstanceId = {stand.InstanceId} AND r.RowKey = N'R1';
                 """);
             var jobs = Substitute.For<IBackgroundJobScheduler>();
             jobs.EnlistsInCallerTransaction.Returns(true);

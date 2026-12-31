@@ -504,7 +504,7 @@ public sealed partial class RowWindowFetchJob(
             {
                 // Without a source of its own the row may still have the record of one: it is taken off like any other.
                 var (sourceId, path) = (source?.SourceEntityId ?? current?.SourceEntityId, source?.SourceField ?? current?.SourceField);
-                if (sourceId is { } id && path is not null && !IsSameInvalid(current, startCell?.Date, endCell?.Date))
+                if (sourceId is { } id && path is not null && !RowWindowFetch.IsSameInvalid(current, startCell?.Date, endCell?.Date))
                 {
                     var invalid = Item.Invalid(row.Key, id, path, startCell?.Date, endCell?.Date);
                     invalid.Previous = current;
@@ -632,33 +632,16 @@ public sealed partial class RowWindowFetchJob(
     /// <summary>Джерело рядка: за значенням селектора, інакше «для всіх» (§4.4 крок 2).</summary>
     private static RowWindowSource? PickSource(MapView view, RowCells row, RowContext context)
     {
-        var map = view.Map;
         string? selector = null;
         if (view.Selector is { } selectorColumn && row.Cells.TryGetValue(selectorColumn, out var cell))
         {
             selector = cell.EntryId is { } entryId && context.EntryCodes.TryGetValue(entryId, out var code)
                 ? code
                 : cell.Text;
-            selector = selector?.Trim();
         }
 
-        if (!string.IsNullOrEmpty(selector))
-        {
-            var exact = map.Sources.FirstOrDefault(
-                s => s.SelectorValue is not null && string.Equals(s.SelectorValue, selector, StringComparison.OrdinalIgnoreCase));
-            if (exact is not null)
-            {
-                return exact;
-            }
-        }
-
-        return map.Sources.FirstOrDefault(s => s.SelectorValue is null);
+        return RowWindowFetch.SourceOf(view.Map, selector);
     }
-
-    private static bool IsSameInvalid(RowWindowValue? current, DateTime? start, DateTime? end)
-        => current is { Status: RowWindowValueStatus.InvalidWindow }
-           && current.FromUtc == (start ?? end ?? Item.Placeholder)
-           && current.ToUtc == (end ?? start ?? Item.Placeholder);
 
     private async Task<Item> ReadAsync(
         RowWindowMap map,
@@ -1059,6 +1042,16 @@ public sealed partial class RowWindowFetchJob(
         // B2: провенанс — на колонці версії ЕКЗЕМПЛЯРА (для періоду «до X» — старої).
         var map = view.Map;
         var superseded = new List<long>();
+
+        // Refused as before, and it is the same number: only the time moves on. The hourly run would add a row to every refused window otherwise.
+        var repeated = new Dictionary<Item, long>(ReferenceEqualityComparer.Instance);
+        foreach (var item in items.Where(i => IsSameRefusal(map, i)))
+        {
+            repeated[item] = item.Previous!.Id;
+        }
+
+        var all = items;
+        items = [.. items.Where(i => !repeated.ContainsKey(i))];
         foreach (var item in items)
         {
             if (context.Current.Remove((item.RowKey.ToUpperInvariant(), view.Target), out var previous))
@@ -1146,6 +1139,16 @@ public sealed partial class RowWindowFetchJob(
                                     && (superseded.Contains(v.Id) || (v.ColumnDefId == view.Target && rowKeys.Contains(v.RowKey))))
                         .ExecuteUpdateAsync(set => set.SetProperty(v => v.IsCurrent, false), token)
                         .ConfigureAwait(false);
+                    if (repeated.Count > 0)
+                    {
+                        // One that was taken off meanwhile stays off: whoever did it has queued a load.
+                        var same = repeated.Values.ToList();
+                        await db.RowWindowValues
+                            .Where(v => v.PeriodKey == instance.PeriodKeyValue && same.Contains(v.Id) && v.IsCurrent)
+                            .ExecuteUpdateAsync(set => set.SetProperty(v => v.RetrievedAt, now), token)
+                            .ConfigureAwait(false);
+                    }
+
                     await db.SaveChangesAsync(acceptAllChangesOnSuccess: false, token).ConfigureAwait(false);
                     await transaction.CommitAsync(token).ConfigureAwait(false);
                 },
@@ -1165,12 +1168,12 @@ public sealed partial class RowWindowFetchJob(
 
         // The window was changed after the look before the writing. This look comes after the record is there for everybody: whoever changes the
         // window later is served by a run that finds the record of the older one and reads again.
-        var moved = await MovedAsync(view, instance, context, items, ct).ConfigureAwait(false);
-        var outdated = items.Where(i => moved.Contains(i.RowKey)).ToList();
+        var moved = await MovedAsync(view, instance, context, all, ct).ConfigureAwait(false);
+        var outdated = all.Where(i => moved.Contains(i.RowKey)).ToList();
         if (outdated.Count > 0)
         {
             outdated.ForEach(AskAgain);
-            var ids = outdated.Select(i => values[i].Id).ToList();
+            var ids = outdated.Select(i => repeated.TryGetValue(i, out var id) ? id : values[i].Id).ToList();
             await db.RowWindowValues
                 .Where(v => v.PeriodKey == instance.PeriodKeyValue && ids.Contains(v.Id) && v.IsCurrent)
                 .ExecuteUpdateAsync(
@@ -1188,6 +1191,12 @@ public sealed partial class RowWindowFetchJob(
             => other.Status is RowWindowValueStatus.Fetched or RowWindowValueStatus.Partial
                && own.Status != RowWindowValueStatus.KeptManual && other.ValueTarget != own.ValueTarget;
     }
+
+    private static bool IsSameRefusal(RowWindowMap map, Item item)
+        => item is { Status: RowWindowValueStatus.SourceError, ErrorCode: ErrorCodes.AccessDenied }
+           && item.Previous is { Status: RowWindowValueStatus.SourceError, ErrorCode: ErrorCodes.AccessDenied } previous
+           && !IsOfAnother(map, previous, item)
+           && previous.ValueTarget == item.Fold?.ValueTarget;
 
     /// <summary>As a number that met a row being changed: the row is read again by a job of its own, and a refresh is not over until then.</summary>
     private void AskAgain(Item item)
@@ -1235,9 +1244,6 @@ public sealed partial class RowWindowFetchJob(
         RowWindowFold? fold,
         WindowResult? result)
     {
-        /// <summary>Мітка «немає меж» для недійсного вікна: колонки провенансу не приймають <c>NULL</c>.</summary>
-        public static readonly DateTime Placeholder = new(1900, 1, 1, 0, 0, 0, DateTimeKind.Unspecified);
-
         public string RowKey { get; } = rowKey;
 
         /// <summary>Сутність джерела провенансу; для «немає джерела» — та, чиє число лишилося в комірці.</summary>
@@ -1283,7 +1289,7 @@ public sealed partial class RowWindowFetchJob(
                 new RowWindowFold(RowWindowValueStatus.SourceError, null, null, null, null, code), null);
 
         public static Item Invalid(string rowKey, int sourceEntityId, string sourceField, DateTime? start, DateTime? end)
-            => new(rowKey, sourceEntityId, sourceField, start ?? end ?? Placeholder, end ?? start ?? Placeholder, null, null);
+            => new(rowKey, sourceEntityId, sourceField, start ?? end ?? RowWindowFetch.NoBound, end ?? start ?? RowWindowFetch.NoBound, null, null);
 
         /// <summary>Для значення селектора джерела немає; провенанс — на джерело попереднього запису.</summary>
         public static Item NotApplicable(string rowKey, RowWindowValue previous, RowWindowSpan span)
