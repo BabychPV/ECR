@@ -61,7 +61,10 @@ public static class LookupTargetMatcher
 
         // P2-C (прохід A): Deny на саму ціль (у т.ч. реєстр ГРУПИ PRMG_*) перевіряється ПЕРШИМ, до членів: глобальний, scoped і
         // звужений Deny (IsDeniedIn). Відповідь - «не належить» = та сама, що для неіснуючого запису.
-        if (profile is not null && !profile.IsIntegrationWriter && RegistryAccess.IsDeniedIn(profile, target, viewProjectId))
+        if (profile is not null && !profile.IsIntegrationWriter
+            && (RegistryAccess.IsDeniedIn(profile, target, viewProjectId)
+                || (profile.AlsoChoosesAs is { } owner && !ViewsByOwnRights(profile, entryRegistryId, viewProjectId)
+                    && RegistryAccess.IsDeniedIn(owner, target, viewProjectId))))
         {
             return false;
         }
@@ -107,6 +110,13 @@ public static class LookupTargetMatcher
             return false;
         }
 
+        // F384: in place of the owner of the document - what the owner may choose there; a ban on the person stays above it.
+        return ViewsByOwnRights(profile, registryDefId, viewProjectId)
+               || (profile.AlsoChoosesAs is { } owner && CanViewRegistry(owner, registryDefId, viewProjectId));
+    }
+
+    private static bool ViewsByOwnRights(AccessProfile profile, int registryDefId, int? viewProjectId)
+    {
         if (PermissionCheck.IsGranted(profile, ViewPermission)
             || profile.LevelFor(Domain.Enums.ResourceKind.Registry, registryDefId) >= Domain.Enums.GrantLevel.Read)
         {
@@ -125,9 +135,10 @@ public static class LookupTargetMatcher
     /// </summary>
     /// <param name="profile">Профіль; <c>null</c> (системні шляхи) і збір - ні.</param>
     public static bool ViewProjectNeeded(AccessProfile? profile)
-        => profile is { IsIntegrationWriter: false, Scoped.Count: > 0 }
-           && (!PermissionCheck.IsGranted(profile, ViewPermission)
-               || profile.Scoped.Values.Any(s => s.RegistryDenies.Count > 0));
+        => (profile is { IsIntegrationWriter: false, Scoped.Count: > 0 }
+            && (!PermissionCheck.IsGranted(profile, ViewPermission)
+                || profile.Scoped.Values.Any(s => s.RegistryDenies.Count > 0)))
+           || (profile?.AlsoChoosesAs is { } owner && ViewProjectNeeded(owner));
 
     /// <summary>
     /// Оновлює знімок груп, лише коли серед пар є незбіг (гілка, недосяжна для Land). Для збігу - без звернення до резолвера.

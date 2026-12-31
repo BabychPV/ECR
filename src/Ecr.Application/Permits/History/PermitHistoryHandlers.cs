@@ -85,7 +85,7 @@ public sealed class AddRowPermitHandler(
         }
 
         if (candidate is not { } next || next.IsDeleted || !next.IsActive
-            || !Groups.LookupTargetMatcher.Belongs(groups, row.Profile, row.Column.LookupRegistryDefId, next.RegistryDefId, row.ProjectId))
+            || !Groups.LookupTargetMatcher.Belongs(groups, access.ForChoosingIn(row.Profile, documentId), row.Column.LookupRegistryDefId, next.RegistryDefId, row.ProjectId))
         {
             throw new BusinessRuleException(
                 ErrorCodes.CellRegistryEntryMissing,
@@ -130,7 +130,7 @@ public sealed class AddRowPermitHandler(
             documentId, target.TableDefId, row.Instance.SheetCopyId, row.RowKey, target.ColumnDefId,
             request.ValidFrom, next.Id, row.Profile.UserId, now);
 
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, row.Profile, documentId, async innerCt =>
         {
             // ✎ B79 (Q9): річне рішення про комірку дозволу — повторно під замками аркушів року, до будь-якого запису.
             await row.EnsureStillEditableAsync(sheetGate, documentId, innerCt).ConfigureAwait(false);
@@ -218,7 +218,7 @@ public sealed class UndoRowPermitHandler(
             .ToDictionary(e => e.Id);
 
         var now = clock.UtcNow;
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, row.Profile, documentId, async innerCt =>
         {
             // ✎ B79 (Q9): річне рішення — повторно під замками аркушів року.
             await row.EnsureStillEditableAsync(sheetGate, documentId, innerCt).ConfigureAwait(false);
@@ -329,7 +329,7 @@ public sealed class AddHeaderPermitHandler(
         }
 
         if (candidate is not { } next
-            || !Groups.LookupTargetMatcher.Belongs(groups, header.Profile, header.Field.LookupRegistryDefId, next.RegistryDefId, header.ProjectId))
+            || !Groups.LookupTargetMatcher.Belongs(groups, access.ForChoosingIn(header.Profile, documentId), header.Field.LookupRegistryDefId, next.RegistryDefId, header.ProjectId))
         {
             throw HeaderEntry(EntryProblem.ForeignRegistry, header.Field.Code);
         }
@@ -374,7 +374,7 @@ public sealed class AddHeaderPermitHandler(
 
         var now = clock.UtcNow;
         var segment = PermitSegment.ForHeader(documentId, header.Field.Id, request.ValidFrom, next.Id, header.Profile.UserId, now);
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, header.Profile, documentId, async innerCt =>
         {
             await header.EnterWriteAsync(documentId, request.ValidFrom, documentGate, workflowFacts, access, documents, metadata, periods, innerCt)
                 .ConfigureAwait(false);
@@ -468,7 +468,7 @@ public sealed class UndoHeaderPermitHandler(
             .ToDictionary(e => e.Id);
 
         var now = clock.UtcNow;
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, header.Profile, documentId, async innerCt =>
         {
             await header.EnterWriteAsync(documentId, last.ValidFrom, documentGate, workflowFacts, access, documents, metadata, periods, innerCt)
                 .ConfigureAwait(false);

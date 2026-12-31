@@ -133,7 +133,7 @@ public sealed class ListEditAssignmentsHandler(
             items,
             CanReview: EditAssignmentAccess.CanReview(
                 profile, document.ProjectId, document.CreatedByUserId,
-                document.ProjectStatus == ProjectStatus.Archived || document.IsArchiving),
+                document.ProjectStatus == ProjectStatus.Archived || document.IsArchiving, documentId),
             CanTransferOwner: TransferDocumentOwnerHandler.CanTransfer(profile, document));
     }
 }
@@ -1028,7 +1028,7 @@ public sealed class ValidateEditAssignmentHandler(
         var now = clock.UtcNow;
         EditAssignment? result = null;
 
-        await EditAssignmentAccess.InTransactionAsync(uow, async innerCt =>
+        await EditAssignmentAccess.InTransactionAsync(uow, access, profile, documentId, async innerCt =>
         {
             await store.LimitLockWaitAsync(innerCt).ConfigureAwait(false);
 
@@ -1144,7 +1144,7 @@ public sealed class ReturnEditAssignmentHandler(
         var now = clock.UtcNow;
         EditAssignment? result = null;
 
-        await EditAssignmentAccess.InTransactionAsync(uow, async innerCt =>
+        await EditAssignmentAccess.InTransactionAsync(uow, access, profile, documentId, async innerCt =>
         {
             await store.LimitLockWaitAsync(innerCt).ConfigureAwait(false);
 

@@ -156,6 +156,17 @@ public sealed class SimulationAwareAccessDecisionService(
         => inner.StandsInAsync(profile, documentId, ct);
 
     /// <inheritdoc />
+    public Task HoldStandInsAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+        => inner.HoldStandInsAsync(profile, documentIds, ct);
+
+    /// <inheritdoc />
+    public void NoteDocumentOwner(AccessProfile profile, long documentId, int projectId, int? ownerUserId)
+        => inner.NoteDocumentOwner(profile, documentId, projectId, ownerUserId);
+
+    /// <inheritdoc />
+    public StandInRight? StandInIn(AccessProfile profile, long documentId) => inner.StandInIn(profile, documentId);
+
+    /// <inheritdoc />
     public Task<bool> ParticipatesAsync(AccessProfile profile, long documentId, CancellationToken ct)
         => inner.ParticipatesAsync(profile, documentId, ct);
 

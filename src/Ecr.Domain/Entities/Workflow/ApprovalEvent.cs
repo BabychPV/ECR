@@ -147,6 +147,15 @@ public sealed class ApprovalEvent : Entity<long>
 
     public int? StepOrdinal { get; private set; }
 
+    /// <summary>Notes in whose place the person acted.</summary>
+    /// <param name="ownerUserId">The owner; <c>null</c> - nobody's.</param>
+    /// <returns>This event.</returns>
+    public ApprovalEvent InPlaceOf(int? ownerUserId)
+    {
+        StoodInForUserId = ownerUserId;
+        return this;
+    }
+
     /// <summary>Whether the action is a decision about the sheet, not a note about its values.</summary>
     /// <param name="action">Action.</param>
     public static bool IsDecision(ApprovalAction action) => action is not (ApprovalAction.SourceRefreshed or ApprovalAction.WaitingValuesDecided);

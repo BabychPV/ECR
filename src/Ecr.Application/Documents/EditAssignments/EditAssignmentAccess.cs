@@ -235,6 +235,19 @@ internal static class EditAssignmentAccess
         }
     }
 
+    /// <summary>The same for a decision that a person may take in place of the owner (<see cref="StandInWrites"/>).</summary>
+    public static Task InTransactionAsync(
+        IUnitOfWork uow, IAccessDecisionService access, AccessProfile profile, long documentId, Func<CancellationToken, Task> operation,
+        CancellationToken ct)
+        => InTransactionAsync(
+            uow,
+            async inner =>
+            {
+                await access.HoldStandInsAsync(profile, [documentId], inner).ConfigureAwait(false);
+                await operation(inner).ConfigureAwait(false);
+            },
+            ct);
+
     /// <summary>Чи має профіль хоча б в одному проєкті Read і вище (без заборони) — для складу набору.</summary>
     public static bool HasReadInAnyProject(AccessProfile profile)
     {
@@ -275,6 +288,8 @@ internal static class EditAssignmentAccess
 
         var document = await store.FindDocumentAsync(documentId, ct).ConfigureAwait(false)
                        ?? throw NotFound(documentId);
+
+        access.NoteDocumentOwner(profile, documentId, document.ProjectId, document.CreatedByUserId);
 
         // ✎ P-1129-ACCESS (3a): у проєкті режиму власника за ролями — власний документ або носій ViewAll.
         if (profile.SeesDocument(document.ProjectId, document.CreatedByUserId, documentId))
@@ -519,7 +534,9 @@ internal static class EditAssignmentAccess
     /// <param name="projectId">Проєкт документа.</param>
     /// <param name="authorUserId">Власник документа.</param>
     /// <param name="projectReadOnly">Проєкт в архіві чи архівується.</param>
-    public static bool CanReview(AccessProfile profile, int projectId, int authorUserId, bool projectReadOnly)
+    /// <param name="documentId">The document; <c>null</c> - not known, then nobody reviews in place of the owner.</param>
+    public static bool CanReview(
+        AccessProfile profile, int projectId, int authorUserId, bool projectReadOnly, long? documentId = null)
     {
         ArgumentNullException.ThrowIfNull(profile);
 
@@ -534,6 +551,7 @@ internal static class EditAssignmentAccess
         }
 
         return (authorUserId == profile.UserId && profile.MayOwnDocumentsIn(projectId))
+               || profile.StandInFor(projectId, authorUserId, documentId) is { MayApprove: true }
                || profile.ApprovesAnyIn(projectId);
     }
 
@@ -548,7 +566,7 @@ internal static class EditAssignmentAccess
         ArgumentNullException.ThrowIfNull(document);
 
         if (CanIssue(profile, document.ProjectId, document.CreatedByUserId, ReadOnly(document))
-            || CanReview(profile, document.ProjectId, document.CreatedByUserId, ReadOnly(document)))
+            || CanReview(profile, document.ProjectId, document.CreatedByUserId, ReadOnly(document), document.Id))
         {
             return;
         }
@@ -570,7 +588,7 @@ internal static class EditAssignmentAccess
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(document);
 
-        if (CanReview(profile, document.ProjectId, document.CreatedByUserId, ReadOnly(document))
+        if (CanReview(profile, document.ProjectId, document.CreatedByUserId, ReadOnly(document), document.Id)
             && !(assignment is not null
                  && profile.IsOwnerScoped(document.ProjectId)
                  && assignment.FindRecipient(profile.UserId) is not null

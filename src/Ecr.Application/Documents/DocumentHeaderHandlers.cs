@@ -239,6 +239,8 @@ public sealed class PatchDocumentHeaderHandler(
                 });
         }
 
+        access.NoteDocumentOwner(profile, documentId, document.ProjectId, document.OwnerUserId);
+
         // ✎ P-1129-ACCESS (3b, AC-14): рівень ролі — за правилом власника (як видимість вище).
         if (profile.FillLevelForDocument(document.ProjectId, document.OwnerUserId, document.Id) < GrantLevel.Write)
         {
@@ -346,7 +348,7 @@ public sealed class PatchDocumentHeaderHandler(
                 !standings.TryGetValue(e.EntryId, out var standing)
                 || fieldsOfEntries[e.FieldId].LookupRegistryDefId is not null
                    && !Permits.Groups.LookupTargetMatcher.Belongs(
-                       groups, profile, fieldsOfEntries[e.FieldId].LookupRegistryDefId, standing.RegistryDefId,
+                       groups, access.ForChoosingIn(profile, documentId), fieldsOfEntries[e.FieldId].LookupRegistryDefId, standing.RegistryDefId,
                        document.ProjectId));
             if (missing != default)
             {
@@ -381,7 +383,7 @@ public sealed class PatchDocumentHeaderHandler(
         // B35 W-2: поставлені задачі йдуть у відповідь — клієнт стежить за ними й перечитує зрізи після перерахунку.
         IReadOnlyList<HeaderRecalculationJobDto> queued = [];
 
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, profile, documentId, async innerCt =>
         {
             // ⚠ Повтор тіла транзакції (стратегія виконання) не має лишити задач відкоченої спроби.
             queued = [];
@@ -533,7 +535,7 @@ public sealed class PatchDocumentHeaderHandler(
             return 0;
         }
 
-        await EnsureLookupEntriesUsableAsync(project, profile, changes, fieldsById, ct).ConfigureAwait(false);
+        await EnsureLookupEntriesUsableAsync(project, access.ForChoosingIn(profile, documentId), changes, fieldsById, ct).ConfigureAwait(false);
         await EnsureHeaderPermitCoversDataAsync(documentId, project, profile, changes, fieldsById, snapshot, ct).ConfigureAwait(false);
 
         var now = clock.UtcNow;

@@ -438,7 +438,7 @@ public sealed class CreateRowLocksHandler(
         }
 
         var created = new List<RowLock>(rowKeys.Count);
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, profile, documentId, async innerCt =>
         {
             created.Clear();
 
@@ -585,7 +585,7 @@ public sealed class ReleaseRowLockHandler(
         await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, ct).ConfigureAwait(false);
 
         var now = clock.UtcNow;
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, profile, documentId, async innerCt =>
         {
             await store.LockDocumentAsync(documentId, innerCt).ConfigureAwait(false);
 

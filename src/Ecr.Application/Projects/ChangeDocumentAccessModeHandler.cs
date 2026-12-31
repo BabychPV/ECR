@@ -42,7 +42,8 @@ public sealed class ChangeDocumentAccessModeHandler(
     IUnitOfWork uow,
     IAuditWriter audit,
     ICurrentUser currentUser,
-    IClock clock)
+    IClock clock,
+    IOwnerStandInStore standIns)
 {
     /// <summary>Право керування проєктом.</summary>
     public const string Permission = "Project.Manage";
@@ -83,6 +84,8 @@ public sealed class ChangeDocumentAccessModeHandler(
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
+            // F384: the saves of people who work in place of the owners end first; the later ones see the new mode.
+            await standIns.EnterAsync(projectId, ownerUserId: null, innerCt).ConfigureAwait(false);
             var project = await store.FindForUpdateAsync(projectId, innerCt).ConfigureAwait(false)
                           ?? throw ProjectVisibility.NotFound(projectId);
 

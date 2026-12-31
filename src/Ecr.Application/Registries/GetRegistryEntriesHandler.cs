@@ -374,7 +374,8 @@ public sealed class GetRegistryEntriesHandler(
         }
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
-        if (profile.Scoped.Count == 0 || profile.IsIntegrationWriter)
+        profile = await Security.StandInWrites.ForChoosingInAsync(access, profile, documentId, ct).ConfigureAwait(false);
+        if ((profile.Scoped.Count == 0 && profile.AlsoChoosesAs is null) || profile.IsIntegrationWriter)
         {
             return (null, null);
         }

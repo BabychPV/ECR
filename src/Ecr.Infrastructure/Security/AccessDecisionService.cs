@@ -136,7 +136,7 @@ public sealed class AccessDecisionService(
         var profile = await profileCache
             .GetOrCreateAsync(
                 userId, account.SecurityStamp, cacheVariant,
-                token => LoadAsync(userId, account.SecurityStamp, groupSids, cacheVariant, participates, ownerScoped, token), ct)
+                token => LoadAsync(userId, account.SecurityStamp, groupSids, cacheVariant, participates, ownerScoped, known: null, token), ct)
             .ConfigureAwait(false);
 
         // ⛔ Право запису інтеграції — ПОВЕРХ кешованого профілю, на кожен
@@ -171,8 +171,9 @@ public sealed class AccessDecisionService(
     /// <param name="ct">Cancellation token.</param>
     /// <returns>Profiles in the same order.</returns>
     /// <remarks>
-    /// Two statements for any number of people, entries and documents. The profile of an owner is the one the owner gets, from the same
-    /// cache, except for roles by Windows groups: the server knows the groups only of the person who is signed in.
+    /// Two statements for any number of people, entries and documents, and one more for the time zones when an owner has a role with dates. The profile of
+    /// an owner is the one the owner gets, from the same cache (its first building reads the roles of that owner), except for roles by Windows groups: the
+    /// server knows the groups only of the person who is signed in.
     /// </remarks>
     private async Task<IReadOnlyList<AccessProfile>> WithStandInsAsync(List<AccessProfile> people, CancellationToken ct)
     {
@@ -219,6 +220,8 @@ public sealed class AccessDecisionService(
 
         var ownerScoped = people[0].OwnerScopedProjectIds;
         var owners = new Dictionary<int, AccessProfile>();
+        var dated = inForce.Exists(e => e.Rows.Exists(r => r.ValidFrom is not null || r.ValidTo is not null));
+        var calendar = await CalendarAsync(dated, ct).ConfigureAwait(false);
         foreach (var e in inForce)
         {
             if (owners.ContainsKey(e.OwnerUserId))
@@ -227,12 +230,11 @@ public sealed class AccessDecisionService(
             }
 
             // The key the owner's own profile has without groups (BuildProfilesAsync).
-            var calendar = await CalendarAsync(e.Rows.Exists(r => r.ValidFrom is not null || r.ValidTo is not null), ct).ConfigureAwait(false);
             var variant = OwnerScopedKeyed(ParticipationKeyed(AssignmentRowsFingerprint(e.Rows, calendar), e.Participates), ownerScoped);
             var owner = await profileCache
                 .GetOrCreateAsync(
                     e.OwnerUserId, e.SecurityStamp, variant,
-                    token => LoadAsync(e.OwnerUserId, e.SecurityStamp, [], variant, e.Participates, ownerScoped, token), ct)
+                    token => LoadAsync(e.OwnerUserId, e.SecurityStamp, [], variant, e.Participates, ownerScoped, dated ? calendar : null, token), ct)
                 .ConfigureAwait(false);
             owners[e.OwnerUserId] = await AdministratorAsync(owner, ct).ConfigureAwait(false);
         }
@@ -545,10 +547,11 @@ public sealed class AccessDecisionService(
     /// Ознака учасника, прочитана разом зі штампом (<see cref="BuildProfileAsync"/>) — та сама, що в ключі кешу.
     /// </param>
     /// <param name="ownerScoped">✎ P-1129-ACCESS: проєкти режиму власника — той самий набір, що в ключі кешу.</param>
+    /// <param name="known">The days of the projects, when the caller has read them; <c>null</c> - read here if a role has dates.</param>
     /// <param name="ct">Токен скасування.</param>
     private async Task<AccessProfile> LoadAsync(
         int userId, string securityStamp, IReadOnlyList<string> groupSids, string groupsFingerprint,
-        bool participates, IReadOnlySet<int> ownerScoped, CancellationToken ct)
+        bool participates, IReadOnlySet<int> ownerScoped, RoleValidityCalendar? known, CancellationToken ct)
     {
         // ✎ P-1201-LIMITS (людина 01.12; замінює `D2-78` «доба — UTC»): дати діють за місцевою північчю — поясу проєкту області,
         // для ролі на всі проєкти — поясу майданчика (`RoleValidityCalendar`). Профіль один на всі проєкти, тож область з
@@ -577,7 +580,7 @@ public sealed class AccessDecisionService(
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
-        var calendar = await CalendarAsync(assignments.Exists(HasDates), ct).ConfigureAwait(false);
+        var calendar = known ?? await CalendarAsync(assignments.Exists(HasDates), ct).ConfigureAwait(false);
 
         return await AssembleProfileAsync(
                 userId, securityStamp, groupsFingerprint, participates, ownerScoped, assignments, calendar, null, null, ct)
@@ -1022,6 +1025,8 @@ public sealed class AccessDecisionService(
         // ✎ P-1129-ACCESS: власник документа — у тому самому запиті, що й проєкт (+1 колонка, 0 нових звернень).
         var (projectId, ownerUserId) = await ProjectAndOwnerAsync(documentId, ct).ConfigureAwait(false);
 
+        standInGate.Note(profile, documentId, projectId, ownerUserId);
+
         var byRoles = ReadDecision(profile, projectId, ownerUserId, documentId, participates: false);
         if (byRoles.IsAllowed)
         {
@@ -1079,6 +1084,7 @@ public sealed class AccessDecisionService(
 
         foreach (var owner in owners)
         {
+            standInGate.Note(profile, owner.Id, owner.ProjectId, owner.CreatedByUserId);
             result[owner.Id] = ReadDecision(profile, owner.ProjectId, owner.CreatedByUserId, owner.Id, participates: false);
         }
 
@@ -1249,6 +1255,33 @@ public sealed class AccessDecisionService(
 
         var (projectId, ownerUserId) = await ProjectAndOwnerAsync(documentId, ct).ConfigureAwait(false);
         return profile.StandInFor(projectId, ownerUserId, documentId) is not null;
+    }
+
+    private readonly StandInGate standInGate = new(db);
+
+    /// <inheritdoc />
+    public Task HoldStandInsAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(documentIds);
+
+        return standInGate.HoldAsync(profile, documentIds, ct);
+    }
+
+    /// <inheritdoc />
+    public void NoteDocumentOwner(AccessProfile profile, long documentId, int projectId, int? ownerUserId)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        standInGate.Note(profile, documentId, projectId, ownerUserId);
+    }
+
+    /// <inheritdoc />
+    public StandInRight? StandInIn(AccessProfile profile, long documentId)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        return standInGate.RightIn(profile, documentId);
     }
 
     /// <inheritdoc />
@@ -2464,7 +2497,7 @@ public sealed class AccessDecisionService(
                     new EditSliceFacts(
                         slice.Shared.SheetCode, delegation.TableCode, slice.PeriodKey,
                         ColumnIsMonth: false, ColumnMonthNumber: null, IsRowLevel: true),
-                    delegation.UtcNow, profile.ActsAsDeputyAt(slice.Shared.ProjectId, slice.Shared.SheetCode, rowContext.Period));
+                    delegation.UtcNow, profile.PassesExclusiveAt((slice.Shared.ProjectId, slice.Shared.DocumentId, delegation.OwnerUserId), slice.Shared.SheetCode, rowContext.Period));
 
                 rowContext = rowContext with { AssignmentLock = facts.Lock, IsAssignmentExecutor = facts.IsExecutor };
             }
@@ -2648,7 +2681,7 @@ public sealed class AccessDecisionService(
                     slice.Shared.SheetCode, delegation.TableCode, slice.PeriodKey,
                     cellMonth is not null, cellMonth),
                 delegation.UtcNow,
-                profile.ActsAsDeputyAt(slice.Shared.ProjectId, shared.SheetCode, shared.Period, context.ColumnMonth));
+                profile.PassesExclusiveAt((slice.Shared.ProjectId, slice.Shared.DocumentId, delegation.OwnerUserId), shared.SheetCode, shared.Period, context.ColumnMonth));
 
             context = context with
             {

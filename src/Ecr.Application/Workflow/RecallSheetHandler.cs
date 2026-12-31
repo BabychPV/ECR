@@ -118,7 +118,7 @@ public sealed class RecallSheetHandler(
         var firstStepId = await FirstStepIdAsync(documentId, projectId, key.Value, ct).ConfigureAwait(false);
 
         RecalcIntentRef? unlockedIntent = null;
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, profile, documentId, async innerCt =>
         {
             // ⚠ Той самий `UPDLOCK`, що й у `Reopen`: аркуш не має повернутися в
             // `Draft` у періоді, який паралельно закриває `PeriodStateJob`.
@@ -163,7 +163,8 @@ public sealed class RecallSheetHandler(
             state.Recall(reason, firstStepId);
 
             await workflow.AddEventAsync(
-                ApprovalEvent.For(state, fromStatus, ApprovalAction.Recall, userId, now, reason),
+                ApprovalEvent.For(state, fromStatus, ApprovalAction.Recall, userId, now, reason)
+                    .InPlaceOf(access.OwnerInWhosePlace(profile, documentId)),
                 innerCt).ConfigureAwait(false);
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);

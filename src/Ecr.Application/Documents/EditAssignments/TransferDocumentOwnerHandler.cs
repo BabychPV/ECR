@@ -19,7 +19,7 @@ namespace Ecr.Application.Documents.EditAssignments;
 /// <item><b>Кому:</b> активний користувач, який сам зможе керувати документом — за РОЛЯМИ бачить проєкт із
 /// <c>Document.View</c> і рівнем ≥ <c>Write</c>. Інакше власник, що не може керувати власним документом, — 422
 /// <c>documentOwnerInvalid</c> тим самим текстом, що й для відсутнього (без розкриття існування облікового запису).</item>
-/// <item><b>Locks:</b> the structure of the document (shared), the states of its sheets, the row of the document (<c>UPDLOCK</c>): two changes at
+/// <item><b>Locks:</b> the people who work in place of the owner (their saves end first, later ones see the new owner), the structure of the document (shared), the states of its sheets, the row of the document (<c>UPDLOCK</c>): two changes at
 /// once don't overwrite each other silently. The save of a header takes the states before the document as well. A deletion of the document takes them
 /// the other way round, but it holds the structure alone, so the two meet there. Any other order is a deadlock.</item>
 /// <item><b>✎ BL-3 (аудит, fail-closed):</b> поки хоч один аркуш документа ПОДАНО, власника не змінюють — 409
@@ -35,7 +35,8 @@ public sealed class TransferDocumentOwnerHandler(
     IAuditWriter audit,
     Common.ICurrentUser currentUser,
     Domain.Abstractions.IClock clock,
-    ISheetEditGate structureGate)
+    ISheetEditGate structureGate,
+    IOwnerStandInStore standIns)
 {
     /// <summary>✎ BL-3: ключ відмови передачі власника документа з поданими аркушами.</summary>
     public const string SubmittedMessageKey = "err.ECR-DOC-0409.documentOwnerTransferSubmitted";
@@ -89,6 +90,7 @@ public sealed class TransferDocumentOwnerHandler(
 
         await EditAssignmentAccess.InTransactionAsync(uow, async innerCt =>
         {
+            await standIns.EnterAsync(document.ProjectId, document.CreatedByUserId, innerCt).ConfigureAwait(false);
             if (await structureGate.EnterStructureAsync(documentId, exclusive: false, innerCt).ConfigureAwait(false) is null)
             {
                 throw EditAssignmentAccess.NotFound(documentId);

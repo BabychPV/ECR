@@ -45,7 +45,10 @@ internal static class PermitRegistryReadGuard
             throw hidden();
         }
 
-        if (!registries.All(id => RegistryAccess.CanAccess(profile, Permission, GrantLevel.Read, id)))
+        // F384: in place of the owner of the document - what the owner reads, too.
+        if (!registries.All(id => RegistryAccess.CanAccess(profile, Permission, GrantLevel.Read, id)
+                                  || (profile.AlsoChoosesAs is { } owner && !RegistryAccess.IsDenied(owner, id)
+                                      && RegistryAccess.CanAccess(owner, Permission, GrantLevel.Read, id))))
         {
             throw RegistryAccess.Denied(Permission);
         }

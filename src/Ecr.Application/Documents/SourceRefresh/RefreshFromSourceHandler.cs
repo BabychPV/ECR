@@ -78,7 +78,8 @@ public sealed class RefreshFromSourceHandler(
     public async Task<SourceRefreshStartedDto> HandleAsync(
         long documentId, int sheetDefId, int periodKey, long? sheetCopyId, CancellationToken ct)
     {
-        var (userId, status, participant) = await SubjectAsync(documentId, sheetDefId, periodKey, sheetCopyId, ct).ConfigureAwait(false);
+        var (profile, status, participant) = await SubjectAsync(documentId, sheetDefId, periodKey, sheetCopyId, ct).ConfigureAwait(false);
+        var userId = profile.UserId;
         if (!participant)
         {
             throw new AccessDeniedException(
@@ -108,11 +109,13 @@ public sealed class RefreshFromSourceHandler(
         var now = clock.UtcNow;
 
         // The line first: a refresh nobody can see the author of is worse than a line about one that could not be queued.
-        await uow.ExecuteInTransactionAsync(
+        await uow.WriteDocumentAsync(
+            access, profile, documentId,
             async innerCt =>
             {
                 await workflow.AddEventAsync(
-                    ApprovalEvent.SourceRefreshRequested(documentId, sheetDefId, periodKey, sheetCopyId, status, userId, now), innerCt)
+                    ApprovalEvent.SourceRefreshRequested(documentId, sheetDefId, periodKey, sheetCopyId, status, userId, now)
+                        .InPlaceOf(access.OwnerInWhosePlace(profile, documentId)), innerCt)
                     .ConfigureAwait(false);
                 await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);
             },
@@ -126,7 +129,7 @@ public sealed class RefreshFromSourceHandler(
         return new SourceRefreshStartedDto(jobId, Joined: false);
     }
 
-    private async Task<(int UserId, DocumentStatus Status, bool Participant)> SubjectAsync(
+    private async Task<(AccessProfile Profile, DocumentStatus Status, bool Participant)> SubjectAsync(
         long documentId, int sheetDefId, int periodKey, long? sheetCopyId, CancellationToken ct)
     {
         var key = PeriodKey.Parse(periodKey);
@@ -142,7 +145,7 @@ public sealed class RefreshFromSourceHandler(
         var sheets = await workflow.GetSheetsAsync(documentId, key, ct).ConfigureAwait(false);
         var state = sheets.FirstOrDefault(s => s.SheetDefId == sheetDefId && s.SheetCopyId == sheetCopyId);
         return (
-            profile.UserId, state?.Status ?? DocumentStatus.Draft,
+            profile, state?.Status ?? DocumentStatus.Draft,
             await access.TakesPartInSheetAsync(profile, documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false));
     }
 

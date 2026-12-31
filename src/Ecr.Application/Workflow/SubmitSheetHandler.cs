@@ -268,7 +268,8 @@ public sealed class SubmitSheetHandler(
             ? clock.UtcNow
             : await registrySaves.FreeAtAsync(ct).ConfigureAwait(false) ?? SubmissionReadAt.BeforeAnyChange;
         Recalculation.OldYearNumbers? oldNumbers = null;
-        await OtherMonthBusy.ByRightAsync(documentId, Documents.NamedMonths.For(access, profile, documents), () => uow.ExecuteInTransactionAsync(
+        await OtherMonthBusy.ByRightAsync(documentId, Documents.NamedMonths.For(access, profile, documents), () => uow.WriteDocumentAsync(
+            access, profile, documentId,
             async innerCt =>
             {
                 // ⛔ L6-02: структура документа — спільно й першою. Подання не йде
@@ -883,7 +884,7 @@ public sealed class SubmitSheetHandler(
         // (`UnitOfWork.cs:174-178`), тож це обгортка, а не переробка.
         await uow.ExecuteInTransactionAsync(
             innerCt => SubmitCoreAsync(
-                documentId, sheetDefId, periodKey, key, userId, templateVersionId, instances, headerFieldCodes,
+                documentId, sheetDefId, periodKey, key, profile, templateVersionId, instances, headerFieldCodes,
                 shownWarnings, sheetCopyId, readAt, innerCt),
             ct).ConfigureAwait(false);
 
@@ -913,7 +914,7 @@ public sealed class SubmitSheetHandler(
         int sheetDefId,
         int periodKey,
         PeriodKey key,
-        int userId,
+        AccessProfile profile,
         int templateVersionId,
         IReadOnlyList<TableInstanceRef> instances,
         IReadOnlyDictionary<int, string> headerFieldCodes,
@@ -922,6 +923,7 @@ public sealed class SubmitSheetHandler(
         DateTime readAt,
         CancellationToken ct)
     {
+        var userId = profile.UserId;
         var state = await workflow.GetOrCreateOfAsync(documentId, sheetDefId, key, sheetCopyId, ct).ConfigureAwait(false);
 
         // ⚠ Іммутабельний зріз створюється ДО зміни стану: якщо зріз не
@@ -976,7 +978,7 @@ public sealed class SubmitSheetHandler(
 
         // `BE-11`: перехід лягає в журнал тим самим комітом, що й стан.
         await workflow.AddEventAsync(
-            ApprovalEvent.For(state, fromStatus, ApprovalAction.Submit, userId, now), ct).ConfigureAwait(false);
+            ApprovalEvent.For(state, fromStatus, ApprovalAction.Submit, userId, now).InPlaceOf(access.OwnerInWhosePlace(profile, documentId)), ct).ConfigureAwait(false);
 
         // ⛔ Подання СПОВІЩЕННЯ НЕ ПОРОДЖУЄ (`D-119`). Тут раніше стояла
         // постановка події в чергу — прибрано за рішенням замовника: лист про

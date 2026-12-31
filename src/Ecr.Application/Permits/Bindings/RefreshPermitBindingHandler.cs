@@ -110,7 +110,8 @@ public sealed class RefreshPermitBindingHandler(
         var permitTable = (await types.ListTablesAsync(type.Id, ct).ConfigureAwait(false))
             .FirstOrDefault(t => t.Id == view.Binding.PermitTypeTableId)
             ?? throw PermitBindingErrors.NotFound(code, versionId);
-        PermitRegistryReadGuard.Require(profile, type, permitTable, () => PermitBindingErrors.NotFound(code, versionId));
+        PermitRegistryReadGuard.Require(
+            access.ForChoosingIn(profile, documentId), type, permitTable, () => PermitBindingErrors.NotFound(code, versionId));
 
         // Екземпляр створюється (разом із рядками дозволу) тим самим шляхом, що й під час відкриття документа.
         await rows.EnsureTableInstancesAsync(documentId, periodKey, ct).ConfigureAwait(false);
@@ -173,7 +174,7 @@ public sealed class RefreshPermitBindingHandler(
         PermitRefreshResult? result = null;
         var recalculation = new ChangeRecalculation(jobs, outbox);
 
-        await uow.ExecuteInTransactionAsync(
+        await uow.WriteDocumentAsync(access, profile, documentId,
             async innerCt =>
             {
                 result = await RefreshUnderLockAsync(
@@ -412,7 +413,7 @@ public sealed class RefreshPermitBindingHandler(
             new EditSliceFacts(
                 sheetCode, table.Code, new PeriodKey(instance.PeriodKey), ColumnIsMonth: false, ColumnMonthNumber: null,
                 IsRowLevel: true),
-            clock.UtcNow, instance.ProjectId is { } projectId && profile.ActsAsDeputyAt(projectId, sheetCode, new PeriodKey(instance.PeriodKey)));
+            clock.UtcNow, instance.ProjectId is { } projectId && profile.PassesExclusiveAt((projectId, instance.DocumentId, gate.OwnerUserId), sheetCode, new PeriodKey(instance.PeriodKey)));
 
         if (facts.Lock != EditDenyReason.None)
         {

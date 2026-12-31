@@ -228,7 +228,7 @@ public sealed class ReopenDocumentHandler(
         ApprovedRecalculationOverride? approvedOverride = null;
         RecalcIntentRef? unlockedIntent = null;
         RecalcIntentRef? sourceIntent = null;
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, profile, documentId, async innerCt =>
         {
             reopenedFromApproved = false;
             approvedOverride = null;
@@ -301,7 +301,8 @@ public sealed class ReopenDocumentHandler(
 
             // `BE-11`: перехід і його причина — у журнал тим самим комітом.
             await workflow.AddEventAsync(
-                ApprovalEvent.For(state, fromStatus, ApprovalAction.Reopen, userId, now, reason),
+                ApprovalEvent.For(state, fromStatus, ApprovalAction.Reopen, userId, now, reason)
+                    .InPlaceOf(access.OwnerInWhosePlace(profile, documentId)),
                 innerCt).ConfigureAwait(false);
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);

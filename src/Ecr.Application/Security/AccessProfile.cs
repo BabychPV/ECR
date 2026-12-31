@@ -292,6 +292,11 @@ public sealed class AccessProfile
     public IReadOnlyList<StandInRight> StandIns { get; private init; } = [];
 
     /// <summary>
+    /// The owner whose choice in registries this person has in one document (<see cref="WithChoiceOf"/>), beside the own one; <c>null</c> - only the own.
+    /// </summary>
+    public AccessProfile? AlsoChoosesAs { get; private init; }
+
+    /// <summary>
     /// ⛔ The one question whether this person works in the document in place of its owner. No, where the owner does not decide, where the
     /// owner or the document is not known, where a role of the person closes the project, and where the owner has no access to own
     /// documents any more.
@@ -468,6 +473,16 @@ public sealed class AccessProfile
     public bool ActsAsDeputyAt(int projectId, string? sheetCode, PeriodKey? period, byte? columnMonth = null)
         => ActsAsDeputyIn(projectId)
            || DocumentRoleLayers(projectId).Any(l => l.ActsAsDeputy && l.AppliesToColumn(sheetCode, period, columnMonth));
+
+    /// <summary>Whether an exclusive handover to somebody else does not stop the person, as it does not stop the owner.</summary>
+    /// <param name="document">Project, document and owner.</param>
+    /// <param name="sheetCode">Code of the sheet.</param>
+    /// <param name="period">Period.</param>
+    /// <param name="columnMonth">Month of a column that is a month.</param>
+    public bool PassesExclusiveAt(
+        (int ProjectId, long? DocumentId, int? OwnerUserId) document, string? sheetCode, PeriodKey? period, byte? columnMonth = null)
+        => ActsAsDeputyAt(document.ProjectId, sheetCode, period, columnMonth)
+           || StandInFor(document.ProjectId, document.OwnerUserId, document.DocumentId) is not null;
 
     /// <summary><see cref="ApprovesAnyIn"/> або роль погодження, звужена так, що аркуш і період у неї входять.</summary>
     /// <param name="projectId">Проєкт.</param>
@@ -680,6 +695,12 @@ public sealed class AccessProfile
                 HasDocumentParticipations, AdministeredProjectIds, BypassJournal, standIns: standIns);
     }
 
+    /// <summary>The same person with the choice of an owner in registries, for one document of that owner.</summary>
+    /// <param name="owner">The owner.</param>
+    /// <remarks>⛔ Only for choosing entries of registries; every other question goes to the profile itself.</remarks>
+    public AccessProfile WithChoiceOf(AccessProfile owner)
+        => Copy(CacheKey, HasDocumentParticipations, AdministeredProjectIds, BypassJournal, alsoChoosesAs: owner);
+
     private AccessProfile Copy(
         string cacheKey,
         bool hasDocumentParticipations,
@@ -687,7 +708,8 @@ public sealed class AccessProfile
         AdminBypassJournal? journal,
         int? simulationActorUserId = null,
         bool? bringsSourceValues = null,
-        IReadOnlyList<StandInRight>? standIns = null)
+        IReadOnlyList<StandInRight>? standIns = null,
+        AccessProfile? alsoChoosesAs = null)
         => new()
         {
             CacheKey = cacheKey,
@@ -709,6 +731,7 @@ public sealed class AccessProfile
             AdministeredProjectIds = administered,
             BypassJournal = journal,
             StandIns = standIns ?? StandIns,
+            AlsoChoosesAs = alsoChoosesAs ?? AlsoChoosesAs,
         };
 
     /// <summary>
