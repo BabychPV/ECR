@@ -9469,3 +9469,10 @@ reopened, or a person leaves the approved one.
 - Definitions only: no values, no entries of registries. `ISystemCatalogueStore` keeps them for 30 seconds without anything of a person, one reading for all who ask at the same moment (changed fields
   are seen within 60: the list they are read by may be 30 seconds old); seven commands for the
   list, four for the details of 1 or 50 addresses.
+
+## F384: a person works in place of the owner of documents
+
+- `IOwnerStandInStore`: the entries (`doc.OwnerStandIn`) for whoever sets, changes and ends them: `EnterAsync` is the one lock of a project for these actions,
+  for a change of the owner of a document and for a change of the access mode; it takes the rows that the saves of a person in place hold.
+- `IOwnerStandInQuery`: reads only: the lists, the choice of people and documents, and at what times somebody worked in place of the present owner of a document
+  (`ListTimesAsync`, for the names in the history of cells; the evidence is the security journal).

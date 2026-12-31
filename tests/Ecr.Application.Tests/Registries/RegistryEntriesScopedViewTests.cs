@@ -339,6 +339,10 @@ public sealed class RegistryEntriesScopedViewTests
         var person = In(UserId).Build().WithStandIns(
             [new StandInRight(1, "v1", ProjectId, Owner, DocumentIds: null, MayApprove: false, new DateOnly(2027, 1, 15), owner)]);
         _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>()).Returns(person);
+        _documents.FindAsync(DocumentId, Arg.Any<PeriodKeyFilter>(), Arg.Any<CancellationToken>())
+            .Returns(new DocumentSummary(
+                DocumentId, ProjectId, "FILE-1", DateTime.UtcNow, SheetCount: 1,
+                new Dictionary<string, string>(StringComparer.Ordinal), OwnerUserId: Owner));
         _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
             .Returns(call => call.Arg<AccessProfile>().SeesDocument(ProjectId, Owner, DocumentId)
                 ? EditDecision.Allow()

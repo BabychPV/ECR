@@ -161,7 +161,7 @@ public sealed class SheetWorkflowNotifierTests
 
         _queued.Clear();
         await Notifier().ReturnedAsync(DocumentId, SheetId, Period, 63, At, "check the total", CancellationToken.None);
-        Assert.Equal(["u60@x.kz", "u61@x.kz", $"u{Owner}@x.kz"], Assert.Single(_queued).Recipients.Split(',').Order(StringComparer.Ordinal));
+        Assert.Equal([$"u{Owner}@x.kz", "u60@x.kz", "u61@x.kz"], Assert.Single(_queued).Recipients.Split(',').Order(StringComparer.Ordinal));
     }
 
     [Fact]
