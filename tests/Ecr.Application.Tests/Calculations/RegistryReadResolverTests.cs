@@ -137,10 +137,10 @@ public sealed class RegistryReadResolverTests
     [InlineData("header.FUEL", false)]
     [InlineData("header.Fuel", false)]
     [InlineData("header.OTHER", true)]
-    [InlineData("row.FUEL", true)]
+    [InlineData("key(row.FUEL)", true)]
     public void An_entry_of_the_header_belongs_to_the_registry_of_the_field(string source, bool unproven)
     {
-        var script = Compile($"rows from T1; output O : kg = REGFIELD(key({source}), \"A.C\");", false);
+        var script = Compile($"rows from T1; output O : kg = REGFIELD({source}, \"A.C\");", false);
 
         var (reads, unknown) = RegistryReadResolver.Resolve(
             RegistryReadScopeBuilder.Of(script), [new(TemplateRegistryUses.HeaderColumnCode("FUEL"), "FUEL", 1, HasDefault: false)], Shapes());

@@ -8,6 +8,7 @@ using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
+using Ecr.Expressions;
 using Ecr.Expressions.Evaluation;
 using Ecr.Scripting;
 
