@@ -29,10 +29,14 @@ export function useStripNodes(): StripNodes {
   const [nodes] = useState<StripNodes>(() => ({ bar: bare(), scroll: bare(), home: null, pressed: () => false, waiting: null }));
 
   useEffect(() => {
-    const press = watchPress(nodes.bar, () => {
-      nodes.waiting?.();
-      nodes.waiting = null;
-    });
+    const press = watchPress(
+      nodes.bar,
+      () => {
+        nodes.waiting?.();
+        nodes.waiting = null;
+      },
+      true,
+    );
     nodes.pressed = press.down;
     return () => {
       press.stop();
