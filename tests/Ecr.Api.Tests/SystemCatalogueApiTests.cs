@@ -148,10 +148,10 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
                 db.RegistryFieldDefs.Add(measured);
             }
 
-            var source = await db.CalcSubjects.Where(s => s.Code == "PI" + _tag).Select(s => s.DataSourceId).SingleAsync().ConfigureAwait(true);
+            var source = await db.CalcSubjects.Where(s => s.Code == "PI" + _tag).Select(s => new { s.DataSourceId, s.MethodologyId }).SingleAsync().ConfigureAwait(true);
             foreach (var grain in new[] { CalcSubjectGrain.Day, CalcSubjectGrain.Month })
             {
-                var subject = new CalcSubject($"PI{_tag}{grain}", "Rows", source, "SELECT 1", "EventNo;Part", null, null, grain);
+                var subject = new CalcSubject($"PI{_tag}{grain}", "Rows", source.DataSourceId, "SELECT 1", "EventNo;Part", null, source.MethodologyId, grain);
                 db.CalcSubjects.Add(subject);
                 await db.SaveChangesAsync().ConfigureAwait(true);
                 db.CalcSubjectViewColumns.AddRange(
