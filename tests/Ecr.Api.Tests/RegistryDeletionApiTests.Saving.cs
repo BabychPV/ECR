@@ -60,7 +60,7 @@ public sealed partial class RegistryDeletionApiTests
             new Uri($"/api/v1/registries/{target.Code}/entries", UriKind.Relative),
             new
             {
-                id = (long?)null, registryDefId = target.Id, code = "NEW1", display = new Dictionary<string, string> { ["en"] = "new" },
+                id = (long?)null, registryDefId = target.Id, code = "NEW1", display = new { values = new Dictionary<string, string> { ["en"] = "new" } },
                 parentEntryId = (long?)null, values = new Dictionary<string, object?>(),
             });
     }
