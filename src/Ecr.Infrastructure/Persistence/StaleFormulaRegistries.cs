@@ -73,13 +73,24 @@ internal static class StaleFormulaRegistries
     /// <param name="project">SQL of the project of the document.</param>
     /// <param name="document">SQL of the document.</param>
     /// <param name="period">SQL of the month.</param>
+    /// <remarks>
+    /// ⛔ F423: a value with <c>TOP (1)</c>, not <c>NOT EXISTS</c>. The server makes a join of <c>NOT EXISTS</c>, also with a <c>TOP</c> in it, and read every
+    /// run ever made, once for each map of a month, also when the month had no entry at all. A <c>TOP</c> value is asked for each entry, and the whole key of
+    /// <c>IX_CalculationRun_Month</c> (<c>SR01RunMonthIndex</c>) is known then. No hint: SQL Server 2019 and a build of 2025
+    /// refused a named seek (8622), and people would have got an error in place of the document. The runs of the document and those of its whole project are
+    /// two questions: the second is asked only when the first has found none.
+    /// </remarks>
     public static string NoRunSince(string entry, string project, string document, string period) => $"""
-        NOT EXISTS (SELECT 1
-                      FROM calc.CalculationRun AS nr
-                     WHERE nr.ProjectId = {project} AND nr.PeriodKey = {period}
-                       AND (nr.DocumentId IS NULL OR nr.DocumentId = {document})
-                       AND nr.Status IN (N'Current', N'Superseded', N'Succeeded')
-                       AND nr.StartedAt > {entry}.ChangedAt)
+        {NoRunSince("later", $"= {document}", entry, project, period)}
+           AND {NoRunSince("laterWhole", "IS NULL", entry, project, period)}
+        """;
+
+    private static string NoRunSince(string run, string ofDocument, string entry, string project, string period) => $"""
+        (SELECT TOP (1) {run}.Id
+           FROM calc.CalculationRun AS {run}
+          WHERE {run}.ProjectId = {project} AND {run}.PeriodKey = {period} AND {run}.DocumentId {ofDocument}
+            AND {run}.Status IN (N'Current', N'Superseded', N'Succeeded')
+            AND {run}.StartedAt > {entry}.ChangedAt) IS NULL
         """;
 
     /// <summary>Lines "document, moment of the change" for the documents of the month: its map and the list.</summary>

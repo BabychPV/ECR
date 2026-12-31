@@ -892,6 +892,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "ProjectId", "FinishedAt" }, "IX_CalculationRun_Project_FinishedAt"), new[] { "PeriodKey", "Status", "ErrorMessage" });
 
+                    b.HasIndex(new[] { "ProjectId", "PeriodKey", "DocumentId" }, "IX_CalculationRun_Month");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "ProjectId", "PeriodKey", "DocumentId" }, "IX_CalculationRun_Month"), new[] { "Status", "StartedAt" });
+
                     b.HasIndex(new[] { "StartedAt" }, "IX_CalculationRun_Running")
                         .HasFilter("[Status] = 'Running'");
 
