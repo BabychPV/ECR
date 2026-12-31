@@ -64,19 +64,27 @@ public sealed class HiddenOwnerReasons(HiddenOwnerRules rules, DateOnly monthSta
 
     private readonly HashSet<RegistryNote> _ofRow = [];
 
-    /// <summary>Everything a prepared methodology reads from registries, with a listener: a run, a preview and a comparison give the same.</summary>
+    /// <summary>
+    /// Everything a prepared methodology reads from registries and tables, with a listener: a run, a preview and a comparison give the same.
+    /// </summary>
     /// <param name="prepared">Prepared methodology. Outermost: what is known about a snapshot is kept by the snapshot itself, which all share.</param>
     /// <param name="rules">The switch and the permits that change.</param>
-    /// <returns>The same without a listener when the methodology reads no registries.</returns>
+    /// <returns>The same without a listener when the methodology reads neither registries nor tables.</returns>
     public static (CalculationBindingContext Prepared, HiddenOwnerReasons? Reasons) Attach(CalculationBindingContext prepared, HiddenOwnerRules rules)
     {
         ArgumentNullException.ThrowIfNull(prepared);
-        if (prepared.Registries is not { } registries)
+        if (prepared.Registries is null && prepared.Script is null)
         {
             return (prepared, null);
         }
 
         var reasons = new HiddenOwnerReasons(rules, prepared.Period.Start, prepared.Period.End);
+        prepared = prepared with { TableReasons = new Listener(reasons, null) };
+        if (prepared.Registries is not { } registries)
+        {
+            return (prepared, reasons);
+        }
+
         var watched = prepared.WatchRegistries;
         return (prepared with
         {
@@ -171,6 +179,16 @@ public sealed class HiddenOwnerReasons(HiddenOwnerRules rules, DateOnly monthSta
             }
 
             return endedFirst?.ValidTo <= from ? endedFirst : null;
+        }
+
+        public bool TableMissing(bool summed, bool described)
+        {
+            if (!described)
+            {
+                Tell(RegistryNote.NoTable);
+            }
+
+            return summed && all.GivesReason;
         }
 
         public void Tell(RegistryNote note) => all._ofRow.Add(note);

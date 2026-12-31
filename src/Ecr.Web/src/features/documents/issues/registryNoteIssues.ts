@@ -47,7 +47,7 @@ export function registryNoteIssues(
       severity: 'warning',
       problem: registryNoteText(kind),
       where: [...names, ...(yearLayout ? [periods.map((period) => periodName(period)).join(', ')] : [])].join(' · '),
-      why: t('inspector.issues.registryNote.why'),
+      why: t(kind === 'NoTable' ? 'inspector.issues.registryNote.noTableWhy' : 'inspector.issues.registryNote.why'),
       count: places.reduce((sum, place) => sum + place.note.rows, 0),
       unit: 'rows',
       atLeast: false,

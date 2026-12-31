@@ -94,6 +94,7 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
         _registries = Tracked(binding.Registries);
         _sourceDocuments = binding.SourceDocuments;
         _referenceStreams = binding.ReferenceStreams;
+        _tableReasons = binding.TableReasons;
         Period = binding.Period;
 
         // ⛔ Правило плану §3.5: Strict, або скрипт читає довідники (знімок є) — Id запису; Legacy-числовий текст — лише Legacy.
@@ -137,6 +138,8 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
     public IReferenceStreamLookup? ReferenceStreams => _referenceStreams;
 
     private readonly IReferenceStreamLookup? _referenceStreams;
+
+    private readonly IRegistryReasons? _tableReasons;
 
     /// <summary>
     /// ✎ DESIGN-sg-flaring §5.2a (E5): знімок довідників на дату рядка з <c>registry as of</c> — для ВСІХ читань довідників
@@ -753,6 +756,13 @@ internal sealed class ScriptEvaluationContext : IHostFunctionContext, IBudgetedE
             {
                 _dependencies.Add(table.Reference.TableInstanceId);
             }
+        }
+
+        // The document has no such table, which is not the same as a table without a fitting row.
+        if (aggregate.Kind is AggregateKind.Sum or AggregateKind.Count or AggregateKind.Any && _aliasTables[slot].Count == 0
+            && _tableReasons?.TableMissing(aggregate.Kind == AggregateKind.Sum, described: _describing > 0) == true)
+        {
+            return ExpressionValue.NotFound(new RegistryMiss(string.Empty, [], RegistryMissCause.NoTable));
         }
 
         var value = Aggregate(aggregate, slot, rows, budget, out var taken, out var last);

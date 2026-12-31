@@ -209,6 +209,12 @@ public sealed record CalculationBindingContext(
     /// of its own goes through it too. <c>null</c> - nobody listens.
     /// </summary>
     public Func<Ecr.Expressions.Evaluation.IRegistrySnapshot, Ecr.Expressions.Evaluation.IRegistrySnapshot>? WatchRegistries { get; init; }
+
+    /// <summary>
+    /// Who is told that the document lacks a table a script reads; the listener of <see cref="Registries"/> sits in the snapshot, and a script
+    /// may read no registry. <c>null</c> - nobody listens, and a sum over such a table is 0.
+    /// </summary>
+    public Ecr.Expressions.Evaluation.IRegistryReasons? TableReasons { get; init; }
 }
 
 /// <summary>

@@ -19,6 +19,10 @@ SELECT v.[Key], v.Lang, v.Val
     (N'calculation.registryNote.unclear', N'kz', N'Ештеңе табылмады, бірақ анықтамалықта күшінде жоқ жолдар бар: олар осында керек болуы мүмкін'),
     (N'calculation.registryNote.historyNotRead', N'ru', N'К этому периоду разрешение изменилось, а расчёт читает только то, что указано в ячейке'),
     (N'calculation.registryNote.historyNotRead', N'kz', N'Осы кезеңге дейін рұқсат өзгерген, ал есептеу тек ұяшықта көрсетілгенін оқиды'),
+    (N'calculation.registryNote.noTable', N'ru', N'В документе за этот период нет таблицы, по которой расчёт складывает или считает строки'),
+    (N'calculation.registryNote.noTable', N'kz', N'Құжатта осы кезеңде есептеу жолдарын қосатын немесе санайтын кесте жоқ'),
+    (N'inspector.issues.registryNote.noTableWhy', N'ru', N'Так было при последнем расчёте. Сумма по такой таблице либо равна 0, либо не имеет значения: это решает настройка системы. Проверьте, должна ли таблица быть в документе. Если нет, в методологии нужно учесть её отсутствие. Числа утверждённого периода не меняются.'),
+    (N'inspector.issues.registryNote.noTableWhy', N'kz', N'Соңғы есептеуде солай болған. Мұндай кесте бойынша қосынды не 0-ге тең, не мәні жоқ: мұны жүйе баптауы шешеді. Кесте құжатта болуы керек пе, тексеріңіз. Керек болмаса, әдістемеде оның жоқтығын ескеру қажет. Бекітілген кезеңнің сандары өзгермейді.'),
     (N'inspector.issues.registryNote.why', N'ru', N'Так было при последнем расчёте: числа всё равно выданы, и они могут быть занижены. Проверьте запись справочника и строки таблицы. Если что-то исправите, пересчитайте документ. Числа утверждённого периода не меняются.'),
     (N'inspector.issues.registryNote.why', N'kz', N'Соңғы есептеуде солай болған: сандар бәрібір берілді, және олар төмен болуы мүмкін. Анықтамалық жазбасын және кесте жолдарын тексеріңіз. Бірдеңені түзетсеңіз, құжатты қайта есептеңіз. Бекітілген кезеңнің сандары өзгермейді.')
        ) AS v ([Key], Lang, Val)
@@ -36,6 +40,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'calculation.registryNote.noRow', N'en', N'Counted as nothing found: the chosen registry entry has no such row', 1),
     (N'calculation.registryNote.unclear', N'en', N'Nothing was found, but the registry has rows that are not in force: they may belong here', 1),
     (N'calculation.registryNote.historyNotRead', N'en', N'The permit has changed by this period, and the calculation reads only the one in the cell', 1),
+    (N'calculation.registryNote.noTable', N'en', N'In this period the document does not have a table whose rows the calculation adds up or counts', 1),
+    (N'inspector.issues.registryNote.noTableWhy', N'en', N'So it was at the last calculation. A sum over such a table is either 0 or has no value: a setting of the system decides. Check whether the document should have the table. If not, the methodology has to allow for its absence. The numbers of an approved period do not change.', 1),
     (N'inspector.issues.registryNote.why', N'en', N'So it was at the last calculation: the numbers were given all the same, and they may be too low. Check the registry entry and the rows of the table. If you correct something, recalculate the document. The numbers of an approved period do not change.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

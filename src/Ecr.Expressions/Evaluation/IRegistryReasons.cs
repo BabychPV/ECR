@@ -61,6 +61,9 @@ public enum RegistryNote : byte
 
     /// <summary>The permit changes inside the history of the table, and the calculation does not read the history.</summary>
     HistoryNotRead = 8,
+
+    /// <summary>The document has no such table in the month: it is told whether the sum was given or not, the reason itself does not say it.</summary>
+    NoTable = 9,
 }
 
 /// <summary>An entry that is in the registry, but not in the snapshot.</summary>
@@ -92,6 +95,12 @@ public interface IRegistryReasons
     /// <param name="ofRow">The owner was read from the row that is calculated, not from anywhere else.</param>
     /// <returns>The owner whose reason stands in place of the number; <c>null</c> - the number stays.</returns>
     public RegistryHidden? OwnerHidden(RegistryHidden owner, bool summed, bool ofRow);
+
+    /// <summary>The document does not have the table the function reads.</summary>
+    /// <param name="summed">The function is a sum; every other one keeps its answer.</param>
+    /// <param name="described">A step is described, not calculated: nothing is told.</param>
+    /// <returns><c>true</c> - a reason stands in place of the number.</returns>
+    public bool TableMissing(bool summed, bool described);
 
     /// <summary>The number stays; it is told how it came about.</summary>
     /// <param name="note">What to tell.</param>

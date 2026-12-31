@@ -19,6 +19,8 @@ export function registryNoteText(note: string): string {
       return t('calculation.registryNote.unclear');
     case 'HistoryNotRead':
       return t('calculation.registryNote.historyNotRead');
+    case 'NoTable':
+      return t('calculation.registryNote.noTable');
     default:
       return note;
   }
