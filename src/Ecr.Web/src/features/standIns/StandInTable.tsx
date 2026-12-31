@@ -46,11 +46,11 @@ export function StandInTable({
               </Table.Td>
               <Table.Td title={entry.documents.map((d) => d.businessKey).join(', ')}>{documentsText(entry)}</Table.Td>
               <Table.Td>{entry.mayApprove ? t('grid.boolYes') : t('grid.boolNo')}</Table.Td>
-              <Table.Td>{standInDay(entry.firstDay)}</Table.Td>
-              <Table.Td>{standInDay(entry.lastDay)}</Table.Td>
+              <Table.Td style={{ whiteSpace: 'nowrap' }}>{standInDay(entry.firstDay)}</Table.Td>
+              <Table.Td style={{ whiteSpace: 'nowrap' }}>{standInDay(entry.lastDay)}</Table.Td>
               <Table.Td>{entry.createdByDisplayName ?? '—'}</Table.Td>
               <Table.Td>
-                <Badge variant="light" color={entry.state === 'OnNow' ? 'statusSuccess' : entry.state === 'Planned' ? 'brand' : 'gray'}>
+                <Badge variant="light" miw="max-content" color={entry.state === 'OnNow' ? 'statusSuccess' : entry.state === 'Planned' ? 'brand' : 'gray'}>
                   {stateText(entry)}
                 </Badge>
               </Table.Td>

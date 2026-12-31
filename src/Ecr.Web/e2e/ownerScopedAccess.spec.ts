@@ -142,7 +142,7 @@ async function arrange(browser: Browser): Promise<World> {
 
     const authorRole = `test_OwnerAuthor_${stamp}`;
     await ok(await api.post('/api/v1/roles', {
-      data: { code: authorRole, nameL10n: { en: 'Test owner author' }, permissionCodes: ['Document.View', 'Document.Create', 'Document.Submit', 'Document.Discuss'] },
+      data: { code: authorRole, nameL10n: { en: 'Test owner author' }, permissionCodes: ['Document.View', 'Document.Create', 'Document.Submit', 'Document.Discuss', 'Registry.View'] },
     }), 'роль автора');
     const role = (await ok<{ id: number; code: string }[]>(await api.get('/api/v1/roles'), 'ролі')).find((r) => r.code === authorRole);
     const grants = await api.get(`/api/v1/roles/${String(role?.id)}/grants`);
@@ -452,6 +452,9 @@ test.describe('Режим власника документа (P-1129-ACCESS)', 
     await dialog.getByTestId('stand-in-save').click();
     await expect(owner.getByTestId('stand-in-table')).toContainText(world.other.name, { timeout: 20_000 });
     await picture(owner, 'mine');
+    // The whole row fits into the dialog, the last action too.
+    await owner.setViewportSize({ width: 1366, height: 768 });
+    await expect(owner.getByTestId('stand-in-table').getByRole('button').last()).toBeInViewport({ ratio: 1 });
 
     const admin = await signedIn(browser, Admin);
     await admin.goto(`/projects/${String(world.projectId)}/stand-ins`);
@@ -463,6 +466,7 @@ test.describe('Режим власника документа (P-1129-ACCESS)', 
     await standIn.goto(documentUrl());
     await expect(standIn.getByTestId('stand-in-document-banner')).toContainText(world.owner.name, { timeout: 30_000 });
     await expect(standIn.getByRole('button', { name: /^Submit/ }).first()).toBeVisible({ timeout: 30_000 });
+    await expect(standIn.getByText('You do not have permission for this action.')).toHaveCount(0);
     await picture(standIn, 'document');
     await standIn.getByRole('button', { name: /My tasks/ }).click();
     await expect(standIn.getByTestId('my-tasks-stand-ins')).toContainText(world.owner.name, { timeout: 20_000 });

@@ -37,7 +37,7 @@ export function MyStandInsDialog({ userId, onClose }: { readonly userId: number;
   const nobody = mine.data?.forMe.some(isOpen) !== true;
 
   return (
-    <Modal opened onClose={onClose} title={t('standIn.menu')} size="xl">
+    <Modal opened onClose={onClose} title={t('projects.tab.standIns')} size="min(72rem, 95vw)">
       <AsyncBoundary isPending={mine.isPending} error={mine.error} data={mine.data} skeleton="table" onRetry={() => void mine.refetch()}>
         {(data) => (
           <Stack gap="sm" data-testid="my-stand-ins">
