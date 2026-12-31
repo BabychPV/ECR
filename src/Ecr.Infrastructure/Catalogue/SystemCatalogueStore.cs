@@ -1,6 +1,7 @@
 using Ecr.Application.Catalogue;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries.Flert;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -11,7 +12,7 @@ namespace Ecr.Infrastructure.Catalogue;
 /// Reads the definitions for <see cref="ISystemCatalogueStore"/>: seven commands for the list, four for the details of any number of things.
 /// Nothing is asked by a code: permits by their types, gas by the roles of its registries.
 /// </summary>
-public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, SystemCatalogueCache kept) : ISystemCatalogueStore
+public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, SystemCatalogueCache kept, IClock clock) : ISystemCatalogueStore
 {
     /// <summary>Definitions of one kind at most.</summary>
     public const int MaxPerKind = 10_000;
@@ -126,7 +127,7 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
             }
         }
 
-        var versions = Of(CatalogueKinds.Result);
+        var versions = Of(CatalogueKinds.MethodologyResult);
         var versionIds = versions.Select(v => v.Key).ToList();
         foreach (var output in await db.MethodologyOutputs.AsNoTracking()
                      .Where(o => versionIds.Contains(o.MethodologyVersionId))
@@ -246,7 +247,7 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
             Add($"pi/{c.Code}", CatalogueKinds.Pi, c.Code, new CatalogueNames(c.Name, c.Name, c.Name), null, CatalogueGrains.PiRow, CatalogueTimes.Month, c.Id);
         }
 
-        var today = DateOnly.FromDateTime(DateTime.UtcNow);
+        var today = DateOnly.FromDateTime(clock.UtcNow);
         var inForce = db.MethodologyVersions.AsNoTracking()
             .Where(v => v.Status == TemplateVersionStatus.Published && v.EffectiveFrom != null && v.EffectiveFrom <= today);
         foreach (var m in await UpToLimitAsync(
@@ -258,8 +259,8 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
                      orderby version.Id
                      select new { version.Id, methodology.Code, methodology.NameL10n }).ConfigureAwait(false))
         {
-            Add($"result/{m.Code}", CatalogueKinds.Result, m.Code, CatalogueNames.Of(m.NameL10n, m.Code), null,
-                CatalogueGrains.Result, CatalogueTimes.Month, m.Id);
+            Add($"result/{m.Code}", CatalogueKinds.MethodologyResult, m.Code, CatalogueNames.Of(m.NameL10n, m.Code), null,
+                CatalogueGrains.MethodologyResult, CatalogueTimes.Month, m.Id);
         }
 
         return new Kept(new CatalogueIndex(entries, incomplete), byRegistry);

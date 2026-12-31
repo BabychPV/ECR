@@ -127,7 +127,7 @@ public sealed class SystemCatalogueHandler(ISystemCatalogueStore store, IAccessD
         return entry => entry.Item.Kind switch
         {
             CatalogueKinds.Table or CatalogueKinds.Pi => calculations || datasets,
-            CatalogueKinds.Result => calculations,
+            CatalogueKinds.MethodologyResult => calculations,
             CatalogueKinds.Registry or CatalogueKinds.Permit or CatalogueKinds.PermitTable => registries,
             CatalogueKinds.Gas => gas,
             _ => false,

@@ -22,10 +22,10 @@ public static class CatalogueKinds
     public const string Pi = "pi";
 
     /// <summary>The results of a published methodology.</summary>
-    public const string Result = "result";
+    public const string MethodologyResult = "result";
 
     /// <summary>All kinds.</summary>
-    public static IReadOnlyList<string> All { get; } = [Table, Registry, Permit, PermitTable, Gas, Pi, Result];
+    public static IReadOnlyList<string> All { get; } = [Table, Registry, Permit, PermitTable, Gas, Pi, MethodologyResult];
 }
 
 /// <summary>What one row of a thing is.</summary>
@@ -56,7 +56,7 @@ public static class CatalogueGrains
     public const string PiRow = "piRow";
 
     /// <summary>A result of a methodology for one row of a document.</summary>
-    public const string Result = "result";
+    public const string MethodologyResult = "result";
 }
 
 /// <summary>How a thing is bound to time.</summary>

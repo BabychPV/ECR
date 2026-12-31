@@ -25,7 +25,7 @@ public sealed class SystemCatalogueHandlerTests
     {
         Has([Thing("template/T/S/A", CatalogueKinds.Table), Thing("registry/R", CatalogueKinds.Registry, 1), Thing("permit/P", CatalogueKinds.Permit, 2),
             Thing("permit/P/L", CatalogueKinds.PermitTable, 3, 2), Thing("gas/flow", CatalogueKinds.Gas, 4), Thing("pi/X", CatalogueKinds.Pi),
-            Thing("result/M", CatalogueKinds.Result)]);
+            Thing("result/M", CatalogueKinds.MethodologyResult)]);
 
         Assert.Equal(["pi/X", "result/M", "template/T/S/A"], await SeenByAsync("Calculation.View").ConfigureAwait(true));
         Assert.Equal(["pi/X", "template/T/S/A"], await SeenByAsync("ReportDataset.View").ConfigureAwait(true));
