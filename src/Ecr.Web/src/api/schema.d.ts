@@ -3457,6 +3457,148 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/catalogue": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * Tables of templates, registries, permits and their tables, gas composition, PI calculations, results of methodologies, page by page, by
+         *     address. Rights: `Calculation.View` or `ReportDataset.View`; what the caller may not see is only counted.
+         */
+        get: {
+            parameters: {
+                query?: {
+                    /** @description Part of a code or of a name in any language. */
+                    text?: string;
+                    /** @description `table`, `registry`, `permit`, `permitTable`, `gas`, `pi` or `result`; empty - all. */
+                    kind?: string;
+                    /** @description `nextCursor` of the page before. */
+                    cursor?: string;
+                    /** @description Things on the page, 1..500 (50 by default). */
+                    limit?: number;
+                };
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CataloguePageDto"];
+                        "text/json": components["schemas"]["CataloguePageDto"];
+                        "text/plain": components["schemas"]["CataloguePageDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/catalogue/describe": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /**
+         * Fields and links of 1 to 50 things, in the order asked. An address that has nothing, or nothing the caller may see, comes back with
+         *     `found = false`. Changes nothing. Rights as for the list.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            /** @description Cancellation token. */
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["DescribeCatalogueRequest"];
+                    "application/json": components["schemas"]["DescribeCatalogueRequest"];
+                    "text/json": components["schemas"]["DescribeCatalogueRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["CatalogueDescriptionDto"][];
+                        "text/json": components["schemas"]["CatalogueDescriptionDto"][];
+                        "text/plain": components["schemas"]["CatalogueDescriptionDto"][];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/cell-bindings": {
         parameters: {
             query?: never;
@@ -45618,6 +45760,92 @@ export interface components {
              */
             windowLastDay: string;
         };
+        /** @description The description of one address. */
+        CatalogueDescriptionDto: {
+            /** @description The address as asked. */
+            address: string;
+            /** @description Its fields, in order. */
+            fields: components["schemas"]["CatalogueFieldDto"][];
+            /** @description `false` - there is no such thing, or the person may not see it; the two are not told apart. */
+            found: boolean;
+            item: null | components["schemas"]["CatalogueItemDto"];
+            /** @description Its links. */
+            links: components["schemas"]["CatalogueLinkDto"][];
+        };
+        /** @description A field of a thing. */
+        CatalogueFieldDto: {
+            /** @description Code. */
+            code: string;
+            /** @description Type. */
+            dataType: string;
+            /** @description Part of the key that makes a row single. */
+            isKey: boolean;
+            /** @description Address of the thing the field points to; `null` - to none, or to one the person may not see. */
+            linksTo: null | string;
+            /**
+             * Format: uint8
+             * @description Month of the column, 1..12; `null` - not a column of a month.
+             */
+            monthNumber: null | number;
+            /** @description Names. */
+            names: components["schemas"]["CatalogueNames"];
+            /** @description Unit; `null` - none. */
+            unitCode: null | string;
+        };
+        /** @description A thing in the list. */
+        CatalogueItemDto: {
+            /** @description Stable address by codes (`permit/TYPE/TABLE`); gas by level. */
+            address: string;
+            /** @description Its own code. */
+            code: string;
+            /** @description What one row is, one of CatalogueGrains. */
+            grain: string;
+            /** @description One of CatalogueKinds. */
+            kind: string;
+            /** @description Names. */
+            names: components["schemas"]["CatalogueNames"];
+            ownerNames: null | components["schemas"]["CatalogueNames"];
+            /** @description One of CatalogueTimes. */
+            time: string;
+        };
+        /** @description A link to another thing. */
+        CatalogueLinkDto: {
+            /** @description Code of the field that makes the link: here when it leads to one, there when it leads to many. */
+            field: string;
+            /** @description `true` - one row here has many there, so following the link multiplies the rows. */
+            many: boolean;
+            /** @description Address of the other thing. */
+            to: string;
+        };
+        /** @description Names in the three languages; never empty: a missing one is the English one, then any, then the code. */
+        CatalogueNames: {
+            /** @description English. */
+            en: string;
+            /** @description Kazakh. */
+            kz: string;
+            /** @description Russian. */
+            ru: string;
+        };
+        /** @description A page of the catalogue. */
+        CataloguePageDto: {
+            /** @description There are more definitions than the catalogue lists, so a thing may be missing. */
+            incomplete: boolean;
+            /** @description Things, by address. */
+            items: components["schemas"]["CatalogueItemDto"][];
+            /** @description Cursor of the next page; `null` - this is the last one. */
+            nextCursor: null | string;
+            /**
+             * Format: int32
+             * @description How many things of the kinds asked for the person may not see. It does not depend on the search text, so a search cannot tell whether a
+             *     hidden name exists.
+             */
+            notShown: number;
+            /**
+             * Format: int32
+             * @description How many things fit the request, on all pages.
+             */
+            total: number;
+        };
         /** @description Підсумок перевірки однієї колонки запиту (`D-603`). */
         CellBindingColumnCheckDto: {
             /** @description Код колонки. */
@@ -48985,6 +49213,11 @@ export interface components {
             methodologyVersionId: number;
             /** @description Стан переліку (DerivedRequiredInputsStatus). */
             status: string;
+        };
+        /** @description Addresses to describe. */
+        DescribeCatalogueRequest: {
+            /** @description 1 to 50 addresses. */
+            addresses: null | string[];
         };
         /** @description Проблема публікації у відповіді API. */
         DiagnosticInfo: {
