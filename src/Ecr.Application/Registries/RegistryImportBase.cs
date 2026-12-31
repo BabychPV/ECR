@@ -23,6 +23,10 @@ internal sealed class RegistryImportBase
     /// <param name="number">Its version (<see cref="Ports.RegistryRowStamp.Number"/>).</param>
     public void Add(int row, long entryId, long number) => _rows[row] = (entryId, number);
 
+    /// <summary>Whether the row led to a record when the file was checked.</summary>
+    /// <param name="row">Row of the file.</param>
+    public bool Knows(int row) => _rows.ContainsKey(row);
+
     /// <summary>Whether the row leads to something else than the check has seen.</summary>
     /// <param name="row">Row of the file.</param>
     /// <param name="entryId">Record the row leads to now; <c>null</c> - none.</param>

@@ -436,7 +436,8 @@ public sealed class ImportRegistryEntriesHandler(
             // A deleted record is never the one of the check, also when it was deleted after its version was read.
             var number = matched is null or { IsDeleted: true } ? 0 : _versions.GetValueOrDefault(matched.Id).Number;
             var isOther = seen?.IsOther(rowNumber, matched?.Id, number) ?? false;
-            if (isOther && (matched is null or { IsDeleted: true } || (byKey is not null && !ReferenceEquals(byKey, byCode) && code.Length > 0)))
+            // A record that was deleted before the check is not changed since: the file is refused for it below, as the check has said.
+            if (isOther && !(matched is { IsDeleted: true } && !seen!.Knows(rowNumber)) && (matched is null or { IsDeleted: true } || (byKey is not null && !ReferenceEquals(byKey, byCode) && code.Length > 0)))
             {
                 conflicts.Add(new RegistryEntryImportError(rowNumber, code, null, RowChangedKey));
                 continue;
@@ -1166,7 +1167,12 @@ public sealed class ImportRegistryEntriesHandler(
         await ReadVersionsAsync(definition.Id, missing, ct).ConfigureAwait(false);
         IReadOnlyList<RegistryEntry> extra = missing.Count == 0
             ? []
-            : await registries.FindEntriesByCodesAsync(definition.Id, missing, ct).ConfigureAwait(false);
+            : [
+                .. (await registries.FindEntriesByCodesAsync(definition.Id, missing, ct).ConfigureAwait(false))
+
+                    // Deleted after the holder of the key was read: its key is free again, so the row leads to no record.
+                    .Where(e => !e.IsDeleted),
+            ];
         IReadOnlyList<RegistryValue> extraValues = extra.Count == 0
             ? []
             : await registries.ListValuesForEntriesAsync([.. extra.Select(e => e.Id)], ct).ConfigureAwait(false);
