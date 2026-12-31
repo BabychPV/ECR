@@ -8,7 +8,7 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Catalogue;
 
 /// <summary>
-/// Reads the definitions for <see cref="ISystemCatalogueStore"/>: six commands for the list, four for the details of any number of things.
+/// Reads the definitions for <see cref="ISystemCatalogueStore"/>: seven commands for the list, four for the details of any number of things.
 /// Nothing is asked by a code: permits by their types, gas by the roles of its registries.
 /// </summary>
 public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, SystemCatalogueCache kept) : ISystemCatalogueStore
@@ -207,7 +207,12 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
         var permitTables = await UpToLimitAsync(
             db.PermitTypeTables.AsNoTracking().OrderBy(t => t.PermitTypeDefId).ThenBy(t => t.Ordinal)
                 .Select(t => new { t.PermitTypeDefId, t.Code, t.NameL10n, t.RegistryDefId })).ConfigureAwait(false);
-        var behind = types.Select(t => t.HeaderRegistryDefId).Concat(permitTables.Select(t => t.RegistryDefId)).ToHashSet();
+        // Hidden from the list of registries too (ListRegistriesHandler): lists of one type of permit and groups of permits.
+        var helpers = await db.PermitFieldMetas.AsNoTracking()
+            .Where(m => m.ListScope == PermitListScope.TypeOnly && m.ListRegistryDefId != null).Select(m => m.ListRegistryDefId!.Value)
+            .Union(db.PermitGroups.AsNoTracking().Select(g => g.RegistryDefId))
+            .ToListAsync(ct).ConfigureAwait(false);
+        var behind = types.Select(t => t.HeaderRegistryDefId).Concat(permitTables.Select(t => t.RegistryDefId)).Concat(helpers).ToHashSet();
         foreach (var type in types.Where(t => t.Status == PermitTypeStatus.Published))
         {
             var names = CatalogueNames.Of(type.NameL10n, type.Code);

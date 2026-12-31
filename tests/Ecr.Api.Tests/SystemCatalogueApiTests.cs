@@ -111,6 +111,43 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
         Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
     }
 
+    /// <summary>The list of registries and the catalogue show the same registries to the same person.</summary>
+    [Fact]
+    public async Task The_registries_are_those_of_the_list_of_registries()
+    {
+        var kit = await MyPermitTasksApiTests.Kit.CreateAsync(sql).ConfigureAwait(true);
+        _ = await PermitTableAsync(kit).ConfigureAwait(true);
+        await GasAsync().ConfigureAwait(true);
+        var codes = (await RegistriesAsync(2).ConfigureAwait(true)).Select(a => a["registry/".Length..]).ToList();
+        int own;
+        await using (var db = sql.CreateContext())
+        {
+            own = await db.RegistryDefs.Where(r => r.Code == codes[0]).Select(r => r.Id).SingleAsync().ConfigureAwait(true);
+        }
+
+        using var app = new EcrApiFactory(sql);
+        var list = new Uri("/api/v1/registries", UriKind.Relative);
+        foreach (var deny in new[] { false, true })
+        {
+            var name = await kit.UserAsync(AllRights, project: false, GrantLevel.Read, deny, own).ConfigureAwait(true);
+            using var client = await MyPermitTasksApiTests.Kit.SignInAsync(app, name).ConfigureAwait(true);
+            var listed = JsonDocument.Parse(await client.GetStringAsync(list).ConfigureAwait(true)).RootElement
+                .EnumerateArray().Select(r => r.GetProperty("code").GetString()!).Order(StringComparer.Ordinal).ToList();
+            var shown = (await CodesAsync(client, "registry").ConfigureAwait(true)).Concat(await CodesAsync(client, "gas").ConfigureAwait(true))
+                .Order(StringComparer.Ordinal).ToList();
+            Assert.Equal(listed, shown);
+            Assert.Contains(codes[1], shown);
+            Assert.Equal(!deny, shown.Contains(codes[0]));
+        }
+
+        // A grant for one registry without the right: the list refuses, the catalogue shows no registry.
+        var granted = await kit.UserAsync(["Calculation.View"], project: false, GrantLevel.Read, registryId: own).ConfigureAwait(true);
+        using var one = await MyPermitTasksApiTests.Kit.SignInAsync(app, granted).ConfigureAwait(true);
+        using var refused = await one.GetAsync(list).ConfigureAwait(true);
+        Assert.Equal(HttpStatusCode.Forbidden, refused.StatusCode);
+        Assert.Empty(await CodesAsync(one, "registry").ConfigureAwait(true));
+    }
+
     [Fact]
     public async Task Fifty_addresses_cost_the_commands_of_one()
     {
@@ -128,7 +165,7 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
         Assert.Equal(4, fifty.Count(IsDetail));
         Assert.Equal(one.Count(IsDetail), fifty.Count(IsDetail));
         Assert.Equal(0, again.Count(IsDetail));
-        Assert.True(fifty.Count <= one.Count + 6, "Only the list itself may have run out in between.");
+        Assert.True(fifty.Count <= one.Count + 7, "Only the list itself may have run out in between.");
 
         using var refused = await client.PostAsJsonAsync(Route("/describe"), new { addresses = registries }).ConfigureAwait(true);
         var text = await refused.Content.ReadAsStringAsync().ConfigureAwait(true);
@@ -162,6 +199,21 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
         var text = await response.Content.ReadAsStringAsync().ConfigureAwait(false);
         Assert.True(response.IsSuccessStatusCode, $"{response.StatusCode}: {text}");
         return JsonDocument.Parse(text).RootElement.Clone();
+    }
+
+    private static async Task<List<string>> CodesAsync(HttpClient client, string kind)
+    {
+        var codes = new List<string>();
+        string? cursor = null;
+        do
+        {
+            var page = await GetAsync(client, $"?kind={kind}&cursor={Uri.EscapeDataString(cursor ?? string.Empty)}").ConfigureAwait(false);
+            codes.AddRange(page.GetProperty("items").EnumerateArray().Select(i => i.GetProperty("code").GetString()!));
+            cursor = page.GetProperty("nextCursor").GetString();
+        }
+        while (cursor is not null);
+
+        return codes;
     }
 
     private static async Task<List<JsonElement>> DescribeAsync(HttpClient client, params string[] addresses)

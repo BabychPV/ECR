@@ -14,7 +14,8 @@ namespace Ecr.Application.Catalogue;
 /// </summary>
 /// <remarks>
 /// Asked with <c>Calculation.View</c> or <c>ReportDataset.View</c>, the rights of the two editors. Each kind also asks for the right with which
-/// the thing itself is read, and a denied registry hides what stands on it.
+/// the thing itself is listed. Registries and permits: exactly as in <see cref="ListRegistriesHandler"/>, the right for all of them and no denial;
+/// a grant for one registry opens that registry, not the list, so it opens nothing here either.
 /// </remarks>
 public sealed class SystemCatalogueHandler(ISystemCatalogueStore store, IAccessDecisionService access, ICurrentUser currentUser)
 {

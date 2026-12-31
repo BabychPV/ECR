@@ -9422,9 +9422,10 @@ reopened, or a person leaves the approved one.
   `{ address, found, item, fields: [{ code, names, dataType, unitCode, isKey, monthNumber, linksTo }], links: [{ to, many, field }] }`.
   `many` - following the link multiplies the rows.
 - Addresses by codes: `template/T/SHEET/TABLE`, `registry/R`, `permit/TYPE`, `permit/TYPE/TABLE`, `gas/flow`, `gas/variant`, `gas/component` (by the role of the
-  registry, not by its code), `pi/CALCULATION`, `result/METHODOLOGY`. A registry behind a permit or a gas level is not shown a second time.
-- Rights by kind: tables and PI calculations - either right of the endpoint; results - `Calculation.View`; registries and permits - `Registry.View`; gas -
-  `GasComposition.View`; a denied registry hides what stands on it and the links to it. Not there and not visible give the same `found = false`.
+  registry, not by its code), `pi/CALCULATION`, `result/METHODOLOGY`. A registry behind a permit or a gas level is not shown a second time;
+  lists of one type of permit and groups of permits are left out, as in `GET /registries`.
+- Rights by kind: tables and PI calculations - either right of the endpoint; results - `Calculation.View`; registries and permits - `Registry.View` and no denial, as in
+  `GET /registries` (a grant for one registry opens no list); gas - `GasComposition.View`; a denied registry hides what stands on it and the links to it. Not there and not visible give the same `found = false`.
   `notShown` counts the kinds asked for and does not depend on `text`.
-- Definitions only: no values, no entries of registries. `ISystemCatalogueStore` keeps them for 30 seconds without anything of a person; six commands for the
+- Definitions only: no values, no entries of registries. `ISystemCatalogueStore` keeps them for 30 seconds without anything of a person; seven commands for the
   list, four for the details of 1 or 50 addresses.

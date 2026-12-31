@@ -62,6 +62,19 @@ public sealed class SystemCatalogueHandlerTests
         Assert.Empty(described[1].Links);
     }
 
+    /// <summary>As in the list of registries: a grant for one registry opens that registry, not a list.</summary>
+    [Fact]
+    public async Task A_grant_for_one_registry_gives_no_list_and_no_description()
+    {
+        Has([Thing("registry/R", CatalogueKinds.Registry, 1), Thing("registry/S", CatalogueKinds.Registry, 2)]);
+        Person(new AccessBuilder().Permission("Calculation.View").Grant(ResourceKind.Registry, 1, GrantLevel.Read));
+
+        var page = await Handler().FindAsync(null, null, null, CancellationToken.None).ConfigureAwait(true);
+
+        Assert.Equal((0, 2), (page.Total, page.NotShown));
+        Assert.False(Assert.Single(await Handler().DescribeAsync(["registry/R"], CancellationToken.None).ConfigureAwait(true)).Found);
+    }
+
     /// <summary>The count is of the kind, not of the search: otherwise a search would tell that a hidden name exists.</summary>
     [Fact]
     public async Task The_count_of_what_is_not_shown_does_not_depend_on_the_text()
