@@ -238,8 +238,7 @@ public sealed class OwnerStandInOneSourceTests
             Narrowed =
             [
                 new NarrowedAccess(
-                    new HashSet<string>(StringComparer.Ordinal) { sheet }, PeriodFrom: null, PeriodTo: null, nothing, nobody, new HashSet<int>(),
-                    new HashSet<string>(StringComparer.Ordinal) { AccessProfile.ViewAllPermission, AccessProfile.ApproveAnyPermission })
+                    new HashSet<string>(StringComparer.Ordinal) { sheet }, PeriodFrom: null, PeriodTo: null, nothing, nobody, new HashSet<int>(), nobody)
                 {
                     ApprovesAny = true,
                 },

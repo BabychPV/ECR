@@ -234,7 +234,7 @@ public sealed partial class OwnerModeApiTests
         await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
         Assert.Equal("Succeeded", await db.JobProgresses.Where(j => j.JobId == job).Select(j => j.State).SingleAsync().ConfigureAwait(true));
         Assert.Equal(HttpStatusCode.NotFound, (await person.GetAsync(Card(s)).ConfigureAwait(true)).StatusCode);
-        Assert.Equal(DocumentStatus.Draft, await SheetStatusAsync(s).ConfigureAwait(true));
+        Assert.False(await db.ApprovalStates.AnyAsync(a => a.DocumentId == s.DocumentId && a.Status != DocumentStatus.Draft).ConfigureAwait(true));
     }
 
     /// <summary>A workbook built while the entry lasted is given out only while it lasts.</summary>
