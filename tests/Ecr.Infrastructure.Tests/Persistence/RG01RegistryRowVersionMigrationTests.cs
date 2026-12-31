@@ -76,7 +76,13 @@ public sealed class RG01RegistryRowVersionMigrationTests(ITestOutputHelper outpu
             output.WriteLine($"version of 1 record: {one} pages, of 500: {many}");
             Assert.True(one <= 12 && many <= 500 * 8, $"{one} / {many} pages");
 
-            // The way back takes only the numbers; an edition without ONLINE builds the same index.
+            // The way back takes only the numbers, whatever statistics stand on them; an edition without ONLINE builds the same index.
+            await db.Database.ExecuteSqlRawAsync("""
+                CREATE STATISTICS ST_RG01 ON dic.RegistryEntry (RowVer);
+                CREATE STATISTICS ST_RG01 ON dic.RegistryEntryHistory (RowVer);
+                CREATE STATISTICS ST_RG01 ON dic.RegistryValue (RowVer);
+                CREATE STATISTICS ST_RG01 ON dic.RegistryValueHistory (RowVer);
+                """);
             await migrator.MigrateAsync(names[index - 1]);
             Assert.Equal(0, await ColumnsAsync(db));
             Assert.Equal(data, await DataAsync(db));

@@ -117,10 +117,7 @@ afterEach(() => {
   copyChatMessageCount = 0;
 });
 
-/**
- * The tab that is on the page now. ⛔ Not one kept from before a wait: until the grid comes the strip stands under a placeholder, then it is drawn in the
- * workspace of the sheet, and a press on the old tab goes nowhere.
- */
+/** The tab that is on the page now. */
 const tab = (n: 1 | 2): HTMLElement => screen.getByRole('tab', { name: new RegExp(`General ${String(n)}`) });
 
 function renderAt(search: string): void {

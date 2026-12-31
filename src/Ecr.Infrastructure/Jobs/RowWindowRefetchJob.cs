@@ -1,9 +1,11 @@
 // src/Ecr.Infrastructure/Jobs/RowWindowRefetchJob.cs
+using System.Data;
 using System.Globalization;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
+using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.Data.SqlClient;
@@ -40,11 +42,38 @@ public sealed partial class RowWindowRefetchJob(
     /// <summary>Стеля екземплярів за прогін: решта — наступної години.</summary>
     public const int MaxInstances = 1_000;
 
-    private static readonly RowWindowValueStatus[] RetryStatuses =
+    /// <summary>Tables that wait for late data: a window without a full answer that is not too old, or one that went on when it was read.</summary>
+    /// <remarks>
+    /// F401: only months that are open in the project of the table. The load does nothing in the others (<see cref="RowWindowFetchJob"/>), and a window that
+    /// was still running when its month was closed brought its table here every hour for ever and took a place of <see cref="MaxInstances"/>. Step by step
+    /// and with the seek named, as in <see cref="EmptiedWindowCells"/>: the closed months are not read.
+    /// </remarks>
+    internal const string LateSql = $"""
+        SET NOCOUNT ON;
+        SELECT DISTINCT p.PeriodKey INTO #open FROM doc.Period AS p WHERE p.State IN (@open, @grace);
+        SELECT DISTINCT v.PeriodKey, v.TableInstanceId
+          INTO #late
+          FROM #open AS o
+         INNER LOOP JOIN ext.RowWindowValue AS v WITH (FORCESEEK (PK_RowWindowValue (PeriodKey))) ON v.PeriodKey = o.PeriodKey
+          JOIN ext.RowWindowMap AS m ON m.Id = v.RowWindowMapId AND m.IsActive = 1
+         WHERE v.IsCurrent = 1
+           AND (v.ToUtc > v.RetrievedAt
+                OR (v.Status IN (N'{nameof(RowWindowValueStatus.NoData)}', N'{nameof(RowWindowValueStatus.Partial)}', N'{nameof(RowWindowValueStatus.SourceError)}')
+                    AND DATEADD(day, m.RefetchWithinDays, v.ToUtc) >= @now));
+        SELECT TOP (@take) l.TableInstanceId, l.PeriodKey
+          FROM #late AS l
+          JOIN doc.TableInstance AS i ON i.PeriodKey = l.PeriodKey AND i.Id = l.TableInstanceId AND i.SheetCopyId IS NULL
+          JOIN doc.Document AS d ON d.Id = i.DocumentId
+          JOIN doc.Period AS p ON p.ProjectId = d.ProjectId AND p.PeriodKey = l.PeriodKey AND p.State IN (@open, @grace)
+         ORDER BY l.TableInstanceId;
+        """;
+
+    internal static object[] LateParameters(DateTime now) =>
     [
-        RowWindowValueStatus.NoData,
-        RowWindowValueStatus.Partial,
-        RowWindowValueStatus.SourceError,
+        new SqlParameter("@open", SqlDbType.TinyInt) { Value = (byte)PeriodState.Open },
+        new SqlParameter("@grace", SqlDbType.TinyInt) { Value = (byte)PeriodState.Grace },
+        new SqlParameter("@now", SqlDbType.DateTime2) { Value = now },
+        new SqlParameter("@take", SqlDbType.Int) { Value = MaxInstances },
     ];
 
     /// <inheritdoc />
@@ -52,23 +81,9 @@ public sealed partial class RowWindowRefetchJob(
     {
         ArgumentNullException.ThrowIfNull(progress);
 
-        var now = clock.UtcNow;
-
-        var instances = await (
-                from v in db.RowWindowValues.AsNoTracking()
-                join m in db.RowWindowMaps.AsNoTracking() on v.RowWindowMapId equals m.Id
-                where v.IsCurrent && m.IsActive
-                      && ((RetryStatuses.Contains(v.Status) && v.ToUtc.AddDays(m.RefetchWithinDays) >= now)
-                          || v.ToUtc > v.RetrievedAt)
-                select new { v.TableInstanceId, v.PeriodKey })
-            .Distinct()
-            .OrderBy(i => i.TableInstanceId)
-            .Take(MaxInstances)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
+        var late = await db.Database.SqlQueryRaw<EmptiedWindowCells.Table>(LateSql, LateParameters(clock.UtcNow)).ToListAsync(ct).ConfigureAwait(false);
 
         // They go into the queue first: the look below may fail, and they would wait another hour.
-        var late = instances.ConvertAll(i => new EmptiedWindowCells.Table(i.TableInstanceId, i.PeriodKey));
         await EnqueueAsync(late, ct).ConfigureAwait(false);
 
         // F145: a person emptied a cell whose window was read to its end; nothing else would bring its table here.

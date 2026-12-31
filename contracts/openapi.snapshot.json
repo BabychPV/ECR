@@ -12601,10 +12601,10 @@
         "type": "object"
       },
       "DatasetBaseTime": {
-        "description": "How a permit or an entry, which has no month, stands in the dataset.",
         "enum": [
           "AsIs",
-          "EachMonth"
+          "EachMonth",
+          null
         ]
       },
       "DatasetCalcSubject": {
@@ -12743,19 +12743,19 @@
         ]
       },
       "DatasetGasLevel": {
-        "description": "Level of the gas composition one row of a source is about; the registries of the levels are found by their roles.",
         "enum": [
           "Flow",
           "Variant",
-          "Component"
+          "Component",
+          null
         ]
       },
       "DatasetInForceDay": {
-        "description": "The day \"in force\" is asked for.",
         "enum": [
           "Today",
           "Date",
-          "Range"
+          "Range",
+          null
         ]
       },
       "DatasetJoinCardinality": {
@@ -13129,10 +13129,10 @@
         "type": "object"
       },
       "DatasetRowsAnswer": {
-        "description": "The answer of the author to \"drafts\" and to \"not in force\". There is no default: without an answer the source is not complete.",
         "enum": [
           "LeaveOut",
-          "Show"
+          "Show",
+          null
         ]
       },
       "DatasetSourceColumn": {

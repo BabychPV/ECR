@@ -47,14 +47,16 @@ internal static class EmptiedWindowCells
     private const string Failed = $"v.Status = N'{nameof(RowWindowValueStatus.SourceError)}' AND v.ErrorCode LIKE N'ECR-INT-%'";
 
     // Step by step, each with its rows counted: in one statement the server takes a wrong guess and reads all records anew for every table.
-    private const string Tables = $"""
+    private const string Tables = """
         SELECT DISTINCT p.PeriodKey INTO #open FROM doc.Period AS p WHERE p.State IN (@open, @grace);
         -- H09: only the open months, each with a seek of its own; those that are closed are not read, whatever the server expects.
+        -- F401: and of these only the current records. The hourly run adds a new one each time a window is read again, and the old ones stay. This index does
+        -- not hold the state of a record: #records asks for it, and a table without such a record goes no further.
         SELECT DISTINCT v.PeriodKey, v.TableInstanceId
           INTO #asked
           FROM #open AS o
-         INNER LOOP JOIN ext.RowWindowValue AS v WITH (FORCESEEK (PK_RowWindowValue (PeriodKey))) ON v.PeriodKey = o.PeriodKey
-         WHERE {Asked};
+         INNER LOOP JOIN ext.RowWindowValue AS v WITH (FORCESEEK (UX_RowWindowValue_Current (PeriodKey))) ON v.PeriodKey = o.PeriodKey
+         WHERE v.IsCurrent = 1;
         """;
 
     private const string OneTable = $"""

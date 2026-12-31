@@ -52,6 +52,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 """);
             migrationBuilder.DropCheckConstraint(name: "CK_ReportDatasetSource_Base", schema: "cfg", table: "ReportDatasetSource");
             migrationBuilder.DropCheckConstraint(name: "CK_ReportDatasetSource_Shape", schema: "cfg", table: "ReportDatasetSource");
+            migrationBuilder.Sql(ColumnStatisticsSql.Drop("cfg.ReportDatasetSource", "BaseJson"));
             migrationBuilder.DropColumn(name: "BaseJson", schema: "cfg", table: "ReportDatasetSource");
             migrationBuilder.AddCheckConstraint(
                 name: "CK_ReportDatasetSource_Shape", schema: "cfg", table: "ReportDatasetSource", sql: "[Shape] IN (0, 1, 2, 3)");

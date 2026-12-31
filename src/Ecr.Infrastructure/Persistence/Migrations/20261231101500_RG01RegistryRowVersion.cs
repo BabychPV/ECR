@@ -51,6 +51,13 @@ namespace Ecr.Infrastructure.Persistence.Migrations
         protected override void Down(MigrationBuilder migrationBuilder)
         {
             migrationBuilder.Sql(IndexSql(D450DocumentOwnerIndex.EngineEditionExpression, withVersion: false));
+
+            // The column goes from the histories too, and the statistics of a history stop it as well.
+            foreach (var table in new[] { "dic.RegistryEntry", "dic.RegistryEntryHistory", "dic.RegistryValue", "dic.RegistryValueHistory" })
+            {
+                migrationBuilder.Sql(ColumnStatisticsSql.Drop(table, "RowVer"));
+            }
+
             migrationBuilder.Sql(DropColumnsSql);
         }
 
