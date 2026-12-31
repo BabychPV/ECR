@@ -999,10 +999,19 @@ public sealed partial class PatchCellsHandler(
     /// <param name="value">The new value; <c>null</c> - a clearing.</param>
     /// <param name="previous">Values by the addresses the cells are kept at.</param>
     /// <param name="marks">Marks of manual values the batch sets or takes away.</param>
+    /// <remarks>
+    /// The total of a division is always one, the same number too: the parts are written beside it, so its row has to be held and compared. Otherwise a number
+    /// that comes between the read and the commit stands beside parts of another one.
+    /// </remarks>
     private static bool IsChange(
         CellChangeLists changes, CellAddress address, CellAddress keptAt, CellValueData? value,
         IReadOnlyDictionary<CellAddress, CellValueData> previous, FormulaOverridePlan? marks)
     {
+        if (Permits.History.PermitSplitWrite.Active)
+        {
+            return true;
+        }
+
         if (marks is not null && KeyOf(changes, address) is { } key && (marks.Reasons.ContainsKey(key) || marks.Restores.Contains(key)))
         {
             return true;
@@ -3628,6 +3637,12 @@ public sealed partial class PatchCellsHandler(
     /// <summary>Екземпляр, якому належить відмова запису: названий сховищем (<c>tableInstanceId</c>) або той, що писався.</summary>
     private static PatchItem? Culprit(EcrException error, List<PatchItem> pending, WriteCursor writing)
     {
+        // Cells of another month are named by the instance that keeps them, and that one may be an item of the batch itself.
+        if (error is ConcurrencyConflictException conflict && StaleCells(conflict) is not null && writing.Item is { } writer)
+        {
+            return writer;
+        }
+
         if (error.Details?.GetValueOrDefault("tableInstanceId") is string named
             && long.TryParse(named, System.Globalization.NumberStyles.Integer, System.Globalization.CultureInfo.InvariantCulture, out var id)
             && pending.Find(i => i.Request.TableInstanceId == id) is { } found)
@@ -3947,7 +3962,7 @@ public sealed partial class PatchCellsHandler(
             foreach (var item in writers.Where(i => i.Routed is not null))
             {
                 // Одноперіодні набори (екземпляр не повторюється): власний — із claim версій рядків запиту, чужі —
-                // «дотик» рядків власників БЕЗ очікуваних версій (їх захищає замок аркуша × період і сам «дотик»).
+                // «дотик» рядків власників БЕЗ очікуваних версій (їх захищають значення, прочитані вище: ExpectedCells).
                 writing.Item = item;
                 var routed = item.Routed!;
                 var batch = await cellStore.ApplyBatchAsync([routed.ViewSet, .. routed.OwnerSets], innerCt).ConfigureAwait(false);

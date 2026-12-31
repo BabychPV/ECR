@@ -573,13 +573,14 @@ public sealed partial class PatchCellsHandler
             }
         }
 
-        // Of a person only: he saw a value on the page or in the import preview. The integration has no screen.
+        // A person saw a value on the page or in the import preview. A source has no screen: only what was read just now has to be there still when the row is
+        // held, as the version of the row says in the opened month. The refusal is the same one, so the source plans again and keeps a number of a person.
         var expected = origin is UserEditOrigin or CellChangeOrigins.Import
             ? await EnsureOwnersHoldSeenValuesAsync(
                     context, [.. cells.Where(c => c.Upsert is not null).Select(c => c.Upsert!)],
                     [.. cells.Where(c => c.Upsert is null).Select(c => c.KeptAt)], physRowKeys, previousPhysical, ct)
                 .ConfigureAwait(false)
-            : null;
+            : ownerAddresses.ToDictionary(a => a, a => previousPhysical.GetValueOrDefault(a));
 
         // Only now is it known what changes. A row in which nothing does is neither claimed nor touched nor written, by the rules of
         // `WithoutNoOpRows` and in each month for itself. A row of the opened month is claimed also for a change that is kept in another
@@ -666,7 +667,7 @@ public sealed partial class PatchCellsHandler
             // Очікуваних версій немає (див. примітку класу); «дотик» рядків власника — сховищем.
             ownerSets.Add(new CellChangeSet(
                 instance.TableInstanceId, upserts, deletes, touched, context.UserId, isLateEdit, ExpectedRowVersions: null,
-                ExpectedCells: expected?
+                ExpectedCells: expected
                     .Where(e => e.Key.PeriodKey.Value == period && changedKeptRows.Contains((period, e.Key.TableRowId))).ToDictionary(e => e.Key, e => e.Value),
                 AlreadyHeld: alreadyHeld));
 
