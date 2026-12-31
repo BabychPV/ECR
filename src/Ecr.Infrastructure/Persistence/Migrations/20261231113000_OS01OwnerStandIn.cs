@@ -148,6 +148,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 name: "OwnerStandIn",
                 schema: "doc");
 
+            migrationBuilder.Sql(ColumnStatisticsSql.Drop("wf.ApprovalEvent", "StoodInForUserId"));
             migrationBuilder.DropColumn(
                 name: "StoodInForUserId",
                 schema: "wf",
