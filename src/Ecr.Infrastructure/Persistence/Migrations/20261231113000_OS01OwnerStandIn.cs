@@ -119,8 +119,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 name: "IX_OwnerStandIn_Owner",
                 schema: "doc",
                 table: "OwnerStandIn",
-                columns: new[] { "ProjectId", "OwnerUserId", "LastDay" },
-                filter: "[EndedAt] IS NULL");
+                columns: new[] { "ProjectId", "OwnerUserId", "LastDay" })
+                .Annotation("SqlServer:Include", new[] { "StandInUserId", "EndedAt" });
 
             migrationBuilder.CreateIndex(
                 name: "IX_OwnerStandIn_Person",
