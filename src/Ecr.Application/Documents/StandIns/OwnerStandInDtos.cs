@@ -112,11 +112,13 @@ public sealed record MyStandInProjectDto(int ProjectId, string ProjectCode, Date
 /// <param name="ForMe">Who works, will work or worked in place of the reader.</param>
 /// <param name="ByMe">In whose place the reader works now or will work.</param>
 /// <param name="Part">There are more entries <paramref name="ForMe"/> than are given.</param>
+/// <param name="ByMePart">The same of <paramref name="ByMe"/>.</param>
 public sealed record MyStandInsDto(
     IReadOnlyList<MyStandInProjectDto> Projects,
     IReadOnlyList<OwnerStandInDto> ForMe,
     IReadOnlyList<OwnerStandInDto> ByMe,
-    ListPart? Part);
+    ListPart? Part,
+    ListPart? ByMePart);
 
 /// <summary>A new entry.</summary>
 /// <param name="OwnerUserId">Whose documents.</param>

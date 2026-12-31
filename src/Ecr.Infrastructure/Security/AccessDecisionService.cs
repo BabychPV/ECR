@@ -2544,7 +2544,9 @@ public sealed class AccessDecisionService(
                     new EditSliceFacts(
                         slice.Shared.SheetCode, delegation.TableCode, slice.PeriodKey,
                         ColumnIsMonth: false, ColumnMonthNumber: null, IsRowLevel: true),
-                    delegation.UtcNow, profile.PassesExclusiveAt((slice.Shared.ProjectId, slice.Shared.DocumentId, delegation.OwnerUserId), slice.Shared.SheetCode, rowContext.Period));
+                    delegation.UtcNow, profile.PassesExclusiveAt(
+                        new((slice.Shared.ProjectId, slice.Shared.DocumentId, delegation.OwnerUserId), slice.Shared.SheetDefId, slice.TableDefId, ColumnDefId: 0),
+                        slice.Shared.SheetCode, rowContext.Period));
 
                 rowContext = rowContext with { AssignmentLock = facts.Lock, IsAssignmentExecutor = facts.IsExecutor };
             }
@@ -2728,7 +2730,9 @@ public sealed class AccessDecisionService(
                     slice.Shared.SheetCode, delegation.TableCode, slice.PeriodKey,
                     cellMonth is not null, cellMonth),
                 delegation.UtcNow,
-                profile.PassesExclusiveAt((slice.Shared.ProjectId, slice.Shared.DocumentId, delegation.OwnerUserId), shared.SheetCode, shared.Period, context.ColumnMonth));
+                profile.PassesExclusiveAt(
+                    new((slice.Shared.ProjectId, slice.Shared.DocumentId, delegation.OwnerUserId), slice.Shared.SheetDefId, slice.TableDefId, column.Id),
+                    shared.SheetCode, shared.Period, context.ColumnMonth));
 
             context = context with
             {
@@ -4726,8 +4730,7 @@ public sealed class AccessDecisionService(
         context = await WithSheetCodeAsync(profile, documentId, context, ct).ConfigureAwait(false);
         context = await WithParticipationAsync(profile, documentId, context, ct).ConfigureAwait(false);
 
-        return EditRules.MeetsSubmit(
-            profile, context.ProjectId, EditRules.Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 }));
+        return EditRules.MeetsSubmit(profile, context with { TableDefId = 0, ColumnDefId = 0 });
     }
 
     /// <inheritdoc />
@@ -5136,7 +5139,7 @@ public sealed class AccessDecisionService(
 
             var context = contexts[key];
             if (!profile.IsSimulation
-                && EditRules.MeetsSubmit(profile, context.ProjectId, EditRules.Effective(profile, context with { TableDefId = 0, ColumnDefId = 0 })))
+                && EditRules.MeetsSubmit(profile, context with { TableDefId = 0, ColumnDefId = 0 }))
             {
                 granted.Add(key);
             }

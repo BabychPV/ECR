@@ -42,3 +42,10 @@ public sealed record StandInRight(
         return EditRules.MeetsSubmit(Owner, context.ProjectId, level) ? GrantLevel.Submit : level;
     }
 }
+
+/// <summary>Where a write meets a handover to somebody else. Nothing has a default: a caller that forgets the place does not compile.</summary>
+/// <param name="Document">Project, document and owner.</param>
+/// <param name="SheetDefId">Sheet.</param>
+/// <param name="TableDefId">Table.</param>
+/// <param name="ColumnDefId">Column; 0 - the row as a whole.</param>
+public readonly record struct ExclusivePlace((int ProjectId, long? DocumentId, int? OwnerUserId) Document, int SheetDefId, int TableDefId, int ColumnDefId);

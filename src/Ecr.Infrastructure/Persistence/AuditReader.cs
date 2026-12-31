@@ -310,7 +310,8 @@ public sealed partial class AuditReader(
                     // "Row 0". The number on screen is computed by Application (`CellChangeRowPositions`, slice order); here — the instance.
                     RowOrdinal: null,
                     TableInstanceId: reader.IsDBNull(27) ? null : reader.GetInt64(27),
-                    RowAddedByUser: reader.GetBoolean(28))));
+                    RowAddedByUser: reader.GetBoolean(28),
+                    AuthorStoodIn: reader.GetBoolean(29))));
         }
 
         return rows;
@@ -519,7 +520,10 @@ public sealed partial class AuditReader(
                    u.DisplayName, d.BusinessKey, d.NameL10n, c.Code, c.HeaderL10n, c.DataType,
                    a.IsOutOfWindow, sd.Code, sd.NameL10n, td.Code, td.NameL10n, rd.LabelL10n,
                    {fromArchive}, a.IsOverwrite, a.Reason, c.Scale, tr.TableInstanceId,
-                   CAST(CASE WHEN c.TableDefId IS NOT NULL AND rk.Found IS NULL THEN 1 ELSE 0 END AS bit) AS RowAddedByUser
+                   CAST(CASE WHEN c.TableDefId IS NOT NULL AND rk.Found IS NULL THEN 1 ELSE 0 END AS bit) AS RowAddedByUser,
+                   CAST(CASE WHEN EXISTS (SELECT 1 FROM doc.OwnerStandIn AS si
+                                           WHERE si.ProjectId = d.ProjectId AND si.OwnerUserId = d.CreatedByUserId
+                                             AND si.StandInUserId = a.ChangedByUserId) THEN 1 ELSE 0 END AS bit) AS AuthorStoodIn
               FROM (
                     {pageSource}
                    ) AS a

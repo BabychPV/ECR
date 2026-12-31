@@ -8,7 +8,10 @@ namespace Ecr.Application.Audit;
 /// </summary>
 internal static class CellChangeStandIns
 {
-    /// <summary>The page with the name of that owner; one statement for the page.</summary>
+    /// <summary>
+    /// The page with the name of that owner. The page itself says whose authors have ever had an entry for the owner of the document: without any, nothing more
+    /// is read.
+    /// </summary>
     /// <param name="page">Changes.</param>
     /// <param name="standIns">Entries; <c>null</c> - factories of tests, nothing is added.</param>
     /// <param name="ct">Cancellation token.</param>
@@ -32,5 +35,5 @@ internal static class CellChangeStandIns
     }
 
     private static bool ByPerson(CellChangeView change)
-        => change.ChangedByUserId > 0 && !string.Equals(change.Origin, Documents.CellChangeOrigins.Recalculation, StringComparison.Ordinal);
+        => change.AuthorStoodIn && !string.Equals(change.Origin, Documents.CellChangeOrigins.Recalculation, StringComparison.Ordinal);
 }

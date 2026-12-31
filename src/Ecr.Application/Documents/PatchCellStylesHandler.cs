@@ -708,7 +708,8 @@ public sealed class PatchCellStylesHandler(
                 gate.Facts,
                 new EditSliceFacts(
                     sheetCode, table.Code, new PeriodKey(instance.PeriodKey), column.IsMonthColumn, column.MonthNumber),
-                utcNow, instance.ProjectId is { } projectId && profile.PassesExclusiveAt((projectId, instance.DocumentId, gate.OwnerUserId), sheetCode, new PeriodKey(instance.PeriodKey), column.IsMonthColumn ? column.MonthNumber : null));
+                utcNow, instance.ProjectId is { } projectId && profile.PassesExclusiveAt(
+                    new((projectId, instance.DocumentId, gate.OwnerUserId), table.SheetDefId, table.Id, column.Id), sheetCode, new PeriodKey(instance.PeriodKey), column.IsMonthColumn ? column.MonthNumber : null));
 
             if (facts.Lock != EditDenyReason.None)
             {
