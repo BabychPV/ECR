@@ -233,6 +233,7 @@ public sealed partial class SheetCopyQuerySitesTests
             "F295: a row of a copy uses its permit by itself: a later month and the history are compared within one copy; only an original keeps the permit of the year in the first month",
 
         // ── байдужі до копії: адресація за Id екземпляра/рядка або агрегат без ключа таблиці ──
+        ["src/Ecr.Infrastructure/Persistence/SoughtRows.cs"] = "the instance of a row by its id, whatever copy it is of; whoever asks for it is in this list too",
         ["src/Ecr.Infrastructure/Persistence/PermitStore.cs"] = "«де вжито» за Id екземпляра рядка",
         ["src/Ecr.Infrastructure/Persistence/WhereUsedStore.cs"] =
             "ФВ-8.14: «чи є значення колонки в документах» — навмисно в усіх копіях і оригіналі (будь-яке значення — використання)",
@@ -445,6 +446,7 @@ public sealed partial class SheetCopyQuerySitesTests
     /// <summary>Сито впізнає обидві форми звернення й не бачить коментарів і схожих імен.</summary>
     [Theory]
     [InlineData("var x = db.TableInstances.Where(t => t.Id == 1);", true)]
+    [InlineData("join t in SoughtRows.TablesById(db)", true)]
     [InlineData("await db.ApprovalStates\n    .AsNoTracking()", true)]
     [InlineData("from e in db.ApprovalEvents.AsNoTracking()", true)]
     [InlineData("_db.SubmissionSnapshots.Add(entity);", true)]
@@ -481,7 +483,7 @@ public sealed partial class SheetCopyQuerySitesTests
     private static partial Regex SqlLineComment();
 
     /// <summary>DbSet у ланцюгу EF: <c>.TableInstances</c>, <c>.ApprovalStates</c>, <c>.ApprovalEvents</c>, <c>.SubmissionSnapshots</c>.</summary>
-    [GeneratedRegex(@"\.\s*(?:TableInstances|ApprovalStates|ApprovalEvents|SubmissionSnapshots)\b", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
+    [GeneratedRegex(@"(?:\.\s*(?:TableInstances|ApprovalStates|ApprovalEvents|SubmissionSnapshots)|\bSoughtRows\.TablesById)\b", RegexOptions.None, matchTimeoutMilliseconds: 2000)]
     private static partial Regex EfQuery();
 
     /// <summary>Сирий SQL: схема + таблиця, з дужками чи без; <c>doc.TableInstanceSeq</c> — не таблиця.</summary>

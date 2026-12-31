@@ -100,10 +100,10 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         var cellQuery =
             from c in db.CellValues.AsNoTracking()
             where c.ValueRegistryEntryId == permitId && (periodKey == null || c.PeriodKeyValue == periodKey)
-            join r in db.TableRows.AsNoTracking()
+            join r in SoughtRows.ById(db)
                 on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
             where !r.IsDeleted
-            join ti in db.TableInstances.AsNoTracking()
+            join ti in SoughtRows.TablesById(db)
                 on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
             join d in db.Documents.AsNoTracking() on ti.DocumentId equals d.Id
             where projects == null || projects.Contains(d.ProjectId)
@@ -338,6 +338,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
         else if (rowSegmentIds.Count > 0)
         {
             var pairs = PermitHistoryUsage.Pairs(db, tables);
+            var rows = SoughtRows.ByRowKey(db);
             var inForce = await (
                     from seg in db.PermitSegments.AsNoTracking()
                     where rowSegmentIds.Contains(seg.Id)
@@ -345,7 +346,7 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
                     from ti in db.TableInstances.AsNoTracking()
                     where ti.DocumentId == seg.DocumentId && ti.SheetCopyId == seg.SheetCopyId
                           && pairs.Any(t => t.ColumnDefId == seg.ColumnDefId && t.TableDefId == ti.TableDefId)
-                          && db.TableRows.Any(r =>
+                          && rows.Any(r =>
                               r.PeriodKeyValue == ti.PeriodKeyValue && r.TableInstanceId == ti.Id
                               && r.RowKeyValue == seg.RowKey && !r.IsDeleted)
                     from per in db.Periods.AsNoTracking()
@@ -575,10 +576,10 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
     private IQueryable<Use> CellPlaces(List<long> permits)
         => from c in db.CellValues.AsNoTracking()
            where c.ValueRegistryEntryId != null && permits.Contains(c.ValueRegistryEntryId.Value)
-           join r in db.TableRows.AsNoTracking()
+           join r in SoughtRows.ById(db)
                on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
            where !r.IsDeleted
-           join ti in db.TableInstances.AsNoTracking()
+           join ti in SoughtRows.TablesById(db)
                on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
            select new Use { Owner = c.ValueRegistryEntryId!.Value, Document = ti.DocumentId, Period = c.PeriodKeyValue, Column = c.ColumnDefId };
 
@@ -590,10 +591,10 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
     private IQueryable<Use> CellUses(List<long> permits, List<int>? projects)
         => from c in db.CellValues.AsNoTracking()
            where c.ValueRegistryEntryId != null && permits.Contains(c.ValueRegistryEntryId.Value)
-           join r in db.TableRows.AsNoTracking()
+           join r in SoughtRows.ById(db)
                on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
            where !r.IsDeleted
-           join ti in db.TableInstances.AsNoTracking()
+           join ti in SoughtRows.TablesById(db)
                on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
            join d in db.Documents.AsNoTracking() on ti.DocumentId equals d.Id
            where projects == null || projects.Contains(d.ProjectId)
@@ -615,10 +616,10 @@ public sealed class PermitStore(EcrDbContext db) : IPermitStore
            where c.ValueRegistryEntryId != null
            join e in db.RegistryEntries.AsNoTracking() on c.ValueRegistryEntryId equals e.Id
            where !e.IsDeleted && types.Contains(e.RegistryDefId)
-           join r in db.TableRows.AsNoTracking()
+           join r in SoughtRows.ById(db)
                on new { c.PeriodKeyValue, Id = c.TableRowId } equals new { r.PeriodKeyValue, r.Id }
            where !r.IsDeleted
-           join ti in db.TableInstances.AsNoTracking()
+           join ti in SoughtRows.TablesById(db)
                on new { r.PeriodKeyValue, Id = r.TableInstanceId } equals new { ti.PeriodKeyValue, ti.Id }
            select new Use { TypeOwner = e.RegistryDefId, Document = ti.DocumentId, Period = c.PeriodKeyValue, Column = c.ColumnDefId };
 

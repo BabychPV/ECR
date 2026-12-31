@@ -424,6 +424,8 @@ public sealed partial class PermitUsageAfterMoveTests
             var usage = (await new PermitStore(db).FindUsagesAsync(w.InCell, projects, null, 50, none)).Usage;
             Assert.Equal((documents, documents, documents, 0), (usage.DocumentCount, usage.LinkCount, usage.Items.Count, usage.HistoryLinkCount));
         });
+        yield return ("where used, live cells of a month", 18, async db =>
+            Assert.Equal(documents, (await new PermitStore(db).FindUsagesAsync(w.InCell, projects, Months[2], 50, none)).Usage.LinkCount));
         yield return ("where used, all places in live cells", 18, async db =>
         {
             var places = (await new PermitStore(db).FindUsagesAsync(w.InCell, projects, null, 0, none, withPlaces: true)).AllPlaces!.Places;
