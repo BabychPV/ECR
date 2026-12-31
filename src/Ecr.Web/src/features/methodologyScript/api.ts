@@ -1,5 +1,7 @@
 import { apiFetch } from '@/api/client';
 import type {
+  CatalogueDescriptionDto,
+  CataloguePageDto,
   FormatConstResultDto,
   MethodologySubstancesDto,
   MethodologyScriptDto,
@@ -104,4 +106,20 @@ export function methodologyScriptTables(codes: readonly string[]): Promise<Scrip
   return apiFetch<ScriptTableDto[]>(
     `/api/v1/methodologies/script/tables?codes=${encodeURIComponent(codes.join(','))}`,
   );
+}
+
+/** A page of what the system has, by address; what the person may not see is not in it (F400). */
+export function findInCatalogue(cursor: string | null, limit: number): Promise<CataloguePageDto> {
+  return apiFetch<CataloguePageDto>(
+    `/api/v1/catalogue?limit=${String(limit)}${cursor === null ? '' : `&cursor=${encodeURIComponent(cursor)}`}`,
+  );
+}
+
+/** Fields of 1 to 50 things, in the order asked; changes nothing (F400). */
+export function describeCatalogue(addresses: readonly string[]): Promise<CatalogueDescriptionDto[]> {
+  return apiFetch<CatalogueDescriptionDto[]>('/api/v1/catalogue/describe', {
+    method: 'POST',
+    headers: JsonHeaders,
+    body: JSON.stringify({ addresses }),
+  });
 }

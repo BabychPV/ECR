@@ -1,10 +1,10 @@
 import { Alert, Anchor, Group, List, Text } from '@mantine/core';
 import type { JSX } from 'react';
 import { t } from '@/shared/i18n';
-import { localizedScriptMessage, type HintedDiagnosticDto } from './scriptMarkers';
+import { localizedScriptMessage, type HintedDiagnostic } from './scriptMarkers';
 
 export interface ScriptProblemsListProps {
-  readonly diagnostics: readonly HintedDiagnosticDto[];
+  readonly diagnostics: readonly HintedDiagnostic[];
   /** Click on a problem: go to the position in the editor (1-based line and column). */
   readonly onJump: (line: number, column: number) => void;
 }

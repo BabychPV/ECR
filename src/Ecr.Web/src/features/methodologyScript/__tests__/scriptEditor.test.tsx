@@ -111,6 +111,7 @@ vi.mock('monaco-editor/editor/editor.api', () => {
 
 const fakeModel = {
   uri: { toString: () => 'inmemory://model/1' },
+  isDisposed: () => false,
   getOffsetAt: (position: { column: number }) => position.column - 1,
   getValue: () => 'LAN',
   getWordUntilPosition: () => ({ word: 'LAN', startColumn: 1, endColumn: 4 }),
@@ -183,7 +184,7 @@ describe('F13: ScriptEditor — синхронізація значення і �
 
 describe('F400: ScriptEditor - the list, the card and the keyboard', () => {
   const Land = {
-    kind: 'table', code: 'LAN_1', names: { en: 'Land fuel' }, grain: 'tableRow', time: 'month', use: null, whyNot: null, fields: [],
+    address: 'template/DEMO/S/LAN_1', owner: null, registryCode: null, kind: 'table', code: 'LAN_1', names: { en: 'Land fuel' }, grain: 'tableRow', time: 'month', use: null, whyNot: null, fields: [],
   } as const;
 
   beforeEach(() => {
@@ -203,8 +204,8 @@ describe('F400: ScriptEditor - the list, the card and the keyboard', () => {
 
   it('what cannot be used is marked and leaves the typed text as it is', async () => {
     await opened();
-    const { suggestions } = (
-      state.completion as { provideCompletionItems: (model: unknown, position: unknown) => { suggestions: Suggestion[] } }
+    const { suggestions } = await (
+      state.completion as { provideCompletionItems: (model: unknown, position: unknown) => Promise<{ suggestions: Suggestion[] }> }
     ).provideCompletionItems(
       fakeModel,
       { lineNumber: 1, column: 4 },
@@ -216,12 +217,12 @@ describe('F400: ScriptEditor - the list, the card and the keyboard', () => {
   it('the mouse over a name gets its card, over an unknown word nothing', async () => {
     await opened();
     const { provideHover } = state.hover as {
-      provideHover: (model: unknown, position: unknown) => { range: unknown; contents: { value: string }[] } | null;
+      provideHover: (model: unknown, position: unknown) => Promise<{ range: unknown; contents: { value: string }[] } | null>;
     };
-    const hover = provideHover({ ...fakeModel, getValue: () => 'LAN_1' }, { lineNumber: 1, column: 2 });
+    const hover = await provideHover({ ...fakeModel, getValue: () => 'LAN_1' }, { lineNumber: 1, column: 2 });
     expect(hover?.range).toEqual({ startLineNumber: 1, startColumn: 1, endLineNumber: 1, endColumn: 6 });
     expect(hover?.contents[0]?.value).toContain('Land fuel');
-    expect(provideHover({ ...fakeModel, getValue: () => 'LAN_2' }, { lineNumber: 1, column: 2 })).toBeNull();
+    expect(await provideHover({ ...fakeModel, getValue: () => 'LAN_2' }, { lineNumber: 1, column: 2 })).toBeNull();
   });
 
   it('after Escape Tab leaves the editor, until something is typed', async () => {

@@ -18,12 +18,12 @@ export interface ScriptMarker {
 }
 
 /** A diagnostic with the names close to the mistaken one. */
-export interface HintedDiagnosticDto extends ScriptDiagnosticDto {
+export interface HintedDiagnostic extends ScriptDiagnosticDto {
   readonly nearest?: readonly string[];
 }
 
 /** Text in the interface language by `messageKey`; without a key in the catalog, the fallback `message`. */
-export function localizedScriptMessage(diagnostic: HintedDiagnosticDto): string {
+export function localizedScriptMessage(diagnostic: HintedDiagnostic): string {
   const nearest = diagnostic.nearest ?? [];
   const message = plainMessage(diagnostic);
   return nearest.length === 0 ? message : `${message} ${t('methodologyScript.didYouMean', { names: nearest.join(', ') })}`;
@@ -41,7 +41,7 @@ function plainMessage(diagnostic: ScriptDiagnosticDto): string {
 }
 
 /** Underlining for all diagnostics; length is at least one character. */
-export function scriptMarkers(diagnostics: readonly HintedDiagnosticDto[]): ScriptMarker[] {
+export function scriptMarkers(diagnostics: readonly HintedDiagnostic[]): ScriptMarker[] {
   return diagnostics.map((diagnostic) => {
     const line = Math.max(1, diagnostic.line);
     const column = Math.max(1, diagnostic.column);

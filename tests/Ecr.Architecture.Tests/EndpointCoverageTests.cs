@@ -678,11 +678,14 @@ public sealed partial class EndpointCoverageTests
             ["methodologyScript.card.grain.tableRow", "methodologyScript.card.grain.entry", "methodologyScript.card.grain.permit",
              "methodologyScript.card.grain.permitTableRow", "methodologyScript.card.grain.gasFlow", "methodologyScript.card.grain.gasVariant",
              "methodologyScript.card.grain.gasComponent", "methodologyScript.card.grain.piEvent", "methodologyScript.card.grain.piDay",
-             "methodologyScript.card.grain.piMonth", "methodologyScript.card.grain.result"],
+             "methodologyScript.card.grain.piMonth", "methodologyScript.card.grain.result", "methodologyScript.card.grain.substanceResult"],
             "F400: what one row of a thing is - `ScriptCatalogueGrain`."),
         new("features/methodologyScript/scriptCatalogue.ts", "`methodologyScript.card.time.${entry.time}`", 1, null,
             ["methodologyScript.card.time.month", "methodologyScript.card.time.inForce", "methodologyScript.card.time.none"],
             "F400: how a thing is bound to time - `ScriptCatalogueTime`."),
+        new("features/methodologyScript/scriptCatalogue.ts", "`methodologyScript.card.reason.${entry.whyNot}`", 1, null,
+            ["methodologyScript.card.reason.noReader", "methodologyScript.card.reason.codeNotSingle", "methodologyScript.card.reason.noInput"],
+            "F400: why a script cannot use a thing yet - `ScriptCatalogueReason`."),
         new("features/methodologyScript/ScriptTestsPanel.tsx", "`methodologyScript.tests.issue.${issue}`", 1, null,
             ["methodologyScript.tests.issue.codeMissing", "methodologyScript.tests.issue.codeInvalid",
              "methodologyScript.tests.issue.codeDuplicate", "methodologyScript.tests.issue.periodMissing",
@@ -1620,11 +1623,6 @@ public sealed partial class EndpointCoverageTests
         "GET /api/v1/calc-subjects/{p}/sync-state",
         "GET /api/v1/calc-subjects/{p}/pipeline",
         "GET /api/v1/sources/{p}/views/{p}/preview",
-
-        // F400 portion 3: the catalogue comes first, consumer comes with F400 portion 4 / F399 portion 1.
-        // TEMPORARY: remove each line in the commit that adds the client call.
-        "GET /api/v1/catalogue",
-        "POST /api/v1/catalogue/describe",
 
         // ✎ integ-archive-test-trigger (рішення власника 16.12): ручний запуск нічного диригента перенесення — ЛИШЕ ТЕСТОВІ
         // СТЕНДИ (ключ `Testing:ArchiveTransferManualRun`, типово 404). Кнопки свідомо немає: виклик — curl/PowerShell з

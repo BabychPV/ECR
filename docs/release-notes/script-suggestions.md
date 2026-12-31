@@ -1,7 +1,9 @@
-# Methodology script editor: names, cards and the keyboard
+# Methodology script editor: suggestions from the whole system
 
-- The list of suggestions shows the name of a column beside its code, and a card with the table, the type, the unit and how a column is read by month.
-- The same card appears under the mouse.
-- After a mistake in the name of a column, a table or a function the message names the closest ones.
+- The list shows tables of templates, registries, permits, gas composition, PI calculations and results of methodologies, by code and by name in any language. Choosing an entry inserts a text that compiles.
+- What a script cannot use yet stands last, crossed out, and its card says why. Choosing it changes nothing. A permit is read with the functions of registries: the card names its code.
+- In `REGSUM("` and the other functions of registries the codes of registries are offered, after `ROW.` the fields of that registry, after `rows from TEMPLATE.` the tables of the template.
+- The card says what one row is, how the thing is bound to time, its key and its fields with units. The same card appears under the mouse.
+- After a mistake in a name the message names the closest ones.
 - The keys are written under the editor. After Esc, Tab leaves the editor; Ctrl+M switches this for good.
-- Nothing to do for the administrator: no new rights, no settings.
+- A person sees only what they may see elsewhere. Nothing to do for the administrator: no new rights, no settings.

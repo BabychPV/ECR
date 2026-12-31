@@ -217,7 +217,7 @@ export function MethodologyScriptPage(): JSX.Element {
     loaded && pausedSeconds === null && (state.text !== debouncedText || validation.isFetching);
 
   // ── Hints ──────────────────────────────────────────────────────────────
-  const completionBase = useScriptCompletionData(outline, versionId);
+  const completionBase = useScriptCompletionData(outline, versionId, state.text);
   const completionRef = useRef<ScriptCompletionBase>(completionBase);
   completionRef.current = completionBase;
   // After a mistake in a name: the names of the editor's own list that are close to it.

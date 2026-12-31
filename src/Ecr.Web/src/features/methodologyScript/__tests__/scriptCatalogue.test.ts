@@ -1,3 +1,5 @@
+// The measure Monaco itself sorts the list by; types - `test/monacoFilters.d.ts`.
+import { fuzzyScore, FuzzyScoreOptions } from 'monaco-editor/base/common/filters.js';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { loadCatalog } from '@/shared/i18n';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
@@ -9,18 +11,13 @@ import {
   type ScriptCatalogueField,
 } from '../scriptCatalogue';
 import { scriptCompletions, type ScriptCompletionContext, type ScriptCompletionItem } from '../scriptCompletion';
-import { nearestNames, scriptHoverAt } from '../scriptHover';
+import { fullCard, nearestNames, scriptHoverAt, withFieldsAt } from '../scriptHover';
+import { catalogueEntry } from '../useScriptCatalogue';
+import type { CatalogueItemDto } from '../types';
 
 /* F400: invented data only; the texts are those of the seed. */
 
-type FuzzyScore = (typed: string, low: string, at: number, word: string, wordLow: string, wordAt: number, options: unknown) => [number] | undefined;
-
-/** The measure Monaco itself sorts the list by. ⚠ Not a public part of it and without types, hence the path in a constant. */
-const FiltersPath: string = 'monaco-editor/base/common/filters.js';
-let monacoFilters: { fuzzyScore: FuzzyScore; FuzzyScoreOptions: { default: unknown } };
-
 beforeAll(async () => {
-  monacoFilters = (await import(/* @vite-ignore */ FiltersPath)) as typeof monacoFilters;
   vi.stubGlobal('fetch', () =>
     Promise.resolve(new Response(JSON.stringify({ languageCode: 'en', revision: 1, strings: Catalog }), { status: 200, headers: { 'Content-Type': 'application/json' } })),
   );
@@ -35,12 +32,19 @@ const field = (code: string, over: Partial<ScriptCatalogueField> = {}): ScriptCa
 });
 
 const Wells: ScriptCatalogueEntry = {
-  kind: 'registry', code: 'DEMO_WELLS', names: { en: 'Demo wells', ru: 'Скважины' }, grain: 'entry', time: 'inForce',
-  use: 'REGONE("DEMO_WELLS", ROW.Code == "")', whyNot: null,
+  address: 'registry/DEMO_WELLS', owner: null, registryCode: 'DEMO_WELLS', kind: 'registry', code: 'DEMO_WELLS', names: { en: 'Demo wells', ru: 'Скважины' }, grain: 'entry', time: 'inForce',
+  use: 'REGCOUNT("DEMO_WELLS", true)', whyNot: null,
   fields: [field('Code', { dataType: 'Text', isKey: true }), field('Depth', { unit: 'm' })],
 };
 const Flow: ScriptCatalogueEntry = {
-  kind: 'pi', code: 'DEMO_FLOW', names: { en: 'Demo flow' }, grain: 'piDay', time: 'month', use: null, whyNot: 'no reader', fields: [],
+  address: 'pi/DEMO_FLOW', owner: null, registryCode: null, kind: 'pi', code: 'DEMO_FLOW', names: { en: 'Demo flow' }, grain: 'piDay', time: 'month', use: null, whyNot: 'noInput', fields: [],
+};
+const Permit: ScriptCatalogueEntry = {
+  ...Wells, address: 'permit/DEMO', kind: 'permit', code: 'DEMO', names: { en: 'Demo permit' }, registryCode: 'DEMO_PERMITS', use: null, whyNot: 'noReader', fields: [],
+};
+const Table: ScriptCatalogueEntry = {
+  ...Wells, address: 'template/DEMO_TPL/S1/DEMO_TABLE', owner: { en: 'Demo template' }, registryCode: null, kind: 'table', code: 'DEMO_TABLE',
+  names: { en: 'Demo table' }, grain: 'tableRow', use: 'rows from DEMO_TPL.DEMO_TABLE;', fields: [],
 };
 const base: Omit<ScriptCompletionContext, 'text' | 'offset'> = {
   outline: null,
@@ -63,7 +67,22 @@ describe('what the system has, in the list', () => {
   it('a thing that cannot be used yet inserts nothing and says why', () => {
     const flow = at('|').find((item) => item.label === 'DEMO_FLOW');
     expect(flow).toMatchObject({ insertText: '', unusable: true });
-    expect(flow?.documentation).toContain('cannot use this yet: no reader');
+    expect(flow?.documentation).toContain('cannot use this yet: the calculation has no column');
+  });
+
+  it('a permit is not refused but sent to the functions of registries, and its code stands in their literal', () => {
+    const catalogue = [Permit];
+    const card = at('|', { catalogue }).find((item) => item.label === 'DEMO');
+    expect(card).toMatchObject({ insertText: '', unusable: true });
+    expect(card?.documentation).toContain('by the code DEMO_PERMITS');
+    expect(at('var a = REGSUM("|', { catalogue }).map((item) => item.insertText)).toEqual(['DEMO_PERMITS']);
+  });
+
+  it('after the template only the table is inserted, and nothing in an ordinary expression', () => {
+    const catalogue = [Table, Wells];
+    expect(at('rows from DEMO_TPL.|', { catalogue }).map((item) => item.insertText)).toEqual(['DEMO_TABLE']);
+    expect(at('rows from OTHER.|', { catalogue })).toEqual([]);
+    expect(at('|', { catalogue }).find((item) => item.label === 'DEMO_TABLE')).toMatchObject({ insertText: Table.use, name: 'Demo table · Demo template' });
   });
 
   it('is found by a name in another language', () => {
@@ -101,7 +120,6 @@ describe('what the system has, in the list', () => {
 });
 
 function score(typed: string, text: string): number {
-  const { fuzzyScore, FuzzyScoreOptions } = monacoFilters;
   return fuzzyScore(typed, typed.toLowerCase(), 0, text, text.toLowerCase(), 0, FuzzyScoreOptions.default)?.[0] ?? -Infinity;
 }
 
@@ -169,5 +187,61 @@ describe('the nearest names after a mistake', () => {
     ['typeMismatch', 'output X : t = row.Fuel_Mas;', 'Fuel_Mas', []],
   ])('%s: %s', (code, text, name, expected) => {
     expect(nearestNames(mistake(code, text, name), text, base)).toEqual(expected);
+  });
+});
+
+describe('the answer of the server', () => {
+  const names = { en: 'Demo', ru: 'Демо', kz: 'Демо' };
+  const item = (over: Partial<CatalogueItemDto>): CatalogueItemDto => ({
+    address: 'pi/DEMO', kind: 'pi', code: 'DEMO', names, ownerNames: null, grain: 'piDay', time: 'month', registryCode: null,
+    script: { state: 'yes', insert: 'STREAMVALUE("DEMO", "Flow", period.End)', reason: null }, dataset: { state: 'yes', insert: null, reason: null }, ...over,
+  });
+  const column = (code: string, role: string, sourceName: string | null) => ({
+    code, names, dataType: 'Number', unitCode: null, isKey: false, monthNumber: null, linksTo: null, role, sourceName, perSubstance: null,
+  });
+
+  it('gives the text to insert only when the state is yes', () => {
+    expect(catalogueEntry(item({}))?.use).toBe('STREAMVALUE("DEMO", "Flow", period.End)');
+    expect(catalogueEntry(item({ script: { state: 'later', insert: 'SOMETHING()', reason: null } }))?.use).toBeNull();
+  });
+
+  it('a value this client does not know is left out, an unknown kind too', () => {
+    const entry = catalogueEntry(item({ grain: 'new', time: 'new', script: { state: 'notYet', insert: null, reason: 'new' } }));
+    expect(entry).toMatchObject({ grain: null, time: null, whyNot: null, use: null });
+    expect(catalogueCard(entry!)).toBe('Demo\nA script cannot use this yet');
+    expect(catalogueEntry(item({ kind: 'new' }))).toBeNull();
+  });
+
+  it('of a PI calculation only the columns of the source are there, by their names in it', () => {
+    const fields = [column('Flow_1', 'input', 'Flow'), column('Result_1', 'result', 'Mass'), column('Period', 'service', null)];
+    expect(catalogueEntry(item({}), fields)?.fields.map((f) => f.code)).toEqual(['Flow']);
+  });
+});
+
+describe('fields are read when they are needed', () => {
+  const bare: ScriptCatalogueEntry = { ...Wells, fields: [] };
+  const asked: string[] = [];
+  const known = {
+    ...base,
+    catalogue: [bare, Flow],
+    describe: (entry: ScriptCatalogueEntry) => {
+      asked.push(entry.address);
+      return Promise.resolve(entry.address === Wells.address ? Wells : entry);
+    },
+  };
+
+  it('for ROW. of the registry just named, and only of that one', async () => {
+    asked.length = 0;
+    const text = 'var a = REGSUM("DEMO_WELLS", ROW.';
+    const read = await withFieldsAt(text, text.length, known);
+    expect(labels(scriptCompletions({ ...read, text, offset: text.length }))).toEqual(['Code', 'Depth']);
+    expect(await withFieldsAt('var a = 1', 9, known)).toBe(known);
+    expect(asked).toEqual([Wells.address]);
+  });
+
+  it('for the card of the entry the person stopped at', async () => {
+    const wells = scriptCompletions({ ...known, text: '', offset: 0 }).find((item) => item.label === 'DEMO_WELLS');
+    expect(wells?.documentation).not.toContain('Fields:');
+    expect(await fullCard(wells!, known)).toBe(catalogueCard(Wells));
   });
 });

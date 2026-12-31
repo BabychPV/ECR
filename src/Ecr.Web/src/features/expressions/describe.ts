@@ -47,7 +47,7 @@ export function hintText(hint: HintKey): string {
  * invented — the signature remains: the server may add a function earlier than
  * its text appears, and `⟦…⟧` in a hint would be worse than silence.
  */
-function functionDescription(fn: ExpressionFunctionDto): string | undefined {
+export function functionDescription(fn: Pick<ExpressionFunctionDto, 'name'>): string | undefined {
   const key = `expressions.fn.${fn.name.toLowerCase()}`;
   return hasText(key) ? t(key) : undefined;
 }

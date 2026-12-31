@@ -188,6 +188,7 @@ export function assembleCompletionBase(parts: {
   readonly sourceTemplates?: readonly SourceTemplateOption[];
   /** F400: what the system has. */
   readonly catalogue?: readonly ScriptCatalogueEntry[];
+  readonly describe?: ScriptCompletionBase['describe'];
 }): ScriptCompletionBase {
   return {
     outline: parts.outline,
@@ -198,5 +199,6 @@ export function assembleCompletionBase(parts: {
     functions: parts.functions.map(functionInfo),
     sourceTemplates: parts.sourceTemplates ?? [],
     catalogue: parts.catalogue ?? [],
+    describe: parts.describe,
   };
 }

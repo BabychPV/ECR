@@ -1,4 +1,5 @@
 import { language } from '@/shared/i18n';
+import { catalogueCard, registryArgumentAt, withDescribed } from './scriptCatalogue';
 import { scriptCompletions, type ScriptCompletionContext, type ScriptCompletionItem } from './scriptCompletion';
 
 /**
@@ -34,6 +35,24 @@ export function scriptHoverAt(text: string, offset: number, base: Base): ScriptH
 
 function namesOf(text: string, offset: number, base: Base): ScriptCompletionItem[] {
   return scriptCompletions({ ...base, text, offset }).filter((item) => item.kind !== 'snippet' && item.kind !== 'keyword');
+}
+
+/**
+ * What is known at the place, with the fields of the registry of the call around it: `ROW.` needs them, and the person may have
+ * named the registry a moment ago.
+ */
+export async function withFieldsAt<T extends Base>(text: string, offset: number, base: T): Promise<T> {
+  const code = registryArgumentAt(text.slice(0, offset))?.code;
+  const entry = code === undefined ? undefined : base.catalogue?.find((candidate) => candidate.registryCode === code);
+  if (entry === undefined || entry.fields.length > 0 || base.describe === undefined) return base;
+  return { ...base, catalogue: withDescribed(base.catalogue ?? [], [await base.describe(entry)]) };
+}
+
+/** The card of an entry with the fields of the thing; `undefined` - the entry is not of the catalogue. */
+export async function fullCard(item: ScriptCompletionItem, base: Base): Promise<string | undefined> {
+  const entry = item.address === undefined ? undefined : base.catalogue?.find((candidate) => candidate.address === item.address);
+  if (entry === undefined || base.describe === undefined) return item.documentation;
+  return catalogueCard(await base.describe(entry));
 }
 
 /** Codes of diagnostics that mean "there is no such name". */

@@ -12,7 +12,7 @@ export type ScriptCatalogueKind = 'table' | 'registry' | 'permit' | 'permitTable
 
 export type ScriptCatalogueGrain =
   | 'tableRow' | 'entry' | 'permit' | 'permitTableRow' | 'gasFlow' | 'gasVariant' | 'gasComponent'
-  | 'piEvent' | 'piDay' | 'piMonth' | 'result';
+  | 'piEvent' | 'piDay' | 'piMonth' | 'result' | 'substanceResult';
 
 export type ScriptCatalogueTime = 'month' | 'inForce' | 'none';
 
@@ -27,16 +27,25 @@ export interface ScriptCatalogueField {
   readonly isKey: boolean;
 }
 
+export type ScriptCatalogueReason = 'noReader' | 'codeNotSingle' | 'noInput';
+
 export interface ScriptCatalogueEntry {
+  /** Address in the catalogue, for asking about its fields. */
+  readonly address: string;
   readonly kind: ScriptCatalogueKind;
   readonly code: string;
   readonly names: ScriptCatalogueNames;
-  readonly grain: ScriptCatalogueGrain;
-  readonly time: ScriptCatalogueTime;
+  /** Name of what it belongs to (template, type of permit). */
+  readonly owner: ScriptCatalogueNames | null;
+  /** `null` - a value this client does not know: the card is silent about it. */
+  readonly grain: ScriptCatalogueGrain | null;
+  readonly time: ScriptCatalogueTime | null;
+  /** Code for the functions of registries; also of a permit, which has no reader of its own. */
+  readonly registryCode: string | null;
   /** Text that compiles today; `null` - a script cannot use the thing yet. */
   readonly use: string | null;
-  /** Why it cannot be used, in the language of the person; `null` - no reason was told. */
-  readonly whyNot: string | null;
+  /** Why it cannot be used; `null` - it can, or the reason is not known here. */
+  readonly whyNot: ScriptCatalogueReason | null;
   /** Empty - the fields are not read. */
   readonly fields: readonly ScriptCatalogueField[];
 }
@@ -66,13 +75,16 @@ export function catalogueFilterText(code: string, names: ScriptCatalogueNames, m
 
 /** The card of a thing: one line for each thing worth knowing. Plain text: it is read out together with the entry. */
 export function catalogueCard(entry: ScriptCatalogueEntry): string {
-  const lines = [catalogueName(entry.names, entry.code)];
+  const lines = [fullName(entry)];
 
   if (entry.use === null) {
-    lines.push(entry.whyNot === null ? t('methodologyScript.card.notYet') : t('methodologyScript.card.notYetWhy', { reason: entry.whyNot }));
+    // A permit is kept in a registry, and a registry has functions: the way round is worth more than the refusal.
+    if (entry.registryCode !== null) lines.push(t('methodologyScript.card.asRegistry', { code: entry.registryCode }));
+    else if (entry.whyNot === null) lines.push(t('methodologyScript.card.notYet'));
+    else lines.push(t(`methodologyScript.card.reason.${entry.whyNot}`));
   }
-  lines.push(t('methodologyScript.card.oneRow', { grain: t(`methodologyScript.card.grain.${entry.grain}`) }));
-  lines.push(t(`methodologyScript.card.time.${entry.time}`));
+  if (entry.grain !== null) lines.push(t('methodologyScript.card.oneRow', { grain: t(`methodologyScript.card.grain.${entry.grain}`) }));
+  if (entry.time !== null) lines.push(t(`methodologyScript.card.time.${entry.time}`));
 
   const keys = entry.fields.filter((field) => field.isKey);
   if (keys.length > 0) lines.push(t('methodologyScript.card.key', { fields: keys.map(fieldText).join(', ') }));
@@ -85,8 +97,40 @@ export function catalogueCard(entry: ScriptCatalogueEntry): string {
   return lines.join('\n');
 }
 
+/** Two templates may have a table with one code and one name: the owner tells them apart. */
+function fullName(entry: ScriptCatalogueEntry): string {
+  const name = catalogueName(entry.names, entry.code);
+  return entry.owner === null ? name : `${name} · ${catalogueName(entry.owner, '')}`;
+}
+
 function fieldText(field: ScriptCatalogueField): string {
   return field.unit === null ? field.code : `${field.code} (${field.unit})`;
+}
+
+/** Things for the names of registries: `REGSUM("...")` takes the code of the registry, also of one behind a permit. */
+export function registryItems(catalogue: readonly ScriptCatalogueEntry[]): ScriptCompletionItem[] {
+  return catalogue.flatMap((entry) =>
+    entry.registryCode === null
+      ? []
+      : [{
+          label: entry.registryCode,
+          name: fullName(entry),
+          kind: 'module' as const,
+          insertText: entry.registryCode,
+          isSnippet: false,
+          documentation: catalogueCard(entry),
+          filterText: catalogueFilterText(entry.registryCode, entry.names),
+          sortText: `0_${entry.registryCode}`,
+          address: entry.address,
+        }],
+  );
+}
+
+/** Tables of one template, for `rows from TEMPLATE.`: only what stands after the point is inserted. */
+export function templateTableItems(catalogue: readonly ScriptCatalogueEntry[], template: string): ScriptCompletionItem[] {
+  return catalogueItems(catalogue.filter((entry) => entry.kind === 'table' && entry.address.startsWith(`template/${template}/`))).map((item) =>
+    item.unusable === true ? item : { ...item, insertText: item.label },
+  );
 }
 
 /** Things for the list. What cannot be used stays in it, last, with the reason, and inserts nothing. */
@@ -96,8 +140,9 @@ export function catalogueItems(catalogue: readonly ScriptCatalogueEntry[]): Scri
     const filter = catalogueFilterText(entry.code, entry.names, MaxFilterText - 1);
     return {
       label: entry.code,
-      name: catalogueName(entry.names, entry.code),
+      name: fullName(entry),
       kind: 'module',
+      address: entry.address,
       insertText: entry.use ?? '',
       isSnippet: false,
       documentation: catalogueCard(entry),
@@ -126,6 +171,20 @@ export function catalogueFieldItems(entry: ScriptCatalogueEntry): ScriptCompleti
     filterText: catalogueFilterText(field.code, field.names),
     sortText: `0_${String(index).padStart(4, '0')}`,
   }));
+}
+
+/** Codes of registries named in the text, each once, in order. */
+export function namedRegistries(text: string): readonly string[] {
+  return [...new Set([...text.matchAll(NamedRegistry)].map((call) => call[1] ?? call[2] ?? ''))];
+}
+
+const NamedRegistry = /\b(?:REGFIND|REGONE|REGSUM|REGAVG|REGMIN|REGMAX|REGCOUNT)\s*\(\s*(?:"([^"\n]+)"|'([^'\n]+)')/g;
+
+/** The catalogue with the fields of one more thing. */
+export function withDescribed(catalogue: readonly ScriptCatalogueEntry[], described: readonly ScriptCatalogueEntry[]): readonly ScriptCatalogueEntry[] {
+  if (described.length === 0) return catalogue;
+  const byAddress = new Map(described.map((entry) => [entry.address, entry]));
+  return catalogue.map((entry) => byAddress.get(entry.address) ?? entry);
 }
 
 /** Where a registry is named in a call. */
@@ -172,11 +231,11 @@ export function exampleItems(
   };
 
   for (const registry of catalogue) {
-    const field = registry.kind === 'registry' && registry.use !== null ? registry.fields.find((f) => f.dataType === 'Number') : undefined;
+    const field = registry.kind === 'registry' && registry.registryCode !== null ? registry.fields.find((f) => f.dataType === 'Number') : undefined;
     if (field === undefined) continue;
     add(
       t('methodologyScript.example.registrySum', { registry: catalogueName(registry.names, registry.code) }),
-      `var \${1:total} = REGSUM("${registry.code}", ROW.${field.code} > 0, ROW.${field.code});`,
+      `var \${1:total} = REGSUM("${registry.registryCode ?? registry.code}", ROW.${field.code} > 0, ROW.${field.code});`,
     );
     break;
   }

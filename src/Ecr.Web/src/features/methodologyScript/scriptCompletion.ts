@@ -1,11 +1,14 @@
 import { ScriptAggregates, ScriptKeywords } from './scriptLanguage';
 import type { ScriptOutlineDto } from './types';
-import { hasText, t } from '@/shared/i18n';
+import { t } from '@/shared/i18n';
+import { functionDescription } from '../expressions/describe';
 import {
   catalogueFieldItems,
   catalogueItems,
   exampleItems,
   registryArgumentAt,
+  registryItems,
+  templateTableItems,
   type ScriptCatalogueEntry,
 } from './scriptCatalogue';
 import {
@@ -44,6 +47,8 @@ export interface ScriptCompletionItem {
   readonly filterText?: string;
   /** A script cannot use it yet: shown grey, choosing it changes nothing. */
   readonly unusable?: boolean;
+  /** Address in the catalogue: its fields are asked for when the person stops at it. */
+  readonly address?: string;
 }
 
 export interface ScriptInputColumn {
@@ -84,6 +89,8 @@ export interface ScriptCompletionContext {
   readonly sourceTemplates?: readonly SourceTemplateOption[] | undefined;
   /** F400: what the system has; not given - the editor does not know. */
   readonly catalogue?: readonly ScriptCatalogueEntry[] | undefined;
+  /** Reads the fields of a thing of the catalogue. */
+  readonly describe?: ((entry: ScriptCatalogueEntry) => Promise<ScriptCatalogueEntry>) | undefined;
 }
 
 /** Members of `period.` (3.5). */
@@ -374,6 +381,12 @@ function qualifiedItems(
       break;
   }
 
+  // `rows from TEMPLATE.`, `table Alias = TEMPLATE.`
+  if (/\b(?:from|=)\s*\w+\s*\.\s*\w*$/.test(context.text.slice(0, context.offset))) {
+    const tables = templateTableItems(context.catalogue ?? [], qualifier);
+    if (tables.length > 0) return tables;
+  }
+
   const aliasTable = declaredAliases(context.text, context.outline).get(qualifier);
   if (aliasTable !== undefined) {
     const table = context.tables.find((t) => t.tableCode === aliasTable);
@@ -403,16 +416,16 @@ export function scriptCompletions(context: ScriptCompletionContext): ScriptCompl
   }
 
   const before = context.text.slice(0, Math.max(0, context.offset));
-  const registries = (context.catalogue ?? []).filter((entry) => entry.kind === 'registry' && entry.use !== null);
+  const registries = (context.catalogue ?? []).filter((entry) => entry.registryCode !== null);
   const registry = registries.length === 0 ? null : registryArgumentAt(before);
   if (isInsideStringOrComment(context.text, context.offset)) {
     // The code of a registry in REGSUM("...") and the like: only the code is inserted, the call is already there.
-    return registry?.inCode === true ? catalogueItems(registries).map((item) => ({ ...item, insertText: item.label })) : [];
+    return registry?.inCode === true ? registryItems(registries) : [];
   }
 
   const qualified = qualifierAt(context.text, context.offset);
   if (qualified?.qualifier === 'ROW') {
-    const entry = registry === null ? undefined : registries.find((candidate) => candidate.code === registry.code);
+    const entry = registry === null ? undefined : registries.find((candidate) => candidate.registryCode === registry.code);
     return entry === undefined ? [] : catalogueFieldItems(entry);
   }
   if (qualified !== null) return qualifiedItems(context, qualified.qualifier);
@@ -460,14 +473,14 @@ export function scriptCompletions(context: ScriptCompletionContext): ScriptCompl
 
   for (const fn of context.functions) {
     if (fn.name.startsWith('$')) continue;
-    const description = `expressions.fn.${fn.name.toLowerCase()}`;
+    const description = functionDescription(fn);
     items.push({
       label: fn.name,
       kind: 'function',
       insertText: `${fn.name}($0)`,
       isSnippet: true,
       ...(fn.signature === undefined || fn.signature === null ? {} : { detail: fn.signature }),
-      ...(hasText(description) ? { documentation: t(description) } : {}),
+      ...(description === undefined ? {} : { documentation: description }),
       sortText: `4_${fn.name}`,
     });
   }
