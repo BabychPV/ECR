@@ -201,25 +201,46 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
         Assert.Contains("join other", (string)refusal.Details!["reason"]!, StringComparison.Ordinal);
     }
 
-    /// <summary>The view says of every permit whether it is a draft, active or expired: in the words of the list of permits, on the day the source asks about.</summary>
-    /// <remarks>Mutation: the day of a range or a date not taken, today always.</remarks>
+    /// <summary>
+    /// The view says of every permit whether it is a draft, has not started, is active or has expired, on the day the source asks about. The end is the earlier
+    /// of the end kept and the actual one, as in the list of permits; the list has no word for a permit that has not started.
+    /// </summary>
+    /// <remarks>Mutations: the actual end not looked at; the later of the two ends; the day of a range or a date not taken, today always.</remarks>
     [Theory]
-    [InlineData("SToday", null, null, null, "current=Active draft=Draft ended=Expired firstDay=Active future=Active lastDay=Expired openStart=Active")]
-    [InlineData("SDate", DatasetInForceDay.Date, "2026-06-30", null, "current=Active draft=Draft ended=Active firstDay=Active future=Active lastDay=Active openStart=Active")]
-    [InlineData("SAfter", DatasetInForceDay.Date, "2026-07-01", null, "current=Active draft=Draft ended=Expired firstDay=Active future=Active lastDay=Active openStart=Active")]
-    [InlineData("SRange", DatasetInForceDay.Range, "2026-06-30", "2026-07-31", "current=Active draft=Draft ended=Active firstDay=Active future=Active lastDay=Active openStart=Active")]
+    [InlineData("SToday", null, null, null, "current=Expired draft=Draft ended=Expired firstDay=Active future=NotStarted lastDay=Expired openStart=Active")]
+    [InlineData("SDate", DatasetInForceDay.Date, "2026-06-14", null, "current=Active draft=Draft ended=Active firstDay=NotStarted future=NotStarted lastDay=NotStarted openStart=Active")]
+    [InlineData("SAfter", DatasetInForceDay.Date, "2026-06-15", null, "current=Active draft=Draft ended=Expired firstDay=NotStarted future=NotStarted lastDay=NotStarted openStart=Active")]
+    [InlineData("SRange", DatasetInForceDay.Range, "2026-06-29", "2026-07-31", "current=Active draft=Draft ended=Expired firstDay=NotStarted future=NotStarted lastDay=NotStarted openStart=Active")]
+    [InlineData("SReach", DatasetInForceDay.Range, "2026-06-30", "2999-01-01", "current=Expired draft=Draft ended=Expired firstDay=Active future=Active lastDay=Active openStart=Active")]
     public async Task The_state_of_a_permit_is_a_word(string code, DatasetInForceDay? day, string? from, string? to, string expected)
     {
         static DateOnly? Day(string? text) => text is null ? null : DateOnly.Parse(text, System.Globalization.CultureInfo.InvariantCulture);
+        static DateOnly? At(object? value) => value is DateTime at ? DateOnly.FromDateTime(at) : null;
+
+        // The field of the actual end has a code of its own: only its role is known.
+        await ExecuteAsync("""
+            DECLARE @a int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'PRM_ONE');
+            INSERT INTO cfg.RegistryFieldDef (RegistryDefId, Code, NameL10n, DataType, Ordinal, RelationKind, SystemRole) VALUES
+                (@a, N'Closed', N'{"en":"x"}', 4, 3, 0, N'permit.actualEnd'), (@a, N'Actual_End_Date', N'{"en":"x"}', 4, 4, 0, NULL);
+            INSERT INTO dic.RegistryValue (RegistryEntryId, RegistryFieldDefId, ValueDate)
+            SELECT e.Id, f.Id, v.d
+              FROM (VALUES (N'current', N'Closed', CAST('20260630' AS date)), (N'ended', N'Closed', '20260615'), (N'lastDay', N'Closed', '29991231'),
+                           (N'draft', N'Closed', '20260101'), (N'openStart', N'Actual_End_Date', '20200101')) AS v (code, field, d)
+              JOIN dic.RegistryEntry AS e ON e.RegistryDefId = @a AND e.Code = v.code JOIN cfg.RegistryFieldDef AS f ON f.RegistryDefId = @a AND f.Code = v.field;
+            """);
         var id = await PublishedAsync(code, Source(Start(DatasetRowsAnswer.Show, DatasetRowsAnswer.Show, day, Day(from), Day(to))));
         Assert.Equal("Created", (await GenerateAsync(id)).Action);
 
-        var rows = await QueryAsync($"SELECT Code, _PermitStatus, _ValidTo = (SELECT e.ValidTo FROM dic.RegistryEntry AS e WHERE e.Id = _RowId) FROM rpt.ds_{code}");
+        var rows = await QueryAsync($"""
+            SELECT d.Code, d._PermitStatus, e.ValidTo,
+                   (SELECT v.ValueDate FROM dic.RegistryValue AS v JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId WHERE v.RegistryEntryId = e.Id AND f.Code = N'Closed')
+              FROM rpt.ds_{code} AS d JOIN dic.RegistryEntry AS e ON e.Id = d._RowId
+            """);
 
         Assert.Equal(expected, string.Join(' ', rows.Select(r => $"{r[0]}={r[1]}").Order(StringComparer.Ordinal)));
         var asked = Day(from) ?? DateOnly.FromDateTime(DateTime.Now);
         Assert.All(rows, r => Assert.Equal(
-            Application.Permits.PermitLifecycle.StatusOf((string)r[0]! != "draft", r[2] is DateTime end ? DateOnly.FromDateTime(end) : null, null, asked), r[1]));
+            Application.Permits.PermitLifecycle.StatusOf((string)r[0]! != "draft", At(r[2]), At(r[3]), asked), (string)r[1]! == "NotStarted" ? "Active" : r[1]));
     }
 
     /// <summary>A field that is no longer in the registry leaves its column empty: the reports go on and the permits stay.</summary>
@@ -244,43 +265,154 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
         Assert.Equal(["current|No'current|", "ended|No'ended|"], (await QueryAsync(Rows)).Select(Line));
     }
 
-    /// <summary>A permit costs the same pages among seven and among a thousand: the values are looked up by it, not in all values of the registries.</summary>
+    /// <summary>
+    /// What a report costs, among seven permits, a thousand and ten thousand: a permit costs the same pages, ten thousand permits of another type cost nothing,
+    /// and a preview of five rows does not read the others. Each asks the database as often as before.
+    /// </summary>
     /// <remarks>Mutation: the values read without a seek by the entry.</remarks>
     [Fact]
     public async Task A_permit_costs_the_same_among_many()
     {
-        const int Added = 1_000;
-        const long PerPermit = 12, Beside = 300;
+        // Measured: 35 pages for 7 permits, 28 beside 10,000 of another type, 5,283 for 1,007 and 52,553 for 10,007; the preview 1,936 to 1,951, one trip.
+        const long PerPermit = 6, Beside = 30;
         var id = await PublishedAsync("Price", Source(Start(DatasetRowsAnswer.Show, DatasetRowsAnswer.Show)));
         Assert.Equal("Created", (await GenerateAsync(id)).Action);
-        var (few, page) = await PriceAsync(7);
-        await ExecuteAsync($"""
-            DECLARE @a int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'PRM_ONE');
+        var few = await PriceAsync(7);
+        await AddAsync("PRM_TWO", 0, 10_000);
+        var besideOthers = await PriceAsync(7);
+        await AddAsync("PRM_ONE", 0, 1_000);
+        var thousand = await PriceAsync(1_007);
+        await AddAsync("PRM_ONE", 1_000, 9_000);
+        var many = await PriceAsync(10_007);
+
+        var seen = $"7 permits: {few}; and 10,000 of another type: {besideOthers}; 1,007: {thousand}; 10,007: {many}";
+        Assert.True(besideOthers.View <= few.View + Beside, seen);
+        Assert.True(thousand.View <= Beside + (PerPermit * 1_007) && many.View <= Beside + (PerPermit * 10_007), seen);
+        Assert.All([besideOthers, thousand, many], p => Assert.True(p.Preview <= few.Preview + Beside && p.Trips == few.Trips, seen));
+
+        Task AddAsync(string registry, int after, int permits) => ExecuteAsync($"""
+            DECLARE @a int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'{registry}');
             INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, IsActive, IsDeleted, Ordinal, CreatedAt, CreatedByUserId)
-            SELECT TOP ({Added}) @a, CONCAT(N'more', ROW_NUMBER() OVER (ORDER BY (SELECT NULL))), N'{"{"}"en":"x"{"}"}', 1, 0, 9, SYSUTCDATETIME(), 0
+            SELECT TOP ({permits}) @a, CONCAT(N'more', {after} + ROW_NUMBER() OVER (ORDER BY (SELECT NULL))), N'{"{"}"en":"x"{"}"}', 1, 0, 9, SYSUTCDATETIME(), 0
               FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b;
             INSERT INTO dic.RegistryValue (RegistryEntryId, RegistryFieldDefId, ValueString, ValueNumeric)
             SELECT e.Id, f.Id, CASE f.Code WHEN N'Permit_Number' THEN e.Code END, CASE f.Code WHEN N'Volume' THEN 1 END
-              FROM dic.RegistryEntry AS e JOIN cfg.RegistryFieldDef AS f ON f.RegistryDefId = e.RegistryDefId WHERE e.RegistryDefId = @a AND e.Code LIKE N'more%';
+              FROM dic.RegistryEntry AS e JOIN cfg.RegistryFieldDef AS f ON f.RegistryDefId = e.RegistryDefId
+             WHERE e.RegistryDefId = @a AND e.Code LIKE N'more%' AND NOT EXISTS (SELECT 1 FROM dic.RegistryValue AS v WHERE v.RegistryEntryId = e.Id);
+            UPDATE STATISTICS dic.RegistryEntry;
+            UPDATE STATISTICS dic.RegistryValue;
             """);
 
-        var (many, laterPage) = await PriceAsync(7 + Added);
-
-        var seen = $"view: {few} pages of 7 permits, {many} of {7 + Added}; preview of 5: {page} and {laterPage}";
-        Assert.True(many - few <= Beside + (PerPermit * Added) && laterPage - page <= Beside + (PerPermit * Added), seen);
-
-        async Task<(long View, long Preview)> PriceAsync(int permits)
+        async Task<(long View, long Preview, long Trips)> PriceAsync(int permits)
         {
             await using var db = _sql.CreateContext();
             var revision = (await new ReportDatasetStore(db).GetPublishedAsync(id, default))!.RevisionId;
-            var (view, rows) = await PagesOf.SmallestAsync(
-                db, () => db.Database.SqlQueryRaw<int>("SELECT COUNT(Number) + COUNT(Volume) * 0 AS Value FROM rpt.ds_Price").SingleAsync());
+            var (view, rows) = await PagesOf.SmallestAsync(db, () => db.Database.SqlQueryRaw<int>(
+                "SELECT COUNT(Number) + 0 * COUNT(Volume) + 0 * COUNT(_PermitStatus) AS Value FROM rpt.ds_Price").SingleAsync());
             Assert.Equal(permits, rows);
-            var (preview, first) = await PagesOf.SmallestAsync(
-                db, () => new ReportDatasetViewGenerator(db).PreviewAsync(revision, null, projectId: 1, null, null, null, top: 5, default));
+            Task<DatasetPreview> LookAsync()
+                => new ReportDatasetViewGenerator(db).PreviewAsync(revision, null, projectId: 1, null, null, null, top: 5, default);
+            var (preview, first) = await PagesOf.SmallestAsync(db, LookAsync);
             Assert.Equal(5, first.Rows.Count);
-            return (view, preview);
+
+            var connection = (SqlConnection)db.Database.GetDbConnection();
+            await db.Database.OpenConnectionAsync();
+            connection.StatisticsEnabled = true;
+            connection.ResetStatistics();
+            await LookAsync();
+            return (view, preview, (long)connection.RetrieveStatistics()["ServerRoundtrips"]!);
         }
+    }
+
+    /// <summary>
+    /// Nothing is shown that nobody asked for: while the author has not said what to do with drafts, or with permits not in force and on which day, there is
+    /// neither a preview nor a view, whatever way the description came into the database.
+    /// </summary>
+    /// <remarks>Mutation: a missing answer taken for "show".</remarks>
+    [Theory]
+    [InlineData("NoAnswer", null, null)]
+    [InlineData("NoDrafts", null, DatasetRowsAnswer.Show)]
+    [InlineData("NoInForce", DatasetRowsAnswer.LeaveOut, null)]
+    [InlineData("NoDay", DatasetRowsAnswer.LeaveOut, DatasetRowsAnswer.LeaveOut)]
+    public async Task Drafts_and_permits_not_in_force_are_never_shown_without_an_answer(string code, DatasetRowsAnswer? drafts, DatasetRowsAnswer? notInForce)
+    {
+        var source = Source(Start(DatasetRowsAnswer.LeaveOut, DatasetRowsAnswer.LeaveOut) with { Drafts = drafts, NotInForce = notInForce });
+        await RefusedAsync(code + "Look", source, "it is not said what to do with drafts");
+
+        var made = await GenerateAsync(await PublishedAsync(code, source));
+
+        Assert.Equal("Kept", made.Action);
+        Assert.Contains("it is not said what to do with drafts", made.Warning, StringComparison.Ordinal);
+        Assert.Equal(0, (await QueryAsync($"SELECT COUNT(*) FROM sys.views WHERE name = N'ds_{code}'"))[0][0]);
+    }
+
+    /// <summary>
+    /// A permit leads to the registry its field points at, with the code of what that entry points at in turn, and to a table of its own type. How many rows
+    /// this makes of one is counted before anything is published, and it is what the view then has.
+    /// </summary>
+    /// <remarks>Mutation: the count looks at whether there is a pair, not at how many.</remarks>
+    [Fact]
+    public async Task A_permit_leads_to_the_registry_it_names_and_to_its_table_and_the_rows_are_counted_before()
+    {
+        await ExecuteAsync("""
+            INSERT INTO cfg.RegistryDef (Code, NameL10n) VALUES (N'PLACES', N'{"en":"x"}'), (N'AREAS', N'{"en":"x"}'), (N'ROWS_ONE', N'{"en":"x"}');
+            DECLARE @a int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'PRM_ONE'), @p int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'PLACES'),
+                    @g int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'AREAS'), @r int = (SELECT Id FROM cfg.RegistryDef WHERE Code = N'ROWS_ONE');
+            INSERT INTO cfg.RegistryFieldDef (RegistryDefId, Code, NameL10n, DataType, Ordinal, RefRegistryDefId, RelationKind) VALUES
+                (@a, N'Place', N'{"en":"x"}', 5, 3, @p, 0), (@p, N'Title', N'{"en":"x"}', 0, 1, NULL, 0), (@p, N'Area', N'{"en":"x"}', 5, 2, @g, 0),
+                (@r, N'Owner', N'{"en":"x"}', 5, 1, @a, 1), (@r, N'Amount', N'{"en":"x"}', 2, 2, NULL, 0);
+            INSERT INTO cfg.PermitTypeTable (PermitTypeDefId, Code, NameL10n, Ordinal, RegistryDefId)
+            SELECT t.Id, N'T1', N'{"en":"x"}', 1, @r FROM cfg.PermitTypeDef AS t WHERE t.Code = N'W''1]x';
+            INSERT INTO dic.RegistryEntry (RegistryDefId, Code, DisplayL10n, IsActive, IsDeleted, Ordinal, CreatedAt, CreatedByUserId)
+            SELECT v.reg, v.code, N'{"en":"x"}', 1, 0, v.n, SYSUTCDATETIME(), 0
+              FROM (VALUES (@p, N'pier', 1), (@g, N'north', 1), (@r, N'r1', 1), (@r, N'r2', 2), (@r, N'r3', 3)) AS v (reg, code, n);
+            INSERT INTO dic.RegistryValue (RegistryEntryId, RegistryFieldDefId, ValueString, ValueNumeric, ValueRefEntryId)
+            SELECT e.Id, f.Id, v.txt, v.num, t.Id
+              FROM (VALUES (N'current', N'Place', NULL, NULL, N'pier'), (N'ended', N'Place', NULL, NULL, N'pier'), (N'pier', N'Title', N'The pier', NULL, NULL),
+                           (N'pier', N'Area', NULL, NULL, N'north'), (N'r1', N'Owner', NULL, NULL, N'current'), (N'r2', N'Owner', NULL, NULL, N'current'),
+                           (N'r3', N'Owner', NULL, NULL, N'ended'), (N'r1', N'Amount', NULL, 1, NULL), (N'r2', N'Amount', NULL, 2, NULL), (N'r3', N'Amount', NULL, 3, NULL)
+                   ) AS v (code, field, txt, num, target)
+              JOIN dic.RegistryEntry AS e ON e.Code = v.code AND e.RegistryDefId IN (@a, @p, @r)
+              JOIN cfg.RegistryFieldDef AS f ON f.RegistryDefId = e.RegistryDefId AND f.Code = v.field
+              LEFT JOIN dic.RegistryEntry AS t ON t.Code = v.target AND t.RegistryDefId IN (@a, @p, @g);
+            """);
+        await using var db = _sql.CreateContext();
+        var generator = new ReportDatasetViewGenerator(db);
+        await generator.GenerateRegistryViewsAsync(null, default);
+        var place = new DatasetJoinSpec("place", ReportDatasetJoinKind.Registry, new DatasetJoinTarget(Registry: "PLACES"), [new("Place", "_EntryId")]);
+        var rows = new DatasetJoinSpec("rows", ReportDatasetJoinKind.PermitTable, new DatasetJoinTarget(PermitType: HostileType, Table: "T1"), [new("_EntryId", "_PermitId")]);
+        var source = Source(Start(DatasetRowsAnswer.LeaveOut, DatasetRowsAnswer.LeaveOut, DatasetInForceDay.Date, new DateOnly(2026, 6, 30))) with
+        {
+            Joins = [place, rows],
+            Map = new Dictionary<string, DatasetMapSpec>
+            {
+                ["Code"] = new(ReportDatasetMapKind.Column, Column: "_EntryCode"),
+                ["Number"] = new(ReportDatasetMapKind.Column, Column: "Title", Join: "place"),
+                ["Volume"] = new(ReportDatasetMapKind.Column, Column: "Amount", Join: "rows"),
+                ["Note"] = new(ReportDatasetMapKind.Column, Column: "Area_Code", Join: "place"),
+            },
+        };
+        var store = new ReportDatasetStore(db);
+        var id = (await store.CreateAsync(Spec("Leads", source), Now, default))!.Value;
+        var draft = (await store.GetDraftAsync(id, default))!;
+
+        // In force on 30 June: current, ended and openStart. One has no place and no rows of the table; one has two rows there.
+        Assert.Equal(new DatasetJoinCardinality(3, 1, 0), await generator.CheckJoinAsync(draft.RevisionId, draft.RowVersion, 1, "place", default));
+        Assert.Equal(new DatasetJoinCardinality(3, 1, 1), await generator.CheckJoinAsync(draft.RevisionId, draft.RowVersion, 1, "rows", default));
+        Assert.Equal(0, (await QueryAsync("SELECT COUNT(*) FROM sys.views WHERE name = N'ds_Leads'"))[0][0]);
+
+        Assert.NotNull(await store.PublishDraftAsync(id, draft.RowVersion, 1, "test", Now, default));
+        Assert.Equal("Created", (await GenerateAsync(id)).Action);
+        Assert.Equal(
+            ["current|The pier|1|north", "current|The pier|2|north", "ended|The pier|3|north", "openStart|||"],
+            (await QueryAsync("SELECT Code, Number, Volume, Note FROM rpt.ds_Leads")).Select(Line).Order(StringComparer.Ordinal));
+
+        // A key taken from another join is not there yet: it is refused, not read from the permit.
+        var beyond = new DatasetJoinSpec("area", ReportDatasetJoinKind.Registry, new DatasetJoinTarget(Registry: "AREAS"), [new("Area", "_EntryId", From: "place")]);
+        await RefusedAsync(
+            "Beyond",
+            source with { Joins = [place, beyond], Map = new Dictionary<string, DatasetMapSpec> { ["Code"] = new(ReportDatasetMapKind.Column, Column: "_EntryCode", Join: "area") } },
+            "join area: key Area");
     }
 
     private async Task<bool> SharedAsync()

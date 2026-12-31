@@ -45,7 +45,7 @@ export function contractSelectText(viewName: string, spec: DatasetSpec): string 
       'SELECT',
       columns.map((column) => `    ${column}`).join(',\n'),
       `FROM ${ViewSchema}.${quoted(viewName)}`,
-      "WHERE [_PermitStatus] = N'Active'; -- Draft, Active, Expired",
+      "WHERE [_PermitStatus] = N'Active'; -- Draft, NotStarted, Active, Expired",
     ].join('\n');
   }
   return [
