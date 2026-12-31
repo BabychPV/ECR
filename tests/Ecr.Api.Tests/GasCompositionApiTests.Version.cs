@@ -126,11 +126,10 @@ public sealed partial class GasCompositionApiTests
     public async Task The_commands_of_a_save_do_not_grow_with_the_compositions(string change)
     {
         using var app = new EcrApiFactory(sql);
+        app.Server.PreserveExecutionContext = true; // Before the client: it takes the setting when it is made.
         using var client = await SignedInAsync(app, MayEdit);
         var small = await NewStreamAsync(app, client, "North", ("2026-01-01", 97m), ("2026-02-01", 98m));
         var large = await NewStreamAsync(app, client, "South", [.. Enumerable.Range(1, 12).Select(m => ($"2026-{m:00}-01", 80m + m))]);
-        app.Server.PreserveExecutionContext = true;
-
         // Only what the request itself sends: the recalculation queued by the save before runs in this process too.
         var sent = new System.Collections.Concurrent.ConcurrentQueue<string>();
         using var counter = new SqlClientCommandCounter(new CommandTally(), command =>

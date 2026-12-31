@@ -101,8 +101,10 @@ public sealed partial class AirLimitsImportHttpTests
         await db.Database.OpenConnectionAsync();
         var session = await db.Database.SqlQueryRaw<int>("SELECT CAST(@@SPID AS int) AS Value").SingleAsync();
         await using var change = await db.Database.BeginTransactionAsync();
-        await db.Database.ExecuteSqlAsync(
-            $"DECLARE @id int; SELECT @id = Id FROM cfg.RegistryDef WITH (UPDLOCK, HOLDLOCK) WHERE Code = {before.GetProperty("sourcesRegistryCode").GetString()}");
+        // By the number, as a save does: a search by the code would be answered, and locked, by the index of the codes alone.
+        var code = before.GetProperty("sourcesRegistryCode").GetString();
+        var table = await db.RegistryDefs.Where(d => d.Code == code).Select(d => d.Id).SingleAsync();
+        await db.Database.ExecuteSqlAsync($"DECLARE @v int; SELECT @v = DefinitionVersion FROM cfg.RegistryDef WITH (UPDLOCK, HOLDLOCK) WHERE Id = {table}");
         var import = PostFileAsync(client, Apply(permit), file, options);
         await WaitsForAsync(session, import);
 
