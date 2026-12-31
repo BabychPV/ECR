@@ -1,5 +1,6 @@
 import { useEffect, useLayoutEffect, useRef, useState, type JSX, type ReactNode } from 'react';
 import { createPortal } from 'react-dom';
+import { watchPress } from '@/shared/ui/watchPress';
 
 /** The elements the strip and the scroll of its table are drawn into. They are made once and only change their place in the page. */
 export interface StripNodes {
@@ -8,13 +9,10 @@ export interface StripNodes {
   /** The place of the strip while no grid holds it. */
   home: HTMLElement | null;
   /** A button or a finger is down on the strip: it stays where it is until the click has come. */
-  pressed: boolean;
+  pressed: () => boolean;
   /** The move that waits for the end of the press. */
   waiting: (() => void) | null;
 }
-
-/** After the end of a press, in ms: the click of a finger comes a little later than the release. */
-const ClickComes = 100;
 
 /** An element without a box of its own: its content is laid out as if it stood in the parent. */
 function bare(): HTMLElement {
@@ -28,32 +26,17 @@ function bare(): HTMLElement {
  * one, and a click that fell between was lost.
  */
 export function useStripNodes(): StripNodes {
-  const [nodes] = useState<StripNodes>(() => ({ bar: bare(), scroll: bare(), home: null, pressed: false, waiting: null }));
+  const [nodes] = useState<StripNodes>(() => ({ bar: bare(), scroll: bare(), home: null, pressed: () => false, waiting: null }));
 
   useEffect(() => {
-    let timer: number | undefined;
-    const down = (): void => {
-      window.clearTimeout(timer);
-      nodes.pressed = true;
-    };
-    const up = (): void => {
-      if (!nodes.pressed) return;
-      window.clearTimeout(timer);
-      timer = window.setTimeout(() => {
-        nodes.pressed = false;
-        nodes.waiting?.();
-        nodes.waiting = null;
-      }, ClickComes);
-    };
-    nodes.bar.addEventListener('pointerdown', down);
-    window.addEventListener('pointerup', up);
-    window.addEventListener('pointercancel', up);
+    const press = watchPress(nodes.bar, () => {
+      nodes.waiting?.();
+      nodes.waiting = null;
+    });
+    nodes.pressed = press.down;
     return () => {
-      window.clearTimeout(timer);
-      nodes.pressed = false;
-      nodes.bar.removeEventListener('pointerdown', down);
-      window.removeEventListener('pointerup', up);
-      window.removeEventListener('pointercancel', up);
+      press.stop();
+      nodes.pressed = () => false;
     };
   }, [nodes]);
 
@@ -109,7 +92,7 @@ export function SheetStripInPanel({ nodes, scroll }: { readonly nodes: StripNode
     const enter = (): void => {
       if (here !== null) move(nodes.bar, here);
     };
-    if (nodes.pressed) nodes.waiting = enter;
+    if (nodes.pressed()) nodes.waiting = enter;
     else enter();
     return () => {
       if (nodes.waiting === enter) nodes.waiting = null;
