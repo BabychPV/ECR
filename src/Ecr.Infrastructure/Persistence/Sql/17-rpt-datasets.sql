@@ -24,7 +24,7 @@ GO
 -- має SELECT на схему rpt.
 --
 -- Номери помилок цього файла: 50431 (невідомий набір чи редакція), 50432 (опис набору не збирається у вʼюху),
--- 50433 (опублікована редакція незмінна), 50434 (хибний параметр), 50437 (the revision was changed after it was read).
+-- 50433 (опублікована редакція незмінна), 50434 (хибний параметр), 50438 (the revision was changed after it was read).
 -- =============================================================================
 
 -- -----------------------------------------------------------------------------
@@ -1502,7 +1502,7 @@ BEGIN
     END
 
     IF @RowVersion IS NOT NULL AND NOT EXISTS (SELECT 1 FROM cfg.ReportDatasetRevision AS r WHERE r.Id = @RevisionId AND r.RowVersion = @RowVersion)
-        THROW 50437, N'The revision of the report dataset was changed after it was read [ECR-RDS-0409 draftChanged].', 1;
+        THROW 50438, N'The revision of the report dataset was changed after it was read [ECR-RDS-0409 draftChanged].', 1;
 END;
 GO
 -- -----------------------------------------------------------------------------
@@ -1907,7 +1907,7 @@ CREATE OR ALTER PROCEDURE rpt.usp_CheckDatasetJoin
     @RevisionId int,
     @SourceOrdinal int,
     @Alias nvarchar(64),
-    @RowVersion binary(8) = NULL   -- the version the caller has read and allowed; another one is refused (50437)
+    @RowVersion binary(8) = NULL   -- the version the caller has read and allowed; another one is refused (50438)
 WITH EXECUTE AS OWNER
 AS
 BEGIN
@@ -1942,7 +1942,7 @@ CREATE OR ALTER PROCEDURE rpt.usp_PreviewDataset
     @PeriodTo int = NULL,
     @SourceOrdinal int = NULL,
     @Top int = 200,
-    @RowVersion binary(8) = NULL   -- the version the caller has read and allowed; another one is refused (50437)
+    @RowVersion binary(8) = NULL   -- the version the caller has read and allowed; another one is refused (50438)
 WITH EXECUTE AS OWNER
 AS
 BEGIN

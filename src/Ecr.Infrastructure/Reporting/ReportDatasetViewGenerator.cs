@@ -22,7 +22,7 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
     public const int CannotBuildError = 50432;
 
     /// <summary>The errors of the procedures "no such revision" and "the revision was changed after it was read".</summary>
-    private const int RevisionMissingError = 50431, RevisionChangedError = 50437;
+    private const int RevisionMissingError = 50431, RevisionChangedError = 50438;
 
     /// <summary>Межа часу генерації всіх наборів, секунд.</summary>
     public const int GenerateTimeoutSeconds = 300;
