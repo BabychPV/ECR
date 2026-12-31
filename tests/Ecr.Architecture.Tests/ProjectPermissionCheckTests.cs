@@ -169,6 +169,9 @@ public sealed class ProjectPermissionCheckTests
                 "Ecr.Application.Calculations.Scripting.FormatScriptConstHandler::HandleAsync",
                 "Ecr.Application.Calculations.Scripting.GetMethodologyScriptHandler::HandleAsync",
                 "Ecr.Application.Calculations.Scripting.GetScriptTablesHandler::HandleAsync",
+                "Ecr.Application.Catalogue.SystemCatalogueHandler::DescribeAsync", // F400: definitions for the two editors, no project in them
+                "Ecr.Application.Catalogue.SystemCatalogueHandler::FindAsync",
+                "Ecr.Application.Catalogue.SystemCatalogueHandler::Sight",
                 "Ecr.Application.Calculations.Scripting.ValidateMethodologyScriptHandler::HandleAsync",
                 "Ecr.Application.Calculations.SimulateMethodologyHandler::HandleAsync",
                 "Ecr.Application.Expressions.GetExpressionMetadataHandler::HandleAsync",

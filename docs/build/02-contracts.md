@@ -6165,6 +6165,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/me/approval-queue` | — (лише аркуші, які викликач може затвердити зараз; обробник) | 8 |
 | `GET` | `/api/v1/me/returned-sheets` | — (✎ D-449: лише аркуші, повернені на доопрацювання власнику документа, учаснику з наданням ≥ Write або останньому подавачу з правом писати; обробник) | 8 |
 | `GET` | `/api/v1/me/permit-tasks` | `Registry.View` + `Registry.EditData` (or a grant to write the type); only documents the caller sees (F295) | 8 |
+| `GET` | `/api/v1/catalogue?text=&kind=&cursor=` | `Calculation.View` or `ReportDataset.View`; what the caller may not see is only counted (F400) | 7 |
+| `POST` | `/api/v1/catalogue/describe` | `Calculation.View` or `ReportDataset.View`; changes nothing (F400) | 7 |
 | `GET` | `/api/v1/me/project-tasks` | — (✎ project-window етап 6: лише завдання проєктів самого викликача, і лише ті, чию сторінку він відкриє: активація й аркуші архівації — `Period.Configure` + `Project.Manage` глобально, `Document.View` і `Project.Manage` у проєкті з грантом `Manage` (для активації — ще й отримувач переходу року з «Мої завдання»); джерело на рік — `Calculation.View` + `Integration.Manage` + `Calculation.ManageSourceBinding`, видимий проєкт; обробник) | 8 |
 | `GET` | `/api/v1/me/editor-sets` | — (лише власні набори) | 8 |
 | `POST` | `/api/v1/me/editor-sets` | — (лише власні набори) | 8 |
@@ -9411,3 +9413,18 @@ reopened, or a person leaves the approved one.
 - A template of the year layout keeps the permit of a row in the first month: it is the permit of the whole year, also after that month is closed. A copy
   of a sheet counts by itself; a row added after an approval counts like the others.
 - `IPermitTaskStore`: the port of this question. It only reads, one command for any number of permits; no database object of its own.
+
+## ✎ 2026-12-31 One catalogue of what the system has (F400, portion 3)
+
+- `GET /api/v1/catalogue?text=&kind=&cursor=` → `CataloguePageDto { items: [{ address, kind, code, names { en, ru, kz }, ownerNames, grain, time }], nextCursor,
+  total, notShown, incomplete }`: 50 on a page, by address. An unknown `kind` is `422 catalogueKindUnknown`.
+- `POST /api/v1/catalogue/describe` `{ addresses }` (1..50, otherwise `422 catalogueAddressCount`) → for each address, in the order asked,
+  `{ address, found, item, fields: [{ code, names, dataType, unitCode, isKey, monthNumber, linksTo }], links: [{ to, many, field }] }`.
+  `many` - following the link multiplies the rows.
+- Addresses by codes: `template/T/SHEET/TABLE`, `registry/R`, `permit/TYPE`, `permit/TYPE/TABLE`, `gas/flow`, `gas/variant`, `gas/component` (by the role of the
+  registry, not by its code), `pi/CALCULATION`, `result/METHODOLOGY`. A registry behind a permit or a gas level is not shown a second time.
+- Rights by kind: tables and PI calculations - either right of the endpoint; results - `Calculation.View`; registries and permits - `Registry.View`; gas -
+  `GasComposition.View`; a denied registry hides what stands on it and the links to it. Not there and not visible give the same `found = false`.
+  `notShown` counts the kinds asked for and does not depend on `text`.
+- Definitions only: no values, no entries of registries. `ISystemCatalogueStore` keeps them for 30 seconds without anything of a person; six commands for the
+  list, four for the details of 1 or 50 addresses.
