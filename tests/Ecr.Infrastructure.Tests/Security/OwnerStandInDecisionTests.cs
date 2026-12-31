@@ -95,6 +95,9 @@ public sealed partial class OwnerStandInDecisionTests(SqlServerFixture sql) : ID
         try
         {
             await using var db = sql.CreateContext();
+            // Submitting asks for an open month; in a closed one nobody could, and the rows would tell nothing apart.
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE doc.Period SET State = {(byte)PeriodState.Open} WHERE ProjectId = {world.Document.ProjectId} AND PeriodKey = {world.Document.PeriodKey.Value}");
             await db.ResourceGrants.Where(g => g.RoleId == world.Role).ExecuteUpdateAsync(g => g.SetProperty(x => x.Level, ofOwner));
             var role = new Role(
                 EcrCode.Create($"OSP_{Guid.NewGuid():N}"[..20]), new LocalizedText(new Dictionary<string, string> { ["en"] = "Submits" }));
