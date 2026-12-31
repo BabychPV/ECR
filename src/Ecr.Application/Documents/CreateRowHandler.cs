@@ -205,7 +205,7 @@ public sealed class CreateRowHandler(
         IReadOnlySet<int>? closed = null;
         string? jobId = null;
 
-        await uow.ExecuteInTransactionAsync(
+        await uow.WriteDocumentAsync(access, profile, documentId,
             async innerCt =>
             {
                 if (mirror is null)
@@ -730,7 +730,8 @@ public sealed class CreateRowHandler(
             new EditSliceFacts(
                 sheetCode, table.Code, PeriodKeyOf(instance), ColumnIsMonth: false, ColumnMonthNumber: null,
                 IsRowLevel: true),
-            clock.UtcNow, instance.ProjectId is { } projectId && profile.ActsAsDeputyAt(projectId, sheetCode, PeriodKeyOf(instance)));
+            clock.UtcNow, instance.ProjectId is { } projectId && profile.PassesExclusiveAt(
+                new((projectId, instance.DocumentId, gate.OwnerUserId), table.SheetDefId, table.Id, ColumnDefId: 0), sheetCode, PeriodKeyOf(instance)));
 
         if (facts.Lock == EditDenyReason.None)
         {

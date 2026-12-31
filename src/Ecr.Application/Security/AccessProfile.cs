@@ -1,5 +1,6 @@
 ﻿// src/Ecr.Application/Security/AccessProfile.cs
 
+using System.Collections.Concurrent;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 
@@ -166,9 +167,13 @@ public sealed class AccessProfile
     /// <see cref="SeesDocumentAt"/> (рішення про конкретний аркуш і період). Викликач без цих фактів — закрито.
     /// </remarks>
     public bool SeesDocument(int projectId, int? ownerUserId, long? documentId)
-        => SeesDocumentsOf(projectId)
-           || (IsOwnerScoped(projectId) && ownerUserId is { } owner && owner == UserId && MayOwnDocumentsIn(projectId))
-           || StandInFor(projectId, ownerUserId, documentId) is not null;
+    {
+        // F384: first and always, also where another right is enough: the write that follows asks for this answer (FirstStandInFor).
+        var inPlace = StandInFor(projectId, ownerUserId, documentId) is not null;
+        return SeesDocumentsOf(projectId)
+               || (IsOwnerScoped(projectId) && ownerUserId is { } owner && owner == UserId && MayOwnDocumentsIn(projectId))
+               || inPlace;
+    }
 
     /// <summary>
     /// ✎ P-1201-LIMITS (R3): чужий документ, який відкриває звужена роль заступника чи супервізора: у складі документа є хоч один
@@ -292,6 +297,23 @@ public sealed class AccessProfile
     public IReadOnlyList<StandInRight> StandIns { get; private init; } = [];
 
     /// <summary>
+    /// Whether single documents of other people are open to this person: as an executor or participant, or in place of their owner.
+    /// Without it no list asks the database for such documents.
+    /// </summary>
+    public bool HasDocumentsOfOthers => HasDocumentParticipations || StandIns.Count > 0;
+
+    /// <summary>Whether the person works in place of an owner in the project: then they know the project itself (its calendar, its versions).</summary>
+    /// <param name="projectId">Project.</param>
+    public bool StandsInWithin(int projectId)
+        => !IsIntegrationWriter && IsOwnerScoped(projectId) && !DeniesProject(projectId)
+           && StandIns.Any(s => s.ProjectId == projectId && s.Owner.MayOwnDocumentsIn(projectId));
+
+    /// <summary>
+    /// The owner whose choice in registries this person has in one document (<see cref="WithChoiceOf"/>), beside the own one; <c>null</c> - only the own.
+    /// </summary>
+    public AccessProfile? AlsoChoosesAs { get; private init; }
+
+    /// <summary>
     /// ⛔ The one question whether this person works in the document in place of its owner. No, where the owner does not decide, where the
     /// owner or the document is not known, where a role of the person closes the project, and where the owner has no access to own
     /// documents any more.
@@ -301,9 +323,34 @@ public sealed class AccessProfile
     /// <param name="documentId">The document; <c>null</c> - not known.</param>
     /// <returns>The entry; <c>null</c> - there is none.</returns>
     public StandInRight? StandInFor(int projectId, int? ownerUserId, long? documentId)
-        => StandIns.Count == 0 || IsIntegrationWriter || !IsOwnerScoped(projectId) || DeniesProject(projectId)
+    {
+        if (StandIns.Count == 0)
+        {
+            return null;
+        }
+
+        var right = IsIntegrationWriter || !IsOwnerScoped(projectId) || DeniesProject(projectId)
             ? null
             : StandIns.FirstOrDefault(s => s.Covers(projectId, ownerUserId, documentId) && s.Owner.MayOwnDocumentsIn(projectId));
+        if (documentId is { } id)
+        {
+            _firstStandIns.TryAdd(id, right);
+        }
+
+        return right;
+    }
+
+    /// <summary>
+    /// The first answer of <see cref="StandInFor"/> about each document. It is kept here, where the question is, and not by the callers: no way to a write
+    /// can forget it. Shared by the copies of the profile within one request; the cached profile has no entries and keeps nothing.
+    /// </summary>
+    private ConcurrentDictionary<long, StandInRight?> _firstStandIns = new();
+
+    /// <summary>By which entry the document was open to the person when that was first asked in this request.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="right">The entry; <c>null</c> - by none.</param>
+    /// <returns><c>false</c> - nobody has asked about the document.</returns>
+    public bool FirstStandInFor(long documentId, out StandInRight? right) => _firstStandIns.TryGetValue(documentId, out right);
 
     /// <summary>
     /// The roles limited to sheets or periods that have a say in this document: those of the person and, where the person works in
@@ -468,6 +515,21 @@ public sealed class AccessProfile
     public bool ActsAsDeputyAt(int projectId, string? sheetCode, PeriodKey? period, byte? columnMonth = null)
         => ActsAsDeputyIn(projectId)
            || DocumentRoleLayers(projectId).Any(l => l.ActsAsDeputy && l.AppliesToColumn(sheetCode, period, columnMonth));
+
+    /// <summary>Whether an exclusive handover to somebody else does not stop the person, as it does not stop the owner.</summary>
+    /// <param name="place">The document and the place in it.</param>
+    /// <param name="sheetCode">Code of the sheet.</param>
+    /// <param name="period">Period.</param>
+    /// <param name="columnMonth">Month of a column that is a month.</param>
+    /// <remarks>⛔ F384: in place of the owner only where the owner may fill in now: where they only read, the entry gives nothing to write with.</remarks>
+    public bool PassesExclusiveAt(ExclusivePlace place, string? sheetCode, PeriodKey? period, byte? columnMonth = null)
+        => ActsAsDeputyAt(place.Document.ProjectId, sheetCode, period, columnMonth)
+           || StandInFor(place.Document.ProjectId, place.Document.OwnerUserId, place.Document.DocumentId)?.LevelAt(new CellAccessContext
+           {
+               ProjectId = place.Document.ProjectId, DocumentId = place.Document.DocumentId, DocumentOwnerUserId = place.Document.OwnerUserId,
+               SheetDefId = place.SheetDefId, TableDefId = place.TableDefId, ColumnDefId = place.ColumnDefId,
+               SheetCode = sheetCode, Period = period, ColumnMonth = columnMonth,
+           }) >= GrantLevel.Write;
 
     /// <summary><see cref="ApprovesAnyIn"/> або роль погодження, звужена так, що аркуш і період у неї входять.</summary>
     /// <param name="projectId">Проєкт.</param>
@@ -680,6 +742,19 @@ public sealed class AccessProfile
                 HasDocumentParticipations, AdministeredProjectIds, BypassJournal, standIns: standIns);
     }
 
+    /// <summary>The same person with own rights alone, without the entries by which they work in place of owners.</summary>
+    /// <remarks>To ask whether the person could do the same alone (<see cref="StandInWrites.OwnerInWhosePlaceAsync"/>).</remarks>
+    public AccessProfile WithoutStandIns()
+        => StandIns.Count == 0
+            ? this
+            : Copy(CacheKey + "|own-rights", HasDocumentParticipations, AdministeredProjectIds, BypassJournal, standIns: []);
+
+    /// <summary>The same person with the choice of an owner in registries, for one document of that owner.</summary>
+    /// <param name="owner">The owner.</param>
+    /// <remarks>⛔ Only for choosing entries of registries; every other question goes to the profile itself.</remarks>
+    public AccessProfile WithChoiceOf(AccessProfile owner)
+        => Copy(CacheKey, HasDocumentParticipations, AdministeredProjectIds, BypassJournal, alsoChoosesAs: owner);
+
     private AccessProfile Copy(
         string cacheKey,
         bool hasDocumentParticipations,
@@ -687,7 +762,8 @@ public sealed class AccessProfile
         AdminBypassJournal? journal,
         int? simulationActorUserId = null,
         bool? bringsSourceValues = null,
-        IReadOnlyList<StandInRight>? standIns = null)
+        IReadOnlyList<StandInRight>? standIns = null,
+        AccessProfile? alsoChoosesAs = null)
         => new()
         {
             CacheKey = cacheKey,
@@ -709,6 +785,8 @@ public sealed class AccessProfile
             AdministeredProjectIds = administered,
             BypassJournal = journal,
             StandIns = standIns ?? StandIns,
+            _firstStandIns = standIns is null ? _firstStandIns : new(),
+            AlsoChoosesAs = alsoChoosesAs ?? AlsoChoosesAs,
         };
 
     /// <summary>

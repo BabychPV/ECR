@@ -31,6 +31,17 @@ public interface IProjectStore
         CursorRequest page, IReadOnlyCollection<int> visibleIds, IReadOnlyCollection<int> ownOnlyIds, int userId, CancellationToken ct)
         => ListAsync(page, visibleIds, ct);
 
+    /// <summary>The same; single documents of other owners that the reader works in are counted too.</summary>
+    /// <param name="page">Page.</param>
+    /// <param name="visibleIds">Projects the reader sees.</param>
+    /// <param name="ownOnlyIds">Of them, those where the reader sees only their own documents.</param>
+    /// <param name="userId">The reader.</param>
+    /// <param name="alsoDocumentIds">Documents that the reader works in today in place of their owners.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<PagedResult<ProjectSummary>> ListAsync(
+        CursorRequest page, IReadOnlyCollection<int> visibleIds, IReadOnlyCollection<int> ownOnlyIds, int userId,
+        IReadOnlyCollection<long> alsoDocumentIds, CancellationToken ct);
+
     /// <summary>
     /// Факти для рішення «чи можна видалити проєкт» (UAT 08.11, сценарій c); <c>null</c> — проєкту немає.
     /// </summary>

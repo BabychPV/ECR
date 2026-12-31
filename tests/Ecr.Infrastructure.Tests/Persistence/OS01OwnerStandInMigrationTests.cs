@@ -9,7 +9,7 @@ namespace Ecr.Infrastructure.Tests.Persistence;
 
 /// <summary>
 /// The tables of people who work in place of an owner, and the column of the approval log: there, taken back, there again; the script of the update run a
-/// second time changes nothing, and the approval log keeps its rows both ways.
+/// second time changes nothing, and the approval log keeps its rows both ways. The way back works with entries in the tables, too.
 /// </summary>
 [Collection("SqlServer")]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -53,6 +53,12 @@ public sealed class OS01OwnerStandInMigrationTests
                 ALTER TABLE wf.ApprovalEvent NOCHECK CONSTRAINT ALL;
                 INSERT INTO wf.ApprovalEvent (DocumentId, SheetDefId, PeriodKey, FromStatus, ToStatus, [Action], ByUserId, At)
                 VALUES (1, 1, 202601, 0, 1, 1, 1, SYSUTCDATETIME());
+                UPDATE wf.ApprovalEvent SET StoodInForUserId = 2;
+                ALTER TABLE doc.OwnerStandIn NOCHECK CONSTRAINT ALL;
+                ALTER TABLE doc.OwnerStandInDocument NOCHECK CONSTRAINT ALL;
+                INSERT INTO doc.OwnerStandIn (ProjectId, OwnerUserId, StandInUserId, FirstDay, LastDay, AllDocuments, MayApprove, CreatedByUserId, CreatedAt)
+                VALUES (1, 2, 3, '20270111', '20270115', 0, 1, 2, SYSUTCDATETIME());
+                INSERT INTO doc.OwnerStandInDocument (StandInId, DocumentId) VALUES (SCOPE_IDENTITY(), 1);
                 """);
 
             await migrator.MigrateAsync(names[index - 1]);
@@ -64,6 +70,8 @@ public sealed class OS01OwnerStandInMigrationTests
             Assert.Equal(all, await PartsAsync(db));
             await RunAsync(db, script);
             Assert.Equal(all, await PartsAsync(db));
+            Assert.Equal(0, await db.Database.SqlQueryRaw<int>(
+                "SELECT (SELECT COUNT(*) FROM doc.OwnerStandIn) + (SELECT COUNT(StoodInForUserId) FROM wf.ApprovalEvent) AS Value").SingleAsync());
             Assert.Equal(1, await LogAsync(db));
 
             await migrator.MigrateAsync(names[index - 1]);

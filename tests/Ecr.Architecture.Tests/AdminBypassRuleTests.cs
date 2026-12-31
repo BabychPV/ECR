@@ -42,6 +42,7 @@ public sealed class AdminBypassRuleTests
         ["Ecr.Application.Documents.EditAssignments.ReassignOrphanedEditAssignmentsHandler::HandleAsync"] = "Дія: масова переприв'язка передач вимкнених видавців до власників документів (AC-19) — лише Document.AdministerAll.",
         ["Ecr.Application.Documents.CalcStatus.GetDocumentCalcStatusHandler::HandleAsync"] = "Показ: закритий місяць адміністратор перераховує — «перерахується» в чипі (P-1204-ISSUES-ONE-SOURCE), слід — дія.",
         ["Ecr.Application.Documents.GetDocumentHandler::HandleAsync"] = "Показ: ознака адміністратора на картці документа (AC-38), слід — дія.",
+        ["Ecr.Application.Documents.StandIns.OwnerStandInRules::ManagesAll"] = "Action: sets a person in place of any owner; the entry and its event in the journal are the trace.",
         ["Ecr.Application.Workflow.MonthDecisionRights::ApplyAsync"] = "Показ: чи можна повернути закритий місяць (слід — дія).",
         ["Ecr.Application.Workflow.GetSubmissionTargetHandler::ForSheetAsync"] = "Показ: закриті періоди в переліку подання (слід — дія; ✎ perf-live-doc96: спільне тіло одиночного й пакетного запиту).",
         ["Ecr.Application.Security.DocumentReadScope::get_ClosesSomething"] = "The administrator has the level Manage for the project, and no denial of a part counts for them (LevelFor), so nothing is closed and the answer is the same without it; asked part by part it would leave traces of denials that nobody met.",

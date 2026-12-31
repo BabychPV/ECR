@@ -159,7 +159,12 @@ public sealed class ListProjectsHandler(
             .ToList();
         return ownOnly.Count == 0
             ? await projects.ListAsync(page, visibleIds, ct).ConfigureAwait(false)
-            : await projects.ListAsync(page, visibleIds, ownOnly, userId, ct).ConfigureAwait(false);
+            : profile.StandIns.Count == 0
+            ? await projects.ListAsync(page, visibleIds, ownOnly, userId, ct).ConfigureAwait(false)
+            : await projects.ListAsync(
+                    page, visibleIds, ownOnly, userId,
+                    [.. (await access.StandInDocumentsAsync(profile, ct).ConfigureAwait(false)).Keys], ct)
+                .ConfigureAwait(false);
     }
 
     /// <summary>Id проєкту з ключа гранта <c>"Project:{id}"</c>; інший ресурс — <c>null</c>.</summary>

@@ -62,7 +62,7 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
         {
             return await OwnerModeAsync(
                 [.. states.Select(s => new SubmittedStepRef(s.SheetDefId, s.SheetCopyId, null, null))],
-                states[0].CreatedByUserId, projectId, maxCandidates, ct).ConfigureAwait(false);
+                documentId, states[0].CreatedByUserId, projectId, maxCandidates, ct).ConfigureAwait(false);
         }
 
         var route = await workflow.FindRouteAsync(projectId, states[0].TemplateVersionId, ct).ConfigureAwait(false);
@@ -155,7 +155,7 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
 
     /// <summary>Кандидати режиму власника: власник документа ∪ носії ролей з ApproveAny і ViewAll (активні).</summary>
     private async Task<StepApproverFacts> OwnerModeAsync(
-        List<SubmittedStepRef> steps, int ownerUserId, int projectId, int maxCandidates, CancellationToken ct)
+        List<SubmittedStepRef> steps, long documentId, int ownerUserId, int projectId, int maxCandidates, CancellationToken ct)
     {
         var supervisorRoles = ApproverCandidateQueries.SupervisorRoleIds(db);
 
@@ -186,6 +186,10 @@ public sealed class StepApproverStore(EcrDbContext db, IClock clock, IWorkflowSt
             .OrderBy(x => x.UserId).ThenBy(x => x.RoleId)
             .ToListAsync(ct).ConfigureAwait(false);
         var rows = await EffectiveAsync(all, projectId, ct).ConfigureAwait(false);
+
+        // Who may approve in place of the owner is there today first of all; the limit does not cut them off.
+        var inPlace = await OwnerStandInQueries.OfDocumentsAsync(db, [documentId], clock.UtcNow, ct).ConfigureAwait(false);
+        rows = [.. inPlace.Where(s => s.MayApprove).Select(s => new Row { UserId = s.UserId, DisplayName = s.DisplayName }), .. rows];
 
         return new StepApproverFacts(
             steps,

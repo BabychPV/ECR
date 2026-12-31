@@ -174,7 +174,7 @@ namespace Ecr.Application.Ports;
 /// <paramref name="PeriodKind"/>. Лише картка (<c>GET /documents/{id}</c>); перелік — <c>null</c>.
 /// </param>
 /// <param name="MyAccess">
-/// ✎ P-1129-ACCESS: за що читач бачить документ — <c>Owner</c>, <c>ViewAll</c>, <c>Participant</c> (передачі) або <c>Role</c>
+/// ✎ P-1129-ACCESS: за що читач бачить документ — <c>Owner</c>, <c>ViewAll</c>, <c>Participant</c> (передачі), <c>StandIn</c> (у дні заміни власника) або <c>Role</c>
 /// (Legacy). Клієнт бере з нього: роль у чужому документі режиму власника прав не дає. Лише картка.
 /// </param>
 /// <param name="CanReviewEditAccess">
@@ -255,7 +255,17 @@ public sealed record DocumentSummary(
     /// source changed after an approval; the document's Issues panel shows all of it. <c>null</c> — no number. Only the list.
     /// </summary>
     public bool? IssuesAtLeast { get; init; }
+
+    /// <summary>The reader works in this document in place of its owner today; <c>null</c> - no. Only the card.</summary>
+    public DocumentInPlaceOf? InPlaceOf { get; init; }
 }
+
+/// <summary>In whose place the reader works in the document.</summary>
+/// <param name="StandInId">The entry.</param>
+/// <param name="OwnerDisplayName">Name of the owner.</param>
+/// <param name="LastDay">Last day, included, in the time zone of the project.</param>
+/// <param name="MayApprove">The reader may approve as well.</param>
+public sealed record DocumentInPlaceOf(int StandInId, string OwnerDisplayName, DateOnly LastDay, bool MayApprove);
 
 /// <summary>
 /// ✎ 10.11 (слово людини через координатора): закритий місяць, відкритий для ЦЬОГО документа
@@ -537,13 +547,15 @@ public sealed record DocumentTemplateVersionOptions(IReadOnlyList<DocumentTempla
 /// (закрито за замовчуванням — надання, що з'явилось посеред запиту, видно з наступним запитом, а не без меж).
 /// <c>null</c> — без обмеження.
 /// </param>
+/// <param name="StandInDocumentIds">Documents the reader works in today in place of their owners; <c>null</c> - none.</param>
 public sealed record DocumentParticipationFilter(
     int UserId, DateTime AsOfUtc, IReadOnlyCollection<int> DeniedProjectIds,
     IReadOnlyCollection<(long DocumentId, int SheetDefId)>? HiddenSheets = null,
     IReadOnlyCollection<(long DocumentId, int TableDefId)>? HiddenTables = null,
     IReadOnlyCollection<(long DocumentId, int ColumnDefId)>? HiddenColumns = null,
     IReadOnlyCollection<long>? NarrowedDocumentIds = null,
-    IReadOnlyCollection<long>? DocumentIds = null);
+    IReadOnlyCollection<long>? DocumentIds = null,
+    IReadOnlyCollection<long>? StandInDocumentIds = null);
 
 /// <summary>Violation of a document composition rule.</summary>
 /// <param name="SheetGroup">Sheet group.</param>

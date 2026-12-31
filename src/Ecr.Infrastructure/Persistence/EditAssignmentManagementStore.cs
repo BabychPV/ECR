@@ -131,10 +131,17 @@ public sealed class EditAssignmentManagementStore(EcrDbContext db) : IEditAssign
         => ListMineAsync(userId, documentId, [], ct);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<MyEditAssignmentRow>> ListMineAsync(
+    public Task<IReadOnlyList<MyEditAssignmentRow>> ListMineAsync(
         int userId, long? documentId, IReadOnlyCollection<int> reviewedProjectIds, CancellationToken ct)
+        => ListMineAsync(userId, documentId, reviewedProjectIds, [], ct);
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyList<MyEditAssignmentRow>> ListMineAsync(
+        int userId, long? documentId, IReadOnlyCollection<int> reviewedProjectIds, IReadOnlyCollection<long> reviewedDocumentIds,
+        CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(reviewedProjectIds);
+        ArgumentNullException.ThrowIfNull(reviewedDocumentIds);
 
         var source =
             from a in db.EditAssignments.AsNoTracking()
@@ -144,14 +151,15 @@ public sealed class EditAssignmentManagementStore(EcrDbContext db) : IEditAssign
 
         // ⚠ Без проєктів погодження — рівно попередній предикат (Legacy й усі, крім суперкористувача).
         var reviewed = reviewedProjectIds.ToArray();
-        source = reviewed.Length == 0
+        var inPlace = reviewedDocumentIds.ToArray();
+        source = reviewed.Length == 0 && inPlace.Length == 0
             ? source.Where(x => x.a.DelegatedByUserId == userId
                 || x.d.CreatedByUserId == userId
                 || db.EditAssignmentRecipients.Any(r => r.AssignmentId == x.a.Id && r.UserId == userId))
             : source.Where(x => x.a.DelegatedByUserId == userId
                 || x.d.CreatedByUserId == userId
                 || db.EditAssignmentRecipients.Any(r => r.AssignmentId == x.a.Id && r.UserId == userId)
-                || (reviewed.Contains(x.d.ProjectId)
+                || ((reviewed.Contains(x.d.ProjectId) || inPlace.Contains(x.d.Id))
                     && x.a.Level == GrantLevel.Write
                     && x.a.ValidationStatus == EditAssignmentValidationStatus.NotValidated
                     && x.a.Recipients.Any()

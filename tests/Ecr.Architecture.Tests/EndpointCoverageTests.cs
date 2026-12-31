@@ -965,6 +965,7 @@ public sealed partial class EndpointCoverageTests
         "notifications.event.PeriodGraceStarted",
         "notifications.event.SheetSubmitted", "notifications.event.SheetReturned",
         "notifications.event.SheetApproved",
+        "notifications.event.OwnerStandInChanged",
     ];
 
     /// <summary>Стани <c>statusTable</c> у <c>StatusBadge.tsx</c> станом на 2026-09-21.</summary>

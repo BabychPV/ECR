@@ -156,6 +156,7 @@ public sealed class ExportCellChangesHandler(
         "changedAtUtc", "documentId", "documentBusinessKey", "periodKey", "rowKey", "columnDefId", "columnCode",
         "oldValue", "newValue", "changedByUserId", "changedBy", "origin", "isLateEdit", "isOutOfWindow", "isOverwrite",
         "fromArchive",
+        "inPlaceOf",
     ];
 
     /// <summary>Перевіряє право, вікно й стелю, пише подію експорту — і лише тоді віддає рядки.</summary>
@@ -225,7 +226,8 @@ public sealed class ExportCellChangesHandler(
             Flag(row.IsLateEdit),
             Flag(row.IsOutOfWindow),
             Flag(row.IsOverwrite),
-            Flag(row.FromArchive));
+            Flag(row.FromArchive),
+            row.InPlaceOfDisplayName);
     }
 
     private static string Flag(bool value) => value ? "true" : "false";

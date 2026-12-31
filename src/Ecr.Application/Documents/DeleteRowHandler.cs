@@ -180,7 +180,7 @@ public sealed class DeleteRowHandler(
             ? annual
             : null;
 
-        await uow.ExecuteInTransactionAsync(
+        await uow.WriteDocumentAsync(access, profile, documentId,
             async innerCt =>
             {
                 var seeds = await DeleteUnderLockAsync(
@@ -739,7 +739,8 @@ public sealed class DeleteRowHandler(
             new EditSliceFacts(
                 sheetCode, table.Code, new PeriodKey(instance.PeriodKey), ColumnIsMonth: false,
                 ColumnMonthNumber: null, IsRowLevel: true),
-            clock.UtcNow, instance.ProjectId is { } projectId && profile.ActsAsDeputyAt(projectId, sheetCode, new PeriodKey(instance.PeriodKey)));
+            clock.UtcNow, instance.ProjectId is { } projectId && profile.PassesExclusiveAt(
+                new((projectId, instance.DocumentId, gate.OwnerUserId), table.SheetDefId, table.Id, ColumnDefId: 0), sheetCode, new PeriodKey(instance.PeriodKey)));
 
         if (facts.Lock != EditDenyReason.None)
         {

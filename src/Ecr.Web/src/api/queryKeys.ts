@@ -454,7 +454,25 @@ const reportDatasets = {
   calcSubjects: () => ['reportDatasets', 'calcSubjects'] as const,
 };
 
+/** People who work in place of an owner. `['standIns']` is the prefix of all of it: one change of an entry clears everything. */
+const standIns = {
+  all: () => ['standIns'] as const,
+
+  /** `GET /api/v1/me/stand-ins`. */
+  mine: () => ['standIns', 'mine'] as const,
+
+  /** `GET /api/v1/projects/{id}/stand-ins`. */
+  project: (projectId: number) => ['standIns', 'project', projectId] as const,
+
+  /** People to choose from, by a part of the name. */
+  people: (projectId: number, ownerUserId: number, text: string) => ['standIns', 'people', projectId, ownerUserId, text] as const,
+
+  /** Documents of the owner to choose from, by a part of the name. */
+  documents: (projectId: number, ownerUserId: number, text: string) => ['standIns', 'documents', projectId, ownerUserId, text] as const,
+};
+
 export const queryKeys = {
+  standIns,
   templates,
   registries,
   methodologies,

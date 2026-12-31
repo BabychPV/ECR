@@ -386,7 +386,9 @@ function Recipients({
             ? t('notificationTemplates.recipientsSheetSubmitted')
             : addressed === 'sheetApproved'
               ? t('notificationTemplates.recipientsSheetApproved')
-              : t('notificationTemplates.recipientsSheetReturned')}
+              : addressed === 'ownerStandInChanged'
+                ? t('notificationTemplates.recipientsOwnerStandInChanged')
+                : t('notificationTemplates.recipientsSheetReturned')}
         </Text>
         <List size="sm" spacing="xs">
           {enabled.map((rule) => {
@@ -465,6 +467,7 @@ function eventLabel(kind: TemplatedEvent['eventKind']): string {
   if (kind === 'SheetSubmitted') return t('notifications.event.SheetSubmitted');
   if (kind === 'SheetReturned') return t('notifications.event.SheetReturned');
   if (kind === 'SheetApproved') return t('notifications.event.SheetApproved');
+  if (kind === 'OwnerStandInChanged') return t('notifications.event.OwnerStandInChanged');
 
   return t('notifications.event.PeriodOpened');
 }

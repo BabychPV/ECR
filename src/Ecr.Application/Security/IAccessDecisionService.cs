@@ -235,6 +235,24 @@ public interface IAccessDecisionService
     /// <param name="ct">Cancellation token.</param>
     public Task<bool> StandsInAsync(AccessProfile profile, long documentId, CancellationToken ct);
 
+    /// <summary>
+    /// F384: in the transaction of a write, before anything else: the entries by which the person works in the documents in place of the owners are locked
+    /// until the commit and still the ones that opened the documents (<see cref="AccessProfile.FirstStandInFor"/>). For a person without entries it asks nothing.
+    /// </summary>
+    /// <param name="profile">Rights the write was allowed by.</param>
+    /// <param name="documentIds">Documents.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <exception cref="Ecr.Application.Errors.ConcurrencyConflictException"><c>ECR-DOC-0409</c>: an entry was ended or changed, or a document has another owner.</exception>
+    public Task HoldStandInsAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct);
+
+    /// <summary>
+    /// The documents that the person works in today in place of their owners, with the entry of each; one statement for any number of entries and
+    /// documents, none for a person without entries.
+    /// </summary>
+    /// <param name="profile">Rights of the person.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyDictionary<long, StandInRight>> StandInDocumentsAsync(AccessProfile profile, CancellationToken ct);
+
     /// <summary>Of the documents, those where <see cref="ParticipatesAsync"/> says yes.</summary>
     /// <param name="profile">Rights of the person.</param>
     /// <param name="documentIds">Documents.</param>
@@ -581,6 +599,14 @@ public interface IAccessDecisionService
 
         return new SheetPeriodRights(approved, granted, reopened);
     }
+
+    /// <summary>
+    /// The profile by the roles given to the person directly, without the Windows groups of who is signed in: what the server knows of the person when they
+    /// are away. <c>null</c> - there is no such account, or it is off.
+    /// </summary>
+    /// <param name="userId">Person.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<AccessProfile?> BuildProfileByOwnRolesAsync(int userId, CancellationToken ct);
 
     /// <summary>
     /// AN-59: профілі кількох користувачів одним пакетом (стала кількість звернень до бази, а не за користувача). Профіль

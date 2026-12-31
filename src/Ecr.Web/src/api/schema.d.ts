@@ -17490,6 +17490,44 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/me/stand-ins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** Who works in place of the reader, and in whose place the reader works. */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path?: never;
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["MyStandInsDto"];
+                        "text/json": components["schemas"]["MyStandInsDto"];
+                        "text/plain": components["schemas"]["MyStandInsDto"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/me/table-discussion-mentions": {
         parameters: {
             query?: never;
@@ -26985,6 +27023,225 @@ export interface paths {
                 };
             };
         };
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/stand-ins": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /**
+         * The entries of the project: all for who manages it, their own for an owner.
+         * @description `403` - the reader neither owns documents here nor manages the project.
+         */
+        get: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProjectStandInsDto"];
+                        "text/json": components["schemas"]["ProjectStandInsDto"];
+                        "text/plain": components["schemas"]["ProjectStandInsDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        /**
+         * Sets a person in place of an owner.
+         * @description `403` - not for this owner, or the approval may be allowed only by the owner or who may approve in the whole project; `409` - another
+         *     person works in these documents on these days; `422` - the days, the documents or the people do not fit.
+         */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    projectId: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["CreateOwnerStandInRequest"];
+                    "application/json": components["schemas"]["CreateOwnerStandInRequest"];
+                    "text/json": components["schemas"]["CreateOwnerStandInRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OwnerStandInDto"];
+                        "text/json": components["schemas"]["OwnerStandInDto"];
+                        "text/plain": components["schemas"]["OwnerStandInDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/projects/{projectId}/stand-ins/candidates": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        /** People who may be set, by a part of the name (at least 2 characters, at most 20 people; names only). */
+        get: {
+            parameters: {
+                query?: {
+                    ownerUserId?: number;
+                    q?: string;
+                };
+                header?: never;
+                path: {
+                    projectId: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["EditAssignmentCandidatesDto"];
+                        "text/json": components["schemas"]["EditAssignmentCandidatesDto"];
+                        "text/plain": components["schemas"]["EditAssignmentCandidatesDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        put?: never;
+        post?: never;
+        delete?: never;
         options?: never;
         head?: never;
         patch?: never;
@@ -36685,6 +36942,161 @@ export interface paths {
         patch?: never;
         trace?: never;
     };
+    "/api/v1/stand-ins/{id}": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        /**
+         * Changes the days, the documents or the approval of an entry that is not over.
+         * @description `403`, `422` - as for a new one; `409` - it is over, was changed meanwhile, or another person works there then.
+         */
+        put: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody: {
+                content: {
+                    "application/*+json": components["schemas"]["ChangeOwnerStandInRequest"];
+                    "application/json": components["schemas"]["ChangeOwnerStandInRequest"];
+                    "text/json": components["schemas"]["ChangeOwnerStandInRequest"];
+                };
+            };
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OwnerStandInDto"];
+                        "text/json": components["schemas"]["OwnerStandInDto"];
+                        "text/plain": components["schemas"]["OwnerStandInDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Conflict */
+                409: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Unprocessable Entity */
+                422: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        post?: never;
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
+    "/api/v1/stand-ins/{id}/end": {
+        parameters: {
+            query?: never;
+            header?: never;
+            path?: never;
+            cookie?: never;
+        };
+        get?: never;
+        put?: never;
+        /** Ends an entry now; one that is over already stays as it is. */
+        post: {
+            parameters: {
+                query?: never;
+                header?: never;
+                path: {
+                    id: number;
+                };
+                cookie?: never;
+            };
+            requestBody?: never;
+            responses: {
+                /** @description OK */
+                200: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["OwnerStandInDto"];
+                        "text/json": components["schemas"]["OwnerStandInDto"];
+                        "text/plain": components["schemas"]["OwnerStandInDto"];
+                    };
+                };
+                /** @description Forbidden */
+                403: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+                /** @description Not Found */
+                404: {
+                    headers: {
+                        [name: string]: unknown;
+                    };
+                    content: {
+                        "application/json": components["schemas"]["ProblemDetails"];
+                        "text/json": components["schemas"]["ProblemDetails"];
+                        "text/plain": components["schemas"]["ProblemDetails"];
+                    };
+                };
+            };
+        };
+        delete?: never;
+        options?: never;
+        head?: never;
+        patch?: never;
+        trace?: never;
+    };
     "/api/v1/tables/{tableDefId}/cell-binding-support": {
         parameters: {
             query?: never;
@@ -46194,6 +46606,8 @@ export interface components {
              * @default false
              */
             fromArchive: boolean;
+            /** @description The owner of the document in whose place the author was working in it at that moment, filled by the list; `null` - in nobody's, or a recalculation. */
+            inPlaceOfDisplayName?: null | string;
             /** @description Зміна в `Grace` або після `Reopen` (D-70). */
             isLateEdit: boolean;
             /**
@@ -46836,6 +47250,25 @@ export interface components {
             expectedBusinessKey: null | string;
             /** @description Причина; обов'язкова, лягає в аудит. */
             reason: null | string;
+        };
+        /** @description All the terms of an entry as they become. */
+        ChangeOwnerStandInRequest: {
+            /** @description The version the reader saw. */
+            baseVersion: null | string;
+            /** @description The chosen documents; `null` - all. */
+            documentIds: null | number[];
+            /**
+             * Format: date
+             * @description First day, included.
+             */
+            firstDay: string;
+            /**
+             * Format: date
+             * @description Last day, included.
+             */
+            lastDay: string;
+            /** @description The person may approve as well. */
+            mayApprove: boolean;
         };
         /** @description Запит на зміну пароля. */
         ChangePasswordRequest: {
@@ -48218,6 +48651,33 @@ export interface components {
             name: string;
             settings?: null | components["schemas"]["NotificationChannelSettingsInput"];
         };
+        /** @description A new entry. */
+        CreateOwnerStandInRequest: {
+            /** @description The chosen documents; `null` - all of the owner in the project. */
+            documentIds: null | number[];
+            /**
+             * Format: date
+             * @description First day, included.
+             */
+            firstDay: string;
+            /**
+             * Format: date
+             * @description Last day, included.
+             */
+            lastDay: string;
+            /** @description The person may approve as well. */
+            mayApprove: boolean;
+            /**
+             * Format: int32
+             * @description Whose documents.
+             */
+            ownerUserId: number;
+            /**
+             * Format: int32
+             * @description Who works in place of the owner.
+             */
+            standInUserId: number;
+        };
         /** @description Запит на створення політики періодів (T6/#37). */
         CreatePeriodPolicyRequest: {
             /** @description Код політики; має бути унікальним. */
@@ -49481,6 +49941,23 @@ export interface components {
              */
             documentId: number;
         };
+        /** @description In whose place the reader works in the document. */
+        DocumentInPlaceOf: {
+            /**
+             * Format: date
+             * @description Last day, included, in the time zone of the project.
+             */
+            lastDay: string;
+            /** @description The reader may approve as well. */
+            mayApprove: boolean;
+            /** @description Name of the owner. */
+            ownerDisplayName: string;
+            /**
+             * Format: int32
+             * @description The entry.
+             */
+            standInId: number;
+        };
         /** @description Смуга лічильників над переліком документів (`BE-09`). */
         DocumentListSummaryResponse: {
             /**
@@ -49959,6 +50436,7 @@ export interface components {
              * @description Ідентифікатор.
              */
             id: number;
+            inPlaceOf?: null | components["schemas"]["DocumentInPlaceOf"];
             /**
              * @description The number `errorCount + warningCount` is «at least»: the source document or the results changed after the last check, or the
              *     source changed after an approval; the document's Issues panel shows all of it. `null` — no number. Only the list.
@@ -49972,7 +50450,7 @@ export interface components {
             /** @description Хто змінив; `null` — користувача вже немає. */
             modifiedByDisplayName?: null | string;
             /**
-             * @description ✎ P-1129-ACCESS: за що читач бачить документ — `Owner`, `ViewAll`, `Participant` (передачі) або `Role`
+             * @description ✎ P-1129-ACCESS: за що читач бачить документ — `Owner`, `ViewAll`, `Participant` (передачі), `StandIn` (у дні заміни власника) або `Role`
              *     (Legacy). Клієнт бере з нього: роль у чужому документі режиму власника прав не дає. Лише картка.
              */
             myAccess?: null | string;
@@ -54684,6 +55162,37 @@ export interface components {
              */
             sentByMe?: null | components["schemas"]["MyEditAssignmentDto"][];
         };
+        /** @description A project where the reader may set somebody in their own place. */
+        MyStandInProjectDto: {
+            /**
+             * Format: int32
+             * @description How many documents the reader owns there.
+             */
+            documentCount: number;
+            /** @description Code. */
+            projectCode: string;
+            /**
+             * Format: int32
+             * @description Project.
+             */
+            projectId: number;
+            /**
+             * Format: date
+             * @description Today in its time zone.
+             */
+            today: string;
+        };
+        /** @description What concerns the reader. */
+        MyStandInsDto: {
+            /** @description In whose place the reader works now or will work. */
+            byMe: components["schemas"]["OwnerStandInDto"][];
+            byMePart: null | components["schemas"]["ListPart"];
+            /** @description Who works, will work or worked in place of the reader. */
+            forMe: components["schemas"]["OwnerStandInDto"][];
+            part: null | components["schemas"]["ListPart"];
+            /** @description Where the reader may set somebody in their own place. */
+            projects: components["schemas"]["MyStandInProjectDto"][];
+        };
         /** @description Result of `POST /api/v1/nae-tree/af-import`. */
         NaeAfImportReport: {
             /** @description Something was written (never for a dry run or when there was nothing new). */
@@ -54966,7 +55475,7 @@ export interface components {
          * @description Подія, про яку сповіщають. Числа зберігаються в базі — не перенумеровувати.
          * @enum {unknown}
          */
-        NotificationEventKind: "JobFailed" | "ConsistencyIssuesFound" | "PartitionsRunningOut" | "CollectionFailed" | "ExportFailed" | "PeriodOpened" | "PeriodGraceStarted" | "SheetSubmitted" | "SheetReturned" | "SheetApproved";
+        NotificationEventKind: "JobFailed" | "ConsistencyIssuesFound" | "PartitionsRunningOut" | "CollectionFailed" | "ExportFailed" | "PeriodOpened" | "PeriodGraceStarted" | "SheetSubmitted" | "SheetReturned" | "SheetApproved" | "OwnerStandInChanged";
         /** @description Аудиторія листів: активні люди (без службового запису) і скільки з них без адреси. */
         NotificationMailAudience: {
             /**
@@ -55209,6 +55718,90 @@ export interface components {
              */
             parents: number;
         };
+        /** @description A document chosen in an entry. */
+        OwnerStandInDocumentDto: {
+            /** @description Its key. */
+            businessKey: string;
+            /**
+             * Format: int64
+             * @description Document.
+             */
+            id: number;
+        };
+        /** @description One person works for some days in the documents of one owner in their place. */
+        OwnerStandInDto: {
+            /** @description All documents of the owner, those that come later too. */
+            allDocuments: boolean;
+            /** @description The reader may change it. */
+            canChange: boolean;
+            /** @description The reader may end it. */
+            canEnd: boolean;
+            /** @description Who made it. */
+            createdByDisplayName: null | string;
+            /** @description The chosen documents that still belong to the owner; empty for all. */
+            documents: components["schemas"]["OwnerStandInDocumentDto"][];
+            /**
+             * Format: date-time
+             * @description When it was ended before the last day, UTC.
+             */
+            endedAt: null | string;
+            /** @description Who ended it. */
+            endedByDisplayName: null | string;
+            /**
+             * Format: date
+             * @description First day, included, in the time zone of the project.
+             */
+            firstDay: string;
+            /**
+             * Format: int32
+             * @description Entry.
+             */
+            id: number;
+            /**
+             * Format: date
+             * @description Last day, included.
+             */
+            lastDay: string;
+            /** @description The person may approve as well. */
+            mayApprove: boolean;
+            /** @description Name of the owner. */
+            ownerDisplayName: string;
+            /**
+             * Format: int32
+             * @description How many documents the owner has in the project now; `null` - for a person who works only in the chosen ones.
+             */
+            ownerDocumentCount: null | number;
+            /**
+             * Format: int32
+             * @description Owner.
+             */
+            ownerUserId: number;
+            /** @description Code of the project. */
+            projectCode: string;
+            /**
+             * Format: int32
+             * @description Project.
+             */
+            projectId: number;
+            /** @description Name of that person. */
+            standInDisplayName: string;
+            /** @description `false` - the account of that person is off. */
+            standInIsActive: boolean;
+            /**
+             * Format: int32
+             * @description Who works in place of the owner.
+             */
+            standInUserId: number;
+            /** @description Where the entry is in time. */
+            state: components["schemas"]["OwnerStandInState"];
+            /** @description Version for a change. */
+            version: string;
+        };
+        /**
+         * @description Where an entry is in time, by the days of its project.
+         * @enum {unknown}
+         */
+        OwnerStandInState: "Planned" | "OnNow" | "Ended" | "EndedEarly" | "Cancelled";
         /**
          * @description Сторінка результатів. Ендпоінтів, що повертають «усе», не існує —
          *     перевіряється архітектурним тестом.
@@ -57863,6 +58456,30 @@ export interface components {
              * @description Рік наступника.
              */
             targetYear: null | number;
+        };
+        /** @description The entries of a project that the reader may see. */
+        ProjectStandInsDto: {
+            /** @description The reader may set somebody here, for one of Owners. */
+            canSet: boolean;
+            /** @description Entries: those that are not over first. */
+            items: components["schemas"]["OwnerStandInDto"][];
+            /** @description The reader does it for every owner of the project, not only for their own documents. */
+            managesAll: boolean;
+            /** @description The owner gets a letter when somebody else sets, changes or ends an entry. */
+            ownerGetsLetter: boolean;
+            /** @description For whom the reader may set somebody. */
+            owners: components["schemas"]["StandInOwnerDto"][];
+            part: null | components["schemas"]["ListPart"];
+            /**
+             * Format: int32
+             * @description Project.
+             */
+            projectId: number;
+            /**
+             * Format: date
+             * @description Today in the time zone of the project.
+             */
+            today: string;
         };
         /**
          * @description Стан проєкту: `Draft → Active → Archived`.
@@ -64622,6 +65239,23 @@ export interface components {
             /** @description The parts the month splits into. */
             parts: components["schemas"]["PermitPartSpanDto"][];
         };
+        /** @description An owner for whom the reader may set a person. */
+        StandInOwnerDto: {
+            /** @description The reader may let the person approve as well: the owner, or who may approve in the whole project; otherwise the page says who can. */
+            canAllowApproval: boolean;
+            /** @description Name. */
+            displayName: string;
+            /**
+             * Format: int32
+             * @description How many documents the owner has in the project.
+             */
+            documentCount: number;
+            /**
+             * Format: int32
+             * @description Owner.
+             */
+            userId: number;
+        };
         /** @description Запит на початок симуляції. */
         StartSimulationRequest: {
             /** @description Причина; потрапляє в `aud.SimulationSession`. */
@@ -68120,6 +68754,8 @@ export interface components {
             byDisplayName: string;
             /** @description Стан до дії (`DocumentStatus`). */
             fromState: string;
+            /** @description The owner of the document in whose place it was done; `null` - by an own right. */
+            inPlaceOfDisplayName?: null | string;
             /**
              * @description Only `year=true`, on the last (oldest) event of an answer that was cut: `true` - the year has older events that did not
              *     fit; `null` - nothing is missing. The client asks for a month by itself only then.
@@ -68174,6 +68810,8 @@ export interface components {
             documentId: number;
             /** @description Стан до дії. */
             fromStatus: string;
+            /** @description The owner of the document in whose place it was done; `null` - by an own right. */
+            inPlaceOfDisplayName?: null | string;
             /**
              * Format: int32
              * @description Звітний період.

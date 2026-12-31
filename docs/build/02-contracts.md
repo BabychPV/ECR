@@ -6155,6 +6155,12 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}/validate` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}/return` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `GET` | `/api/v1/documents/{id}/edit-assignments/candidates` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
+| `GET` | `/api/v1/me/stand-ins` | — (F384: хто працює замість читача і замість кого працює читач; лише власні записи) | 8 |
+| `GET` | `/api/v1/projects/{projectId}/stand-ins` | — (F384: власник бачить свої записи; усі — хто бачить усі документи проєкту і має `Manage`; обробник) | 8 |
+| `GET` | `/api/v1/projects/{projectId}/stand-ins/candidates` | — (як `POST` для `ownerUserId`; `q` від 2 знаків, до 20 людей, лише імена; обробник) | 8 |
+| `POST` | `/api/v1/projects/{projectId}/stand-ins` | — (власник документів або хто бачить усі документи проєкту і має `Manage`; погодження дозволяє лише власник або хто погоджує в усьому проєкті; обробник) | 8 |
+| `PUT` | `/api/v1/stand-ins/{id}` | — (як `POST`; `baseVersion` — версія, яку бачив читач, інакше 409; обробник) | 8 |
+| `POST` | `/api/v1/stand-ins/{id}/end` | — (власник, сам заступник або хто керує всіма записами; повтор нічого не змінює; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments/apply-set` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments/copy` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `GET` | `/api/v1/me/edit-assignments` | — (лише рядки самого викликача) | 8 |
@@ -9473,3 +9479,10 @@ reopened, or a person leaves the approved one.
 - Definitions only: no values, no entries of registries. `ISystemCatalogueStore` keeps them for 30 seconds without anything of a person, one reading for all who ask at the same moment (changed fields
   are seen within 60: the list they are read by may be 30 seconds old); seven commands for the
   list, four for the details of 1 or 50 addresses.
+
+## F384: a person works in place of the owner of documents
+
+- `IOwnerStandInStore`: the entries (`doc.OwnerStandIn`) for whoever sets, changes and ends them: `EnterAsync` is the one lock of a project for these actions,
+  for a change of the owner of a document and for a change of the access mode; it takes the rows that the saves of a person in place hold.
+- `IOwnerStandInQuery`: reads only: the lists, the choice of people and documents, and at what times somebody worked in place of the present owner of a document
+  (`ListTimesAsync`, for the names in the history of cells; the evidence is the security journal).

@@ -61,6 +61,10 @@ public sealed class SimulationAwareAccessDecisionService(
     }
 
     /// <inheritdoc />
+    public Task<AccessProfile?> BuildProfileByOwnRolesAsync(int userId, CancellationToken ct)
+        => inner.BuildProfileByOwnRolesAsync(userId, ct);
+
+    /// <inheritdoc />
     /// <remarks>⚠ Пакет — лише поза симуляцією; під симуляцією кожен профіль будується поштучно (суб'єкт симуляції — свій).</remarks>
     public async Task<IReadOnlyDictionary<int, AccessProfile>> BuildProfilesAsync(
         IReadOnlyCollection<int> userIds, CancellationToken ct)
@@ -154,6 +158,14 @@ public sealed class SimulationAwareAccessDecisionService(
     /// <inheritdoc />
     public Task<bool> StandsInAsync(AccessProfile profile, long documentId, CancellationToken ct)
         => inner.StandsInAsync(profile, documentId, ct);
+
+    /// <inheritdoc />
+    public Task HoldStandInsAsync(AccessProfile profile, IReadOnlyCollection<long> documentIds, CancellationToken ct)
+        => inner.HoldStandInsAsync(profile, documentIds, ct);
+
+    /// <inheritdoc />
+    public Task<IReadOnlyDictionary<long, StandInRight>> StandInDocumentsAsync(AccessProfile profile, CancellationToken ct)
+        => inner.StandInDocumentsAsync(profile, ct);
 
     /// <inheritdoc />
     public Task<bool> ParticipatesAsync(AccessProfile profile, long documentId, CancellationToken ct)

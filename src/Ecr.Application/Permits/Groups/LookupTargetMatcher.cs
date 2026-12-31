@@ -61,7 +61,10 @@ public static class LookupTargetMatcher
 
         // P2-C (прохід A): Deny на саму ціль (у т.ч. реєстр ГРУПИ PRMG_*) перевіряється ПЕРШИМ, до членів: глобальний, scoped і
         // звужений Deny (IsDeniedIn). Відповідь - «не належить» = та сама, що для неіснуючого запису.
-        if (profile is not null && !profile.IsIntegrationWriter && RegistryAccess.IsDeniedIn(profile, target, viewProjectId))
+        if (profile is not null && !profile.IsIntegrationWriter
+            && (RegistryAccess.IsDeniedIn(profile, target, viewProjectId)
+                || (profile.AlsoChoosesAs is { } owner && !ViewsByOwnRights(profile, entryRegistryId, viewProjectId)
+                    && RegistryAccess.IsDeniedIn(owner, target, viewProjectId))))
         {
             return false;
         }
@@ -99,6 +102,21 @@ public static class LookupTargetMatcher
            || profile.IsIntegrationWriter
            || CanViewRegistry(profile, registryDefId, viewProjectId);
 
+    /// <summary>
+    /// Whether the list of a group of permits shows the reader those of one registry. Who chooses in place of the owner of a document chooses by
+    /// <see cref="MayChoose"/>, so a ban on the owner counts too, unless the person has the right alone.
+    /// </summary>
+    /// <param name="profile">The reader; in place of an owner - the profile with the choice of that owner.</param>
+    /// <param name="registryDefId">Registry of the permits, a member of the group.</param>
+    /// <param name="viewProjectId">Project of the document.</param>
+    public static bool ShowsMember(AccessProfile profile, int registryDefId, int? viewProjectId)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        return !RegistryAccess.IsDeniedIn(profile, registryDefId, viewProjectId)
+               && (profile.AlsoChoosesAs is null || CanViewRegistry(profile, registryDefId, viewProjectId));
+    }
+
     private static bool CanViewRegistry(AccessProfile profile, int registryDefId, int? viewProjectId)
     {
         // P50: Deny (спільний або виданий ролі з областю цього проєкту) перебиває будь-який View/грант.
@@ -107,6 +125,13 @@ public static class LookupTargetMatcher
             return false;
         }
 
+        // F384: in place of the owner of the document - what the owner may choose there; a ban on the person stays above it.
+        return ViewsByOwnRights(profile, registryDefId, viewProjectId)
+               || (profile.AlsoChoosesAs is { } owner && CanViewRegistry(owner, registryDefId, viewProjectId));
+    }
+
+    private static bool ViewsByOwnRights(AccessProfile profile, int registryDefId, int? viewProjectId)
+    {
         if (PermissionCheck.IsGranted(profile, ViewPermission)
             || profile.LevelFor(Domain.Enums.ResourceKind.Registry, registryDefId) >= Domain.Enums.GrantLevel.Read)
         {
@@ -125,9 +150,10 @@ public static class LookupTargetMatcher
     /// </summary>
     /// <param name="profile">Профіль; <c>null</c> (системні шляхи) і збір - ні.</param>
     public static bool ViewProjectNeeded(AccessProfile? profile)
-        => profile is { IsIntegrationWriter: false, Scoped.Count: > 0 }
-           && (!PermissionCheck.IsGranted(profile, ViewPermission)
-               || profile.Scoped.Values.Any(s => s.RegistryDenies.Count > 0));
+        => (profile is { IsIntegrationWriter: false, Scoped.Count: > 0 }
+            && (!PermissionCheck.IsGranted(profile, ViewPermission)
+                || profile.Scoped.Values.Any(s => s.RegistryDenies.Count > 0)))
+           || (profile?.AlsoChoosesAs is { } owner && ViewProjectNeeded(owner));
 
     /// <summary>
     /// Оновлює знімок груп, лише коли серед пар є незбіг (гілка, недосяжна для Land). Для збігу - без звернення до резолвера.

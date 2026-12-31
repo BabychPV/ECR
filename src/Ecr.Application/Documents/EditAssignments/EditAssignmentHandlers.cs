@@ -133,7 +133,7 @@ public sealed class ListEditAssignmentsHandler(
             items,
             CanReview: EditAssignmentAccess.CanReview(
                 profile, document.ProjectId, document.CreatedByUserId,
-                document.ProjectStatus == ProjectStatus.Archived || document.IsArchiving),
+                document.ProjectStatus == ProjectStatus.Archived || document.IsArchiving, documentId),
             CanTransferOwner: TransferDocumentOwnerHandler.CanTransfer(profile, document));
     }
 }
@@ -1028,7 +1028,7 @@ public sealed class ValidateEditAssignmentHandler(
         var now = clock.UtcNow;
         EditAssignment? result = null;
 
-        await EditAssignmentAccess.InTransactionAsync(uow, async innerCt =>
+        await EditAssignmentAccess.InTransactionAsync(uow, access, profile, documentId, async innerCt =>
         {
             await store.LimitLockWaitAsync(innerCt).ConfigureAwait(false);
 
@@ -1063,6 +1063,7 @@ public sealed class ValidateEditAssignmentHandler(
                         assignmentId,
                         slice = assignment.SliceKey,
                         recipients = assignment.Recipients.Select(r => r.UserId).OrderBy(i => i).ToList(),
+                        inPlaceOfUserId = EditAssignmentAccess.OwnerInWhosePlace(profile, document),
                     }),
                     userId, currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);
@@ -1144,7 +1145,7 @@ public sealed class ReturnEditAssignmentHandler(
         var now = clock.UtcNow;
         EditAssignment? result = null;
 
-        await EditAssignmentAccess.InTransactionAsync(uow, async innerCt =>
+        await EditAssignmentAccess.InTransactionAsync(uow, access, profile, documentId, async innerCt =>
         {
             await store.LimitLockWaitAsync(innerCt).ConfigureAwait(false);
 
@@ -1196,6 +1197,7 @@ public sealed class ReturnEditAssignmentHandler(
                 throw EditAssignmentAccess.WrongState("NotFilled");
             }
 
+            var inPlaceOfUserId = EditAssignmentAccess.OwnerInWhosePlace(profile, document);
             var events = returned
                 .Select(r => new SecurityEventRecord(
                     now, ReturnedEvent, r.UserId, TargetRoleId: null,
@@ -1205,6 +1207,7 @@ public sealed class ReturnEditAssignmentHandler(
                         assignmentId,
                         slice = assignment.SliceKey,
                         reason,
+                        inPlaceOfUserId,
                     }),
                     userId, currentUser.CorrelationId))
                 .ToList();
@@ -1246,15 +1249,8 @@ public sealed class ListEditAssignmentCandidatesHandler(
     IAccessDecisionService access,
     Common.ICurrentUser currentUser)
 {
-    /// <summary>Межа відповіді.</summary>
-    public const int MaxResults = 20;
-
-    /// <summary>Мінімальна довжина запиту.</summary>
-    public const int MinQueryLength = 2;
-
-    private const int PageSize = 60;
-
-    private const int MaxPages = 10;
+    /// <summary>The most people in one answer.</summary>
+    public const int MaxResults = EditAssignmentCandidateSearch.MaxResults;
 
     /// <summary>Повертає кандидатів.</summary>
     public async Task<EditAssignmentCandidatesDto> HandleAsync(
@@ -1272,46 +1268,8 @@ public sealed class ListEditAssignmentCandidatesHandler(
             EditAssignmentAccess.RequireManager(profile, document);
         }
 
-        var q = query?.Trim();
-        if (string.IsNullOrEmpty(q) || q.Length < MinQueryLength)
-        {
-            throw EditAssignmentAccess.Invalid("err.ECR-REQ-0422.editAssignmentQueryTooShort", "The query must contain at least two characters.");
-        }
-
-        // ✎ D-443: учасником може стати користувач БЕЗ ролі на проєкт (надання саме дає видимість), тож кандидати —
-        // усі активні облікові записи за частиною імені. Межі аудиту S3 лишаються: ≥ 2 символи, ≤ 20 відповідей, без
-        // email і SID, ліміт частоти на користувача; невидимість облікового запису (профіль не будується) — пропуск.
-        var result = new List<EditAssignmentCandidateDto>();
-
-        // Сторінки по MaxResults*3 доти, доки не набрано MaxResults або кандидати не скінчились (межа сторінок —
-        // захист від скану всіх облікових записів): хто має Read, не витісняється тими, хто його не має.
-        // One more than is given tells that the answer is a part; so does the last page when others follow it.
-        var pagesOver = true;
-        for (var page = 0; page < MaxPages; page++)
-        {
-            var batch = await store
-                .SearchCandidatesAsync(q, page * PageSize, PageSize, ct).ConfigureAwait(false);
-            foreach (var u in batch.Where(u => u.Id != userId && u.Id != document.CreatedByUserId))
-            {
-                if (u.IsActive)
-                {
-                    if (result.Count == MaxResults)
-                    {
-                        return new EditAssignmentCandidatesDto(result, Common.ListPart.Open(MaxResults, more: true));
-                    }
-
-                    result.Add(new EditAssignmentCandidateDto(u.Id, u.DisplayName));
-                }
-            }
-
-            if (batch.Count < PageSize)
-            {
-                pagesOver = false;
-                break;
-            }
-        }
-
-        return new EditAssignmentCandidatesDto(result, Common.ListPart.Open(result.Count, pagesOver));
+        // A person without a role in the project may be chosen: the assignment itself opens the document.
+        return await EditAssignmentCandidateSearch.FindAsync(store, query, [userId, document.CreatedByUserId], ct).ConfigureAwait(false);
     }
 }
 
@@ -1345,7 +1303,12 @@ public sealed class ListMyEditAssignmentsHandler(
         var reviewed = wantOwner
             ? profile.OwnerScopedProjectIds.Where(p => profile.ApprovesAnyIn(p) && !profile.DeniesProject(p)).Order().ToList()
             : [];
-        var rows = reviewed.Count == 0
+        long[] inPlace = wantOwner && profile.StandIns.Any(s => s.MayApprove)
+            ? [.. (await access.StandInDocumentsAsync(profile, ct).ConfigureAwait(false)).Where(d => d.Value.MayApprove).Select(d => d.Key)]
+            : [];
+        var rows = inPlace.Length > 0
+            ? await store.ListMineAsync(userId, documentId, reviewed, inPlace, ct).ConfigureAwait(false)
+            : reviewed.Count == 0
             ? await store.ListMineAsync(userId, documentId, ct).ConfigureAwait(false)
             : await store.ListMineAsync(userId, documentId, reviewed, ct).ConfigureAwait(false);
 
@@ -1399,14 +1362,15 @@ public sealed class ListMyEditAssignmentsHandler(
 
         var awaiting = wantOwner
             ? visible
-                .Where(r => (r.IsOwnerOf || profile.ApprovesAnyIn(r.ProjectId))
+                .Where(r => (r.IsOwnerOf || profile.ApprovesAnyIn(r.ProjectId) || AcceptsInPlace(profile, r))
                     // ✎ P-1129-ACCESS (порція 4): власну роботу виконавець не валідує (RequireReviewer), тож і в черзі її немає.
                     && !(r.MyStatus is not null && profile.IsOwnerScoped(r.ProjectId) && !profile.AdministersAll)
                     // ✎ P-1129-ACCESS (3a, AC-12): у режимі власника валідує лише власник документа або суперкористувач
                     // (CanReview); делегатор-не-власник (B3) — ні. Legacy — як було.
                     && (!profile.IsOwnerScoped(r.ProjectId)
                         || r.DocumentOwnerUserId == profile.UserId
-                        || profile.ApprovesAnyIn(r.ProjectId))
+                        || profile.ApprovesAnyIn(r.ProjectId)
+                        || AcceptsInPlace(profile, r))
                     && r.Level == GrantLevel.Write
                     && r.ValidationStatus == EditAssignmentValidationStatus.NotValidated
                     && r.RecipientCount > 0 && r.FilledCount == r.RecipientCount)
@@ -1426,6 +1390,9 @@ public sealed class ListMyEditAssignmentsHandler(
 
         return new MyEditAssignmentsDto(assigned, awaiting, sent);
     }
+
+    private static bool AcceptsInPlace(AccessProfile profile, MyEditAssignmentRow row)
+        => profile.StandInFor(row.ProjectId, row.DocumentOwnerUserId, row.DocumentId) is { MayApprove: true };
 
     /// <summary>
     /// ✎ P-1129-ACCESS (AC-12): моя незавершена передача, строк якої минув, — лише в режимі власника (Legacy — як було). Доступу

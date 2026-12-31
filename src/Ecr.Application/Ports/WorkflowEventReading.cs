@@ -16,6 +16,7 @@ namespace Ecr.Application.Ports;
 /// <param name="StepOrdinal">Крок маршруту, якщо маршрут є.</param>
 /// <param name="SheetCopyId">RS: копія аркуша, якої стосується подія; <c>null</c> — оригінал (код аркуша в копії той самий).</param>
 /// <param name="PeriodKind">Name of the <c>PeriodKind</c> of the project (J17), filled by the list; <c>null</c> - not known.</param>
+/// <param name="InPlaceOfDisplayName">The owner of the document in whose place it was done; <c>null</c> - by an own right.</param>
 public sealed record WorkflowEventView(
     DateTime ChangedAt,
     string Action,
@@ -31,7 +32,8 @@ public sealed record WorkflowEventView(
     int PeriodKey,
     int? StepOrdinal,
     long? SheetCopyId = null,
-    string? PeriodKind = null);
+    string? PeriodKind = null,
+    string? InPlaceOfDisplayName = null);
 
 /// <summary>Фільтр журналу подій погодження; вікно часу обов'язкове, як у решти журналів.</summary>
 /// <param name="From">Початок вікна в UTC, включно.</param>

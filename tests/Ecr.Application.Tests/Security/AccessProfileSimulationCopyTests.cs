@@ -92,7 +92,8 @@ public sealed class AccessProfileSimulationCopyTests
         OwnerScopedProjectIds = new HashSet<int> { 3 },
         IsIntegrationWriter = true,
         BringsSourceValues = true,
-    }.WithStandIns([new StandInRight(1, "v1", 3, 55, new HashSet<long> { 9 }, MayApprove: true, new DateOnly(2027, 1, 15), StoodInFor())]);
+    }.WithStandIns([new StandInRight(1, "v1", 3, 55, new HashSet<long> { 9 }, MayApprove: true, new DateOnly(2027, 1, 15), StoodInFor())])
+        .WithChoiceOf(StoodInFor());
 
     private static AccessProfile StoodInFor() => new()
     {
