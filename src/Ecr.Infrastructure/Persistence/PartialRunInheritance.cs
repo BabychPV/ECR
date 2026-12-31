@@ -1,4 +1,5 @@
 using System.Runtime.CompilerServices;
+using Ecr.Application.Calculations;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -19,6 +20,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// ⛔ Only a sheet that has a number the run has left as it was and whose formula reads a registry changed since the approval. A row added after the approval
 /// is calculated by every run (<c>LateRowRule</c>): marked for it, the month would stay so for ever.
 /// Not told: a row of the approved sheet whose formula had no stored number at the approval.
+/// Which sheets they are goes into the profile of the run: the moment is one for the month, and an approved sheet that is not behind has no mark (F406).
 /// ⛔ The seeks are named: without them the look read the rows of every document of the month, also with fresh statistics.
 /// </para>
 /// <para>
@@ -39,12 +41,13 @@ internal static class PartialRunInheritance
     /// <param name="inputsWatermark">Bound of the cell log, already worked out for a partial run.</param>
     /// <param name="sourceState">State of the sources, already worked out for a partial run; <c>null</c> - unknown, the column stays.</param>
     /// <param name="ct">Cancellation.</param>
-    public static async Task ApplyAsync(
+    /// <returns>Of the first run of a month: the approved sheets it left behind a registry (<see cref="NumbersSince.First"/>); <c>null</c> - none.</returns>
+    public static async Task<string?> ApplyAsync(
         EcrDbContext db, long runId, long? previousRunId, bool partial, long? inputsWatermark, string? sourceState,
         CancellationToken ct)
     {
-        await db.Database
-            .ExecuteSqlAsync(
+        var first = await db.Database
+            .SqlQuery<string>(
                 FormattableStringFactory.Create(
                     $$"""
                     -- The run before by its key: asked for inside the join, it was looked for in all runs.
@@ -55,9 +58,10 @@ internal static class PartialRunInheritance
                           JOIN calc.CalculationRun AS w WITH (FORCESEEK (UX_CalculationRun_Current (ProjectId, PeriodKey, DocumentId)))
                             ON w.ProjectId = r.ProjectId AND w.PeriodKey = r.PeriodKey AND w.DocumentId IS NULL AND w.Status = N'Current'
                          WHERE r.Id = {3};
-                    DECLARE @approved datetime2(3);
+                    DECLARE @left TABLE (Id bigint NOT NULL PRIMARY KEY, ApprovedAt datetime2(3) NOT NULL);
                     IF @before IS NULL AND {1} = CAST(1 AS bit)
-                        SELECT @approved = MIN(st.ApprovedAt)
+                        INSERT @left (Id, ApprovedAt)
+                        SELECT st.Id, st.ApprovedAt
                           FROM calc.CalculationRun AS r
                           JOIN wf.ApprovalState AS st WITH (FORCESEEK) ON st.DocumentId = r.DocumentId AND st.PeriodKey = r.PeriodKey
                          WHERE r.Id = {3} AND st.Status = 2 AND st.ApprovedAt < r.StartedAt
@@ -75,6 +79,7 @@ internal static class PartialRunInheritance
                                           AND (f.ColumnDefId IS NULL OR cv.ColumnDefId = f.ColumnDefId)
                                         WHERE ti.PeriodKey = st.PeriodKey AND ti.DocumentId = st.DocumentId
                                           AND (ti.SheetCopyId = st.SheetCopyId OR (ti.SheetCopyId IS NULL AND st.SheetCopyId IS NULL)));
+                    DECLARE @approved datetime2(3) = (SELECT MIN(l.ApprovedAt) FROM @left AS l);
                     UPDATE r
                        SET InputsCellChangeWatermark = COALESCE({0}, r.InputsCellChangeWatermark),
                            SourceStateJson = COALESCE({4}, r.SourceStateJson),
@@ -85,10 +90,15 @@ internal static class PartialRunInheritance
                       FROM calc.CalculationRun AS r
                       LEFT JOIN calc.CalculationRun AS p
                         ON p.Id = @before
-                     WHERE r.Id = {3}
+                     WHERE r.Id = {3};
+                    SELECT CONCAT(NCHAR(123), N'"{{NumbersSince.FirstAtKey}}":"', CONVERT(nvarchar(23), r.StartedAt, 126), N'","{{NumbersSince.FirstHeldKey}}":[',
+                                  STUFF((SELECT CONCAT(N',', l.Id) FROM @left AS l ORDER BY l.Id FOR XML PATH(N'')), 1, 1, N''), N']', NCHAR(125)) AS [Value]
+                      FROM calc.CalculationRun AS r
+                     WHERE r.Id = {3} AND @approved IS NOT NULL
                     """,
-                    inputsWatermark, partial, previousRunId, runId, sourceState),
-                ct)
+                    inputsWatermark, partial, previousRunId, runId, sourceState))
+            .ToListAsync(ct)
             .ConfigureAwait(false);
+        return first.SingleOrDefault();
     }
 }

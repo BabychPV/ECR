@@ -373,6 +373,10 @@ internal static class StaleFormulaRegistries
     /// sheet but the one just calculated would be named after a run of the document followed by a run of one sheet.
     /// </para>
     /// <para>
+    /// F406: the first run of a month vouches for it since the earliest approval of a sheet that is behind. The other approved sheets are not named for it:
+    /// nobody could end their mark.
+    /// </para>
+    /// <para>
     /// ⛔ The approval is sought by its key. No index holds the moment of the approval, so while the table was small the server read all approvals of the
     /// database again for each table of a document (600 times for 200 documents) rather than look one line up.
     /// </para>
@@ -405,7 +409,8 @@ internal static class StaleFormulaRegistries
                                        WHERE ev.DocumentId = x.DocumentId AND ev.PeriodKey = {period} AND ev.SheetDefId = ld.SheetDefId
                                          AND (ev.SheetCopyId = {table}.SheetCopyId OR (ev.SheetCopyId IS NULL AND {table}.SheetCopyId IS NULL))
                                          AND ev.At <= COALESCE(lr.FinishedAt, lr.StartedAt)
-                                       ORDER BY ev.At DESC, ev.Id DESC) = 2)) THEN 1
+                                       ORDER BY ev.At DESC, ev.Id DESC) = 2)
+                             AND CASE WHEN st.Status = 2 AND {FullCalculation.NotLeftBehindByFirst("lr", "st", at)} THEN 0 ELSE 1 END = 1) THEN 1
              ELSE 0 END = 1
         """;
 

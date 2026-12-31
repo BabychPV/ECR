@@ -177,6 +177,16 @@ public sealed class ModuleProfile
     /// <param name="numbers">The moments.</param>
     public void RecordNumbersSince(NumbersSince numbers) => _numbersSince = numbers;
 
+    /// <summary>Adds <see cref="NumbersSince.First"/> to what was recorded; without a record nothing.</summary>
+    /// <param name="first">The value; <c>null</c> - nothing to add.</param>
+    public void RecordFirstRun(string? first)
+    {
+        if (first is not null)
+        {
+            _numbersSince = _numbersSince?.WithFirst(first);
+        }
+    }
+
     /// <summary>A run of the first month of a year: when the sheets were calculated before a month of theirs was approved.</summary>
     /// <param name="numbers">The moments.</param>
     public void RecordNumbersBeforeApproval(NumbersBeforeApproval numbers) => _numbersBeforeApproval = numbers;
