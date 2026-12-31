@@ -5881,9 +5881,9 @@ SELECT CAST(s.Kind AS nvarchar(20)) AS Kind, CAST(s.Value AS tinyint) AS Value, 
         (N'Project', 4, N'Archived', N'status.project.Archived'),
         (N'Version', 0, N'Draft', N'status.version.Draft'), (N'Version', 1, N'Published', N'status.version.Published'),
         (N'Version', 2, N'Deprecated', N'status.version.Deprecated'),
-        -- By the code: a permit is a draft, active or expired on the day the report asks about (_PermitStatus of a dataset).
+        -- By the code: a permit is a draft, not started, active or expired on the day the report asks about (_PermitStatus of a dataset).
         (N'Permit', NULL, N'Draft', N'permits.state.Draft'), (N'Permit', NULL, N'Active', N'permits.state.Active'),
-        (N'Permit', NULL, N'Expired', N'permits.state.Expired'),
+        (N'Permit', NULL, N'Expired', N'permits.state.Expired'), (N'Permit', NULL, N'NotStarted', N'permits.state.NotStarted'),
         (N'RowKind', 0, N'Group', N'enum.rowKind.Group'), (N'RowKind', 1, N'Item', N'enum.rowKind.Item'),
         (N'RowKind', 2, N'Balance', N'enum.rowKind.Balance'), (N'RowKind', 3, N'Note', N'enum.rowKind.Note'),
         (N'RowKind', 4, N'Header', N'enum.rowKind.Header'), (N'RowKind', NULL, N'Total', N'enum.rowKind.Total'),
