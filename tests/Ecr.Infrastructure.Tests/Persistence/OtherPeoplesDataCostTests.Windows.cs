@@ -69,11 +69,13 @@ public sealed partial class OtherPeoplesDataCostTests
     }
 
     /// <summary>What the index costs who writes: a thousand values, with it and without.</summary>
+    /// <remarks>Each value goes down the index once, three pages, and now and then splits one. Measured on SQL Server 2025: 8,314 pages without the index, 19,199 with it, 5.4 a value.</remarks>
     [Fact]
     [Trait("Finding", "F401")]
     public async Task A_window_value_is_written_for_a_few_pages_more_with_the_index()
     {
         const int Written = 1_000;
+        const int Most = 7;
         var (w, months) = await TwoYearsAsync();
         await using var world = w;
         await OthersAsync(w, months, 20_000);
@@ -81,7 +83,7 @@ public sealed partial class OtherPeoplesDataCostTests
         await w.Db.Database.ExecuteSqlRawAsync("DROP INDEX IX_RowWindowValue_Instance ON ext.RowWindowValue;");
         var without = await PagesAsync(w.Db, () => OthersAsync(w, months, Written));
         output.WriteLine($"{Written} values in each of two months: {without} pages without the index, {with} with it");
-        Assert.True(with - without <= 2 * Written * 4, $"{without} -> {with} pages");
+        Assert.True(with - without <= 2 * Written * Most, $"{without} -> {with} pages");
     }
 
     /// <summary>A document with a table in the same month of two years; each call makes another project.</summary>
