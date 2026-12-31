@@ -55,19 +55,26 @@ public sealed partial class DocumentPermitHistoryTests
 
     /// <summary>The same for a number that is kept in September and divided from the page of January: the version of the row of January says nothing of it.</summary>
     /// <param name="theirs">What the cell holds then; <c>null</c> - nothing.</param>
+    /// <param name="setting">An ordinary monthly template with <c>Collection:MonthColumnRouting</c> on; otherwise a year layout.</param>
     [Theory]
-    [InlineData(120)]
-    [InlineData(null)]
+    [InlineData(120, false)]
+    [InlineData(null, false)]
+    [InlineData(120, true)]
+    [InlineData(null, true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "coord-b25-other-month-noop")]
-    public async Task A_number_of_another_month_that_changes_while_it_is_divided_gets_no_parts(int? theirs)
+    public async Task A_number_of_another_month_that_changes_while_it_is_divided_gets_no_parts(int? theirs, bool setting)
     {
-        var s = await ArrangeYearAsync().ConfigureAwait(true);
+        var s = await ArrangeYearAsync(yearLayout: !setting).ConfigureAwait(true);
         try
         {
             var meanwhile = new BeforeTheCells();
-            using var app = new EcrApiFactory(sql) { ExtraServices = meanwhile.Watch };
+            using var app = new EcrApiFactory(sql)
+            {
+                ExtraServices = meanwhile.Watch,
+                Settings = new Dictionary<string, string> { ["Collection:MonthColumnRouting"] = setting ? "true" : "false" },
+            };
             using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
             var row = await HoldSeptemberAsync(s, new CellValueData { ValueNumeric = 12m }).ConfigureAwait(true);
             await AddSeptemberPermitAsync(client, app, s).ConfigureAwait(true);
@@ -127,14 +134,17 @@ public sealed partial class DocumentPermitHistoryTests
     /// A number of a workbook over the formula of a cell that is kept in another month: the journal says that it replaces the formula, and why, as it does in the
     /// opened month.
     /// </summary>
+    /// <param name="setting">An ordinary monthly template with <c>Collection:MonthColumnRouting</c> on; otherwise a year layout.</param>
     /// <remarks>Mutation: look for the reasons at the addresses of the opened month in <c>PatchCellsHandler.Workbook</c> - an ordinary import without a reason.</remarks>
-    [Fact]
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "coord-b25-other-month-noop")]
-    public async Task A_workbook_over_a_formula_of_another_month_leaves_its_reason_in_the_journal()
+    public async Task A_workbook_over_a_formula_of_another_month_leaves_its_reason_in_the_journal(bool setting)
     {
-        var s = await ArrangeYearAsync().ConfigureAwait(true);
+        var s = await ArrangeYearAsync(yearLayout: !setting).ConfigureAwait(true);
         try
         {
             await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
@@ -149,7 +159,10 @@ public sealed partial class DocumentPermitHistoryTests
             db.RolePermissions.AddRange(new RolePermission(role, "Document.Import"), new RolePermission(role, "Document.OverrideFormula"));
             await db.SaveChangesAsync().ConfigureAwait(true);
             await HoldSeptemberAsync(s, new CellValueData { ValueNumeric = 12m, IsCalculated = true }).ConfigureAwait(true);
-            using var app = new EcrApiFactory(sql);
+            using var app = new EcrApiFactory(sql)
+            {
+                Settings = new Dictionary<string, string> { ["Collection:MonthColumnRouting"] = setting ? "true" : "false" },
+            };
             using var client = await SignedInAsync(app, s.UserName).ConfigureAwait(true);
 
             var preview = await PreviewBookAsync(
