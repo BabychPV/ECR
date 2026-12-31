@@ -3037,7 +3037,7 @@ public sealed partial class PatchCellsHandler(
     /// Змінені посилання на запис, що не належить цілі колонки (чужий довідник, поза складом групи, Deny на реєстр) -
     /// відмова «запису немає» (AN-93, S18): та сама, що й для неіснуючого запису, без оракула існування.
     /// </summary>
-    private static void CheckLookupsBelong(
+    private void CheckLookupsBelong(
         RequestContext context,
         List<(CellAddress Address, long? EntryId)> changed,
         Dictionary<long, RegistryEntryStanding> standings,
