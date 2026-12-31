@@ -380,6 +380,8 @@ internal static class StaleFormulaRegistries
     /// ⚠ Known limit: a COPY of a sheet that a partial run has calculated after the change and that was approved then is named by the NEXT partial run
     /// (not before it), though its numbers are of after the change: <see cref="Ecr.Application.Calculations.NumbersSince"/> records sheets, not copies. To go on: an entry for each copy in that record of the run's
     /// profile (no migration), and its reading here in place of <c>SheetCopyId IS NULL</c>.
+    /// Another one: where the template version changed during the year, the first month has the sheet of the former version, so the first run of a later month
+    /// does not find a common number there (<see cref="PartialRunInheritance"/>). To go on: pair the sheets and columns of the versions by their codes.
     /// </para>
     /// <para>
     /// ⛔ The approval is sought by its key. No index holds the moment of the approval, so while the table was small the server read all approvals of the

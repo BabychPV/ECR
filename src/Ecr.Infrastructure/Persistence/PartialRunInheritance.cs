@@ -83,6 +83,7 @@ internal static class PartialRunInheritance
                                          JOIN cfg.TableDef AS td ON td.Id = ti.TableDefId AND td.SheetDefId = st.SheetDefId
                                          JOIN cfg.SheetDef AS sd ON sd.Id = td.SheetDefId
                                          JOIN cfg.TemplateVersion AS v ON v.Id = sd.TemplateVersionId
+                                          AND (k.PeriodKey = st.PeriodKey OR v.Layout = {{(byte)TemplateLayout.YearWithMonthColumns}} OR {5} = CAST(1 AS bit))
                                          JOIN cfg.FormulaDef AS f ON f.TableDefId = td.Id AND f.IsDeleted = 0
                                          JOIN cfg.RegistryUse AS u ON u.SourceKind = 0 AND u.SourceId = f.Id
                                          JOIN cfg.RegistryDef AS rd ON rd.Id = u.RegistryDefId AND rd.DataChangedAt > st.ApprovedAt
