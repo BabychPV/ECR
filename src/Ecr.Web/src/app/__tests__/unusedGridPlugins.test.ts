@@ -78,6 +78,21 @@ return { iteratee: baseIteratee, byProp: getSourceItemVirtualIndexByProp };`)() 
   expect(texts.flatMap(({ text }) => [...text.matchAll(/(?<![.\w$])size\((sorting|[a-z]+)\) >/g)].map((found) => found[1]))).toEqual(['sorting']);
 });
 
+/** Every place that hands a question to the lookup: the definition itself is not one. */
+const lookupCalls = (texts: readonly string[]): number =>
+  texts.reduce((sum, text) => sum + [...text.matchAll(/(?<!function )\bbaseIteratee(?:\$\d+)?\(/g)].length, 0);
+
+it('nobody else in the library asks the lookup, and its callers were read in this very version', () => {
+  const texts = readdirSync(dir).filter((name) => name.endsWith('.js')).map((name) => readFileSync(path.join(dir, name), 'utf8'));
+  expect(lookupCalls(texts)).toBe(3);
+  expect(lookupCalls([...texts, 'function other(list) { return some(list, baseIteratee$1({ prop: 1 })); }'])).toBe(4);
+
+  // `reduce(list, { … })` goes through a call that is already counted. Every caller of `reduce`, `findIndex` and `keyBy` was read in this version;
+  // with another one read them again (only a function, a plain field name or the replaced sample may be asked), then change the number.
+  const installed = JSON.parse(readFileSync(path.join(dir, '..', '..', 'package.json'), 'utf8')) as { version: string };
+  expect(installed.version).toBe('4.11.0');
+});
+
 it('a library whose text differs stops the build', () => {
   expect(() => dropDeepLookup('var other = 1;\n')).toThrow(/drop-unused-grid-plugins/);
   expect(() => dropUnusedGridPlugins('class Other {\n}\n')).toThrow(/drop-unused-grid-plugins/);

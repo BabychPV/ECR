@@ -350,27 +350,27 @@ public sealed class PurgeProjectTests
     }
 
     /// <remarks>
-    /// ✎ R3 C2-g: попередження — лише для проєкту золотих тестів HSE400; ✎ no-hardcode-templates PR6: ознака — прапор
-    /// <c>Project.ExcludeFromSources</c>, не код. Мутація: <c>For</c> завжди порожній — червоніє.
+    /// ✎ R3 C2-g: попередження — лише для проєкту з прапором <c>Project.ExcludeFromSources</c>, хоч би який у нього шаблон.
+    /// Мутація: <c>For</c> завжди порожній — червоніє.
     /// </remarks>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     [InlineData(true, true)]
     [InlineData(false, false)]
-    public void Попередження_HSE400_GOLD_лише_для_проєкту_золотих_тестів(bool excludeFromSources, bool warned)
-        => Assert.Equal(warned ? [ProjectPurgeWarnings.Hse400Tools] : [], ProjectPurgeWarnings.For(excludeFromSources));
+    public void Попередження_лише_для_проєкту_що_не_є_джерелом(bool excludeFromSources, bool warned)
+        => Assert.Equal(warned ? ["keptForTools"] : [], ProjectPurgeWarnings.For(excludeFromSources));
 
-    /// <remarks>✎ R3 C2-g: попередження (інструменти tools/hse400) показується, але видалення НЕ блокує.</remarks>
+    /// <remarks>✎ R3 C2-g: попередження (проєкт тримають для інструментів чи тестів) показується, але видалення НЕ блокує.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage3)]
     public async Task Попередження_не_блокує_видалення()
     {
-        Facts(warnings: [ProjectPurgeWarnings.Hse400Tools]);
+        Facts(warnings: ["keptForTools"]);
         _purge.PurgeAsync(ProjectId, Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>()).Returns(new ProjectPurgeResult(1, 0));
 
         var preview = await Handler().PreviewAsync(ProjectId, CancellationToken.None);
         Assert.Null(preview.Blocker);
-        Assert.Equal([ProjectPurgeWarnings.Hse400Tools], preview.Warnings);
+        Assert.Equal(["keptForTools"], preview.Warnings);
 
         await Handler().HandleAsync(ProjectId, Request(), CancellationToken.None);
         await _purge.Received(1).PurgeAsync(ProjectId, Arg.Any<IReadOnlyList<long>>(), Arg.Any<CancellationToken>());
