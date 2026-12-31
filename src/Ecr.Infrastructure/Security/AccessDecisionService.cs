@@ -1025,7 +1025,8 @@ public sealed class AccessDecisionService(
         // ✎ P-1129-ACCESS: власник документа — у тому самому запиті, що й проєкт (+1 колонка, 0 нових звернень).
         var (projectId, ownerUserId) = await ProjectAndOwnerAsync(documentId, ct).ConfigureAwait(false);
 
-        standInGate.Note(profile, documentId, projectId, ownerUserId);
+        // Also where the roles are enough: a write asks for this answer.
+        _ = profile.StandInFor(projectId, ownerUserId, documentId);
 
         var byRoles = ReadDecision(profile, projectId, ownerUserId, documentId, participates: false);
         if (byRoles.IsAllowed)
@@ -1084,7 +1085,7 @@ public sealed class AccessDecisionService(
 
         foreach (var owner in owners)
         {
-            standInGate.Note(profile, owner.Id, owner.ProjectId, owner.CreatedByUserId);
+            _ = profile.StandInFor(owner.ProjectId, owner.CreatedByUserId, owner.Id);
             result[owner.Id] = ReadDecision(profile, owner.ProjectId, owner.CreatedByUserId, owner.Id, participates: false);
         }
 
@@ -1310,22 +1311,6 @@ public sealed class AccessDecisionService(
         ArgumentNullException.ThrowIfNull(documentIds);
 
         return standInGate.HoldAsync(profile, documentIds, ct);
-    }
-
-    /// <inheritdoc />
-    public void NoteDocumentOwner(AccessProfile profile, long documentId, int projectId, int? ownerUserId)
-    {
-        ArgumentNullException.ThrowIfNull(profile);
-
-        standInGate.Note(profile, documentId, projectId, ownerUserId);
-    }
-
-    /// <inheritdoc />
-    public StandInRight? StandInIn(AccessProfile profile, long documentId)
-    {
-        ArgumentNullException.ThrowIfNull(profile);
-
-        return standInGate.RightIn(profile, documentId);
     }
 
     /// <inheritdoc />

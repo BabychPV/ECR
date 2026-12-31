@@ -46,12 +46,18 @@ public sealed partial class MethodologyRegistryPublishTests
         Assert.Equal(["begin", "publication", "audit"], _steps);
     }
 
-    /// <summary>A field retired after the formulas were checked and before the publication has the row: refused, nothing is recorded.</summary>
-    [Fact]
+    /// <summary>
+    /// A field retired after the formulas were checked and before the publication has the row: refused, nothing is recorded. The text of the
+    /// refusal is the one for the person who publishes.
+    /// </summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
     [Trait(TestCategories.Stage, TestCategories.Stage4)]
     [Trait("Requirement", "publish-both-at-once")]
-    public async Task Formula_publication_sees_a_field_retired_while_it_was_checked()
+    public async Task Formula_publication_sees_a_field_retired_while_it_was_checked(bool viewsRegistries)
     {
+        _access.BuildProfileAsync(Reviewer, Arg.Any<CancellationToken>()).Returns(Profile(viewsRegistries));
         Formulas(Hse301());
         var field = (await _registries.ListDefinitionsAsync(CancellationToken.None))
             .Single(d => d.Id == GasComposition).Fields.Single(f => f.Code == "MOL_PCT");
@@ -59,7 +65,9 @@ public sealed partial class MethodologyRegistryPublishTests
         var error = await Assert.ThrowsAsync<BusinessRuleException>(
             () => PublishInOrderAsync(imported: false, meanwhile: () => field.Retire(Author, Now)));
 
-        Assert.Equal("err.ECR-REG-0422.publishReadsRetired", error.Details!["messageKey"]);
+        Assert.Equal(
+            "err.ECR-REG-0422.publishReadsRetired" + (viewsRegistries ? string.Empty : "Hidden"), error.Details!["messageKey"]);
+        Assert.Equal(viewsRegistries, error.Details.ContainsKey("registryCode"));
         Assert.Equal("MOL_PCT", error.Details["fieldCode"]);
         Assert.DoesNotContain("audit", _steps);
     }

@@ -1,4 +1,5 @@
 import { useEffect, useState, type RefObject } from 'react';
+import { watchPress } from './watchPress';
 
 /** On which sides of the strip there is something to scroll to. */
 export interface StripEdges {
@@ -47,20 +48,57 @@ export function useTabStrip(list: RefObject<HTMLElement | null>, active: string 
     };
   }, [list, content]);
 
-  // The active tab is always in the visible zone of the strip.
+  // The active tab is always in the visible zone of the strip, also after the strip has become narrower (the scroll of the grid appears beside the
+  // sheets) or the tab wider, unless the person has scrolled the strip away from it.
   // ⛔ PERIODNAV: HORIZONTALLY only, within the strip itself. `scrollIntoView` also scrolled the page: after a period change
   // the strip mounts again, and a tab under the screen edge dragged the page scroll down.
   useEffect(() => {
     const strip = list.current;
     const tab = strip?.querySelector<HTMLElement>('[role="tab"][aria-selected="true"]');
-    if (strip === null || tab === null || tab === undefined || strip.scrollWidth <= strip.clientWidth) return;
+    if (strip === null || tab === null || tab === undefined) return;
 
-    const tabBox = tab.getBoundingClientRect();
-    const tabLeft = tabBox.left - strip.getBoundingClientRect().left + strip.scrollLeft;
-    const tabRight = tabLeft + tabBox.width;
-    // At either end of the row the browser stops by itself, and that edge does not fade.
-    if (tabLeft - Fade < strip.scrollLeft) strip.scrollLeft = Math.max(0, tabLeft - Fade);
-    else if (tabRight + Fade > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = tabRight + Fade - strip.clientWidth;
+    let at = 0;
+    let width = 0;
+    let whole = 0;
+    let byPerson = false;
+    const remember = (): void => {
+      at = strip.scrollLeft;
+      width = strip.clientWidth;
+      whole = strip.scrollWidth;
+    };
+
+    const show = (): void => {
+      if (strip.scrollWidth > strip.clientWidth) {
+        const tabBox = tab.getBoundingClientRect();
+        const tabLeft = tabBox.left - strip.getBoundingClientRect().left + strip.scrollLeft;
+        const tabRight = tabLeft + tabBox.width;
+        // At either end of the row the browser stops by itself, and that edge does not fade. Of a tab wider than the strip the beginning is shown.
+        if (tabLeft - Fade < strip.scrollLeft) strip.scrollLeft = Math.max(0, tabLeft - Fade);
+        else if (tabRight + Fade > strip.scrollLeft + strip.clientWidth) strip.scrollLeft = Math.min(tabLeft - Fade, tabRight + Fade - strip.clientWidth);
+      }
+      remember();
+    };
+    show();
+
+    const onScroll = (): void => {
+      // A row that has changed its size is moved by the browser, not by the person.
+      if (strip.clientWidth !== width || strip.scrollWidth !== whole) remember();
+      else if (Math.abs(strip.scrollLeft - at) > 1) byPerson = true;
+    };
+    const again = (): void => {
+      if (!byPerson && !press.down()) show();
+    };
+    const press = watchPress(strip, again);
+    strip.addEventListener('scroll', onScroll, { passive: true });
+    const observer = typeof ResizeObserver === 'undefined' ? null : new ResizeObserver(again);
+    observer?.observe(strip);
+    observer?.observe(tab);
+
+    return () => {
+      press.stop();
+      strip.removeEventListener('scroll', onScroll);
+      observer?.disconnect();
+    };
   }, [list, active, content]);
 
   return edges;

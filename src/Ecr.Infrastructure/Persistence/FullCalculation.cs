@@ -118,6 +118,24 @@ internal static class FullCalculation
            """;
 
     /// <summary>
+    /// SQL condition: an approved sheet that the first run of the month left out is not behind the change (<see cref="NumbersSince.First"/>): it was approved after it,
+    /// or had no number made before it. Only of a change up to that run, and of an approval from before it.
+    /// </summary>
+    /// <param name="run">Alias of <c>calc.CalculationRun</c>, as in <see cref="Since"/>.</param>
+    /// <param name="approval">Alias of <c>wf.ApprovalState</c> of the sheet.</param>
+    /// <param name="at">Moment of the change as it is written in the statement.</param>
+    public static string NotLeftBehindByFirst(string run, string approval, string at)
+        => $"""
+           EXISTS (SELECT 1
+                     FROM OPENJSON(CASE WHEN ISJSON({run}.ModulesProfileJson) = 1
+                                        THEN JSON_QUERY({run}.ModulesProfileJson, '$.{NumbersSince.ProfileKey}.{NumbersSince.FirstKey}') END)
+                          WITH (StartedAt datetime2(3) '$.{NumbersSince.FirstAtKey}', Held nvarchar(max) '$.{NumbersSince.FirstHeldKey}' AS JSON) AS fr
+                    WHERE {approval}.ApprovedAt < fr.StartedAt AND {at} <= fr.StartedAt
+                      AND ({at} <= {approval}.ApprovedAt
+                           OR NOT EXISTS (SELECT 1 FROM OPENJSON(fr.Held) AS fh WHERE CAST(fh.[value] AS bigint) = {approval}.Id)))
+           """;
+
+    /// <summary>
     /// SQL expression: when the sheet was calculated before a month of the approved sheet was approved (<see cref="NumbersBeforeApproval"/>), <c>NULL</c> -
     /// the run has not taken it over. A part of the record that is no object is left out, as <see cref="NumbersBeforeApproval.Read"/> does.
     /// </summary>

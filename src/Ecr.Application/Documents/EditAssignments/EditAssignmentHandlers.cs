@@ -1063,6 +1063,7 @@ public sealed class ValidateEditAssignmentHandler(
                         assignmentId,
                         slice = assignment.SliceKey,
                         recipients = assignment.Recipients.Select(r => r.UserId).OrderBy(i => i).ToList(),
+                        inPlaceOfUserId = EditAssignmentAccess.OwnerInWhosePlace(profile, document),
                     }),
                     userId, currentUser.CorrelationId),
                 innerCt).ConfigureAwait(false);
@@ -1196,6 +1197,7 @@ public sealed class ReturnEditAssignmentHandler(
                 throw EditAssignmentAccess.WrongState("NotFilled");
             }
 
+            var inPlaceOfUserId = EditAssignmentAccess.OwnerInWhosePlace(profile, document);
             var events = returned
                 .Select(r => new SecurityEventRecord(
                     now, ReturnedEvent, r.UserId, TargetRoleId: null,
@@ -1205,6 +1207,7 @@ public sealed class ReturnEditAssignmentHandler(
                         assignmentId,
                         slice = assignment.SliceKey,
                         reason,
+                        inPlaceOfUserId,
                     }),
                     userId, currentUser.CorrelationId))
                 .ToList();

@@ -102,6 +102,21 @@ public static class LookupTargetMatcher
            || profile.IsIntegrationWriter
            || CanViewRegistry(profile, registryDefId, viewProjectId);
 
+    /// <summary>
+    /// Whether the list of a group of permits shows the reader those of one registry. Who chooses in place of the owner of a document chooses by
+    /// <see cref="MayChoose"/>, so a ban on the owner counts too, unless the person has the right alone.
+    /// </summary>
+    /// <param name="profile">The reader; in place of an owner - the profile with the choice of that owner.</param>
+    /// <param name="registryDefId">Registry of the permits, a member of the group.</param>
+    /// <param name="viewProjectId">Project of the document.</param>
+    public static bool ShowsMember(AccessProfile profile, int registryDefId, int? viewProjectId)
+    {
+        ArgumentNullException.ThrowIfNull(profile);
+
+        return !RegistryAccess.IsDeniedIn(profile, registryDefId, viewProjectId)
+               && (profile.AlsoChoosesAs is null || CanViewRegistry(profile, registryDefId, viewProjectId));
+    }
+
     private static bool CanViewRegistry(AccessProfile profile, int registryDefId, int? viewProjectId)
     {
         // P50: Deny (спільний або виданий ролі з областю цього проєкту) перебиває будь-який View/грант.

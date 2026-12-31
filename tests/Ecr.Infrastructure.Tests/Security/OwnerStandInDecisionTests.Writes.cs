@@ -107,8 +107,9 @@ public sealed partial class OwnerStandInDecisionTests
             await service.HoldStandInsAsync(person, [world.First], CancellationToken.None);
             await Assert.ThrowsAsync<InvalidOperationException>(
                 () => service.HoldStandInsAsync(person, [world.First, world.Second], CancellationToken.None));
-            Assert.Equal(world.Owner, service.StandInIn(person, world.First)?.OwnerUserId);
-            Assert.Null(service.StandInIn(person, world.Second));
+            Assert.True(person.FirstStandInFor(world.First, out var right));
+            Assert.Equal(world.Owner, right?.OwnerUserId);
+            Assert.False(person.FirstStandInFor(world.Second, out _));
         }
         finally
         {

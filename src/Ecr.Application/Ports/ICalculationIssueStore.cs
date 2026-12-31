@@ -54,6 +54,12 @@ public interface ICalculationIssueStore
     public const string CompositionSum = Domain.Entities.Calculations.CalculationIssue.CompositionSumKind;
 
     /// <summary>
+    /// F400: a note about a number that was given all the same (<see cref="Domain.Entities.Calculations.CalculationIssue.RegistryNoteKind"/>). Not
+    /// a problem of a row and not counted as one.
+    /// </summary>
+    public const string RegistryNote = Domain.Entities.Calculations.CalculationIssue.RegistryNoteKind;
+
+    /// <summary>
     /// A result of the whole year does not exist for some rows: the month it is worked out in was approved before they were added. One entry
     /// per column, with the fields of <see cref="YearResultHeld"/>. Never stored: read from the approval and the rows.
     /// </summary>

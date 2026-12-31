@@ -373,6 +373,19 @@ internal static class StaleFormulaRegistries
     /// sheet but the one just calculated would be named after a run of the document followed by a run of one sheet.
     /// </para>
     /// <para>
+    /// F406: the first run of a month vouches for it since the earliest approval of a sheet that is behind. The other approved sheets are not named for it:
+    /// nobody could end their mark.
+    /// </para>
+    /// <para>
+    /// ⚠ Known limit: a COPY of a sheet that a partial run has calculated after the change and that was approved then is named by the NEXT partial run
+    /// (not before it), though its numbers are of after the change: <see cref="Ecr.Application.Calculations.NumbersSince"/> records sheets, not copies. To go on: an entry for each copy in that record of the run's
+    /// profile (no migration), and its reading here in place of <c>SheetCopyId IS NULL</c>.
+    /// Another one: where the template version changed during the year, the first month has the sheet of the former version, so the first run of a later month
+    /// does not find a common number there (<see cref="PartialRunInheritance"/>). To go on: pair the sheets and columns of the versions by their codes.
+    /// And one more: a month returned to work and calculated while a later month is still approved counts as calculated, though its common number was kept for the
+    /// approved one. To go on: record the kept numbers of the run by sheet.
+    /// </para>
+    /// <para>
     /// ⛔ The approval is sought by its key. No index holds the moment of the approval, so while the table was small the server read all approvals of the
     /// database again for each table of a document (600 times for 200 documents) rather than look one line up.
     /// </para>
@@ -405,7 +418,8 @@ internal static class StaleFormulaRegistries
                                        WHERE ev.DocumentId = x.DocumentId AND ev.PeriodKey = {period} AND ev.SheetDefId = ld.SheetDefId
                                          AND (ev.SheetCopyId = {table}.SheetCopyId OR (ev.SheetCopyId IS NULL AND {table}.SheetCopyId IS NULL))
                                          AND ev.At <= COALESCE(lr.FinishedAt, lr.StartedAt)
-                                       ORDER BY ev.At DESC, ev.Id DESC) = 2)) THEN 1
+                                       ORDER BY ev.At DESC, ev.Id DESC) = 2)
+                             AND CASE WHEN st.Status = 2 AND {FullCalculation.NotLeftBehindByFirst("lr", "st", at)} THEN 0 ELSE 1 END = 1) THEN 1
              ELSE 0 END = 1
         """;
 

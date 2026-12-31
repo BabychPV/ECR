@@ -148,9 +148,14 @@ public sealed class RoleValidityCalendar
             : [.. projects.Select(p => zoneOf.GetValueOrDefault(p, SiteZoneId)).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
     }
 
-    private DateOnly DateIn(string zoneId)
+    private DateOnly DateIn(string zoneId) => DateIn(zoneId, utcNow);
+
+    /// <summary>The day of a moment in a time zone; an unknown zone counts as UTC.</summary>
+    /// <param name="zoneId">Time zone (IANA).</param>
+    /// <param name="utc">Moment (UTC).</param>
+    internal static DateOnly DateIn(string zoneId, DateTime utc)
         => DateOnly.FromDateTime(
             SiteTimeZone.TryCreate(zoneId, out var zone)
-                ? TimeZoneInfo.ConvertTimeFromUtc(utcNow, zone.ToTimeZoneInfo())
-                : utcNow);
+                ? TimeZoneInfo.ConvertTimeFromUtc(DateTime.SpecifyKind(utc, DateTimeKind.Utc), zone.ToTimeZoneInfo())
+                : utc);
 }

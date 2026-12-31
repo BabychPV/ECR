@@ -164,13 +164,6 @@ public sealed class SimulationAwareAccessDecisionService(
         => inner.HoldStandInsAsync(profile, documentIds, ct);
 
     /// <inheritdoc />
-    public void NoteDocumentOwner(AccessProfile profile, long documentId, int projectId, int? ownerUserId)
-        => inner.NoteDocumentOwner(profile, documentId, projectId, ownerUserId);
-
-    /// <inheritdoc />
-    public StandInRight? StandInIn(AccessProfile profile, long documentId) => inner.StandInIn(profile, documentId);
-
-    /// <inheritdoc />
     public Task<IReadOnlyDictionary<long, StandInRight>> StandInDocumentsAsync(AccessProfile profile, CancellationToken ct)
         => inner.StandInDocumentsAsync(profile, ct);
 

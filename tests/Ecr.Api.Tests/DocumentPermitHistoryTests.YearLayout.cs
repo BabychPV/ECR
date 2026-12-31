@@ -211,7 +211,8 @@ public sealed partial class DocumentPermitHistoryTests
     /// колонкою дозволу (реєстр дозволів: A — увесь 2099, B — з 15.09.2099); рядок має дозвіл A; календар 1..12 відкритий;
     /// екземпляр вересня 209909 з тим самим рядком.
     /// </summary>
-    private async Task<YearScenario> ArrangeYearAsync()
+    /// <param name="yearLayout"><c>false</c> - an ordinary monthly template: its month columns are kept in their months only with <c>Collection:MonthColumnRouting</c>.</param>
+    private async Task<YearScenario> ArrangeYearAsync(bool yearLayout = true)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var doc = await builder.BuildAsync(
@@ -223,7 +224,11 @@ public sealed partial class DocumentPermitHistoryTests
         await using var db = builder.CreateContext();
 
         var template = await db.TemplateVersions.SingleAsync(v => v.Id == doc.TemplateVersionId).ConfigureAwait(false);
-        db.Entry(template).Property(v => v.Layout).CurrentValue = TemplateLayout.YearWithMonthColumns;
+        if (yearLayout)
+        {
+            db.Entry(template).Property(v => v.Layout).CurrentValue = TemplateLayout.YearWithMonthColumns;
+        }
+
         db.DocumentSheets.Add(new DocumentSheet(doc.DocumentId, doc.SheetDefId));
         for (var m = 1; m <= 12; m++)
         {

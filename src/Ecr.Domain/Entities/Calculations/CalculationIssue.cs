@@ -65,6 +65,13 @@ public sealed class CalculationIssue : Entity<long>
     /// </summary>
     public const string CompositionSumKind = "CompositionSum";
 
+    /// <summary>
+    /// F400: rows whose number was given although the owner of the rows it sums (a permit, a variant of a composition) is hidden, not chosen or
+    /// has no such row. One entry per table and cause: the cause (<see cref="StepCode"/>), the first row and how many rows
+    /// (<see cref="AffectedCount"/>).
+    /// </summary>
+    public const string RegistryNoteKind = "RegistryNote";
+
     /// <summary>Stands in <see cref="StepCode"/> of a <see cref="CompositionSumKind"/> for the compositions above the limit of a table.</summary>
     public const string OtherCompositions = "*";
 

@@ -78,6 +78,9 @@ namespace Ecr.Application.Ports;
 /// лишає свій код; колонки вже немає — <c>false</c> (невідомо).
 /// </param>
 /// <param name="PeriodKind">Name of the <c>PeriodKind</c> of the project (J17), filled by the list; <c>null</c> - not known.</param>
+/// <param name="InPlaceOfDisplayName">
+/// The owner of the document in whose place the author was working in it at that moment, filled by the list; <c>null</c> - in nobody's, or a recalculation.
+/// </param>
 public sealed record CellChangeView(
     DateTime ChangedAt,
     int PeriodKey,
@@ -111,7 +114,8 @@ public sealed record CellChangeView(
     Ecr.Domain.ValueObjects.LocalizedText? NewValueLabelL10n = null,
     [property: System.Text.Json.Serialization.JsonIgnore] long? TableInstanceId = null,
     bool RowAddedByUser = false,
-    string? PeriodKind = null);
+    string? PeriodKind = null,
+    string? InPlaceOfDisplayName = null);
 
 /// <summary>
 /// ✎ AC-8: колонка, яку змінювали в документі у вікні, — варіант фільтра «Column» (незалежно від завантажених сторінок

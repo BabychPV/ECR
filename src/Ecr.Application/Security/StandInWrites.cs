@@ -5,15 +5,25 @@ namespace Ecr.Application.Security;
 /// <summary>F384: the one way to write into a document as a person, and what the entry of a person in place of the owner gives there.</summary>
 public static class StandInWrites
 {
-    /// <summary>The owner in whose place the person acts in the document, for the journal of the sheet; <c>null</c> - nobody's.</summary>
-    /// <param name="access">Access decisions, the ones by which the person saw the document.</param>
-    /// <param name="profile">Rights of the person.</param>
+    /// <summary>
+    /// The owner in whose place the person does something in the document, for the journal; <c>null</c> - in nobody's. Who may do it by own rights alone does it
+    /// in their own name, also while there is an entry.
+    /// </summary>
+    /// <param name="access">Access decisions.</param>
+    /// <param name="profile">Rights the action was allowed by.</param>
     /// <param name="documentId">Document.</param>
-    public static int? OwnerInWhosePlace(this IAccessDecisionService access, AccessProfile profile, long documentId)
+    /// <param name="mayAlone">The question that allowed the action, for the profile given to it; asked before the action changes anything.</param>
+    public static async Task<int?> OwnerInWhosePlaceAsync(
+        this IAccessDecisionService access, AccessProfile profile, long documentId, Func<AccessProfile, Task<bool>> mayAlone)
     {
         ArgumentNullException.ThrowIfNull(access);
+        ArgumentNullException.ThrowIfNull(profile);
+        ArgumentNullException.ThrowIfNull(mayAlone);
 
-        return access.StandInIn(profile, documentId)?.OwnerUserId;
+        return profile.FirstStandInFor(documentId, out var right) && right is not null
+               && !await mayAlone(profile.WithoutStandIns()).ConfigureAwait(false)
+            ? right.OwnerUserId
+            : null;
     }
 
     /// <summary>
@@ -27,7 +37,7 @@ public static class StandInWrites
         ArgumentNullException.ThrowIfNull(access);
         ArgumentNullException.ThrowIfNull(profile);
 
-        return access.StandInIn(profile, documentId) is { } right ? profile.WithChoiceOf(right.Owner) : profile;
+        return profile.FirstStandInFor(documentId, out var right) && right is not null ? profile.WithChoiceOf(right.Owner) : profile;
     }
 
     /// <summary><see cref="ForChoosingIn"/> for a caller that has not asked yet whether the person sees the document; that stays with the caller.</summary>

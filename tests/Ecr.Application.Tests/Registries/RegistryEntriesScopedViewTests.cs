@@ -318,6 +318,46 @@ public sealed class RegistryEntriesScopedViewTests
         Assert.Equal([RegistryId + 2], asked);
     }
 
+    /// <summary>The list of a group in place of the owner of the document: what the owner may not see there is not in it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Requirement", "F384")]
+    public async Task A_group_in_place_of_the_owner_lists_what_the_owner_may_choose(bool window)
+    {
+        const string Group = "PRMG_SCOPED";
+        const int Owner = 55;
+        var definition = new RegistryDef(
+            EcrCode.Create(Group), new LocalizedText(new Dictionary<string, string> { ["en"] = Group }), isTemporal: true);
+        typeof(Entity<int>).GetProperty("Id")!.SetValue(definition, RegistryId + 1);
+        _registries.FindDefinitionAsync(Group, Arg.Any<CancellationToken>()).Returns(definition);
+
+        AccessBuilder In(int user) => new() { UserId = user, OwnerScopedProjects = new HashSet<int> { ProjectId } };
+        var owner = In(Owner).Grant(ResourceKind.Project, ProjectId, GrantLevel.Submit).Permission("Registry.View")
+            .Deny(ResourceKind.Registry, RegistryId).Build();
+        var person = In(UserId).Build().WithStandIns(
+            [new StandInRight(1, "v1", ProjectId, Owner, DocumentIds: null, MayApprove: false, new DateOnly(2027, 1, 15), owner)]);
+        _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>()).Returns(person);
+        _access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<AccessProfile>().SeesDocument(ProjectId, Owner, DocumentId)
+                ? EditDecision.Allow()
+                : EditDecision.Deny(EditDenyReason.NoGrant));
+        var groups = new FakePermitGroupResolver();
+        groups.WithGroup(RegistryId + 1, [RegistryId, RegistryId + 2]);
+        var store = Substitute.For<IPermitGroupStore>();
+        IReadOnlyCollection<int>? asked = null;
+        store.GetDataRevisionsAsync(Arg.Do<IReadOnlyCollection<int>>(ids => asked = ids), Arg.Any<CancellationToken>())
+            .ReturnsForAnyArgs(new Dictionary<int, int>());
+        var handler = new GetRegistryEntriesHandler(
+            _registries, new RegistryResolver(), _cache, _access, _user, _documents, _periods, store, groups);
+
+        await handler.HandleAsync(
+            Group, new DateOnly(2026, 9, 30), null, window ? DocumentId : null, null, default, window ? null : DocumentId);
+
+        Assert.Equal([RegistryId + 2], asked);
+    }
+
     /// <summary>Роль на проєкт не дає записів через документ, якого читач не бачить (режим власника, чужий документ).</summary>
     /// <remarks>Мутація: без <c>RequireVisibleAsync</c> — червоне (записи віддано).</remarks>
     [Fact]
