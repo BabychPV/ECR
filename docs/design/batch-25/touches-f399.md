@@ -19,7 +19,7 @@ Base `17dc7298`. "Read" = seen in the code, not run. Nothing here was measured.
 
 **Months.** Every branch has `_PeriodKey`. A permit has none: it is in force from..to. The new bases must say what stands in `_PeriodKey` (design, "Time").
 
-**Rights.** View/Edit/Publish/PreviewData of `ReportDataset.*`. A preview goes past the rights on documents and is written to the security journal with a mandatory project; permits and registries belong to no project. The right to read them has its own permissions (`Registry.View`, `GasComposition.View`): see design, "Rights".
+**Rights.** View/Edit/Publish/PreviewData of `ReportDataset.*`. A preview asks for a project and is written to the security journal; permits and registries belong to no project. The right to read them has its own permissions (`Registry.View`, `GasComposition.View`): see design, "Rights".
 
 **Interface.** `features/reportDatasets/*`: AddSourceModal, SourceTablePicker, SourcesPanel, JoinsModal, MappingMatrix, SourceFilterModal, SourceTimeline, CheckResult, PublishDatasetDialog, DatasetPreviewPanel, CoverageCard; tablet and phone widths.
 
