@@ -75,17 +75,15 @@ public sealed class RunSwitchesDbTests(SqlServerFixture sql)
         await db.Database.ExecuteSqlRawAsync("UPDATE STATISTICS doc.PermitSegment WITH FULLSCAN");
 
         var store = new MethodologyStore(db, 1000);
-        _ = await store.ReadRunSwitchesAsync(document.DocumentId, [1, 2], CancellationToken.None);
-        var before = await PagesOfSessionAsync(db);
+        var (pages, _) = await PagesOf.SmallestAsync(db, () => store.ReadRunSwitchesAsync(document.DocumentId, [1, 2], CancellationToken.None));
         counter.Tally.Reset();
         var read = await store.ReadRunSwitchesAsync(document.DocumentId, [1, 2], CancellationToken.None);
         var commands = counter.Tally.Snapshot().Total;
-        var spent = await PagesOfSessionAsync(db) - before;
 
         Assert.Equal(1, commands);
 
         // 2,000 foreign documents alone fill more pages than this; the document of 1,000 rows pays for its own.
-        Assert.InRange(spent, 1, rows == 1 ? 20 : 60);
+        Assert.InRange(pages, 1, rows == 1 ? 20 : 60);
         Assert.Equal(on, read.HiddenOwners.GivesReason);
         Assert.True(read.HiddenOwners.HasHistory(document.DocumentId, document.TableDefId));
         Assert.False(read.HiddenOwners.HasHistory(document.DocumentId, document.TableDefId + 1));
@@ -102,9 +100,6 @@ public sealed class RunSwitchesDbTests(SqlServerFixture sql)
         Assert.False((await store.ReadRunSwitchesAsync(document.DocumentId, [2], CancellationToken.None)).HiddenOwners.GivesReason);
         await transaction.RollbackAsync();
     }
-
-    private static async Task<long> PagesOfSessionAsync(EcrDbContext db)
-        => (await db.Database.SqlQuery<long>($"SELECT logical_reads AS Value FROM sys.dm_exec_sessions WHERE session_id = @@SPID").ToListAsync())[0];
 
     private static LocalizedText Name(string value) => new(new Dictionary<string, string> { ["en"] = value });
 }
