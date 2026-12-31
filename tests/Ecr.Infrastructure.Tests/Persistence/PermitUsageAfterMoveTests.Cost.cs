@@ -446,6 +446,8 @@ public sealed partial class PermitUsageAfterMoveTests
             Assert.Equal(documents, DocumentsOf((await new PermitStore(db).FindPlacesAsync([w.Before, w.After, .. w.Unused], projects, none)).Places, w.Before)));
         yield return ("places of a type", 9, async db =>
             Assert.Equal(documents, DocumentsOf((await new PermitStore(db).FindTypePlacesAsync([w.RegistryId], projects, none)).Places, w.RegistryId)));
+        yield return ("references of permits", 10, async db =>
+            Assert.NotEqual(0, (await new RegistryStore(db).CountReferencesByEntryAsync([w.Before, w.After, .. w.Unused], none))[w.Before].Cells));
         yield return ("documents of an entry", 4, async db =>
             Assert.Equal(documents, (await new RegistryStore(db).FindEntryDocumentsAsync(w.Before, projects, 50, none)).Total));
         yield return ("parts of a row", 1, async db =>

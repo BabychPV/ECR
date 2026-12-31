@@ -60,20 +60,40 @@ internal static class PermitHistoryUsage
                 [tableDefId], ct).ConfigureAwait(false))!
             .Select(p => p.TableDefId).Distinct()];
 
-    /// <summary>
-    /// The columns step by step: the same codes in the other versions, then what they were renamed from, until nothing new is found.
-    /// <paramref name="columns"/> is the question for the ids of the columns, <c>@asked</c> in it is <paramref name="ids"/>.
-    /// </summary>
+    /// <summary>How many segments of the history name each of the entries, of rows and of header fields; an entry without any is not in the answer.</summary>
+    public static Task<List<ArchivedEntryUsage.EntryCount>> CountSegmentsAsync(EcrDbContext db, IReadOnlyCollection<long> entryIds, CancellationToken ct)
+        => db.Database
+            .SqlQuery<ArchivedEntryUsage.EntryCount>(FormattableStringFactory.Create(
+                $"""
+                {AskedIds}
+                SELECT CAST(s.RegistryEntryId AS bigint) AS EntryId, COUNT(*) AS Places
+                  FROM doc.PermitSegment AS s
+                 WHERE s.RegistryEntryId IN (SELECT q.Id FROM @asked AS q)
+                 GROUP BY s.RegistryEntryId
+                OPTION (RECOMPILE);
+                """,
+                JsonSerializer.Serialize(entryIds)))
+            .ToListAsync(ct);
+
+    /// <summary>The ids of the parameter {0} as <c>@asked</c>, for a statement with RECOMPILE after it.</summary>
     /// <remarks>
     /// RECOMPILE tells the server how many ids there are. From JSON it guesses 50, and for the 2 500 permits of a type it sought the index of the history once for
     /// each: 5 000 to 7 500 pages, where the whole history had 110. A few ids still go by the index.
     /// </remarks>
+    private const string AskedIds = """
+        DECLARE @asked TABLE (Id int NOT NULL);
+        INSERT @asked (Id) SELECT DISTINCT CAST(j.[value] AS int) FROM OPENJSON({0}) AS j;
+        """;
+
+    /// <summary>
+    /// The columns step by step: the same codes in the other versions, then what they were renamed from, until nothing new is found.
+    /// <paramref name="columns"/> is the question for the ids of the columns, <c>@asked</c> in it is <paramref name="ids"/>.
+    /// </summary>
     private static async Task<string> PairsAsync(EcrDbContext db, string columns, IReadOnlyCollection<long> ids, CancellationToken ct)
         => JsonSerializer.Serialize(await db.Database
             .SqlQuery<ColumnTable>(FormattableStringFactory.Create(
                 $$"""
-                DECLARE @asked TABLE (Id int NOT NULL);
-                INSERT @asked (Id) SELECT DISTINCT CAST(j.[value] AS int) FROM OPENJSON({0}) AS j;
+                {{AskedIds}}
                 DECLARE @linked TABLE (SourceId int NOT NULL, Id int NOT NULL, Step int NOT NULL, PRIMARY KEY (SourceId, Id));
                 INSERT @linked (SourceId, Id, Step) SELECT c.Id, c.Id, 0 FROM ({{columns}}) AS c(Id) OPTION (RECOMPILE);
                 DECLARE @added int = @@ROWCOUNT, @step int = 0;
