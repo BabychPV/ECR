@@ -122,6 +122,25 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
     }
 
     /// <summary>
+    /// F419: a run that kept a number vouches for the month since the approval, and that alone is no reason to calculate it again: the next run would keep the
+    /// number too, so the night would never end. A run that took a sheet over from an older one is another matter.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [Trait("Requirement", "F419")]
+    public void A_run_that_kept_a_number_has_calculated_the_month_by_itself(bool kept, bool byItself)
+    {
+        var startedAt = new DateTime(2026, 2, 1, 13, 0, 0, DateTimeKind.Utc);
+        var profile = new Application.Calculations.ModuleProfile();
+        profile.RecordInputsScope(Application.Calculations.ModuleProfile.DocumentInputsScope);
+        profile.RecordKeptNumbers(kept ? startedAt : null);
+
+        Assert.Equal(byItself, FullCalculation.ByItself(startedAt, startedAt.AddHours(-3), profile.ToJson()));
+        Assert.True(FullCalculation.ByItself(startedAt, startedAt, profile.ToJson()));
+    }
+
+    /// <summary>
     /// F419: January is calculated while May is approved, and the number they share is kept: the run vouches for the month since that approval, and the month is
     /// named with the registry. Both cost the same few pages whatever the other documents of the month have.
     /// </summary>
