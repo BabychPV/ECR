@@ -21,7 +21,7 @@ import {
   type GasSumCheck,
   type GasVersion,
 } from './api';
-import { isChangedMeanwhile, mergeTyped, useRereadStream } from './changedMeanwhile';
+import { isChangedMeanwhile, mergeTyped, useCloseIfGone, useRereadStream } from './changedMeanwhile';
 import { componentName } from './componentNames';
 import { rounded, sumText } from './sumText';
 
@@ -163,6 +163,7 @@ function Editor({ streamId, target, components, sumCheck, onClose, onSaved }: Pr
   const [opened, setOpened] = useState(target.kind === 'edit' ? target.version : undefined);
   const [storedNow, setStoredNow] = useState<readonly string[]>([]);
   const reread = useRereadStream();
+  const closeIfGone = useCloseIfGone();
 
   const previousValues = useMemo(
     () => new Map((previous?.components ?? []).map((c) => [c.code, c.molPct] as const)),
@@ -202,7 +203,7 @@ function Editor({ streamId, target, components, sumCheck, onClose, onSaved }: Pr
     onSuccess: onSaved,
     onError: async (error) => {
       showApiError(error);
-      if (opened === undefined || !isChangedMeanwhile(error)) return;
+      if (closeIfGone(error, onClose) || opened === undefined || !isChangedMeanwhile(error)) return;
       const now = (await reread(streamId))?.cases.flatMap((c) => c.versions).find((v) => v.id === opened.id);
       if (now === undefined) return;
       const theirs = fieldsOf(now);

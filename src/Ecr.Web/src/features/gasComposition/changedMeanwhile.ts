@@ -8,6 +8,22 @@ export function isChangedMeanwhile(error: unknown): boolean {
   return error instanceof EcrApiError && error.problem.status === 409 && error.problem.errorCode === 'ECR-REG-4093';
 }
 
+/** Someone else deleted the stream, case or composition while it was open here (F418). */
+function isGone(error: unknown): boolean {
+  return error instanceof EcrApiError && error.problem.status === 404 && error.problem.errorCode === 'ECR-REG-0404';
+}
+
+/** `true` — the record is deleted (the message says so): the form is closed and the list is read again, so the page no longer offers it. */
+export function useCloseIfGone(): (error: unknown, close: () => void) => boolean {
+  const queryClient = useQueryClient();
+  return (error, close) => {
+    if (!isGone(error)) return false;
+    close();
+    void queryClient.invalidateQueries({ queryKey: queryKeys.gasComposition.all() });
+    return true;
+  };
+}
+
 /** Reads the stream again for everything on the page; `null` — it could not be read, so what is on the screen stays as it was. */
 export function useRereadStream(): (id: number) => Promise<GasStreamDetail | null> {
   const queryClient = useQueryClient();

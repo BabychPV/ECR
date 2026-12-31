@@ -57,11 +57,11 @@ afterEach(() => {
 
 const Check: GasSumCheck = { registryCode: 'CASES', ruleCode: 'PARTS_SUM', tolerance: '0.5', lowSumBelow: '90' };
 
-function show(target: VersionEditorTarget, onSaved = vi.fn(), sumCheck: GasSumCheck = Check): ReturnType<typeof vi.fn> {
+function show(target: VersionEditorTarget, onSaved = vi.fn(), sumCheck: GasSumCheck = Check, onClose = vi.fn(), client = new QueryClient()): ReturnType<typeof vi.fn> {
   render(
     <MantineProvider theme={testTheme}>
-      <QueryClientProvider client={new QueryClient()}>
-        <VersionEditorModal streamId={5} target={target} components={Components} sumCheck={sumCheck} onClose={vi.fn()} onSaved={onSaved} />
+      <QueryClientProvider client={client}>
+        <VersionEditorModal streamId={5} target={target} components={Components} sumCheck={sumCheck} onClose={onClose} onSaved={onSaved} />
       </QueryClientProvider>
     </MantineProvider>,
   );
@@ -244,6 +244,31 @@ describe('D-610: редактор версії складу газу', () => {
     await waitFor(() => expect(onSaved).toHaveBeenCalled());
     expect(sent.map((body) => body['baseVersion'])).toEqual(['v1', 'v2']);
     expect(sent[1]).toMatchObject({ temperatureC: '25' });
+  });
+
+  // F418. ⛔ Proof: without `closeIfGone` the form stays open on a version that is not there and the list is not read again.
+  it('deleted by someone else meanwhile: the form closes and everything read before is read again', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ title: 'Gone', status: 404, errorCode: 'ECR-REG-0404', messageKey: 'err.ECR-REG-0404.gasCompositionVersion', correlationId: 'c' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+    const client = new QueryClient();
+    client.setQueryData(['gasComposition', 'streams'], { streams: [] });
+    client.setQueryData(['gasComposition', 'stream', 5], { id: 5, cases: [] });
+    const onClose = vi.fn();
+    const onSaved = show({ kind: 'edit', caseName: 'SOR', version: version(7, '2022-01-01', null, [['Methane', '100']]), previous: undefined, readOnly: false }, vi.fn(), Check, onClose, client);
+
+    fireEvent.click(saveButton());
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1));
+    expect(client.getQueryState(['gasComposition', 'streams'])?.isInvalidated).toBe(true);
+    expect(client.getQueryState(['gasComposition', 'stream', 5])?.isInvalidated).toBe(true);
+    expect(onSaved).not.toHaveBeenCalled();
   });
 
   it('замкнена версія — лише перегляд: поля незмінні, кнопки збереження немає', () => {

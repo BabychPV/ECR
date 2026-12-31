@@ -121,6 +121,27 @@ describe('D-610: шторка потоку', () => {
     expect(onChanged).not.toHaveBeenCalled();
   });
 
+  // F418. ⛔ Proof: without `closeIfGone` in the two `onError` the dialog stays open on what is not there.
+  it.each(['deleteVersion', 'renameCase'])('%s of what someone else deleted: the dialog closes', async (action) => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn(async () =>
+        new Response(JSON.stringify({ title: 'Gone', status: 404, errorCode: 'ECR-REG-0404', messageKey: 'err.ECR-REG-0404.gasCompositionVersion', correlationId: 'c' }), {
+          status: 404,
+          headers: { 'Content-Type': 'application/json' },
+        }),
+      ),
+    );
+    const onChanged = show(stream([version(2, '2026-03-01', null)]));
+    fireEvent.click(screen.getByRole('button', { name: Catalog[`gasComposition.${action}`]! }));
+    const dialog = await screen.findByRole('dialog');
+    if (action === 'renameCase') fireEvent.change(within(dialog).getByRole('textbox'), { target: { value: 'Other' } });
+    fireEvent.click(within(dialog).getByRole('button', { name: Catalog[action === 'renameCase' ? 'gasComposition.editor.save' : 'common.delete']! }));
+
+    await waitFor(() => expect(screen.queryByRole('dialog')).toBeNull());
+    expect(onChanged).not.toHaveBeenCalled();
+  });
+
   it('a version off 100 % carries its mark after saving, also in a closed month, where nothing can be changed', () => {
     const off = { ...version(1, '2022-01-01', '2026-03-01', [{ period: '2025-03', reason: 'approved' }]), sum: '95' };
     show(stream([off, version(2, '2026-03-01', null)]));

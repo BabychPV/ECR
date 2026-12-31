@@ -16,7 +16,7 @@ import {
   type GasStreamDetail,
   type GasStreamListItem,
 } from '@/features/gasComposition/api';
-import { isChangedMeanwhile, useRereadStream } from '@/features/gasComposition/changedMeanwhile';
+import { isChangedMeanwhile, useCloseIfGone, useRereadStream } from '@/features/gasComposition/changedMeanwhile';
 import { rounded, sumNotCheckedText } from '@/features/gasComposition/sumText';
 import { StreamFormModal } from '@/features/gasComposition/StreamFormModal';
 import { formatDateTime } from '@/shared/format';
@@ -150,6 +150,7 @@ export function GasCompositionPage(): JSX.Element {
   };
 
   const reread = useRereadStream();
+  const closeIfGone = useCloseIfGone();
   const remove = useMutation({
     mutationFn: (stream: GasStreamDetail) => deleteStream(stream.id, stream.contentVersion),
     onSuccess: async (result) => {
@@ -163,7 +164,7 @@ export function GasCompositionPage(): JSX.Element {
     },
     onError: async (error, stream) => {
       showApiError(error);
-      if (!isChangedMeanwhile(error)) return;
+      if (closeIfGone(error, () => setDeleting(null)) || !isChangedMeanwhile(error)) return;
       // Deleting is asked again from the values stored now.
       setDeleting(null);
       await reread(stream.id);

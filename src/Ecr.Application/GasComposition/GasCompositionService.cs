@@ -554,7 +554,8 @@ public sealed partial class GasCompositionService(
                 var timeline = versions.Where(v => SameCase(v.CaseName, request.From)).ToList();
                 if (timeline.Count == 0)
                 {
-                    throw StreamNotFound(streamEntryId);
+                    // The stream may still be there: only the case is gone.
+                    throw NotFound(VersionNotFoundKey, $"Case '{request.From}' does not exist in stream {streamEntryId}.", streamEntryId);
                 }
 
                 if (string.Equals(timeline[0].CaseName, to, StringComparison.Ordinal))

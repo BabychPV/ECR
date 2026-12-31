@@ -20,7 +20,7 @@ import {
   type GasSumCheck,
   type GasVersion,
 } from './api';
-import { isChangedMeanwhile, useRereadStream } from './changedMeanwhile';
+import { isChangedMeanwhile, useCloseIfGone, useRereadStream } from './changedMeanwhile';
 import { rounded, sumText } from './sumText';
 import { VersionEditorModal, type VersionEditorTarget } from './VersionEditorModal';
 
@@ -59,6 +59,7 @@ export default function StreamDetailBody({ stream, components, sumCheck, onChang
   const [newName, setNewName] = useState('');
 
   const reread = useRereadStream();
+  const closeIfGone = useCloseIfGone();
 
   const remove = useMutation({
     mutationFn: (version: GasVersion) => deleteVersion(version.id, version.version),
@@ -68,7 +69,7 @@ export default function StreamDetailBody({ stream, components, sumCheck, onChang
     },
     onError: async (error) => {
       showApiError(error);
-      if (!isChangedMeanwhile(error)) return;
+      if (closeIfGone(error, () => setDeleting(null)) || !isChangedMeanwhile(error)) return;
       // Deleting is asked again from the values stored now.
       setDeleting(null);
       await reread(stream.id);
@@ -83,7 +84,7 @@ export default function StreamDetailBody({ stream, components, sumCheck, onChang
     },
     onError: async (error) => {
       showApiError(error);
-      if (!isChangedMeanwhile(error)) return;
+      if (closeIfGone(error, () => setRenaming(null)) || !isChangedMeanwhile(error)) return;
       // The new name stays; the case it belongs to is the one stored now.
       const now = (await reread(stream.id))?.cases.find((c) => c.name === renaming?.name);
       setRenaming((shown) => (shown === null ? null : (now ?? null)));

@@ -4,7 +4,7 @@ import { useMutation } from '@tanstack/react-query';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { t } from '@/shared/i18n';
 import { showApiError } from '@/shared/ui/notify';
-import { isChangedMeanwhile, mergeTyped, useRereadStream } from './changedMeanwhile';
+import { isChangedMeanwhile, mergeTyped, useCloseIfGone, useRereadStream } from './changedMeanwhile';
 import { createStream, streamNumber, updateStream, type GasChangeResult, type GasStreamDetail } from './api';
 
 interface Props {
@@ -64,6 +64,7 @@ function Form({ target, onClose, onSaved }: Props & { readonly target: GasStream
   const [existing, setExisting] = useState(target === 'new' ? undefined : target);
   const [storedNow, setStoredNow] = useState<readonly string[]>([]);
   const reread = useRereadStream();
+  const closeIfGone = useCloseIfGone();
   const [name, setName] = useState(existing?.name ?? '');
   const [number, setNumber] = useState(streamNumber(existing?.number) ?? '');
   const [onshore, setOnshore] = useState(existing?.isOnshore ?? true);
@@ -92,6 +93,7 @@ function Form({ target, onClose, onSaved }: Props & { readonly target: GasStream
     onSuccess: onSaved,
     onError: async (error) => {
       showApiError(error);
+      if (closeIfGone(error, onClose)) return;
       const now = existing !== undefined && isChangedMeanwhile(error) ? await reread(existing.id) : null;
       if (existing === undefined || now === null) return;
       const theirs = fieldsOf(now);
