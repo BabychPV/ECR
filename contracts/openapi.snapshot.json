@@ -6411,7 +6411,7 @@
             ]
           },
           "reason": {
-            "description": "One of CatalogueUseReasons; `null` - it can be used.",
+            "description": "One of CatalogueUseReasons: why not yet, or what to mind when it is used; `null` - nothing to say.",
             "type": [
               "null",
               "string"

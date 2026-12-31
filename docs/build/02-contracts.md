@@ -9434,7 +9434,9 @@ reopened, or a person leaves the approved one.
   with `perSubstance = false` has one value for the row and must not be added over substances.
 - Use today: `script` and `dataset` are `{ state, insert, reason }`. `state` is `yes`, `join` (a dataset adds its columns to a source) or `notYet` with a `reason`:
   `noReader` (no function reads this kind by its address yet: a permit is read by `registryCode` with the functions of registries), `codeNotSingle` (its template
-  has several tables with this code), `noInput` (a PI calculation without a column of the source). `insert` is text that compiles today: `rows from T.TABLE;`,
+  has several tables with this code), `noInput` (a PI calculation without a column of the source
+  that is neither a key nor a text), `eventEnd` (rows of the calculation are events: `period.End` is 00:00 of the last day, its events would be missed). `yes` has the
+  reason `newestOfAnyKey` for PI: without pairs of a key column and its value `STREAMVALUE` reads the newest row of any object. `insert` is text that compiles today: `rows from T.TABLE;`,
   `REGCOUNT("R", true)`, `STREAMVALUE("P", "COLUMN", period.End)`.
 - PI: `grain` is `piEvent`, `piDay` or `piMonth`; `isKey` - a key column of the row; `unitCode` - only of results, when one methodology calculates all rows,
   otherwise `null` = not known. `code` is the column of the report view (datasets); `role` is `input`, `result`, `permit` or `service`; `sourceName` is the name

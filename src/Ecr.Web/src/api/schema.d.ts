@@ -45868,7 +45868,7 @@ export interface components {
         CatalogueUseDto: {
             /** @description Text that compiles today; `null` - nothing to insert. */
             insert: null | string;
-            /** @description One of CatalogueUseReasons; `null` - it can be used. */
+            /** @description One of CatalogueUseReasons: why not yet, or what to mind when it is used; `null` - nothing to say. */
             reason: null | string;
             /** @description One of CatalogueUses. */
             state: string;
