@@ -61,7 +61,7 @@ public sealed partial class ReportDatasetsApiTests
 
         // The view of such a source cannot be built yet: the publication says so and leaves the draft.
         var publish = await client.PostAsJsonAsync(
-            At(id, "publish"), new { rowVersion = created.GetProperty("rowVersion").GetString(), reason = "first" }).ConfigureAwait(true);
+            At(id, "draft/publish"), new { rowVersion = created.GetProperty("rowVersion").GetString(), reason = "first" }).ConfigureAwait(true);
         Assert.Contains("rds.check.baseNotBuilt", await RefusedAsync(publish).ConfigureAwait(true), StringComparison.Ordinal);
     }
 
