@@ -61,8 +61,11 @@ public static class CatalogueGrains
     /// <summary>A month of a PI calculation.</summary>
     public const string PiMonth = "piMonth";
 
-    /// <summary>A result of a methodology for one row of a document.</summary>
+    /// <summary>One row of the calculation: every result has one value in it.</summary>
     public const string MethodologyResult = "result";
+
+    /// <summary>One substance of one row of the calculation: a result with a single value for the row must not be added over substances.</summary>
+    public const string SubstanceResult = "substanceResult";
 }
 
 /// <summary>How a thing is bound to time.</summary>
@@ -144,9 +147,10 @@ public sealed record CataloguePageDto(
 /// </param>
 /// <param name="Role">Of a PI calculation: <c>input</c> (a column of the source), <c>result</c> (of the methodology), <c>permit</c> or <c>service</c>; <c>null</c> for other things.</param>
 /// <param name="SourceName">Of a PI calculation: the name in the source, in the methodology or in the permit. A script reads an <c>input</c> by this name, a dataset reads any of them by the code.</param>
+/// <param name="PerSubstance">A result of a methodology: <c>true</c> - one value for each substance of the row, <c>false</c> - one for the row; <c>null</c> for other things.</param>
 public sealed record CatalogueFieldDto(
     string Code, CatalogueNames Names, string DataType, string? UnitCode, bool IsKey, byte? MonthNumber, string? LinksTo, string? Role,
-    string? SourceName);
+    string? SourceName, bool? PerSubstance);
 
 /// <summary>Where a field of a PI calculation comes from. Only an input is there for a script.</summary>
 public static class CatalogueFieldRoles

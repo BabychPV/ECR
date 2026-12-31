@@ -6202,6 +6202,13 @@
             "$ref": "#/components/schemas/CatalogueNames",
             "description": "Names."
           },
+          "perSubstance": {
+            "description": "A result of a methodology: `true` - one value for each substance of the row, `false` - one for the row; `null` for other things.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "role": {
             "description": "Of a PI calculation: `input` (a column of the source), `result` (of the methodology), `permit` or `service`; `null` for other things.",
             "type": [
@@ -6233,7 +6240,8 @@
           "monthNumber",
           "linksTo",
           "role",
-          "sourceName"
+          "sourceName",
+          "perSubstance"
         ],
         "type": "object"
       },

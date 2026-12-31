@@ -75,7 +75,7 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
             {
                 read[entry].Fields.Add(new CatalogueFieldDto(
                     column.Code, CatalogueNames.Of(column.HeaderL10n, column.Code), column.DataType.ToString(), Unit(column.UnitId),
-                    column.IsBusinessKey, column.IsMonthColumn ? column.MonthNumber : null, to, null, null));
+                    column.IsBusinessKey, column.IsMonthColumn ? column.MonthNumber : null, to, null, null, null));
                 if (to is not null)
                 {
                     read[entry].Links.Add(new CatalogueLinkDto(to, false, column.Code));
@@ -98,7 +98,7 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
             foreach (var entry in registries[field.RegistryDefId])
             {
                 read[entry].Fields.Add(new CatalogueFieldDto(
-                    field.Code, CatalogueNames.Of(field.NameL10n, field.Code), field.DataType.ToString(), Unit(field.UnitId), field.IsKey, null, to, null, null));
+                    field.Code, CatalogueNames.Of(field.NameL10n, field.Code), field.DataType.ToString(), Unit(field.UnitId), field.IsKey, null, to, null, null, null));
                 if (to is not null)
                 {
                     read[entry].Links.Add(new CatalogueLinkDto(to, false, field.Code));
@@ -125,14 +125,15 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
         foreach (var output in await db.MethodologyOutputs.AsNoTracking()
                      .Where(o => versionIds.Contains(o.MethodologyVersionId))
                      .OrderBy(o => o.MethodologyVersionId).ThenBy(o => o.Ordinal).ThenBy(o => o.Id)
-                     .Select(o => new { o.MethodologyVersionId, o.Code, o.UnitId })
+                     .Select(o => new { o.MethodologyVersionId, o.Code, o.UnitId, o.IsPerSubstance })
                      .ToListAsync(ct).ConfigureAwait(false))
         {
             resultUnits[(output.MethodologyVersionId, output.Code.ToUpperInvariant())] = Unit(output.UnitId);
             foreach (var entry in versions[output.MethodologyVersionId])
             {
                 read[entry].Fields.Add(new CatalogueFieldDto(
-                    output.Code, CatalogueNames.Of(null, output.Code), nameof(CellDataType.Decimal), Unit(output.UnitId), false, null, null, null, null));
+                    output.Code, CatalogueNames.Of(null, output.Code), nameof(CellDataType.Decimal), Unit(output.UnitId), false, null, null, null, null,
+                    output.IsPerSubstance));
             }
         }
 
@@ -158,7 +159,7 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
             foreach (var entry in calculations[column.CalcSubjectId])
             {
                 read[entry].Fields.Add(new CatalogueFieldDto(
-                    column.ColumnName, CatalogueNames.Of(null, column.ColumnName), column.DataType, unit, isKey, null, null, role, column.SourceName));
+                    column.ColumnName, CatalogueNames.Of(null, column.ColumnName), column.DataType, unit, isKey, null, null, role, column.SourceName, null));
             }
         }
 
@@ -212,11 +213,12 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
                            && !published.Any(n => n.TemplateId == version.TemplateId
                                                   && (n.PublishedAt > version.PublishedAt || (n.PublishedAt == version.PublishedAt && n.Id > version.Id)))
                      orderby table.Id
-                     select new { table.Id, table.Code, table.NameL10n, Sheet = sheet.Code, Template = template.Code, Owner = template.NameL10n })
+                     select new { table.Id, table.Code, table.NameL10n, table.LayoutKind, Sheet = sheet.Code, Template = template.Code, Owner = template.NameL10n })
                      .ConfigureAwait(false))
         {
             Add($"template/{t.Template}/{t.Sheet}/{t.Code}", CatalogueKinds.Table, t.Code, CatalogueNames.Of(t.NameL10n, t.Code),
-                CatalogueNames.Of(t.Owner, t.Template), CatalogueGrains.TableRow, CatalogueTimes.Month, t.Id);
+                CatalogueNames.Of(t.Owner, t.Template), CatalogueGrains.TableRow,
+                t.LayoutKind == TableLayoutKind.Static ? CatalogueTimes.None : CatalogueTimes.Month, t.Id);
         }
 
         var registries = await UpToLimitAsync(
@@ -296,11 +298,15 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
                                                   || (version.EffectiveFrom <= today && n.EffectiveFrom <= today && n.EffectiveFrom > version.EffectiveFrom)
                                                   || (version.EffectiveFrom > today && n.EffectiveFrom < version.EffectiveFrom)))
                      orderby version.Id
-                     select new { version.Id, version.MethodologyId, methodology.Code, methodology.NameL10n }).ConfigureAwait(false))
+                     select new
+                     {
+                         version.Id, version.MethodologyId, methodology.Code, methodology.NameL10n,
+                         PerSubstance = db.MethodologyOutputs.Any(o => o.MethodologyVersionId == version.Id && o.IsPerSubstance),
+                     }).ConfigureAwait(false))
         {
             live[m.MethodologyId] = m.Id;
             Add($"result/{m.Code}", CatalogueKinds.MethodologyResult, m.Code, CatalogueNames.Of(m.NameL10n, m.Code), null,
-                CatalogueGrains.MethodologyResult, CatalogueTimes.Month, m.Id);
+                m.PerSubstance ? CatalogueGrains.SubstanceResult : CatalogueGrains.MethodologyResult, CatalogueTimes.Month, m.Id);
         }
 
         return new Kept(new CatalogueIndex(entries, incomplete), byRegistry, calculations, live);

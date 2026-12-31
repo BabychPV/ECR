@@ -45792,6 +45792,8 @@ export interface components {
             monthNumber: null | number;
             /** @description Names. */
             names: components["schemas"]["CatalogueNames"];
+            /** @description A result of a methodology: `true` - one value for each substance of the row, `false` - one for the row; `null` for other things. */
+            perSubstance: null | boolean;
             /** @description Of a PI calculation: `input` (a column of the source), `result` (of the methodology), `permit` or `service`; `null` for other things. */
             role: null | string;
             /** @description Of a PI calculation: the name in the source, in the methodology or in the permit. A script reads an `input` by this name, a dataset reads any of them by the code. */

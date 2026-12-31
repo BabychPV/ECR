@@ -9419,7 +9419,7 @@ reopened, or a person leaves the approved one.
 - `GET /api/v1/catalogue?text=&kind=&cursor=&limit=` → `CataloguePageDto { items: [{ address, kind, code, names { en, ru, kz }, ownerNames, grain, time }], nextCursor,
   total, notShown, incomplete }`: by address, `limit` 1..500 (50 by default), otherwise `pageSizeOutOfRange`. An unknown `kind` is `422 catalogueKindUnknown`.
 - `POST /api/v1/catalogue/describe` `{ addresses }` (1..50, otherwise `422 catalogueAddressCount`) → for each address, in the order asked,
-  `{ address, found, item, fields: [{ code, names, dataType, unitCode, isKey, monthNumber, linksTo, role, sourceName }], links: [{ to, many, field }] }`.
+  `{ address, found, item, fields: [{ code, names, dataType, unitCode, isKey, monthNumber, linksTo, role, sourceName, perSubstance }], links: [{ to, many, field }] }`.
   `many` - following the link multiplies the rows.
 - Addresses by codes: `template/T/SHEET/TABLE`, `registry/R`, `permit/TYPE`, `permit/TYPE/TABLE`, `gas/flow`, `gas/variant`, `gas/component` (by the role of the
   registry, not by its code), `pi/CALCULATION`, `result/METHODOLOGY`. A registry behind a permit or a gas level is not shown a second time;
@@ -9428,6 +9428,9 @@ reopened, or a person leaves the approved one.
   inactive registry.
 - A table is of the last published version of its template. A result is of the version of the methodology in force today (UTC); with none in force, of the next
   one. `time = inForce` - read as of a date, also for a registry composed into a temporal one (`asOfRequired` of `GET /registries`).
+- `time` of a table is `none` when it does not depend on the period (layout `Static`), otherwise `month`.
+- Results: `grain = substanceResult` when at least one result is written for each substance, otherwise `result`; `perSubstance` says it of each result. A result
+  with `perSubstance = false` has one value for the row and must not be added over substances.
 - PI: `grain` is `piEvent`, `piDay` or `piMonth`; `isKey` - a key column of the row; `unitCode` - only of results, when one methodology calculates all rows,
   otherwise `null` = not known. `code` is the column of the report view (datasets); `role` is `input`, `result`, `permit` or `service`; `sourceName` is the name
   where the value comes from: `STREAMVALUE` reads an `input` by it and none of the others.

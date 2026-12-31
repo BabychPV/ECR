@@ -93,6 +93,79 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
         Assert.All(ofKind.GetProperty("items").EnumerateArray(), i => Assert.Equal("pi", i.GetProperty("kind").GetString()));
     }
 
+    /// <summary>Every kind says its unit, its key and its time as the definition has them.</summary>
+    [Fact]
+    public async Task Unit_key_and_time_of_every_kind_are_those_of_the_definition()
+    {
+        var kit = await MyPermitTasksApiTests.Kit.CreateAsync(sql).ConfigureAwait(true);
+        _ = await PermitTableAsync(kit).ConfigureAwait(true);
+        await using (var db = sql.CreateContext())
+        {
+            // A table that does not depend on the period, with a key.
+            var id = kit.Document.TableDefId;
+            await db.Database.ExecuteSqlAsync($"UPDATE cfg.TableDef SET LayoutKind = {(byte)TableLayoutKind.Static} WHERE Id = {id}").ConfigureAwait(true);
+            await db.Database.ExecuteSqlAsync(
+                $"UPDATE cfg.ColumnDef SET IsBusinessKey = 1 WHERE Id = (SELECT MIN(Id) FROM cfg.ColumnDef WHERE TableDefId = {id} AND IsDeleted = 0)").ConfigureAwait(true);
+        }
+
+        var table = await PublishedTableAsync(kit).ConfigureAwait(true);
+        var registry = (await RegistriesAsync(1).ConfigureAwait(true)).Single();
+        await GasAsync().ConfigureAwait(true);
+        var (_, single) = await CalculationAsync().ConfigureAwait(true);
+        var days = new List<string>();
+        int unit;
+        string unitCode;
+        await using (var db = sql.CreateContext())
+        {
+            (unit, unitCode) = await db.Units.OrderBy(u => u.Id).Select(u => new ValueTuple<int, string>(u.Id, u.Code)).FirstAsync().ConfigureAwait(true);
+            var code = registry["registry/".Length..];
+            var own = await db.RegistryDefs.Where(r => r.Code == code).Select(r => r.Id).SingleAsync().ConfigureAwait(true);
+            var limits = await db.PermitTypeTables.Where(t => t.Code == "LIMITS" && db.PermitTypeDefs.Any(p => p.Id == t.PermitTypeDefId && p.HeaderRegistryDefId == kit.Registry))
+                .Select(t => t.RegistryDefId).SingleAsync().ConfigureAwait(true);
+            foreach (var id in new[] { own, limits, kit.Registry })
+            {
+                var measured = new RegistryFieldDef(id, EcrCode.Create($"M{_tag}"), Text("Measured"), CellDataType.Decimal, 90);
+                measured.MarkKey(true);
+                measured.MeasureIn(unit);
+                db.RegistryFieldDefs.Add(measured);
+            }
+
+            var source = await db.CalcSubjects.Where(s => s.Code == "PI" + _tag).Select(s => s.DataSourceId).SingleAsync().ConfigureAwait(true);
+            foreach (var grain in new[] { CalcSubjectGrain.Day, CalcSubjectGrain.Month })
+            {
+                var subject = new CalcSubject($"PI{_tag}{grain}", "Rows", source, "SELECT 1", "EventNo;Part", null, null, grain);
+                db.CalcSubjects.Add(subject);
+                await db.SaveChangesAsync().ConfigureAwait(true);
+                db.CalcSubjectViewColumns.Add(new CalcSubjectViewColumn(subject.Id, 1, CalcSubjectViewColumnKind.Input, "Part", "PART", "Text", true));
+                days.Add($"pi/{subject.Code}");
+            }
+
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        var mixed = await MethodologyAsync("MIXED", (2024, "Y")).ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignInAsync(app, kit, AllRights).ConfigureAwait(true);
+        var described = await DescribeAsync(
+            client, table, registry, $"permit/{kit.TypeCode}", $"permit/{kit.TypeCode}/LIMITS", "gas/flow", days[0], days[1], single, $"result/{mixed}")
+            .ConfigureAwait(true);
+
+        Assert.Equal(
+            [("tableRow", "none"), ("entry", "none"), ("permit", "inForce"), ("permitTableRow", "inForce"), ("gasFlow", "inForce"), ("piDay", "month"),
+                ("piMonth", "month"), ("result", "month"), ("substanceResult", "month")],
+            described.Select(d => (d.GetProperty("item").GetProperty("grain").GetString()!, d.GetProperty("item").GetProperty("time").GetString()!)));
+        Assert.Contains(described[0].GetProperty("fields").EnumerateArray(), f => f.GetProperty("isKey").GetBoolean());
+        foreach (var d in described.Skip(1).Take(3))
+        {
+            var field = d.GetProperty("fields").EnumerateArray().Single(f => f.GetProperty("code").GetString() == $"M{_tag}");
+            Assert.Equal((true, unitCode), (field.GetProperty("isKey").GetBoolean(), field.GetProperty("unitCode").GetString()));
+        }
+
+        Assert.All(described.Skip(5).Take(2), d => Assert.True(Assert.Single(d.GetProperty("fields").EnumerateArray()).GetProperty("isKey").GetBoolean()));
+        Assert.Equal([false, true], described.Skip(7).Select(d => d.GetProperty("fields")[0].GetProperty("perSubstance").GetBoolean()));
+        Assert.All(described.Skip(7), d => Assert.Equal(unitCode, d.GetProperty("fields")[0].GetProperty("unitCode").GetString()));
+    }
+
     /// <summary>The version in force today; with none in force the next one, so that a new methodology is not missing without a word.</summary>
     [Fact]
     public async Task A_methodology_that_comes_into_force_later_is_described_by_its_next_version()
@@ -374,7 +447,9 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
         version.Publish(2, "test", new DateOnly(2025, 1, 1), testsPassed: true, now);
         db.MethodologyVersions.Add(version);
         await db.SaveChangesAsync().ConfigureAwait(false);
-        db.MethodologyOutputs.Add(new MethodologyOutput(version.Id, EcrCode.Create("Y"), unit, 1));
+        var forRow = new MethodologyOutput(version.Id, EcrCode.Create("Y"), unit, 1);
+        forRow.SetPerSubstance(false);
+        db.MethodologyOutputs.Add(forRow);
         var subject = new CalcSubject($"PI{_tag}", "Events", source.Id, "SELECT 1", "EventNo", null, methodology.Id, CalcSubjectGrain.Event);
         db.CalcSubjects.Add(subject);
         await db.SaveChangesAsync().ConfigureAwait(false);
