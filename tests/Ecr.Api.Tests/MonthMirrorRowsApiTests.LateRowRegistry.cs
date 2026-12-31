@@ -3,6 +3,8 @@ using System.Net;
 using System.Text.Json;
 using Ecr.Application.Calculations;
 using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -57,6 +59,67 @@ public sealed partial class MonthMirrorLateRowsTests
             {
                 await AddYearFormulaAsync(s, "YF", readsRegistry: true, monthFormula: false).ConfigureAwait(false);
                 await MayRecalculateAsync(s).ConfigureAwait(false);
+            });
+
+    /// <summary>
+    /// The first recalculation of January leaves the numbers it was approved with, and calculates those of the rows added later. January stays marked exactly
+    /// when a number is left that was made from the registry as it was before.
+    /// </summary>
+    /// <param name="old">January was approved with a number of the formula.</param>
+    /// <param name="late">A row was added after the approval.</param>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-registry-change-month-without-run")]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public Task The_first_recalculation_leaves_an_approved_january_marked_for_its_old_numbers_only(bool old, bool late)
+        => OnYearlyPageAsync(
+            [1],
+            async (s, app, client, page) =>
+            {
+                if (late)
+                {
+                    var answer = await ExpectAsync(
+                        app, HttpStatusCode.OK, page.PatchNewRowAsync(client, "LATER", ("PLAIN", "4"))).ConfigureAwait(true);
+                    await ExpectNumberAsync(s, app, client, page, "YF", "LATER", 8m, answer).ConfigureAwait(true);
+                }
+
+                await ChangeRegistryOfAsync(s, "YF").ConfigureAwait(true);
+                Assert.Equal([Jan], await StaleMonthsAsync(client, s).ConfigureAwait(true));
+
+                await ExpectAsync(
+                    app, HttpStatusCode.Accepted,
+                    WorkflowStepAsync(client, s, "recalculate", new { periodKey = Jan, sheetDefId = (int?)null, full = true })).ConfigureAwait(true);
+                await UntilAsync(async () =>
+                {
+                    await using var db = s.Builder.CreateContext();
+                    return await db.CalculationRuns.AnyAsync(
+                        r => r.DocumentId == s.Doc.DocumentId && r.PeriodKey == Jan && r.Status == "Current").ConfigureAwait(false);
+                }).ConfigureAwait(true);
+
+                Assert.Equal(old ? [Jan] : [], await StaleMonthsAsync(client, s).ConfigureAwait(true));
+                Assert.Equal(
+                    new[] { late ? "LATER 8" : null, old ? $"{s.RowKey} 77" : null }.OfType<string>().Order(StringComparer.Ordinal),
+                    (await CalculatedAsync(s, "YF").ConfigureAwait(true)).Where(n => n.Value is not null)
+                        .Select(n => FormattableString.Invariant($"{n.Row} {n.Value:0.##}")).Order(StringComparer.Ordinal));
+            },
+            beforeStart: async s =>
+            {
+                await AddYearFormulaAsync(s, "YF", readsRegistry: true, monthFormula: false).ConfigureAwait(false);
+                await MayRecalculateAsync(s).ConfigureAwait(false);
+                if (old)
+                {
+                    await using var db = s.Builder.CreateContext();
+                    var column = await db.ColumnDefs.Where(c => c.TableDefId == s.Doc.TableDefId && c.Code == "YF").Select(c => c.Id).SingleAsync().ConfigureAwait(false);
+                    var row = await db.TableRows.Where(r => r.PeriodKeyValue == Jan && r.RowKeyValue == s.RowKey && !r.IsDeleted && db.TableInstances.Any(
+                            i => i.Id == r.TableInstanceId && i.PeriodKeyValue == Jan && i.DocumentId == s.Doc.DocumentId))
+                        .Select(r => r.Id).SingleAsync().ConfigureAwait(false);
+                    db.CellValues.Add(new CellValue(
+                        new CellAddress(new PeriodKey(Jan), row, column), s.Doc.TableDefId, new CellValueData { ValueNumeric = 77m, IsCalculated = true }));
+                    await db.SaveChangesAsync().ConfigureAwait(false);
+                }
             });
 
     /// <summary>The registry that the formula of the column reads changes, and the job of the marks runs.</summary>

@@ -16,6 +16,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// ⛔ The first run of a month that leaves an approved sheet out has nothing to take over, and with <c>NULL</c> its own start would count for that sheet
 /// too: a change of a registry made after the approval would no longer be told. It vouches for the month since the earliest approval. What changed
 /// before was approved with the sheet, and no run could ever end a mark for it (the same rule as <c>StaleFormulaRegistries.EditOnly</c>).
+/// ⛔ Only a sheet that has a number the run has left as it was and whose formula reads a registry changed since the approval. A row added after the approval
+/// is calculated by every run (<c>LateRowRule</c>): marked for it, the month would stay so for ever.
 /// </para>
 /// <para>
 /// One statement for all such columns: the next one is one more line of its <c>SET</c>. The reader of <c>FullAsOfUtc</c> is
@@ -56,7 +58,19 @@ internal static class PartialRunInheritance
                         SELECT @approved = MIN(st.ApprovedAt)
                           FROM calc.CalculationRun AS r
                           JOIN wf.ApprovalState AS st WITH (FORCESEEK) ON st.DocumentId = r.DocumentId AND st.PeriodKey = r.PeriodKey
-                         WHERE r.Id = {3} AND st.Status = 2 AND st.ApprovedAt < r.StartedAt;
+                         WHERE r.Id = {3} AND st.Status = 2 AND st.ApprovedAt < r.StartedAt
+                           AND EXISTS (SELECT 1
+                                         FROM doc.TableInstance AS ti WITH (FORCESEEK (UQ_TableInstance (PeriodKey, DocumentId)))
+                                         JOIN cfg.TableDef AS td ON td.Id = ti.TableDefId AND td.SheetDefId = st.SheetDefId
+                                         JOIN cfg.FormulaDef AS f ON f.TableDefId = td.Id AND f.IsDeleted = 0
+                                         JOIN cfg.RegistryUse AS u ON u.SourceKind = 0 AND u.SourceId = f.Id
+                                         JOIN cfg.RegistryDef AS rd ON rd.Id = u.RegistryDefId AND rd.DataChangedAt > st.ApprovedAt
+                                         JOIN doc.TableRow AS tr ON tr.PeriodKey = ti.PeriodKey AND tr.TableInstanceId = ti.Id AND tr.IsDeleted = 0
+                                          AND (tr.RowDefId IS NOT NULL OR st.ApprovedRowMark IS NULL OR tr.Id <= st.ApprovedRowMark)
+                                         JOIN doc.CellValue AS cv ON cv.PeriodKey = tr.PeriodKey AND cv.TableRowId = tr.Id AND cv.IsCalculated = 1
+                                          AND (f.ColumnDefId IS NULL OR cv.ColumnDefId = f.ColumnDefId)
+                                        WHERE ti.PeriodKey = st.PeriodKey AND ti.DocumentId = st.DocumentId
+                                          AND (ti.SheetCopyId = st.SheetCopyId OR (ti.SheetCopyId IS NULL AND st.SheetCopyId IS NULL)));
                     UPDATE r
                        SET InputsCellChangeWatermark = COALESCE({0}, r.InputsCellChangeWatermark),
                            SourceStateJson = COALESCE({4}, r.SourceStateJson),
