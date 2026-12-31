@@ -111,7 +111,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
     }
 
     /// <summary>ZRES takes one column: the one of February, or one of no month, kept in January. It holds 5.</summary>
-    private async Task<(World World, int Column, int Month)> RoutedAsync(TemplateLayout layout, bool common)
+    private async Task<(World World, int Column, int Month)> RoutedAsync(TemplateLayout layout, bool common, string? read = null)
     {
         var world = await ArrangeReadersAsync(Change.InputOfTheMonth, Library.None);
         await SetLayoutAsync(world, layout);
@@ -128,7 +128,7 @@ public sealed partial class ScriptOwnerPeriodReadersRunSqlTests
             }
         }
 
-        await PublishRecordedAsync(world, "Z", "ZRES", common ? "row.COMMON" : "row.IN[2]", string.Empty, library: false);
+        await PublishRecordedAsync(world, "Z", "ZRES", read ?? (common ? "row.COMMON" : "row.IN[2]"), string.Empty, library: false);
         await PutAsync(world, column, world.Rows[month], month, 5m);
         return (world, column, month);
     }
