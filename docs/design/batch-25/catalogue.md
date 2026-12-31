@@ -30,3 +30,17 @@ Sources, all existing: `IMetadataCache` snapshots of published template versions
 Both editors keep the **address by codes** in what they save (as scripts and datasets do today); a renamed or retired thing is found by the uses each writes at publication.
 
 **Portion** (F400 portion 3; read only, no migration, needs no other portion; the editor of F399, its portion 6, cannot start without it): about 700 lines with tests. Red test: `SystemCatalogueTests.A_permit_table_is_described_once_with_its_grain_and_links`. Way back: nothing stored, remove the controller; the old endpoints stay until both editors have moved.
+
+## What a script still cannot address through the catalogue
+
+Portion 3 describes definitions. These names are not in it; what the old endpoints of the editor give stays until the portion named here has brought it.
+
+| Name in a script | Brought by F400 portion | Until then |
+|---|---|---|
+| header fields of a document (`header.X`) | 7 | refused by the compiler (`headerNotAvailable`) |
+| fixed rows of a table | 4 offers them, 10 reads them in another document | `DOCVALUE` with the code of the row, typed by hand |
+| `Name[m]` and aliases of months | 4 | `GetScriptTablesHandler` (`monthName`, `monthAliases`) |
+| constants, formulas, arguments and functions of the methodology itself | 4 | the outline of the script and `GetExpressionMetadataHandler` |
+| entries of a registry, found by a part of the text | 4 (20 at a time, by the rights of the registry) | the search of the registry itself |
+| `permit(…)`, `registry(…)`, `gas(…)` by address | 5 | the code of the registry behind it (`registryCode`) in `REGSUM`, `REGFIND` |
+| results of a methodology in another document | 11 | not readable |
