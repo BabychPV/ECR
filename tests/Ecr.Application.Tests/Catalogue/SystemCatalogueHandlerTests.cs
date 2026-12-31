@@ -33,7 +33,7 @@ public sealed class SystemCatalogueHandlerTests
             ["permit/P", "permit/P/L", "pi/X", "registry/R", "template/T/S/A"],
             await SeenByAsync("ReportDataset.View", "Registry.View").ConfigureAwait(true));
         Assert.Equal(["gas/flow", "pi/X", "template/T/S/A"], await SeenByAsync("ReportDataset.View", "GasComposition.View").ConfigureAwait(true));
-        Assert.Equal(4, (await Handler().FindAsync(null, null, null, CancellationToken.None).ConfigureAwait(true)).NotShown);
+        Assert.Equal(4, (await Handler().FindAsync(null, null, new CursorRequest(), CancellationToken.None).ConfigureAwait(true)).NotShown);
         await Assert.ThrowsAsync<AccessDeniedException>(() => SeenByAsync("Registry.View")).ConfigureAwait(true);
     }
 
@@ -51,7 +51,7 @@ public sealed class SystemCatalogueHandlerTests
         });
         Person(new AccessBuilder().Permission("Calculation.View").Permission("Registry.View").Deny(ResourceKind.Registry, DeniedRegistry));
 
-        var page = await Handler().FindAsync("P", null, null, CancellationToken.None).ConfigureAwait(true);
+        var page = await Handler().FindAsync("P", null, new CursorRequest(), CancellationToken.None).ConfigureAwait(true);
         var described = await Handler().DescribeAsync(["permit/P/L", "registry/R", "registry/NONE"], CancellationToken.None).ConfigureAwait(true);
 
         Assert.Empty(page.Items);
@@ -69,7 +69,7 @@ public sealed class SystemCatalogueHandlerTests
         Has([Thing("registry/R", CatalogueKinds.Registry, 1), Thing("registry/S", CatalogueKinds.Registry, 2)]);
         Person(new AccessBuilder().Permission("Calculation.View").Grant(ResourceKind.Registry, 1, GrantLevel.Read));
 
-        var page = await Handler().FindAsync(null, null, null, CancellationToken.None).ConfigureAwait(true);
+        var page = await Handler().FindAsync(null, null, new CursorRequest(), CancellationToken.None).ConfigureAwait(true);
 
         Assert.Equal((0, 2), (page.Total, page.NotShown));
         Assert.False(Assert.Single(await Handler().DescribeAsync(["registry/R"], CancellationToken.None).ConfigureAwait(true)).Found);
@@ -82,8 +82,8 @@ public sealed class SystemCatalogueHandlerTests
         Has([Thing("registry/SECRET", CatalogueKinds.Registry, 1), Thing("pi/X", CatalogueKinds.Pi)]);
         Person(new AccessBuilder().Permission("Calculation.View"));
 
-        var hit = await Handler().FindAsync("SECRET", null, null, CancellationToken.None).ConfigureAwait(true);
-        var miss = await Handler().FindAsync("OTHER", null, null, CancellationToken.None).ConfigureAwait(true);
+        var hit = await Handler().FindAsync("SECRET", null, new CursorRequest(), CancellationToken.None).ConfigureAwait(true);
+        var miss = await Handler().FindAsync("OTHER", null, new CursorRequest(), CancellationToken.None).ConfigureAwait(true);
 
         Assert.Equal((1, 0), (hit.NotShown, hit.Total));
         Assert.Equal((1, 0), (miss.NotShown, miss.Total));
@@ -99,7 +99,7 @@ public sealed class SystemCatalogueHandlerTests
         string? cursor = null;
         do
         {
-            var page = await Handler().FindAsync(null, CatalogueKinds.Pi, cursor, CancellationToken.None).ConfigureAwait(true);
+            var page = await Handler().FindAsync(null, CatalogueKinds.Pi, new CursorRequest(Cursor: cursor), CancellationToken.None).ConfigureAwait(true);
             Assert.Equal(120, page.Total);
             sizes.Add(page.Items.Count);
             addresses.AddRange(page.Items.Select(i => i.Address));
@@ -109,6 +109,10 @@ public sealed class SystemCatalogueHandlerTests
 
         Assert.Equal([50, 50, 20], sizes);
         Assert.Equal(120, addresses.Distinct().Count());
+        Assert.Equal(3, (await Handler().FindAsync(null, null, new CursorRequest(3), CancellationToken.None).ConfigureAwait(true)).Items.Count);
+        var refusal = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Handler().FindAsync(null, null, new CursorRequest(CursorRequest.MaxLimit + 1), CancellationToken.None)).ConfigureAwait(true);
+        Assert.Equal("err.ECR-REQ-0422.pageSizeOutOfRange", refusal.Details!["messageKey"]);
     }
 
     [Theory]
@@ -133,7 +137,7 @@ public sealed class SystemCatalogueHandlerTests
         Person(new AccessBuilder().Permission("Calculation.View"));
 
         var refusal = await Assert.ThrowsAsync<BusinessRuleException>(
-            () => Handler().FindAsync(null, "cell", null, CancellationToken.None)).ConfigureAwait(true);
+            () => Handler().FindAsync(null, "cell", new CursorRequest(), CancellationToken.None)).ConfigureAwait(true);
 
         Assert.Equal("err.ECR-REQ-0422.catalogueKindUnknown", refusal.Details!["messageKey"]);
         Assert.Contains("permitTable", (string)refusal.Details["kinds"]!, StringComparison.Ordinal);
@@ -180,7 +184,7 @@ public sealed class SystemCatalogueHandlerTests
         }
 
         Person(rights);
-        return [.. (await Handler().FindAsync(null, null, null, CancellationToken.None).ConfigureAwait(false)).Items.Select(i => i.Address)];
+        return [.. (await Handler().FindAsync(null, null, new CursorRequest(), CancellationToken.None).ConfigureAwait(false)).Items.Select(i => i.Address)];
     }
 
     private SystemCatalogueHandler Handler() => new(_store, _access, _user);
