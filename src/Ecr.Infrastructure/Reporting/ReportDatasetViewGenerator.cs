@@ -95,6 +95,10 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         {
             return await ReadSchemaAsync(command, ct).ConfigureAwait(false);
         }
+        catch (SqlException ex) when (ex.Number == CannotBuildError)
+        {
+            throw CannotBuild(ex);
+        }
         catch
         {
             await RollbackOrphanTransactionAsync().ConfigureAwait(false);
