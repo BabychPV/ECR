@@ -11,6 +11,8 @@ namespace Ecr.Application.Tests.RegistryImport;
 [Trait("Card", "F418")]
 public sealed class RegistryImportVersionTests
 {
+    private static readonly string[] Told = ["messageKey", "count", "keys"];
+
     private static readonly ImportScope Scope = new("permit-1", "Atyrau/Offshore");
 
     private static InMemoryImportGrid File()
@@ -58,7 +60,7 @@ public sealed class RegistryImportVersionTests
         }
 
         var refused = await Assert.ThrowsAsync<ConcurrencyConflictException>(apply);
-        Assert.Equal([RegistryImportKeys.RowsChanged, "1", named], new[] { "messageKey", "count", "keys" }.Select(k => refused.Details![k] as string));
+        Assert.Equal([RegistryImportKeys.RowsChanged, "1", named], Told.Select(k => refused.Details![k] as string));
         Assert.Empty(target.Applied);
 
         // Without a version nothing is compared, as before.
