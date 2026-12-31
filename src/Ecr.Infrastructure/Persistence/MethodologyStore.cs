@@ -1741,8 +1741,9 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
     /// <param name="TableDefId">The table that has not been calculated since; <c>null</c> - the month has no run.</param>
     /// <param name="SheetCopyId">The copy of the sheet; <c>null</c> - the original.</param>
     /// <param name="SheetDefId">The sheet of the table.</param>
+    /// <param name="IsKept">As <see cref="ChangedFormulaRegistry.IsKept"/>.</param>
     private sealed record FormulaRegistryRow(
-        string Code, DateTime ChangedAt, int? TableDefId = null, long? SheetCopyId = null, int? SheetDefId = null);
+        string Code, DateTime ChangedAt, int? TableDefId = null, long? SheetCopyId = null, int? SheetDefId = null, bool IsKept = false);
 
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, DateTime>> GetLastInputByTableAsync(
@@ -1916,7 +1917,7 @@ public sealed partial class MethodologyStore(EcrDbContext db, int constantCap) :
             Utc(ofMethodologies.Select(c => (DateTime?)c.ChangedAt).Concat(ofFormulas.Select(c => (DateTime?)c.ChangedAt)).Append(inputsChangedAt).Max()),
             [.. ofMethodologies.Select(c => c.Code).Concat(ofFormulas.Select(c => c.Code)).Where(c => c.Length > 0).Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)])
         {
-            FormulaRegistries = [.. ofFormulas.Where(c => c.Code.Length > 0).Select(c => new ChangedFormulaRegistry(c.Code, c.TableDefId, c.SheetCopyId, c.SheetDefId))],
+            FormulaRegistries = [.. ofFormulas.Where(c => c.Code.Length > 0).Select(c => new ChangedFormulaRegistry(c.Code, c.TableDefId, c.SheetCopyId, c.SheetDefId, c.IsKept))],
         };
 
     /// <summary>What the last run of the month says about single sheets (<see cref="CalculationFreshness.OfSheet"/>); without one it was never calculated.</summary>

@@ -18,11 +18,11 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// The first run of a month looks once whether it has left a number of an approved sheet as it was (<see cref="PartialRunInheritance"/>). It reads the rows
 /// and cells of its own document, however many other documents have the month and whatever the server estimates.
 /// </summary>
-/// <remarks>All is undone with the transaction.</remarks>
-[Collection("SqlServer")]
+/// <remarks>All is undone with the transaction. 20 000 rows in one transaction let the log of a shared database grow by more than one test may.</remarks>
+[Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
-public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputHelper output)
+public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputHelper output) : IClassFixture<SqlServerFixture>
 {
     private const int OwnRows = 50;
 
@@ -118,6 +118,178 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
         finally
         {
             await StatisticsAsync(db, "DBCC UPDATEUSAGE (0, '{0}') WITH COUNT_ROWS, NO_INFOMSGS;");
+        }
+    }
+
+    /// <summary>
+    /// F419: a run that kept a number vouches for the month since the approval, and that alone is no reason to calculate it again: the next run would keep the
+    /// number too, so the night would never end. A run that took a sheet over from an older one is another matter.
+    /// </summary>
+    [Theory]
+    [InlineData(true, true)]
+    [InlineData(false, false)]
+    [Trait("Requirement", "F419")]
+    public void A_run_that_kept_a_number_has_calculated_the_month_by_itself(bool kept, bool byItself)
+    {
+        var startedAt = new DateTime(2026, 2, 1, 13, 0, 0, DateTimeKind.Utc);
+        var profile = new Application.Calculations.ModuleProfile();
+        profile.RecordInputsScope(Application.Calculations.ModuleProfile.DocumentInputsScope);
+        profile.RecordKeptNumbers(kept ? startedAt : null);
+
+        Assert.Equal(byItself, FullCalculation.ByItself(startedAt, startedAt.AddHours(-3), profile.ToJson()));
+        Assert.True(FullCalculation.ByItself(startedAt, startedAt, profile.ToJson()));
+    }
+
+    /// <summary>
+    /// F419: January is calculated while May is approved, and the number they share is kept: the run vouches for the month since that approval, and the month is
+    /// named with the registry. Both cost the same few pages whatever the other documents of the month have.
+    /// </summary>
+    /// <param name="documents">Documents of the month with a kept number.</param>
+    /// <remarks>Mutation: without the kept numbers in <see cref="StaleFormulaRegistries"/>, or without moving the moment, no document is named.</remarks>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(10)]
+    [Trait("Requirement", "F419")]
+    public async Task A_kept_number_is_looked_for_only_in_its_document(int documents)
+    {
+        const long Allowed = 350;
+        var approved = new DateTime(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync(rowCount: OwnRows);
+        await builder.AddPeriodAsync(document, new PeriodKey(document.PeriodKey.Value + 4));
+        await using var db = builder.CreateContext();
+        db.Database.SetCommandTimeout(300);
+        await using var undone = await db.Database.BeginTransactionAsync();
+        await SeedAsync(db, document, approved, calculated: true, Kept.OnceAYear);
+        if (documents > 1)
+        {
+            await AddOthersAsync(db, document, documents - 1, rows: 10);
+        }
+
+        var (month, startedAt) = (document.PeriodKey.Value, approved.AddHours(3));
+        var profile = new Application.Calculations.ModuleProfile();
+        profile.RecordInputsScope(Application.Calculations.ModuleProfile.DocumentInputsScope);
+        profile.RecordKeptNumbers(startedAt);
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, StartedAt, FinishedAt, Status, DocumentId, FullAsOfUtc, ModulesProfileJson)
+            SELECT DISTINCT d.ProjectId, i.PeriodKey, {startedAt}, {startedAt}, N'Current', d.Id, {startedAt}, {profile.ToJson()}
+              FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId
+             WHERE i.PeriodKey = {month} AND i.TableDefId = {document.TableDefId};
+            INSERT INTO calc.FormulaError (DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, ColumnDefId, FormulaDefId, Kind, ErrorCode, Since)
+            SELECT i.DocumentId, i.PeriodKey, i.Id, i.TableDefId, r.Id, r.RowKey, f.ColumnDefId, f.Id, {FormulaError.BlockedKind}, {FormulaError.YearApprovedCode}, {startedAt}
+              FROM doc.TableInstance AS i
+              JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+              JOIN cfg.FormulaDef AS f ON f.TableDefId = i.TableDefId
+             WHERE i.PeriodKey = {month} AND i.TableDefId = {document.TableDefId};
+            """);
+        var runs = await db.CalculationRuns.Where(r => r.PeriodKey == month && r.ProjectId == document.ProjectId).Select(r => new { r.Id, r.DocumentId }).ToListAsync();
+        Assert.Equal(documents, runs.Count);
+        var ids = runs.Select(r => r.DocumentId!.Value).ToList();
+        var (listBefore, namedBefore) = await PagesOf.SmallestAsync(db, NamedAsync);
+        Assert.Equal(0, namedBefore);
+
+        var own = runs.Single(r => r.DocumentId == document.DocumentId).Id;
+        var (held, isHeld) = await PagesOf.SmallestAsync(db, () => KeptYearNumbers.HoldBackAsync(db, own, CancellationToken.None));
+        Assert.NotNull(isHeld);
+        foreach (var run in runs)
+        {
+            await KeptYearNumbers.HoldBackAsync(db, run.Id, CancellationToken.None);
+        }
+
+        Assert.All(await db.CalculationRuns.Where(r => r.PeriodKey == month && r.ProjectId == document.ProjectId).Select(r => r.FullAsOfUtc).ToListAsync(), at => Assert.Equal(approved, at));
+        var (panel, freshness) = await PagesOf.SmallestAsync(
+            db, () => new MethodologyStore(db).GetCalculationFreshnessAsync(document.DocumentId, month, null, CancellationToken.None));
+        Assert.True(Assert.Single(freshness.FormulaRegistries).IsKept);
+        var (list, named) = await PagesOf.SmallestAsync(db, NamedAsync);
+        var seen = $"{documents} documents: moment of a run {held} pages, panel {panel}, list of the month {listBefore} without and {list} with kept numbers";
+        output.WriteLine(seen);
+        Assert.Equal(documents, named);
+
+        // The list goes over the month of the whole database, so only what the kept numbers add is measured there.
+        Assert.True(held <= Allowed && panel <= Allowed && list - listBefore <= Allowed, $"{seen}; allowed {Allowed}");
+
+        Task<int> NamedAsync()
+            => StaleResultsQuery.Documents(db, month).Where(r => ids.Contains(r.DocumentId)).Select(r => r.DocumentId).Distinct().CountAsync();
+    }
+
+    /// <summary>
+    /// F419: the number of the open sheet is kept for May. The copy of the sheet was approved in January after the change and after a calculation with it, so it
+    /// is not behind: only the open sheet is named, and after May has come back and the number is written, none.
+    /// </summary>
+    /// <param name="handedOn">The run before this one had kept the number too, so its moment was moved already.</param>
+    /// <remarks>Mutation: without <c>FullCalculation.OnlyForKept</c> in the mark the copy is named, for good.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait("Requirement", "F419")]
+    public async Task A_kept_number_does_not_name_an_approved_copy_that_is_not_behind(bool handedOn)
+    {
+        var approved = new DateTime(2026, 2, 1, 10, 0, 0, DateTimeKind.Utc);
+        var (before, startedAt) = (approved.AddHours(2), approved.AddHours(3));
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync(rowCount: 1);
+        await builder.AddPeriodAsync(document, new PeriodKey(document.PeriodKey.Value + 4));
+        await using var db = builder.CreateContext();
+        await using var undone = await db.Database.BeginTransactionAsync();
+        await SeedAsync(db, document, approved, calculated: true, Kept.OnceAYear);
+
+        var month = document.PeriodKey.Value;
+        var original = await db.DocumentSheets.FirstOrDefaultAsync(s => s.DocumentId == document.DocumentId && s.SheetDefId == document.SheetDefId && s.CopyOfId == null);
+        if (original is null)
+        {
+            original = new DocumentSheet(document.DocumentId, document.SheetDefId);
+            db.DocumentSheets.Add(original);
+            await db.SaveChangesAsync();
+        }
+
+        var copy = original.CreateCopy(2);
+        db.DocumentSheets.Add(copy);
+        await db.SaveChangesAsync();
+        var state = new ApprovalState(document.DocumentId, document.SheetDefId, month, copy.Id);
+        state.Submit(1, before.AddMinutes(30));
+        state.Approve(1, before.AddMinutes(30));
+        db.ApprovalStates.Add(state);
+        await db.SaveChangesAsync();
+
+        var ofPrevious = new Application.Calculations.ModuleProfile();
+        ofPrevious.RecordKeptNumbers(handedOn ? before : null);
+        var profile = new Application.Calculations.ModuleProfile();
+        profile.RecordNumbersSince(Application.Calculations.NumbersSince.AfterDocument(new(before, ofPrevious.ToJson(), Full: true), startedAt, []));
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, SheetCopyId, CreatedAt, ModifiedAt)
+            SELECT i.PeriodKey, NEXT VALUE FOR doc.TableInstanceSeq, i.DocumentId, i.TableDefId, {copy.Id}, i.CreatedAt, i.ModifiedAt
+              FROM doc.TableInstance AS i WHERE i.PeriodKey = {month} AND i.Id = {document.TableInstanceId};
+            INSERT INTO calc.CalculationRun (ProjectId, PeriodKey, StartedAt, FinishedAt, Status, DocumentId, FullAsOfUtc)
+            VALUES ({document.ProjectId}, {month}, {startedAt}, {startedAt}, N'Current', {document.DocumentId}, {(handedOn ? approved : before)});
+            INSERT INTO calc.FormulaError (DocumentId, PeriodKey, TableInstanceId, TableDefId, TableRowId, RowKey, ColumnDefId, FormulaDefId, Kind, ErrorCode, Since)
+            SELECT i.DocumentId, i.PeriodKey, i.Id, i.TableDefId, r.Id, r.RowKey, f.ColumnDefId, f.Id, {FormulaError.BlockedKind}, {FormulaError.YearApprovedCode}, {startedAt}
+              FROM doc.TableInstance AS i
+              JOIN doc.TableRow AS r ON r.PeriodKey = i.PeriodKey AND r.TableInstanceId = i.Id
+              JOIN cfg.FormulaDef AS f ON f.TableDefId = i.TableDefId
+             WHERE i.PeriodKey = {month} AND i.Id = {document.TableInstanceId};
+            """);
+        var run = await db.CalculationRuns.Where(r => r.PeriodKey == month && r.DocumentId == document.DocumentId).Select(r => r.Id).SingleAsync();
+
+        var moved = await KeptYearNumbers.HoldBackAsync(db, run, CancellationToken.None);
+        Assert.Equal(handedOn ? approved : before, moved);
+        Assert.Equal(approved, await db.CalculationRuns.Where(r => r.Id == run).Select(r => r.FullAsOfUtc).SingleAsync());
+        profile.RecordKeptNumbers(startedAt, moved);
+        Assert.Equal([true], await NamedAsync(profile, startedAt));
+
+        // May has come back and the number is written. The next run, partial again, inherits the moved moment.
+        await db.Database.ExecuteSqlAsync($"DELETE FROM calc.FormulaError WHERE DocumentId = {document.DocumentId} AND PeriodKey = {month}");
+        var next = new Application.Calculations.ModuleProfile();
+        next.RecordNumbersSince(Application.Calculations.NumbersSince.AfterDocument(new(startedAt, profile.ToJson()), startedAt.AddHours(1), []));
+        Assert.Empty(await NamedAsync(next, startedAt.AddHours(1)));
+
+        // Of each named sheet: whether only its number is kept.
+        async Task<List<bool>> NamedAsync(Application.Calculations.ModuleProfile of, DateTime at)
+        {
+            await db.Database.ExecuteSqlAsync($"UPDATE calc.CalculationRun SET StartedAt = {at}, FinishedAt = {at}, ModulesProfileJson = {of.ToJson()} WHERE Id = {run}");
+            var freshness = await new MethodologyStore(db).GetCalculationFreshnessAsync(document.DocumentId, month, null, CancellationToken.None);
+            return [.. freshness.FormulaRegistries.Select(r => r.IsKept)];
         }
     }
 
