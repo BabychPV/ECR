@@ -36,6 +36,7 @@ public sealed partial class PermitUsageAfterMoveTests
     /// </remarks>
     private const int LooksOfStatement = 3;
     private const int LooksOfQuestion = 10;
+    private const int RecordsOfPage = 80;
     private const int PagesOfDocument = 60;
     private const int FixedPages = 5_000;
 
@@ -228,7 +229,9 @@ public sealed partial class PermitUsageAfterMoveTests
             var history = await HistoryPagesAsync();
             await CrowdAsync(foreign, permit, prefix + "b", 9_000);
             var many = await PagesOfQuestionsAsync(world);
-            var grown = Math.Max(0, await HistoryPagesAsync() - history); // pages of what another test deleted are given back meanwhile
+
+            // The new records may fill pages of deleted ones, and pages are given back meanwhile: then the history looks as if it had not grown.
+            var grown = Math.Max(2 * 9_000 / RecordsOfPage, await HistoryPagesAsync() - history);
 
             output.WriteLine(string.Join(Environment.NewLine, few.Zip(many, (f, m) => $"{f.Name}: {f.Pages} pages, with ten times the foreign rows {m.Pages}")));
             output.WriteLine($"The history has {grown} pages more");
