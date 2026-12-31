@@ -6123,6 +6123,312 @@
         ],
         "type": "object"
       },
+      "CatalogueDescriptionDto": {
+        "description": "The description of one address.",
+        "properties": {
+          "address": {
+            "description": "The address as asked.",
+            "type": "string"
+          },
+          "fields": {
+            "description": "Its fields, in order.",
+            "items": {
+              "$ref": "#/components/schemas/CatalogueFieldDto"
+            },
+            "type": "array"
+          },
+          "found": {
+            "description": "`false` - there is no such thing, or the person may not see it; the two are not told apart.",
+            "type": "boolean"
+          },
+          "item": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogueItemDto"
+              }
+            ]
+          },
+          "links": {
+            "description": "Its links.",
+            "items": {
+              "$ref": "#/components/schemas/CatalogueLinkDto"
+            },
+            "type": "array"
+          }
+        },
+        "required": [
+          "address",
+          "found",
+          "item",
+          "fields",
+          "links"
+        ],
+        "type": "object"
+      },
+      "CatalogueFieldDto": {
+        "description": "A field of a thing.",
+        "properties": {
+          "code": {
+            "description": "Code.",
+            "type": "string"
+          },
+          "dataType": {
+            "description": "Type.",
+            "type": "string"
+          },
+          "isKey": {
+            "description": "Part of the key that makes a row single.",
+            "type": "boolean"
+          },
+          "linksTo": {
+            "description": "Address of the thing the field points to; `null` - to none, to one the person may not see, or to a registry the catalogue does not list\n(a group of permits, a list of one type of permit, an inactive one, one behind a type of permit that is not published).",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "monthNumber": {
+            "description": "Month of the column, 1..12; `null` - not a column of a month.",
+            "format": "uint8",
+            "type": [
+              "null",
+              "integer"
+            ]
+          },
+          "names": {
+            "$ref": "#/components/schemas/CatalogueNames",
+            "description": "Names."
+          },
+          "perSubstance": {
+            "description": "A result of a methodology: `true` - one value for each substance of the row, `false` - one for the row; `null` for other things.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
+          "role": {
+            "description": "Of a PI calculation: `input` (a column of the source), `result` (of the methodology), `permit` or `service`; `null` for other things.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "sourceName": {
+            "description": "Of a PI calculation: the name in the source, in the methodology or in the permit. A script reads an `input` by this name, a dataset reads any of them by the code.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "unitCode": {
+            "description": "Unit; `null` - none. Of a PI calculation only the results have one, and only when a single methodology calculates all rows: otherwise\n`null` means that the unit is not known.",
+            "type": [
+              "null",
+              "string"
+            ]
+          }
+        },
+        "required": [
+          "code",
+          "names",
+          "dataType",
+          "unitCode",
+          "isKey",
+          "monthNumber",
+          "linksTo",
+          "role",
+          "sourceName",
+          "perSubstance"
+        ],
+        "type": "object"
+      },
+      "CatalogueItemDto": {
+        "description": "A thing in the list.",
+        "properties": {
+          "address": {
+            "description": "Stable address by codes (`permit/TYPE/TABLE`); gas by level.",
+            "type": "string"
+          },
+          "code": {
+            "description": "Its own code.",
+            "type": "string"
+          },
+          "dataset": {
+            "$ref": "#/components/schemas/CatalogueUseDto",
+            "description": "Use in a dataset."
+          },
+          "grain": {
+            "description": "What one row is, one of CatalogueGrains.",
+            "type": "string"
+          },
+          "kind": {
+            "description": "One of CatalogueKinds.",
+            "type": "string"
+          },
+          "names": {
+            "$ref": "#/components/schemas/CatalogueNames",
+            "description": "Names."
+          },
+          "ownerNames": {
+            "oneOf": [
+              {
+                "type": "null"
+              },
+              {
+                "$ref": "#/components/schemas/CatalogueNames",
+                "description": "Names of what it belongs to (template, type of permit); `null` - nothing."
+              }
+            ]
+          },
+          "registryCode": {
+            "description": "Code of the registry the thing is kept in, for the functions of registries (`REGSUM`, `REGFIND`); `null` - it is not kept in one.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "script": {
+            "$ref": "#/components/schemas/CatalogueUseDto",
+            "description": "Use in the script of a methodology."
+          },
+          "time": {
+            "description": "One of CatalogueTimes.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "address",
+          "kind",
+          "code",
+          "names",
+          "ownerNames",
+          "grain",
+          "time",
+          "registryCode",
+          "script",
+          "dataset"
+        ],
+        "type": "object"
+      },
+      "CatalogueLinkDto": {
+        "description": "A link to another thing.",
+        "properties": {
+          "field": {
+            "description": "Code of the field that makes the link: here when it leads to one, there when it leads to many.",
+            "type": "string"
+          },
+          "many": {
+            "description": "`true` - one row here has many there, so following the link multiplies the rows.",
+            "type": "boolean"
+          },
+          "to": {
+            "description": "Address of the other thing.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "to",
+          "many",
+          "field"
+        ],
+        "type": "object"
+      },
+      "CatalogueNames": {
+        "description": "Names in the three languages; never empty: a missing one is the English one, then any, then the code.",
+        "properties": {
+          "en": {
+            "description": "English.",
+            "type": "string"
+          },
+          "kz": {
+            "description": "Kazakh.",
+            "type": "string"
+          },
+          "ru": {
+            "description": "Russian.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "en",
+          "ru",
+          "kz"
+        ],
+        "type": "object"
+      },
+      "CataloguePageDto": {
+        "description": "A page of the catalogue.",
+        "properties": {
+          "incomplete": {
+            "description": "There are more definitions than the catalogue lists, so a thing may be missing.",
+            "type": "boolean"
+          },
+          "items": {
+            "description": "Things, by address.",
+            "items": {
+              "$ref": "#/components/schemas/CatalogueItemDto"
+            },
+            "type": "array"
+          },
+          "nextCursor": {
+            "description": "Cursor of the next page; `null` - this is the last one.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "notShown": {
+            "description": "How many things of the kinds asked for the person may not see. It does not depend on the search text, so a search cannot tell whether a\nhidden name exists.",
+            "format": "int32",
+            "type": "integer"
+          },
+          "total": {
+            "description": "How many things fit the request, on all pages.",
+            "format": "int32",
+            "type": "integer"
+          }
+        },
+        "required": [
+          "items",
+          "nextCursor",
+          "total",
+          "notShown",
+          "incomplete"
+        ],
+        "type": "object"
+      },
+      "CatalogueUseDto": {
+        "description": "Use of a thing.",
+        "properties": {
+          "insert": {
+            "description": "Text that compiles today; `null` - nothing to insert.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "reason": {
+            "description": "One of CatalogueUseReasons: why not yet, or what to mind when it is used; `null` - nothing to say.",
+            "type": [
+              "null",
+              "string"
+            ]
+          },
+          "state": {
+            "description": "One of CatalogueUses.",
+            "type": "string"
+          }
+        },
+        "required": [
+          "state",
+          "insert",
+          "reason"
+        ],
+        "type": "object"
+      },
       "CellBindingColumnCheckDto": {
         "description": "Підсумок перевірки однієї колонки запиту (`D-603`).",
         "properties": {
@@ -13681,6 +13987,25 @@
           "methodologyVersionId",
           "status",
           "fields"
+        ],
+        "type": "object"
+      },
+      "DescribeCatalogueRequest": {
+        "description": "Addresses to describe.",
+        "properties": {
+          "addresses": {
+            "description": "1 to 50 addresses.",
+            "items": {
+              "type": "string"
+            },
+            "type": [
+              "null",
+              "array"
+            ]
+          }
+        },
+        "required": [
+          "addresses"
         ],
         "type": "object"
       },
@@ -59084,6 +59409,211 @@
         "summary": "✎ campaign-attention (B1/B2/B4): кампанія ПО ДОКУМЕНТАХ усіх проєктів періоду — підсумки, проєкти й сторінка рядків\n«спершу найгірші». Право `Report.ViewCampaign`.",
         "tags": [
           "Campaign"
+        ]
+      }
+    },
+    "/api/v1/catalogue": {
+      "get": {
+        "parameters": [
+          {
+            "description": "Part of a code or of a name in any language, 200 characters at most.",
+            "in": "query",
+            "name": "text",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`table`, `registry`, `permit`, `permitTable`, `gas`, `pi` or `result`; empty - all.",
+            "in": "query",
+            "name": "kind",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "`nextCursor` of the page before.",
+            "in": "query",
+            "name": "cursor",
+            "schema": {
+              "type": "string"
+            }
+          },
+          {
+            "description": "Things on the page, 1..500 (50 by default).",
+            "in": "query",
+            "name": "limit",
+            "schema": {
+              "format": "int32",
+              "type": "integer"
+            }
+          }
+        ],
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CataloguePageDto"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/CataloguePageDto"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/CataloguePageDto"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Tables of templates, registries, permits and their tables, gas composition, PI calculations, results of methodologies, page by page, by\naddress. Rights: `Calculation.View` or `ReportDataset.View`; what the caller may not see is only counted.",
+        "tags": [
+          "SystemCatalogue"
+        ]
+      }
+    },
+    "/api/v1/catalogue/describe": {
+      "post": {
+        "requestBody": {
+          "content": {
+            "application/*+json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescribeCatalogueRequest"
+              }
+            },
+            "application/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescribeCatalogueRequest"
+              }
+            },
+            "text/json": {
+              "schema": {
+                "$ref": "#/components/schemas/DescribeCatalogueRequest"
+              }
+            }
+          },
+          "description": "Addresses, 1 to 50.",
+          "required": true
+        },
+        "responses": {
+          "200": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogueDescriptionDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogueDescriptionDto"
+                  },
+                  "type": "array"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "items": {
+                    "$ref": "#/components/schemas/CatalogueDescriptionDto"
+                  },
+                  "type": "array"
+                }
+              }
+            },
+            "description": "OK"
+          },
+          "403": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Forbidden"
+          },
+          "422": {
+            "content": {
+              "application/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/json": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              },
+              "text/plain": {
+                "schema": {
+                  "$ref": "#/components/schemas/ProblemDetails"
+                }
+              }
+            },
+            "description": "Unprocessable Entity"
+          }
+        },
+        "summary": "Fields and links of 1 to 50 things, in the order asked. An address that has nothing, or nothing the caller may see, comes back with\n`found = false`. Changes nothing. Rights as for the list.",
+        "tags": [
+          "SystemCatalogue"
         ]
       }
     },
@@ -114734,6 +115264,9 @@
     },
     {
       "name": "SourceViews"
+    },
+    {
+      "name": "SystemCatalogue"
     },
     {
       "name": "SystemHealth"

@@ -6166,6 +6166,8 @@ public sealed class NotFoundException(string errorCode, string message)
 | `GET` | `/api/v1/me/approval-queue` | — (лише аркуші, які викликач може затвердити зараз; обробник) | 8 |
 | `GET` | `/api/v1/me/returned-sheets` | — (✎ D-449: лише аркуші, повернені на доопрацювання власнику документа, учаснику з наданням ≥ Write або останньому подавачу з правом писати; обробник) | 8 |
 | `GET` | `/api/v1/me/permit-tasks` | `Registry.View` + `Registry.EditData` (or a grant to write the type); only documents the caller sees (F295) | 8 |
+| `GET` | `/api/v1/catalogue?text=&kind=&cursor=&limit=` | `Calculation.View` or `ReportDataset.View`; what the caller may not see is only counted (F400) | 7 |
+| `POST` | `/api/v1/catalogue/describe` | `Calculation.View` or `ReportDataset.View`; changes nothing (F400) | 7 |
 | `GET` | `/api/v1/me/project-tasks` | — (✎ project-window етап 6: лише завдання проєктів самого викликача, і лише ті, чию сторінку він відкриє: активація й аркуші архівації — `Period.Configure` + `Project.Manage` глобально, `Document.View` і `Project.Manage` у проєкті з грантом `Manage` (для активації — ще й отримувач переходу року з «Мої завдання»); джерело на рік — `Calculation.View` + `Integration.Manage` + `Calculation.ManageSourceBinding`, видимий проєкт; обробник) | 8 |
 | `GET` | `/api/v1/me/editor-sets` | — (лише власні набори) | 8 |
 | `POST` | `/api/v1/me/editor-sets` | — (лише власні набори) | 8 |
@@ -9418,3 +9420,38 @@ reopened, or a person leaves the approved one.
 - A template of the year layout keeps the permit of a row in the first month: it is the permit of the whole year, also after that month is closed. A copy
   of a sheet counts by itself; a row added after an approval counts like the others.
 - `IPermitTaskStore`: the port of this question. It only reads, one command for any number of permits; no database object of its own.
+
+## ✎ 2026-12-31 One catalogue of what the system has (F400, portion 3)
+
+- `GET /api/v1/catalogue?text=&kind=&cursor=&limit=` → `CataloguePageDto { items: [{ address, kind, code, names { en, ru, kz }, ownerNames, grain, time, registryCode, script, dataset }], nextCursor,
+  total, notShown, incomplete }`: by address, `limit` 1..500 (50 by default), otherwise `pageSizeOutOfRange`. An unknown `kind` is
+  `422 catalogueKindUnknown`, a `text` longer than 200 characters is `422 catalogueTextTooLong`.
+- `POST /api/v1/catalogue/describe` `{ addresses }` (1..50, otherwise `422 catalogueAddressCount`) → for each address, in the order asked,
+  `{ address, found, item, fields: [{ code, names, dataType, unitCode, isKey, monthNumber, linksTo, role, sourceName, perSubstance }], links: [{ to, many, field }] }`.
+  `many` - following the link multiplies the rows.
+- Addresses by codes: `template/T/SHEET/TABLE`, `registry/R`, `permit/TYPE`, `permit/TYPE/TABLE`, `gas/flow`, `gas/variant`, `gas/component` (by the role of the
+  registry, not by its code), `pi/CALCULATION`, `result/METHODOLOGY`. A registry behind a permit or a gas level is not shown a second time;
+  lists of one type of permit and groups of permits are left out, as in `GET /registries`;
+  registries behind a type of permit that is not published are neither listed nor counted. `linksTo` is `null` for a field that points to any of these or to an
+  inactive registry.
+- A table is of the last published version of its template. A result is of the version of the methodology in force today (UTC); with none in force, of the next
+  one. `time = inForce` - read as of a date, also for a registry composed into a temporal one (`asOfRequired` of `GET /registries`).
+- `time` of a table is `none` when it does not depend on the period (layout `Static`), otherwise `month`.
+- Results: `grain = substanceResult` when at least one result is written for each substance, otherwise `result`; `perSubstance` says it of each result. A result
+  with `perSubstance = false` has one value for the row and must not be added over substances.
+- Use today: `script` and `dataset` are `{ state, insert, reason }`. `state` is `yes`, `join` (a dataset adds its columns to a source) or `notYet` with a `reason`:
+  `noReader` (no function reads this kind by its address yet: a permit is read by `registryCode` with the functions of registries), `codeNotSingle` (its template
+  has several tables with this code), `noInput` (a PI calculation without a column of the source
+  that is neither a key nor a text), `eventEnd` (rows of the calculation are events: `period.End` is 00:00 of the last day, its events would be missed). `yes` has the
+  reason `newestOfAnyKey` for PI: without pairs of a key column and its value `STREAMVALUE` reads the newest row of any object. `insert` is text that compiles today: `rows from T.TABLE;`,
+  `REGCOUNT("R", true)`, `STREAMVALUE("P", "COLUMN", period.End)`. `period.End` is 00:00 of the last day of the period: a daily or monthly PI row whose time
+  lies later on that day is not seen by this text.
+- PI: `grain` is `piEvent`, `piDay` or `piMonth`; `isKey` - a key column of the row; `unitCode` - only of results, when one methodology calculates all rows,
+  otherwise `null` = not known. `code` is the column of the report view (datasets); `role` is `input`, `result`, `permit` or `service`; `sourceName` is the name
+  where the value comes from: `STREAMVALUE` reads an `input` by it and none of the others.
+- Rights by kind: tables and PI calculations - either right of the endpoint; results - `Calculation.View`; registries and permits - `Registry.View` and no denial, as in
+  `GET /registries` (a grant for one registry opens no list); gas - `GasComposition.View`; a denied registry hides what stands on it and the links to it. Not there and not visible give the same `found = false`.
+  `notShown` counts the kinds asked for and does not depend on `text`.
+- Definitions only: no values, no entries of registries. `ISystemCatalogueStore` keeps them for 30 seconds without anything of a person, one reading for all who ask at the same moment (changed fields
+  are seen within 60: the list they are read by may be 30 seconds old); seven commands for the
+  list, four for the details of 1 or 50 addresses.

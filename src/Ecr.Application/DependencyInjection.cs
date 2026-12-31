@@ -392,6 +392,7 @@ public static class DependencyInjection
         // ✎ D-449: «Повернуто на доопрацювання» у «My tasks».
         services.AddScoped<Workflow.ReturnedSheets.ListMyReturnedSheetsHandler>();
         services.AddScoped<Permits.MyTasks.ListMyPermitTasksHandler>(); // F295: "My tasks"
+        services.AddScoped<Catalogue.SystemCatalogueHandler>(); // F400: what the system has
         services.AddScoped<Projects.MyTasks.ListMyProjectTasksHandler>(); // project-window (етап 6): «Мої завдання»
         services.AddScoped<Documents.EditAssignments.EditorSetsHandler>();
         services.AddScoped<Documents.EditAssignments.BatchEditAssignmentsHandler>();
