@@ -436,7 +436,7 @@ test.describe('Режим власника документа (P-1129-ACCESS)', 
     const api = `/api/v1/documents/${String(world.documentId)}`;
     const owner = await signedIn(browser, world.owner);
     await owner.goto('/documents');
-    await owner.getByRole('button', { name: world.owner.name }).click();
+    await owner.getByRole('button', { name: world.owner.user, exact: true }).click();
     await owner.getByTestId('stand-in-menu').click();
     await owner.getByTestId('my-stand-ins-set').click();
     const dialog = owner.getByRole('dialog');
