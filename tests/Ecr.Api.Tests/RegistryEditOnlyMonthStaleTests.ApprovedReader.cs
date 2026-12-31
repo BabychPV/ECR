@@ -115,6 +115,56 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         _ = await ExpectAsync(app, HttpStatusCode.NoContent, SubmitAsync(submitter, s, c.SheetDefId)).ConfigureAwait(true);
     }
 
+    /// <summary>
+    /// Sheet D of the month is approved, then the recalculation of the opened month cannot be queued. "Recalculate whole document", which the refusal asks for,
+    /// leaves D out and is enough all the same.
+    /// </summary>
+    /// <param name="earlierRun">The month was calculated before D was approved; otherwise the run asked for is the first one.</param>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "fx-opened-period-intent-not-proven")]
+    public async Task A_recalculation_releases_an_opened_month_with_an_approved_sheet(bool earlierRun)
+    {
+        var (s, b, d) = await ArrangeTwoReadersAsync().ConfigureAwait(true);
+        await AddEntryAsync(s, "E2").ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql) { LayoutRegistry = EmptyLayoutRegistry.Instance };
+        using var author = await SignInAsync(app, s.UserName).ConfigureAwait(true);
+        using var submitter = await SignInAsync(app, await PersonAsync(s, GrantLevel.Submit).ConfigureAwait(true)).ConfigureAwait(true);
+        await SaveFormulaOfSheetAsync(app, author, s, d, "2 * 21").ConfigureAwait(true);
+        await PublishReaderAsync(app, author, s, b).ConfigureAwait(true);
+        await StoreInputWithoutCalculationAsync(s).ConfigureAwait(true);
+        if (earlierRun)
+        {
+            await RecalculateAsync(app, author, s).ConfigureAwait(true);
+            await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+        }
+
+        await ApproveUnaskedAsync(s, d).ConfigureAwait(true);
+        await WaitingOpenedPeriodAsync(s).ConfigureAwait(true);
+        var refusal = await ExpectAsync(app, HttpStatusCode.UnprocessableEntity, SubmitAsync(submitter, s, b.SheetDefId)).ConfigureAwait(true);
+        Assert.Contains("err.ECR-SUB-4221.openedMonth", refusal, StringComparison.Ordinal);
+
+        await RecalculateAsync(app, author, s).ConfigureAwait(true);
+        await ExpectOutAsync(app, s, b, OutWithTwoEntries).ConfigureAwait(true);
+        await QueueIsEmptyAsync(app, s).ConfigureAwait(true);
+
+        _ = await ExpectAsync(app, HttpStatusCode.NoContent, SubmitAsync(submitter, s, b.SheetDefId)).ConfigureAwait(true);
+    }
+
+    private static async Task ApproveUnaskedAsync(Scenario s, Reader sheet)
+    {
+        await using var db = s.Builder.CreateContext();
+        var userId = await db.Users.Where(u => u.UserName == s.UserName).Select(u => u.Id).SingleAsync().ConfigureAwait(false);
+        var state = new ApprovalState(s.Document.DocumentId, sheet.SheetDefId, s.PeriodKey);
+        state.Submit(userId, DateTime.UtcNow);
+        state.Approve(userId, DateTime.UtcNow);
+        db.ApprovalStates.Add(state);
+        _ = await db.SaveChangesAsync().ConfigureAwait(false);
+    }
+
     private async Task<(Scenario Month, Reader B, Reader D)> ArrangeTwoReadersAsync()
     {
         var s = await ArrangeAsync(rowCount: 1, extra: ["Calculation.Recalculate"]).ConfigureAwait(false);
@@ -159,13 +209,7 @@ public sealed partial class RegistryEditOnlyMonthStaleTests
         await QueueIsEmptyAsync(app, s).ConfigureAwait(false);
         if (approve && d is not null)
         {
-            await using var db = s.Builder.CreateContext();
-            var userId = await db.Users.Where(u => u.UserName == s.UserName).Select(u => u.Id).SingleAsync().ConfigureAwait(false);
-            var state = new ApprovalState(s.Document.DocumentId, d.SheetDefId, s.PeriodKey);
-            state.Submit(userId, DateTime.UtcNow);
-            state.Approve(userId, DateTime.UtcNow);
-            db.ApprovalStates.Add(state);
-            _ = await db.SaveChangesAsync().ConfigureAwait(false);
+            await ApproveUnaskedAsync(s, d).ConfigureAwait(false);
         }
 
         Assert.False((await FreshnessAsync(s).ConfigureAwait(false)).Stale, "precondition: nothing has changed since the recalculation");
