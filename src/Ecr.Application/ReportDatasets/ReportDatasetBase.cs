@@ -70,7 +70,13 @@ public sealed record DatasetBaseSpec(
     DatasetInForceDay? InForce = null,
     DateOnly? InForceFrom = null,
     DateOnly? InForceTo = null,
-    DatasetBaseTime? Time = null);
+    DatasetBaseTime? Time = null)
+{
+    /// <summary>The same description with codes as they are kept: without spaces around them, like the codes of a template and a calculation.</summary>
+    /// <returns>The description to keep.</returns>
+    public DatasetBaseSpec WithTrimmedCodes()
+        => this with { PermitType = PermitType?.Trim(), Table = Table?.Trim(), Registry = Registry?.Trim() };
+}
 
 /// <summary>The rules of a source that starts from a permit, a registry or the gas composition (F399).</summary>
 internal static class ReportDatasetBaseRules
@@ -187,8 +193,8 @@ internal static class ReportDatasetBaseRules
     public static DatasetDiagnostic NotBuilt(int ordinal)
         => Error(
             "rds.check.baseNotBuilt",
-            $"Source {ordinal}: this version keeps a source that starts from a permit, a registry or the gas composition, but cannot read its "
-            + "rows yet. The draft is kept; publish after the next update, or remove the source.",
+            $"Source {ordinal}: this version cannot read the rows of a source that starts from a permit, a registry or the gas composition yet. "
+            + "A draft may keep it until the next update; to publish or preview now, remove the source.",
             ordinal);
 
     /// <summary>A key of a join that only a document has.</summary>

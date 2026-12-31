@@ -582,7 +582,7 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
                 ? ReportDatasetSource.ForCalcSubject(revisionId, ++ordinal, (s.CalcSubjectCode ?? string.Empty).Trim(), s.FromYearMonth, s.ToYearMonth)
                 : ReportDatasetSource.HasBase(s.Shape)
                 ? ReportDatasetSource.ForBase(
-                    revisionId, ++ordinal, s.Shape, JsonSerializer.Serialize(s.Base, FilterJson), s.FromYearMonth, s.ToYearMonth)
+                    revisionId, ++ordinal, s.Shape, JsonSerializer.Serialize(s.Base?.WithTrimmedCodes(), FilterJson), s.FromYearMonth, s.ToYearMonth)
                 : new ReportDatasetSource(
                     revisionId, ++ordinal, s.TemplateCode.Trim(), s.SheetCode.Trim(), s.TableCode.Trim(), s.Shape, s.FromYearMonth, s.ToYearMonth);
             source.SetOptions(

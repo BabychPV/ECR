@@ -176,6 +176,7 @@ No new rights: the new function `rpt.fn_ReportViewRebuilds` is read through `db_
 - Such rows have no month and no project. Bounds of months on them are refused when the dataset is saved or read from a file, because the rows would
   vanish without a word.
 - This version does not read the rows of such sources yet, and the editor does not offer them: a draft that has one is kept, and the check, the
-  preview and the publication say so. Datasets and files made before are not changed.
+  preview and the publication say so. One such source also blocks the preview and the count of a join for the other sources of the same draft
+  until it is removed. Datasets and files made before are not changed.
 - **Migration `RDS04DatasetBases`** adds the column `cfg.ReportDatasetSource.BaseJson` and widens the checks of the table; no row is changed. The way back
   refuses while a dataset has such a source and names the datasets.

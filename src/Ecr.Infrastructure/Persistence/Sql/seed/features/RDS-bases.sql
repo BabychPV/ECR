@@ -24,8 +24,22 @@ SELECT v.[Key], v.Lang, v.Val
     (N'rds.check.baseJoin', N'kz', N'«{join}» қосылуына құжат керек, ал бұл дереккөздің жолдарында ол жоқ. Рұқсатты немесе тізілімді жолдың өрісі бойынша, «кезең соңында күшінде» шартынсыз қосыңыз.'),
     (N'rds.check.baseNoProject', N'ru', N'Строки этого источника не относятся ни к проекту, ни к месяцу. Отчёт с отбором по проекту или месяцу их не покажет; чтобы увидеть их, уберите этот отбор.'),
     (N'rds.check.baseNoProject', N'kz', N'Бұл дереккөздің жолдары ешбір жобаға және ешбір айға жатпайды. Жоба немесе ай бойынша сүзетін есеп оларды көрсетпейді; көру үшін сол сүзгіні алып тастаңыз.'),
-    (N'rds.check.baseNotBuilt', N'ru', N'Эта версия хранит источник, который начинается с разрешения, реестра или состава газа, но ещё не умеет читать его строки. Черновик сохранён: опубликуйте его после следующего обновления или уберите источник.'),
-    (N'rds.check.baseNotBuilt', N'kz', N'Бұл нұсқа рұқсаттан, тізілімнен немесе газ құрамынан басталатын дереккөзді сақтайды, бірақ оның жолдарын әлі оқи алмайды. Жарияланбаған нұсқа сақталды: оны келесі жаңартудан кейін жариялаңыз немесе дереккөзді алып тастаңыз.')
+    (N'rds.check.baseNotBuilt', N'ru', N'Эта версия ещё не умеет читать строки источника, который начинается с разрешения, реестра или состава газа. Черновик может хранить такой источник до следующего обновления; чтобы опубликовать или просмотреть набор сейчас, уберите его.'),
+    (N'rds.check.baseNotBuilt', N'kz', N'Бұл нұсқа рұқсаттан, тізілімнен немесе газ құрамынан басталатын дереккөздің жолдарын әлі оқи алмайды. Жарияланбаған нұсқа мұндай дереккөзді келесі жаңартуға дейін сақтай алады; жинақты қазір жариялау немесе қарау үшін оны алып тастаңыз.'),
+    (N'reportDatasets.shape.permit', N'ru', N'Разрешение'),
+    (N'reportDatasets.shape.permit', N'kz', N'Рұқсат'),
+    (N'reportDatasets.shape.permitTable', N'ru', N'Таблица разрешения'),
+    (N'reportDatasets.shape.permitTable', N'kz', N'Рұқсат кестесі'),
+    (N'reportDatasets.shape.registry', N'ru', N'Реестр'),
+    (N'reportDatasets.shape.registry', N'kz', N'Тізілім'),
+    (N'reportDatasets.shape.gasComposition', N'ru', N'Состав газа'),
+    (N'reportDatasets.shape.gasComposition', N'kz', N'Газ құрамы'),
+    (N'reportDatasets.gasLevel.flow', N'ru', N'поток'),
+    (N'reportDatasets.gasLevel.flow', N'kz', N'ағын'),
+    (N'reportDatasets.gasLevel.variant', N'ru', N'вариант'),
+    (N'reportDatasets.gasLevel.variant', N'kz', N'нұсқа'),
+    (N'reportDatasets.gasLevel.component', N'ru', N'компонент'),
+    (N'reportDatasets.gasLevel.component', N'kz', N'компонент')
        ) AS v ([Key], Lang, Val)
 OPTION (RECOMPILE);
 GO
@@ -43,7 +57,14 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'rds.check.baseService', N'en', N'The value "{service}" comes from a document, and the rows of this source have none. Take a field of the source or leave the column empty.', 1),
     (N'rds.check.baseJoin', N'en', N'Join "{join}" needs a document, and the rows of this source have none. Join a permit or a registry by a field of the row, without "valid at the end of the period".', 1),
     (N'rds.check.baseNoProject', N'en', N'The rows of this source belong to no project and no month. A report that filters by a project or a month does not show them; to see them, leave that filter out.', 1),
-    (N'rds.check.baseNotBuilt', N'en', N'This version keeps a source that starts from a permit, a registry or the gas composition, but cannot read its rows yet. The draft is kept: publish it after the next update, or remove the source.', 1)
+    (N'rds.check.baseNotBuilt', N'en', N'This version cannot read the rows of a source that starts from a permit, a registry or the gas composition yet. A draft may keep such a source until the next update; to publish or preview now, remove it.', 1),
+    (N'reportDatasets.shape.permit', N'en', N'Permit', 1),
+    (N'reportDatasets.shape.permitTable', N'en', N'Table of a permit', 1),
+    (N'reportDatasets.shape.registry', N'en', N'Registry', 1),
+    (N'reportDatasets.shape.gasComposition', N'en', N'Gas composition', 1),
+    (N'reportDatasets.gasLevel.flow', N'en', N'flow', 1),
+    (N'reportDatasets.gasLevel.variant', N'en', N'variant', 1),
+    (N'reportDatasets.gasLevel.component', N'en', N'component', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
