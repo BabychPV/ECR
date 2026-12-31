@@ -13,7 +13,7 @@ import {
   pruneScaleVars,
 } from './src/app/mantineCssPrune';
 import { requireInstalledPackages } from './scripts/check-installed-packages.mjs';
-import { dropUnusedGridPlugins, RevoGridPluginsModule } from './scripts/drop-unused-grid-plugins.mjs';
+import { dropDeepLookup, dropUnusedGridPlugins, RevoGridHelpersModule, RevoGridPluginsModule } from './scripts/drop-unused-grid-plugins.mjs';
 import { MantineUseTransitionModule, patchMantineUseTransition } from './scripts/patch-mantine-transition.mjs';
 
 /**
@@ -110,17 +110,23 @@ function patchMantineTransition(): Plugin {
 /** RevoGrid without the plugins no grid here turns on (`scripts/drop-unused-grid-plugins.mjs` says which and why). */
 function dropRevoGridPlugins(): Plugin {
   let applied = false;
+  let lookups = false;
   return {
     name: 'ecr:drop-unused-grid-plugins',
     apply: 'build',
     enforce: 'pre',
     transform(code, id) {
-      if (!RevoGridPluginsModule.test(id.split('?')[0] ?? id)) return null;
+      const file = id.split('?')[0] ?? id;
+      if (RevoGridHelpersModule.test(file)) {
+        lookups = true;
+        return { code: dropDeepLookup(code), map: null };
+      }
+      if (!RevoGridPluginsModule.test(file)) return null;
       applied = true;
       return { code: dropUnusedGridPlugins(code), map: null };
     },
     generateBundle() {
-      if (!applied) this.error('The RevoGrid plugin module was not met in the build: check the path in scripts/drop-unused-grid-plugins.mjs.');
+      if (!applied || !lookups) this.error('The RevoGrid plugin module or its helpers were not met in the build: check the path in scripts/drop-unused-grid-plugins.mjs.');
     },
   };
 }
