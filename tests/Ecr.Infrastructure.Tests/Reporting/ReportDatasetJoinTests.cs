@@ -302,6 +302,64 @@ public sealed class ReportDatasetJoinTests : IAsyncLifetime
         Assert.Equal("Unchanged", (await GenerateAsync(id)).Action);
     }
 
+    /// <summary>
+    /// F421: a registry whose view cannot be made at this moment is not told as missing, and the reason is not the error of the server about its transactions
+    /// (266). A look waits for another one no longer than a few seconds, whether that one holds the lock of the generator or the name of the view.
+    /// </summary>
+    /// <param name="hinder">What the other session does in its transaction.</param>
+    /// <param name="reason">What the reader is told.</param>
+    [Theory]
+    [InlineData("CREATE TABLE rpt.reg_PLACES (Id int);", "the name is taken by an object the generator did not create")]
+    [InlineData("EXEC sys.sp_getapplock @Resource = N'ecr.rpt.regview.reg_PLACES', @LockMode = N'Exclusive', @LockOwner = N'Transaction';", "try again in a few seconds")]
+    [InlineData("EXEC (N'CREATE VIEW rpt.reg_PLACES AS SELECT 1 AS One;');", "try again in a few seconds")]
+    public async Task A_look_says_why_the_view_of_a_registry_cannot_be_made(string hinder, string reason)
+    {
+        await ExecuteAsync("INSERT INTO cfg.RegistryDef (Code, NameL10n) VALUES (N'PLACES', N'{\"en\":\"P\"}');");
+        var source = Source(new DatasetJoinSpec("place", ReportDatasetJoinKind.Registry, new DatasetJoinTarget(Registry: "PLACES"), [new("Substance", "_EntryCode")])) with
+        {
+            Map = new Dictionary<string, DatasetMapSpec>
+            {
+                ["Vol"] = new(ReportDatasetMapKind.Column, Column: "Vol"),
+                ["SiteTitle"] = new(ReportDatasetMapKind.Column, Column: "_EntryCode", Join: "place"),
+            },
+        };
+        var id = await CreateAsync("Hindered", source);
+        await using var db = _sql.CreateContext();
+        var generator = new ReportDatasetViewGenerator(db);
+        var draft = (await new ReportDatasetStore(db).GetDraftAsync(id, default))!;
+        Func<Task>[] looks =
+        [
+            () => generator.DescribeJoinAsync(ReportDatasetJoinKind.Registry, "PLACES", null, default),
+            () => generator.PreviewAsync(draft.RevisionId, draft.RowVersion, projectId: 1, null, null, null, top: 10, default),
+            () => generator.CheckJoinAsync(draft.RevisionId, draft.RowVersion, 1, "place", default),
+        ];
+
+        await using (var other = new SqlConnection(_sql.ConnectionString))
+        {
+            await other.OpenAsync();
+            await using var command = other.CreateCommand();
+            command.CommandText = "BEGIN TRANSACTION; " + hinder + (hinder.Contains("TABLE", StringComparison.Ordinal) ? " COMMIT;" : string.Empty);
+            await command.ExecuteNonQueryAsync();
+            foreach (var look in looks)
+            {
+                var told = await Assert.ThrowsAsync<BusinessRuleException>(look);
+                Assert.Equal("err.ECR-RDS-0422.cannotBuild", told.Details!["messageKey"]);
+                Assert.Contains("PLACES", (string)told.Details["reason"]!, StringComparison.Ordinal);
+                Assert.Contains(reason, (string)told.Details["reason"]!, StringComparison.Ordinal);
+            }
+
+            command.CommandText = "IF @@TRANCOUNT > 0 ROLLBACK; DROP TABLE IF EXISTS rpt.reg_PLACES;";
+            await command.ExecuteNonQueryAsync();
+        }
+
+        foreach (var look in looks)
+        {
+            await look();
+        }
+
+        Assert.Equal(0, (await QueryAsync("SELECT COUNT(*) FROM sys.objects WHERE name = N'reg_PLACES'"))[0][0]);
+    }
+
     /// <summary>F421: the rows are read only of the version whose joins were allowed.</summary>
     [Fact]
     public async Task A_draft_changed_after_it_was_read_is_refused()

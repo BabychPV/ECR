@@ -148,7 +148,7 @@ RETURN
                  WITH (alias nvarchar(64) N'$.alias', kind nvarchar(20) N'$.kind', registry nvarchar(100) N'$.target.registry') AS a
       JOIN cfg.RegistryDef AS r ON r.Code = a.registry
      CROSS APPLY (SELECT rpt.fn_DatasetJoinView(2, r.Code, NULL) AS V) AS x
-     WHERE s.RevisionId = @RevisionId AND a.kind = N'2' AND OBJECT_ID(N'rpt.' + QUOTENAME(x.V)) IS NULL
+     WHERE s.RevisionId = @RevisionId AND a.kind = N'2' AND OBJECT_ID(N'rpt.' + QUOTENAME(x.V), N'V') IS NULL
        AND (a.alias = @CheckAlias
             OR EXISTS (SELECT 1 FROM cfg.ReportDatasetMap AS m WHERE m.SourceId = s.Id AND m.Kind IN (0, 3) AND JSON_VALUE(m.ArgsJson, N'$.join') = a.alias))
      GROUP BY x.V;
@@ -1445,12 +1445,23 @@ UNION ALL
 END;
 GO
 
+-- F421: why the view of a registry cannot be made for a look, in words. A lock that was not given within the time is no fault of the registry.
+CREATE OR ALTER FUNCTION rpt.fn_RegistryViewHindrance (@Number int, @Message nvarchar(4000))
+RETURNS nvarchar(4000)
+AS
+BEGIN
+    RETURN N'its view cannot be made: '
+         + CASE WHEN @Number IN (1222, 1205) THEN N'someone else is building it at this moment, try again in a few seconds' ELSE @Message END;
+END;
+GO
+
 -- -----------------------------------------------------------------------------
 -- F421: the text of a revision that is read before it is published (preview, count of a join).
 -- -----------------------------------------------------------------------------
 -- A registry it joins may have no view yet, and a look must not leave one: the view is made in a transaction that is rolled back before a row is read,
 -- and its SELECT stands in the text in place of its name. @RowVersion - the version whose joins were allowed to this reader: another one is refused. It
 -- is compared after the build, so a change saved between two statements of the build is seen as well.
+-- ⚠ Two looks at one registry without a view wait for each other while its text is built, no longer than 5 s for a lock; then @Error says to try again.
 CREATE OR ALTER PROCEDURE rpt.usp_BuildDatasetSelectAhead
     @RevisionId int,
     @RowVersion binary(8),
@@ -1464,42 +1475,41 @@ AS
 BEGIN
     SET NOCOUNT ON;
     SET XACT_ABORT OFF;
+    SET LOCK_TIMEOUT 5000;   -- of this procedure only; the names of a view that is being made are locked too
     DECLARE @ahead TABLE (N int IDENTITY(1, 1) PRIMARY KEY, Code nvarchar(100) NOT NULL, ViewName sysname NOT NULL, Sql nvarchar(max) NULL);
-    INSERT INTO @ahead (Code, ViewName)
-    SELECT m.Code, m.ViewName FROM rpt.fn_DatasetRegistriesWithoutView(@RevisionId, @CheckAlias) AS m ORDER BY m.Code;
-
-    DECLARE @n int = 1, @last int = (SELECT COUNT(*) FROM @ahead), @code nvarchar(100), @view sysname, @sql nvarchar(max);
-    IF @last = 0
+    DECLARE @n int = 1, @last int = 0, @code nvarchar(100), @view sysname, @sql nvarchar(max);
+    BEGIN TRY
+        INSERT INTO @ahead (Code, ViewName)
+        SELECT m.Code, m.ViewName FROM rpt.fn_DatasetRegistriesWithoutView(@RevisionId, @CheckAlias) AS m ORDER BY m.Code;
+        SET @last = @@ROWCOUNT;
+        IF @last > 0
+            BEGIN TRANSACTION;
+        WHILE @n <= @last
+        BEGIN
+            SELECT @code = a.Code, @view = a.ViewName FROM @ahead AS a WHERE a.N = @n;
+            EXEC rpt.usp_GenerateRegistryViews @LockTimeoutMs = 5000, @RegistryCode = @code, @Quiet = 1, @Throw = 1;
+            SET @sql = OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V'));
+            -- The SELECT begins on the line after the mark of the generator and ends with a semicolon.
+            SET @sql = STUFF(@sql, 1, CHARINDEX(NCHAR(10), @sql, CHARINDEX(N'-- ECR registry view', @sql)), N'');
+            UPDATE @ahead SET Sql = LEFT(@sql, LEN(@sql) - CHARINDEX(N';', REVERSE(@sql))) WHERE N = @n;
+            SET @n += 1;
+        END
+        SET @code = NULL;
         EXEC rpt.usp_BuildDatasetSelect @RevisionId = @RevisionId, @Body = @Body OUTPUT, @Error = @Error OUTPUT,
              @CheckOrdinal = @CheckOrdinal, @CheckAlias = @CheckAlias, @CheckSql = @CheckSql OUTPUT;
-    ELSE
-    BEGIN
-        BEGIN TRY
-            BEGIN TRANSACTION;
-            WHILE @n <= @last
-            BEGIN
-                SELECT @code = a.Code, @view = a.ViewName FROM @ahead AS a WHERE a.N = @n;
-                EXEC rpt.usp_GenerateRegistryViews @RegistryCode = @code, @Quiet = 1;
-                SET @sql = OBJECT_DEFINITION(OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V'));
-                -- The SELECT begins on the line after the mark of the generator and ends with a semicolon.
-                SET @sql = STUFF(@sql, 1, CHARINDEX(NCHAR(10), @sql, CHARINDEX(N'-- ECR registry view', @sql)), N'');
-                UPDATE @ahead SET Sql = LEFT(@sql, LEN(@sql) - CHARINDEX(N';', REVERSE(@sql))) WHERE N = @n;
-                SET @n += 1;
-            END
-            EXEC rpt.usp_BuildDatasetSelect @RevisionId = @RevisionId, @Body = @Body OUTPUT, @Error = @Error OUTPUT,
-                 @CheckOrdinal = @CheckOrdinal, @CheckAlias = @CheckAlias, @CheckSql = @CheckSql OUTPUT;
+        IF @last > 0
             ROLLBACK TRANSACTION;
-        END TRY
-        BEGIN CATCH
-            -- A generator that could not make the view has rolled everything back itself (266).
-            SET @Error = LEFT(CONCAT(N'registry ', @code, N': the view cannot be made: ', ERROR_MESSAGE()), 2000);
-            IF XACT_STATE() <> 0
-                ROLLBACK TRANSACTION;
-        END CATCH
-        SELECT @Body = REPLACE(@Body, N' rpt.' + QUOTENAME(a.ViewName) + N' AS ', N' (' + a.Sql + N') AS '),
-               @CheckSql = REPLACE(@CheckSql, N' rpt.' + QUOTENAME(a.ViewName) + N' AS ', N' (' + a.Sql + N') AS ')
-          FROM @ahead AS a WHERE a.Sql IS NOT NULL;
-    END
+    END TRY
+    BEGIN CATCH
+        IF @last > 0 AND XACT_STATE() <> 0
+            ROLLBACK TRANSACTION;
+        IF @code IS NULL AND ERROR_NUMBER() NOT IN (1222, 1205)
+            THROW;
+        SET @Error = LEFT(CONCAT(N'registry ' + @code + N': ', rpt.fn_RegistryViewHindrance(ERROR_NUMBER(), ERROR_MESSAGE())), 2000);
+    END CATCH
+    SELECT @Body = REPLACE(@Body, N' rpt.' + QUOTENAME(a.ViewName) + N' AS ', N' (' + a.Sql + N') AS '),
+           @CheckSql = REPLACE(@CheckSql, N' rpt.' + QUOTENAME(a.ViewName) + N' AS ', N' (' + a.Sql + N') AS ')
+      FROM @ahead AS a WHERE a.Sql IS NOT NULL;
 
     IF @RowVersion IS NOT NULL AND NOT EXISTS (SELECT 1 FROM cfg.ReportDatasetRevision AS r WHERE r.Id = @RevisionId AND r.RowVersion = @RowVersion)
         THROW 50438, N'The revision of the report dataset was changed after it was read [ECR-RDS-0409 draftChanged].', 1;
@@ -1859,10 +1869,20 @@ WITH EXECUTE AS OWNER
 AS
 BEGIN
     SET NOCOUNT ON;
+    SET LOCK_TIMEOUT 5000;   -- as in rpt.usp_BuildDatasetSelectAhead
     DECLARE @view sysname = rpt.fn_DatasetJoinView(@Kind, @Code, @Table);
     IF @view IS NULL
         THROW 50434, N'rpt.usp_DescribeDatasetJoin: невідомий вид приєднання або не задано код.', 1;
-    DECLARE @oid int = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
+    DECLARE @oid int, @why nvarchar(2048);
+    BEGIN TRY
+        SET @oid = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
+    END TRY
+    BEGIN CATCH
+        IF ERROR_NUMBER() NOT IN (1222, 1205)
+            THROW;
+        SET @why = LEFT(CONCAT(@Code, N': ', rpt.fn_RegistryViewHindrance(ERROR_NUMBER(), ERROR_MESSAGE())), 2048);
+        THROW 50432, @why, 1;
+    END CATCH
 
     -- F421: a registry gets its view when a dataset that joins it is published. Until then its columns are taken from a view that is rolled back.
     IF @oid IS NULL AND @Kind = 2 AND EXISTS (SELECT 1 FROM cfg.RegistryDef AS r WHERE r.Code = @Code)
@@ -1871,16 +1891,18 @@ BEGIN
                             IsCompanion bit NOT NULL);
         BEGIN TRY
             BEGIN TRANSACTION;
-            EXEC rpt.usp_GenerateRegistryViews @RegistryCode = @Code, @Quiet = 1;
+            EXEC rpt.usp_GenerateRegistryViews @LockTimeoutMs = 5000, @RegistryCode = @Code, @Quiet = 1, @Throw = 1;
             INSERT INTO @col (Name, Ordinal, TypeName, Kind, IsService, IsCompanion)
             SELECT c.Name, c.Ordinal, c.TypeName, c.Kind, c.IsService, c.IsCompanion
               FROM rpt.fn_DatasetViewColumns(OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V'), 1) AS c;
             ROLLBACK TRANSACTION;
         END TRY
         BEGIN CATCH
-            -- The view cannot be made, so the publication could not make it either: it is told as missing.
             IF XACT_STATE() <> 0
                 ROLLBACK TRANSACTION;
+            -- The publication could not make the view either; the registry itself is there, so it is not told as missing.
+            SET @why = LEFT(CONCAT(N'registry ', @Code, N': ', rpt.fn_RegistryViewHindrance(ERROR_NUMBER(), ERROR_MESSAGE())), 2048);
+            THROW 50432, @why, 1;
         END CATCH
 
         SELECT @view AS ViewName, CAST(CASE WHEN EXISTS (SELECT 1 FROM @col) THEN 1 ELSE 0 END AS bit) AS ViewExists, CAST(0 AS bit) AS NameShared;
@@ -2328,7 +2350,8 @@ CREATE OR ALTER PROCEDURE rpt.usp_GenerateRegistryViews
     @DdlLockTimeoutMs int = NULL,
     @LockTimeoutMs int = NULL,
     @RegistryCode nvarchar(100) = NULL,
-    @Quiet bit = 0   -- called from another procedure of this file: no rows of the result
+    @Quiet bit = 0,  -- called from another procedure of this file: no rows of the result
+    @Throw bit = 0   -- F421: called in a transaction of the caller, for a look: what hinders is thrown and the caller rolls back (a ROLLBACK here ends his too, 266)
 WITH EXECUTE AS OWNER
 AS
 BEGIN
@@ -2401,6 +2424,8 @@ BEGIN
     BEGIN
         IF EXISTS (SELECT 1 FROM @target AS t WHERE t.ViewName = @view AND t.Seq < @seq)
         BEGIN
+            IF @Throw = 1
+                THROW 50432, N'the name collides with another generated registry view', 1;
             INSERT INTO @result VALUES (@view, N'Blocked', N'the name collides with another generated registry view');
             GOTO next_reg;
         END
@@ -2411,6 +2436,8 @@ BEGIN
             EXEC @lockRc = sys.sp_getapplock @Resource = @lockRes, @LockMode = N'Exclusive', @LockOwner = N'Transaction', @LockTimeout = @lockWait;
             IF @lockRc < 0
             BEGIN
+                IF @Throw = 1
+                    THROW 50432, N'someone else is building it at this moment, try again in a few seconds', 1;
                 ROLLBACK TRANSACTION;
                 INSERT INTO @result VALUES (@view, N'Busy', N'the view is being regenerated by another session');
                 GOTO next_reg;
@@ -2423,6 +2450,8 @@ BEGIN
             SET @pos = CHARINDEX(@marker, COALESCE(@existing, N''));
             IF @objType IS NOT NULL AND (@objType <> 'V' OR @pos = 0)
             BEGIN
+                IF @Throw = 1
+                    THROW 50432, N'the name is taken by an object the generator did not create', 1;
                 ROLLBACK TRANSACTION;
                 INSERT INTO @result VALUES (@view, N'Blocked', N'the name is taken by an object the generator did not create');
                 GOTO next_reg;
@@ -2559,6 +2588,8 @@ AS
             INSERT INTO @result VALUES (@view, CASE WHEN @existing IS NULL THEN N'Created' ELSE N'Altered' END, @warn);
         END TRY
         BEGIN CATCH
+            IF @Throw = 1
+                THROW;
             IF XACT_STATE() <> 0
                 ROLLBACK TRANSACTION;
             INSERT INTO @result VALUES (@view, CASE WHEN ERROR_NUMBER() IN (1222, 1205) THEN N'Busy' ELSE N'Kept' END,
