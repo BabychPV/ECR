@@ -921,7 +921,7 @@ public sealed class AccessDecisionService(
         // ✎ P-1129-ACCESS: власник документа — у тому самому запиті, що й проєкт (+1 колонка, 0 нових звернень).
         var (projectId, ownerUserId) = await ProjectAndOwnerAsync(documentId, ct).ConfigureAwait(false);
 
-        var byRoles = ReadDecision(profile, projectId, ownerUserId, participates: false);
+        var byRoles = ReadDecision(profile, projectId, ownerUserId, documentId, participates: false);
         if (byRoles.IsAllowed)
         {
             return byRoles;
@@ -978,7 +978,7 @@ public sealed class AccessDecisionService(
 
         foreach (var owner in owners)
         {
-            result[owner.Id] = ReadDecision(profile, owner.ProjectId, owner.CreatedByUserId, participates: false);
+            result[owner.Id] = ReadDecision(profile, owner.ProjectId, owner.CreatedByUserId, owner.Id, participates: false);
         }
 
         var closed = owners.Where(o => !result[o.Id].IsAllowed).ToList();
@@ -1022,7 +1022,7 @@ public sealed class AccessDecisionService(
         var result = new EditDecision[profiles.Count];
         for (var i = 0; i < profiles.Count; i++)
         {
-            result[i] = ReadDecision(profiles[i], projectId, ownerUserId, participates: false);
+            result[i] = ReadDecision(profiles[i], projectId, ownerUserId, documentId, participates: false);
         }
 
         if (Closed(p => p.HasDocumentRoleScopeIn(projectId)) is { Count: > 0 } narrowed)
@@ -1462,13 +1462,13 @@ public sealed class AccessDecisionService(
         // one are given again with what they have worked out. An administrator's leave a trace of each decision: always new.
         IReadOnlyList<ParticipationGrant> own = grants.TryGetValue(documentId, out var mine) ? mine : [];
         if (!profile.AdministersAll && _lastScope is { } last && ReferenceEquals(last.Profile, profile) && ReferenceEquals(last.Snapshot, snapshot)
-            && last.ProjectId == projectId && last.OwnerUserId == ownerUserId && last.Grants.SequenceEqual(own))
+            && last.ProjectId == projectId && last.DocumentId == documentId && last.OwnerUserId == ownerUserId && last.Grants.SequenceEqual(own))
         {
             return last.Scope;
         }
 
-        var scope = DocumentReadScope.ForParticipant(profile, projectId, snapshot, own, ownerUserId);
-        _lastScope = new(profile, snapshot, projectId, ownerUserId, own, scope);
+        var scope = DocumentReadScope.ForParticipant(profile, projectId, snapshot, own, ownerUserId, documentId);
+        _lastScope = new(profile, snapshot, projectId, documentId, ownerUserId, own, scope);
         return scope;
     }
 
@@ -1477,7 +1477,8 @@ public sealed class AccessDecisionService(
     private LastScope? _lastScope;
 
     private sealed record LastScope(
-        AccessProfile Profile, TemplateVersionSnapshot Snapshot, int ProjectId, int OwnerUserId, IReadOnlyList<ParticipationGrant> Grants, DocumentReadScope Scope);
+        AccessProfile Profile, TemplateVersionSnapshot Snapshot, int ProjectId, long DocumentId, int OwnerUserId, IReadOnlyList<ParticipationGrant> Grants,
+        DocumentReadScope Scope);
 
     /// <inheritdoc />
     /// <remarks>The document, its structure and the assignments are read once for all the people.</remarks>
@@ -1501,7 +1502,7 @@ public sealed class AccessDecisionService(
         var active = many is null ? null : await ActiveOfManyAsync(documentId, many, now, ct).ConfigureAwait(false);
 
         return [.. profiles.Select(p => DocumentReadScope.ForParticipant(
-            p, projectId, snapshot, assigned.Contains(p.UserId) ? active?.GetValueOrDefault(p.UserId) : null, ownerUserId))];
+            p, projectId, snapshot, assigned.Contains(p.UserId) ? active?.GetValueOrDefault(p.UserId) : null, ownerUserId, documentId))];
     }
 
     /// <summary>What the scope of any reader of the document is made from: its project, its owner and the structure of its versions.</summary>
@@ -1650,7 +1651,8 @@ public sealed class AccessDecisionService(
                                         && s.OwnerUserId == row.CreatedByUserId && s.Grants.SequenceEqual(mine)).Scope;
             if (same is null)
             {
-                same = DocumentReadScope.ForParticipant(profile, row.ProjectId, snapshot, mine, row.CreatedByUserId);
+                // Shared by the documents of the owner, so no single document is named.
+                same = DocumentReadScope.ForParticipant(profile, row.ProjectId, snapshot, mine, row.CreatedByUserId, documentId: null);
                 shared.Add((snapshot, row.ProjectId, row.CreatedByUserId, mine, same));
             }
 
@@ -1678,7 +1680,8 @@ public sealed class AccessDecisionService(
     /// ✎ P-1129-ACCESS: власник документа; у проєкті режиму власника ролі відкривають лише власний документ (або
     /// <c>Document.ViewAll</c>), невідомий власник — закрито (<see cref="AccessProfile.SeesDocument"/>).
     /// </param>
-    private static EditDecision ReadDecision(AccessProfile profile, int projectId, int? ownerUserId, bool participates)
+    /// <param name="documentId">The document; <c>null</c> - not known.</param>
+    private static EditDecision ReadDecision(AccessProfile profile, int projectId, int? ownerUserId, long? documentId, bool participates)
     {
         // Читання не залежить ні від стану періоду, ні від статусу аркуша:
         // закритий період і подана форма лишаються видимими — інакше звіт
@@ -1697,7 +1700,7 @@ public sealed class AccessDecisionService(
                               && !profile.IsIntegrationWriter
                               && !profile.DeniesProject(projectId);
 
-        return integrationReads || profile.SeesDocument(projectId, ownerUserId) || byParticipation
+        return integrationReads || profile.SeesDocument(projectId, ownerUserId, documentId) || byParticipation
             ? EditDecision.Allow()
             : EditDecision.Deny(EditDenyReason.NoGrant);
     }
@@ -1723,11 +1726,11 @@ public sealed class AccessDecisionService(
     /// </remarks>
     private static EditDecision? DenyIfInvisible(AccessProfile profile, CellAccessContext context)
     {
-        var read = ReadDecision(profile, context.ProjectId, context.DocumentOwnerUserId, context.ParticipatesInDocument);
+        var read = ReadDecision(profile, context.ProjectId, context.DocumentOwnerUserId, context.DocumentId, context.ParticipatesInDocument);
 
         // ✎ P-1201-LIMITS (R3): звужена роль відкриває документ для рішення лише про аркуш і період своєї області.
         return read.IsAllowed
-               || profile.SeesDocumentAt(context.ProjectId, context.DocumentOwnerUserId, context.SheetCode, context.Period)
+               || profile.SeesDocumentAt(context.ProjectId, context.DocumentOwnerUserId, context.DocumentId, context.SheetCode, context.Period)
             ? null
             : read;
     }
@@ -5119,6 +5122,7 @@ public sealed class AccessDecisionService(
                 HasRowLocks = row.RowLocks,
                 SheetCopyId = sheetCopyId,
                 DocumentOwnerUserId = document.CreatedByUserId,
+                DocumentId = documentId,
             };
 
             result[row.Period.PeriodKeyValue] = new PeriodFacts(context, row.TemplateVersionId, row.Sheet?.CurrentStepId);
@@ -5554,6 +5558,7 @@ public sealed class AccessDecisionService(
 
             // ✎ P-1129-ACCESS: власник — з того самого рядка документа; усі похідні умови (`with`) його несуть.
             DocumentOwnerUserId = state.CreatedByUserId,
+            DocumentId = state.DocumentId,
         };
     }
 

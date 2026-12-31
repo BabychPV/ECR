@@ -156,7 +156,7 @@ public sealed class JobErrorDetailsAccessTests
         access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
             .Returns(readsDocument ? EditDecision.Allow() : EditDecision.Deny(EditDenyReason.NoGrant));
         access.ReadScopeAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
-            .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), AccessBuilder.ProjectId, Snapshot, documentOwnerUserId: 7));
+            .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), AccessBuilder.ProjectId, Snapshot, documentOwnerUserId: 7, documentId: 1));
         if (documentGone)
         {
             access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())

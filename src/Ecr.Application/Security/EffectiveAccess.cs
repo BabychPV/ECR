@@ -341,6 +341,7 @@ public sealed class GetEffectiveAccessHandler(
             // доступ» нічого не дозволяє й не забороняє (жодне рішення не бере цей рівень), а «власник» тут — найширший
             // випадок ролей користувача; для чужого документа в режимі власника рівень ролей — None (крім ViewAll).
             DocumentOwnerUserId = profile.UserId,
+            DocumentId = null,
         };
         var level = EditRules.Effective(profile, context);
         var denied = path.Select(p => $"{p.Kind}:{p.Id.ToString(CultureInfo.InvariantCulture)}")

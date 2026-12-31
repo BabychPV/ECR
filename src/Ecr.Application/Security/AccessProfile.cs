@@ -159,12 +159,13 @@ public sealed class AccessProfile
     /// </summary>
     /// <param name="projectId">Проєкт документа.</param>
     /// <param name="ownerUserId">Власник документа; <c>null</c> — невідомий (у режимі власника — закрито).</param>
+    /// <param name="documentId">The document itself; <c>null</c> - not known. A right given for single documents is asked by it.</param>
     /// <remarks>
     /// ✎ P-1201-LIMITS (R3): чужого документа роль заступника чи супервізора, звужена аркушами чи періодами, тут НЕ відкриває —
     /// для неї потрібен склад документа: <see cref="SeesWithinRoleScope"/> (аркуш області в складі) або
     /// <see cref="SeesDocumentAt"/> (рішення про конкретний аркуш і період). Викликач без цих фактів — закрито.
     /// </remarks>
-    public bool SeesDocument(int projectId, int? ownerUserId)
+    public bool SeesDocument(int projectId, int? ownerUserId, long? documentId)
         => SeesDocumentsOf(projectId)
            || (IsOwnerScoped(projectId) && ownerUserId is { } owner && owner == UserId && MayOwnDocumentsIn(projectId));
 
@@ -190,10 +191,11 @@ public sealed class AccessProfile
     /// </summary>
     /// <param name="projectId">Проєкт документа.</param>
     /// <param name="ownerUserId">Власник документа.</param>
+    /// <param name="documentId">The document itself; <c>null</c> - not known. A right given for single documents is asked by it.</param>
     /// <param name="sheetCode">Код аркуша рішення; <c>null</c> — невідомий (закрито).</param>
     /// <param name="period">Період рішення; <c>null</c> — невідомий (звуження періодами — закрито).</param>
-    public bool SeesDocumentAt(int projectId, int? ownerUserId, string? sheetCode, PeriodKey? period)
-        => SeesDocument(projectId, ownerUserId)
+    public bool SeesDocumentAt(int projectId, int? ownerUserId, long? documentId, string? sheetCode, PeriodKey? period)
+        => SeesDocument(projectId, ownerUserId, documentId)
            || (sheetCode is not null && DocumentRoleLayers(projectId).Any(l => l.AppliesTo(sheetCode, period)));
 
     /// <summary>
@@ -459,7 +461,8 @@ public sealed class AccessProfile
     /// </summary>
     /// <param name="projectId">Проєкт документа.</param>
     /// <param name="ownerUserId">Власник документа; <c>null</c> — невідомий.</param>
-    public GrantLevel FillLevelForDocument(int projectId, int? ownerUserId)
+    /// <param name="documentId">The document itself; <c>null</c> - not known. A right given for single documents is asked by it.</param>
+    public GrantLevel FillLevelForDocument(int projectId, int? ownerUserId, long? documentId)
     {
         var level = ProjectLevelForDocument(projectId, ownerUserId);
         return level < GrantLevel.Submit && ActsAsDeputyIn(projectId) ? GrantLevel.Submit : level;

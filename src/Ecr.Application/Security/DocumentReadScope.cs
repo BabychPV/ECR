@@ -42,6 +42,7 @@ public sealed class DocumentReadScope
 
     private readonly IReadOnlyList<ParticipationGrant> _grants;
     private readonly int? _ownerUserId;
+    private readonly long? _documentId;
     private readonly Dictionary<int, byte> _monthOfColumn;
     // ⛔ P-6 (аудит 2026-11-10): сім структурних мап — СПІЛЬНІ між запитами й користувачами (кеш за знімком,
     // `Structure.For`). Їх можна лише ЧИТАТИ: запис сюди змінив би межі читання іншого користувача.
@@ -78,10 +79,11 @@ public sealed class DocumentReadScope
 
     private DocumentReadScope(
         AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, PeriodKey? period,
-        IReadOnlyList<ParticipationGrant> grants, int? ownerUserId)
+        IReadOnlyList<ParticipationGrant> grants, int? ownerUserId, long? documentId)
     {
         _profile = profile;
         _ownerUserId = ownerUserId;
+        _documentId = documentId;
         _projectId = projectId;
         _period = period;
         _snapshot = snapshot;
@@ -276,16 +278,17 @@ public sealed class DocumentReadScope
     /// документ, кличе перевантаження з <c>documentOwnerUserId</c> (сторож <c>OwnerAwareAccessContextTests</c>).
     /// </para>
     public static DocumentReadScope For(AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot)
-        => ForParticipant(profile, projectId, snapshot, grants: null, documentOwnerUserId: null);
+        => ForParticipant(profile, projectId, snapshot, grants: null, documentOwnerUserId: null, documentId: null);
 
     /// <summary>Те саме з власником документа (режим власника, P-1129-ACCESS).</summary>
     /// <param name="profile">Профіль прав.</param>
     /// <param name="projectId">Проєкт документа.</param>
     /// <param name="snapshot">Знімок структури версії шаблону документа.</param>
     /// <param name="documentOwnerUserId">Власник документа; <c>null</c> — невідомий.</param>
+    /// <param name="documentId">The document; <c>null</c> - not known, or the limits are shared by several documents.</param>
     public static DocumentReadScope For(
-        AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, int? documentOwnerUserId)
-        => ForParticipant(profile, projectId, snapshot, grants: null, documentOwnerUserId);
+        AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, int? documentOwnerUserId, long? documentId)
+        => ForParticipant(profile, projectId, snapshot, grants: null, documentOwnerUserId, documentId);
 
     /// <summary>Те саме з наданнями учасника цього документа (D-443).</summary>
     /// <param name="profile">Профіль прав.</param>
@@ -297,7 +300,7 @@ public sealed class DocumentReadScope
     /// </param>
     public static DocumentReadScope ForParticipant(
         AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, IReadOnlyList<ParticipationGrant>? grants)
-        => ForParticipant(profile, projectId, snapshot, grants, documentOwnerUserId: null);
+        => ForParticipant(profile, projectId, snapshot, grants, documentOwnerUserId: null, documentId: null);
 
     /// <summary>Те саме з власником документа (режим власника, P-1129-ACCESS).</summary>
     /// <param name="profile">Профіль прав.</param>
@@ -305,14 +308,15 @@ public sealed class DocumentReadScope
     /// <param name="snapshot">Знімок структури версії шаблону документа.</param>
     /// <param name="grants">Діючі надання користувача в цьому документі; <c>null</c> — лише ролі.</param>
     /// <param name="documentOwnerUserId">Власник документа; <c>null</c> — невідомий (у режимі власника — гранти не діють).</param>
+    /// <param name="documentId">The document; <c>null</c> - not known, or the limits are shared by several documents.</param>
     public static DocumentReadScope ForParticipant(
         AccessProfile profile, int projectId, TemplateVersionSnapshot snapshot, IReadOnlyList<ParticipationGrant>? grants,
-        int? documentOwnerUserId)
+        int? documentOwnerUserId, long? documentId)
     {
         ArgumentNullException.ThrowIfNull(profile);
         ArgumentNullException.ThrowIfNull(snapshot);
 
-        return new DocumentReadScope(profile, projectId, snapshot, period: null, grants ?? NoGrants, documentOwnerUserId);
+        return new DocumentReadScope(profile, projectId, snapshot, period: null, grants ?? NoGrants, documentOwnerUserId, documentId);
     }
 
     private static readonly IReadOnlyList<ParticipationGrant> NoGrants = [];
@@ -322,6 +326,9 @@ public sealed class DocumentReadScope
 
     /// <summary>Owner of the document that these limits are for; <c>null</c> - the owner was not named.</summary>
     public int? OwnerUserId => _ownerUserId;
+
+    /// <summary>The document that these limits are for; <c>null</c> - it was not named, or several documents share them.</summary>
+    public long? DocumentId => _documentId;
 
     /// <summary>Чи враховано в межах надання учасника документа (D-443).</summary>
     public bool HasParticipation => _grants.Count > 0;
@@ -363,7 +370,7 @@ public sealed class DocumentReadScope
         // документами переліку з однаковими наданнями, і період на кожен документ не множить обходів структури.
         if (!_inPeriod.TryGetValue(period.Value, out var scope))
         {
-            _inPeriod[period.Value] = scope = new(_profile, _projectId, _snapshot, period, _grants, _ownerUserId)
+            _inPeriod[period.Value] = scope = new(_profile, _projectId, _snapshot, period, _grants, _ownerUserId, _documentId)
             {
                 // What the rights close by themselves is the same in every period unless a role or an assignment names periods.
                 _sameInEveryPeriod = IsLimitedToMonths || _closedMore ? null : _sameInEveryPeriod ?? this,
@@ -378,7 +385,7 @@ public sealed class DocumentReadScope
     /// parts, but the parts have limits of their own.
     /// </summary>
     /// <param name="version">Snapshot of that version.</param>
-    public DocumentReadScope Of(TemplateVersionSnapshot version) => new(_profile, _projectId, version, _period, _grants, _ownerUserId);
+    public DocumentReadScope Of(TemplateVersionSnapshot version) => new(_profile, _projectId, version, _period, _grants, _ownerUserId, _documentId);
 
     private readonly Dictionary<int, DocumentReadScope> _inPeriod = [];
 
@@ -507,7 +514,7 @@ public sealed class DocumentReadScope
             return this;
         }
 
-        var narrowed = new DocumentReadScope(_profile, _projectId, _snapshot, _period, _grants, _ownerUserId) { _closedMore = true };
+        var narrowed = new DocumentReadScope(_profile, _projectId, _snapshot, _period, _grants, _ownerUserId, _documentId) { _closedMore = true };
         foreach (var id in columnDefIds)
         {
             narrowed._columns[id] = false;
@@ -525,7 +532,7 @@ public sealed class DocumentReadScope
         var sheetCode = _sheetCodes.GetValueOrDefault(sheetDefId);
         return EditRules.CanReadIn(
             _profile, _projectId, sheetDefId, sheetCode, tableDefId, columnDefId, period,
-            ParticipationAt(sheetCode, tableDefId, columnDefId, period), _ownerUserId,
+            ParticipationAt(sheetCode, tableDefId, columnDefId, period), _ownerUserId, _documentId,
             columnDefId != 0 && _monthOfColumn.TryGetValue(columnDefId, out var month) ? month : null);
     }
 
@@ -534,7 +541,7 @@ public sealed class DocumentReadScope
     /// коли документи проєкту відкриває звужена роль заступника чи супервізора (зразок зрізу може бути власним документом читача).
     /// </summary>
     public DocumentReadScope ForOtherOwner()
-        => new(_profile, _projectId, _snapshot, _period, NoGrants, ownerUserId: null);
+        => new(_profile, _projectId, _snapshot, _period, NoGrants, ownerUserId: null, documentId: null);
 
     // ⚠ b25: рішення меж незмінні, а «що сховано» питають кілька разів за запит (десятки тисяч колонок багатоверсійного
     // проєкту) — обхід структури один раз.

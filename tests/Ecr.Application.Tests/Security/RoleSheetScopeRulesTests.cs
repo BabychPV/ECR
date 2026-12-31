@@ -81,7 +81,7 @@ public sealed class RoleSheetScopeRulesTests
         Assert.True(EditRules.CanSubmit(deputy, Cell(), hasBlockingErrors: false).IsAllowed);
         Assert.True(EditRules.CanApprove(deputy, Cell(status: DocumentStatus.Submitted)).IsAllowed);
         Assert.True(EditRules.CanReopen(deputy, Cell(status: DocumentStatus.Approved)).IsAllowed);
-        Assert.True(deputy.SeesDocumentAt(Project, Owner, "S03", Nov));
+        Assert.True(deputy.SeesDocumentAt(Project, Owner, 1, "S03", Nov));
 
         foreach (var outside in new[] { Cell("S04"), Cell(sheet: null), Cell(period: Oct), Cell() with { Period = null } })
         {
@@ -99,7 +99,7 @@ public sealed class RoleSheetScopeRulesTests
         Assert.False(deputy.ApprovesAnyIn(Project));
         Assert.False(deputy.ActsAsDeputyIn(Project));
         Assert.Equal(GrantLevel.None, deputy.ProjectLevelForDocument(Project, Owner));
-        Assert.Equal(GrantLevel.None, deputy.FillLevelForDocument(Project, Owner));
+        Assert.Equal(GrantLevel.None, deputy.FillLevelForDocument(Project, Owner, documentId: 1));
         Assert.False(EditAssignmentAccess.CanIssue(deputy, Project, Owner, projectReadOnly: false));
         Assert.False(EditAssignmentAccess.CanReview(deputy, Project, Owner, projectReadOnly: false));
     }
@@ -149,13 +149,13 @@ public sealed class RoleSheetScopeRulesTests
     public void Закрито_у_Legacy_для_інтеграції_із_забороною_і_без_пари_прав()
     {
         Assert.Equal(GrantLevel.None, EditRules.Effective(Profile([Layer()], ownerScoped: false), Cell()));
-        Assert.False(Profile([Layer()], ownerScoped: false).SeesDocument(Project, Owner));
+        Assert.False(Profile([Layer()], ownerScoped: false).SeesDocument(Project, Owner, documentId: 1));
         Assert.False(Profile([Layer()], integration: true).HasDocumentRoleScopeIn(Project));
         Assert.False(Profile([Layer()], permissions: [AccessProfile.AdministerAllPermission]).HasDocumentRoleScopeIn(Project));
         Assert.False(Profile([Layer()], integration: true).ApprovesAt(Project, "S03", Nov));
 
         var denied = Profile([Layer()], denies: [$"{ResourceKind.Project}:{Project}"]);
-        Assert.False(denied.SeesDocument(Project, Owner));
+        Assert.False(denied.SeesDocument(Project, Owner, documentId: 1));
         Assert.False(denied.ApprovesAt(Project, "S03", Nov));
         Assert.Equal(GrantLevel.None, EditRules.Effective(denied, Cell()));
         Assert.Equal(
@@ -164,7 +164,7 @@ public sealed class RoleSheetScopeRulesTests
 
         // Звужена роль без пари прав (напр. Auditor: лише ViewAll) — як і досі, нічого.
         var plain = Profile([Layer(deputy: false, approver: false)]);
-        Assert.False(plain.SeesDocument(Project, Owner));
+        Assert.False(plain.SeesDocument(Project, Owner, documentId: 1));
         Assert.Equal(GrantLevel.None, EditRules.Effective(plain, Cell()));
         Assert.Empty(plain.ProjectsSeenWithinScope());
 
@@ -201,7 +201,7 @@ public sealed class RoleSheetScopeRulesTests
         var (snapshot, _, _, _, _) = Build();
         foreach (var period in new[] { Nov, Oct })
         {
-            Assert.Empty(DocumentReadScope.For(mine, Project, snapshot, Me).InPeriod(period).HiddenSheetCodes());
+            Assert.Empty(DocumentReadScope.For(mine, Project, snapshot, Me, documentId: 1).InPeriod(period).HiddenSheetCodes());
         }
 
         Assert.True(DocumentSheetVisibility.HasRestrictionsWhereGrantsApply(
@@ -227,7 +227,7 @@ public sealed class RoleSheetScopeRulesTests
     {
         var deputy = Profile([Layer()]);
 
-        Assert.False(deputy.SeesDocument(Project, Owner));
+        Assert.False(deputy.SeesDocument(Project, Owner, documentId: 1));
         Assert.True(deputy.SeesWithinRoleScope(Project, ["S04", "S03"], Nov));
         Assert.True(deputy.SeesWithinRoleScope(Project, ["S03"], null));
         Assert.False(deputy.SeesWithinRoleScope(Project, ["S04"], Nov));
@@ -238,10 +238,10 @@ public sealed class RoleSheetScopeRulesTests
         Assert.False(allSheets.SeesWithinRoleScope(Project, [], Nov));
         Assert.False(Profile([Layer()], ownerScoped: false).SeesWithinRoleScope(Project, ["S03"], Nov));
 
-        Assert.True(deputy.SeesDocumentAt(Project, Owner, "S03", Nov));
-        Assert.False(deputy.SeesDocumentAt(Project, Owner, "S04", Nov));
-        Assert.False(deputy.SeesDocumentAt(Project, Owner, "S03", Oct));
-        Assert.False(deputy.SeesDocumentAt(Project, Owner, null, Nov));
+        Assert.True(deputy.SeesDocumentAt(Project, Owner, 1, "S03", Nov));
+        Assert.False(deputy.SeesDocumentAt(Project, Owner, 1, "S04", Nov));
+        Assert.False(deputy.SeesDocumentAt(Project, Owner, 1, "S03", Oct));
+        Assert.False(deputy.SeesDocumentAt(Project, Owner, 1, null, Nov));
 
         Assert.Equal([(Project, (string?)"S03")], deputy.RoleScopeSheets([Project], Nov)!.Value.Sheets);
         var outOfPeriod = deputy.RoleScopeSheets([Project], Oct)!.Value;
@@ -275,7 +275,7 @@ public sealed class RoleSheetScopeRulesTests
         Assert.False(deputy.ActsAsDeputyAt(Project, "S03", Nov, 10));
 
         var (snapshot, oct, nov, plain, otherSheet) = Build();
-        var scope = DocumentReadScope.For(deputy, Project, snapshot, Owner);
+        var scope = DocumentReadScope.For(deputy, Project, snapshot, Owner, documentId: 1);
         Assert.False(scope.CanReadColumn(nov));
         var inNov = scope.InPeriod(Nov);
         Assert.True(inNov.CanReadColumn(nov));
@@ -286,7 +286,7 @@ public sealed class RoleSheetScopeRulesTests
         Assert.False(scope.InPeriod(Oct).CanReadColumn(nov));
 
         // Межі фільтра переліку — чужого документа, хоч зразок зрізу — власний.
-        var own = DocumentReadScope.For(Profile([Layer()], GrantLevel.Manage), Project, snapshot, Me);
+        var own = DocumentReadScope.For(Profile([Layer()], GrantLevel.Manage), Project, snapshot, Me, documentId: 1);
         Assert.Empty(own.InPeriod(Nov).HiddenSheetCodes());
         Assert.Equal(["S04"], own.ForOtherOwner().InPeriod(Nov).HiddenSheetCodes());
 

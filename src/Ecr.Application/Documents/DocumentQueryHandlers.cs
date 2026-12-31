@@ -253,7 +253,7 @@ public sealed class ListDocumentsHandler(
         // ✎ D-443: документ поза проєктами з грантом проходить лише з ДІЮЧИМ наданням (один запит на сторінку).
         // ✎ P-1129-ACCESS (3a): у проєкті режиму власника за ролями — лише власний документ або носій ViewAll.
         var byRoles = all.Items
-            .Where(d => profile.SeesDocument(d.ProjectId, d.OwnerUserId) && PermissionCheck.IsGrantedIn(profile, Permission, d.ProjectId))
+            .Where(d => profile.SeesDocument(d.ProjectId, d.OwnerUserId, d.Id) && PermissionCheck.IsGrantedIn(profile, Permission, d.ProjectId))
             .Select(d => d.Id)
             .ToHashSet();
 
@@ -913,7 +913,7 @@ public sealed class GetDocumentHandler(
         // ✎ P-1201-LIMITS (R3): звужена роль заступника чи супервізора — лише документ з аркушем області в складі і в
         // періоді картки (без періоду — у будь-якому періоді області); інакше 404.
         if (!PermissionCheck.IsGrantedIn(profile, ListDocumentsHandler.Permission, document.ProjectId)
-            || (!profile.SeesDocument(document.ProjectId, document.OwnerUserId)
+            || (!profile.SeesDocument(document.ProjectId, document.OwnerUserId, document.Id)
                 && !(profile.HasDocumentRoleScopeIn(document.ProjectId)
                      && (await access.DocumentsWithinRoleScopeAsync(profile, [document.Id], periodKey, ct).ConfigureAwait(false))
                         .Contains(document.Id))))

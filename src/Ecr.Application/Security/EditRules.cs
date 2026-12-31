@@ -184,6 +184,12 @@ public readonly record struct CellAccessContext(
     public int? DocumentOwnerUserId { get; init; }
 
     /// <summary>
+    /// The document the decision is about; <c>null</c> - not known, or there is none (a level shown for a template). Set together
+    /// with <see cref="DocumentOwnerUserId"/>: a right given for single documents of an owner is asked by it.
+    /// </summary>
+    public long? DocumentId { get; init; }
+
+    /// <summary>
     /// ✎ P-1129-ACCESS (3b, AC-17, людина: «виконавець ніколи не погоджує свою роботу»): користувач — ВИКОНАВЕЦЬ цього
     /// аркуша в періоді (рядок виконавця передачі ≥ <c>Write</c> на документ, аркуш або його таблицю —
     /// <see cref="DocumentParticipation.WorksOnSheet"/>; і прострочена чи недійсна передача рахується). Рахує служба; у режимі
@@ -810,7 +816,8 @@ public static class EditRules
     public static bool CanReadIn(
         AccessProfile profile, int projectId, int sheetDefId, string? sheetCode, int tableDefId, int columnDefId,
         PeriodKey? period, GrantLevel participation = GrantLevel.None)
-        => CanReadIn(profile, projectId, sheetDefId, sheetCode, tableDefId, columnDefId, period, participation, null);
+        => CanReadIn(
+            profile, projectId, sheetDefId, sheetCode, tableDefId, columnDefId, period, participation, documentOwnerUserId: null, documentId: null);
 
     /// <summary>Те саме з власником документа (режим власника, P-1129-ACCESS).</summary>
     /// <param name="profile">Профіль прав.</param>
@@ -822,10 +829,11 @@ public static class EditRules
     /// <param name="period">Період; <c>null</c> — рішення не про період.</param>
     /// <param name="participation">Рівень надань учасника в області рішення.</param>
     /// <param name="documentOwnerUserId">Власник документа; <c>null</c> — невідомий (у режимі власника — закрито).</param>
+    /// <param name="documentId">The document itself (<see cref="CellAccessContext.DocumentId"/>); <c>null</c> - not known.</param>
     /// <param name="columnMonth">Місяць місячної колонки (<see cref="CellAccessContext.ColumnMonth"/>); <c>null</c> — не місячна.</param>
     public static bool CanReadIn(
         AccessProfile profile, int projectId, int sheetDefId, string? sheetCode, int tableDefId, int columnDefId,
-        PeriodKey? period, GrantLevel participation, int? documentOwnerUserId, byte? columnMonth = null)
+        PeriodKey? period, GrantLevel participation, int? documentOwnerUserId, long? documentId, byte? columnMonth = null)
         => Effective(profile, default(CellAccessContext) with
         {
             ProjectId = projectId,
@@ -836,6 +844,7 @@ public static class EditRules
             Period = period,
             ParticipationLevel = participation,
             DocumentOwnerUserId = documentOwnerUserId,
+            DocumentId = documentId,
             ColumnMonth = columnMonth,
         }) >= GrantLevel.Read;
 

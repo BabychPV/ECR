@@ -235,7 +235,7 @@ public sealed class ListMyReturnedSheetsHandler(
         var participantWrites = grants is not null && DocumentParticipation.WorksOnSheet(grants, sheet.Code, period);
         if (!owner
             && !participantWrites
-            && !(submitter && RolesWriteSheet(profile, project, sheet.Id, sheet.Code, period, grants, row.OwnerUserId)))
+            && !(submitter && RolesWriteSheet(profile, project, sheet.Id, sheet.Code, period, grants, row.OwnerUserId, row.DocumentId)))
         {
             return null;
         }
@@ -250,11 +250,12 @@ public sealed class ListMyReturnedSheetsHandler(
                 profile.RoleGrantsApplyIn(project.ProjectId, row.OwnerUserId) ? 0L : row.DocumentId);
             if (grants is not null)
             {
-                scope = DocumentReadScope.ForParticipant(profile, project.ProjectId, snapshot, grants, row.OwnerUserId);
+                scope = DocumentReadScope.ForParticipant(profile, project.ProjectId, snapshot, grants, row.OwnerUserId, row.DocumentId);
             }
             else if (!scopes.TryGetValue(cacheKey, out scope))
             {
-                scope = DocumentReadScope.For(profile, project.ProjectId, snapshot, row.OwnerUserId);
+                // Shared by the documents of one key above, so no single document is named.
+                scope = DocumentReadScope.For(profile, project.ProjectId, snapshot, row.OwnerUserId, documentId: null);
                 scopes[cacheKey] = scope;
             }
 
@@ -290,7 +291,8 @@ public sealed class ListMyReturnedSheetsHandler(
         string sheetCode,
         PeriodKey? period,
         IReadOnlyList<ParticipationGrant>? grants,
-        int documentOwnerUserId)
+        int documentOwnerUserId,
+        long documentId)
     {
         var context = new CellAccessContext(
             project.ProjectId,
@@ -308,6 +310,7 @@ public sealed class ListMyReturnedSheetsHandler(
             SheetCode = sheetCode,
             Period = period,
             DocumentOwnerUserId = documentOwnerUserId,
+            DocumentId = documentId,
             ParticipatesInDocument = grants is not null,
             ParticipationLevel = grants is null ? GrantLevel.None : DocumentParticipation.LevelAt(grants, sheetCode, null, period),
         };
