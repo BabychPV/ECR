@@ -1,4 +1,3 @@
-using System.Diagnostics;
 using System.Globalization;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -8,7 +7,9 @@ using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Storage;
 using Xunit;
 using Xunit.Abstractions;
 
@@ -18,7 +19,8 @@ namespace Ecr.Infrastructure.Tests.Jobs;
 /// The first run of a month looks once whether it has left a number of an approved sheet as it was (<see cref="PartialRunInheritance"/>). It reads the rows
 /// and cells of its own document, however many other documents have the month and whatever the server estimates.
 /// </summary>
-/// <remarks>All is undone with the transaction. 20 000 rows in one transaction let the log of a shared database grow by more than one test may.</remarks>
+/// <remarks>The pages are those of the plan: what the server reads to make the plan depends on its memory and on what else it runs.
+/// All is undone with the transaction. 20 000 rows in one transaction let the log of a shared database grow by more than one test may.</remarks>
 [Collection(SqlServerLargeCollection.Name)]
 [Trait(TestCategories.Stage, TestCategories.Stage8)]
 [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -73,8 +75,10 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
         var builder = new TestDocumentBuilder(sql.ConnectionString);
         var document = await builder.BuildAsync(rowCount: OwnRows);
         await builder.AddPeriodAsync(document, new PeriodKey(document.PeriodKey.Value + 4));
-        await using var db = builder.CreateContext();
+        var recorder = new PlanRecorder();
+        await using var db = sql.CreateContext(recorder);
         db.Database.SetCommandTimeout(300);
+        var seen = new List<string>();
         try
         {
             await using var undone = await db.Database.BeginTransactionAsync();
@@ -92,25 +96,27 @@ public sealed class FirstRunOfMonthPriceTests(SqlServerFixture sql, ITestOutputH
             const long Allowed = 20 + (3 * OwnRows);
             Assert.True(
                 Math.Max(old, Math.Max(fresh, wrong)) <= alone + Allowed,
-                $"alone {alone}, others: old {old}, fresh {fresh}, estimate of one row {wrong}; allowed {alone + Allowed}");
+                $"alone {alone}, others: old {old}, fresh {fresh}, estimate of one row {wrong}; allowed {alone + Allowed}\n{string.Join('\n', seen)}");
 
             // The statement without the rows of January; with them it is at least three pages more for each row.
-            const long WithoutRows = 350;
+            const long WithoutRows = 100;
             var ofMay = kept is Kept.InTheMonth or Kept.OnceAYear;
-            Assert.True(ofMay || Math.Max(alone, Math.Max(old, fresh)) <= WithoutRows, $"alone {alone}, others: old {old}, fresh {fresh}; allowed {WithoutRows}");
+            Assert.True(ofMay || Math.Max(alone, Math.Max(old, fresh)) <= WithoutRows, $"alone {alone}, others: old {old}, fresh {fresh}; allowed {WithoutRows}\n{string.Join('\n', seen)}");
 
             async Task<long> PriceAsync(string when)
             {
-                var watch = new Stopwatch();
-                var fastest = double.MaxValue;
-                var (pages, since) = await PagesOf.SmallestAsync(db, async () =>
-                {
-                    watch.Restart();
-                    await PartialRunInheritance.ApplyAsync(db, run, null, partial: true, null, null, CancellationToken.None, everyVersion);
-                    fastest = Math.Min(fastest, watch.Elapsed.TotalMilliseconds);
-                    return await db.CalculationRuns.Where(r => r.Id == run).Select(r => r.FullAsOfUtc).SingleAsync();
-                });
-                output.WriteLine(string.Create(CultureInfo.InvariantCulture, $"{documents} x {rows}, {kept}, switch {everyVersion}, match {calculated}, {when}: {pages} pages, {fastest:F1} ms"));
+                recorder.Commands.Clear();
+                recorder.IsOn = true;
+                await PartialRunInheritance.ApplyAsync(db, run, null, partial: true, null, null, CancellationToken.None, everyVersion);
+                recorder.IsOn = false;
+                Assert.Single(recorder.Commands);
+                var steps = await PlanStep.ReplayAsync((SqlConnection)db.Database.GetDbConnection(), (SqlTransaction)undone.GetDbTransaction(), recorder);
+                var pages = steps.Sum(s => s.Pages);
+                Assert.Contains(steps, s => s.Table == "ApprovalState" && s.Pages > 0);
+                seen.Add(string.Create(CultureInfo.InvariantCulture, $"{documents} x {rows}, {kept}, switch {everyVersion}, match {calculated}, {when}: {pages} pages"));
+                output.WriteLine(seen[^1]);
+                seen.AddRange(steps.Where(s => s.Pages > 0).Select(s => s.ToString()));
+                var since = await db.CalculationRuns.Where(r => r.Id == run).Select(r => r.FullAsOfUtc).SingleAsync();
                 Assert.Equal(calculated && (kept is Kept.InTheMonth or Kept.OnceAYear) ? approved : null, since);
                 return pages;
             }

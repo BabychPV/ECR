@@ -56,7 +56,7 @@ internal readonly record struct DocumentIssueCount(int Errors, int Warnings, boo
 /// </para>
 /// <para>
 /// What each kind of issue adds here and in the panel stands in <c>issue-kinds.json</c>, which the tests of both read. Not counted here although the
-/// panel shows them: calculations that read a retired field, and what has changed since the approval of a month.
+/// panel shows them: notes about a number that was given all the same, calculations that read a retired field, and what has changed since the approval of a month.
 /// </para>
 /// <para>
 /// One command for any number of documents, and the same number of commands for their sources. The findings themselves are not
