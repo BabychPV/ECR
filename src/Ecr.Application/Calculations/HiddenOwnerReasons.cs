@@ -58,33 +58,57 @@ public sealed class HiddenOwnerReasons(bool givesReason, bool historyNotRead, Da
 
     private sealed class Listener(HiddenOwnerReasons all, DateOnly? monthStart) : IRegistryReasons
     {
-        public bool OwnerHidden(RegistryHidden owner, bool summed)
+        public bool MayRead => all.GivesReason;
+
+        public RegistryHidden? OwnerHidden(RegistryHidden owner, bool summed)
         {
             if (all.HistoryNotRead)
             {
                 Tell(RegistryNote.HistoryNotRead);
-                return false;
+                return null;
             }
 
-            // It ended inside the month: its days are not divided yet, so the number stays. An end before the start never was in force.
-            if (owner.Cause == RegistryMissCause.Ended && owner.ValidTo > monthStart && !(owner.ValidFrom >= owner.ValidTo))
+            // In force on some days of the month: they are not divided yet, so the number stays.
+            if (HiddenAllMonth(owner) is not { } hidden)
             {
                 Tell(RegistryNote.PartOfMonth);
-                return false;
+                return null;
             }
 
             if (summed && all.GivesReason)
             {
-                return true;
+                return hidden;
             }
 
-            Tell(owner.Cause switch
+            Tell(hidden.Cause switch
             {
                 RegistryMissCause.Draft => RegistryNote.Draft,
                 RegistryMissCause.NotYet => RegistryNote.NotYet,
                 _ => RegistryNote.Ended,
             });
-            return false;
+            return null;
+        }
+
+        /// <summary>
+        /// The first owner of the chain that was not in force on any day of the month, or, when each of them was but never all together, the one
+        /// that ended first; <c>null</c> - there were days on which all of them were in force.
+        /// </summary>
+        private RegistryHidden? HiddenAllMonth(RegistryHidden owner)
+        {
+            DateOnly? from = monthStart;
+            RegistryHidden? endedFirst = null;
+            for (var link = owner; link is not null; link = link.Above)
+            {
+                if (link.Cause != RegistryMissCause.Ended || monthStart is null || link.ValidTo <= monthStart || link.ValidFrom >= link.ValidTo)
+                {
+                    return link;
+                }
+
+                from = link.ValidFrom > from ? link.ValidFrom : from;
+                endedFirst = endedFirst is null || link.ValidTo < endedFirst.ValidTo ? link : endedFirst;
+            }
+
+            return endedFirst?.ValidTo <= from ? endedFirst : null;
         }
 
         public void Tell(RegistryNote note) => all._ofRow.Add(note);

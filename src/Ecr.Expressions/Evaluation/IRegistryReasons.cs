@@ -69,19 +69,25 @@ public enum RegistryNote : byte
 /// <param name="Cause"><see cref="RegistryMissCause.Draft"/>, <see cref="RegistryMissCause.Ended"/> or <see cref="RegistryMissCause.NotYet"/>.</param>
 /// <param name="ValidFrom">First day in force; <c>null</c> - no lower bound.</param>
 /// <param name="ValidTo">First day it is not in force any more; <c>null</c> - no upper bound.</param>
+/// <param name="Above">The next hidden owner above it; <c>null</c> - there is none.</param>
 public sealed record RegistryHidden(
-    string RegistryCode, string EntryCode, RegistryMissCause Cause, DateOnly? ValidFrom, DateOnly? ValidTo);
+    string RegistryCode, string EntryCode, RegistryMissCause Cause, DateOnly? ValidFrom, DateOnly? ValidTo, RegistryHidden? Above = null);
 
 /// <summary>
 /// Who listens to the reasons of one calculation. Only methodologies have a listener: without one every function answers as it always did.
 /// </summary>
 public interface IRegistryReasons
 {
+    /// <summary>
+    /// Whether an owner the function has not read may be read to find the reason: a read leaves a step of the trace and a missing input behind.
+    /// </summary>
+    public bool MayRead { get; }
+
     /// <summary>The owner of the rows is hidden.</summary>
-    /// <param name="owner">The hidden owner.</param>
+    /// <param name="owner">The hidden owner, with those above it.</param>
     /// <param name="summed">The function is a sum; every other one keeps its answer.</param>
-    /// <returns><c>true</c> - the reason stands in place of the number.</returns>
-    public bool OwnerHidden(RegistryHidden owner, bool summed);
+    /// <returns>The owner whose reason stands in place of the number; <c>null</c> - the number stays.</returns>
+    public RegistryHidden? OwnerHidden(RegistryHidden owner, bool summed);
 
     /// <summary>The number stays; it is told how it came about.</summary>
     /// <param name="note">What to tell.</param>

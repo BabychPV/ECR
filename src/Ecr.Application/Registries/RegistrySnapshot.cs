@@ -132,11 +132,11 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
                 continue;
             }
 
-            // Only what a reason needs: the values of a hidden entry are not kept.
+            // Only what a reason needs: of the values of a hidden entry the owner alone is kept.
             var cause = !entry.IsActive || entry.IsDeleted ? RegistryMissCause.Draft
                 : entry.ValidFrom > businessDate ? RegistryMissCause.NotYet
                 : RegistryMissCause.Ended;
-            hidden[entry.Id] = new HiddenData(new RegistryHidden(registry.Code, entry.Code, cause, entry.ValidFrom, entry.ValidTo), null);
+            hidden[entry.Id] = new HiddenData(new RegistryHidden(registry.Code, entry.Code, cause, entry.ValidFrom, entry.ValidTo), null, registry.Composition?.Id);
             registry.HasHidden = true;
         }
 
@@ -151,6 +151,12 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
 
             if (!candidates.ContainsKey(value.EntryId))
             {
+                // Of a hidden entry only the owner above it: that one may have been hidden earlier.
+                if (hidden.TryGetValue(value.EntryId, out var known) && value.RefEntryId is { } above && known.OwnerFieldId == value.FieldDefId)
+                {
+                    hidden[value.EntryId] = known with { OwnerId = above };
+                }
+
                 continue;
             }
 
@@ -189,7 +195,7 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
             if (registry.Composition is { } link && valuesByEntry.TryGetValue(entry.Id, out var own)
                 && own.TryGetValue(link.Id, out var value) && value.RefEntryId is { } owner)
             {
-                hidden[entry.Id] = new HiddenData(null, owner);
+                hidden[entry.Id] = new HiddenData(null, owner, null);
             }
         }
 
@@ -361,18 +367,24 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
     /// <inheritdoc />
     public RegistryHidden? HiddenAs(long entryId)
     {
-        // The chain of owners has no circle in good data; the number of steps guards against bad data.
-        for (var step = 0; step <= _hidden.Count && _hidden.TryGetValue(entryId, out var found); step++)
+        // The chain of owners has no circle in good data; the set guards against bad data.
+        var chain = new List<RegistryHidden>();
+        var seen = new HashSet<long>();
+        for (long? next = entryId; next is { } id && seen.Add(id) && _hidden.TryGetValue(id, out var found); next = found.OwnerId)
         {
-            if (found.Self is not null)
+            if (found.Self is { } self)
             {
-                return found.Self;
+                chain.Add(self);
             }
-
-            entryId = found.OwnerId!.Value;
         }
 
-        return null;
+        RegistryHidden? above = null;
+        for (var i = chain.Count - 1; i >= 0; i--)
+        {
+            above = chain[i] with { Above = above };
+        }
+
+        return above;
     }
 
     /// <inheritdoc />
@@ -425,7 +437,7 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
     }
 
     /// <summary>A hidden entry: hidden by itself, or by the owner it is a part of.</summary>
-    private sealed record HiddenData(RegistryHidden? Self, long? OwnerId);
+    private sealed record HiddenData(RegistryHidden? Self, long? OwnerId, int? OwnerFieldId);
 
     /// <summary>Поле довідника в знімку.</summary>
     private sealed record FieldData(int Id, string Code, CellDataType DataType, bool IsComposition);

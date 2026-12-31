@@ -148,7 +148,7 @@ public sealed class CalculationOrchestrator(
         if (resolved.Count > 0)
         {
             (var traced, hiddenOwners) = await resolver
-                .RunSwitchesAsync([.. resolved.Select(r => r.Descriptor.MethodologyId).Distinct()], ct)
+                .RunSwitchesAsync(documentId, [.. resolved.Select(r => r.Descriptor.MethodologyId).Distinct()], ct)
                 .ConfigureAwait(false);
             profile.RecordHiddenGivesReason(hiddenOwners.GivesReason);
             if (traced.Count > 0)
@@ -409,17 +409,16 @@ public sealed class CalculationOrchestrator(
             && (a.Value is not null || !string.IsNullOrWhiteSpace(a.ValueString) || a.EntryId is not null));
     }
 
-    private static int IndexOfKey(IReadOnlyList<string> keys, string key)
+    /// <summary>The position of each key of a row; of equal keys the first.</summary>
+    private static Dictionary<string, int> PositionsOf(IReadOnlyList<string> keys)
     {
+        var positions = new Dictionary<string, int>(keys.Count, StringComparer.Ordinal);
         for (var i = 0; i < keys.Count; i++)
         {
-            if (string.Equals(keys[i], key, StringComparison.Ordinal))
-            {
-                return i;
-            }
+            positions.TryAdd(keys[i], i);
         }
 
-        return -1;
+        return positions;
     }
 
     /// <summary>Підсумок зіставлення рядків таблиці з правилами однієї прив'язки.</summary>
@@ -783,14 +782,16 @@ public sealed class CalculationOrchestrator(
                 };
             }
 
+            // Built with the first problem or note: a table without any pays nothing.
+            Dictionary<string, int>? ofAllRows = null, ofMatched = null;
+
             // Рядок за номером (з 1, за `TableRow.Id`) і ключем — для проблеми рядка; значень комірок не несемо.
             RejectedRow RowOf(CalculationInput input)
             {
                 var rowKey = input.SourceRowKey ?? string.Empty;
-                var position = outcome.AllRowKeys is { } all ? IndexOfKey(all, rowKey) : -1;
-                if (position < 0)
+                if (!(ofAllRows ??= PositionsOf(outcome.AllRowKeys ?? [])).TryGetValue(rowKey, out var position))
                 {
-                    position = Math.Max(0, IndexOfKey(rowKeys, rowKey));
+                    position = (ofMatched ??= PositionsOf(rowKeys)).GetValueOrDefault(rowKey);
                 }
 
                 return new RejectedRow(

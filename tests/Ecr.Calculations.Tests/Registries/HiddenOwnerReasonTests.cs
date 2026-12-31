@@ -24,12 +24,14 @@ public sealed class HiddenOwnerReasonTests
     internal const int Owners = 1, Variants = 2, Parts = 3, Things = 4;
     private const int VariantOwner = 21, PartVariant = 31, PartThing = 32, PartAmount = 33;
     internal const long InForce = 100, Draft = 101, EndedBefore = 102, EndedInside = 103, NotYet = 104, OfEndedOwner = 105, SwitchedOff = 106;
+    private const long InsideOfDraft = 107, InsideOfEnded = 108, InsideOfInside = 109, NeverTogether = 110;
     private const long KnownThing = 201, OtherThing = 202;
 
     internal static readonly DateOnly MonthStart = new(2099, 6, 1);
     internal static readonly DateOnly MonthEnd = new(2099, 6, 30);
 
-    private static readonly long[] AllOwners = [InForce, Draft, EndedBefore, EndedInside, NotYet, OfEndedOwner, SwitchedOff];
+    private static readonly long[] AllOwners = [InForce, Draft, EndedBefore, EndedInside, NotYet, OfEndedOwner, SwitchedOff,
+        InsideOfDraft, InsideOfEnded, InsideOfInside, NeverTogether];
 
     private static readonly string[] Filters =
     [
@@ -48,6 +50,11 @@ public sealed class HiddenOwnerReasonTests
     [InlineData(NotYet, RegistryMissCause.NotYet, "V104")]
     // The variant is in force, the owner above it is not: the owner is named.
     [InlineData(OfEndedOwner, RegistryMissCause.Ended, "O11")]
+    // The variant ended inside the month, but its owner was not in force on any day of it.
+    [InlineData(InsideOfDraft, RegistryMissCause.Draft, "O12")]
+    [InlineData(InsideOfEnded, RegistryMissCause.Ended, "O11")]
+    // Each was in force on some days, never both.
+    [InlineData(NeverTogether, RegistryMissCause.Ended, "V110")]
     public void A_permit_not_in_force_on_any_day_gives_a_reason(long owner, RegistryMissCause cause, string named)
     {
         var (value, notes) = Ask(Sum, owner, on: true);
@@ -58,12 +65,14 @@ public sealed class HiddenOwnerReasonTests
         Assert.Empty(notes);
     }
 
-    [Fact]
+    [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Requirement", "F400-1")]
-    public void A_permit_that_ended_on_the_15th_keeps_the_number_with_a_note()
+    [InlineData(EndedInside)]
+    [InlineData(InsideOfInside)]
+    public void A_permit_that_ended_on_the_15th_keeps_the_number_with_a_note(long owner)
     {
-        var (value, notes) = Ask(Sum, EndedInside, on: true);
+        var (value, notes) = Ask(Sum, owner, on: true);
 
         Assert.Equal(0m, value.AsNumber());
         Assert.Equal([RegistryNote.PartOfMonth], notes);
@@ -132,7 +141,7 @@ public sealed class HiddenOwnerReasonTests
         Assert.Empty(reasons.TakeNew());
     }
 
-    /// <summary>The switch is off: every function over every owner answers exactly as without a listener, and spends as much of the budget.</summary>
+    /// <summary>The switch is off: every function over every owner answers exactly as without a listener, spends as much of the budget and reads nothing more.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Requirement", "F400-1")]
@@ -203,6 +212,23 @@ public sealed class HiddenOwnerReasonTests
         Assert.Equal(expected, value.ErrorCode ?? value.AsNumber()?.ToString(System.Globalization.CultureInfo.InvariantCulture));
     }
 
+    /// <summary>An owner the search has not read is read only with the switch on: a read leaves a step and a missing input behind.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    public void An_owner_that_was_not_read_stays_unread_with_the_switch_off()
+    {
+        const string LaterOwner = "REGSUM('PART', ROW.THING = 299 AND ROW.VARIANT = @Owner, ROW.AMOUNT)";
+        var reasons = new HiddenOwnerReasons(givesReason: false, historyNotRead: false, MonthStart);
+        var context = new Context(EndedBefore, reasons.OfMonth(Source().Build(MonthEnd)));
+
+        Assert.Equal(0m, Evaluate(LaterOwner, context).AsNumber());
+
+        Assert.Equal(0, context.ArgumentsRead);
+        Assert.Equal(RegistryNote.Unclear, Assert.Single(reasons.TakeNew()));
+        Assert.Equal(RegistryMissCause.Ended, Ask(LaterOwner, EndedBefore, on: true).Value.Miss?.Cause);
+    }
+
     /// <summary>The number of notes is that of the causes, not of the rows.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -239,7 +265,7 @@ public sealed class HiddenOwnerReasonTests
     {
         var context = new Context(owner, snapshot) { Budget = new EvaluationBudget(100_000) };
         var value = Evaluate(expression, context);
-        return $"{value.Type} {value.Value as decimal?} {value.ErrorCode} for {context.Budget.Spent}";
+        return $"{value.Type} {value.Value as decimal?} {value.ErrorCode} for {context.Budget.Spent}, arguments read {context.ArgumentsRead}";
     }
 
     private static ExpressionValue Evaluate(string expression, IEvaluationContext context)
@@ -260,14 +286,24 @@ public sealed class HiddenOwnerReasonTests
 
         List<RegistryEntry> entries =
         [
-            Entry(10, Owners, "O10"), Entry(11, Owners, "O11", to: new(2099, 5, 14)),
+            Entry(10, Owners, "O10"), Entry(11, Owners, "O11", to: new(2099, 5, 14)), Entry(12, Owners, "O12", active: false),
+            Entry(13, Owners, "O13", to: new(2099, 6, 20)), Entry(14, Owners, "O14", from: new(2099, 6, 10), to: new(2099, 6, 20)),
+            Entry(InsideOfDraft, Variants, "V107", to: new(2099, 6, 15)), Entry(InsideOfEnded, Variants, "V108", to: new(2099, 6, 15)),
+            Entry(InsideOfInside, Variants, "V109", to: new(2099, 6, 15)), Entry(NeverTogether, Variants, "V110", to: new(2099, 6, 5)),
             Entry(InForce, Variants, "V100"), Entry(Draft, Variants, "V101", active: false),
             Entry(EndedBefore, Variants, "V102", to: new(2099, 5, 14)), Entry(EndedInside, Variants, "V103", to: new(2099, 6, 15)),
             Entry(NotYet, Variants, "V104", from: new(2099, 7, 1)), Entry(OfEndedOwner, Variants, "V105"),
             Entry(SwitchedOff, Variants, "V106", to: new(2099, 6, 15), active: false),
             Entry(KnownThing, Things, "KNOWN"), Entry(OtherThing, Things, "OTHER"),
         ];
-        List<RegistrySnapshotValue> values = [.. AllOwners.Select(v => Link(v, VariantOwner, v == OfEndedOwner ? 11 : 10))];
+        List<RegistrySnapshotValue> values = [.. AllOwners.Select(v => Link(v, VariantOwner, v switch
+        {
+            OfEndedOwner or InsideOfEnded => 11,
+            InsideOfDraft => 12,
+            InsideOfInside => 13,
+            NeverTogether => 14,
+            _ => 10,
+        }))];
         var id = 1000L;
         foreach (var variant in AllOwners)
         {
@@ -328,7 +364,13 @@ public sealed class HiddenOwnerReasonTests
 
         public PeriodContext Period { get; } = new(MonthStart, MonthEnd, CalendarMode.Actual, 2099, 6);
 
-        public ExpressionValue GetArgument(string name) => owner is { } id ? ExpressionValue.Number(id) : ExpressionValue.Null;
+        public int ArgumentsRead { get; private set; }
+
+        public ExpressionValue GetArgument(string name)
+        {
+            ArgumentsRead++;
+            return owner is { } id ? ExpressionValue.Number(id) : ExpressionValue.Null;
+        }
 
         public ExpressionValue GetRegistryField(long registryEntryId, string fieldCode) => snapshot.GetField(registryEntryId, fieldCode);
 

@@ -589,10 +589,12 @@ public interface IMethodologyStore
 /// <summary>Everything a run asks once before it calculates, in one command.</summary>
 public interface IRunSwitchReader
 {
-    /// <summary>Reads the switches; once for all documents of a recalculation job.</summary>
+    /// <summary>Reads the switches; once for all months of a document in a recalculation job.</summary>
+    /// <remarks>The position for hidden owners is that of the first read of the job: one job never mixes two.</remarks>
+    /// <param name="documentId">Document of the run.</param>
     /// <param name="methodologyIds">Methodologies of the run.</param>
     /// <param name="ct">Cancellation token.</param>
-    public Task<RunSwitches> ReadRunSwitchesAsync(IReadOnlyCollection<int> methodologyIds, CancellationToken ct);
+    public Task<RunSwitches> ReadRunSwitchesAsync(long documentId, IReadOnlyCollection<int> methodologyIds, CancellationToken ct);
 }
 
 /// <summary>The switches of a run.</summary>

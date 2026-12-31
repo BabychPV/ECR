@@ -443,7 +443,8 @@ public static class RegistryForms
             return codeFailure;
         }
 
-        if (context.Registries is not { } snapshot || Rows(code, args[1], snapshot, context, evaluate) is not { } entries)
+        var read = context.Registries?.Reasons is null ? null : new List<(AstNode Target, ExpressionValue Value)>();
+        if (context.Registries is not { } snapshot || Rows(code, args[1], snapshot, context, evaluate, read) is not { } entries)
         {
             return ExpressionValue.Error(ExpressionErrors.BadReference);
         }
@@ -503,15 +504,16 @@ public static class RegistryForms
             }
         }
 
-        return !counted && snapshot.Reasons is { } reasons
-               && WhyNothing(kind, code, args[1], snapshot, reasons, context, budget, evaluate) is { } reason
+        return !counted && read is not null && snapshot.Reasons is { } reasons
+               && WhyNothing(kind, code, args[1], snapshot, reasons, read, context, budget, evaluate) is { } reason
             ? reason
             : accumulator.Outcome();
     }
 
     /// <summary>No row counted: tells why, or gives the reason that stands in place of the number.</summary>
     /// <remarks>
-    /// The budget is given back: a formula that fits in it does so whether or not anybody listens.
+    /// The budget is given back: a formula that fits in it does so whether or not anybody listens. An owner the search did not read is read only
+    /// where the listener allows it.
     /// </remarks>
     /// <returns><c>null</c> - the number stays.</returns>
     private static ExpressionValue? WhyNothing(
@@ -520,12 +522,15 @@ public static class RegistryForms
         AstNode filter,
         IRegistrySnapshot snapshot,
         IRegistryReasons reasons,
+        List<(AstNode Target, ExpressionValue Value)> read,
         IEvaluationContext context,
         EvaluationBudget budget,
         Func<AstNode, IEvaluationContext, ExpressionValue> evaluate)
     {
+        var known = -1;
         if (TopConjuncts(filter).Select(c => RowEquality(c)).FirstOrDefault(e => e is { } found && snapshot.IsOwnerField(code, found.Field))
-            is not { } owner)
+                is not { } owner
+            || ((known = read.FindIndex(r => ReferenceEquals(r.Target, owner.Target))) < 0 && !reasons.MayRead))
         {
             if (snapshot.HasHidden(code))
             {
@@ -536,7 +541,7 @@ public static class RegistryForms
         }
 
         var spent = budget.Spent;
-        var value = evaluate(owner.Target, context);
+        var value = known < 0 ? evaluate(owner.Target, context) : read[known].Value;
         budget.GiveBackTo(spent);
 
         if (value.IsNull)
@@ -564,12 +569,12 @@ public static class RegistryForms
             return null;
         }
 
-        if (!reasons.OwnerHidden(hidden, summed: kind == AggregateKind.Sum))
+        if (reasons.OwnerHidden(hidden, summed: kind == AggregateKind.Sum) is not { } named)
         {
             return null;
         }
 
-        var miss = new RegistryMiss(hidden.RegistryCode, [ExpressionValue.Text(hidden.EntryCode)], hidden.Cause);
+        var miss = new RegistryMiss(named.RegistryCode, [ExpressionValue.Text(named.EntryCode)], named.Cause);
         return ExpressionValue.NotFound(IsOfRow(owner.Target) ? miss : miss.OnlyCause());
     }
 
@@ -593,6 +598,7 @@ public static class RegistryForms
     /// <param name="snapshot">Знімок.</param>
     /// <param name="context">Зовнішній контекст (НЕ область рядка).</param>
     /// <param name="evaluate">Делегат обчислювача.</param>
+    /// <param name="read">Takes what the search has read outside the rows; <c>null</c> - nobody asks.</param>
     /// <returns>Рядки в порядку <c>(Ordinal, Id)</c>; <c>null</c> — довідника немає.</returns>
     /// <remarks>
     /// ⚠ **Індексний шлях (§5.4).** Верхній кон'юнкт <c>f</c> (гілки <c>AND</c>)
@@ -619,7 +625,8 @@ public static class RegistryForms
         AstNode filter,
         IRegistrySnapshot snapshot,
         IEvaluationContext context,
-        Func<AstNode, IEvaluationContext, ExpressionValue> evaluate)
+        Func<AstNode, IEvaluationContext, ExpressionValue> evaluate,
+        List<(AstNode Target, ExpressionValue Value)>? read = null)
     {
         (string Field, long Target, IReadOnlyList<long> Children)? first = null;
         foreach (var conjunct in TopConjuncts(filter))
@@ -629,7 +636,9 @@ public static class RegistryForms
                 continue;
             }
 
-            if (AsEntryId(evaluate(target, context)) is { } targetId
+            var asked = evaluate(target, context);
+            read?.Add((target, asked));
+            if (AsEntryId(asked) is { } targetId
                 && snapshot.FindReferencing(code, field, targetId) is { } children)
             {
                 // ✎ SGF-flaring (вимір 26.11): ДРУГИЙ індексний кон'юнкт — індекс пари полів (склад газу: кейс + компонент),

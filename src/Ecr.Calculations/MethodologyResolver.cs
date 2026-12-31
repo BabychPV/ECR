@@ -183,12 +183,13 @@ public sealed class MethodologyResolver(
     /// <summary>
     /// What a run asks before it calculates: the methodologies that record their steps (D-565) and what stands for the rows of a hidden owner (F400).
     /// </summary>
+    /// <param name="documentId">Document of the run.</param>
     /// <param name="methodologyIds">Методології прогону.</param>
     /// <param name="ct">Токен скасування.</param>
     /// <returns>The methodologies whose runs write <c>calc.CalculationStep</c>, and the rules of hidden owners; a store that has no switches gives them off.</returns>
     /// <remarks>Одне звернення на прогін, а не на прив'язку: прапор — властивість контейнера, однакова для всіх його версій.</remarks>
     public async Task<(IReadOnlySet<int> Traced, HiddenOwnerRules HiddenOwners)> RunSwitchesAsync(
-        IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
+        long documentId, IReadOnlyCollection<int> methodologyIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(methodologyIds);
         if (methodologyIds.Count == 0)
@@ -198,7 +199,7 @@ public sealed class MethodologyResolver(
 
         if (store is IRunSwitchReader switches)
         {
-            var read = await switches.ReadRunSwitchesAsync(methodologyIds, ct).ConfigureAwait(false);
+            var read = await switches.ReadRunSwitchesAsync(documentId, methodologyIds, ct).ConfigureAwait(false);
             return (read.TracedMethodologies.ToHashSet(), read.HiddenOwners);
         }
 

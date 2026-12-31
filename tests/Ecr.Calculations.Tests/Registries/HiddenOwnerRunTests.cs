@@ -1,6 +1,7 @@
 // tests/Ecr.Calculations.Tests/Registries/HiddenOwnerRunTests.cs
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
+using Ecr.Calculations.Tests.Scripting;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
@@ -34,7 +35,7 @@ public sealed class HiddenOwnerRunTests
     public async Task The_switch_of_a_run_decides(bool on, bool withHistory, long owner, int? expected, RegistryNote? note)
     {
         var store = Substitute.For<IMethodologyStore, IRunSwitchReader>();
-        ((IRunSwitchReader)store).ReadRunSwitchesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+        ((IRunSwitchReader)store).ReadRunSwitchesAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(new RunSwitches([], new HiddenOwnerRules(
                 on, withHistory ? new HashSet<(long, int?)> { (Document, Table) } : new HashSet<(long, int?)>())));
         var written = new List<CalculationOutput>();
@@ -53,8 +54,31 @@ public sealed class HiddenOwnerRunTests
         Assert.Equal(expected is { } number ? [number, number] : [], values);
         Assert.Equal(note is { } told ? [(told, 2)] : [], profile.HiddenOwners.Select(h => (h.Note, h.Count)));
         Assert.Equal(on, profile.ToJson().Contains("\"hiddenGivesReason\":true", StringComparison.Ordinal));
-        await ((IRunSwitchReader)store).Received(1).ReadRunSwitchesAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
+        await ((IRunSwitchReader)store).Received(1).ReadRunSwitchesAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
         await store.DidNotReceive().GetTraceStepMethodologyIdsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
+    }
+
+    /// <summary>The compiled script asks for the second value only where the first is absent for a known cause.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    [InlineData(EndedBefore, true, 5)]
+    [InlineData(EndedBefore, false, 0)]
+    [InlineData(InForce, true, 7)]
+    public async Task IfAbsent_works_in_a_compiled_script(long owner, bool on, int expected)
+    {
+        var loader = Substitute.For<IRegistrySnapshotLoader>();
+        loader.LoadAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<DateOnly>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
+            .Returns(new HiddenOwnerReasons(on, historyNotRead: false, MonthStart).OfMonth(Source().Build(MonthEnd)));
+        var stand = new ScriptStand(
+            "rows from T1;\nvar amount = REGSUM(\"PART\", ROW.VARIANT == row.O, ROW.AMOUNT);\noutput X : t = IfAbsent(amount, 5);\n")
+        {
+            RegistryLoader = loader,
+        };
+        stand.RegistryDefinitions.Add(Def(3, "PART"));
+        stand.AddTable("T1").Column("O", CellDataType.Lookup).Row("R1", ("O", new StandEntry(owner)));
+
+        Assert.Equal(expected, ScriptStand.Value((await stand.RunAsync("R1")).Output, "X"));
     }
 
     private static ServiceProvider Services(IMethodologyStore store, long owner, List<CalculationOutput> written)
