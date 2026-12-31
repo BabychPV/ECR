@@ -755,6 +755,7 @@ public sealed partial class RecalculationService(
 
         foreach (var pending in passes)
         {
+            outputs.KeptYearNumbers |= pending.Marks is { Rows.OfYear.Count: > 0, Touched: true };
             written += await ApplyAsync(
                     pending with
                     {

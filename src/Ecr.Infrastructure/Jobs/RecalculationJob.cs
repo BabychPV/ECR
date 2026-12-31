@@ -1728,6 +1728,11 @@ public sealed partial class RecalculationJob(
 
                                     await HoldMonthOnceAsync(token).ConfigureAwait(false);
 
+                                    // F419: a number of the year that stays for an approved month keeps the mark of its registry.
+                                    var keptBehind = formulaOutputs is { KeptYearNumbers: true }
+                                        && await Persistence.KeptYearNumbers.HoldBackAsync(db, run.Id, token).ConfigureAwait(false);
+                                    profile.RecordKeptNumbers(keptBehind ? run.StartedAt : null);
+
                                     // ✎ B79: після воріт (стан аркушів уже під блокуванням) і ДО переносу й перемикання —
                                     // поки є з чим порівнювати.
                                     var attemptChanges = new SubmittedSheetChanges();

@@ -38,6 +38,9 @@ public sealed class NumbersSince
     /// <summary>Key in <see cref="First"/>: ids of the approvals (<c>wf.ApprovalState</c>) that kept a number made before a change of a registry.</summary>
     public const string FirstHeldKey = "held";
 
+    /// <summary>Key of <see cref="Kept"/>.</summary>
+    public const string KeptKey = "kept";
+
     /// <summary>As exact as the start of a run in the database.</summary>
     private const string Format = "yyyy-MM-ddTHH:mm:ss.fff";
 
@@ -68,6 +71,16 @@ public sealed class NumbersSince
     /// Handed on until a run of the whole month.
     /// </summary>
     public string? First { get; private init; }
+
+    /// <summary>
+    /// F419: the run calculated the whole month, but a number all months share stayed as it was for an approved later month. <c>FullAsOfUtc</c> of such a run is
+    /// the moment of that approval, for the mark of a changed registry only. Not handed on: the next run says it anew.
+    /// </summary>
+    public bool Kept { get; private init; }
+
+    /// <summary>What a run of the whole month leaves that kept a number all months share.</summary>
+    /// <param name="startedAt">Start of the run.</param>
+    public static NumbersSince OfWholeMonthWithKept(DateTime startedAt) => new(startedAt, startedAt) { Kept = true };
 
     /// <summary>The same record, of the first run of the month.</summary>
     /// <param name="first">Value of <see cref="First"/>.</param>
@@ -180,6 +193,11 @@ public sealed class NumbersSince
             result[FirstKey] = parsed.RootElement.Clone();
         }
 
+        if (Kept)
+        {
+            result[KeptKey] = true;
+        }
+
         foreach (var (sheet, at) in _sheets)
         {
             result[sheet.ToString(CultureInfo.InvariantCulture)] = at is { } moment ? Text(moment) : false;
@@ -222,6 +240,7 @@ public sealed class NumbersSince
         var result = new NumbersSince(At(entries, DocumentKey), At(entries, WholeKey))
         {
             First = entries.TryGetProperty(FirstKey, out var first) && first.ValueKind == JsonValueKind.Object ? first.GetRawText() : null,
+            Kept = entries.TryGetProperty(KeptKey, out var kept) && kept.ValueKind == JsonValueKind.True,
         };
         foreach (var entry in entries.EnumerateObject())
         {

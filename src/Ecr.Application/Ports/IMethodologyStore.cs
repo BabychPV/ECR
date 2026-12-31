@@ -766,7 +766,7 @@ public sealed record CalculationFreshness(
 
     /// <summary>
     /// The registries of <see cref="ChangedRegistryCodes"/> that template formulas read, each with a table whose formulas have not been calculated since.
-    /// An approved sheet stays here for ever, a sheet the last run has calculated is not here. Known only when the whole document is asked.
+    /// An approved sheet stays here for ever, a sheet the last run has calculated is here only with <see cref="ChangedFormulaRegistry.IsKept"/>. Known only when the whole document is asked.
     /// </summary>
     public IReadOnlyList<ChangedFormulaRegistry> FormulaRegistries { get; init; } = [];
 
@@ -860,7 +860,11 @@ public sealed record CalculationFreshness(
 /// <param name="TableDefId">The table; <c>null</c> - the month has no run, so any formula that reads the registry may be old.</param>
 /// <param name="SheetCopyId">The copy of the sheet; <c>null</c> - the original.</param>
 /// <param name="SheetDefId">The sheet of the table: a month of another template version has tables and sheets of its own.</param>
-public sealed record ChangedFormulaRegistry(string Code, int? TableDefId = null, long? SheetCopyId = null, int? SheetDefId = null);
+/// <param name="IsKept">
+/// The table is calculated, but a number all months share was kept for an approved later month. No calculation renews it before that month is returned, so it
+/// is told and stands in nobody's way.
+/// </param>
+public sealed record ChangedFormulaRegistry(string Code, int? TableDefId = null, long? SheetCopyId = null, int? SheetDefId = null, bool IsKept = false);
 
 /// <summary>Підпис версії методології для людини: код методології й номер версії (F-21).</summary>
 /// <param name="MethodologyVersionId">Версія.</param>

@@ -187,6 +187,19 @@ public sealed class ModuleProfile
         }
     }
 
+    /// <summary>
+    /// F419: the run kept a number all months share for an approved month. Only a run of the whole month needs a record of it, the others have one. Said anew by
+    /// each attempt to make the run the current one.
+    /// </summary>
+    /// <param name="wholeMonthAt">Start of a run of the whole month; <c>null</c> - nothing kept.</param>
+    public void RecordKeptNumbers(DateTime? wholeMonthAt)
+    {
+        if (_numbersSince is null or { Kept: true })
+        {
+            _numbersSince = wholeMonthAt is { } at ? NumbersSince.OfWholeMonthWithKept(at) : null;
+        }
+    }
+
     /// <summary>A run of the first month of a year: when the sheets were calculated before a month of theirs was approved.</summary>
     /// <param name="numbers">The moments.</param>
     public void RecordNumbersBeforeApproval(NumbersBeforeApproval numbers) => _numbersBeforeApproval = numbers;
