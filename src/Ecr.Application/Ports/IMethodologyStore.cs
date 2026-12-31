@@ -586,6 +586,20 @@ public interface IMethodologyStore
         IReadOnlyCollection<int> methodologyIds, CancellationToken ct);
 }
 
+/// <summary>Everything a run asks once before it calculates, in one command.</summary>
+public interface IRunSwitchReader
+{
+    /// <summary>Reads the switches; once for all documents of a recalculation job.</summary>
+    /// <param name="methodologyIds">Methodologies of the run.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<RunSwitches> ReadRunSwitchesAsync(IReadOnlyCollection<int> methodologyIds, CancellationToken ct);
+}
+
+/// <summary>The switches of a run.</summary>
+/// <param name="TracedMethodologies">Methodologies whose steps are recorded.</param>
+/// <param name="HiddenOwners">What a sum over the rows of a hidden owner gives.</param>
+public sealed record RunSwitches(IReadOnlyList<int> TracedMethodologies, Ecr.Application.Calculations.HiddenOwnerRules HiddenOwners);
+
 /// <summary>
 /// Оголошений імпорт, розв'язаний на дату: чиї формули видно і які саме.
 /// </summary>

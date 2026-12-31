@@ -473,6 +473,7 @@ public sealed class RunCalculationHandler(
                             c.TableInstanceId, RowNumber: 0, c.FirstRowKey.Length == 0 ? c.ColumnCode : c.FirstRowKey, c.MethodologyId,
                             ICalculationIssueStore.YearResultHeld, c.ColumnCode, c.MonthDigits, c.Rows)),
                         .. profile.CompositionReads.Select(CompositionIssues.ToStore),
+                        .. profile.HiddenOwners.Select(n => n.ToStore()),
                     ],
                     ct)
                 .ConfigureAwait(false);

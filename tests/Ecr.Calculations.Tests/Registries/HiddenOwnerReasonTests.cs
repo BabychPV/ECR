@@ -1,0 +1,349 @@
+// tests/Ecr.Calculations.Tests/Registries/HiddenOwnerReasonTests.cs
+using Ecr.Application.Calculations;
+using Ecr.Application.Ports;
+using Ecr.Application.Registries;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Expressions;
+using Ecr.Expressions.Evaluation;
+using Ecr.TestKit;
+using Xunit;
+
+namespace Ecr.Calculations.Tests.Registries;
+
+/// <summary>
+/// F400, portion 1: the rows of an owner that is hidden in the month (a draft, ended, not in force yet) give a reason in a sum instead of a
+/// silent 0 - and with the switch off every function answers as it always did.
+/// </summary>
+/// <remarks>Invented registries: owners with parts, and parts of parts (a permit, its variants, the components of a variant).</remarks>
+public sealed class HiddenOwnerReasonTests
+{
+    private const int Owners = 1, Variants = 2, Parts = 3, Things = 4;
+    private const int VariantOwner = 21, PartVariant = 31, PartThing = 32, PartAmount = 33;
+    private const long InForce = 100, Draft = 101, EndedBefore = 102, EndedInside = 103, NotYet = 104, OfEndedOwner = 105, SwitchedOff = 106;
+    private const long KnownThing = 201, OtherThing = 202;
+
+    private static readonly DateOnly MonthStart = new(2099, 6, 1);
+    private static readonly DateOnly MonthEnd = new(2099, 6, 30);
+
+    private static readonly long[] AllOwners = [InForce, Draft, EndedBefore, EndedInside, NotYet, OfEndedOwner, SwitchedOff];
+
+    private static readonly string[] Filters =
+    [
+        "ROW.VARIANT = @Owner", "@Owner = ROW.VARIANT", "ROW.VARIANT = @Owner AND ROW.THING = 201", "ROW.THING = 299 AND ROW.VARIANT = @Owner",
+        "ROW.VARIANT = @Owner OR ROW.THING = 299", "ROW.THING = 201", "ROW.AMOUNT > 1000",
+    ];
+
+    private static readonly string[] Valued = ["REGSUM", "REGAVG", "REGMIN", "REGMAX"];
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    [InlineData(Draft, RegistryMissCause.Draft, "V101")]
+    [InlineData(SwitchedOff, RegistryMissCause.Draft, "V106")]
+    [InlineData(EndedBefore, RegistryMissCause.Ended, "V102")]
+    [InlineData(NotYet, RegistryMissCause.NotYet, "V104")]
+    // The variant is in force, the owner above it is not: the owner is named.
+    [InlineData(OfEndedOwner, RegistryMissCause.Ended, "O11")]
+    public void A_permit_not_in_force_on_any_day_gives_a_reason(long owner, RegistryMissCause cause, string named)
+    {
+        var (value, notes) = Ask(Sum, owner, on: true);
+
+        Assert.Equal(ExpressionErrors.NotAvailable, value.ErrorCode);
+        Assert.Equal(cause, value.Miss!.Cause);
+        Assert.Equal(named, value.Miss.KeyText());
+        Assert.Empty(notes);
+    }
+
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    public void A_permit_that_ended_on_the_15th_keeps_the_number_with_a_note()
+    {
+        var (value, notes) = Ask(Sum, EndedInside, on: true);
+
+        Assert.Equal(0m, value.AsNumber());
+        Assert.Equal([RegistryNote.PartOfMonth], notes);
+    }
+
+    /// <summary>With <c>registry as of</c> the day of the row decides: an owner that is not in force on it is hidden, whatever the rest of the month.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    public void On_the_date_of_a_row_the_owner_is_hidden_as_a_whole()
+    {
+        var reasons = new HiddenOwnerReasons(givesReason: true, historyNotRead: false, MonthStart);
+
+        var value = Eval(Sum, EndedInside, reasons.OfDay(Source().Build(MonthEnd)));
+
+        Assert.Equal(RegistryMissCause.Ended, value.Miss?.Cause);
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    [InlineData("REGCOUNT('PART', ROW.VARIANT = @Owner)", 0)]
+    [InlineData("REGAVG('PART', ROW.VARIANT = @Owner, ROW.AMOUNT)", null)]
+    [InlineData("REGMIN('PART', ROW.VARIANT = @Owner, ROW.AMOUNT)", null)]
+    [InlineData("REGMAX('PART', ROW.VARIANT = @Owner, ROW.AMOUNT)", null)]
+    public void A_count_keeps_its_zero(string expression, int? expected)
+    {
+        var (value, notes) = Ask(expression, EndedBefore, on: true);
+
+        Assert.False(value.IsError);
+        Assert.Equal((decimal?)expected, value.AsNumber());
+        Assert.Equal([RegistryNote.Ended], notes);
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    // Nothing chosen.
+    [InlineData(Sum, null, RegistryNote.NotChosen)]
+    // The variant is in force, the component is not in it; the first condition finds no row at all, the owner is the second one.
+    [InlineData("REGSUM('PART', ROW.VARIANT = @Owner AND ROW.THING = 202, ROW.AMOUNT)", InForce, RegistryNote.NoRow)]
+    [InlineData("REGSUM('PART', ROW.THING = 299 AND ROW.VARIANT = @Owner, ROW.AMOUNT)", InForce, RegistryNote.NoRow)]
+    // The condition does not name the owner: hidden rows cannot be told from absent ones.
+    [InlineData("REGSUM('PART', ROW.THING = 299, ROW.AMOUNT)", InForce, RegistryNote.Unclear)]
+    [InlineData("REGSUM('PART', ROW.VARIANT = @Owner OR ROW.AMOUNT > 1000, ROW.AMOUNT)", EndedBefore, RegistryNote.Unclear)]
+    public void What_is_not_a_hidden_owner_keeps_0_with_a_note(string expression, long? owner, RegistryNote note)
+    {
+        var (value, notes) = Ask(expression, owner, on: true);
+
+        Assert.Equal(0m, value.AsNumber());
+        Assert.Equal([note], notes);
+    }
+
+    /// <summary>The cell keeps the first permit of a history: what counts in this month is not known, so nothing is claimed.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    public void A_permit_with_a_history_never_gives_a_reason()
+    {
+        var reasons = new HiddenOwnerReasons(givesReason: true, historyNotRead: true, MonthStart);
+
+        var value = Eval(Sum, EndedBefore, reasons.OfMonth(Source().Build(MonthEnd)));
+
+        Assert.Equal(0m, value.AsNumber());
+        Assert.Equal(RegistryNote.HistoryNotRead, Assert.Single(reasons.TakeNew()));
+        Assert.Empty(reasons.TakeNew());
+    }
+
+    /// <summary>The switch is off: every function over every owner answers exactly as without a listener, and spends as much of the budget.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    public void With_the_switch_off_every_function_answers_as_today()
+    {
+        var asked = Filters
+            .SelectMany(f => Valued.Select(name => $"{name}('PART', {f}, ROW.AMOUNT)")
+                .Concat([$"REGCOUNT('PART', {f})", $"REGONE('PART', {f})", $"REGSUM('PART', {f}, ROW.AMOUNT) + 1"]))
+            .Concat(["REGFIELD(@Owner, 'OWNER')", "REGFIND('VARIANT', 'V102')", "REGFIND('VARIANT', 'V100')", "REGFIND('THING', 'NONE')"])
+            .ToList();
+        var plain = Source().Build(MonthEnd);
+
+        foreach (var expression in asked)
+        {
+            foreach (var owner in AllOwners.Select(o => (long?)o).Append(null))
+            {
+                var listened = new HiddenOwnerReasons(givesReason: false, historyNotRead: false, MonthStart).OfMonth(plain);
+                var today = Measured(expression, owner, plain);
+                var off = Measured(expression, owner, listened);
+
+                Assert.True(today == off, $"{expression}, owner {owner}: {today} became {off}");
+            }
+        }
+    }
+
+    /// <summary>Formulas of cells take the snapshot as it is: nobody listens, so nothing changes in any position of the switch.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    public void Cell_formulas_keep_their_answers()
+    {
+        var snapshot = Source().Build(MonthEnd);
+
+        Assert.Null(snapshot.Reasons);
+        Assert.All(AllOwners, o => Assert.False(Eval(Sum, o, snapshot).IsError));
+        Assert.Equal(0m, Eval(Sum, EndedBefore, snapshot).AsNumber());
+        Assert.Equal(7m, Eval(Sum, InForce, snapshot).AsNumber());
+    }
+
+    /// <summary>A number that is there is never touched.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    public void An_owner_in_force_gives_its_number_and_no_note()
+    {
+        var (value, notes) = Ask(Sum, InForce, on: true);
+
+        Assert.Equal(7m, value.AsNumber());
+        Assert.Empty(notes);
+    }
+
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    [InlineData("IfAbsent(REGSUM('PART', ROW.VARIANT = @Owner, ROW.AMOUNT), 5)", EndedBefore, "5")]
+    [InlineData("IfAbsent(REGSUM('PART', ROW.VARIANT = @Owner, ROW.AMOUNT) * 2 + 1, 5)", EndedBefore, "5")]
+    [InlineData("IfAbsent(REGSUM('PART', ROW.VARIANT = @Owner, ROW.AMOUNT), 5)", InForce, "7")]
+    // Mistakes to correct go on: a name that is not in the list, two rows, a broken link, a division by zero.
+    [InlineData("IfAbsent(REGFIND('THING', 'NONE'), 5)", InForce, "#N/A")]
+    [InlineData("IfAbsent(REGONE('PART', ROW.VARIANT = @Owner), 5)", InForce, "#MULTI")]
+    [InlineData("IfAbsent(REGONE('PART', ROW.AMOUNT > 1000), 5)", InForce, "#N/A")]
+    [InlineData("IfAbsent(REGFIELD(@Owner, 'OWNER'), 5)", EndedBefore, "#REF")]
+    [InlineData("IfAbsent(1 / 0, 5)", InForce, "#DIV/0")]
+    public void IfAbsent_decides_by_the_cause(string expression, long owner, string expected)
+    {
+        var (value, _) = Ask(expression, owner, on: true);
+
+        Assert.Equal(expected, value.ErrorCode ?? value.AsNumber()?.ToString(System.Globalization.CultureInfo.InvariantCulture));
+    }
+
+    /// <summary>The number of notes is that of the causes, not of the rows.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    public void One_note_stands_for_all_rows_of_a_table()
+    {
+        var notes = Enumerable.Range(1, 1000)
+            .Select(i => new HiddenOwnerNote(new RejectedRow(5, i, $"R{i}", 1, 70), RegistryNote.Ended))
+            .Append(new HiddenOwnerNote(new RejectedRow(5, 3, "R3", 1, 71), RegistryNote.Ended))
+            .Append(new HiddenOwnerNote(new RejectedRow(5, 9, "R9", 1, 70), RegistryNote.NotChosen))
+            .Reverse();
+
+        var stored = HiddenOwnerNote.PerTable(notes).Select(n => n.ToStore()).ToList();
+
+        Assert.Equal(["Ended", "NotChosen"], stored.Select(s => s.StepCode));
+        Assert.Equal([1000, 1], stored.Select(s => s.AffectedCount));
+        Assert.Equal(["R1", "R9"], stored.Select(s => s.RowKey));
+        Assert.All(stored, s => Assert.Equal(ICalculationIssueStore.RegistryNote, s.Kind));
+    }
+
+    private const string Sum = "REGSUM('PART', ROW.VARIANT = @Owner, ROW.AMOUNT)";
+
+    private static (ExpressionValue Value, IReadOnlyList<RegistryNote> Notes) Ask(string expression, long? owner, bool on)
+    {
+        var reasons = new HiddenOwnerReasons(on, historyNotRead: false, MonthStart);
+        var value = Eval(expression, owner, reasons.OfMonth(Source().Build(MonthEnd)));
+        return (value, reasons.TakeNew());
+    }
+
+    private static ExpressionValue Eval(string expression, long? owner, IRegistrySnapshot snapshot)
+        => Evaluate(expression, new Context(owner, snapshot));
+
+    private static string Measured(string expression, long? owner, IRegistrySnapshot snapshot)
+    {
+        var context = new Context(owner, snapshot) { Budget = new EvaluationBudget(100_000) };
+        var value = Evaluate(expression, context);
+        return $"{value.Type} {value.Value as decimal?} {value.ErrorCode} for {context.Budget.Spent}";
+    }
+
+    private static ExpressionValue Evaluate(string expression, IEvaluationContext context)
+    {
+        var parsed = new Ecr.Expressions.Parsing.Parser().Parse(expression, ExpressionDialect.Methodology);
+        Assert.True(parsed.IsSuccess, expression);
+        return new Evaluator(new Ecr.Expressions.Functions.FunctionRegistry()).Evaluate(parsed.Expression!.Root, context, ExpressionDialect.Methodology);
+    }
+
+    private static RegistrySnapshotSource Source()
+    {
+        var variants = Def(Variants, "VARIANT");
+        variants.AddField(Field(Variants, VariantOwner, "OWNER", CellDataType.Lookup, Owners, owns: true));
+        var parts = Def(Parts, "PART");
+        parts.AddField(Field(Parts, PartVariant, "VARIANT", CellDataType.Lookup, Variants, owns: true));
+        parts.AddField(Field(Parts, PartThing, "THING", CellDataType.Lookup, Things));
+        parts.AddField(Field(Parts, PartAmount, "AMOUNT", CellDataType.Decimal, null));
+
+        List<RegistryEntry> entries =
+        [
+            Entry(10, Owners, "O10"), Entry(11, Owners, "O11", to: new(2099, 5, 14)),
+            Entry(InForce, Variants, "V100"), Entry(Draft, Variants, "V101", active: false),
+            Entry(EndedBefore, Variants, "V102", to: new(2099, 5, 14)), Entry(EndedInside, Variants, "V103", to: new(2099, 6, 15)),
+            Entry(NotYet, Variants, "V104", from: new(2099, 7, 1)), Entry(OfEndedOwner, Variants, "V105"),
+            Entry(SwitchedOff, Variants, "V106", to: new(2099, 6, 15), active: false),
+            Entry(KnownThing, Things, "KNOWN"), Entry(OtherThing, Things, "OTHER"),
+        ];
+        List<RegistrySnapshotValue> values = [.. AllOwners.Select(v => Link(v, VariantOwner, v == OfEndedOwner ? 11 : 10))];
+        var id = 1000L;
+        foreach (var variant in AllOwners)
+        {
+            foreach (var amount in new[] { 3m, 4m })
+            {
+                entries.Add(Entry(++id, Parts, "P" + id));
+                values.AddRange([Link(id, PartVariant, variant), Link(id, PartThing, KnownThing),
+                    new(id, PartAmount, amount, null, null, null, null, null, null)]);
+            }
+        }
+
+        return new RegistrySnapshotSource([Def(Owners, "OWNER"), variants, parts, Def(Things, "THING")], [], entries, values);
+    }
+
+    private static RegistrySnapshotValue Link(long entry, int field, long target) => new(entry, field, null, null, null, null, target, null, null);
+
+    private static RegistryDef Def(int id, string code)
+    {
+        var def = new RegistryDef(EcrCode.Create(code), Text(code), false);
+        typeof(Entity<int>).GetProperty("Id")!.SetValue(def, id);
+        return def;
+    }
+
+    private static RegistryFieldDef Field(int registry, int id, string code, CellDataType type, int? target, bool owns = false)
+    {
+        var field = new RegistryFieldDef(registry, EcrCode.Create(code), Text(code), type, id);
+        typeof(Entity<int>).GetProperty("Id")!.SetValue(field, id);
+        field.PointTo(target);
+        if (owns)
+        {
+            typeof(RegistryFieldDef).GetProperty("RelationKind")!.SetValue(field, RegistryRelationKind.Composition);
+        }
+
+        return field;
+    }
+
+    private static RegistryEntry Entry(long id, int registry, string code, DateOnly? from = null, DateOnly? to = null, bool active = true)
+    {
+        var entry = new RegistryEntry(registry, EcrCode.Create(code), Text(code));
+        typeof(Entity<long>).GetProperty("Id")!.SetValue(entry, id);
+        typeof(RegistryEntry).GetProperty("ValidFrom")!.SetValue(entry, from);
+        typeof(RegistryEntry).GetProperty("ValidTo")!.SetValue(entry, to);
+        if (!active)
+        {
+            entry.Deactivate();
+        }
+
+        return entry;
+    }
+
+    private static LocalizedText Text(string value) => new(new Dictionary<string, string> { ["en"] = value });
+
+    private sealed class Context(long? owner, IRegistrySnapshot snapshot) : IBudgetedEvaluationContext
+    {
+        public EvaluationBudget? Budget { get; set; }
+
+        public IRegistrySnapshot? Registries => snapshot;
+
+        public PeriodContext Period { get; } = new(MonthStart, MonthEnd, CalendarMode.Actual, 2099, 6);
+
+        public ExpressionValue GetArgument(string name) => owner is { } id ? ExpressionValue.Number(id) : ExpressionValue.Null;
+
+        public ExpressionValue GetRegistryField(long registryEntryId, string fieldCode) => snapshot.GetField(registryEntryId, fieldCode);
+
+        public IReadOnlyList<ExpressionValue> Read(Ecr.Expressions.Ast.CellReferenceNode reference) => [];
+
+        public ExpressionValue GetCell(int tableDefId, string rowKey, int columnDefId, int periodOffset) => ExpressionValue.Null;
+
+        public IReadOnlyList<ExpressionValue> GetCellsByPredicate(int tableDefId, string filterJson, int columnDefId) => [];
+
+        public ExpressionValue GetConstant(string name) => ExpressionValue.Null;
+
+        public ExpressionValue GetFormulaResult(string name) => ExpressionValue.Null;
+
+        public ExpressionValue GetHeader(string name) => ExpressionValue.Null;
+
+        public ExpressionValue Convert(ExpressionValue value, string fromUnitCode, string toUnitCode) => value;
+    }
+}

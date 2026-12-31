@@ -144,11 +144,13 @@ public sealed class CalculationOrchestrator(
 
         // ✎ D-565 (PERF-03): прапор «трасувати проміжні кроки» — одним читанням на прогін. Без прапора (типово)
         // запис відкидає кроки трейсу; обчислення, результати й входи від прапора не залежать.
+        var hiddenOwners = HiddenOwnerRules.Off;
         if (resolved.Count > 0)
         {
-            var traced = await resolver
-                .TraceStepMethodologiesAsync([.. resolved.Select(r => r.Descriptor.MethodologyId).Distinct()], ct)
+            (var traced, hiddenOwners) = await resolver
+                .RunSwitchesAsync([.. resolved.Select(r => r.Descriptor.MethodologyId).Distinct()], ct)
                 .ConfigureAwait(false);
+            profile.RecordHiddenGivesReason(hiddenOwners.GivesReason);
             if (traced.Count > 0)
             {
                 for (var i = 0; i < resolved.Count; i++)
@@ -215,6 +217,7 @@ public sealed class CalculationOrchestrator(
 
         // The gas compositions that do not add up to 100 % and were read: once for each binding.
         var compositionReads = new ConcurrentBag<CompositionRead>();
+        var hiddenNotes = new ConcurrentBag<HiddenOwnerNote>();
 
         // ✎ LAND-YEAR L2b: періоди-власники, чиї результати читали скрипти цього періоду (колонки Calculated з чужим власником).
         var foreignOwnerReads = new ConcurrentBag<int>();
@@ -318,7 +321,7 @@ public sealed class CalculationOrchestrator(
                             scopedResolver, scopedSelector, scopedModules, scopedInputBuilder, scopedOutputWriter,
                             calculationRunId, documentId, periodKey, prepared.Dates, binding, registries,
                             _limits.MaxInputCellsPerBinding, rowMatches, rejected, missingInputs, stepErrors,
-                            held, heldDiffering, compositions, compositionReads, token).ConfigureAwait(false);
+                            held, heldDiffering, compositions, compositionReads, hiddenOwners, hiddenNotes, token).ConfigureAwait(false);
 
                         measured.Add(stat);
                     }
@@ -355,6 +358,7 @@ public sealed class CalculationOrchestrator(
         profile.RecordForeignOwnerReads(foreignOwnerReads);
         profile.RecordHeldYearColumns(heldDiffering);
         profile.RecordCompositionReads(compositionReads);
+        profile.RecordHiddenOwners(hiddenNotes);
         profile.RecordUnmatched(UnmatchedRowsOf(rowMatches, documentId));
 
         // B66: рядки, відсіяні фільтром активності (D-425), — не «непокриті», але й не мовчки: один підсумок на таблицю.
@@ -621,6 +625,8 @@ public sealed class CalculationOrchestrator(
         ConcurrentBag<HeldYearColumn> heldDiffering,
         IGasCompositionStore? compositions,
         ConcurrentBag<CompositionRead> compositionReads,
+        HiddenOwnerRules hiddenOwners,
+        ConcurrentBag<HiddenOwnerNote> hiddenNotes,
         CancellationToken ct)
     {
         var module = scopedModules.FirstOrDefault(m => m.CanHandle(binding.Descriptor));
@@ -763,6 +769,20 @@ public sealed class CalculationOrchestrator(
                 prepared = prepared with { Registries = reads.Watch(snapshot), WatchRegistries = reads.Watch };
             }
 
+            // Outermost: what is known about a snapshot is kept by the snapshot itself, which all bindings share.
+            HiddenOwnerReasons? hidden = null;
+            if (prepared.Registries is { } registriesOfMonth)
+            {
+                hidden = new HiddenOwnerReasons(
+                    hiddenOwners.GivesReason, hiddenOwners.HasHistory(documentId, inputs[0].TableDefId), prepared.Period.Start);
+                var watched = prepared.WatchRegistries;
+                prepared = prepared with
+                {
+                    Registries = hidden.OfMonth(registriesOfMonth),
+                    WatchRegistries = ofDate => hidden.OfDay(watched?.Invoke(ofDate) ?? ofDate),
+                };
+            }
+
             // Рядок за номером (з 1, за `TableRow.Id`) і ключем — для проблеми рядка; значень комірок не несемо.
             RejectedRow RowOf(CalculationInput input)
             {
@@ -829,6 +849,11 @@ public sealed class CalculationOrchestrator(
                 foreach (var (caseEntryId, sum) in reads?.TakeNew() ?? [])
                 {
                     compositionReads.Add(new CompositionRead(RowOf(input), caseEntryId, sum));
+                }
+
+                foreach (var note in hidden?.TakeNew() ?? [])
+                {
+                    hiddenNotes.Add(new HiddenOwnerNote(RowOf(input), note));
                 }
             }
         }

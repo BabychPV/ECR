@@ -63,12 +63,15 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
     private readonly Dictionary<string, RegistryData> _registries;
     private readonly Dictionary<long, EntryData> _entries;
     private readonly Dictionary<string, int> _unitIdsByCode;
+    private readonly Dictionary<long, HiddenData> _hidden;
 
     private RegistrySnapshot(
         Dictionary<string, RegistryData> registries,
         Dictionary<long, EntryData> entries,
-        Dictionary<string, int> unitIdsByCode)
+        Dictionary<string, int> unitIdsByCode,
+        Dictionary<long, HiddenData> hidden)
     {
+        _hidden = hidden;
         _registries = registries;
         _entries = entries;
         _unitIdsByCode = unitIdsByCode;
@@ -78,7 +81,8 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
     public static RegistrySnapshot Empty { get; } = new(
         new Dictionary<string, RegistryData>(StringComparer.OrdinalIgnoreCase),
         new Dictionary<long, EntryData>(),
-        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase));
+        new Dictionary<string, int>(StringComparer.OrdinalIgnoreCase),
+        new Dictionary<long, HiddenData>());
 
     /// <summary>Кількість записів, видимих у знімку (усіх довідників).</summary>
     public int EntryCount => _entries.Count;
@@ -114,12 +118,26 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
         // 1. Власна видимість запису — умова пікера.
         var resolver = new RegistryResolver();
         var candidates = new Dictionary<long, RegistryEntry>();
+        var hidden = new Dictionary<long, HiddenData>();
         foreach (var entry in entries)
         {
-            if (byId.ContainsKey(entry.RegistryDefId) && resolver.IsSelectable(entry, businessDate))
+            if (!byId.TryGetValue(entry.RegistryDefId, out var registry))
+            {
+                continue;
+            }
+
+            if (resolver.IsSelectable(entry, businessDate))
             {
                 candidates[entry.Id] = entry;
+                continue;
             }
+
+            // Only what a reason needs: the values of a hidden entry are not kept.
+            var cause = !entry.IsActive || entry.IsDeleted ? RegistryMissCause.Draft
+                : entry.ValidFrom > businessDate ? RegistryMissCause.NotYet
+                : RegistryMissCause.Ended;
+            hidden[entry.Id] = new HiddenData(new RegistryHidden(registry.Code, entry.Code, cause, entry.ValidFrom, entry.ValidTo), null);
+            registry.HasHidden = true;
         }
 
         var valuesByEntry = new Dictionary<long, Dictionary<int, RegistrySnapshotValue>>();
@@ -162,6 +180,18 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
                     : null;
                 return (true, parent);
             });
+
+        // A part hidden by its owner: the owner says why.
+        foreach (var entry in candidates.Values.Where(e => !isVisible(e.Id)))
+        {
+            var registry = byId[entry.RegistryDefId];
+            registry.HasHidden = true;
+            if (registry.Composition is { } link && valuesByEntry.TryGetValue(entry.Id, out var own)
+                && own.TryGetValue(link.Id, out var value) && value.RefEntryId is { } owner)
+            {
+                hidden[entry.Id] = new HiddenData(null, owner);
+            }
+        }
 
         var visible = new Dictionary<long, EntryData>();
         foreach (var entry in candidates.Values
@@ -207,7 +237,7 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
             byCode[registry.Code] = registry;
         }
 
-        return new RegistrySnapshot(byCode, visible, unitIdsByCode);
+        return new RegistrySnapshot(byCode, visible, unitIdsByCode, hidden);
     }
 
     /// <inheritdoc />
@@ -328,6 +358,32 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
     /// <inheritdoc />
     public string? RegistryOf(long entryId) => _entries.TryGetValue(entryId, out var entry) ? entry.Registry.Code : null;
 
+    /// <inheritdoc />
+    public RegistryHidden? HiddenAs(long entryId)
+    {
+        // The chain of owners has no circle in good data; the number of steps guards against bad data.
+        for (var step = 0; step <= _hidden.Count && _hidden.TryGetValue(entryId, out var found); step++)
+        {
+            if (found.Self is not null)
+            {
+                return found.Self;
+            }
+
+            entryId = found.OwnerId!.Value;
+        }
+
+        return null;
+    }
+
+    /// <inheritdoc />
+    public bool HasHidden(string registryCode) => _registries.TryGetValue(registryCode, out var registry) && registry.HasHidden;
+
+    /// <inheritdoc />
+    public bool IsOwnerField(string registryCode, string fieldCode)
+        => _registries.TryGetValue(registryCode, out var registry)
+           && registry.Fields.TryGetValue(fieldCode, out var field)
+           && field.IsComposition;
+
     /// <summary>Значення виразу → типізована частина ключа для <see cref="RegistryKeyNormalizer"/>.</summary>
     /// <returns>
     /// <c>false</c> — тип не приводиться; <c>true</c> з <paramref name="part"/> = <c>null</c> —
@@ -367,6 +423,9 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
                 return false;
         }
     }
+
+    /// <summary>A hidden entry: hidden by itself, or by the owner it is a part of.</summary>
+    private sealed record HiddenData(RegistryHidden? Self, long? OwnerId);
 
     /// <summary>Поле довідника в знімку.</summary>
     private sealed record FieldData(int Id, string Code, CellDataType DataType, bool IsComposition);
@@ -420,6 +479,8 @@ public sealed class RegistrySnapshot : IRegistrySnapshot
         }
 
         public string Code { get; }
+
+        public bool HasHidden { get; set; }
 
         public Dictionary<string, FieldData> Fields { get; }
 

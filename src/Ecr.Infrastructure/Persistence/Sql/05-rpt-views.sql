@@ -6666,7 +6666,9 @@ SELECT i.Id AS IssueId, d.ProjectId, pr.Code AS ProjectCode, i.DocumentId, d.Bus
   JOIN doc.Document          AS d   ON d.Id = i.DocumentId
   JOIN doc.Project           AS pr  ON pr.Id = d.ProjectId
   JOIN cfg.TableDef          AS td  ON td.Id = i.TableDefId
-  LEFT JOIN calc.Methodology AS m   ON m.Id = i.MethodologyId;
+  LEFT JOIN calc.Methodology AS m   ON m.Id = i.MethodologyId
+ -- A note about a number that was given is not a problem of a row.
+ WHERE i.Kind <> N'RegistryNote';
 GO
 -- ✎ fx-calc-issues-purge AC-3 (review L #1102): problems of calculations WITHOUT a document (calc subjects, e.g. rows the
 -- methodology script rejected). rpt.v_CalculationIssue joins doc.Document and cfg.TableDef, so these rows (DocumentId and
