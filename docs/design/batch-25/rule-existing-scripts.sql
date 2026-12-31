@@ -62,8 +62,8 @@ SELECT m.Code AS Methodology, v.Version, v.EffectiveFrom,
  ORDER BY ZeroCanBecomeReason DESC, m.Code, v.EffectiveFrom;
 
 -- ---------------------------------------------------------------------------------------------------------------- part 2
--- For every version with REGSUM or REGCOUNT in its OWN text: entries that rows of the registries it reads point to, and that a calculation
--- of a month ending on @LastDay does not see. No row here for a version of part 1 = nothing of it changes in that month through a lookup.
+-- For every version with REGSUM or REGCOUNT in its OWN text: entries that own rows of the registries it reads (the row is PART OF the
+-- entry: RelationKind 1), and that a calculation of a month ending on @LastDay does not see. A plain link to a hidden entry gives #REF today, not 0.
 SELECT m.Code AS Methodology, v.Version, child.Code AS RegistrySummed, fd.Code AS PointsBy, owner.Code AS HiddenIn,
        COUNT(DISTINCT CASE WHEN e.IsActive = 0 THEN e.Id END) AS DraftOrOff,
        COUNT(DISTINCT CASE WHEN e.IsActive = 1 AND e.ValidTo IS NOT NULL AND e.ValidTo <= @LastDay THEN e.Id END) AS Ended,
@@ -73,7 +73,7 @@ SELECT m.Code AS Methodology, v.Version, child.Code AS RegistrySummed, fd.Code A
   JOIN calc.Methodology AS m ON m.Id = v.MethodologyId
   JOIN (SELECT DISTINCT SourceId, RegistryDefId FROM cfg.RegistryUse WHERE SourceKind = 1) AS u ON u.SourceId = v.Id
   JOIN cfg.RegistryDef AS child ON child.Id = u.RegistryDefId
-  JOIN cfg.RegistryFieldDef AS fd ON fd.RegistryDefId = child.Id AND fd.DataType = 5 AND fd.RefRegistryDefId IS NOT NULL
+  JOIN cfg.RegistryFieldDef AS fd ON fd.RegistryDefId = child.Id AND fd.DataType = 5 AND fd.RelationKind = 1
   JOIN cfg.RegistryDef AS owner ON owner.Id = fd.RefRegistryDefId
   JOIN dic.RegistryEntry AS e ON e.RegistryDefId = owner.Id AND e.IsDeleted = 0
        AND (e.IsActive = 0 OR e.ValidTo <= @LastDay OR e.ValidFrom > @LastDay)
