@@ -493,6 +493,73 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
         Assert.Empty(await ChangedRegistriesAsync(arranged));
     }
 
+    /// <summary>What the second approved sheet of <see cref="The_first_run_names_only_the_approved_sheets_it_left_behind"/> is.</summary>
+    public enum OtherApproved
+    {
+        /// <summary>Approved before the change, with a number of the formula: it is behind.</summary>
+        Behind,
+
+        /// <summary>Approved after the change: what it holds was approved with the change known.</summary>
+        AfterTheChange,
+
+        /// <summary>Approved before the change, but without a number of the formula.</summary>
+        WithoutNumber,
+    }
+
+    /// <summary>
+    /// Two approved sheets read a registry, and one of them is behind its change. The first run of the month leaves both out: the month is out of date for the
+    /// one that is behind and does not name the other, for which nobody could end the mark. The next run says the same; a later change names both.
+    /// </summary>
+    /// <param name="other">What the other approved sheet is; here a copy of the first sheet, whose original stays open.</param>
+    [Theory]
+    [InlineData(OtherApproved.Behind)]
+    [InlineData(OtherApproved.AfterTheChange)]
+    [InlineData(OtherApproved.WithoutNumber)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Requirement", "F406")]
+    public async Task The_first_run_names_only_the_approved_sheets_it_left_behind(OtherApproved other)
+    {
+        var arranged = await ArrangeAsync(submitSecondSheet: false);
+        var registry = await AddFormulaOfSecondSheetAsync(arranged);
+        var second = await AddFormulaOfFirstSheetAsync(arranged, registry);
+        await AddCalculatedCellOfSecondSheetAsync(arranged);
+        await SubmitSecondSheetAsync(arranged);
+        var instance = await ApprovedCopyWithTableAsync(arranged);
+        if (other != OtherApproved.WithoutNumber)
+        {
+            await AddCalculatedCellAsync(arranged, instance, arranged.Document.TableDefId, arranged.Document.ColumnDefIds[1]);
+        }
+
+        await using var db = arranged.Builder.CreateContext();
+        if (other == OtherApproved.AfterTheChange)
+        {
+            await db.ApprovalStates.Where(a => a.DocumentId == arranged.Document.DocumentId && a.SheetCopyId != null)
+                .ExecuteUpdateAsync(a => a.SetProperty(s => s.ApprovedAt, Now.AddMinutes(2)));
+        }
+
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(1));
+        int[] both = [.. new[] { second, arranged.Document.TableDefId }.Order()];
+        int[] expected = other == OtherApproved.Behind ? both : [second];
+
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 1_000m, at: Now.AddMinutes(3));
+        await ExpectAsync(expected);
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 2_000m, at: Now.AddMinutes(4));
+        await ExpectAsync(expected);
+        await RunJobAsync(arranged, SheetRequest(arranged, arranged.Document.SheetDefId), label: 3_000m, at: Now.AddMinutes(5));
+        await ExpectAsync(expected);
+
+        await ChangeRegistryAsync(arranged, registry, Now.AddMinutes(6));
+        await RunJobAsync(arranged, SheetRequest(arranged, sheetDefId: null), label: 4_000m, at: Now.AddMinutes(7));
+        await ExpectAsync(both);
+
+        async Task ExpectAsync(int[] tables)
+        {
+            Assert.Equal([registry], await ChangedRegistriesAsync(arranged));
+            Assert.Equal(tables, (await FormulaRegistriesAsync(arranged)).Select(r => r.TableDefId ?? 0).Order());
+        }
+    }
+
     /// <summary>
     /// The last calculation was one of the whole project, from before a project was handed out to its documents. A run of one sheet after it is the first
     /// of the document, and takes over since when the month is calculated from that one.
@@ -895,6 +962,13 @@ public sealed partial class RecalculationJobSheetScopeResultsTests
             .Where(i => i.DocumentId == document && i.TableDefId == table && i.PeriodKeyValue == period.Value)
             .Select(i => i.Id)
             .SingleAsync();
+        await AddCalculatedCellAsync(arranged, instance, table, column);
+    }
+
+    private async Task AddCalculatedCellAsync(Arranged arranged, long instance, int table, int column)
+    {
+        await using var db = arranged.Builder.CreateContext();
+        var period = arranged.Document.PeriodKey;
         var row = await new BulkCellLoader(sql.ConnectionString, 1000).ReserveIdsAsync("doc.TableRowSeq", 1, CancellationToken.None);
         db.TableRows.Add(new TableRow(period, row, instance, RowKey.Create($"R{row.ToString(CultureInfo.InvariantCulture)}"), 1, Now));
         db.CellValues.Add(new CellValue(new CellAddress(period, row, column), table, new CellValueData { ValueNumeric = 1, IsCalculated = true }));
