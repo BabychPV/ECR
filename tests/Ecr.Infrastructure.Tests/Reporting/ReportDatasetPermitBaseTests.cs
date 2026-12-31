@@ -268,6 +268,64 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
             (await QueryAsync("SELECT Code, _PeriodKey, _ProjectId FROM rpt.ds_Both")).Select(Line).Order(StringComparer.Ordinal));
     }
 
+    /// <summary>
+    /// A page of permits is a fixed one: the first by the id of the entry, which is the id of the row in the view too. Of a data set too wide to be sorted whole
+    /// the page is chosen by its keys, and the permits, which had none, came all for one place in it.
+    /// </summary>
+    /// <param name="numbers">Columns of numbers; over 440 columns the rows are chosen by their keys.</param>
+    /// <remarks>Mutation: <c>_RowId</c> of a permit empty again, or not in the order.</remarks>
+    [Theory]
+    [InlineData(0)]
+    [InlineData(450)]
+    public async Task A_page_has_the_rows_of_the_template_and_the_first_permits(int numbers)
+    {
+        // The entries come in the opposite order of their names, and the view gives them as the server likes.
+        await ExecuteAsync("""
+            CREATE VIEW rpt.v_T_S_Page AS
+            SELECT 1 AS _ProjectId, CAST(N'P' AS nvarchar(64)) AS _ProjectCode, CAST(10 AS bigint) AS _DocumentId, CAST(N'D' AS nvarchar(200)) AS _DocumentKey,
+                   202601 AS _PeriodKey, CAST(2 AS tinyint) AS _Status, CAST(100 - v.n AS bigint) AS _RowId, CAST(CONCAT(N'r', v.n) AS nvarchar(100)) AS _RowKey, v.n AS _RowOrdinal,
+                   CAST(N'1' AS nvarchar(20)) AS _TemplateVersion, CAST(0 AS smallint) AS _SheetCopyOrdinal, CAST(N's' AS nvarchar(4000)) AS _SheetDisplayName,
+                   CAST(0 AS bit) AS _IsArchived, CAST(0 AS tinyint) AS _WorkflowMode, CAST(0 AS tinyint) AS _RecalculatedAfterSubmission,
+                   CAST(CONCAT(N'row', v.n) AS nvarchar(1000)) AS Name
+              FROM (VALUES (3), (1), (2)) AS v (n);
+            """);
+        var permits = Source(Start(DatasetRowsAnswer.Show, DatasetRowsAnswer.Show));
+        var spec = Spec("Page", permits);
+        spec = spec with
+        {
+            Columns = [.. spec.Columns, .. Enumerable.Range(1, numbers).Select(n => new DatasetColumnSpec($"N{n:000}", ReportDatasetColumnKind.Number))],
+            Sources =
+            [
+                new DatasetSourceSpec(
+                    "rows", "T", "S", "Page", ReportDatasetSourceShape.Wide, null, null, null, null, null,
+                    new Dictionary<string, DatasetMapSpec> { ["Code"] = new(ReportDatasetMapKind.Column, Column: "Name") }),
+                permits,
+            ],
+        };
+        var entries = (await QueryAsync(
+            "SELECT e.Code, e.Id FROM dic.RegistryEntry AS e JOIN cfg.RegistryDef AS r ON r.Id = e.RegistryDefId WHERE r.Code = N'PRM_ONE' AND e.IsDeleted = 0 ORDER BY e.Id"))
+            .Select(Line).ToList();
+        Assert.Equal(7, entries.Count);
+        await using var db = _sql.CreateContext();
+        var store = new ReportDatasetStore(db);
+        var id = (await store.CreateAsync(spec, Now, default))!.Value;
+        var draft = (await store.GetDraftAsync(id, default))!;
+
+        foreach (var top in new[] { 4, 6, 100 })
+        {
+            var page = await new ReportDatasetViewGenerator(db).PreviewAsync(draft.RevisionId, projectId: 1, null, null, null, top, default);
+            var (code, row) = (page.Columns.ToList().IndexOf("Code"), page.Columns.ToList().IndexOf("_RowId"));
+            Assert.Equal(
+                ["row1|99", "row2|98", "row3|97", .. entries.Take(top - 3)],
+                page.Rows.Select(r => Line([r[code], r[row]])));
+        }
+
+        Assert.NotNull(await store.PublishDraftAsync(id, draft.RowVersion, 1, "test", Now, default));
+        Assert.Equal("Created", (await GenerateAsync(id)).Action);
+        Assert.Equal(
+            entries, (await QueryAsync("SELECT Code, _RowId FROM rpt.ds_Page WHERE _SourceOrdinal = 2 ORDER BY _RowId")).Select(Line));
+    }
+
     private async Task RefusedAsync(string code, DatasetSourceSpec source, string said)
     {
         await using var db = _sql.CreateContext();

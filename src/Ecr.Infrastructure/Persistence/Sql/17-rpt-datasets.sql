@@ -918,7 +918,7 @@ BEGIN
         SELECT TOP (1) @missing = s.Name
           FROM (SELECT Ord, Name FROM @svc WHERE @shape <> 4
                 UNION ALL
-                SELECT p.Ord, p.Name FROM (VALUES (1, N'_IsActive'), (2, N'_ValidFrom'), (3, N'_ValidTo')) AS p (Ord, Name) WHERE @shape = 4) AS s
+                SELECT p.Ord, p.Name FROM (VALUES (1, N'_IsActive'), (2, N'_ValidFrom'), (3, N'_ValidTo'), (4, N'_EntryId')) AS p (Ord, Name) WHERE @shape = 4) AS s
          WHERE NOT (s.Name = N'_Month' AND @shape = 0)
            AND (@shape <> 3 OR s.Name = N'_PeriodKey')
            AND NOT EXISTS (SELECT 1 FROM sys.columns AS c WHERE c.object_id = @oid AND c.name = s.Name)
@@ -928,8 +928,9 @@ BEGIN
             SET @Error = LEFT(CONCAT(N'source ', @ord, N': view rpt.', @view, N' has no service column ', @missing), 2000);
             BREAK;
         END
-        IF @shape = 4   -- no project, no document, no month
-            SET @svcList = STUFF((SELECT N', CAST(NULL AS ' + s.SqlType + N') AS ' + QUOTENAME(s.Name)
+        IF @shape = 4   -- no project, no document, no month; the row is the permit, so its entry is the id of the row: without a key a page of rows is not a fixed one
+            SET @svcList = STUFF((SELECT CASE WHEN s.Name = N'_RowId' THEN N', CAST(s.[_EntryId] AS bigint) AS [_RowId]'
+                                              ELSE N', CAST(NULL AS ' + s.SqlType + N') AS ' + QUOTENAME(s.Name) END
                                     FROM @svc AS s
                                    ORDER BY s.Ord
                                      FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)'), 1, 2, N'');
@@ -1803,7 +1804,7 @@ GO
 -- ⛔ Рішення людини 03.12: перегляд читає стабільні вʼюхи напряму, повз права на окремі документи, тому
 --   * у застосунку його кличе лише власник окремого права ReportDataset.PreviewData, з записом у журнал безпеки;
 --   * @ProjectId ОБОВʼЯЗКОВИЙ: «усі проєкти одразу» перегляд не віддає.
--- @Top — 1…1000. Порядок: гілка, період, рядок.
+-- @Top — 1…1000. Порядок: гілка, період, рядок; дозволи (форма 4) — за Id запису.
 CREATE OR ALTER PROCEDURE rpt.usp_PreviewDataset
     @RevisionId int,
     @ProjectId int,
@@ -1839,7 +1840,8 @@ BEGIN
     DECLARE @noMonth nvarchar(max) = STUFF((SELECT CONCAT(N', ', s.Ordinal) FROM cfg.ReportDatasetSource AS s WHERE s.RevisionId = @RevisionId AND s.Shape = 4
                                              ORDER BY s.Ordinal FOR XML PATH('')), 1, 2, N'');
     IF @noMonth IS NOT NULL
-        SET @where = REPLACE(@where, N'AND (@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)',
+        SELECT @order += N', q.[_RowId]',   -- they have no other key
+               @where = REPLACE(@where, N'AND (@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)',
                              CONCAT(N'AND (q.[_SourceOrdinal] IN (', @noMonth, N') OR ((@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)))'));
 
     -- rpt-wide-view-row-size: the sort keeps whole rows, at most 8,060 bytes of them (error 8618). Of a wider data set only the keys are sorted;

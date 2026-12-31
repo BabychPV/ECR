@@ -265,6 +265,13 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
             ordered = ordered is null ? rows.OrderBy(row => row[at]) : ordered.ThenBy(row => row[at]);
         }
 
+        // Rows that start from a permit have no month and no document; the entry is their key.
+        var (period, id) = (Array.IndexOf(names, "_PeriodKey"), Array.IndexOf(names, "_RowId"));
+        if (period >= 0 && id >= 0)
+        {
+            ordered = ordered?.ThenBy(row => row[period] is null ? row[id] : null);
+        }
+
         return ordered is null ? rows : [.. ordered];
     }
 
