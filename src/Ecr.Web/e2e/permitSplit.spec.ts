@@ -135,7 +135,8 @@ async function arrange(request: APIRequestContext): Promise<World> {
     await request.get(`/api/v1/projects/${String(project.projectId)}/periods`),
     'календар',
   );
-  const periodKey = Number(PeriodKey) || (calendar.periods.find((p) => p.state === 'Open')?.periodKey ?? 0);
+  // The month of this project: at the turn of the year the stand's own month may be of another year.
+  const periodKey = calendar.periods.find((p) => p.state === 'Open')?.periodKey ?? 0;
   expect(periodKey, 'у проєкту немає відкритого періоду').toBeGreaterThan(0);
   const month = periodKey % 100;
 

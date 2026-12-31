@@ -24,6 +24,16 @@ public sealed class TestDocumentBuilder(string connectionString)
 {
     private static int _counter;
 
+    /// <summary>The last day of the project unless a test names its own in <see cref="ProjectEnd"/>.</summary>
+    /// <remarks>
+    /// Once the year of a project is over, its closed months are held in Grace (D-204): nothing can be archived or opened again. Tests that
+    /// run the program with the real clock therefore set a day far away; tests with their own clock keep the end of 2026.
+    /// </remarks>
+    public static DateOnly DefaultProjectEnd { get; set; } = new(2026, 12, 31);
+
+    /// <summary>The last day of the project that <see cref="BuildAsync"/> creates.</summary>
+    public DateOnly ProjectEnd { get; init; } = DefaultProjectEnd;
+
     /// <summary>Створює ланцюг і повертає ідентифікатори його ланок.</summary>
     /// <param name="periodKey">Ключ періоду (<c>Year*100 + Sequence</c>).</param>
     /// <param name="columnCount">Скільки колонок у таблиці.</param>
@@ -120,7 +130,7 @@ public sealed class TestDocumentBuilder(string connectionString)
 
         var project = new Project(
             EcrCode.Create($"PRJ{tag}"), Name($"Project {tag}"),
-            new DateOnly(2026, 1, 1), new DateOnly(2026, 12, 31),
+            new DateOnly(2026, 1, 1), ProjectEnd,
             // IANA, а не `Central Asia Standard Time`: Windows-ідентифікатор
             // домен більше не приймає (директива ПК-1 №06 §3). Обраний
             // `Asia/Atyrau` (майданчик NCOC, +05:00 з 2004 року без переходів):

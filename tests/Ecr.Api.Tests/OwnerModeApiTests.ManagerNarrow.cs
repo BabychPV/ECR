@@ -26,10 +26,6 @@ public sealed partial class OwnerModeApiTests
         {
             (await db.Projects.FirstAsync(p => p.Id == s.ProjectId).ConfigureAwait(true)).Activate(DateTime.UtcNow);
             await db.SaveChangesAsync().ConfigureAwait(true);
-
-            // While the window after its year is open, a project cannot be archived (D-204): the year of this one is not over.
-            await db.Projects.Where(p => p.Id == s.ProjectId)
-                .ExecuteUpdateAsync(p => p.SetProperty(x => x.PeriodEnd, new DateOnly(2099, 12, 31))).ConfigureAwait(true);
         }
 
         await SetPeriodAsync(s, PeriodState.Closed).ConfigureAwait(true);

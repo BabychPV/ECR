@@ -528,7 +528,7 @@ public sealed partial class CalcSubjectRunSqlTests(SqlServerFixture sql)
 
     private async Task<Fixture> ArrangeAsync(string text = "rows from FLERT;\noutput Y: kg = row.Volume * 2;")
     {
-        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var builder = new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) };
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         await using var db = builder.CreateContext();
 

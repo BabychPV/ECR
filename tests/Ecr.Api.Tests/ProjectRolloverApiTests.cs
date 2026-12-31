@@ -802,8 +802,8 @@ public sealed class ProjectRolloverApiTests(SqlServerFixture sql)
     /// </summary>
     private async Task<Scenario> ArrangeAsync(IEnumerable<string> permissions, GrantLevel level)
     {
-        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
-        var otherDoc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        var doc = await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }.BuildAsync();
+        var otherDoc = await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }.BuildAsync();
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
 
         await using var db = Context();

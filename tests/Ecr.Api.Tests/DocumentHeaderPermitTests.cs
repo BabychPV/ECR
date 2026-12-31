@@ -185,7 +185,7 @@ public sealed class DocumentHeaderPermitTests(SqlServerFixture sql)
     /// </summary>
     private async Task<Scenario> ArrangeAsync(string? initialPermitEntry = null)
     {
-        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var builder = new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) };
         var document = await builder.BuildAsync(columnCount: 1, rowCount: 1).ConfigureAwait(false);
 
         await using var db = builder.CreateContext();

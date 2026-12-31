@@ -31,7 +31,7 @@ public sealed partial class CalcSubjectRunSqlTests
     public async Task Кожен_відхилений_рядок_має_причину_і_місяць_без_результату_видно()
     {
         // A source project of year 2098 and a source template that has no document in it.
-        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var builder = new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) };
         var sourceProject = await builder.BuildAsync(periodKey: 209803, columnCount: 1, rowCount: 1);
         var other = await builder.BuildAsync(periodKey: 209803, columnCount: 1, rowCount: 1);
         string sourceCode;
