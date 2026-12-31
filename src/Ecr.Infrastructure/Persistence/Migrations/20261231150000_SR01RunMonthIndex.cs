@@ -11,8 +11,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
     /// <remarks>
     /// No data is changed. <c>ONLINE</c> only where the edition has it (<c>EngineEdition</c> 3, 5, 8); an index that is already there stays. The way back
     /// removes the index and loses nothing.
-    /// ⚠ The program of this version names the index in its questions and does not answer them without it (error 308). It does not start on a database without
-    /// this migration, and an update runs the migration before the services start. The former program does not know the index.
+    /// The program names the index nowhere: without it the answers are the same, but take many times longer (16 s of CPU in place of 0.7 s with 44,500 runs and 800 marks).
     /// </remarks>
     public partial class SR01RunMonthIndex : Migration
     {

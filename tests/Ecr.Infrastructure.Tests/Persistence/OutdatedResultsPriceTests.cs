@@ -257,16 +257,16 @@ public sealed class OutdatedResultsPriceTests(OutdatedResultsDatabase database, 
 
     /// <summary>
     /// F423: whether a run has started since a mark is sought for the document and for its whole project. Ten times more runs, of other months and older ones of
-    /// the same month, cost not one page more, and a month without a mark reads none. The answer stays the same.
+    /// the same month, are not read, and a month without a mark reads none. The answer stays the same.
     /// </summary>
-    /// <remarks>Mutation: take the named index from <c>StaleFormulaRegistries.NoRunSince</c>.</remarks>
+    /// <remarks>Mutation: <c>NOT EXISTS</c> in place of the value in <c>StaleFormulaRegistries.NoRunSince</c>.</remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
     [Trait("Requirement", "outdated-results-old-statistics")]
     public async Task Runs_that_no_mark_asks_about_cost_nothing()
     {
-        const int Period = 202604, WithoutMarks = 202605, Marked = 20;
+        const int Period = 202604, WithoutMarks = 202605, Marked = 300; // with a few marks the server seeks for a NOT EXISTS too
         var builder = new TestDocumentBuilder(database.ConnectionString);
         await using var db = builder.CreateContext();
         db.Database.SetCommandTimeout(300);
@@ -294,8 +294,9 @@ public sealed class OutdatedResultsPriceTests(OutdatedResultsDatabase database, 
         await RefreshStatisticsAsync(db);
         var many = await RunsReadAsync(Period, expected);
         output.WriteLine($"2,000 other runs:\n{string.Join('\n', few)}\n20,000 other runs:\n{string.Join('\n', many)}");
-        Assert.Equal(few.Select(r => (r.Alias, r.Rows, r.Pages)), many.Select(r => (r.Alias, r.Rows, r.Pages)));
-        Assert.All(many, r => Assert.True(r.Rows <= Marked && r.Pages <= 4 * Marked, r.ToString()));
+        // The rows are those of the marked documents; a seek goes through the levels of the index, how many of them depends on the version and the size.
+        Assert.Equal(few.Select(r => (r.Alias, r.Rows)), many.Select(r => (r.Alias, r.Rows)));
+        Assert.All(many, r => Assert.True(r.Rows <= Marked && r.Executions is > 0 and <= Marked && r.Pages <= 4 * r.Executions, r.ToString()));
 
         var none = await RunsReadAsync(WithoutMarks, []);
         Assert.All(none, r => Assert.True(r is { Rows: 0, Pages: 0 }, r.ToString()));
