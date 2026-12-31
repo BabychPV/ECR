@@ -7,6 +7,7 @@ import type { DataTableColumn } from '@/shared/ui/DataTable';
 import { Timestamp } from '@/shared/ui/Timestamp';
 import { TwoLine } from '@/shared/ui/TwoLine';
 import type { PermitTypeListItem } from '../api/types';
+import { usedInText } from '../list/permitsListModel';
 import { hasPublishedVersion } from '../lib/typeStatus';
 import { typeEditorPath } from '../shell/permitPaths';
 import { categoryLabel, hasDraftChanges, tablesText, typeName, typeSubtitle } from './typesListModel';
@@ -86,6 +87,12 @@ function RowMenu({ item, onDelete }: { readonly item: PermitTypeListItem; readon
   );
 }
 
+function typeUsedIn(item: PermitTypeListItem): string | null {
+  const count = usedInText(item);
+
+  return count === null ? null : t('permits.usage.typeListUsedIn', { count });
+}
+
 /**
  * Type list columns (mockup `screens-permits.js`, seven not exceeded): Type · Category · Tables ·
  * Permits · Updated · State, plus an actions column when there is the right to edit types (`onDelete`). The type name is
@@ -142,11 +149,11 @@ export function typeColumns(
       num: true,
       sortValue: (item) => item.permitCount,
       // PERMIT-USAGE: in how many documents the type's permits are chosen — as a second line, not an eighth column (`L5`, ≤ 7);
-      // nowhere is 0, as in the permit list (F412).
+      // nowhere is 0, as in the permit list (F412); a number that has not come has no line.
       render: (item) => (
         <TwoLine
           primary={formatNumber(item.permitCount)}
-          secondary={t('permits.usage.typeListUsedIn', { count: formatNumber(item.usedInDocumentCount) })}
+          secondary={typeUsedIn(item)}
         />
       ),
     },

@@ -148,6 +148,12 @@ describe('TypesListColumns: «Permits» з «Used in documents» другим р
     expect(typeColumns(vi.fn()).length).toBeLessThanOrEqual(7);
   });
 
+  it('a number that has not come is no 0', () => {
+    const cell = renderPermits({ ...makeType('AirEmission', { permitCount: 4 }), usedInDocumentCount: undefined as unknown as number });
+
+    expect(cell.querySelector('[data-two-line-secondary]')).toBeNull();
+  });
+
   it('the tooltip of the column says that what is closed to the reader is not counted', () => {
     expect(typeColumns().find((column) => column.key === 'permits')?.title).toBe('usage.closedNotCounted');
   });
