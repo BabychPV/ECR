@@ -52,6 +52,7 @@ public sealed class RunSwitchesDbTests(SqlServerFixture sql)
         db.RegistryEntries.Add(entry);
         await db.SaveChangesAsync();
         var user = new User($"f400-{Guid.NewGuid():N}", "Writer", AuthProvider.Local);
+        user.SetPassword("not a hash: nobody signs in");
         db.Users.Add(user);
         await db.SaveChangesAsync();
         db.PermitSegments.AddRange(Enumerable.Range(1, rows).Select(i => PermitSegment.ForRow(
