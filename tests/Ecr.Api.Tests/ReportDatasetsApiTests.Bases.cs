@@ -59,9 +59,14 @@ public sealed partial class ReportDatasetsApiTests
         var second = Encoding.UTF8.GetString(await client.GetByteArrayAsync(At(copy.GetProperty("datasetId").GetInt32(), "export")).ConfigureAwait(true));
         Assert.Equal(first, second.Replace(code + "C", code, StringComparison.Ordinal));
 
+        // The card gets the answers of the author back.
+        var card = await JsonAsync(await client.GetAsync(At(id, "draft")).ConfigureAwait(true)).ConfigureAwait(true);
+        var answers = card.GetProperty("spec").GetProperty("sources")[0].GetProperty("base");
+        Assert.All(["drafts", "notInForce", "inForce", "inForceFrom", "inForceTo"], (string name) => Assert.NotEqual(JsonValueKind.Null, answers.GetProperty(name).ValueKind));
+
         // The view of such a source cannot be built yet: the publication says so and leaves the draft.
         var publish = await client.PostAsJsonAsync(
-            At(id, "publish"), new { rowVersion = created.GetProperty("rowVersion").GetString(), reason = "first" }).ConfigureAwait(true);
+            At(id, "draft/publish"), new { rowVersion = created.GetProperty("rowVersion").GetString(), reason = "first" }).ConfigureAwait(true);
         Assert.Contains("rds.check.baseNotBuilt", await RefusedAsync(publish).ConfigureAwait(true), StringComparison.Ordinal);
     }
 
