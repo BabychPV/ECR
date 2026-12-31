@@ -351,7 +351,10 @@ public sealed partial class RowWindowFetchJobTests
     }
 
     /// <summary>Thousands of records are taken off in one opening: the table of all records is not locked for everybody until it is committed.</summary>
-    /// <remarks>Mutation: take them off in one statement.</remarks>
+    /// <remarks>
+    /// Mutation: take them off in one statement. An OBJECT lock with a subtype is not the lock of the table: when the server renews the statistics inside
+    /// the transaction it keeps <c>UPDSTATS X</c> on their metadata, and the rows stay free for others.
+    /// </remarks>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait(TestCategories.Category, TestCategories.Integration)]
@@ -390,25 +393,38 @@ public sealed partial class RowWindowFetchJobTests
             await new MaterializationScheduler(db, jobs).EnqueueAfterTransitionAsync(stand.ProjectId, [202601], CancellationToken.None);
 
             Assert.Equal(0, await db.RowWindowValues.CountAsync(v => v.PeriodKey == 202601 && v.TableInstanceId == stand.InstanceId && v.IsCurrent));
-            var whole = await db.Database
-                .SqlQueryRaw<string>(
+            var locks = await db.Database
+                .SqlQueryRaw<LockCount>(
                     """
-                    SELECT DISTINCT CONCAT(l.resource_type, N' ', l.request_mode) AS Value
+                    SELECT CONCAT(l.resource_type, N'.' + NULLIF(l.resource_subtype, N''), N' ', l.request_mode) AS Kind, COUNT(*) AS Count
                       FROM sys.dm_tran_locks AS l
+                      LEFT JOIN sys.partitions AS p ON l.resource_type IN (N'KEY', N'PAGE', N'HOBT') AND p.hobt_id = l.resource_associated_entity_id
                      WHERE l.request_session_id = @@SPID AND l.resource_database_id = DB_ID()
-                       AND ((l.resource_type = N'OBJECT' AND l.resource_associated_entity_id = OBJECT_ID(N'ext.RowWindowValue'))
-                            OR (l.resource_type = N'HOBT' AND l.resource_associated_entity_id IN
-                                (SELECT p.hobt_id FROM sys.partitions AS p WHERE p.object_id = OBJECT_ID(N'ext.RowWindowValue'))))
+                       AND (p.object_id = OBJECT_ID(N'ext.RowWindowValue')
+                            OR (l.resource_type = N'OBJECT' AND l.resource_associated_entity_id = OBJECT_ID(N'ext.RowWindowValue')))
+                     GROUP BY l.resource_type, l.resource_subtype, l.request_mode
                     """)
                 .ToListAsync();
-            Assert.Contains("OBJECT IX", whole);
-            Assert.DoesNotContain(whole, l => l.EndsWith(" X", StringComparison.Ordinal));
+            output.WriteLine($"locks of the opening: {string.Join(", ", locks.Select(l => $"{l.Kind} x {l.Count}"))}");
+            Assert.Contains(locks, l => l.Kind == "OBJECT IX");
+            Assert.DoesNotContain(locks, l => l.Kind is "OBJECT X" or "HOBT X");
+
+            // Swapped locks are gone; here each record still has its own in both indexes.
+            Assert.True(locks.Single(l => l.Kind == "KEY X").Count >= 2 * many);
+
+            // Somebody else writes to the table before the opening is committed.
+            await using var other = sql.CreateContext();
+            await other.Database.OpenConnectionAsync();
+            await other.Database.ExecuteSqlRawAsync("SET LOCK_TIMEOUT 5000;");
+            await other.Database.ExecuteSqlRawAsync("UPDATE ext.RowWindowValue SET PointCount = 1 WHERE PeriodKey = 202601 AND Id = -1;");
         }
         finally
         {
             await ExecuteAsync($"DELETE FROM ext.RowWindowValue WHERE PeriodKey = 202601 AND TableInstanceId = {stand.InstanceId} AND RowKey LIKE N'M%'");
         }
     }
+
+    private sealed record LockCount(string Kind, int Count);
 
     private async Task<int> CommandsAsync(Stand stand, int tables)
     {
