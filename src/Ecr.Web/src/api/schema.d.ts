@@ -44815,6 +44815,11 @@ export interface components {
             /** @description Проблеми видимих читачеві таблиць; порожньо — проблем немає. */
             items: components["schemas"]["CalculationIssueDto"][];
             /**
+             * @description What the last calculation told about numbers it gave all the same (F400): one entry for each table, month and note. Not problems, nothing counts
+             *     them; `null` — none.
+             */
+            notes?: null | components["schemas"]["RegistryNoteDto"][];
+            /**
              * @description ✎ B80 N4 (R3.2): проблеми документа-джерела (HSE400) для споживача зв'язки в стані `approvedOnly` — місяць
              *     споживача не затверджено, а місяць джерела не затверджено; або місяць споживача затверджено, а джерело відтоді
              *     змінилося. `null` — проблем немає, а також ЗАВЖДИ за стану зв'язки `any`, без споживача чи без
@@ -59649,6 +59654,28 @@ export interface components {
          * @enum {unknown}
          */
         RegistryMissingPolicy: "MarkOrphaned" | "Deactivate" | "Ignore";
+        /** @description How numbers of a table came about that were given all the same: the entry that owns the rows is not in force, or none is chosen. */
+        RegistryNoteDto: {
+            /** @description Which one: `RegistryNote`. */
+            note: string;
+            /**
+             * Format: int32
+             * @description The month.
+             */
+            periodKey: number;
+            /**
+             * Format: int32
+             * @description How many rows of the table it is about.
+             */
+            rows: number;
+            /**
+             * Format: int64
+             * @description Copy of the sheet; `null` — the original.
+             */
+            sheetCopyId: null | number;
+            /** @description Table. */
+            tableCode: string;
+        };
         /** @description Зв'язок довідника з іншим довідником (`ФВ-8.4`). */
         RegistryRelationDto: {
             /** @description Поле-посилання; `null` для M:N — там поля немає. */
@@ -62062,6 +62089,11 @@ export interface components {
             issue: null | string;
             /** @description Обов'язкові поля, яких бракує (для `missingInputs`). */
             missing: null | string[];
+            /**
+             * @description What a run would tell about numbers it gives all the same (`RegistryNote`): the permit of the row is not in
+             *     force, nothing is chosen, there is no such row; `null` - nothing.
+             */
+            notes?: null | string[];
             /** @description Ключ рядка. */
             rowKey: string;
             /**

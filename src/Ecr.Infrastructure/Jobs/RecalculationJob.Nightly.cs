@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/RecalculationJob.Nightly.cs
 using System.Globalization;
 using System.Text.Json;
+using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.ValueObjects;
@@ -410,6 +411,7 @@ public sealed partial class RecalculationJob
         }
 
         var documentId = child.DocumentId;
+        var setting = db.Database.SqlQuery<string>($"SELECT s.Value AS [Value] FROM sys_ecr.SystemSetting AS s WHERE s.[Key] = {HiddenOwnerRules.SettingKey}");
         var runs = await db.CalculationRuns
             .AsNoTracking()
             .Where(r => r.ProjectId == child.ProjectId
@@ -419,7 +421,14 @@ public sealed partial class RecalculationJob
                         && (r.DocumentId == null || r.DocumentId == documentId))
             .OrderBy(r => r.PeriodKey)
             .ThenByDescending(r => r.Id)
-            .Select(r => new { Period = r.PeriodKey!.Value, r.StartedAt, Inputs = r.InputsAsOfUtc ?? r.StartedAt })
+            .Select(r => new
+            {
+                Period = r.PeriodKey!.Value,
+                r.StartedAt,
+                Inputs = r.InputsAsOfUtc ?? r.StartedAt,
+                GaveReason = r.ModulesProfileJson != null && r.ModulesProfileJson.Contains(ModuleProfile.HiddenGivesReasonOn),
+                Setting = setting.FirstOrDefault(),
+            })
             .Take(MaxPeriods * 4)
             .ToListAsync(ct)
             .ConfigureAwait(false);
@@ -429,6 +438,12 @@ public sealed partial class RecalculationJob
         if (measured.Exists(p => !baseline.ContainsKey(p)))
         {
             return new NightlyAsked(child, new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.NoBaseline), null);
+        }
+
+        // F400: calculated with the other position of the switch. The baselines are of open months only.
+        if (baseline.Values.Any(b => b.GaveReason != HiddenOwnerRules.IsOn(b.Setting)))
+        {
+            return new NightlyAsked(child, new NightlyDecision(NightlyVerdict.Recalculate, NightlyReason.Configuration), null);
         }
 
         // ✎ Огляд M3: вік — від старту прогону (перенесення результатів затвердженого аркуша не «старить» його щоночі);

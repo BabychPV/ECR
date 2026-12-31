@@ -940,13 +940,18 @@ public sealed partial class RecalculationJob(
         {
             if (!periodRuns.TryGetValue(periodKey, out var entry))
             {
+                var givesReason = false;
                 if (request.DocumentId > 0)
                 {
+                    // Read with the previous run or with the setup; only the first run of a month that has read no setup asks for it alone.
+                    var switchOfHidden = db.Database.SqlQuery<string>(
+                        $"SELECT s.Value AS [Value] FROM sys_ecr.SystemSetting AS s WHERE s.[Key] = {HiddenOwnerRules.SettingKey}");
+
                     // With the project: the index of current runs begins with it, and a run has the project of its document.
                     var previous = await db.CalculationRuns.AsNoTracking()
                         .Where(r => r.ProjectId == projectId && r.DocumentId == request.DocumentId && r.PeriodKey == periodKey
                                     && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
-                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, r.FinishedAt, r.FullAsOfUtc, r.ModulesProfileJson })
+                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, r.FinishedAt, r.FullAsOfUtc, r.ModulesProfileJson, GivesReason = switchOfHidden.FirstOrDefault() })
                         .FirstOrDefaultAsync(ct)
                         .ConfigureAwait(false);
                     previousInputsWatermarks[periodKey] = previous?.InputsCellChangeWatermark;
@@ -965,9 +970,18 @@ public sealed partial class RecalculationJob(
                             await SetupAsync(request.DocumentId, periodKey / 100, ct).ConfigureAwait(false),
                             await TablesOfMonthAsync(request.DocumentId, periodKey, ct).ConfigureAwait(false));
                     }
+
+                    var setting = previous is null && _setupGivesReason is null
+                        ? (await switchOfHidden.ToListAsync(ct).ConfigureAwait(false)).FirstOrDefault()
+                        : previous?.GivesReason;
+                    givesReason = _setupGivesReason
+                        ?? await Persistence.MethodologyStore.OfJobAsync(HiddenOwnerRules.IsOn(setting), ct).ConfigureAwait(false);
                 }
 
                 entry = (NewRun(periodKey), new ModuleProfile());
+
+                // A month without methodologies too: otherwise it would count as calculated with the other position for ever.
+                entry.Profile.RecordHiddenGivesReason(givesReason);
                 periodRuns.Add(periodKey, entry);
                 db.CalculationRuns.Add(entry.Run);
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);

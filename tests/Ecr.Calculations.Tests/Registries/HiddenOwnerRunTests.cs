@@ -1,12 +1,14 @@
 // tests/Ecr.Calculations.Tests/Registries/HiddenOwnerRunTests.cs
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
+using Ecr.Calculations.Scripting.Parity;
 using Ecr.Calculations.Tests.Scripting;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Ecr.Expressions;
 using Ecr.Expressions.Evaluation;
 using Ecr.TestKit;
 using Microsoft.Extensions.DependencyInjection;
@@ -37,7 +39,9 @@ public sealed class HiddenOwnerRunTests
         var store = Substitute.For<IMethodologyStore, IRunSwitchReader>();
         ((IRunSwitchReader)store).ReadRunSwitchesAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
             .Returns(new RunSwitches([], new HiddenOwnerRules(
-                on, withHistory ? new HashSet<(long, int?)> { (Document, Table) } : new HashSet<(long, int?)>())));
+                on, withHistory
+                    ? new PermitHistoryStarts(null, new Dictionary<(int, string), DateOnly> { [(Table, "R1")] = MonthStart, [(Table, "R2")] = MonthStart })
+                    : PermitHistoryStarts.None)));
         var written = new List<CalculationOutput>();
         await using var provider = Services(store, owner, written);
 
@@ -58,6 +62,88 @@ public sealed class HiddenOwnerRunTests
         await store.DidNotReceive().GetTraceStepMethodologyIdsAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>One row has a history: the other one still gets its reason.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    public async Task A_history_of_one_row_leaves_the_reason_of_the_other()
+    {
+        var store = Substitute.For<IMethodologyStore, IRunSwitchReader>();
+        ((IRunSwitchReader)store).ReadRunSwitchesAsync(Document, Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<CancellationToken>())
+            .Returns(new RunSwitches([], new HiddenOwnerRules(
+                true, new PermitHistoryStarts(null, new Dictionary<(int, string), DateOnly> { [(Table, "R1")] = MonthStart }))));
+        var written = new List<CalculationOutput>();
+        await using var provider = Services(store, EndedBefore, written);
+
+        var profile = await new CalculationOrchestrator(
+                provider.GetRequiredService<MethodologyResolver>(),
+                provider.GetRequiredService<IPeriodStore>(),
+                provider.GetRequiredService<IServiceScopeFactory>())
+            .RunAsync(
+                1, Document, new PeriodKey(PeriodValue), [new CalculationBindingRef(Instance, Methodology)], Substitute.For<IJobProgress>(),
+                new DateTime(2099, 7, 1, 0, 0, 0, DateTimeKind.Utc), CancellationToken.None);
+
+        Assert.Equal([0m], written.SelectMany(o => o.Values).Where(v => v.OutputCode == "X").Select(v => v.Value));
+        Assert.Equal([(RegistryNote.HistoryNotRead, 1)], profile.HiddenOwners.Select(h => (h.Note, h.Count)));
+    }
+
+    /// <summary>The author sees in the preview what a run of the document gives: the same reasons and the same notes.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    [InlineData(true, EndedBefore, null, null)]
+    [InlineData(false, EndedBefore, "0", "Ended")]
+    [InlineData(true, InForce, "7", null)]
+    [InlineData(true, EndedInside, "0", "PartOfMonth")]
+    public async Task A_preview_gives_what_a_run_gives(bool on, long owner, string? expected, string? note)
+    {
+        var stand = SumStand(owner, on);
+
+        var preview = await stand.PreviewRunner().RunAsync(
+            new ScriptPreviewRequest(ScriptStand.VersionId, stand.Text, ScriptStand.DocumentId, ScriptStand.PeriodValue, null, 50), CancellationToken.None);
+
+        var row = Assert.Single(Assert.Single(preview.Tables).Rows);
+        var value = row.Values.Single(v => v.Name == "X");
+        Assert.Equal(expected ?? ExpressionErrors.NotAvailable, value.Error ?? value.Text);
+        Assert.Equal(note is null ? null : [note], row.Notes);
+    }
+
+    /// <summary>A comparison calculates both sides with the position of the switch a run has.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait("Requirement", "F400-1")]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    public async Task A_comparison_gives_what_a_run_gives(bool on, bool number)
+    {
+        var stand = SumStand(EndedBefore, on);
+        var input = await stand.InputAsync("R1");
+        var context = await stand.Module.PrepareAsync(
+            stand.Methodology, ScriptStand.DocumentId, new PeriodKey(ScriptStand.PeriodValue), null, CancellationToken.None);
+
+        var rows = await ParityComparer.ExecuteRowsAsync(
+            ["R1"], new Dictionary<string, CalculationInput> { ["R1"] = input }, stand.Module, context, false, CancellationToken.None, stand.HiddenOwners);
+
+        Assert.Equal(number, rows["R1"].Values.Any(v => v.OutputCode == "X" && v.Value == 0m));
+        Assert.Equal(!number, rows["R1"].HasStepError);
+    }
+
+    private static ScriptStand SumStand(long owner, bool on)
+    {
+        var loader = Substitute.For<IRegistrySnapshotLoader>();
+        loader.LoadAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<DateOnly>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
+            .Returns(Source().Build(MonthEnd));
+        var stand = new ScriptStand("rows from T1;\noutput X : t = REGSUM(\"PART\", ROW.VARIANT == row.O, ROW.AMOUNT);\n")
+        {
+            RegistryLoader = loader,
+            Bounds = (MonthStart, MonthEnd),
+            HiddenOwners = new HiddenOwnerRules(on, PermitHistoryStarts.None),
+        };
+        stand.RegistryDefinitions.Add(Def(3, "PART"));
+        stand.AddTable("T1").Column("O", CellDataType.Lookup).Row("R1", ("O", new StandEntry(owner)));
+        return stand;
+    }
+
     /// <summary>The compiled script asks for the second value only where the first is absent for a known cause.</summary>
     [Theory]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
@@ -69,7 +155,7 @@ public sealed class HiddenOwnerRunTests
     {
         var loader = Substitute.For<IRegistrySnapshotLoader>();
         loader.LoadAsync(Arg.Any<IReadOnlyCollection<int>>(), Arg.Any<DateOnly>(), Arg.Any<DateTime?>(), Arg.Any<CancellationToken>())
-            .Returns(new HiddenOwnerReasons(on, historyNotRead: false, MonthStart).OfMonth(Source().Build(MonthEnd)));
+            .Returns(Reasons(on).OfMonth(Source().Build(MonthEnd)));
         var stand = new ScriptStand(
             "rows from T1;\nvar amount = REGSUM(\"PART\", ROW.VARIANT == row.O, ROW.AMOUNT);\noutput X : t = IfAbsent(amount, 5);\n")
         {

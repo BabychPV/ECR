@@ -1,5 +1,6 @@
 import { ActionIcon, Badge, Button, Group, Stack, Table, Text, Title } from '@mantine/core';
 import { Fragment, useMemo, useState, type JSX } from 'react';
+import { registryNoteText } from '@/features/calculationIssues/registryNotes';
 import { t } from '@/shared/i18n';
 import type {
   ScriptPreviewDto,
@@ -158,6 +159,11 @@ function PreviewRow(props: {
               )}
             </Stack>
           )}
+          {(row.notes ?? []).map((note) => (
+            <Text key={note} size="xs" c="dimmed" data-testid="script-preview-row-note">
+              {registryNoteText(note)}
+            </Text>
+          ))}
           {row.valuesTruncated === true && (
             <Text size="xs" c="dimmed" data-testid="script-preview-row-truncated">
               {t('methodologyScript.preview.rowTruncated')}

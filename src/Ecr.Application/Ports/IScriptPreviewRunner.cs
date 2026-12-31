@@ -97,6 +97,12 @@ public sealed record ScriptPreviewRow(
 {
     /// <summary><c>true</c> — величини рядка урізано стелею відповіді перегляду (PSS-21: 50 000 на запит); <c>values</c> неповний.</summary>
     public bool ValuesTruncated { get; init; }
+
+    /// <summary>
+    /// What a run would tell about numbers it gives all the same (<c>RegistryNote</c>): the permit of the row is not in
+    /// force, nothing is chosen, there is no such row; <c>null</c> - nothing.
+    /// </summary>
+    public IReadOnlyList<string>? Notes { get; init; }
 }
 
 /// <summary>Один вхід рядка в перегляді.</summary>

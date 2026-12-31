@@ -1652,6 +1652,11 @@ how many the entry stands for). `GET /api/v1/documents/{id}/calculation-issues` 
 `compositions: [{ periodKey, caseEntryId, sum, count, streamName, caseName, validFrom }]`; the names only with `GasComposition.View`
 (`IGasCompositionStore.ListCaseNamesAsync`, one command). A warning, it refuses nothing.
 
+A number that was given although the registry entry that owns the rows is not in force, or none is chosen (F400): the run stores one
+`calc.CalculationIssue` of the kind `RegistryNote` for each table and note (`StepCode` - the note, `AffectedCount` - the rows). The same endpoint
+returns them apart: `notes: [{ periodKey, note, tableCode, sheetCopyId, rows }]`, only of tables the reader sees. They are shown and counted by
+nothing. The preview of a script returns the same names in `rows[].notes`.
+
 ```csharp
 // src/Ecr.Application/Ports/IFlertSyncStatusReader.cs
 public interface IFlertCompositionSyncJob : IBackgroundJob;

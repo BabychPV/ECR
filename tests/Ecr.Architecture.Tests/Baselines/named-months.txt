@@ -238,6 +238,7 @@ answer|ProjectWindowPreview|WholeProject
 answer|PublishRecalculationOutcome|WholeProject
 answer|RecalculationAcceptedResponse|Echo
 answer|RegistryImpactItemDto|OwnCheck
+answer|RegistryNoteDto|OwnCheck
 answer|RestartedSheetDto|Echo
 answer|RetiredFieldReadDto|OwnCheck
 answer|ReturnedSheetItemDto|OwnCheck

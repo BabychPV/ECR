@@ -1,3 +1,4 @@
+using Ecr.Application.Calculations;
 using Ecr.Application.Calculations.Scripting;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
@@ -26,7 +27,8 @@ public sealed class ScriptPreviewRunner(
     CalculationInputBuilder inputBuilder,
     IRowStore rows,
     IMetadataCache metadata,
-    ScriptSourceCompiler sourceCompiler) : IScriptPreviewRunner
+    ScriptSourceCompiler sourceCompiler,
+    MethodologyResolver resolver) : IScriptPreviewRunner
 {
     /// <summary>
     /// Спільний бюджет кроків ОДНОГО перегляду на всі рядки всіх таблиць (PSS-21): тисяча стель одного оператора,
@@ -114,6 +116,9 @@ public sealed class ScriptPreviewRunner(
                 },
                 ct)
             .ConfigureAwait(false);
+        // As a run of the document would calculate now: the same reasons, the same notes.
+        var (_, hiddenOwners) = await resolver.RunSwitchesAsync(request.DocumentId, [methodology.Id], ct).ConfigureAwait(false);
+        (prepared, var hidden) = HiddenOwnerReasons.Attach(prepared, hiddenOwners);
         var script = prepared.Script!;
         var runtime = prepared.ScriptRuntime as ScriptRuntime;
 
@@ -148,7 +153,7 @@ public sealed class ScriptPreviewRunner(
             }
 
             tables.Add(await PreviewTableAsync(
-                module, prepared, descriptor, snapshot, instance, tableCode, outcome, allKeys, request, budget, ct)
+                module, prepared, hidden, descriptor, snapshot, instance, tableCode, outcome, allKeys, request, budget, ct)
                 .ConfigureAwait(false));
         }
 
@@ -159,6 +164,7 @@ public sealed class ScriptPreviewRunner(
     private async Task<ScriptPreviewTable> PreviewTableAsync(
         ScriptCalculationModule module,
         CalculationBindingContext prepared,
+        HiddenOwnerReasons? hidden,
         MethodologyDescriptor descriptor,
         TemplateVersionSnapshot snapshot,
         TableInstanceRef instance,
@@ -227,6 +233,8 @@ public sealed class ScriptPreviewRunner(
                 continue;
             }
 
+            hidden?.Next(input.TableDefId, input.SourceRowKey);
+            _ = hidden?.TakeNew();
             try
             {
                 // Стеля величин: на одну більше за залишок — так видно, що рядок урізано, без окремого прапорця рушія.
@@ -257,6 +265,7 @@ public sealed class ScriptPreviewRunner(
                 result.Add(new ScriptPreviewRow(key, position, "selected", issue, missing, mapped, InputsOf(input))
                 {
                     ValuesTruncated = truncated,
+                    Notes = hidden?.TakeNew() is { Count: > 0 } notes ? [.. notes.Select(n => n.ToString())] : null,
                 });
             }
             catch (DomainException error) when (GenericCalculationModule.IsCategoryRuleRowFailure(error))

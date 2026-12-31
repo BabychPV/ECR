@@ -359,6 +359,12 @@ public sealed class ModuleProfile
     /// <param name="notes">All notes of a document.</param>
     public void RecordHiddenOwners(IEnumerable<HiddenOwnerNote> notes) => _hiddenOwners.AddRange(HiddenOwnerNote.PerTable(notes));
 
+    /// <summary>Key of the position of the switch in the profile; written only when it is on.</summary>
+    public const string HiddenGivesReasonKey = "hiddenGivesReason";
+
+    /// <summary>What a stored profile has in it when its run was calculated with the switch on.</summary>
+    public const string HiddenGivesReasonOn = "\"" + HiddenGivesReasonKey + "\":true";
+
     /// <summary>Records the position of the switch the run calculates with (<see cref="HiddenOwnerRules.SettingKey"/>).</summary>
     /// <param name="on">On.</param>
     public void RecordHiddenGivesReason(bool on) => _hiddenGivesReason = on;
@@ -599,7 +605,7 @@ public sealed class ModuleProfile
         // Only when it is on: the profile of a run with the switch off stays as it was.
         if (_hiddenGivesReason)
         {
-            root["hiddenGivesReason"] = true;
+            root[HiddenGivesReasonKey] = true;
         }
 
         if (_inputsScope is not null)

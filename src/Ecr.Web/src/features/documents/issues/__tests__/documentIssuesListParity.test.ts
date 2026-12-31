@@ -47,6 +47,7 @@ const Parts: Readonly<Record<keyof IssueSources, string>> = {
   calcState: 'cells typed and not calculated yet',
   retired: NotCounted,
   approvedMonths: NotCounted,
+  registryNotes: NotCounted,
 };
 
 const Month = 203104;
@@ -186,7 +187,7 @@ describe('one number for the panel and the list of documents', () => {
   // Mutation: either part among the counted lines again - red.
   it('the parts that the list does not count are shown and not counted', () => {
     const parts = Object.entries(Parts).filter(([, how]) => how === NotCounted).map(([part]) => part);
-    expect(parts).toEqual(['retired', 'approvedMonths']);
+    expect(parts).toEqual(['retired', 'approvedMonths', 'registryNotes']);
     for (const part of parts) {
       const line: IssueItem = { ...compositionIssues([Composition], false)[0]!, id: `one of ${part}`, count: 3 };
       const issues = buildDocumentIssues({ ...Nothing, [part]: [line] });

@@ -768,19 +768,7 @@ public sealed class CalculationOrchestrator(
                 prepared = prepared with { Registries = reads.Watch(snapshot), WatchRegistries = reads.Watch };
             }
 
-            // Outermost: what is known about a snapshot is kept by the snapshot itself, which all bindings share.
-            HiddenOwnerReasons? hidden = null;
-            if (prepared.Registries is { } registriesOfMonth)
-            {
-                hidden = new HiddenOwnerReasons(
-                    hiddenOwners.GivesReason, hiddenOwners.HasHistory(documentId, inputs[0].TableDefId), prepared.Period.Start);
-                var watched = prepared.WatchRegistries;
-                prepared = prepared with
-                {
-                    Registries = hidden.OfMonth(registriesOfMonth),
-                    WatchRegistries = ofDate => hidden.OfDay(watched?.Invoke(ofDate) ?? ofDate),
-                };
-            }
+            (prepared, var hidden) = HiddenOwnerReasons.Attach(prepared, hiddenOwners);
 
             // Built with the first problem or note: a table without any pays nothing.
             Dictionary<string, int>? ofAllRows = null, ofMatched = null;
@@ -800,6 +788,8 @@ public sealed class CalculationOrchestrator(
 
             foreach (var input in inputs)
             {
+                hidden?.Next(input.TableDefId, input.SourceRowKey);
+
                 // 6. Проміжні значення живуть у пам'яті воркера: модуль нічого
                 //    не пише і не читає з бази між рядками.
                 try
