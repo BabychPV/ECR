@@ -175,8 +175,13 @@ No new rights: the new function `rpt.fn_ReportViewRebuilds` is read through `db_
   dataset may wait for the answers; the check says which one is missing.
 - Such rows have no month and no project. Bounds of months on them are refused when the dataset is saved or read from a file, because the rows would
   vanish without a word.
-- This version does not read the rows of such sources yet, and the editor does not offer them: a draft that has one is kept, and the check, the
-  preview and the publication say so. One such source also blocks the preview and the count of a join for the other sources of the same draft
+- A dataset that starts from a permit can be published and previewed: one row is one permit of the chosen type, with the fields of its header, whether
+  it is a draft, and its days in force. Drafts and permits not in force come or not as the author said; the day is today by the clock of the database
+  server, one date, or any day of a range. A permit is in force from its first day up to, and not on, the day kept as its end. Deleted permits
+  never come. The preview shows these rows whatever months are chosen.
+  To check, preview or publish such a dataset a person must be able to view the permits of that type.
+- This version does not read the rows of the other three kinds yet, and the editor offers none of the four: such a source comes from a file. A draft
+  that has one of the three is kept, and the check, the preview and the publication say so. One such source also blocks the preview and the count of a join for the other sources of the same draft
   until it is removed. Datasets and files made before are not changed.
 - **Migration `RDS04DatasetBases`** adds the column `cfg.ReportDatasetSource.BaseJson` and widens the checks of the table; no row is changed. The way back
   refuses while a dataset has such a source and names the datasets.

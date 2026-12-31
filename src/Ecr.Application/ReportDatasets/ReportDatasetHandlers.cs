@@ -3,9 +3,11 @@ using System.Text.Json;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries;
 using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.ReportDatasets;
+using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 
 namespace Ecr.Application.ReportDatasets;
@@ -182,9 +184,10 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
     public ReportDatasetLimits Limits { get; } = limits ?? throw new ArgumentNullException(nameof(limits));
 
     /// <summary>Перевіряє опис проти бази: колонки джерел беруться зі стабільних вʼюх.</summary>
-    public async Task<IReadOnlyList<DatasetDiagnostic>> CheckAsync(ReportDatasetSpec spec, int? datasetId, CancellationToken ct)
+    public async Task<IReadOnlyList<DatasetDiagnostic>> CheckAsync(ReportDatasetSpec spec, int? datasetId, AccessProfile profile, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(spec);
+        var otherTypes = await UnknownPermitTypesAsync(store, spec, profile, ct).ConfigureAwait(false);
 
         var schemas = new Dictionary<int, DatasetSourceSchema>();
         var known = new Dictionary<(string, string, string, ReportDatasetSourceShape), DatasetSourceSchema>();
@@ -254,6 +257,14 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
                 continue;
             }
 
+            // F399: a permit is read from the same view as a join by its type.
+            if (s.Shape == ReportDatasetSourceShape.Permit && !string.IsNullOrWhiteSpace(s.Base?.PermitType))
+            {
+                schemas[i + 1] = otherTypes.Contains(i + 1)
+                    ? new DatasetSourceSchema(string.Empty, Exists: false, [])
+                    : await Cached(ReportDatasetJoinKind.PermitHeader, s.Base.PermitType.Trim(), null).ConfigureAwait(false);
+            }
+
             // Потік розрахунку не має шапки документа й інших таблиць шаблону — лише дозвіл і реєстри (про решту скаже перевірка).
             var headerUsed = (s.Map?.Values ?? []).Any(m => string.Equals(m.Join, DatasetJoinSpec.HeaderAlias, StringComparison.OrdinalIgnoreCase))
                 || (s.Joins ?? []).Any(j => (j.Keys ?? []).Any(k => string.Equals(k.From, DatasetJoinSpec.HeaderAlias, StringComparison.Ordinal)));
@@ -320,8 +331,36 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
 
     /// <summary>F399: the sources whose rows this version cannot read yet, so the dataset can be neither published nor previewed.</summary>
     private static IEnumerable<DatasetDiagnostic> NotBuilt(ReportDatasetSpec spec)
-        => (spec.Sources ?? []).Select((s, i) => (Source: s, Ordinal: i + 1)).Where(x => ReportDatasetBaseRules.IsBase(x.Source))
+        => (spec.Sources ?? []).Select((s, i) => (Source: s, Ordinal: i + 1))
+            .Where(x => ReportDatasetBaseRules.IsBase(x.Source) && x.Source.Shape != ReportDatasetSourceShape.Permit)
             .Select(x => ReportDatasetBaseRules.NotBuilt(x.Ordinal));
+
+    /// <summary>Numbers of the sources whose permit type is not known to this reader: the rule of the registry the headers of the type are kept in.</summary>
+    private static async Task<HashSet<int>> UnknownPermitTypesAsync(
+        IReportDatasetStore store, ReportDatasetSpec spec, AccessProfile profile, CancellationToken ct)
+    {
+        var asked = (spec.Sources ?? []).Select((s, i) => (Code: s.Base?.PermitType?.Trim(), s.Shape, Ordinal: i + 1))
+            .Where(x => x.Shape == ReportDatasetSourceShape.Permit && !string.IsNullOrEmpty(x.Code)).ToList();
+        if (asked.Count == 0)
+        {
+            return [];
+        }
+
+        var registries = await store.PermitTypeRegistriesAsync([.. asked.Select(x => x.Code!).Distinct(StringComparer.OrdinalIgnoreCase)], ct)
+            .ConfigureAwait(false);
+        return [.. asked.Where(x => !registries.TryGetValue(x.Code!, out var registry) || RegistryAccess.IsDenied(profile, registry)
+                || !RegistryAccess.CanAccess(profile, "Registry.View", GrantLevel.Read, registry)).Select(x => x.Ordinal)];
+    }
+
+    /// <summary>Refuses to read rows of a permit type that is not known to this reader, in the words of the check.</summary>
+    internal static async Task RequirePermitTypesAsync(IReportDatasetStore store, ReportDatasetSpec spec, AccessProfile profile, CancellationToken ct)
+    {
+        var unknown = await UnknownPermitTypesAsync(store, spec, profile, ct).ConfigureAwait(false);
+        if (unknown.Count > 0)
+        {
+            throw Invalid([.. unknown.Order().Select(n => ReportDatasetBaseRules.PermitTypeMissing(n, spec.Sources[n - 1].Base!.PermitType!.Trim()))]);
+        }
+    }
 
     /// <summary>Refuses to read the rows of a description with such a source.</summary>
     internal static void RequireBuilt(ReportDatasetSpec spec)
@@ -333,7 +372,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
         }
     }
 
-    /// <summary>Refuses to describe the columns of such a source.</summary>
+    /// <summary>Refuses to describe the columns of a source with a base: the request has no code of a permit type; a join by that type gives them.</summary>
     internal static void RequireBuilt(ReportDatasetSourceShape shape)
     {
         if (ReportDatasetSource.HasBase(shape))
@@ -533,7 +572,7 @@ public sealed class ReportDatasetQueries(
     public async Task<DatasetJoinCardinality> CheckJoinAsync(int datasetId, CheckReportDatasetJoinRequest request, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(request);
-        await PermissionCheck.RequireAsync(access, currentUser, SaveReportDatasetHandler.Permission, ct).ConfigureAwait(false);
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, SaveReportDatasetHandler.Permission, ct).ConfigureAwait(false);
 
         var revision = await store.GetDraftAsync(datasetId, ct).ConfigureAwait(false)
             ?? await store.GetPublishedAsync(datasetId, ct).ConfigureAwait(false)
@@ -555,6 +594,7 @@ public sealed class ReportDatasetQueries(
         }
 
         ReportDatasetChecker.RequireBuilt(revision.Spec);
+        await ReportDatasetChecker.RequirePermitTypesAsync(store, revision.Spec, profile, ct).ConfigureAwait(false);
         return await views.CheckJoinAsync(revision.RevisionId, request.SourceOrdinal, request.Alias, ct).ConfigureAwait(false);
     }
 
@@ -646,13 +686,13 @@ public sealed class ReportDatasetQueries(
     /// <summary>Перевіряє опис (збережений чи ні) тими самими правилами, що й публікація.</summary>
     public async Task<ReportDatasetCheckDto> CheckAsync(int? datasetId, ReportDatasetSpec spec, CancellationToken ct)
     {
-        await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        var profile = await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
         if (datasetId is { } id && !await store.ExistsAsync(id, ct).ConfigureAwait(false))
         {
             throw ReportDatasetChecker.NotFound(id);
         }
 
-        var diagnostics = await checker.CheckAsync(spec, datasetId, ct).ConfigureAwait(false);
+        var diagnostics = await checker.CheckAsync(spec, datasetId, profile, ct).ConfigureAwait(false);
         return new ReportDatasetCheckDto(diagnostics.All(d => d.Level != DatasetDiagnosticLevel.Error), diagnostics);
     }
 
@@ -872,7 +912,7 @@ public sealed class PublishReportDatasetHandler(
             throw ReportDatasetChecker.DraftChanged(datasetId);
         }
 
-        var diagnostics = await checker.CheckAsync(draft.Spec, datasetId, ct).ConfigureAwait(false);
+        var diagnostics = await checker.CheckAsync(draft.Spec, datasetId, profile, ct).ConfigureAwait(false);
         if (diagnostics.Any(d => d.Level == DatasetDiagnosticLevel.Error))
         {
             throw ReportDatasetChecker.Invalid(diagnostics);
@@ -883,7 +923,7 @@ public sealed class PublishReportDatasetHandler(
         if (published is null)
         {
             // The draft was changed, or a stream became a shadow after the check: a second check names it.
-            var since = await checker.CheckAsync(draft.Spec, datasetId, ct).ConfigureAwait(false);
+            var since = await checker.CheckAsync(draft.Spec, datasetId, profile, ct).ConfigureAwait(false);
             if (since.Any(d => d.Level == DatasetDiagnosticLevel.Error))
             {
                 throw ReportDatasetChecker.Invalid(since);
@@ -963,6 +1003,7 @@ public sealed class PreviewReportDatasetHandler(
             ?? throw ReportDatasetChecker.NotFound(datasetId);
 
         ReportDatasetChecker.RequireBuilt(revision.Spec);
+        await ReportDatasetChecker.RequirePermitTypesAsync(store, revision.Spec, profile, ct).ConfigureAwait(false);
 
         // Before the rows: a rebuild that ends in between is told once too often, not once too few.
         var rebuilds = await store.ViewRebuildsAsync(ct).ConfigureAwait(false);

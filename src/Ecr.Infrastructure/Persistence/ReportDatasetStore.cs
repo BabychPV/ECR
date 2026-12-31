@@ -632,6 +632,15 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<string, int>> PermitTypeRegistriesAsync(IReadOnlyCollection<string> codes, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(codes);
+        var wanted = codes.ToList();
+        return await db.PermitTypeDefs.AsNoTracking().Where(t => wanted.Contains(t.Code)).Select(t => new { t.Code, t.HeaderRegistryDefId })
+            .ToDictionaryAsync(t => t.Code, t => t.HeaderRegistryDefId, StringComparer.OrdinalIgnoreCase, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
     public async Task<IReadOnlyDictionary<string, string>> ShadowsAsync(IReadOnlyCollection<string> codes, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(codes);

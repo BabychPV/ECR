@@ -193,9 +193,17 @@ internal static class ReportDatasetBaseRules
     public static DatasetDiagnostic NotBuilt(int ordinal)
         => Error(
             "rds.check.baseNotBuilt",
-            $"Source {ordinal}: this version cannot read the rows of a source that starts from a permit, a registry or the gas composition yet. "
+            $"Source {ordinal}: this version cannot read the rows of a source that starts from a table of a permit, a registry or the gas composition yet. "
             + "A draft may keep it until the next update; to publish or preview now, remove the source.",
             ordinal);
+
+    /// <summary>There are no rows of this permit type for the reader; the answer doesn't say more than that.</summary>
+    public static DatasetDiagnostic PermitTypeMissing(int ordinal, string permitType)
+        => Error(
+            "rds.check.permitTypeMissing",
+            $"Source {ordinal}: there are no rows of permit type '{permitType}' to read. Check the code, that the type is published, and that you "
+            + "may view its permits; then check the dataset again.",
+            ordinal, parameters: ("type", permitType));
 
     /// <summary>A key of a join that only a document has.</summary>
     public static DatasetDiagnostic JoinNeedsDocument(int ordinal, string alias)

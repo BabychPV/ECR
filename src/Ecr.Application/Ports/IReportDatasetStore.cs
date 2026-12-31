@@ -177,6 +177,11 @@ public interface IReportDatasetStore
     /// <param name="codes">Codes of streams.</param>
     /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyDictionary<string, string>> ShadowsAsync(IReadOnlyCollection<string> codes, CancellationToken ct);
+
+    /// <summary>F399: the registry the headers of a permit type are kept in, by the code of the type; unknown codes are not in the answer.</summary>
+    /// <param name="codes">Codes of permit types.</param>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyDictionary<string, int>> PermitTypeRegistriesAsync(IReadOnlyCollection<string> codes, CancellationToken ct);
 }
 
 /// <summary>Наслідок генерації вʼюхи одного набору.</summary>

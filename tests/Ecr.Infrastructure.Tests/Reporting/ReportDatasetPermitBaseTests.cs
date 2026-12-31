@@ -152,6 +152,17 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
         Assert.Equal(before.Select(Line), (await QueryAsync("SELECT Code FROM rpt.ds_Shared ORDER BY Code")).Select(Line));
     }
 
+    [Fact]
+    public async Task Registries_of_permit_types_are_found_by_code()
+    {
+        await using var db = _sql.CreateContext();
+
+        var found = await new ReportDatasetStore(db).PermitTypeRegistriesAsync(["two", HostileType, "NOPE"], default);
+
+        Assert.Equal(2, found.Count);
+        Assert.NotEqual(found["TWO"], found[HostileType]);
+    }
+
     private async Task RefusedAsync(string code, DatasetSourceSpec source, string said)
     {
         await using var db = _sql.CreateContext();
