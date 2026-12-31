@@ -9417,7 +9417,8 @@ reopened, or a person leaves the approved one.
 ## ✎ 2026-12-31 One catalogue of what the system has (F400, portion 3)
 
 - `GET /api/v1/catalogue?text=&kind=&cursor=&limit=` → `CataloguePageDto { items: [{ address, kind, code, names { en, ru, kz }, ownerNames, grain, time, registryCode, script, dataset }], nextCursor,
-  total, notShown, incomplete }`: by address, `limit` 1..500 (50 by default), otherwise `pageSizeOutOfRange`. An unknown `kind` is `422 catalogueKindUnknown`.
+  total, notShown, incomplete }`: by address, `limit` 1..500 (50 by default), otherwise `pageSizeOutOfRange`. An unknown `kind` is
+  `422 catalogueKindUnknown`, a `text` longer than 200 characters is `422 catalogueTextTooLong`.
 - `POST /api/v1/catalogue/describe` `{ addresses }` (1..50, otherwise `422 catalogueAddressCount`) → for each address, in the order asked,
   `{ address, found, item, fields: [{ code, names, dataType, unitCode, isKey, monthNumber, linksTo, role, sourceName, perSubstance }], links: [{ to, many, field }] }`.
   `many` - following the link multiplies the rows.
@@ -9441,6 +9442,6 @@ reopened, or a person leaves the approved one.
 - Rights by kind: tables and PI calculations - either right of the endpoint; results - `Calculation.View`; registries and permits - `Registry.View` and no denial, as in
   `GET /registries` (a grant for one registry opens no list); gas - `GasComposition.View`; a denied registry hides what stands on it and the links to it. Not there and not visible give the same `found = false`.
   `notShown` counts the kinds asked for and does not depend on `text`.
-- Definitions only: no values, no entries of registries. `ISystemCatalogueStore` keeps them for 30 seconds without anything of a person (changed fields
+- Definitions only: no values, no entries of registries. `ISystemCatalogueStore` keeps them for 30 seconds without anything of a person, one reading for all who ask at the same moment (changed fields
   are seen within 60: the list they are read by may be 30 seconds old); seven commands for the
   list, four for the details of 1 or 50 addresses.

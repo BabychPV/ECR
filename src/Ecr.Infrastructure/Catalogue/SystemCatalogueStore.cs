@@ -189,9 +189,22 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
             return known;
         }
 
-        var read = await ReadAsync(ct).ConfigureAwait(false);
-        kept.Set(IndexKey, read, read.Index.Entries.Count);
-        return read;
+        await kept.Reading.WaitAsync(ct).ConfigureAwait(false);
+        try
+        {
+            if (kept.Get<Kept>(IndexKey) is { } meanwhile)
+            {
+                return meanwhile;
+            }
+
+            var read = await ReadAsync(ct).ConfigureAwait(false);
+            kept.Set(IndexKey, read, read.Index.Entries.Count);
+            return read;
+        }
+        finally
+        {
+            kept.Reading.Release();
+        }
     }
 
     private async Task<Kept> ReadAsync(CancellationToken ct)

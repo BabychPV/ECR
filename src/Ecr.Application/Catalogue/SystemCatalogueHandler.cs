@@ -26,12 +26,15 @@ public sealed class SystemCatalogueHandler(ISystemCatalogueStore store, IAccessD
     private const string DatasetView = "ReportDataset.View";
     private const string RegistryView = "Registry.View";
 
+    /// <summary>Characters of the text to search at most.</summary>
+    public const int MaxText = 200;
+
     /// <summary>A page of the things that fit, by address.</summary>
     /// <param name="text">Part of a code, an address or a name in any language.</param>
     /// <param name="kind">One of <see cref="CatalogueKinds"/>; empty - all.</param>
     /// <param name="page">Size of the page and the last address of the page before.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <exception cref="BusinessRuleException"><c>ECR-REQ-0422</c> <c>catalogueKindUnknown</c>, <c>pageSizeOutOfRange</c>.</exception>
+    /// <exception cref="BusinessRuleException"><c>ECR-REQ-0422</c> <c>catalogueKindUnknown</c>, <c>catalogueTextTooLong</c>, <c>pageSizeOutOfRange</c>.</exception>
     public async Task<CataloguePageDto> FindAsync(string? text, string? kind, CursorRequest page, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(page);
@@ -47,6 +50,18 @@ public sealed class SystemCatalogueHandler(ISystemCatalogueStore store, IAccessD
                     ["messageKey"] = "err.ECR-REQ-0422.catalogueKindUnknown",
                     ["kind"] = wanted.Length > 64 ? wanted[..64] : wanted,
                     ["kinds"] = string.Join(", ", CatalogueKinds.All),
+                });
+        }
+
+        if (text?.Trim().Length > MaxText)
+        {
+            throw new BusinessRuleException(
+                ErrorCodes.RequestInvalid,
+                $"The text to search is longer than {MaxText} characters.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REQ-0422.catalogueTextTooLong",
+                    ["max"] = MaxText.ToString(CultureInfo.InvariantCulture),
                 });
         }
 

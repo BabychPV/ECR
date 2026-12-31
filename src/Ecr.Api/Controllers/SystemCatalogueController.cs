@@ -15,7 +15,7 @@ public sealed class SystemCatalogueController(SystemCatalogueHandler catalogue) 
     /// Tables of templates, registries, permits and their tables, gas composition, PI calculations, results of methodologies, page by page, by
     /// address. Rights: <c>Calculation.View</c> or <c>ReportDataset.View</c>; what the caller may not see is only counted.
     /// </summary>
-    /// <param name="text">Part of a code or of a name in any language.</param>
+    /// <param name="text">Part of a code or of a name in any language, 200 characters at most.</param>
     /// <param name="kind"><c>table</c>, <c>registry</c>, <c>permit</c>, <c>permitTable</c>, <c>gas</c>, <c>pi</c> or <c>result</c>; empty - all.</param>
     /// <param name="cursor"><c>nextCursor</c> of the page before.</param>
     /// <param name="limit">Things on the page, 1..500 (50 by default).</param>
@@ -32,8 +32,8 @@ public sealed class SystemCatalogueController(SystemCatalogueHandler catalogue) 
     /// Fields and links of 1 to 50 things, in the order asked. An address that has nothing, or nothing the caller may see, comes back with
     /// <c>found = false</c>. Changes nothing. Rights as for the list.
     /// </summary>
-    /// <param name="request">Addresses.</param>
     /// <param name="ct">Cancellation token.</param>
+    /// <param name="request">Addresses, 1 to 50.</param>
     [HttpPost("describe")]
     [ProducesResponseType<IReadOnlyList<CatalogueDescriptionDto>>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]

@@ -113,6 +113,9 @@ public sealed class SystemCatalogueHandlerTests
         var refusal = await Assert.ThrowsAsync<BusinessRuleException>(
             () => Handler().FindAsync(null, null, new CursorRequest(CursorRequest.MaxLimit + 1), CancellationToken.None)).ConfigureAwait(true);
         Assert.Equal("err.ECR-REQ-0422.pageSizeOutOfRange", refusal.Details!["messageKey"]);
+        refusal = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Handler().FindAsync(new string('x', SystemCatalogueHandler.MaxText + 1), null, new CursorRequest(), CancellationToken.None)).ConfigureAwait(true);
+        Assert.Equal("err.ECR-REQ-0422.catalogueTextTooLong", refusal.Details!["messageKey"]);
     }
 
     [Theory]

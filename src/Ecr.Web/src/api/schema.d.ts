@@ -3471,7 +3471,7 @@ export interface paths {
         get: {
             parameters: {
                 query?: {
-                    /** @description Part of a code or of a name in any language. */
+                    /** @description Part of a code or of a name in any language, 200 characters at most. */
                     text?: string;
                     /** @description `table`, `registry`, `permit`, `permitTable`, `gas`, `pi` or `result`; empty - all. */
                     kind?: string;
@@ -3549,7 +3549,7 @@ export interface paths {
                 path?: never;
                 cookie?: never;
             };
-            /** @description Cancellation token. */
+            /** @description Addresses, 1 to 50. */
             requestBody: {
                 content: {
                     "application/*+json": components["schemas"]["DescribeCatalogueRequest"];

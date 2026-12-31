@@ -59402,7 +59402,7 @@
       "get": {
         "parameters": [
           {
-            "description": "Part of a code or of a name in any language.",
+            "description": "Part of a code or of a name in any language, 200 characters at most.",
             "in": "query",
             "name": "text",
             "schema": {
@@ -59523,7 +59523,7 @@
               }
             }
           },
-          "description": "Cancellation token.",
+          "description": "Addresses, 1 to 50.",
           "required": true
         },
         "responses": {

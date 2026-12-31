@@ -14,6 +14,9 @@ public sealed class SystemCatalogueCache : IDisposable
     /// <summary>Things, fields and links kept at most.</summary>
     public const int MaxUnits = 100_000;
 
+    /// <summary>One reading of the list at a time: whoever comes meanwhile waits and takes what was read.</summary>
+    public SemaphoreSlim Reading { get; } = new(1, 1);
+
     private readonly MemoryCache _kept = new(new MemoryCacheOptions { SizeLimit = MaxUnits });
 
     /// <summary>What is kept under the key.</summary>
@@ -31,5 +34,9 @@ public sealed class SystemCatalogueCache : IDisposable
         => _kept.Set(key, value, new MemoryCacheEntryOptions { AbsoluteExpirationRelativeToNow = Lifetime, Size = units + 1 });
 
     /// <inheritdoc />
-    public void Dispose() => _kept.Dispose();
+    public void Dispose()
+    {
+        _kept.Dispose();
+        Reading.Dispose();
+    }
 }
