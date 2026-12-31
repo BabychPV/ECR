@@ -1767,7 +1767,9 @@ public sealed partial class SourceEventSyncJob(
              ORDER BY x.Rank;
 
             -- After the states: the return of a month holds its state and then takes the rows of the year.
-            SELECT COUNT(*) FROM doc.TableRow WITH (UPDLOCK, HOLDLOCK)
+            -- F424: IsDeleted is read so that the row itself is locked: a count is answered by the index of row keys, and an edit
+            -- of a person, which holds the row by its Id, did not wait and was not seen.
+            SELECT MAX(CAST(IsDeleted AS tinyint)) FROM doc.TableRow WITH (UPDLOCK, HOLDLOCK)
              WHERE PeriodKey = @period AND TableInstanceId = @instance AND RowKey = @rowKey;
 
             -- ⛔ R5-Q1-01: c.DocumentId = @document — провідна колонка IX_CellChange_Cell; без неї скан УСЬОГО

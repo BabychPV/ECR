@@ -236,6 +236,8 @@ BEGIN
     BEGIN
         BEGIN TRANSACTION;
         SET @id = (SELECT Id FROM calc.CalcSubject WITH (UPDLOCK, HOLDLOCK) WHERE Code = @target);
+        -- The search by code locks only the index of codes; a save on the page holds the row by its Id, so it is taken by Id too.
+        SET @id = (SELECT Id FROM calc.CalcSubject WITH (UPDLOCK, HOLDLOCK, FORCESEEK) WHERE Id = @id);
 
         -- Знімок «до» (налаштування + частини) — щоб розрізнити Updated і Unchanged.
         SET @before = (SELECT c.Name, c.DataSourceId, c.SourceEntityId, c.MethodologyId, c.Grain, c.RowKeyColumns, c.DateColumn,
