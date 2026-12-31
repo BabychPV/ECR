@@ -778,12 +778,9 @@ public sealed partial class RowWindowFetchJob(
         }
         catch (AccessDeniedException)
         {
-            // Період закрили між перевіркою й записом: нічого не пишемо й не журналюємо — наступний прогін побачить стан.
-            foreach (var item in items)
-            {
-                item.Abandoned = true;
-            }
-
+            // The month is closed for this document (by its template, or since the look above). The refusal is kept: the hourly job and the opening of the
+            // month look for records.
+            MarkRefused(items, cells);
             return 0;
         }
         catch (Exception ex) when (cells.Count > 1 && ex is BusinessRuleException or DomainException)
@@ -806,8 +803,9 @@ public sealed partial class RowWindowFetchJob(
         TableInstance instance, PeriodKey periodKey, List<Item> items, List<IntegrationCellValue> cells, CancellationToken ct)
     {
         var applied = 0;
-        foreach (var cell in cells)
+        for (var i = 0; i < cells.Count; i++)
         {
+            var cell = cells[i];
             try
             {
                 var written = await patcher
@@ -818,11 +816,7 @@ public sealed partial class RowWindowFetchJob(
             }
             catch (AccessDeniedException)
             {
-                foreach (var item in items)
-                {
-                    item.Abandoned = true;
-                }
-
+                MarkRefused(items, cells.Skip(i));
                 return applied;
             }
             catch (Exception ex) when (ex is BusinessRuleException or DomainException)
@@ -840,11 +834,17 @@ public sealed partial class RowWindowFetchJob(
         Mark(items, written.KeptManual, RowWindowValueStatus.KeptManual, null);
         Mark(items, written.WriteConflicts ?? [], RowWindowValueStatus.SourceError, WriteConflictCode);
         Mark(items, written.AwaitingConfirmation ?? [], RowWindowValueStatus.SourceError, NeedsConfirmationCode);
+
+        // The month of the column is closed: no number was written, and the record must not say that it was.
+        Mark(items, written.SkippedClosedPeriod ?? [], RowWindowValueStatus.SourceError, ErrorCodes.AccessDenied);
         foreach (var skip in written.SkippedApprovedMonth ?? [])
         {
             Mark(items, [skip.Cell], RowWindowValueStatus.SourceError, ErrorCodes.AccessDenied, skip);
         }
     }
+
+    private static void MarkRefused(List<Item> items, IEnumerable<IntegrationCellValue> cells)
+        => Mark(items, [.. cells.Select(c => c.RowKey)], RowWindowValueStatus.SourceError, ErrorCodes.AccessDenied);
 
     private static void MarkRejected(List<Item> items, string rowKey, Exception ex)
         => Mark(
@@ -896,7 +896,7 @@ public sealed partial class RowWindowFetchJob(
 
         var map = view.Map;
         var asksAgain = _conflicts && jobs is not null;
-        var settled = items.Where(i => !i.Abandoned && !(asksAgain && IsConflict(i.Status, i.ErrorCode))).ToList();
+        var settled = items.Where(i => !(asksAgain && IsConflict(i.Status, i.ErrorCode))).ToList();
         var stale = settled
             .Where(i => i.WroteOutdated || KeepsStaleValue(map, i))
             .Select(i => (Item: i, SourceId: i.WroteOutdated ? i.SourceEntityId : i.Previous!.SourceEntityId))
@@ -926,7 +926,7 @@ public sealed partial class RowWindowFetchJob(
         }
 
         var events = items
-            .Where(i => i is { Abandoned: false, Waiting: not null }
+            .Where(i => i is { Waiting: not null }
                         && !(i.Previous is { Status: RowWindowValueStatus.SourceError, ErrorCode: ErrorCodes.AccessDenied } previous
                              && previous.ValueTarget == i.Fold?.ValueTarget))
             .Select(i => new CoverageEvent(
@@ -1058,14 +1058,8 @@ public sealed partial class RowWindowFetchJob(
     {
         // B2: провенанс — на колонці версії ЕКЗЕМПЛЯРА (для періоду «до X» — старої).
         var map = view.Map;
-        var recorded = items.Where(i => !i.Abandoned).ToList();
-        if (recorded.Count == 0)
-        {
-            return;
-        }
-
         var superseded = new List<long>();
-        foreach (var item in recorded)
+        foreach (var item in items)
         {
             if (context.Current.Remove((item.RowKey.ToUpperInvariant(), view.Target), out var previous))
             {
@@ -1074,7 +1068,7 @@ public sealed partial class RowWindowFetchJob(
         }
 
         var values = new Dictionary<Item, RowWindowValue>(ReferenceEqualityComparer.Instance);
-        foreach (var item in recorded)
+        foreach (var item in items)
         {
             var value = new RowWindowValue(
                 instance.PeriodKeyValue,
@@ -1099,7 +1093,7 @@ public sealed partial class RowWindowFetchJob(
         // A refresh and the job of the table may take the same rows at once (both come back when a row is no longer being edited). So the records
         // are taken off by their place, not only the ones this run has seen, and one run at a time: else the later one fails on the unique index.
         // By a query, not by the tracker (L3-03): the patcher may clear the tracker between the reading and here.
-        var rowKeys = recorded.Select(i => i.RowKey).ToList();
+        var rowKeys = items.Select(i => i.RowKey).ToList();
         // The structure of the document comes first, shared as for every writer. Whoever deletes the document holds it alone from before the records are
         // listed until the end, and no foreign key leads from a record to its table: one added meanwhile would stay without a document.
         var resource = string.Create(CultureInfo.InvariantCulture, $"ecr.row-window-record.{instance.Id}");
@@ -1171,8 +1165,8 @@ public sealed partial class RowWindowFetchJob(
 
         // The window was changed after the look before the writing. This look comes after the record is there for everybody: whoever changes the
         // window later is served by a run that finds the record of the older one and reads again.
-        var moved = await MovedAsync(view, instance, context, recorded, ct).ConfigureAwait(false);
-        var outdated = recorded.Where(i => moved.Contains(i.RowKey)).ToList();
+        var moved = await MovedAsync(view, instance, context, items, ct).ConfigureAwait(false);
+        var outdated = items.Where(i => moved.Contains(i.RowKey)).ToList();
         if (outdated.Count > 0)
         {
             outdated.ForEach(AskAgain);
@@ -1261,9 +1255,6 @@ public sealed partial class RowWindowFetchJob(
 
         /// <summary>Звернення до джерела було (рахується проти стелі рядків прогону).</summary>
         public bool Reads { get; init; }
-
-        /// <summary>Не журналювати: запис комірок відмовлено (період закрили).</summary>
-        public bool Abandoned { get; set; }
 
         /// <summary>Чинний запис провенансу комірки ДО цього прогону; <c>null</c> — не підтягували.</summary>
         public RowWindowValue? Previous { get; set; }

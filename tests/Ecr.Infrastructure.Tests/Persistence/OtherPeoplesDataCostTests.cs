@@ -393,14 +393,23 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
     {
         await using var w = await WindowsAsync();
         var period = w.Doc.PeriodKey.Value;
-        await WindowValuesAsync(w.Db, 3, map: 1_000_001, period);
+        await w.Db.Database.ExecuteSqlAsync($"""
+            ALTER TABLE ext.RowWindowMap NOCHECK CONSTRAINT ALL;
+            INSERT INTO ext.RowWindowMap (TableDefId, TargetColumnDefId, StartColumnDefId, EndColumnDefId, Summary, IsStep, TargetUnitId, MinPercentGood, RefetchWithinDays, IsActive)
+            VALUES ({w.Doc.TableDefId}, {w.Doc.ColumnDefIds[0]}, 1, 2, 0, 0, 1, 0, 2, 1);
+            INSERT INTO ext.RowWindowValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, RowWindowMapId, SourceEntityId, SourceField, FromUtc, ToUtc,
+                                            Summary, ComputedBy, TargetUnitId, PointCount, Status, RetrievedAt, IsCurrent)
+            SELECT {period}, {w.Doc.TableInstanceId}, k.RowKey, {w.Doc.ColumnDefIds[0]}, CAST(SCOPE_IDENTITY() AS int), 1, N'tag', {At}, {At}, 0, 0, 1, 1,
+                   N'Fetched', {At}, 1
+              FROM (VALUES (N'R1'), (N'R2')) AS k (RowKey);
+            """);
         await CompareAsync(
             w, "ext.RowWindowValue", 100, 19_900, freshStatistics,
             n => WindowValuesAsync(w.Db, n, map: 1_000_002, period, current),
             () => Task.CompletedTask,
             count: () => PagesOfTableAsync(
-                w.Db, "RowWindowValue", MaterializationScheduler.UnansweredSql,
-                [MaterializationScheduler.UnansweredTables([new(9_000_000_000 + 1_000_001, period)])]));
+                w.Db, "RowWindowValue", MaterializationScheduler.OpenedSql,
+                [.. MaterializationScheduler.OpenedParameters(w.Doc.ProjectId, [period], [(w.Doc.TableDefId, int.MaxValue)]).Cast<SqlParameter>()]));
     }
 
     /// <summary>The month of the document is open, the oldest ones are closed.</summary>

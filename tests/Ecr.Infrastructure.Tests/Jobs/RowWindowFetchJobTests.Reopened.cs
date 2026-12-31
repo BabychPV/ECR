@@ -200,6 +200,8 @@ public sealed partial class RowWindowFetchJobTests
     public async Task The_commands_of_an_opening_do_not_grow_with_the_documents()
     {
         await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, Answering(RowWindowValueStatus.NoData));
         var one = await CommandsAsync(stand, tables: 1);
         await ExecuteAsync(
             $"""
@@ -213,9 +215,156 @@ public sealed partial class RowWindowFetchJobTests
             SELECT t.PeriodKey, NEXT VALUE FOR doc.TableInstanceSeq, n.Id, t.TableDefId, t.CreatedAt, t.ModifiedAt
               FROM @new AS n CROSS JOIN doc.TableInstance AS t
              WHERE t.PeriodKey = 202601 AND t.Id = {stand.InstanceId};
+            INSERT INTO ext.RowWindowValue (PeriodKey, TableInstanceId, {RecordColumns})
+            SELECT v.PeriodKey, t.Id, {RecordColumns.Replace("IsCurrent", "1", StringComparison.Ordinal)}
+              FROM @new AS n
+              JOIN doc.TableInstance AS t ON t.PeriodKey = 202601 AND t.DocumentId = n.Id
+             CROSS JOIN ext.RowWindowValue AS v
+             WHERE v.PeriodKey = 202601 AND v.TableInstanceId = {stand.InstanceId};
             """);
 
         Assert.Equal(one, await CommandsAsync(stand, tables: 10));
+    }
+
+    private const string RecordColumns =
+        "RowKey, ColumnDefId, RowWindowMapId, SourceEntityId, SourceField, FromUtc, ToUtc, Summary, ComputedBy, TargetUnitId, PointCount, Status, RetrievedAt, IsCurrent";
+
+    /// <summary>Everything has been answered: an opening has nothing to ask, and no job takes a place in the queue.</summary>
+    [Theory]
+    [InlineData(null)]
+    [InlineData(2)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F417")]
+    public async Task An_opened_month_whose_windows_are_all_answered_queues_nothing(int? monthOfTarget)
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId), monthOfTarget);
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        await SetJanuaryAsync(stand, PeriodState.Closed);
+        await SetJanuaryAsync(stand, PeriodState.Open);
+
+        Assert.Empty(await OpenedAsync(stand));
+        Assert.True(Assert.Single(await ValuesAsync(stand)).IsCurrent);
+    }
+
+    /// <summary>The month is opened, the source has nothing again, and it is opened a second time; also twice in a row without a load between.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F417")]
+    public async Task A_month_opened_twice_asks_twice()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, Answering(RowWindowValueStatus.NoData));
+
+        Assert.Equal([stand.InstanceId], await OpenedAsync(stand));
+        Assert.Equal([stand.InstanceId], await OpenedAsync(stand));
+        await RunAsync(stand, Answering(RowWindowValueStatus.NoData), now: MuchLater);
+        Assert.Equal(RowWindowValueStatus.NoData, Assert.Single(await ValuesAsync(stand), v => v.IsCurrent).Status);
+        await SetJanuaryAsync(stand, PeriodState.Closed);
+        await SetJanuaryAsync(stand, PeriodState.Open);
+
+        Assert.Equal([stand.InstanceId], await OpenedAsync(stand));
+        await RunAsync(stand, new FakeWindowSource(Result(5m)), now: MuchLater.AddDays(30));
+        Assert.Equal(5m, await NumberAsync(stand));
+        Assert.Empty(await OpenedAsync(stand));
+    }
+
+    /// <summary>
+    /// The row is of January, the column of February, and February is closed. The number is not written, so the record says it waits; it comes when
+    /// February is opened.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F417")]
+    public async Task A_number_for_the_column_of_a_closed_month_comes_when_that_month_is_opened()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId), monthOfTarget: 2);
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await SetMonthAsync(stand, 202602, PeriodState.Closed);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        Assert.Null(await NumberAsync(stand));
+        var waits = Assert.Single(await ValuesAsync(stand));
+        Assert.Equal((RowWindowValueStatus.SourceError, ErrorCodes.AccessDenied), (waits.Status, waits.ErrorCode));
+        Assert.Empty(await OpenedAsync(stand, 202602)); // Not opened yet.
+
+        await SetMonthAsync(stand, 202602, PeriodState.Open);
+        Assert.Equal([stand.InstanceId], await OpenedAsync(stand, 202602));
+        await RunAsync(stand, new FakeWindowSource(Result(5m)), now: MuchLater);
+
+        Assert.Equal(5m, await NumberAsync(stand));
+        Assert.Empty(await OpenedAsync(stand, 202602));
+    }
+
+    /// <summary>The template of the document has closed the month, the project has not: the refusal stays on record, where the next look finds it.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F417")]
+    public async Task A_number_refused_by_the_rule_of_the_template_is_recorded()
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await CloseByTemplateAsync(stand);
+
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+
+        Assert.Null(await NumberAsync(stand));
+        var refused = Assert.Single(await ValuesAsync(stand));
+        Assert.Equal((RowWindowValueStatus.SourceError, ErrorCodes.AccessDenied, true), (refused.Status, refused.ErrorCode, refused.IsCurrent));
+        Assert.Equal([stand.InstanceId], await OpenedAsync(stand));
+    }
+
+    /// <summary>Thousands of records are taken off in one opening: the table of all records is not locked for everybody until it is committed.</summary>
+    /// <remarks>Mutation: take them off in one statement.</remarks>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F417")]
+    public async Task Many_records_taken_off_at_once_do_not_lock_the_whole_table()
+    {
+        const int many = 12_000;
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, Answering(RowWindowValueStatus.NoData));
+        try
+        {
+            await ExecuteAsync(
+                $"""
+                INSERT INTO ext.RowWindowValue (PeriodKey, TableInstanceId, {RecordColumns})
+                SELECT v.PeriodKey, v.TableInstanceId, {RecordColumns.Replace("RowKey", "CONCAT(N'M', n.N)", StringComparison.Ordinal)}
+                  FROM ext.RowWindowValue AS v
+                 CROSS JOIN (SELECT TOP ({many}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) AS N FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
+                 WHERE v.PeriodKey = 202601 AND v.TableInstanceId = {stand.InstanceId};
+                """);
+            var jobs = Substitute.For<IBackgroundJobScheduler>();
+            jobs.EnlistsInCallerTransaction.Returns(true);
+            await using var db = sql.CreateContext();
+            await using var transaction = await db.Database.BeginTransactionAsync();
+            await new MaterializationScheduler(db, jobs).EnqueueAfterTransitionAsync(stand.ProjectId, [202601], CancellationToken.None);
+
+            Assert.Equal(0, await db.RowWindowValues.CountAsync(v => v.PeriodKey == 202601 && v.TableInstanceId == stand.InstanceId && v.IsCurrent));
+            var whole = await db.Database
+                .SqlQueryRaw<string>(
+                    """
+                    SELECT DISTINCT CONCAT(l.resource_type, N' ', l.request_mode) AS Value
+                      FROM sys.dm_tran_locks AS l
+                     WHERE l.request_session_id = @@SPID AND l.resource_database_id = DB_ID()
+                       AND ((l.resource_type = N'OBJECT' AND l.resource_associated_entity_id = OBJECT_ID(N'ext.RowWindowValue'))
+                            OR (l.resource_type = N'HOBT' AND l.resource_associated_entity_id IN
+                                (SELECT p.hobt_id FROM sys.partitions AS p WHERE p.object_id = OBJECT_ID(N'ext.RowWindowValue'))))
+                    """)
+                .ToListAsync();
+            Assert.Contains("OBJECT IX", whole);
+            Assert.DoesNotContain(whole, l => l.EndsWith(" X", StringComparison.Ordinal));
+        }
+        finally
+        {
+            await ExecuteAsync($"DELETE FROM ext.RowWindowValue WHERE PeriodKey = 202601 AND TableInstanceId = {stand.InstanceId} AND RowKey LIKE N'M%'");
+        }
     }
 
     private async Task<int> CommandsAsync(Stand stand, int tables)
@@ -239,11 +388,13 @@ public sealed partial class RowWindowFetchJobTests
         _ => new FakeWindowSource(Result(null, percentGood: 0m)),
     };
 
-    private Task SetJanuaryAsync(Stand stand, PeriodState state)
-        => ExecuteAsync($"UPDATE doc.Period SET State = {(byte)state} WHERE ProjectId = {stand.ProjectId} AND PeriodKey = 202601");
+    private Task SetJanuaryAsync(Stand stand, PeriodState state) => SetMonthAsync(stand, 202601, state);
 
-    private Task<List<long>> OpenedAsync(Stand stand)
-        => QueuedAsync(stand, s => s.EnqueueAfterTransitionAsync(stand.ProjectId, [202601], CancellationToken.None));
+    private Task SetMonthAsync(Stand stand, int month, PeriodState state)
+        => ExecuteAsync($"UPDATE doc.Period SET State = {(byte)state} WHERE ProjectId = {stand.ProjectId} AND PeriodKey = {month}");
+
+    private Task<List<long>> OpenedAsync(Stand stand, int month = 202601)
+        => QueuedAsync(stand, s => s.EnqueueAfterTransitionAsync(stand.ProjectId, [month], CancellationToken.None));
 
     private async Task<List<long>> ReturnedAsync(Stand stand)
     {
