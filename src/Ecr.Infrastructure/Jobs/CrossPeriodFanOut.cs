@@ -293,7 +293,8 @@ public sealed class CrossPeriodFanOut(
 
         foreach (var reader in readers)
         {
-            if (onlyEarlierReaders && reader > source.Sequence)
+            // The run of a year calculates its later months itself, but only those that have tables: F441.
+            if (onlyEarlierReaders && reader > source.Sequence && !neverOpened.Contains(reader))
             {
                 continue;
             }
