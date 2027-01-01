@@ -33,12 +33,14 @@ public static class PermitActualEndMigrationSql
         UPDATE d SET d.DataRevision = d.DataRevision + 1, d.DataChangedAt = SYSUTCDATETIME()
           FROM cfg.RegistryDef AS d WHERE d.Id IN (SELECT n.RegistryDefId FROM @ended AS n);
 
-        DECLARE @left nvarchar(max) = (
-            SELECT STRING_AGG(CAST(e.Id AS nvarchar(max)), N', ')
+        DECLARE @left nvarchar(max) = STUFF((
+            SELECT CONCAT(N', ', e.Id)
               FROM dic.RegistryEntry AS e
               JOIN cfg.RegistryFieldDef AS f ON f.RegistryDefId = e.RegistryDefId AND f.SystemRole = N'permit.actualEnd'
               JOIN dic.RegistryValue AS v ON v.RegistryEntryId = e.Id AND v.RegistryFieldDefId = f.Id
-             WHERE CAST(v.ValueDate AS date) <= e.ValidFrom);
+             WHERE CAST(v.ValueDate AS date) <= e.ValidFrom
+             ORDER BY e.Id
+               FOR XML PATH('')), 1, 2, N'');
         IF @left IS NOT NULL PRINT CONCAT(N'PE01: the actual end is not after the start, the term is left as it is. Records: ', @left);
         """;
 }

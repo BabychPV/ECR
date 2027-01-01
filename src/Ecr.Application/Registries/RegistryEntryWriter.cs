@@ -566,8 +566,8 @@ public sealed class RegistryEntryWriter(
             catch (Exception ex) when (ex is DomainException or BusinessRuleException)
             {
                 var key = MessageKeyOf(ex);
-                errors.Add(new RegistryEntryImportError(
-                    row, code, key == "err.validityWindowEmpty" ? ValidityFieldCode : FieldOf(ex), key, ParamsOf(ex)));
+                var field = key == "err.validityWindowEmpty" ? ValidityFieldCode : FieldOf(ex);
+                errors.Add(new RegistryEntryImportError(row, code, field, key, ParamsOf(ex)));
                 continue;
             }
 

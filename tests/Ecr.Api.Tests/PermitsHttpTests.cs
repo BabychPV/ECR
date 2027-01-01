@@ -19,7 +19,7 @@ namespace Ecr.Api.Tests;
 public sealed partial class PermitsHttpTests(SqlServerFixture sql)
 {
     /// <summary>The permits are valid today: the status is asked on the day of the run, so a fixed year stops being true.</summary>
-    private static readonly int Year = DateTime.UtcNow.Year;
+    private static readonly int Year = SiteDay.Today().Year;
 
     private readonly string _tag = Guid.NewGuid().ToString("N")[..6].ToUpperInvariant();
 
