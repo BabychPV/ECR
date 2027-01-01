@@ -59,6 +59,10 @@ public sealed class RegistryStore(EcrDbContext db, IClock? clock = null) : IRegi
     }
 
     /// <inheritdoc />
+    public Task<bool> IsArchivedNowAsync(int registryDefId, CancellationToken ct)
+        => db.RegistryDefs.AnyAsync(r => r.Id == registryDefId && !r.IsActive, ct);
+
+    /// <inheritdoc />
     /// <remarks>
     /// ⚠ Власник — транзакція (<c>@LockOwner = 'Transaction'</c>): замок знімає коміт чи відкат; поза транзакцією
     /// <c>sp_getapplock</c> відмовляє, тож тут — явна відмова. Не дочекалися (<c>&lt; 0</c>) — та сама відмова 409
