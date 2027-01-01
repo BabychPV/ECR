@@ -90,7 +90,23 @@ public sealed class NeverOpenedMonthsApiTests(SqlServerFixture sql)
         Assert.True(numbers.GetValueOrDefault(3) == Typed * 6, $"March has to be {Typed * 6}.\n{text}");
     }
 
-    private async Task<(Dictionary<int, decimal?> Numbers, string Text)> RunAsync(Formulas formulas, bool byPress, int? approved, bool opened = false)
+    /// <summary>
+    /// January was calculated before the other months were readers without tables, and nobody types into it any more: a person opens February, and
+    /// it holds its number, and so do the months after it.
+    /// </summary>
+    [Theory]
+    [InlineData(Formulas.Chain)]
+    [InlineData(Formulas.OwnTables)]
+    public async Task A_month_is_calculated_when_it_is_opened_for_the_first_time(Formulas formulas)
+    {
+        var (numbers, text) = await RunAsync(formulas, byPress: true, approved: null, open: 2);
+
+        Assert.True(numbers.GetValueOrDefault(2) == Typed * 2, $"February has to be {Typed * 2}.\n{text}");
+        var march = formulas == Formulas.Chain ? Typed * 4 : Typed * 6;
+        Assert.True(numbers.GetValueOrDefault(3) == march, $"March has to be {march}.\n{text}");
+    }
+
+    private async Task<(Dictionary<int, decimal?> Numbers, string Text)> RunAsync(Formulas formulas, bool byPress, int? approved, bool opened = false, int? open = null)
     {
         var w = await ArrangeAsync(formulas, byPress, approved);
         for (var m = 2; opened && m <= 3; m++)
@@ -100,6 +116,15 @@ public sealed class NeverOpenedMonthsApiTests(SqlServerFixture sql)
 
         try
         {
+            if (open is not null)
+            {
+                await using var db = w.Builder.CreateContext();
+                db.CellValues.Add(new CellValue(
+                    new CellAddress(new PeriodKey(Key(1)), w.Doc.RowIds[0], w.Calculated[1]), w.Doc.TableDefId,
+                    new CellValueData { ValueNumeric = Typed, IsCalculated = true }));
+                await db.SaveChangesAsync();
+            }
+
             using var app = new EcrApiFactory(sql);
             using var client = app.CreateClient();
             using (var login = await client.PostAsJsonAsync(new Uri("/api/v1/login/local", UriKind.Relative), new { userName = w.UserName, password = Password }))
@@ -107,7 +132,9 @@ public sealed class NeverOpenedMonthsApiTests(SqlServerFixture sql)
                 Assert.True(login.IsSuccessStatusCode, $"{login.StatusCode}: {app.ErrorsText}");
             }
 
-            using (var answer = byPress
+            using (var answer = open is { } month
+                       ? await client.GetAsync(new Uri($"/api/v1/documents/{w.Doc.DocumentId}/tables?periodKey={Key(month)}", UriKind.Relative))
+                       : byPress
                        ? await client.PostAsJsonAsync(new Uri($"/api/v1/documents/{w.Doc.DocumentId}/recalculate", UriKind.Relative), new { periodKey = Key(1) })
                        : await TypeAsync(w, client))
             {
