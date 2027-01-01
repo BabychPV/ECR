@@ -171,6 +171,10 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
         await using var db = w.Builder.CreateContext();
         var parts = await db.Database.SqlQueryRaw<string>(
             """
+            SET NOCOUNT ON;
+            DECLARE @own TABLE (session_id smallint, blocking_session_id smallint, wait_type nvarchar(60), wait_time int, sql_handle varbinary(64));
+            INSERT INTO @own SELECT r.session_id, r.blocking_session_id, r.wait_type, r.wait_time, r.sql_handle FROM sys.dm_exec_requests AS r
+             WHERE r.database_id = DB_ID() AND r.session_id <> @@SPID AND r.sql_handle IS NOT NULL;
             SELECT CONCAT('now: ', CONVERT(varchar(33), SYSUTCDATETIME(), 126)) AS Value
             UNION ALL
             SELECT CONCAT('jobs: ', (SELECT TOP (20) * FROM itg.JobProgress WHERE State IN ('Queued', 'Running') FOR JSON PATH))
@@ -184,8 +188,7 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
             UNION ALL
             SELECT CONCAT('waiting: ', (SELECT TOP (20) r.session_id AS session, r.blocking_session_id AS blockedBy, r.wait_type AS wait, r.wait_time AS ms,
                        LEFT(q.text, 300) AS text
-                  FROM sys.dm_exec_requests AS r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) AS q
-                 WHERE r.database_id = DB_ID() AND r.session_id <> @@SPID FOR JSON PATH))
+                  FROM @own AS r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) AS q FOR JSON PATH))
             """).ToListAsync();
         return string.Join('\n', parts);
     }
