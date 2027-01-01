@@ -97,6 +97,15 @@ public interface IPermitTypeStore
     /// <param name="ct">Cancellation token.</param>
     public Task<IReadOnlyList<PermitReportMonth>> LockApprovedReportMonthsAsync(string typeCode, CancellationToken ct);
 
+    /// <summary>
+    /// F432: the role of the actual end went to another field: the permits whose actual end is now earlier than their term end on it, with the rows
+    /// of their keys. A term is never made longer.
+    /// </summary>
+    /// <param name="headerRegistryDefId">Header registry of the type.</param>
+    /// <param name="ct">Cancellation token.</param>
+    /// <returns>How many permits end earlier.</returns>
+    public Task<int> EndOnActualEndAsync(int headerRegistryDefId, CancellationToken ct);
+
     /// <summary>Windows of the permits of this type as the stream reports read them now (<c>rpt.v_CalcSubjectPermitWindow</c>).</summary>
     /// <param name="typeCode">Code of the permit type.</param>
     /// <param name="ct">Cancellation token.</param>

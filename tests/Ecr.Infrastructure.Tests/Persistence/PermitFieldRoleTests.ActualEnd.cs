@@ -3,6 +3,7 @@ using Ecr.Application.Errors;
 using Ecr.Application.Permits.Dto;
 using Ecr.Application.Registries;
 using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using NSubstitute;
@@ -99,6 +100,37 @@ public sealed partial class PermitFieldRoleTests
                     keys: request.KeyService)
                 .HandleAsync(code, entryId, From, to, default);
         }
+    }
+
+    /// <summary>Permits written by earlier builds: the migration ends them once. Mutation: drop the update of the keys - the window and the key differ.</summary>
+    [Fact]
+    [Trait("Finding", "F432")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Migration_ends_the_permits_that_earlier_builds_left_open()
+    {
+        await using var h = await PermitHarness.CreateAsync(sql, PermitHarness.EverythingWithData);
+        var headerId = await PublishWithOtherCodesAsync(h);
+        var id = await SeedActiveAsync(h, headerId);
+        await using (var write = await h.NextRequestAsync())
+        {
+            await write.Writer.UpdateAsync(
+                new RegistryEntryUpdateBatch(headerId, [new RegistryEntryUpdate(id, new Dictionary<string, object?> { ["Closed"] = Ended })]), default);
+        }
+
+        await using var db = sql.CreateContext();
+        await db.Database.ExecuteSqlAsync($"UPDATE dic.RegistryEntry SET ValidTo = {To} WHERE Id = {id}; UPDATE dic.RegistryEntryKey SET ValidTo = {To} WHERE RegistryEntryId = {id}");
+        var before = await RevisionAsync();
+
+        await db.Database.ExecuteSqlRawAsync(PermitActualEndMigrationSql.EndOnActualEnd);
+        Assert.Equal((From, Ended), await WindowAsync(id));
+        Assert.Equal(before + 1, await RevisionAsync());
+
+        await db.Database.ExecuteSqlRawAsync(PermitActualEndMigrationSql.EndOnActualEnd);
+        Assert.Equal(before + 1, await RevisionAsync());
+
+        async Task<long> RevisionAsync()
+            => await db.Database.SqlQuery<long>($"SELECT CAST(DataRevision AS bigint) AS Value FROM cfg.RegistryDef WHERE Id = {headerId}").SingleAsync();
     }
 
     /// <summary>The stored window; the rows of the key have the same end, otherwise a new permit with the number would be refused.</summary>

@@ -144,6 +144,14 @@ public sealed class PermitTypeStore(EcrDbContext db) : IPermitTypeStore
             .ConfigureAwait(false);
 
     /// <inheritdoc />
+    public async Task<int> EndOnActualEndAsync(int headerRegistryDefId, CancellationToken ct)
+        => (await db.Database.SqlQueryRaw<int>(
+                PermitActualEndMigrationSql.EndRecords + "\nSELECT COUNT(*) AS Value FROM @ended;",
+                new Microsoft.Data.SqlClient.SqlParameter("@registry", headerRegistryDefId))
+            .ToListAsync(ct)
+            .ConfigureAwait(false))[0];
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<PermitReportWindow>> ReadReportWindowsAsync(string typeCode, CancellationToken ct)
         => await db.Database.SqlQuery<PermitReportWindow>($"""
             SELECT w.PermitFlagField AS FlagField, CAST(w.PermitId AS bigint) AS PermitId, w.PermitNumber, w.ValidFrom, w.ValidTo
