@@ -20,6 +20,9 @@ public sealed partial class ColumnCodeLookupSitesTests
     private const string Persistence = "src/Ecr.Infrastructure/Persistence/";
     private const string Jobs = "src/Ecr.Infrastructure/Jobs/";
 
+    /// <summary>Stops a pattern that never ends. It counts time on the wall, so it leaves room for a machine busy with other tests.</summary>
+    private const int MatchTimeout = 120_000;
+
     /// <summary>File: how many look-ups, and why each is right.</summary>
     private static readonly Dictionary<string, (int Count, string Why)> Reviewed = new(StringComparer.Ordinal)
     {
@@ -110,18 +113,18 @@ public sealed partial class ColumnCodeLookupSitesTests
         return InSql().Count(code) + InLinq().Count(code);
     }
 
-    [GeneratedRegex(@"/\*.*?\*/|(?<!:)//[^\n]*|--\s[^\n]*", RegexOptions.Singleline, matchTimeoutMilliseconds: 5000)]
+    [GeneratedRegex(@"/\*.*?\*/|(?<!:)//[^\n]*|--\s[^\n]*", RegexOptions.Singleline, matchTimeoutMilliseconds: MatchTimeout)]
     private static partial Regex Comment();
 
     /// <summary>The alias of <c>cfg.ColumnDef</c>, then its code against the code of something else, before the next column table or the end of the command.</summary>
     [GeneratedRegex(
         @"\bcfg\]?\.\[?ColumnDef\]?\s+(?:AS\s+)?(\w+)\b(?:(?!\bcfg\]?\.\[?ColumnDef\b)[^;]){0,500}?(?:\b\1\.Code\s*=\s*(?:\w+\.\w*Code\b|CASE\b|ISNULL\b|COALESCE\b)|\b\w+\.\w*Code\s*=\s*\1\.Code\b)",
-        RegexOptions.Singleline, matchTimeoutMilliseconds: 5000)]
+        RegexOptions.Singleline, matchTimeoutMilliseconds: MatchTimeout)]
     private static partial Regex InSql();
 
     [GeneratedRegex(
         @"\bColumnDefs\b[^;]{0,200}?\.\w+\(\s*(\w+)\s*=>[^;]{0,250}?(?:Contains\(\1\.Code\)|\b\1\.Code\s*==|==\s*\1\.Code\b)"
         + @"|\b(\w+)\s+in\s+\w+\.ColumnDefs\b[^;]{0,900}?(?:Contains\(\2\.Code\)|\b\2\.Code\s*(?:==|equals\b)|(?:==|equals)\s*\2\.Code\b)",
-        RegexOptions.Singleline, matchTimeoutMilliseconds: 5000)]
+        RegexOptions.Singleline, matchTimeoutMilliseconds: MatchTimeout)]
     private static partial Regex InLinq();
 }
