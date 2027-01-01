@@ -1,4 +1,5 @@
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
@@ -7,8 +8,12 @@ using Microsoft.EntityFrameworkCore;
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>Реалізація <see cref="IRowWindowMapStore"/> над <see cref="EcrDbContext"/> (HSE301 A1).</summary>
-public sealed class RowWindowMapStore(EcrDbContext db) : IRowWindowMapStore
+/// <param name="db">Context.</param>
+/// <param name="clock">Clock; none - the system one.</param>
+public sealed class RowWindowMapStore(EcrDbContext db, IClock? clock = null) : IRowWindowMapStore
 {
+    private readonly IClock _clock = clock ?? new SystemClock();
+
     /// <inheritdoc />
     public async Task<IReadOnlyDictionary<int, ColumnDef>> FindColumnsAsync(
         IReadOnlyCollection<int> ids, CancellationToken ct)
@@ -93,6 +98,7 @@ public sealed class RowWindowMapStore(EcrDbContext db) : IRowWindowMapStore
         // таблиця іншої версії, версія прив'язки в шкалі проєкту починається пізніше за період); підтягування за ним
         // перекладає колонки на його версію (RowWindowFetchJob).
         var correspondences = Jobs.MappingTargetResolver.Correspondences(db);
+        var opened = db.OpenForDocument(_clock.UtcNow); // F425: a closed month may be open for this document only
         var instances = await (
                 from t in db.TableInstances.AsNoTracking().OriginalOnly() // RS (Q5): лише оригінал аркуша
                 join d in db.Documents.AsNoTracking() on t.DocumentId equals d.Id
@@ -105,7 +111,8 @@ public sealed class RowWindowMapStore(EcrDbContext db) : IRowWindowMapStore
                                                                                           && v.TemplateVersionId == k.MapVersionId
                                                                                           && v.FromPeriodKey > t.PeriodKeyValue)))
                       && t.Id > after
-                      && (p.State == PeriodState.Open || p.State == PeriodState.Grace)
+                      && (p.State == PeriodState.Open || p.State == PeriodState.Grace
+                          || opened.Any(x => x.DocumentId == d.Id && x.PeriodKeyValue == t.PeriodKeyValue))
                 orderby t.Id
                 select new { t.Id, t.PeriodKeyValue })
             .Take(limit)

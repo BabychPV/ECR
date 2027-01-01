@@ -2,6 +2,7 @@ using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
+using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
 using Xunit;
@@ -65,6 +66,30 @@ public sealed partial class RowWindowFetchJobTests
         Assert.Equal(
             exception == ForDocument.Open ? [stand.InstanceId] : [],
             await QueuedAsync(stand, s => s.EnqueueAfterDocumentOpenedAsync(stand.DocumentId, 202601, CancellationToken.None)));
+    }
+
+    /// <summary>A map that is added or changed asks for the rows of such a month too.</summary>
+    /// <param name="exception">What the closed month has for the document.</param>
+    [Theory]
+    [InlineData(ForDocument.Open)]
+    [InlineData(ForDocument.Ended)]
+    [InlineData(ForDocument.TakenBack)]
+    [InlineData(ForDocument.OfAnotherDocument)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F425")]
+    public async Task A_changed_map_asks_for_a_month_open_for_its_document(ForDocument exception)
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await using var other = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await SetJanuaryAsync(stand, PeriodState.Closed);
+        await OpenForAsync(exception == ForDocument.OfAnotherDocument ? other.DocumentId : stand.DocumentId, exception);
+        await using var db = sql.CreateContext();
+        var table = await db.TableInstances.Where(i => i.Id == stand.InstanceId).Select(i => i.TableDefId).SingleAsync();
+
+        var asked = await new RowWindowMapStore(db).OpenInstancesAsync(table, null, 100, CancellationToken.None);
+
+        Assert.Equal(exception == ForDocument.Open ? [stand.InstanceId] : [], asked.Where(r => r.PeriodKey == 202601).Select(r => r.TableInstanceId));
     }
 
     public enum ForDocument
