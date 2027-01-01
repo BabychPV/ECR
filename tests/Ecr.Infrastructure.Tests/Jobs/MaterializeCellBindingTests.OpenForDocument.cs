@@ -92,4 +92,53 @@ public sealed partial class MaterializeCellBindingTests
         // The others are still refused, and the journal says so.
         Assert.Contains(Events(coverage), e => e.Status == CollectionCoverage.SkippedPeriodClosed);
     }
+
+    /// <summary>The opening asks for the collected points, and what it asks for brings the numbers.</summary>
+    /// <param name="hasTable">The document has its table in the month already, else the opening makes it.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F425")]
+    public async Task A_month_opened_for_a_document_gets_its_collected_numbers(bool hasTable)
+    {
+        var stand = await MonthlyStandAsync(PeriodState.Closed);
+        await using var _ = stand;
+        await stand.AddDocumentAsync();
+        var opened = stand.Instances[1];
+        var documentId = await stand.Db.TableInstances.Where(i => i.Id == opened).Select(i => i.DocumentId).SingleAsync();
+        var binding = await stand.BindAsync(1, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
+        await stand.PointsAsync(Local2026, 31 * 24, _ => 1m);
+        if (!hasTable)
+        {
+            await stand.Db.Database.ExecuteSqlAsync($"DELETE FROM doc.TableRow WHERE TableInstanceId = {opened}; DELETE FROM doc.TableInstance WHERE Id = {opened};");
+            var sheet = await stand.Db.TableDefs.Where(t => t.Id == stand.Chain.TableDefId).Select(t => t.SheetDefId).SingleAsync();
+            stand.Db.DocumentSheets.Add(new DocumentSheet(documentId, sheet));
+        }
+
+        stand.Db.DocumentPeriodReopens.Add(DocumentPeriodReopen.Open(
+            documentId, stand.Chain.PeriodKey.Value, AfterAll.AddDays(1), "A number has to be corrected",
+            await CellSourceBindingTestKit.AnyUserIdAsync(stand.Db), AfterAll.AddDays(-2)));
+        await stand.Db.SaveChangesAsync();
+
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        await using var db = sql.CreateContext();
+        var clock = new TestClock(AfterAll);
+        await new MaterializationScheduler(db, jobs, new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), clock), clock: clock)
+            .EnqueueAfterDocumentOpenedAsync(documentId, stand.Chain.PeriodKey.Value, CancellationToken.None);
+
+        var patcher = RecordingPatcher();
+        foreach (var task in jobs.ReceivedCalls().SelectMany(c => c.GetArguments()).OfType<MaterializeTask>())
+        {
+            await new MaterializeCollectedDataJob(
+                    db, patcher, Substitute.For<ICoverageJournal>(), new IntegrationActor(db, new JobActorScope()), recalculation: null, clock: clock)
+                .ExecuteAsync(task, Substitute.For<IJobProgress>(), CancellationToken.None);
+        }
+
+        var write = Assert.Single(patcher.ReceivedCalls(), c => c.GetMethodInfo().Name == nameof(ICellPatcher.ApplyIntegrationAsync)).GetArguments();
+        Assert.Equal(documentId, write[0]);
+        var cell = Assert.Single((IReadOnlyList<IntegrationCellValue>)write[3]!);
+        Assert.Equal((binding.ColumnDefId, 744m), (cell.ColumnDefId, cell.Value));
+    }
 }

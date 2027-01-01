@@ -56,7 +56,9 @@ public sealed partial class RowWindowRefetchJob(
     /// </remarks>
     internal const string LateSql = $"""
         SET NOCOUNT ON;
-        SELECT DISTINCT p.PeriodKey INTO #open FROM doc.Period AS p WHERE p.State IN (@open, @grace);
+        SELECT DISTINCT p.PeriodKey INTO #open FROM doc.Period AS p WHERE p.State IN (@open, @grace)
+        UNION
+        SELECT e.PeriodKey FROM doc.DocumentPeriodReopen AS e WHERE e.ClosedAt IS NULL AND e.OpenUntil > @now;
         SELECT DISTINCT v.PeriodKey, v.TableInstanceId, CASE WHEN {Refused} THEN v.RowKey END AS RowKey, CASE WHEN {Refused} THEN v.ColumnDefId END AS ColumnDefId
           INTO #late
           FROM #open AS o
@@ -70,7 +72,9 @@ public sealed partial class RowWindowRefetchJob(
           FROM #late AS l
           JOIN doc.TableInstance AS i ON i.PeriodKey = l.PeriodKey AND i.Id = l.TableInstanceId AND i.SheetCopyId IS NULL
           JOIN doc.Document AS d ON d.Id = i.DocumentId
-          JOIN doc.Period AS p ON p.ProjectId = d.ProjectId AND p.PeriodKey = l.PeriodKey AND p.State IN (@open, @grace)
+          JOIN doc.Period AS p ON p.ProjectId = d.ProjectId AND p.PeriodKey = l.PeriodKey
+                                   AND (p.State IN (@open, @grace)
+                                        OR EXISTS (SELECT 1 FROM doc.DocumentPeriodReopen AS e WHERE e.DocumentId = d.Id AND e.PeriodKey = p.PeriodKey AND e.ClosedAt IS NULL AND e.OpenUntil > @now))
           JOIN doc.Project AS j ON j.Id = d.ProjectId
           JOIN cfg.TableDef AS t ON t.Id = i.TableDefId
           JOIN cfg.SheetDef AS s ON s.Id = t.SheetDefId

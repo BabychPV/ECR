@@ -44,6 +44,29 @@ public sealed partial class RowWindowFetchJobTests
         Assert.Equal(exception == ForDocument.Open ? 1 : 0, source.Requests.Count);
     }
 
+    /// <summary>The sheet was never sent: nothing returns it, so the opening itself has to ask for the row nobody has read.</summary>
+    /// <param name="exception">What the closed month has for the document.</param>
+    [Theory]
+    [InlineData(ForDocument.Open)]
+    [InlineData(ForDocument.Ended)]
+    [InlineData(ForDocument.TakenBack)]
+    [InlineData(ForDocument.OfAnotherDocument)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F425")]
+    public async Task A_month_opened_for_a_document_asks_for_its_windows(ForDocument exception)
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await using var other = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await SetJanuaryAsync(stand, PeriodState.Closed);
+        await OpenForAsync(exception == ForDocument.OfAnotherDocument ? other.DocumentId : stand.DocumentId, exception);
+
+        Assert.Equal(
+            exception == ForDocument.Open ? [stand.InstanceId] : [],
+            await QueuedAsync(stand, s => s.EnqueueAfterDocumentOpenedAsync(stand.DocumentId, 202601, CancellationToken.None)));
+    }
+
     public enum ForDocument
     {
         Open,

@@ -66,6 +66,15 @@ public interface IMaterializationScheduler
         => Task.CompletedTask;
 
     /// <summary>
+    /// F425: a closed month was opened for one document: asks for everything its sources could not write while the month was closed - events, row
+    /// windows and collected points. Called as <see cref="EnqueueAfterTransitionAsync"/>; the other documents of the month get nothing.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month, already open for the document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task EnqueueAfterDocumentOpenedAsync(long documentId, int periodKey, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
     /// fx-permit-rows-approved-month: creates the rows of the permit in the tables of the returned sheet that did not get them,
     /// because the month was approved when they appeared. Called after the return is committed, whatever the queue.
     /// </summary>
