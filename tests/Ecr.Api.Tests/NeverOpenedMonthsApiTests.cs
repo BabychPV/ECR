@@ -42,6 +42,9 @@ public sealed class NeverOpenedMonthsApiTests(SqlServerFixture sql)
 
         /// <summary>January, twice.</summary>
         January,
+
+        /// <summary>Every month has a table of its own, and the formulas read the month before: one the input, the other the first one.</summary>
+        OwnTables,
     }
 
     private sealed record World(TestDocumentBuilder Builder, TestDocument Doc, string UserName, string RowKey, string InputCode, int[] Calculated);
@@ -73,9 +76,28 @@ public sealed class NeverOpenedMonthsApiTests(SqlServerFixture sql)
         Assert.True(Enumerable.Range(2, 11).Where(m => m != Approved).All(m => numbers.GetValueOrDefault(m) == Typed * 2), text);
     }
 
-    private async Task<(Dictionary<int, decimal?> Numbers, string Text)> RunAsync(Formulas formulas, bool byPress, int? approved)
+    /// <summary>The months have tables of their own, and February and March read the month before.</summary>
+    [Theory]
+    [InlineData(false, false)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(true, true)]
+    public async Task Months_with_tables_of_their_own_hold_their_numbers_too(bool byPress, bool opened)
+    {
+        var (numbers, text) = await RunAsync(Formulas.OwnTables, byPress, approved: null, opened);
+
+        Assert.True(numbers.GetValueOrDefault(2) == Typed * 2, $"February has to be {Typed * 2}.\n{text}");
+        Assert.True(numbers.GetValueOrDefault(3) == Typed * 6, $"March has to be {Typed * 6}.\n{text}");
+    }
+
+    private async Task<(Dictionary<int, decimal?> Numbers, string Text)> RunAsync(Formulas formulas, bool byPress, int? approved, bool opened = false)
     {
         var w = await ArrangeAsync(formulas, byPress, approved);
+        for (var m = 2; opened && m <= 3; m++)
+        {
+            await w.Builder.AddPeriodInstanceAsync(w.Doc, new PeriodKey(Key(m)));
+        }
+
         try
         {
             using var app = new EcrApiFactory(sql);
@@ -108,8 +130,11 @@ public sealed class NeverOpenedMonthsApiTests(SqlServerFixture sql)
     private async Task<World> ArrangeAsync(Formulas formulas, bool typed, int? approved)
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var ownTables = formulas == Formulas.OwnTables;
         var doc = await builder.BuildAsync(
-            Key(1), columnCount: 2, rowCount: 1, rowMode: TableRowMode.Mixed, layoutKind: TableLayoutKind.MonthsInColumns, monthColumns: 12);
+            Key(1), columnCount: 2, rowCount: 1, rowMode: TableRowMode.Mixed,
+            layoutKind: ownTables ? TableLayoutKind.PerPeriodInstance : TableLayoutKind.MonthsInColumns, monthColumns: ownTables ? 0 : 12);
+        var inputId = ownTables ? doc.ColumnDefIds[1] : doc.MonthColumnDefIds[0];
         await using var db = builder.CreateContext();
         db.DocumentSheets.Add(new DocumentSheet(doc.DocumentId, doc.SheetDefId));
         for (var m = 1; m <= 12; m++)
@@ -141,14 +166,40 @@ public sealed class NeverOpenedMonthsApiTests(SqlServerFixture sql)
         if (typed)
         {
             db.CellValues.Add(new CellValue(
-                new CellAddress(new PeriodKey(Key(1)), doc.RowIds[0], doc.MonthColumnDefIds[0]), doc.TableDefId, new CellValueData { ValueNumeric = Typed }));
+                new CellAddress(new PeriodKey(Key(1)), doc.RowIds[0], inputId), doc.TableDefId, new CellValueData { ValueNumeric = Typed }));
         }
 
         await db.SaveChangesAsync();
 
-        var input = await db.ColumnDefs.AsNoTracking().Where(c => c.Id == doc.MonthColumnDefIds[0]).Select(c => c.Code).SingleAsync();
+        var input = await db.ColumnDefs.AsNoTracking().Where(c => c.Id == inputId).Select(c => c.Code).SingleAsync();
         var calculated = new int[13];
-        for (var m = 1; m <= 12; m++)
+        // A press wakes the readers of what it changes, and it changes formulas: February reads one of January then, and the input after an edit.
+        for (var m = typed ? 1 : 2; ownTables && m <= 3; m++)
+        {
+            var column = new ColumnDef(
+                doc.TableDefId, EcrCode.Create($"CM{m}"), new LocalizedText(new Dictionary<string, string> { ["en"] = $"CM{m}" }), 100 + m, CellDataType.Formula);
+            db.ColumnDefs.Add(column);
+            await db.SaveChangesAsync();
+            calculated[m] = column.Id;
+            var (text, readId) = m switch
+            {
+                1 => ($"[{input}]", inputId),
+                2 when typed => ("[Period:-1].[CM1] * 2", calculated[1]),
+                2 => ($"[Period:-1].[{input}] * 2", inputId),
+                _ => ("[Period:-1].[CM2] * 3", calculated[2]),
+            };
+            var formula = new FormulaDef(
+                doc.TableDefId, FormulaScope.Column, text, ExpressionDialect.Template);
+            formula.AssignColumn(column.Id);
+            db.FormulaDefs.Add(formula);
+            await db.SaveChangesAsync();
+            db.FormulaDependencies.Add(FormulaDependency.ForFormula(
+                formula.Id, dependsOnKind: m == 1 ? (byte)0 : (byte)3, doc.TableDefId, rowKey: null, readId, filterJson: null,
+                periodOffset: m == 1 ? null : (short)-1, sortOrder: 0));
+            await db.SaveChangesAsync();
+        }
+
+        for (var m = 1; !ownTables && m <= 12; m++)
         {
             var column = new ColumnDef(
                 doc.TableDefId, EcrCode.Create($"CM{m}"), new LocalizedText(new Dictionary<string, string> { ["en"] = $"CM{m}" }), 100 + m, CellDataType.Formula);
@@ -183,8 +234,12 @@ public sealed class NeverOpenedMonthsApiTests(SqlServerFixture sql)
             await transaction.CommitAsync();
         }
 
-        await db.TemplateVersions.Where(v => v.Id == doc.TemplateVersionId)
-            .ExecuteUpdateAsync(u => u.SetProperty(v => v.Layout, TemplateLayout.YearWithMonthColumns));
+        if (!ownTables)
+        {
+            await db.TemplateVersions.Where(v => v.Id == doc.TemplateVersionId)
+                .ExecuteUpdateAsync(u => u.SetProperty(v => v.Layout, TemplateLayout.YearWithMonthColumns));
+        }
+
         var rowKey = await db.TableRows.AsNoTracking().Where(r => r.Id == doc.RowIds[0]).Select(r => r.RowKeyValue).SingleAsync();
         return new World(builder, doc, userName, rowKey, input, calculated);
     }

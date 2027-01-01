@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/YearLayoutCalculatedRoutingSqlTests.Readers.cs
+using System.Data.Common;
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Documents;
@@ -6,6 +7,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;
 using Xunit;
 
@@ -116,9 +118,42 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests
         Assert.False(await db.TableInstances.AnyAsync(t => t.DocumentId == world.Doc.DocumentId && t.PeriodKeyValue == Period(3)));
     }
 
-    private async Task RunEditOfAnchorAsync(World world, int? awaitingOpenMonth = null)
+    /// <summary>
+    /// F441: the months are created once. The next number costs the commands it costs in a document whose months people have opened themselves.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage6)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F441")]
+    public async Task The_next_number_costs_what_it_costs_in_a_document_with_opened_months()
     {
-        await using var db = world.Builder.CreateContext();
+        var counts = new List<(int First, int Next)>();
+        foreach (var neverOpened in new[] { false, true })
+        {
+            var world = await ChainAsync(doubled: true);
+            if (neverOpened)
+            {
+                await NeverOpenedAsync(world);
+            }
+
+            await SetCellAsync(world, Anchor, world.Doc.MonthColumnDefIds[0], 1m);
+            await SetCellAsync(world, Anchor, world.Doc.ColumnDefIds[1], Input);
+            var first = await RunEditOfAnchorAsync(world);
+            await SetCellAsync(world, Anchor, world.Doc.ColumnDefIds[1], Input + 1);
+            counts.Add((first, await RunEditOfAnchorAsync(world)));
+            Assert.Equal((Input + 1) * 2048, await CalculatedAsync(world, 12, world.CalcMonth[12]));
+        }
+
+        var text = string.Join("; ", counts);
+        Assert.True(counts[0].Next > 0, text);
+        Assert.True(counts[1].Next <= counts[0].Next, $"commands of the first and the next number, opened months; months nobody has opened: {text}");
+    }
+
+    private async Task<int> RunEditOfAnchorAsync(World world, int? awaitingOpenMonth = null)
+    {
+        var commands = new CountedCommands();
+        await using var db = new EcrDbContext(
+            new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).AddInterceptors(commands).Options);
         var router = new MonthColumnRouter(db, Flag(false), YearRegistry(world));
         var periods = Periods(world, awaitingOpenMonth);
         var rows = new RowStore(db, new BulkCellLoader(sql.ConnectionString, 1000), new TestClock(Now), monthRouter: router);
@@ -129,6 +164,28 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests
                 world.Doc.TableInstanceId, Period(Anchor), [new DirtyCell(world.Doc.RowIds[0], world.Doc.ColumnDefIds[1])]),
             new CapturingJobProgress(),
             CancellationToken.None);
+        return commands.Count;
+    }
+
+    private sealed class CountedCommands : DbCommandInterceptor
+    {
+        private int _count;
+
+        public int Count => Volatile.Read(ref _count);
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _count);
+            return ValueTask.FromResult(result);
+        }
+
+        public override ValueTask<InterceptionResult<int>> NonQueryExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<int> result, CancellationToken cancellationToken = default)
+        {
+            Interlocked.Increment(ref _count);
+            return ValueTask.FromResult(result);
+        }
     }
 
     /// <summary>The document as nobody has opened a month of it but the first.</summary>
