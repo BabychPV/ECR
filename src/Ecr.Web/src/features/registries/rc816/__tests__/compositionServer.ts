@@ -145,6 +145,10 @@ export interface ServerOptions {
   readonly pagedCases?: boolean;
   /** A "through the user's eyes" simulation session (`/me.isSimulation`). */
   readonly simulation?: boolean;
+  /** The report of a batch instead of "everything passed" (F445). */
+  readonly batch?: (body: RegistryBatchRequest) => unknown;
+  /** Parts stored now instead of the ones at the opening (F445). */
+  readonly partsNow?: () => typeof PartRows;
   /** How many formulas and scripts read the changed values (F246). */
   readonly readers?: number;
 }
@@ -204,13 +208,18 @@ export function mockServer(permissions: string[], options: ServerOptions = {}): 
           return json(page(options.threeLevels === true ? StreamCaseRows.filter((item) => item.values['STREAM']?.value === parent) : CaseRows));
         }
         if (code === 'COMPONENT') return json(page(ComponentRows));
-        return json(page(PartRows.filter((part) => part.values['CASE']?.value === parent)));
+        const ids = url.searchParams.getAll('id');
+        return json(
+          page((options.partsNow?.() ?? PartRows).filter((part) => (ids.length > 0 ? ids.includes(String(part.id)) : part.values['CASE']?.value === parent))),
+        );
       }
 
       if (match?.[2] === 'entries/batch') {
         const body = JSON.parse(String(init?.body)) as RegistryBatchRequest;
         server.batches.push({ code, dryRun: url.searchParams.get('dryRun'), body });
         if (url.searchParams.get('dryRun') === 'false' && options.holdCommit !== undefined) await options.holdCommit;
+        const report = options.batch?.(body);
+        if (report !== undefined) return json(report);
         return json({
           added: 1,
           applied: url.searchParams.get('dryRun') === 'false',

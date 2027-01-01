@@ -26,6 +26,8 @@ import { idOf, useRegistryChoice } from '../rc812/useRegistryChoice';
 import { ReadersQuestionAlert } from '../readers/ReadersQuestionAlert';
 import { useSaveWithReaders } from '../readers/useSaveWithReaders';
 import { getRegistryRows, saveBatch, type RegistryBatchResult } from '../rows/api';
+import { changedRowKeys, readStoredNow, type StoredNow } from '../rows/changedMeanwhile';
+import { ChangedMeanwhileNotice } from '../rows/ChangedMeanwhileNotice';
 import type { CompositionNode } from './compositionTree';
 import {
   batchItems,
@@ -35,6 +37,7 @@ import {
   isDirty,
   newRow,
   problemsByRow,
+  rebase,
   setCode,
   setValue,
   toggleDelete,
@@ -199,6 +202,7 @@ export function CompositionPanel({
   const [result, setResult] = useState<RegistryBatchResult | null>(null);
   const [failure, setFailure] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
+  const [storedNow, setStoredNow] = useState<readonly StoredNow[] | null>(null);
   const counter = useRef(0);
 
   const rowsQuery = useInfiniteQuery({
@@ -279,6 +283,7 @@ export function CompositionPanel({
       setResult(report);
       if (report.applied) {
         setEdits(null);
+        setStoredNow(null);
         showDone(t('registries.rc816.saved', { count: items.length }));
         // ⚠ The whole domain, not only its own keys: the data grid of the same registry (rc812), the entry list
         // and the `Lookup` options would otherwise stay with the old `version` — an edit there would give
@@ -292,6 +297,52 @@ export function CompositionPanel({
     } catch (error) {
       // ⚠ `422 ECR-REG-4221` — an `Error`-level rule violated after the whole batch: a refusal on the merits,
       // not a failure; the edits stay in place so the person can fix Σ and save again.
+      setFailure(error);
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  // F445: somebody else has changed entries edited here. What is stored now is read, the edits stay over it.
+  const changedKeys = changedRowKeys(problems);
+  const changedIds = rows.flatMap((row) => (row.id !== null && changedKeys.includes(row.key) ? row.id : []));
+
+  async function loadStored(): Promise<void> {
+    setBusy(true);
+    setFailure(null);
+    try {
+      const { asked, rows: now } = await readStoredNow(code, asOf, changedIds);
+      const found: StoredNow[] = [];
+      const next: PendingRow[] = [];
+      for (const row of rows) {
+        if (row.id === null || !asked.includes(row.id)) {
+          next.push(row);
+          continue;
+        }
+        const stored = now.get(row.id);
+        if (stored === undefined) {
+          found.push({ entry: row.display, field: null, now: '' });
+          continue;
+        }
+        const over = rebase(row, stored);
+        next.push(over.row);
+        for (const field of definition.fields.filter((f) => over.both.includes(f.code))) {
+          const value = stored.values[field.code];
+          found.push({
+            entry: stored.display,
+            field: localized(field.nameL10n) || field.code,
+            now: value?.display ?? value?.value ?? '',
+            // The typed value of a chosen entry or unit is its id: the row shows its name, the list does not repeat the id.
+            ...(field.dataType === 'Lookup' || field.dataType === 'Unit' ? {} : { mine: over.row.values[field.code] ?? '' }),
+          });
+        }
+      }
+      setEdits(next);
+      setResult(null);
+      setStoredNow(found);
+      // Reads the list again: a deleted entry would otherwise come back from the rows read before.
+      await rowsQuery.refetch();
+    } catch (error) {
       setFailure(error);
     } finally {
       setBusy(false);
@@ -335,6 +386,7 @@ export function CompositionPanel({
 
       {external && <Banner tone="info" text={t('registries.rc816.readOnlyExternal')} />}
       {archived && <Banner tone="info" text={t('registries.data.archived')} />}
+      <ChangedMeanwhileNotice count={changedIds.length} loaded={storedNow} onLoad={() => void loadStored()} onDismiss={() => setStoredNow(null)} />
 
       {!isPart && (
         <TextInput

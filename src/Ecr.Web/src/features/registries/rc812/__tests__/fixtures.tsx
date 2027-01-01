@@ -95,6 +95,8 @@ export interface ServerOptions {
   /** The batch response; by default — everything passed. */
   readonly batch?: (sent: SentBatch) => RegistryBatchResult;
   readonly rows?: RegistryRow[];
+  /** What is stored at the moment of a request for rows; goes before `rows`. */
+  readonly rowsNow?: () => RegistryRow[];
   /** A save (not `dryRun`) answers only after this promise — "request in flight". */
   readonly holdCommit?: Promise<unknown>;
   /** The row list AFTER a save answers only after this promise — "re-request after save in flight" (L9-03). */
@@ -181,7 +183,8 @@ export function mockServer(options: ServerOptions = {}): SentBatch[] {
       }
       if (url.includes('/rows')) {
         if (committed && options.holdRowsAfterCommit !== undefined) await options.holdRowsAfterCommit;
-        const items = options.rows ?? storedRows;
+        const ids = new URL(url, 'http://localhost').searchParams.getAll('id');
+        const items = (options.rowsNow?.() ?? options.rows ?? storedRows).filter((r) => ids.length === 0 || ids.includes(String(r.id)));
         return json({ items, nextCursor: null, totalCount: items.length });
       }
       if (url.endsWith('/api/v1/registries')) return json(options.archived === true ? registries.filter((r) => r.id !== definition.id) : registries);

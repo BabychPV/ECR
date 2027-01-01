@@ -1,5 +1,6 @@
 import type { components } from '@/api/schema';
 import type { RegistryBatchItem, RegistryBatchResult, RegistryRow } from '@/features/registries/rows/api';
+import { keepTyped } from '@/features/registries/rows/changedMeanwhile';
 import { t } from '@/shared/i18n';
 import { normalizeUserDecimal } from '@/shared/format/userDecimal';
 import { canonicalKey, type KeyPart, type KeyPartType } from '@/features/registries/keys/normalizeKey';
@@ -103,6 +104,14 @@ export function cellDisplay(row: RegistryRow | undefined, draft: RowDraft | unde
   }
   const stored = row?.values[field];
   return stored?.display ?? stored?.value ?? '';
+}
+
+/** The draft over the entry as it is stored now (F445): the next save goes with its version. `both` - what the save would write over. */
+export function rebase(draft: RowDraft, was: RegistryRow | undefined, now: RegistryRow): { readonly draft: RowDraft; readonly both: readonly string[] } {
+  const stored = (row: RegistryRow): Record<string, string | null> =>
+    Object.fromEntries(Object.entries(row.values).map(([field, value]) => [field, value.value]));
+  const { values, both } = keepTyped(was === undefined ? undefined : stored(was), draft.values, stored(now));
+  return { draft: { ...draft, baseVersion: now.version, values }, both };
 }
 
 /** Whether the draft has anything to save. */
