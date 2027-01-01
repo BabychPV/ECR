@@ -2,7 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { chooseSubmitPeriod, submitAndConfirm } from './submitPeriod';
 import { SlicePath, sliceBody } from './sliceWire';
 import { firstDataCell } from './gridCells';
-import { rowInClosedMonth } from './multiSheet';
+import { restoreYearEnd, rowInClosedMonth } from './multiSheet';
 
 /**
  * CELL-STYLE P1A: ознака «можна фарбувати» (`styleAccess` у зрізі) РІВНА рішенню запису `PATCH …/cell-styles` на
@@ -47,6 +47,8 @@ interface Slice {
 }
 
 test.describe('cellStyleCanStyleLive: ознака «можна фарбувати» = рішення запису (CELL-STYLE P1A)', () => {
+  test.afterEach(restoreYearEnd);
+
   // ⛔ Без стенда файл ПАДАЄ, а не пропускається (honesty-guard).
   test.beforeAll(() => {
     if (PeriodKey === '' || DocumentId === '') {

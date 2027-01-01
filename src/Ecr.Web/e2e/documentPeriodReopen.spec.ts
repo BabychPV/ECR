@@ -1,5 +1,5 @@
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
-import { createMultiSheetDocument, lockedMonthOf, signIn, yearWithLockedMonth } from './multiSheet';
+import { createMultiSheetDocument, lockedMonthOf, restoreYearEnd, signIn, yearWithLockedMonth } from './multiSheet';
 
 /**
  * Приймальна 08.11 (i) проти РЕАЛЬНОГО стенда (`tools/e2e-stand.ps1`, workflow `e2e-stand`, `-Grep "Doc reopen:"`):
@@ -31,7 +31,7 @@ async function ok<T>(response: APIResponse, what: string): Promise<T> {
 
 /** Два документи одного проєкту і закритий місяць цього проєкту. */
 async function twoDocumentsInClosedMonth(page: Page): Promise<{ first: number; second: number; periodKey: number }> {
-  const { documentId, periodKey: openKey } = await createMultiSheetDocument(page, 1, 1, undefined, yearWithLockedMonth());
+  const { documentId, periodKey: openKey } = await createMultiSheetDocument(page, 1, 1, undefined, await yearWithLockedMonth(page));
   const card = await ok<{ projectId: number }>(
     await page.request.get(`/api/v1/documents/${String(documentId)}?periodKey=${String(openKey)}`),
     'GET document',
@@ -53,6 +53,8 @@ async function twoDocumentsInClosedMonth(page: Page): Promise<{ first: number; s
 }
 
 test.describe('Doc reopen', () => {
+  test.afterEach(restoreYearEnd);
+
   test.describe.configure({ mode: 'serial', timeout: 300_000 });
 
   test('Doc reopen: a locked month opens for one document only, the other stays locked, and the audit has it', async ({ page }) => {

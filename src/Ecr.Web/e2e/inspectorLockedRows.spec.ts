@@ -1,5 +1,5 @@
 import { expect, test } from '@playwright/test';
-import { rowInClosedMonth, signIn } from './multiSheet';
+import { restoreYearEnd, rowInClosedMonth, signIn } from './multiSheet';
 
 /**
  * ✎ 12.11 (людина, doc 96 жовтень 2026, T3_00) проти РЕАЛЬНОГО стенда (`tools/e2e-stand.ps1`, workflow `e2e-stand` за
@@ -25,6 +25,8 @@ const MonthNames = [
 ];
 
 test.describe('Locked rows', () => {
+  test.afterEach(restoreYearEnd);
+
   test.describe.configure({ mode: 'serial', timeout: 300_000 });
 
   test('Locked rows: one sentence per row with the month name, click selects the row, reopen action for an allowed user', async ({ page }) => {

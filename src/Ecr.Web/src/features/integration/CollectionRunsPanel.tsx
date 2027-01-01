@@ -289,9 +289,10 @@ export function CollectionRunsPanel({ scope = Everything }: { readonly scope?: R
             render: (run) => (
               <>
                 <span className="ecr-src-nowrap">
-                  <ShortTime value={run.startedAt} time />
+                  <ShortTime value={run.startedAt} time={isThisYear(run.startedAt)} />
                 </span>
                 <span className="ecr-src-two" title={t('collectionRuns.duration')}>
+                  {isThisYear(run.startedAt) ? '' : `${formatDate(run.startedAt, { hour: '2-digit', minute: '2-digit' })} · `}
                   <VisuallyHidden>{t('collectionRuns.duration')}: </VisuallyHidden>
                   {formatDurationMs(run.durationMs)}
                 </span>

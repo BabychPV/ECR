@@ -96,10 +96,13 @@ test.describe('The number of the permits to renew', () => {
         data: { dataType: 'Lookup', isRequired: false, labelL10n: { en: 'Permit number' }, lookupRegistryDefId: registryId, ordinal: 0 },
       }), 'header field');
     await world.publish(version.base);
-    const { projectId, documentId, periodKey } = await world.document(version.versionId, true);
+    const { projectId, documentId, periodKey } = await world.document(version.versionId);
 
-    const inRow = await permit(api, typeCode, 'ROW', 20);
-    const inHeader = await permit(api, typeCode, 'HEAD', 10);
+    // A permit of a cell is valid on the last day of its month: in January that is the month of the document.
+    const today = new Date();
+    const january = today.getUTCMonth() === 0 ? 31 - today.getUTCDate() : 0;
+    const inHeader = await permit(api, typeCode, 'HEAD', Math.max(10, january));
+    const inRow = await permit(api, typeCode, 'ROW', Math.max(20, january));
     const later = await permit(api, typeCode, 'LATER', 60);
     ending = [inHeader, inRow];
 

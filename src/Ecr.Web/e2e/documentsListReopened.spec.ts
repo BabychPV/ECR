@@ -1,5 +1,5 @@
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
-import { addDocument, createMultiSheetDocument, lockedMonthOf, signIn, yearWithLockedMonth } from './multiSheet';
+import { addDocument, createMultiSheetDocument, lockedMonthOf, restoreYearEnd, signIn, yearWithLockedMonth } from './multiSheet';
 
 /**
  * ✎ 10.11 (слово людини через координатора): закритий місяць, відкритий для ОДНОГО документа, — у переліку документів.
@@ -29,6 +29,8 @@ async function businessKeyOf(page: Page, documentId: number, periodKey: number):
 }
 
 test.describe('Documents list reopened', () => {
+  test.afterEach(restoreYearEnd);
+
   test.describe.configure({ mode: 'serial', timeout: 300_000 });
 
   for (const scheme of ['light', 'dark'] as const) {
@@ -37,7 +39,7 @@ test.describe('Documents list reopened', () => {
     }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await signIn(page);
-      const a = await createMultiSheetDocument(page, 1, 1, undefined, yearWithLockedMonth());
+      const a = await createMultiSheetDocument(page, 1, 1, undefined, await yearWithLockedMonth(page));
       const bId = await addDocument(page, a);
       const month = await lockedMonthOf(page, a.projectId);
       const year = Math.trunc(month / 100);

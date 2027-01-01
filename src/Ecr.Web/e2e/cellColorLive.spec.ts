@@ -2,7 +2,7 @@ import { expect, test, type Browser, type Locator, type Page, type Response } fr
 import { chooseSubmitPeriod, submitAndConfirm } from './submitPeriod';
 import { SlicePath, sliceBody } from './sliceWire';
 import { firstDataCell } from './gridCells';
-import { rowInClosedMonth } from './multiSheet';
+import { restoreYearEnd, rowInClosedMonth } from './multiSheet';
 
 /**
  * CELL-STYLE L4: колір комірки «як в Excel» проти РЕАЛЬНОГО сервера стенда (`tools/e2e-stand.ps1`, workflow
@@ -50,6 +50,8 @@ interface SliceRef {
 const touched: SliceRef[] = [];
 
 test.describe('cellColor: колір комірки на реальному стенді (CELL-STYLE L4)', () => {
+  test.afterEach(restoreYearEnd);
+
   // ⛔ Без стенда файл ПАДАЄ, а не пропускається (honesty-guard: пропуск червонить Evidence; те саме робить
   // `globalSetup.ts` для всього набору). Стенд: `tools/e2e-stand.ps1`.
   test.beforeAll(() => {

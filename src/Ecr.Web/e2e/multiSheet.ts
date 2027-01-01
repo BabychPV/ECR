@@ -1,4 +1,4 @@
-import { expect, type APIResponse, type Page } from '@playwright/test';
+import { expect, type Browser, type APIResponse, type Page } from '@playwright/test';
 
 /**
  * Спільні фікстури для e2e «нижній рядок під таблицею» (ui-sheet-bottom): вхід оператора і документ із кількома
@@ -52,12 +52,46 @@ export interface MultiSheetDocument {
   readonly sheetDefIds: readonly number[];
 }
 
+const WindowSettings = '/api/v1/settings/project-window';
+
+/** January is locked in the middle of March; until then only last year has locked months. */
+const isBeforeFirstLock = (): boolean => {
+  const today = new Date();
+
+  return today.getUTCMonth() < 2 || (today.getUTCMonth() === 2 && today.getUTCDate() < 20);
+};
+
+async function letYearEndOpenMonths(page: Page, yearEndAutoReopen: boolean): Promise<void> {
+  const { offsetDays } = await ok<{ offsetDays: number }>(await page.request.get(WindowSettings), 'settings of the project window');
+  await ok(
+    await page.request.put(WindowSettings, { data: { offsetDays, yearEndAutoReopen, reason: 'e2e: a locked month of last year' } }),
+    'settings of the project window saved',
+  );
+}
+
 /**
- * A year that has a locked month on any day: January is locked in the middle of March, and last year is held open until the end of March, so until
- * then it is the year before last.
+ * A year whose project has a locked month that may be opened again. Until the middle of March it is last year, and the end of the year must not
+ * hold its months open: the test gives the setting back with `restoreYearEnd`.
  */
-export function yearWithLockedMonth(today = new Date()): number {
-  return today.getUTCMonth() < 3 ? today.getUTCFullYear() - 2 : today.getUTCFullYear();
+export async function yearWithLockedMonth(page: Page): Promise<number> {
+  const year = new Date().getUTCFullYear();
+  if (!isBeforeFirstLock()) return year;
+  await letYearEndOpenMonths(page, false);
+
+  return year - 1;
+}
+
+/** For `test.afterEach` of whoever uses `yearWithLockedMonth` or `rowInClosedMonth`. */
+export async function restoreYearEnd({ browser }: { browser: Browser }): Promise<void> {
+  if (!isBeforeFirstLock()) return;
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await signIn(page);
+    await letYearEndOpenMonths(page, true);
+  } finally {
+    await context.close();
+  }
 }
 
 /** The first locked month of a project. */
@@ -180,7 +214,7 @@ export async function createMultiSheetDocument(
 
 /** A document with a row in a locked month: the month is opened for it, the row is written, the month is locked again. */
 export async function rowInClosedMonth(page: Page): Promise<{ documentId: number; periodKey: number; rowKey: string }> {
-  const { documentId, projectId } = await createMultiSheetDocument(page, 1, 1, undefined, yearWithLockedMonth());
+  const { documentId, projectId } = await createMultiSheetDocument(page, 1, 1, undefined, await yearWithLockedMonth(page));
   const periodKey = await lockedMonthOf(page, projectId);
 
   // Місяць — тимчасово відкритий лише для цього документа: рядок і значення в ньому.

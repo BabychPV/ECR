@@ -2,7 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { chooseSubmitPeriod, submitAndConfirm } from './submitPeriod';
 import { SlicePath, sliceBody } from './sliceWire';
 import { firstDataCell } from './gridCells';
-import { rowInClosedMonth } from './multiSheet';
+import { restoreYearEnd, rowInClosedMonth } from './multiSheet';
 
 /**
  * CELL-STYLE «область»: фарбування рядка/таблиці ОДНИМ запитом (`PATCH …/cell-styles` із `scope`) проти РЕАЛЬНОГО
@@ -54,6 +54,8 @@ interface ScopeResponse {
 let patchCount = 0;
 
 test.describe('cellColorScopeLive: фарбування області одним запитом на реальному стенді', () => {
+  test.afterEach(restoreYearEnd);
+
   // ⛔ Без стенда файл ПАДАЄ, а не пропускається (honesty-guard).
   test.beforeAll(() => {
     if (PeriodKey === '' || DocumentId === '') {
