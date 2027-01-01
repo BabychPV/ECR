@@ -68,8 +68,15 @@ public sealed class UiStringMailKeyCanonicalTests(SqlServerFixture sql)
 
         try
         {
-            // Доказ механізму: база СПРАВДІ зіставляє написання зі справжнім ключем.
-            Assert.Equal(real, await store.FindKeyAsync(spelled, CancellationToken.None));
+            // F434: whether these two letters weigh nothing depends on the collation the database was created with. Asked of the
+            // column itself; for every other spelling the answer must be yes under any collation the product supports.
+            var sameKey = variant is not ("greekHeta" or "arabicLetter")
+                || await db.Database.SqlQuery<int>(
+                        $"SELECT COUNT(*) AS Value FROM sys_ecr.UiString WHERE [Key] = {real} AND [Key] = {spelled}")
+                    .SingleAsync() == 1;
+
+            // Доказ механізму: база СПРАВДІ зіставляє написання зі справжнім ключем (або сама їх розрізняє).
+            Assert.Equal(sameKey ? real : null, await store.FindKeyAsync(spelled, CancellationToken.None));
 
             var access = Substitute.For<IAccessDecisionService>();
             access.BuildProfileAsync(Editor, Arg.Any<CancellationToken>())
@@ -81,8 +88,17 @@ public sealed class UiStringMailKeyCanonicalTests(SqlServerFixture sql)
             var handler = new SetUiStringHandler(
                 store, access, Substitute.For<IUnitOfWork>(), Substitute.For<IAuditWriter>(), user, clock);
 
-            await Assert.ThrowsAsync<AccessDeniedException>(() => handler.HandleAsync(
-                spelled, "en", "evil http://phish.example", (byte)UiStringScope.Private, CancellationToken.None));
+            Task Change() => handler.HandleAsync(
+                spelled, "en", "evil http://phish.example", (byte)UiStringScope.Private, CancellationToken.None);
+            if (sameKey)
+            {
+                await Assert.ThrowsAsync<AccessDeniedException>(Change);
+            }
+            else
+            {
+                // Another key for this database: what it answers is not the subject, the text of the email below is.
+                await Record.ExceptionAsync(Change);
+            }
 
             var catalog = await store.GetAsync("en", CancellationToken.None);
             Assert.Equal("original", catalog.Strings[real]);
@@ -90,7 +106,7 @@ public sealed class UiStringMailKeyCanonicalTests(SqlServerFixture sql)
         finally
         {
             // Власний ключ тесту прибираємо: посіяних рядків це не торкається.
-            await db.Database.ExecuteSqlRawAsync("DELETE FROM sys_ecr.UiString WHERE [Key] = {0}", real);
+            await db.Database.ExecuteSqlRawAsync("DELETE FROM sys_ecr.UiString WHERE [Key] IN ({0}, {1})", real, spelled);
         }
     }
 }

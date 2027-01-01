@@ -952,7 +952,7 @@ public sealed partial class OwnerModeApiTests(SqlServerFixture sql) : IAsyncLife
 
     /// <summary>P-1201-LIMITS: доба строку ролі — місцева доба проєкту сценарію (Asia/Atyrau), а не UTC.</summary>
     private static DateOnly SiteToday()
-        => DateOnly.FromDateTime(TimeZoneInfo.ConvertTimeFromUtc(DateTime.UtcNow, TimeZoneInfo.FindSystemTimeZoneById("Asia/Atyrau")));
+        => SiteDay.Today();
 
     private static string Num(long value) => value.ToString(CultureInfo.InvariantCulture);
 
