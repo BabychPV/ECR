@@ -31,7 +31,7 @@ namespace Ecr.Application.Tests.Calculations;
 /// <remarks>
 /// Мутаційні докази (виміряно 2026-09-30, кожен окремо, потім відкочено):
 /// <list type="bullet">
-/// <item>прибрати виклик <c>MethodologyRegistryChecks.RequireValidReferences</c> з
+/// <item>прибрати виклик <c>MethodologyRegistryChecks.FindInvalidReferences</c> з
 /// <c>PublishMethodologyHandler</c> — червоні 7: усі відмови 15–19 і попередження 21а;</item>
 /// <item>у <c>MethodologyRegistryChecks.FormulaRegistries</c> не додавати формулу за
 /// <c>REGFIND</c> — червоні 4: <c>Описка_в_полі_REGFIELD_від_формули_запису_422_з_позицією</c>,
@@ -240,6 +240,50 @@ public sealed partial class MethodologyRegistryPublishTests
         Assert.Equal("ECR-TMPL-4222", error.ErrorCode);
         Assert.Equal("expr.entryRefMisuse", error.Details!["messageKey"]);
         Assert.Equal("MU", error.Details["formula"]);
+    }
+
+    /// <summary>F426: the text of each refusal depends on whether the publisher may see the registry; the place is always told.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    [InlineData("MU", "REGSUM('GAS_COMPOSITION', ROW.CASE = !CASE, ROW.COMPONENT.WM) / 100", "expr.registryFieldUnknown", "COMPONENT", null)]
+    [InlineData("MU", "REGSUM('GAS_COMPOSITION', ROW.CASE = !CASE, ROW.MOL_PCT.X) / 100", "expr.registryFieldNotLookup", "GAS_COMPOSITION", null)]
+    [InlineData("CASE", "REGFIND('STREAM_CASE', @Stream)", "expr.registryKeyArity", "STREAM_CASE", "CASE_NAME")]
+    [InlineData("CASE", "REGFIND('STREAM_CASE', @Stream, 5)", "expr.registryKeyPartType", "STREAM_CASE", "CASE_NAME")]
+    [InlineData("CASE", "REGFIND('STREAM_CASE', 5, 'A')", "expr.registryKeyPartType", "STREAM_CASE", "STREAM")]
+    [InlineData("MU", "!CASE * 2", "expr.entryRefMisuse", "STREAM_CASE", null)]
+    public async Task F426_text_of_a_refused_reference(string formula, string expression, string key, string registry, string? keyField)
+    {
+        Formulas(Hse301((formula, expression)));
+
+        var full = await Assert.ThrowsAsync<BusinessRuleException>(Publish);
+        _access.BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Profile(seesRegistries: false));
+        var shorter = await Assert.ThrowsAsync<BusinessRuleException>(Publish);
+
+        Assert.Equal(key, full.Details!["messageKey"]);
+        Assert.Equal(registry, full.Details["registry"]);
+        Assert.Equal(key + "Hidden", shorter.Details!["messageKey"]);
+        Assert.Equal(formula, shorter.Details["formula"]);
+        Assert.Equal(full.Details["position"], shorter.Details["position"]);
+        var told = shorter.Message + System.Text.Json.JsonSerializer.Serialize(shorter.Details);
+        Assert.DoesNotContain(registry, told, StringComparison.Ordinal);
+        if (keyField is not null)
+        {
+            Assert.DoesNotContain(keyField, told, StringComparison.Ordinal);
+        }
+    }
+
+    /// <summary>F426: a code that is written in the formula and does not exist is told to everybody: it is a slip of the pen.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    public async Task F426_a_written_code_that_does_not_exist_is_told()
+    {
+        _access.BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(Profile(seesRegistries: false));
+        Formulas([Formula(1, "MU", "REGSUM('GAS_COMPOSITON', ROW.MOL_PCT > 0, ROW.MOL_PCT) / 100")]);
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(Publish);
+
+        Assert.Equal("expr.registryUnknown", error.Details!["messageKey"]);
+        Assert.Equal("GAS_COMPOSITON", error.Details["registry"]);
     }
 
     /// <summary>Перелік — усі описки версії, а не перша.</summary>
@@ -866,13 +910,13 @@ public sealed partial class MethodologyRegistryPublishTests
     private static void SetId(Entity<int> entity, int id)
         => typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(entity, id);
 
-    private static AccessProfile Profile(bool viewsRegistries = false) => new()
+    private static AccessProfile Profile(bool seesRegistries = true) => new()
     {
         OwnerScopedProjectIds = new HashSet<int>(),
         CacheKey = "p",
         UserId = Reviewer,
         SecurityStamp = "s",
-        Permissions = viewsRegistries
+        Permissions = seesRegistries
             ? new HashSet<string>(StringComparer.Ordinal) { "Calculation.Publish", "Registry.View" }
             : new HashSet<string>(StringComparer.Ordinal) { "Calculation.Publish" },
         Grants = new Dictionary<string, GrantLevel>(),

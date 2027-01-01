@@ -108,6 +108,33 @@ public sealed class RegistryCompositionTests
         Assert.Equal("STREAM → GAS_COMPOSITION → STREAM_CASE → STREAM", error.Details["chain"]);
     }
 
+    /// <summary>F228: the text of the refusal leaves a gap where the chain goes through a registry the person may not see.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    public async Task F228_text_of_a_refused_chain()
+    {
+        var stream = Registry("STREAM", StreamId);
+        var @case = Registry("STREAM_CASE", CaseId);
+        var composition = Registry("GAS_COMPOSITION", CompositionId);
+        Compose(@case, 321, "STREAM", StreamId);
+        Compose(composition, 331, "CASE", CaseId);
+        Compose(stream, 311, "PART_OF", CompositionId);
+        Known(stream, @case, composition);
+        _access.BuildProfileAsync(9, Arg.Any<CancellationToken>()).Returns(new AccessBuilder { UserId = 9 }
+            .Permission("Registry.View")
+            .Permission("Registry.EditDefinition")
+            .Permission("Registry.Publish")
+            .Deny(ResourceKind.Registry, CaseId)
+            .Build());
+
+        var error = await Assert.ThrowsAsync<BusinessRuleException>(
+            () => Saves().HandleAsync("STREAM", Request(stream), default, "\"1\""));
+
+        Assert.Equal("err.ECR-REG-0422.compositionCycleHidden", error.Details!["messageKey"]);
+        Assert.Equal("STREAM → GAS_COMPOSITION → … → STREAM", error.Details["chain"]);
+        Assert.DoesNotContain("STREAM_CASE", error.Message, StringComparison.Ordinal);
+    }
+
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]
     [Trait("Requirement", "ФВ-8.16")]

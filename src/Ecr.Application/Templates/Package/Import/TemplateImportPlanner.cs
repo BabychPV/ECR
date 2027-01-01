@@ -105,10 +105,11 @@ public static class TemplateImportPlanner
         var (bindingCount, bindingsByMethodology) = TemplateImportBindingPlan.Check(package, state, blockers, warnings);
 
         // ── Залежності ──────────────────────────────────────────────────────────
+        inaccessible ??= TemplateImportInaccessible.None;
         var needs = Needs.Of(package);
-        var permits = new PermitContext(package, state, needs);
+        var permits = new PermitContext(package, state, needs, inaccessible.Registries);
         var registries = package.Dependencies.Registries
-            .Select(r => Registry(r, state.Registries.FirstOrDefault(e => Same(e.Code, r.Code)), needs))
+            .Select(r => Registry(r, state.Registries.FirstOrDefault(e => Same(e.Code, r.Code)), needs, inaccessible.Registries))
             .Select(r => permits.Owned.TryGetValue(r.Code, out var owner) ? r with { OwnedBy = owner } : permits.RefersToMissingOwned(r))
             .ToList();
         var permitTypes = package.Dependencies.PermitTypes
@@ -120,7 +121,6 @@ public static class TemplateImportPlanner
 
         // ⛔ Наявна залежність, яку викликачу читати заборонено: жодного порівняння з пакетом (воно розкрило б вміст) —
         // лише статус `inaccessible`. Заміна ДО перевірки записів і згод, щоб ні вони, ні їхні попередження нічого не розкрили.
-        inaccessible ??= TemplateImportInaccessible.None;
         registries = [.. registries.Select(r => inaccessible.Registries.Contains(r.Code) ? Inaccessible(r) with { OwnedBy = r.OwnedBy } : r)];
         permitTypes = [.. permitTypes.Select(t => inaccessible.PermitTypes.Contains(t.Code) ? Inaccessible(t) : t)];
         permitGroups = [.. permitGroups.Select(g => inaccessible.PermitGroups.Contains(g.Code) ? Inaccessible(g) : g)];
@@ -522,8 +522,24 @@ public static class TemplateImportPlanner
         => new(plan.Code, InaccessibleStatus, plan.Required, plan.RequiredBy, null, [], [], 0,
             TemplateImportMessages.Reason("dependencyInaccessible", "залежність недоступна для читання"));
 
+    /// <summary>
+    /// Registries that only the database names: a field there refers to another registry than in the package. The report of such a
+    /// difference names them, so the person's right to see them is asked first.
+    /// </summary>
+    /// <param name="package">Package.</param>
+    /// <param name="state">State of the database.</param>
+    internal static IEnumerable<string> RegistriesReferredElsewhere(TemplatePackageDto package, TemplateImportState state)
+        => package.Dependencies.Registries
+            .SelectMany(r => (state.Registries.FirstOrDefault(e => Same(e.Code, r.Code))?.Fields ?? [])
+                .Where(other => other.RefRegistry is not null
+                                && r.Fields.Any(f => string.Equals(f.Code, other.Code, StringComparison.Ordinal)
+                                                     && f.DataType == other.DataType && !Same(f.RefRegistry, other.RefRegistry))))
+            .Select(f => f.RefRegistry!)
+            .Where(code => !state.Registries.Any(e => Same(e.Code, code)))
+            .Distinct(StringComparer.OrdinalIgnoreCase);
+
     private static TemplateImportDependencyDto Registry(
-        TemplatePackageRegistryDto package, TemplatePackageRegistryDto? existing, Needs needs)
+        TemplatePackageRegistryDto package, TemplatePackageRegistryDto? existing, Needs needs, IReadOnlySet<string> unseen)
     {
         var requiredBy = needs.RegistryBy.TryGetValue(package.Code, out var by) ? by : [];
         var requiredEntries = needs.Entries.TryGetValue(package.Code, out var e) ? e : [];
@@ -588,6 +604,13 @@ public static class TemplateImportPlanner
                 incompatible.Add(TemplateImportMessages.Reason(
                     "registryFieldTypeDiffers", $"поле {field.Code}: тип {other.DataType} ≠ {field.DataType}",
                     ("field", field.Code), ("existing", other.DataType.ToString()), ("package", field.DataType.ToString())));
+            }
+            else if (!Same(field.RefRegistry, other.RefRegistry) && other.RefRegistry is { } hidden && unseen.Contains(hidden))
+            {
+                incompatible.Add(TemplateImportMessages.Reason(
+                    "registryFieldRefDiffersHidden",
+                    $"field {field.Code}: refers to another registry in the database than in the package ({field.RefRegistry ?? "—"})",
+                    ("field", field.Code), ("package", field.RefRegistry ?? "—")));
             }
             else if (!string.Equals(field.RefRegistry, other.RefRegistry, StringComparison.OrdinalIgnoreCase))
             {
@@ -763,8 +786,9 @@ public static class TemplateImportPlanner
     {
         private readonly Dictionary<string, int> _units = new(StringComparer.OrdinalIgnoreCase);
 
-        public PermitContext(TemplatePackageDto package, TemplateImportState state, Needs needs)
+        public PermitContext(TemplatePackageDto package, TemplateImportState state, Needs needs, IReadOnlySet<string> unseen)
         {
+            Unseen = unseen;
             Owned = TemplateImportPermits.Ownership(package);
             PackageRegistries = package.Dependencies.Registries
                 .GroupBy(r => r.Code, StringComparer.OrdinalIgnoreCase)
@@ -785,6 +809,9 @@ public static class TemplateImportPlanner
                 .OfType<string>()
                 .ToHashSet(StringComparer.OrdinalIgnoreCase);
         }
+
+        /// <summary>Registries the person may not read: their codes and entries stay out of the reasons.</summary>
+        public IReadOnlySet<string> Unseen { get; }
 
         public Dictionary<string, string> Owned { get; }
 
@@ -924,9 +951,14 @@ public static class TemplateImportPlanner
         {
             if (existingTables.TryGetValue(table.Code, out var other) && !Same(table.Registry, other.Registry))
             {
-                incompatible.Add(TemplateImportMessages.Reason(
-                    "permitRegistryCodeMismatch", $"таблиця {table.Code} — реєстр {other.Registry} ≠ {table.Registry}",
-                    ("where", "table:" + table.Code), ("actual", table.Registry), ("expected", other.Registry)));
+                incompatible.Add(context.Unseen.Contains(other.Registry)
+                    ? TemplateImportMessages.Reason(
+                        "permitRegistryCodeMismatchHidden",
+                        $"table {table.Code}: registry {table.Registry} of the package is not the registry of this table in the database",
+                        ("where", "table:" + table.Code), ("actual", table.Registry))
+                    : TemplateImportMessages.Reason(
+                        "permitRegistryCodeMismatch", $"таблиця {table.Code} — реєстр {other.Registry} ≠ {table.Registry}",
+                        ("where", "table:" + table.Code), ("actual", table.Registry), ("expected", other.Registry)));
             }
         }
 
@@ -1028,6 +1060,12 @@ public static class TemplateImportPlanner
 
             if (existingType && context.StateRegistries.TryGetValue(field.ListRegistry!, out var have))
             {
+                if (context.Unseen.Contains(field.ListRegistry!))
+                {
+                    yield return TemplateImportMessages.Reason("dependencyInaccessible", "залежність недоступна для читання");
+                    continue;
+                }
+
                 var missing = wanted.Where(code => !have.Entries.Any(e => Same(e.Code, code))).Order(StringComparer.Ordinal).ToList();
                 if (missing.Count > 0)
                 {

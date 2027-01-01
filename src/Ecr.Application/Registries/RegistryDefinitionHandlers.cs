@@ -700,7 +700,7 @@ public sealed class SaveRegistryDefinitionHandler(
         if (definition.Fields.Any(f => f.RelationKind == RegistryRelationKind.Composition))
         {
             graph ??= await registries.ListDefinitionsAsync(ct).ConfigureAwait(false);
-            RegistryCompositionRules.Validate(definition, graph);
+            RegistryCompositionRules.Validate(definition, graph, RegistrySight.Of(profile));
         }
 
         var keyPlan = ApplyKeys(definition, existingKeys, dto.Keys);
@@ -1847,11 +1847,13 @@ public static class RegistryCompositionRules
     /// Усі довідники (збережені); збережена копія <paramref name="definition"/> заміщується
     /// версією з пам'яті.
     /// </param>
+    /// <param name="sees">Whether the text of the refusal may name the registry with this id.</param>
     /// <exception cref="BusinessRuleException"><c>ECR-REG-0422</c>, ключі <c>composition*</c>.</exception>
-    public static void Validate(RegistryDef definition, IReadOnlyList<RegistryDef> registries)
+    public static void Validate(RegistryDef definition, IReadOnlyList<RegistryDef> registries, Func<int, bool> sees)
     {
         ArgumentNullException.ThrowIfNull(definition);
         ArgumentNullException.ThrowIfNull(registries);
+        ArgumentNullException.ThrowIfNull(sees);
 
         var compositions = Compositions(definition).ToList();
         if (compositions.Count == 0)
@@ -1917,14 +1919,16 @@ public static class RegistryCompositionRules
                 });
         }
 
-        if (FindCycle(definition, registries) is { } chain)
+        if (FindCycle(definition, registries) is { } cycle)
         {
+            var gap = cycle.Exists(r => r.Id != definition.Id && !sees(r.Id));
+            var chain = string.Join(" → ", cycle.Select(r => r.Id == definition.Id || sees(r.Id) ? r.Code : "…"));
             throw new BusinessRuleException(
                 "ECR-REG-0422",
                 $"Композиція замикається в коло: {chain}. Довідник не може бути частиною самого себе, навіть через інші.",
                 new Dictionary<string, object?>
                 {
-                    ["messageKey"] = "err.ECR-REG-0422.compositionCycle",
+                    ["messageKey"] = gap ? "err.ECR-REG-0422.compositionCycleHidden" : "err.ECR-REG-0422.compositionCycle",
                     ["chain"] = chain,
                 });
         }
@@ -1934,12 +1938,12 @@ public static class RegistryCompositionRules
     /// Коло композиції, що проходить через <paramref name="definition"/>: пошук у глибину по
     /// ребрах «дитина → батько»; <c>null</c> — кола немає.
     /// </summary>
-    /// <returns>Ланцюжок кодів <c>A → B → A</c>.</returns>
+    /// <returns>Ланцюжок <c>A → B → A</c>.</returns>
     /// <remarks>
     /// ⚠ Шукається лише коло, що проходить через цей опис: саме його може додати правка. Коло
     /// між іншими довідниками (дані повз опис) обхід пропускає, а не зациклюється.
     /// </remarks>
-    private static string? FindCycle(RegistryDef definition, IReadOnlyList<RegistryDef> registries)
+    private static List<RegistryDef>? FindCycle(RegistryDef definition, IReadOnlyList<RegistryDef> registries)
     {
         var byId = new Dictionary<int, RegistryDef>();
         foreach (var registry in registries)
@@ -1950,9 +1954,9 @@ public static class RegistryCompositionRules
         byId[definition.Id] = definition;
 
         var visited = new HashSet<int>();
-        var path = new List<string> { definition.Code };
+        var path = new List<RegistryDef> { definition };
 
-        string? Walk(RegistryDef node)
+        List<RegistryDef>? Walk(RegistryDef node)
         {
             foreach (var edge in Compositions(node))
             {
@@ -1963,7 +1967,7 @@ public static class RegistryCompositionRules
 
                 if (parentId == definition.Id)
                 {
-                    return string.Join(" → ", path.Append(definition.Code));
+                    return [.. path, definition];
                 }
 
                 if (!visited.Add(parentId) || !byId.TryGetValue(parentId, out var parent))
@@ -1971,7 +1975,7 @@ public static class RegistryCompositionRules
                     continue;
                 }
 
-                path.Add(parent.Code);
+                path.Add(parent);
                 if (Walk(parent) is { } found)
                 {
                     return found;
