@@ -377,11 +377,13 @@ public sealed partial class SourceCascadePendingGate(
         + "\nUNION ALL\n"
         + SourceChangePart("UX_JobProgress_Target_Running", "q.[State] = 'Running' AND q.TargetKey IS NOT NULL")
         + "\nUNION ALL\n"
-        // Дзеркало Quartz: живі рядки без цілі й лейна — пошук за (State, UpdatedAt). Only with the in-memory queue: it opens every live job.
+        // Дзеркало Quartz: живі рядки без цілі й лейна — пошук за (State, UpdatedAt). Only with the in-memory queue. The id begins with
+        // the target and is in the index: the jobs of others are left out before their rows are opened (F431).
         + (inMemory
             ? SourceChangePart(
                 "IX_JobProgress_State_UpdatedAt",
-                "q.[State] IN ('Queued', 'Running') AND q.TargetKey IS NULL AND q.Lane IS NULL AND e.Tk IS NOT NULL", inMemory: true) + "\nUNION ALL\n"
+                $"q.[State] IN ('Queued', 'Running') AND (q.JobId LIKE N'{SourceChangeLike}' OR q.JobId LIKE N'{DirectChangeLike}')"
+                + " AND q.TargetKey IS NULL AND q.Lane IS NULL AND e.Tk IS NOT NULL", inMemory: true) + "\nUNION ALL\n"
             : "")
         + AnyDocumentJobSql(inMemory)
 
