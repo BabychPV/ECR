@@ -1,5 +1,5 @@
-import { expect, test, type APIResponse, type Page } from '@playwright/test';
-import { createMultiSheetDocument, signIn } from './multiSheet';
+import { expect, test } from '@playwright/test';
+import { rowInClosedMonth, signIn } from './multiSheet';
 
 /**
  * ✎ 12.11 (людина, doc 96 жовтень 2026, T3_00) проти РЕАЛЬНОГО стенда (`tools/e2e-stand.ps1`, workflow `e2e-stand` за
@@ -20,79 +20,9 @@ import { createMultiSheetDocument, signIn } from './multiSheet';
  * ⚠ Написано без локального прогону (правило «e2e — на CI»): перший живий прогін — CI.
  */
 
-interface CalendarPeriod {
-  periodKey: number;
-  state: string;
-}
-
-interface SliceRow {
-  rowKey: string;
-  rowVersion: string;
-}
-
 const MonthNames = [
   'January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December',
 ];
-
-async function ok<T>(response: APIResponse, what: string): Promise<T> {
-  const body = await response.text();
-  expect(response.status(), `${what}: ${String(response.status())} ${body.slice(0, 1500)}`).toBeLessThan(300);
-
-  return (body.length > 0 ? JSON.parse(body) : {}) as T;
-}
-
-/** Документ із рядком у закритому місяці. */
-async function rowInClosedMonth(page: Page): Promise<{ documentId: number; periodKey: number; rowKey: string }> {
-  const { documentId, projectId } = await createMultiSheetDocument(page, 1, 1);
-  const calendar = await ok<{ periods: CalendarPeriod[] }>(
-    await page.request.get(`/api/v1/projects/${String(projectId)}/periods`),
-    'календар проєкту',
-  );
-  const closed = calendar.periods.find((period) => period.state === 'Closed');
-  expect(closed, 'у проєкту поточного року немає закритого місяця (січень мав бути закритий)').toBeDefined();
-  const periodKey = closed?.periodKey ?? 0;
-
-  // Місяць — тимчасово відкритий лише для цього документа: рядок і значення в ньому.
-  await ok(
-    await page.request.post(`/api/v1/documents/${String(documentId)}/period-reopen`, {
-      data: { periodKey, reason: 'e2e locked rows: arrange a row in a locked month', openUntil: null },
-    }),
-    'тимчасове відкриття місяця',
-  );
-  const tables = await ok<{ tableInstanceId: number }[]>(
-    await page.request.get(`/api/v1/documents/${String(documentId)}/tables?periodKey=${String(periodKey)}`),
-    'таблиці документа',
-  );
-  const tableInstanceId = tables[0]?.tableInstanceId ?? 0;
-  await ok(
-    await page.request.post(`/api/v1/documents/${String(documentId)}/rows`, { data: { tableInstanceId, rowKey: null } }),
-    'рядок',
-  );
-  const slice = await ok<{ rows: SliceRow[] }>(
-    await page.request.get(`/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}`),
-    'зріз',
-  );
-  const row = slice.rows[0];
-  expect(row, 'рядок не з’явився у зрізі').toBeDefined();
-  await ok(
-    await page.request.patch(`/api/v1/documents/${String(documentId)}/cells`, {
-      data: {
-        tableInstanceId,
-        periodKey,
-        origin: 'UserEdit',
-        rows: [{ rowKey: row?.rowKey ?? '', baseVersion: row?.rowVersion ?? '', cells: [{ columnCode: 'C1', value: 'e2e', isEmpty: false }] }],
-      },
-    }),
-    'значення рядка',
-  );
-  // Виняток закрито — місяць знову закритий, рядок у ньому лишається.
-  await ok(
-    await page.request.delete(`/api/v1/documents/${String(documentId)}/period-reopen?periodKey=${String(periodKey)}`),
-    'закриття винятку',
-  );
-
-  return { documentId, periodKey, rowKey: row?.rowKey ?? '' };
-}
 
 test.describe('Locked rows', () => {
   test.describe.configure({ mode: 'serial', timeout: 300_000 });

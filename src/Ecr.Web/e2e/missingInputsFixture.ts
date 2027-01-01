@@ -181,7 +181,8 @@ export async function arrange(page: Page, editor: APIRequestContext, secondInput
         timeZoneId: 'UTC',
         templateVersionId: version.versionId,
         periodPolicyId: policy?.id,
-        year: new Date().getUTCFullYear(),
+        // January has one open month, and two are needed; last year is held open until the end of March.
+        year: new Date().getUTCMonth() === 0 ? new Date().getUTCFullYear() - 1 : new Date().getUTCFullYear(),
       },
     }),
     'проєкт',

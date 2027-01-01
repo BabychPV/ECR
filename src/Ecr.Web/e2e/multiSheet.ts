@@ -52,6 +52,26 @@ export interface MultiSheetDocument {
   readonly sheetDefIds: readonly number[];
 }
 
+/**
+ * A year that has a locked month on any day: January is locked in the middle of March, and last year is held open until the end of March, so until
+ * then it is the year before last.
+ */
+export function yearWithLockedMonth(today = new Date()): number {
+  return today.getUTCMonth() < 3 ? today.getUTCFullYear() - 2 : today.getUTCFullYear();
+}
+
+/** The first locked month of a project. */
+export async function lockedMonthOf(page: Page, projectId: number): Promise<number> {
+  const { periods } = await ok<{ periods: { periodKey: number; state: string }[] }>(
+    await page.request.get(`/api/v1/projects/${String(projectId)}/periods`),
+    'calendar of the project',
+  );
+  const locked = periods.find((period) => period.state === 'Closed');
+  expect(locked, 'the project has no locked month').toBeDefined();
+
+  return locked?.periodKey ?? 0;
+}
+
 /** ✎ 10.11: ще один документ того самого проєкту й версії (для порівняння двох рядків переліку). */
 export async function addDocument(page: Page, from: MultiSheetDocument): Promise<number> {
   const document = await ok<{ documentId: number }>(
@@ -70,6 +90,7 @@ export async function createMultiSheetDocument(
   sheetCount: number,
   wideColumns: number,
   documentName?: string,
+  year: number = new Date().getUTCFullYear(),
 ): Promise<MultiSheetDocument> {
   const stamp = String(Date.now());
   const template = await ok<{ templateId: number }>(
@@ -122,7 +143,7 @@ export async function createMultiSheetDocument(
         timeZoneId: 'UTC',
         templateVersionId: version.versionId,
         periodPolicyId: policy?.id,
-        year: new Date().getUTCFullYear(),
+        year,
       },
     }),
     'проєкт',
@@ -155,4 +176,51 @@ export async function createMultiSheetDocument(
     templateVersionId: version.versionId,
     sheetDefIds: structure.sheets.map((sheet) => sheet.id),
   };
+}
+
+/** A document with a row in a locked month: the month is opened for it, the row is written, the month is locked again. */
+export async function rowInClosedMonth(page: Page): Promise<{ documentId: number; periodKey: number; rowKey: string }> {
+  const { documentId, projectId } = await createMultiSheetDocument(page, 1, 1, undefined, yearWithLockedMonth());
+  const periodKey = await lockedMonthOf(page, projectId);
+
+  // Місяць — тимчасово відкритий лише для цього документа: рядок і значення в ньому.
+  await ok(
+    await page.request.post(`/api/v1/documents/${String(documentId)}/period-reopen`, {
+      data: { periodKey, reason: 'e2e locked rows: arrange a row in a locked month', openUntil: null },
+    }),
+    'тимчасове відкриття місяця',
+  );
+  const tables = await ok<{ tableInstanceId: number }[]>(
+    await page.request.get(`/api/v1/documents/${String(documentId)}/tables?periodKey=${String(periodKey)}`),
+    'таблиці документа',
+  );
+  const tableInstanceId = tables[0]?.tableInstanceId ?? 0;
+  await ok(
+    await page.request.post(`/api/v1/documents/${String(documentId)}/rows`, { data: { tableInstanceId, rowKey: null } }),
+    'рядок',
+  );
+  const slice = await ok<{ rows: { rowKey: string; rowVersion: string }[] }>(
+    await page.request.get(`/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}`),
+    'зріз',
+  );
+  const row = slice.rows[0];
+  expect(row, 'рядок не з’явився у зрізі').toBeDefined();
+  await ok(
+    await page.request.patch(`/api/v1/documents/${String(documentId)}/cells`, {
+      data: {
+        tableInstanceId,
+        periodKey,
+        origin: 'UserEdit',
+        rows: [{ rowKey: row?.rowKey ?? '', baseVersion: row?.rowVersion ?? '', cells: [{ columnCode: 'C1', value: 'e2e', isEmpty: false }] }],
+      },
+    }),
+    'значення рядка',
+  );
+  // Виняток закрито — місяць знову закритий, рядок у ньому лишається.
+  await ok(
+    await page.request.delete(`/api/v1/documents/${String(documentId)}/period-reopen?periodKey=${String(periodKey)}`),
+    'закриття винятку',
+  );
+
+  return { documentId, periodKey, rowKey: row?.rowKey ?? '' };
 }

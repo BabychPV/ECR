@@ -96,7 +96,7 @@ test.describe('The number of the permits to renew', () => {
         data: { dataType: 'Lookup', isRequired: false, labelL10n: { en: 'Permit number' }, lookupRegistryDefId: registryId, ordinal: 0 },
       }), 'header field');
     await world.publish(version.base);
-    const { projectId, documentId, periodKey } = await world.document(version.versionId);
+    const { projectId, documentId, periodKey } = await world.document(version.versionId, true);
 
     const inRow = await permit(api, typeCode, 'ROW', 20);
     const inHeader = await permit(api, typeCode, 'HEAD', 10);

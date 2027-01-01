@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { chooseSubmitPeriod, submitAndConfirm } from './submitPeriod';
 import { SlicePath, sliceBody } from './sliceWire';
 import { firstDataCell } from './gridCells';
+import { rowInClosedMonth } from './multiSheet';
 
 /**
  * CELL-STYLE «область»: фарбування рядка/таблиці ОДНИМ запитом (`PATCH …/cell-styles` із `scope`) проти РЕАЛЬНОГО
@@ -236,12 +237,11 @@ test.describe('cellColorScopeLive: фарбування області одни�
   });
 
   test('cellColorScopeLive: закритий період — 403 PeriodClosed (якщо стенд має такий період)', async ({ browser }) => {
-    await ensureOperatorLevel(browser, 'Write');
-    const { page, context } = await openAs(browser, Operator, 'light');
+    const { page, context } = await openAs(browser, Admin, 'light');
 
     try {
-      const closed = await findClosedPeriod(page);
-      if (closed === null) throw new Error('не доведено: у календарі стенда немає періоду зі станом Closed');
+      // A document of its own: the stand's project is of this year, which has no locked month until the middle of March.
+      const { documentId, periodKey: closed } = await rowInClosedMonth(page);
 
       // Зріз закритого періоду: перший екземпляр таблиці документа в цьому періоді.
       const watch = page.waitForResponse(
@@ -251,14 +251,14 @@ test.describe('cellColorScopeLive: фарбування області одни�
           SlicePath.test(new URL(r.url()).pathname),
         { timeout: 60_000 },
       );
-      await page.goto(`/documents/${DocumentId}?periodKey=${String(closed)}`);
+      await page.goto(`/documents/${String(documentId)}?periodKey=${String(closed)}`);
       const sliceResponse = await watch.catch(() => null);
       if (sliceResponse === null) {
         throw new Error(`не доведено: документ не має зрізу таблиці в закритому періоді ${String(closed)}`);
       }
 
       const slice = sliceBody<SliceDto>(await sliceResponse.json());
-      const response = await patchScope(page, slice, { allRows: true, allColumns: true, backgroundHex: Yellow });
+      const response = await patchScope(page, slice, { allRows: true, allColumns: true, backgroundHex: Yellow }, String(documentId));
       expect(response.status, response.text).toBe(403);
       expect(response.text).toMatch(/PeriodClosed/);
     } finally {
@@ -423,10 +423,11 @@ async function patchScope(
   page: Page,
   slice: SliceDto,
   scope: Record<string, unknown>,
+  documentId = DocumentId,
 ): Promise<{ status: number; text: string }> {
   patchCount += 1;
   const response = await page.request.patch(
-    `/api/v1/documents/${DocumentId}/tables/${String(slice.tableInstanceId)}/cell-styles`,
+    `/api/v1/documents/${documentId}/tables/${String(slice.tableInstanceId)}/cell-styles`,
     { data: { periodKey: slice.periodKey, scope } },
   );
 
@@ -440,21 +441,6 @@ async function resetAll(page: Page, slice: SliceDto): Promise<void> {
     { data: { periodKey: slice.periodKey, scope: { allRows: true, allColumns: true, reset: true } } },
   );
   expect([200, 403], `скидання базової лінії: ${String(response.status())}`).toContain(response.status());
-}
-
-async function findClosedPeriod(page: Page): Promise<number | null> {
-  const projects = await page.request.get('/api/v1/projects');
-  if (!projects.ok()) return null;
-
-  const first = ((await projects.json()) as { items?: { id: number }[] }).items?.[0];
-  if (first === undefined) return null;
-
-  const calendar = await page.request.get(`/api/v1/projects/${String(first.id)}/periods`);
-  if (!calendar.ok()) return null;
-
-  const periods = ((await calendar.json()) as { periods?: { periodKey: number; state: string }[] }).periods ?? [];
-
-  return periods.find((period) => period.state === 'Closed')?.periodKey ?? null;
 }
 
 /** Повертає аркуш у `Draft` (законна дія `Document.Reopen`), ідемпотентно — як у `cellColorLive.spec.ts`. */

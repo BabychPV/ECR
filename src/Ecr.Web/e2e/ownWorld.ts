@@ -77,15 +77,20 @@ export class OwnWorld {
     await ok(await this.api.post(`${base}/publish`, { data: { reason: `e2e: ${this.tag} ${this.run}` } }), 'publish');
   }
 
-  /** An active project of this year on the version, with one document of all its sheets. */
-  async document(versionId: number): Promise<{ projectId: number; documentId: number; periodKey: number; sheetDefId: number }> {
+  /**
+   * An active project on the version, with one document of all its sheets. The month is the first open one of this year; `lastMonth` - the month
+   * before this one, which is still open and is over: what is valid today and a few days more was valid in the whole of it.
+   */
+  async document(versionId: number, lastMonth = false): Promise<{ projectId: number; documentId: number; periodKey: number; sheetDefId: number }> {
+    const today = new Date();
+    const month = new Date(Date.UTC(today.getUTCFullYear(), today.getUTCMonth() - (lastMonth ? 1 : 0), 1));
     const policies = await ok<{ id: number; code: string }[]>(await this.api.get('/api/v1/projects/period-policies'), 'period policies');
     const code = `E2E${this.tag}Prj${this.run}`;
     const { projectId } = await ok<{ projectId: number }>(
       await this.api.post('/api/v1/projects', {
         data: {
           documentAccessMode: 'Legacy', code, nameL10n: { en: `E2E ${this.tag} project ${this.run}` }, periodKind: 'Monthly', timeZoneId: 'UTC',
-          templateVersionId: versionId, periodPolicyId: (policies.find((one) => one.code === 'ECR-Standard') ?? policies[0])?.id, year: new Date().getUTCFullYear(),
+          templateVersionId: versionId, periodPolicyId: (policies.find((one) => one.code === 'ECR-Standard') ?? policies[0])?.id, year: month.getUTCFullYear(),
         },
       }), 'project');
     this.projects.push({ id: projectId, code });
@@ -94,7 +99,8 @@ export class OwnWorld {
     const { documentId } = await ok<{ documentId: number }>(
       await this.api.post('/api/v1/documents', { data: { projectId, sheetDefIds: sheets.map((sheet) => sheet.id), templateVersionId: versionId } }), 'document');
     const calendar = await ok<{ periods: { periodKey: number; state: string }[] }>(await this.api.get(`/api/v1/projects/${String(projectId)}/periods`), 'periods');
-    const periodKey = calendar.periods.find((one) => one.state === 'Open')?.periodKey;
+    const asked = month.getUTCFullYear() * 100 + month.getUTCMonth() + 1;
+    const periodKey = calendar.periods.find((one) => (lastMonth ? one.periodKey === asked && one.state !== 'Closed' : one.state === 'Open'))?.periodKey;
     if (periodKey === undefined) throw new Error('the new project has no open period');
 
     return { projectId, documentId, periodKey, sheetDefId: sheets[0]?.id ?? 0 };
