@@ -18,7 +18,29 @@ public sealed partial class TestTodayGuardTests
     /// <summary>File: how many such places it had when the guard was written.</summary>
     private static readonly Dictionary<string, int> Known = new(StringComparer.Ordinal)
     {
-//KNOWN
+        ["tests/Ecr.Api.Tests/AirLimitsImportHttpTests.cs"] = 2,
+        ["tests/Ecr.Api.Tests/CalcSubjectSourceYearsApiTests.cs"] = 1,
+        ["tests/Ecr.Api.Tests/DocumentPermitHistoryTests.StandIn.cs"] = 1,
+        ["tests/Ecr.Api.Tests/DocumentVersionMigrationTests.KeptPathCost.cs"] = 1,
+        ["tests/Ecr.Api.Tests/MethodologyStrictBackdatedApiTests.cs"] = 2,
+        ["tests/Ecr.Api.Tests/MonthColumnRoutedWriteApiTests.StandIn.cs"] = 1,
+        ["tests/Ecr.Api.Tests/MyPermitTasksApiTests.cs"] = 1,
+        ["tests/Ecr.Api.Tests/MyPermitTasksRunSqlTests.cs"] = 1,
+        ["tests/Ecr.Api.Tests/PeriodReopenTests.cs"] = 1,
+        ["tests/Ecr.Api.Tests/ProjectTasksApiTests.cs"] = 1,
+        ["tests/Ecr.Api.Tests/Security/ExpiredRoleReassignApiTests.cs"] = 1,
+        ["tests/Ecr.Api.Tests/Security/SimulationTargetCeilingApiTests.cs"] = 1,
+        ["tests/Ecr.Api.Tests/StreamRulesAndPeriodReopenApiTests.cs"] = 1,
+        ["tests/Ecr.Infrastructure.Tests/Jobs/AuditArchiveHorizonTests.cs"] = 2,
+        ["tests/Ecr.Infrastructure.Tests/Jobs/PartitionEnsureYearTests.cs"] = 3,
+        ["tests/Ecr.Infrastructure.Tests/Persistence/RowLockGateRaceTests.cs"] = 1,
+        ["tests/Ecr.Infrastructure.Tests/Reporting/ReportDatasetPermitBaseTests.cs"] = 1,
+        ["tests/Ecr.Infrastructure.Tests/Security/AccessProfileAssignmentRowsFingerprintTests.cs"] = 1,
+        ["tests/Ecr.Scenarios.Tests/CalculationScenarios.cs"] = 2,
+        ["tests/Ecr.Scenarios.Tests/DataEntryScenarios.cs"] = 1,
+        ["tests/Ecr.Scenarios.Tests/DocumentConcurrencyScenarios.cs"] = 1,
+        ["tests/Ecr.Scenarios.Tests/ImportAtomicityScenarios.cs"] = 1,
+        ["tests/Ecr.Scenarios.Tests/ProjectAndPeriodScenarios.cs"] = 2,
     };
 
     [Fact]
