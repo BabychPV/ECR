@@ -1,4 +1,5 @@
 using Ecr.Application.Ports;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -116,6 +117,32 @@ public sealed partial class RecalcOutboxTests
         clock.Advance(RecalcOutbox.CallerGrace);
         Assert.Equal(0, await outbox.DispatchOnceAsync(CancellationToken.None));
         Assert.Equal(0, handler.Calls);
+    }
+
+    /// <summary>
+    /// F439: two people edit different cells of one month, and the job of the first could not be queued. The intents are the same, document and month, but
+    /// the job of the second calculates only its own cells: the intent of the first stays for the dispatcher.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F439")]
+    public async Task An_edit_does_not_close_the_intent_of_an_edit_of_other_cells()
+    {
+        await ClearAsync();
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync(202601, columnCount: 2, rowCount: 2);
+        CalculationTarget[] month = [new(document.DocumentId, new PeriodKey(202601))];
+        await using var db = Context();
+        var outbox = Outbox(db, new TestClock(Start), enlist: true, new CountingHandler());
+
+        IReadOnlyList<RecalcIntentTicket> first = [], second = [];
+        await new UnitOfWork(db).ExecuteInTransactionAsync(async t => first = await outbox.HoldForCallerAsync(month, t), CancellationToken.None);
+        await new UnitOfWork(db).ExecuteInTransactionAsync(async t => second = await outbox.HoldForCallerAsync(month, t), CancellationToken.None);
+        await outbox.DoneByCallerAsync(second, CancellationToken.None);
+
+        Assert.Single(first);
+        Assert.Equal(1, await CountAsync("DispatchedAt IS NULL"));
+        await ClearAsync();
     }
 
     /// <summary>F439: what the dispatcher is to do itself, or what asked for other work under the same key, is not closed by a later caller.</summary>

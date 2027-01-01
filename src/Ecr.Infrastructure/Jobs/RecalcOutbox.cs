@@ -232,8 +232,13 @@ public sealed partial class RecalcOutbox(
     }
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<RecalcIntentTicket>> AddForCallerAsync(
+    public Task<IReadOnlyList<RecalcIntentTicket>> AddForCallerAsync(
         string kind, IReadOnlyList<RecalcIntent> parts, IReadOnlyCollection<RecalcIntentTicket> held, CancellationToken ct)
+        => StoreForCallerAsync(kind, parts, held, doesAllOfIt: true, ct);
+
+    /// <summary><c>doesAllOfIt</c>: the caller queues all the work of the parts, so it also does what another caller has asked for with the same parts.</summary>
+    private async Task<IReadOnlyList<RecalcIntentTicket>> StoreForCallerAsync(
+        string kind, IReadOnlyList<RecalcIntent> parts, IReadOnlyCollection<RecalcIntentTicket> held, bool doesAllOfIt, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(held);
         Check(kind, parts);
@@ -252,7 +257,7 @@ public sealed partial class RecalcOutbox(
         return
         [
             .. stored.Where(s => s.TakenOver is null || held.Contains(new RecalcIntentTicket(s.Id, s.TakenOver))
-                                    || (s.OfCaller && SameWork(s.TakenOver, s.PayloadJson)))
+                                    || (doesAllOfIt && s.OfCaller && SameWork(s.TakenOver, s.PayloadJson)))
                 .Select(s => new RecalcIntentTicket(s.Id, s.PayloadJson)),
         ];
     }
@@ -275,7 +280,8 @@ public sealed partial class RecalcOutbox(
             .ConfigureAwait(false);
 
         // Whoever was allowed to change a closed month has its numbers calculated: the dispatcher would skip it as any closed month.
-        return await AddForCallerAsync(
+        // An edit queues the formulas of its own cells only, and the part says the month: an earlier edit of other cells is not done by it.
+        return await StoreForCallerAsync(
                 RecalcIntents.DocumentPeriods,
                 [
                     .. targets.Where(t => projects.ContainsKey(t.DocumentId))
@@ -283,7 +289,7 @@ public sealed partial class RecalcOutbox(
                         .OrderBy(g => g.Key.ProjectId).ThenBy(g => g.Key.Closed)
                         .Select(g => RecalcIntents.ForDocumentPeriods(g.Key.ProjectId, g, g.Key.Closed)!),
                 ],
-                [], ct)
+                [], doesAllOfIt: false, ct)
             .ConfigureAwait(false);
     }
 

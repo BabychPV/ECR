@@ -103,7 +103,9 @@ public interface IRecalcOutbox
     /// </summary>
     /// <param name="targets">Documents and periods whose numbers the change of the caller makes old.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>What the caller may close.</returns>
+    /// <returns>
+    /// What the caller may close. A part that already waited is not here, whatever it asks for: the caller may calculate only the cells it has changed.
+    /// </returns>
     public Task<IReadOnlyList<RecalcIntentTicket>> HoldForCallerAsync(IReadOnlyCollection<CalculationTarget> targets, CancellationToken ct);
 
     /// <summary>
