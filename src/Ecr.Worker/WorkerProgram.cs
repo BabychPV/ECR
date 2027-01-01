@@ -143,6 +143,7 @@ internal static partial class WorkerProgram
     private static async Task<int> RunChildAsync(CancellationToken cancellationToken)
     {
         var builder = CreateBuilder(stub: null);
+        var settingWarnings = await Child.ChildNumberSettings.FollowAsync(builder.Configuration, cancellationToken).ConfigureAwait(false);
 
         // ⚠ Перевірка контейнера при побудові ВИМКНЕНА навмисно (у Development її
         // вмикає хост): складання Infrastructure несе й реєстрації лише для Api —
@@ -175,6 +176,10 @@ internal static partial class WorkerProgram
         }
 
         using var host = builder.Build();
+        foreach (var warning in settingWarnings)
+        {
+            LogConfigurationWarning(host.Services.GetRequiredService<ILoggerFactory>().CreateLogger("Ecr.Worker"), warning);
+        }
 
         // ⛔ R6-X4/X4-02: до першої задачі — звірка міграцій бази зі збіркою (обидва напрями), як
         // Api на старті в режимі Validate. Вузли оновлюються не одночасно (D-32): інакше старий

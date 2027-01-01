@@ -145,6 +145,12 @@ public sealed record JobWorkerOptions
     /// </summary>
     public Action? OnHang { get; init; }
 
+    /// <summary>
+    /// Asked once for every claimed job, before it begins: whether this process must end first, because it stands on settings that no longer
+    /// count (F433). The job goes back untouched and the next process takes it. <c>null</c> - never.
+    /// </summary>
+    public Func<CancellationToken, Task<bool>>? MustEndBeforeJob { get; init; }
+
     /// <summary>Код виходу дочірнього воркера, чия задача зависла (L2-03).</summary>
     public const int ExitJobHung = 6;
 
@@ -401,6 +407,13 @@ public sealed partial class JobWorker(
             // ⛔ The stop came while the claim was on its way (the claim itself is not cancelled, see ClaimAsync). A job begun now would do its first
             // step and be returned again, and the stop would wait for it: given back untouched, the next process takes it at once.
             if (stopping.IsCancellationRequested)
+            {
+                await ReturnUnbegunAsync(job).ConfigureAwait(false);
+                slots.Release();
+                break;
+            }
+
+            if (options.MustEndBeforeJob is { } mustEnd && await mustEnd(stopping).ConfigureAwait(false))
             {
                 await ReturnUnbegunAsync(job).ConfigureAwait(false);
                 slots.Release();
