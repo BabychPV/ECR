@@ -8,6 +8,7 @@ using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 using Ecr.Domain.Errors;
 using Ecr.Infrastructure.Persistence;
@@ -145,18 +146,20 @@ public sealed partial class RowWindowFetchJob(
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
-        var state = project is null
-            ? (PeriodState?)null
+        var open = db.OpenForDocument(clock.UtcNow);
+        var month = project is null
+            ? null
             : await db.Periods
                 .AsNoTracking()
                 .Where(p => p.ProjectId == project.Id && p.PeriodKeyValue == request.PeriodKey)
-                .Select(p => (PeriodState?)p.State)
+                .Select(p => new { p.State, ForDocument = open.Any(x => x.DocumentId == instance.DocumentId && x.PeriodKeyValue == request.PeriodKey) })
                 .FirstOrDefaultAsync(ct)
                 .ConfigureAwait(false);
+        var state = month is null ? (PeriodState?)null : DocumentPeriodReopenRule.Apply(month.State, month.ForDocument);
 
         // ⛔ Пишемо лише в Open/Grace: закритий період не змінюється, а Scheduled ще не має що рахувати
         // (так само, як матеріалізація збору й перерахунок).
-        if (project is null || state is not (PeriodState.Open or PeriodState.Grace))
+        if (project is null || !MonthsOpenForDocument.TakesNumbers(state))
         {
             await progress.ReportKeyAsync(100, "jobs.rowWindowSkipped", ct).ConfigureAwait(false);
             return [];

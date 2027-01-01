@@ -223,7 +223,7 @@ public sealed partial class MaterializationScheduler
     /// returned later. So the refusal stops being the current record: a window without one is read again whatever its age.
     /// F417: only in open months. The load skips a closed one, so its refusals stay for the day it is opened (<see cref="EnqueueWindowsOfOpenedAsync"/>).
     /// </remarks>
-    private async Task EnqueueRefusedWindowsAsync(int projectId, List<int> months, HashSet<long> instances, CancellationToken ct)
+    private async Task EnqueueRefusedWindowsAsync(int projectId, long documentId, List<int> months, HashSet<long> instances, CancellationToken ct)
     {
         if (instances.Count == 0)
         {
@@ -231,13 +231,15 @@ public sealed partial class MaterializationScheduler
         }
 
         var ids = instances.ToList();
+        var open = db.OpenForDocument(Now).Where(x => x.DocumentId == documentId);
         var refused = db.RowWindowValues.Where(v => v.IsCurrent
                                                     && months.Contains(v.PeriodKey)
                                                     && ids.Contains(v.TableInstanceId)
                                                     && v.Status == RowWindowValueStatus.SourceError
                                                     && v.ErrorCode == ErrorCodes.AccessDenied
-                                                    && db.Periods.Any(p => p.ProjectId == projectId && p.PeriodKeyValue == v.PeriodKey
-                                                                           && (p.State == PeriodState.Open || p.State == PeriodState.Grace)));
+                                                    && (db.Periods.Any(p => p.ProjectId == projectId && p.PeriodKeyValue == v.PeriodKey
+                                                                            && (p.State == PeriodState.Open || p.State == PeriodState.Grace))
+                                                        || open.Any(x => x.PeriodKeyValue == v.PeriodKey)));
         var windows = await refused
             .AsNoTracking()
             .Select(v => new { v.TableInstanceId, v.PeriodKey })

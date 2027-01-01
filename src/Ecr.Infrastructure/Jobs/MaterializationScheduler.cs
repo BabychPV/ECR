@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/MaterializationScheduler.cs
 using Ecr.Application.Permits.Bindings;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
@@ -30,9 +31,12 @@ public sealed partial class MaterializationScheduler(
     // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
     IMonthColumnRouter? monthRouter = null,
     IPermitBindingService? permits = null,
-    ILogger<MaterializationScheduler>? logger = null) : IMaterializationScheduler
+    ILogger<MaterializationScheduler>? logger = null,
+    IClock? clock = null) : IMaterializationScheduler
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
+
+    private DateTime Now => (clock ?? new SystemClock()).UtcNow;
 
     /// <inheritdoc />
     public bool EnlistsInCallerTransaction => jobs.EnlistsInCallerTransaction;
@@ -119,13 +123,15 @@ public sealed partial class MaterializationScheduler(
         // The other months of the year: only the open ones, nothing can be written into the rest.
         var yearFirst = (periodKey / 100 * 100) + 1;
         var yearLast = (periodKey / 100 * 100) + 12;
+        var open = db.OpenForDocument(Now).Where(x => x.DocumentId == documentId);
         var otherMonths = yearSheets.Count == 0
             ? []
             : await db.Periods
                 .AsNoTracking()
                 .Where(p => p.ProjectId == projectId && p.PeriodKeyValue != periodKey
                             && p.PeriodKeyValue >= yearFirst && p.PeriodKeyValue <= yearLast
-                            && (p.State == PeriodState.Open || p.State == PeriodState.Grace))
+                            && (p.State == PeriodState.Open || p.State == PeriodState.Grace
+                                || open.Any(x => x.PeriodKeyValue == p.PeriodKeyValue)))
                 .Select(p => p.PeriodKeyValue)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
@@ -144,7 +150,7 @@ public sealed partial class MaterializationScheduler(
                 .ConfigureAwait(false))
             .ToHashSet();
 
-        await EnqueueRefusedWindowsAsync(projectId.Value, months, instances, ct).ConfigureAwait(false);
+        await EnqueueRefusedWindowsAsync(projectId.Value, documentId, months, instances, ct).ConfigureAwait(false);
 
         var targets = await MaterializationTargets
             .FindAsync(db, sourceEntityId: null, projectId, months, null, null, ct)
