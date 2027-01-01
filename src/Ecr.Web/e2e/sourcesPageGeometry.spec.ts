@@ -162,16 +162,19 @@ function reads({ connections, items }: World): Row[] {
     id: 900_001 + index,
     isCatchUp: index % 3 === 0,
     pointsRetrieved: 28_800,
-    rangeFrom: ago(index + 170),
-    rangeTo: ago(index + 1),
+    rangeFrom: index > 9 ? lastYear(20) : ago(index + 170),
+    rangeTo: index > 9 ? lastYear(28) : ago(index + 1),
     sourceEntityCode: entry['code'],
     sourceEntityId: entry['id'],
     sourceEntityName: entry['displayName'],
-    startedAt: ago(index + 1),
+    startedAt: index > 9 ? lastYear(28) : ago(index + 1),
     status: ['Succeeded', 'Degraded', 'Failed', 'Running'][index % 4],
     triggeredByUserId: null,
   }));
 }
+
+/** A moment of last year, whatever the day is: its date is shown with the year, the longest the list has. */
+const lastYear = (day: number): string => new Date(Date.UTC(new Date().getUTCFullYear() - 1, 11, day, 12)).toISOString();
 
 /** What was read and did not reach the cells. */
 function refusals({ connections, items }: World): Row[] {
