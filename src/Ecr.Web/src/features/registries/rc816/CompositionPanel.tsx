@@ -307,7 +307,7 @@ export function CompositionPanel({
   const changedKeys = changedRowKeys(problems);
   const changedIds = rows.flatMap((row) => (row.id !== null && changedKeys.includes(row.key) ? row.id : []));
 
-  async function loadStored(): Promise<void> {
+  async function takeStored(): Promise<void> {
     setBusy(true);
     setFailure(null);
     try {
@@ -386,7 +386,7 @@ export function CompositionPanel({
 
       {external && <Banner tone="info" text={t('registries.rc816.readOnlyExternal')} />}
       {archived && <Banner tone="info" text={t('registries.data.archived')} />}
-      <ChangedMeanwhileNotice count={changedIds.length} loaded={storedNow} onLoad={() => void loadStored()} onDismiss={() => setStoredNow(null)} />
+      <ChangedMeanwhileNotice count={changedIds.length} loaded={storedNow} onLoad={() => void takeStored()} onDismiss={() => setStoredNow(null)} />
 
       {!isPart && (
         <TextInput
