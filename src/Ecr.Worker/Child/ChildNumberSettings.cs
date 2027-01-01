@@ -1,6 +1,7 @@
 using Ecr.Infrastructure.Jobs;
 using Microsoft.Data.SqlClient;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 
 namespace Ecr.Worker.Child;
@@ -41,12 +42,11 @@ internal static class ChildNumberSettings
 
     /// <summary>The question before every job: whether the Api has stored other values since this process started; then the process ends.</summary>
     /// <param name="configuration">Configuration the process calculates with.</param>
-    /// <param name="lifetime">The process.</param>
-    public static Func<CancellationToken, Task<bool>> EndWhenChanged(IConfiguration configuration, IHostApplicationLifetime lifetime)
+    public static Func<IServiceProvider, CancellationToken, Task<bool>> EndWhenChanged(IConfiguration configuration)
     {
         var own = SharedNumberSettings.Of(configuration);
         var connection = configuration.GetConnectionString(Ecr.Infrastructure.DependencyInjection.ConnectionName) ?? string.Empty;
-        return async ct =>
+        return async (services, ct) =>
         {
             try
             {
@@ -61,7 +61,7 @@ internal static class ChildNumberSettings
                 return false;
             }
 
-            lifetime.StopApplication();
+            services.GetRequiredService<IHostApplicationLifetime>().StopApplication();
             return true;
         };
     }

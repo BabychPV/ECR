@@ -3,6 +3,7 @@ using Ecr.Infrastructure.Jobs;
 using Ecr.TestKit;
 using Ecr.Worker.Child;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.DependencyInjection;
 using Microsoft.Extensions.Hosting;
 using Xunit;
 
@@ -44,32 +45,36 @@ public sealed class SharedNumberSettingsTests(SqlServerFixture sql)
         await StoreAsync(key, first);
         var worker = Configuration(key, first);
         var lifetime = new Lifetime();
-        var mustEnd = ChildNumberSettings.EndWhenChanged(worker, lifetime);
+        await using var services = Services(lifetime);
+        var mustEnd = ChildNumberSettings.EndWhenChanged(worker);
 
-        Assert.False(await mustEnd(CancellationToken.None));
+        Assert.False(await mustEnd(services, CancellationToken.None));
         Assert.False(lifetime.Stopped);
 
         var before = await StoreAsync(key, second);
 
         Assert.Equal(first, before!.Values[key]);
-        Assert.True(await mustEnd(CancellationToken.None));
+        Assert.True(await mustEnd(services, CancellationToken.None));
         Assert.True(lifetime.Stopped);
 
         // The next process takes the new value and does not end again.
         Assert.Single(await ChildNumberSettings.FollowAsync(worker, CancellationToken.None));
-        Assert.False(await ChildNumberSettings.EndWhenChanged(worker, new Lifetime())(CancellationToken.None));
+        Assert.False(await ChildNumberSettings.EndWhenChanged(worker)(services, CancellationToken.None));
     }
 
     [Fact]
     public async Task Without_a_database_the_worker_keeps_its_values_and_works()
     {
         var worker = Configuration(SharedNumberSettings.Keys[0], "true");
+        await using var services = Services(new Lifetime());
         worker["ConnectionStrings:Ecr"] = "Server=127.0.0.1,1;Database=none;User ID=none;Connect Timeout=1;ConnectRetryCount=0;TrustServerCertificate=True";
 
         Assert.Single(await ChildNumberSettings.FollowAsync(worker, CancellationToken.None));
         Assert.Equal("true", worker[SharedNumberSettings.Keys[0]]);
-        Assert.False(await ChildNumberSettings.EndWhenChanged(worker, new Lifetime())(CancellationToken.None));
+        Assert.False(await ChildNumberSettings.EndWhenChanged(worker)(services, CancellationToken.None));
     }
+
+    private static ServiceProvider Services(IHostApplicationLifetime lifetime) => new ServiceCollection().AddSingleton(lifetime).BuildServiceProvider();
 
     private Task<StoredNumberSettings?> StoreAsync(string key, string value)
         => SharedNumberSettings.StoreAsync(
