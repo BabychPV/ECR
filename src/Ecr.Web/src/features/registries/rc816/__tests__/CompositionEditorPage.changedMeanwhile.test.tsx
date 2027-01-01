@@ -68,9 +68,12 @@ describe('CompositionEditorPage after somebody else has saved the same parts', (
 
     fireEvent.click(within(panel).getByRole('button', { name: /registries\.rc816\.save/ }));
     const notice = await within(panel).findByTestId('registry-changed-meanwhile');
+    expect(server.rowQueries.some((query) => /[?&]id=/.test(query))).toBe(false);
     fireEvent.click(within(notice).getByRole('button', { name: /registries\.changed\.load/ }));
 
     const loaded = await within(panel).findByTestId('registry-changed-loaded');
+    // One request for the changed entries, and only after the press: the opening of the page asks for nothing more than before.
+    expect(server.rowQueries.filter((query) => /[?&]id=/.test(query))).toHaveLength(1);
     expect(loaded.textContent).toContain('now=61');
     expect(loaded.textContent).toContain('mine=60.2');
     expect(amounts(panel)).toEqual(['60.2', '39.8']);
