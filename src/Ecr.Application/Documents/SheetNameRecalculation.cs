@@ -100,7 +100,7 @@ public static class SheetNameRecalculation
     /// <param name="userId">Who caused it; <c>null</c> - the system.</param>
     /// <param name="ct">Cancellation.</param>
     /// <remarks>Outside a transaction of the caller: losing the race with another opening rolls back the one it happens in.</remarks>
-    internal static async Task OpenMonthAsync(
+    public static async Task OpenMonthAsync(
         IRowStore rowStore, IMetadataCache metadata, IBackgroundJobScheduler? jobs, long documentId, PeriodKey period, int? userId,
         CancellationToken ct)
     {

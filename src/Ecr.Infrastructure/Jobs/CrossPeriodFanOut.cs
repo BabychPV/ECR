@@ -55,6 +55,8 @@ public sealed class CrossPeriodFanOut(
     /// </summary>
     public const int MaxHops = 24;
 
+    private const int MonthsOfYear = 12;
+
     /// <summary>Ставить перерахунок у періоди-читачі.</summary>
     /// <param name="documentId">Документ.</param>
     /// <param name="source">Період, у якому змінилися колонки.</param>
@@ -236,6 +238,7 @@ public sealed class CrossPeriodFanOut(
         var sources = new ReaderSources(source, [.. instances.Select(t => t.TemplateVersionId).Distinct()], [.. changed], [.. inputChanged ?? []]);
 
         IReadOnlyList<(int Sequence, int TemplateVersionId)>? months = null;
+        IReadOnlyCollection<int>? neverOpened = null;
         foreach (var versionId in sources.Versions)
         {
             await AddReadersOfVersionAsync(versionId).ConfigureAwait(false);
@@ -267,6 +270,15 @@ public sealed class CrossPeriodFanOut(
                 .Where(m => sources.Versions.Contains(versionId) || m.TemplateVersionId == versionId)
                 .Select(m => m.Sequence)
                 .ToHashSet();
+
+            // F441: the tables of a month are created when somebody opens it. A month nobody has opened reads the change too; left out here, it stayed
+            // empty, without a mark, until a person recalculated it on its own page.
+            if (metadata is not null && sources.Versions.Contains(versionId) && months.Select(m => m.Sequence).Distinct().Count() < MonthsOfYear)
+            {
+                neverOpened ??= await NeverOpenedAsync(shared, documentId, source.Year, ct).ConfigureAwait(false);
+                existing.UnionWith(neverOpened);
+            }
+
             readers.UnionWith(CrossPeriodReaders.ReaderSequences(read.Dependencies, read.Relevant, read.Routed, source.Sequence, existing));
             foreach (var (_, writer) in read.Summed)
             {
@@ -303,6 +315,20 @@ public sealed class CrossPeriodFanOut(
                     is { AwaitingOpen: true })
             {
                 continue;
+            }
+
+            if (metadata is not null && neverOpened?.Contains(reader) == true)
+            {
+                // Its tables will be those of the month of the change. Nothing to calculate there - nothing is created.
+                if (await SourcesWithWorkAsync(documentId, readerKey, sources, shared, ct, instances).ConfigureAwait(false) is null)
+                {
+                    continue;
+                }
+
+                await Ecr.Application.Documents.SheetNameRecalculation
+                    .OpenMonthAsync(rowStore, metadata, jobs, documentId, readerKey, userId: null, ct)
+                    .ConfigureAwait(false);
+                shared?.ForgetMonth(documentId, readerKey);
             }
 
             // L1: не ставимо задачу, яка б повернулася з `written = 0` (порожні цілі в періоді-читачі).
@@ -342,7 +368,8 @@ public sealed class CrossPeriodFanOut(
         PeriodKey reader,
         ReaderSources changed,
         RecalculationSharedLoad? shared,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<TableInstanceRef>? expected = null)
     {
         if (metadata is null)
         {
@@ -352,7 +379,7 @@ public sealed class CrossPeriodFanOut(
 
         var found = new List<CrossPeriodSource>();
         var hasWork = false;
-        var instances = await InstancesAsync(shared, documentId, reader, ct).ConfigureAwait(false);
+        var instances = expected ?? await InstancesAsync(shared, documentId, reader, ct).ConfigureAwait(false);
         foreach (var group in instances.GroupBy(i => i.TemplateVersionId))
         {
             var snapshot = await metadata.GetAsync(group.Key, ct).ConfigureAwait(false);
@@ -684,6 +711,25 @@ public sealed class CrossPeriodFanOut(
                 """)
             .ToListAsync(ct)
             .ConfigureAwait(false);
+    }
+
+    /// <summary>The months of the year nobody has opened, kept with the pass until one of them is opened.</summary>
+    private async Task<IReadOnlyCollection<int>> NeverOpenedAsync(
+        RecalculationSharedLoad? shared, long documentId, int year, CancellationToken ct)
+    {
+        if (shared?.NeverOpened.TryGetValue((documentId, year), out var known) == true)
+        {
+            return known;
+        }
+
+        IReadOnlyCollection<int> months =
+            [.. (await MonthsOfDocument.NeverOpenedAsync(db, documentId, year, ct).ConfigureAwait(false)).Select(key => key % 100)];
+        if (shared is not null)
+        {
+            shared.NeverOpened[(documentId, year)] = months;
+        }
+
+        return months;
     }
 
     /// <summary>
