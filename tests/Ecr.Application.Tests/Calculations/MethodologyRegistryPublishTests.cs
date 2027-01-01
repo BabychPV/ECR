@@ -272,6 +272,24 @@ public sealed partial class MethodologyRegistryPublishTests
         }
     }
 
+    /// <summary>F426: the rights to registries are read only for a refusal: a version without faults costs what it did before.</summary>
+    /// <param name="refused">The formula has a slip.</param>
+    /// <param name="profiles">How many times the profile is read: by the check of the grants in the saving transaction, or by the refusal before it.</param>
+    [Theory]
+    [InlineData(false, 1)]
+    [InlineData(true, 1)]
+    [Trait(TestCategories.Stage, TestCategories.Stage2)]
+    public async Task F426_rights_are_read_only_for_a_refusal(bool refused, int profiles)
+    {
+        Formulas(refused ? [Formula(1, "MU", "REGSUM('GAS_COMPOSITION', ROW.CASE = !CASE, ROW.COMPONENT.WM) / 100")] : Hse301());
+        _access.ClearReceivedCalls();
+
+        var error = await Record.ExceptionAsync(Publish);
+
+        Assert.Equal(refused, error is BusinessRuleException);
+        await _access.Received(profiles).BuildProfileAsync(Arg.Any<int>(), Arg.Any<CancellationToken>());
+    }
+
     /// <summary>F426: a code that is written in the formula and does not exist is told to everybody: it is a slip of the pen.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage2)]
