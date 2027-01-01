@@ -336,6 +336,12 @@ public sealed class MethodologyResolver(
             return 0;
         }
 
+        // F429: what the tables are, one command for all: a year of a large document asked 1,268 times.
+        foreach (var instance in (await rows.ResolveTableInstancesAsync(tableInstanceIds, ct).ConfigureAwait(false)).Values)
+        {
+            reads.SeedInstance(instance);
+        }
+
         var rowIds = await rows.GetRowIdsBatchAsync(tableInstanceIds, period, ct).ConfigureAwait(false);
         foreach (var id in tableInstanceIds)
         {
