@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/PermitFieldRoleTests.ActualEnd.cs
+using System.Data.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Permits;
 using Ecr.Application.Permits.Dto;
@@ -8,6 +9,7 @@ using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
 using Microsoft.EntityFrameworkCore;
+using Microsoft.EntityFrameworkCore.Diagnostics;
 using NSubstitute;
 using Xunit;
 
@@ -167,6 +169,65 @@ public sealed partial class PermitFieldRoleTests
 
         async Task<long> RevisionAsync()
             => await db.Database.SqlQuery<long>($"SELECT CAST(DataRevision AS bigint) AS Value FROM cfg.RegistryDef WHERE Id = {headerId}").SingleAsync();
+    }
+
+    /// <summary>The ends of eight permits in one save take the commands of one. Mutation: read the values of a record without the prefetch of the batch.</summary>
+    [Fact]
+    [Trait("Finding", "F432")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Ends_of_many_permits_take_as_many_commands_as_of_one()
+    {
+        var commands = new EndCommandCounter();
+        await using var h = await PermitHarness.CreateAsync(sql, PermitHarness.EverythingWithData, null, commands);
+        var headerId = await PublishWithOtherCodesAsync(h);
+        List<long> ids = [];
+        await using (var seed = await h.NextRequestAsync())
+        {
+            var written = await seed.Writer.WriteAsync(
+                new RegistryEntryWriteBatch(headerId, [.. Enumerable.Range(1, 9).Select(i =>
+                    new RegistryEntryWrite($"N{i}_{_tag}", new Dictionary<string, object?> { ["Ref"] = $"N-{i}", ["Place"] = "North", ["Closed"] = Ended })
+                    {
+                        Validity = new ValidityWindow(From, To),
+                    })]),
+                default);
+            Assert.True(written.Applied, string.Join(";", written.Errors.Select(e => e.MessageKey)));
+            ids.AddRange(written.Rows.Select(r => r.Entry.Id));
+        }
+
+        // The window alone: the actual end is looked for among the stored values.
+        var one = await EndAsync(ids[..1]);
+        var eight = await EndAsync(ids[1..]);
+        Assert.True(one > 0);
+        Assert.Equal(one, eight);
+        foreach (var id in ids)
+        {
+            Assert.Equal((From, Ended.AddMonths(-1)), await WindowAsync(id));
+        }
+
+        async Task<int> EndAsync(IReadOnlyList<long> some)
+        {
+            await using var request = await h.NextRequestAsync();
+            commands.Count = 0;
+            var result = await request.Writer.UpdateAsync(
+                new RegistryEntryUpdateBatch(headerId, [.. some.Select(id =>
+                    new RegistryEntryUpdate(id, new Dictionary<string, object?>()) { Validity = new ValidityWindow(From, Ended.AddMonths(-1)) })]),
+                default);
+            Assert.Empty(result.Errors);
+            return commands.Count;
+        }
+    }
+
+    private sealed class EndCommandCounter : DbCommandInterceptor
+    {
+        public int Count { get; set; }
+
+        public override ValueTask<InterceptionResult<DbDataReader>> ReaderExecutingAsync(
+            DbCommand command, CommandEventData eventData, InterceptionResult<DbDataReader> result, CancellationToken cancellationToken = default)
+        {
+            Count++;
+            return base.ReaderExecutingAsync(command, eventData, result, cancellationToken);
+        }
     }
 
     /// <summary>The stored window; the rows of the key have the same end, otherwise a new permit with the number would be refused.</summary>

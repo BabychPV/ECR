@@ -377,9 +377,7 @@ public sealed class RegistryEntryWriter(
     /// <c>err.ECR-REG-0404.registryEntry</c> з <c>Key</c> = Id запису.
     /// </para>
     /// <para>
-    /// ⚠ Записи читаються поштучно (<see cref="IRegistryStore.FindEntryAsync"/>): пакетного читання
-    /// за Id у порту немає, а порт — поза межами кроку S7. Значення — пакетом, як у
-    /// <see cref="WriteAsync"/>.
+    /// The records are read in one query, as their values are in <see cref="WriteAsync"/>.
     /// </para>
     /// </remarks>
     /// <param name="batch">Пакет.</param>
@@ -406,11 +404,12 @@ public sealed class RegistryEntryWriter(
         var userId = RequireUserId();
         var definition = await RequireDefinitionAsync(batch.RegistryDefId, ct).ConfigureAwait(false);
 
+        var found = (await registries.FindEntriesByIdsAsync(ids, ct).ConfigureAwait(false)).ToDictionary(e => e.Id);
         var targets = new List<WriteTarget>(batch.Entries.Count);
         for (var i = 0; i < batch.Entries.Count; i++)
         {
             var item = batch.Entries[i];
-            var entry = await registries.FindEntryAsync(item.RegistryEntryId, ct).ConfigureAwait(false);
+            var entry = found.GetValueOrDefault(item.RegistryEntryId);
             if (entry is null || entry.IsDeleted || entry.RegistryDefId != definition.Id)
             {
                 entry = null;
