@@ -1,0 +1,84 @@
+using Ecr.Application.Ports;
+using Ecr.Domain.Entities.External;
+using Ecr.Infrastructure.Jobs;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Jobs;
+
+/// <summary>F436: values of thousands of rows are taken off in portions: one statement would lock the whole table for everybody else.</summary>
+public sealed partial class RowWindowFetchJobTests
+{
+    /// <summary>More than 5000 locks of one statement become a lock of the table.</summary>
+    private const int Many = 6_000;
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(Many)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F436")]
+    public async Task A_changed_map_takes_its_values_off_without_locking_the_table(int rows)
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        var (map, source, field) = await ManyAsync(stand, rows, "Fetched", null);
+
+        await using var db = sql.CreateContext();
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var off = await new RowWindowMapStore(db).SupersedeFoldedValuesAsync(
+            map, [new RowWindowFetchRequest(stand.InstanceId, 202601)], source, field, CancellationToken.None);
+
+        Assert.Equal(rows, off);
+        Assert.Equal(0, await TableLocksAsync(db));
+        Assert.Equal(0, await db.RowWindowValues.CountAsync(v => v.TableInstanceId == stand.InstanceId && v.IsCurrent));
+    }
+
+    [Theory]
+    [InlineData(1)]
+    [InlineData(Many)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F436")]
+    public async Task A_returned_sheet_takes_its_refusals_off_without_locking_the_table(int rows)
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await ManyAsync(stand, rows, "SourceError", "ECR-ACCS-0403");
+        await using var db = sql.CreateContext();
+        var sheet = await db.TableInstances.Where(i => i.PeriodKeyValue == 202601 && i.Id == stand.InstanceId)
+            .Join(db.TableDefs, i => i.TableDefId, t => t.Id, (_, t) => t.SheetDefId).SingleAsync();
+        var jobs = Substitute.For<IBackgroundJobScheduler>();
+        jobs.EnlistsInCallerTransaction.Returns(true);
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        await new MaterializationScheduler(db, jobs).EnqueueAfterSheetReturnAsync(stand.DocumentId, sheet, 202601, CancellationToken.None);
+
+        Assert.Equal(0, await TableLocksAsync(db));
+        Assert.Equal(0, await db.RowWindowValues.CountAsync(v => v.TableInstanceId == stand.InstanceId && v.IsCurrent));
+    }
+
+    private async Task<(int Map, int Source, string Field)> ManyAsync(Stand stand, int rows, string status, string? error)
+    {
+        await using var db = sql.CreateContext();
+        var map = await db.RowWindowMaps.AsNoTracking().Include(m => m.Sources).SingleAsync(m => m.TargetColumnDefId == stand.VolumeColumn);
+        var source = map.Sources[0];
+        await db.Database.ExecuteSqlAsync($"""
+            INSERT ext.RowWindowValue (PeriodKey, TableInstanceId, RowKey, ColumnDefId, RowWindowMapId, SourceEntityId, SourceField, FromUtc, ToUtc, Summary,
+                ComputedBy, PointCount, TargetUnitId, Status, ErrorCode, RetrievedAt, IsCurrent)
+            SELECT TOP ({rows}) 202601, {stand.InstanceId}, CONCAT(N'M', ROW_NUMBER() OVER (ORDER BY (SELECT 1))), {stand.VolumeColumn}, {map.Id},
+                {source.SourceEntityId}, {source.SourceField}, '20260105', '20260106', 0, 0, 1, {stand.StdCubicId}, {status}, {error}, SYSUTCDATETIME(), 1
+            FROM sys.all_columns a CROSS JOIN sys.all_columns b
+            """);
+        return (map.Id, source.SourceEntityId, source.SourceField);
+    }
+
+    /// <summary>Locks of this transaction that keep everybody else out of the whole table.</summary>
+    private static Task<int> TableLocksAsync(EcrDbContext db)
+        => db.Database.SqlQuery<int>($"""
+            SELECT COUNT(*) AS Value FROM sys.dm_tran_locks
+            WHERE request_session_id = @@SPID AND resource_type = 'OBJECT' AND resource_database_id = DB_ID()
+              AND resource_associated_entity_id = OBJECT_ID(N'ext.RowWindowValue') AND request_mode IN ('S', 'U', 'X', 'SIX')
+            """).SingleAsync();
+}

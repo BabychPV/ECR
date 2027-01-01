@@ -91,25 +91,6 @@ public sealed partial class MaterializationScheduler
          WHERE w.Opened = 1 AND NOT EXISTS (SELECT 1 FROM #maps AS m WHERE m.TableDefId = w.TableDefId);
         """;
 
-    /// <summary>
-    /// Takes records off in portions: one statement with 5,000 locks would take the lock of the whole table until the opening is committed.
-    /// </summary>
-    private const string TakeOffSql = """
-        SET NOCOUNT ON;
-        SELECT j.p AS PeriodKey, j.i AS Id INTO #waiting FROM OPENJSON(@records) WITH (p int, i bigint) AS j;
-        CREATE TABLE #portion (PeriodKey int NOT NULL, Id bigint NOT NULL);
-        WHILE 1 = 1
-        BEGIN
-            TRUNCATE TABLE #portion;
-            DELETE TOP (2000) w OUTPUT deleted.PeriodKey, deleted.Id INTO #portion FROM #waiting AS w;
-            IF @@ROWCOUNT = 0 BREAK;
-            UPDATE v SET IsCurrent = 0
-              FROM #portion AS o
-             INNER LOOP JOIN ext.RowWindowValue AS v WITH (FORCESEEK (PK_RowWindowValue (PeriodKey, Id))) ON v.PeriodKey = o.PeriodKey AND v.Id = o.Id
-             WHERE v.IsCurrent = 1;
-        END;
-        """;
-
     internal static object[] OpenedParameters(int projectId, IEnumerable<int> months, IEnumerable<(int TableDefId, int Before)> tableDefs, long? documentId, DateTime now) =>
     [
         new SqlParameter("@project", SqlDbType.Int) { Value = projectId },
@@ -188,12 +169,7 @@ public sealed partial class MaterializationScheduler
 
         if (off.Count > 0)
         {
-            await db.Database
-                .ExecuteSqlRawAsync(
-                    TakeOffSql,
-                    [new SqlParameter("@records", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(off.Select(r => new { p = r.PeriodKey, i = r.Id })) }],
-                    ct)
-                .ConfigureAwait(false);
+            await Portions.TakeOffAsync(db, [.. off.Select(r => (r.PeriodKey, r.Id))], ct).ConfigureAwait(false);
         }
 
         if (tables.Count > 0)
@@ -261,7 +237,7 @@ public sealed partial class MaterializationScheduler
 
         // Queued first: if the queue fails, the refusal stays current and a later return finds it again.
         await EnqueueWindowsAsync([.. windows.Select(w => new RowWindowFetchRequest(w.TableInstanceId, w.PeriodKey))], ct).ConfigureAwait(false);
-        await refused.ExecuteUpdateAsync(set => set.SetProperty(v => v.IsCurrent, false), ct).ConfigureAwait(false);
+        await Portions.TakeOffAsync(db, refused, ct).ConfigureAwait(false);
     }
 
     private async Task EnqueueWindowsAsync(List<RowWindowFetchRequest> tables, CancellationToken ct)

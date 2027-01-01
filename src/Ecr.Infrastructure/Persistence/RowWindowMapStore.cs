@@ -138,16 +138,15 @@ public sealed class RowWindowMapStore(EcrDbContext db, IClock? clock = null) : I
         var periods = instances.Select(i => i.PeriodKey).Distinct().ToList();
 
         // Запитом, а не через трекер — як і зняття чинного в RowWindowFetchJob (L3-03); ключ партиції в умові.
-        return await db.RowWindowValues
+        var values = db.RowWindowValues
             .Where(v => v.IsCurrent
                         && v.RowWindowMapId == rowWindowMapId
                         && periods.Contains(v.PeriodKey)
                         && ids.Contains(v.TableInstanceId)
                         && v.SourceEntityId == sourceEntityId
                         && v.SourceField == sourceField
-                        && (v.Status == RowWindowValueStatus.Fetched || v.Status == RowWindowValueStatus.Partial))
-            .ExecuteUpdateAsync(set => set.SetProperty(v => v.IsCurrent, false), ct)
-            .ConfigureAwait(false);
+                        && (v.Status == RowWindowValueStatus.Fetched || v.Status == RowWindowValueStatus.Partial));
+        return await Portions.TakeOffAsync(db, values, ct).ConfigureAwait(false);
     }
 
     /// <inheritdoc />
