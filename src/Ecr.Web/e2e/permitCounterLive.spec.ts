@@ -25,6 +25,9 @@ interface PermitTasks {
 /** `days` from today, as the API takes a date. */
 const inDays = (days: number): string => new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
 
+/** Days to the end of a permit that isn't to be renewed yet. */
+const Lasting = 60;
+
 function column(header: string, dataType: 'String' | 'Lookup', ordinal: number, lookupRegistryDefId: number | null): Record<string, unknown> {
   return {
     headerL10n: { en: header }, ordinal, dataType, isRequired: false, isReadOnly: false, isHidden: false, precision: null, scale: null,
@@ -48,17 +51,26 @@ test.describe('The number of the permits to renew', () => {
   /** The permits of the run that end soon, the nearest end first. */
   let ending: number[];
 
-  async function permit(api: APIRequestContext, typeCode: string, name: string, endsInDays: number): Promise<number> {
+  const values = (typeCode: string, name: string, endsInDays: number) => ({
+    typeCode, number: `E2E-CNT-${name}-${world.run}`, location: 'E2E site', issueDate: inDays(-200), validFrom: inDays(-200), validTo: inDays(endsInDays),
+    reportingFlags: { form300: false, form301: false, form302: false, tox: false },
+  });
+
+  async function permit(api: APIRequestContext, typeCode: string, name: string): Promise<number> {
     const { id } = await ok<{ id: number }>(
       await api.post('/api/v1/permits', {
-        data: {
-          typeCode, number: `E2E-CNT-${name}-${world.run}`, location: 'E2E site', issueDate: inDays(-200), validFrom: inDays(-200), validTo: inDays(endsInDays),
-          reportingFlags: { form300: false, form301: false, form302: false, tox: false },
-        },
+        data: values(typeCode, name, Lasting),
       }), `permit ${name}`);
     await ok(await api.post(`/api/v1/permits/${String(id)}/activate`), `activation of ${name}`);
 
     return id;
+  }
+
+  /** A cell takes only a permit valid on the last day of its month, so the nearer end comes when the permit is in the document already. */
+  async function endSooner(api: APIRequestContext, typeCode: string, id: number, name: string, endsInDays: number): Promise<void> {
+    const { rowVersion } = await ok<{ rowVersion: string }>(await api.get(`/api/v1/permits/${String(id)}`), `permit ${name} read`);
+    const { typeCode: _, ...rest } = values(typeCode, name, endsInDays);
+    await ok(await api.put(`/api/v1/permits/${String(id)}`, { data: { ...rest, actualEnd: null, rowVersion } }), `nearer end of ${name}`);
   }
 
   /** A type of permits with three of them: one in the header of a document, two in its rows. */
@@ -98,12 +110,9 @@ test.describe('The number of the permits to renew', () => {
     await world.publish(version.base);
     const { projectId, documentId, periodKey } = await world.document(version.versionId);
 
-    // A permit of a cell is valid on the last day of its month: in January that is the month of the document.
-    const today = new Date();
-    const january = today.getUTCMonth() === 0 ? 31 - today.getUTCDate() : 0;
-    const inHeader = await permit(api, typeCode, 'HEAD', Math.max(10, january));
-    const inRow = await permit(api, typeCode, 'ROW', Math.max(20, january));
-    const later = await permit(api, typeCode, 'LATER', 60);
+    const inRow = await permit(api, typeCode, 'ROW');
+    const inHeader = await permit(api, typeCode, 'HEAD');
+    const later = await permit(api, typeCode, 'LATER');
     ending = [inHeader, inRow];
 
     const document = `/api/v1/documents/${String(documentId)}`;
@@ -117,6 +126,8 @@ test.describe('The number of the permits to renew', () => {
           rows: [inRow, later].map((value, i) => ({ rowKey: `P${String(i + 1)}`, baseVersion: null, cells: [{ columnCode: 'PermitCol', value }] })),
         },
       }), 'permits in rows');
+    await endSooner(api, typeCode, inRow, 'ROW', 20);
+    await endSooner(api, typeCode, inHeader, 'HEAD', 10);
 
     return projectId;
   }
