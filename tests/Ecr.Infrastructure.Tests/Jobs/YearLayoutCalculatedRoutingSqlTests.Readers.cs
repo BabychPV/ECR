@@ -81,17 +81,17 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests
     [Trait("Finding", "F441")]
     public async Task The_first_number_of_a_document_calculates_the_months_nobody_has_opened()
     {
-        var world = await ChainAsync();
+        var world = await ChainAsync(doubled: true);
         await NeverOpenedAsync(world);
         await SetCellAsync(world, Anchor, world.Doc.ColumnDefIds[1], Input);
         await SetCellAsync(world, Anchor, world.Doc.MonthColumnDefIds[0], 1m);
 
         await RunEditOfAnchorAsync(world);
 
-        Assert.Equal(await CalculatedAsync(world, Anchor, world.CalcMonth[1]), await CalculatedAsync(world, 2, world.CalcMonth[2]));
-        for (var m = 1; m <= 12; m++)
+        // Each month is twice the one before.
+        for (var (m, expected) = (1, Input); m <= 12; m++, expected *= 2)
         {
-            Assert.NotNull(await CalculatedAsync(world, m, world.CalcMonth[m]));
+            Assert.Equal(expected, await CalculatedAsync(world, m, world.CalcMonth[m]));
         }
     }
 
@@ -102,7 +102,7 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests
     [Trait("Finding", "F441")]
     public async Task A_month_that_is_not_open_yet_gets_no_tables()
     {
-        var world = await ChainAsync();
+        var world = await ChainAsync(doubled: true);
         await NeverOpenedAsync(world);
         await SetCellAsync(world, Anchor, world.Doc.ColumnDefIds[1], Input);
         await SetCellAsync(world, Anchor, world.Doc.MonthColumnDefIds[0], 1m);
@@ -157,9 +157,9 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests
             """).SingleOrDefaultAsync();
     }
 
-    private async Task<World> ChainAsync()
+    private async Task<World> ChainAsync(bool doubled = false)
     {
-        var world = (await ArrangeAsync()) with { Chain = true };
+        var world = (await ArrangeAsync()) with { Chain = true, Doubled = doubled };
         return world with { Metadata = Metadata(world) };
     }
 
