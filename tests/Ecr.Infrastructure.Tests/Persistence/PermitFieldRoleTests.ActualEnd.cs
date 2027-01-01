@@ -1,0 +1,113 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/PermitFieldRoleTests.ActualEnd.cs
+using Ecr.Application.Errors;
+using Ecr.Application.Permits.Dto;
+using Ecr.Application.Registries;
+using Ecr.Domain.ValueObjects;
+using Ecr.TestKit;
+using Microsoft.EntityFrameworkCore;
+using NSubstitute;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// F432: the actual end of a permit ends it for everybody. A calculation, a list of a cell and a report read <c>ValidTo</c>, so every way of writing
+/// brings an earlier actual end into it. The type here has field codes that the application doesn't know: only the role tells which field it is.
+/// </summary>
+public sealed partial class PermitFieldRoleTests
+{
+    private static readonly DateOnly Ended = new(2026, 10, 1);
+
+    /// <summary>Mutation: <c>ActualEndRule.Limit</c> gives the window back as it came.</summary>
+    [Fact]
+    [Trait("Finding", "F432")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Actual_end_typed_in_the_form_ends_the_validity_and_clearing_it_gives_back_only_what_is_typed()
+    {
+        await using var h = await PermitHarness.CreateAsync(sql, PermitHarness.EverythingWithData);
+        await PublishWithOtherCodesAsync(h);
+        await using var create = await h.NextRequestAsync();
+        var permit = await create.CreatePermit.HandleAsync(new CreatePermitRequest(TypeCode, "R-1", "North", Issued, From, To, Flags), default);
+
+        await using var first = await h.NextRequestAsync();
+        var ended = await first.UpdatePermit.HandleAsync(
+            permit.Id, new UpdatePermitRequest(permit.RowVersion, "R-1", "North", Issued, From, To, Ended, Flags), default);
+        Assert.Equal((Ended, (DateOnly?)Ended), (ended.ValidTo, ended.ActualEnd));
+        Assert.Equal((From, Ended), await WindowAsync(permit.Id));
+
+        // Later than the term: the term stays the end.
+        await using var second = await h.NextRequestAsync();
+        var later = await second.UpdatePermit.HandleAsync(
+            permit.Id, new UpdatePermitRequest(ended.RowVersion, "R-1", "North", Issued, From, Ended, To, Flags), default);
+        Assert.Equal((Ended, (DateOnly?)To), (later.ValidTo, later.ActualEnd));
+
+        // Cleared: the term is the one that the person typed beside it.
+        await using var third = await h.NextRequestAsync();
+        var cleared = await third.UpdatePermit.HandleAsync(
+            permit.Id, new UpdatePermitRequest(later.RowVersion, "R-1", "North", Issued, From, To, null, Flags), default);
+        Assert.Equal((To, (DateOnly?)null), (cleared.ValidTo, cleared.ActualEnd));
+
+        // Before the start: refused, nothing is written.
+        await using var fourth = await h.NextRequestAsync();
+        await Assert.ThrowsAsync<BusinessRuleException>(() => fourth.UpdatePermit.HandleAsync(
+            permit.Id, new UpdatePermitRequest(cleared.RowVersion, "R-1", "North", Issued, From, To, From, Flags), default));
+        Assert.Equal((From, To), await WindowAsync(permit.Id));
+    }
+
+    /// <summary>The editor of registries, the grid, the import and the load from a source write through one writer.</summary>
+    [Fact]
+    [Trait("Finding", "F432")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Every_write_of_the_registry_ends_the_record_on_its_actual_end()
+    {
+        await using var h = await PermitHarness.CreateAsync(sql, PermitHarness.EverythingWithData);
+        var headerId = await PublishWithOtherCodesAsync(h);
+        var id = await SeedActiveAsync(h, headerId);
+
+        await UpdateAsync(new RegistryEntryUpdate(id, new Dictionary<string, object?> { ["Closed"] = Ended }));
+        Assert.Equal((From, Ended), await WindowAsync(id));
+
+        // A source that sends the old term again changes nothing, so nothing is calculated again either.
+        Assert.False(await UpdateAsync(new RegistryEntryUpdate(id, new Dictionary<string, object?>()) { Validity = new ValidityWindow(From, To) }));
+        Assert.False(await UpdateAsync(new RegistryEntryUpdate(id, new Dictionary<string, object?> { ["Closed"] = Ended }) { Validity = new ValidityWindow(From, To) }));
+        Assert.Equal((From, Ended), await WindowAsync(id));
+
+        // The window alone: refused with the date, until the actual end is cleared.
+        var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => SetWindowAsync(id, To));
+        Assert.Equal(("err.ECR-REG-0422.validAfterActualEnd", "2026-10-01"), (refused.Details!["messageKey"], refused.Details["actualEnd"]));
+        await SetWindowAsync(id, Ended.AddMonths(-1));
+        Assert.Equal((From, Ended.AddMonths(-1)), await WindowAsync(id));
+        await UpdateAsync(new RegistryEntryUpdate(id, new Dictionary<string, object?> { ["Closed"] = null }) { Validity = new ValidityWindow(From, To) });
+        Assert.Equal((From, To), await WindowAsync(id));
+
+        async Task<bool> UpdateAsync(RegistryEntryUpdate update)
+        {
+            await using var request = await h.NextRequestAsync();
+            var result = await request.Writer.UpdateAsync(new RegistryEntryUpdateBatch(headerId, [update]), default);
+            Assert.Empty(result.Errors);
+            return result.Applied;
+        }
+
+        async Task SetWindowAsync(long entryId, DateOnly to)
+        {
+            await using var request = await h.NextRequestAsync();
+            var code = await request.Db.RegistryDefs.Where(d => d.Id == headerId).Select(d => d.Code).SingleAsync();
+            await new SetEntryValidityHandler(
+                    request.Registries, Substitute.For<Ecr.Application.Ports.IOrphanScanner>(), request.Uow, request.Audit, request.Access, request.User, request.Clock,
+                    keys: request.KeyService)
+                .HandleAsync(code, entryId, From, to, default);
+        }
+    }
+
+    /// <summary>The stored window; the rows of the key have the same end, otherwise a new permit with the number would be refused.</summary>
+    private async Task<(DateOnly? From, DateOnly? To)> WindowAsync(long entryId)
+    {
+        await using var db = sql.CreateContext();
+        var entry = await db.RegistryEntries.AsNoTracking().Where(e => e.Id == entryId).Select(e => new { e.ValidFrom, e.ValidTo }).SingleAsync();
+        var ends = await db.Database.SqlQuery<DateOnly?>($"SELECT ValidTo AS Value FROM dic.RegistryEntryKey WHERE RegistryEntryId = {entryId}").ToListAsync();
+        Assert.All(ends, end => Assert.Equal(entry.ValidTo, end));
+        return (entry.ValidFrom, entry.ValidTo);
+    }
+}
