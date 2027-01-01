@@ -215,6 +215,35 @@ public sealed partial class MaterializationScheduler(
         await SourceEventSyncTrigger.EnqueueForDocumentAsync(db, jobs, documentId, ct).ConfigureAwait(false);
         await EnqueueWindowsOfOpenedAsync(project, months, documentId, ct).ConfigureAwait(false);
         await MaterializationTargets.EnqueueAsync(jobs, targets, range: null, ct).ConfigureAwait(false);
+        await EnqueueNewestValuesAsync(project, documentId, periodKey, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task EnqueueNewestValuesAsync(long documentId, int periodKey, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is not null && !EnlistsInCallerTransaction)
+        {
+            throw new InvalidOperationException(
+                "The newest values of the sources are asked for only after the change commits: the transaction is still open.");
+        }
+
+        var projectId = await db.Documents.AsNoTracking().Where(d => d.Id == documentId).Select(d => (int?)d.ProjectId).FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (projectId is { } project)
+        {
+            await EnqueueNewestValuesAsync(project, documentId, periodKey, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task EnqueueNewestValuesAsync(int projectId, long documentId, int periodKey, CancellationToken ct)
+    {
+        if ((await SourceFeeds.OfAsync(db, projectId, documentId, periodKey, ct).ConfigureAwait(false)).Any)
+        {
+            await jobs
+                .EnqueueCoalescedAsync<ISourceRefreshJob>(
+                    SourceRefreshTarget.Of(documentId, periodKey), new SourceRefreshRequest(documentId, periodKey, Now), ct)
+                .ConfigureAwait(false);
+        }
     }
 
     /// <inheritdoc />

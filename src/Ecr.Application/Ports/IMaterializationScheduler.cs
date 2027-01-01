@@ -66,8 +66,18 @@ public interface IMaterializationScheduler
         => Task.CompletedTask;
 
     /// <summary>
+    /// F425: the month of the document is a draft again: starts what the button "Get the newest values of the source" starts
+    /// (<see cref="ISourceRefreshJob"/>), or joins it. Until the values are in the sheet and calculated, it cannot be submitted. A document
+    /// without sources gets nothing. Called as <see cref="EnqueueAfterTransitionAsync"/>.
+    /// </summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="periodKey">Month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task EnqueueNewestValuesAsync(long documentId, int periodKey, CancellationToken ct) => Task.CompletedTask;
+
+    /// <summary>
     /// F425: a closed month was opened for one document: asks for everything its sources could not write while the month was closed - events, row
-    /// windows and collected points. Called as <see cref="EnqueueAfterTransitionAsync"/>; the other documents of the month get nothing.
+    /// windows and collected points, then the newest values. Called as <see cref="EnqueueAfterTransitionAsync"/>; the other documents of the month get nothing.
     /// </summary>
     /// <param name="documentId">Document.</param>
     /// <param name="periodKey">Month, already open for the document.</param>
@@ -124,7 +134,7 @@ public static class SheetMaterializationTrigger
     public static Task InsideTransactionAsync(
         IMaterializationScheduler? scheduler, long documentId, int sheetDefId, int periodKey, CancellationToken ct)
         => scheduler is { EnlistsInCallerTransaction: true }
-            ? scheduler.EnqueueAfterSheetReturnAsync(documentId, sheetDefId, periodKey, ct)
+            ? EnqueueAsync(scheduler, documentId, sheetDefId, periodKey, ct)
             : Task.CompletedTask;
 
     /// <summary>Виклик після коміту переходу: ставить, лише якщо черга НЕ приєднується до транзакції.</summary>
@@ -139,10 +149,17 @@ public static class SheetMaterializationTrigger
 
         if (!scheduler.EnlistsInCallerTransaction)
         {
-            await scheduler.EnqueueAfterSheetReturnAsync(documentId, sheetDefId, periodKey, ct).ConfigureAwait(false);
+            await EnqueueAsync(scheduler, documentId, sheetDefId, periodKey, ct).ConfigureAwait(false);
         }
 
         await scheduler.CreatePermitRowsAfterSheetReturnAsync(documentId, sheetDefId, periodKey, ct).ConfigureAwait(false);
+    }
+
+    // First what is here already, then the sources: they may take minutes, or not answer at all.
+    private static async Task EnqueueAsync(IMaterializationScheduler scheduler, long documentId, int sheetDefId, int periodKey, CancellationToken ct)
+    {
+        await scheduler.EnqueueAfterSheetReturnAsync(documentId, sheetDefId, periodKey, ct).ConfigureAwait(false);
+        await scheduler.EnqueueNewestValuesAsync(documentId, periodKey, ct).ConfigureAwait(false);
     }
 }
 
