@@ -1,6 +1,8 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/PermitFieldRoleTests.ActualEnd.cs
 using Ecr.Application.Errors;
+using Ecr.Application.Permits;
 using Ecr.Application.Permits.Dto;
+using Ecr.Application.Ports;
 using Ecr.Application.Registries;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
@@ -54,6 +56,40 @@ public sealed partial class PermitFieldRoleTests
         await Assert.ThrowsAsync<BusinessRuleException>(() => fourth.UpdatePermit.HandleAsync(
             permit.Id, new UpdatePermitRequest(cleared.RowVersion, "R-1", "North", Issued, From, To, From, Flags), default));
         Assert.Equal((From, To), await WindowAsync(permit.Id));
+    }
+
+    /// <summary>
+    /// The last day before the actual end and the day itself: the state in the list of permits, the choice of a calculation and of a cell
+    /// (<see cref="RegistryResolver"/>) and the rows of the registry on a day say the same. Mutation: <c>ActualEndRule.Limit</c> gives the window back.
+    /// </summary>
+    [Fact]
+    [Trait("Finding", "F432")]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task The_list_the_choice_and_the_rows_agree_on_the_days_around_the_actual_end()
+    {
+        await using var h = await PermitHarness.CreateAsync(sql, PermitHarness.EverythingWithData);
+        var headerId = await PublishWithOtherCodesAsync(h);
+        var id = await SeedActiveAsync(h, headerId);
+        await using (var write = await h.NextRequestAsync())
+        {
+            await write.Writer.UpdateAsync(
+                new RegistryEntryUpdateBatch(headerId, [new RegistryEntryUpdate(id, new Dictionary<string, object?> { ["Closed"] = Ended })]), default);
+        }
+
+        await using var db = sql.CreateContext();
+        var entry = await db.RegistryEntries.AsNoTracking().SingleAsync(e => e.Id == id);
+        foreach (var (day, valid) in new[] { (Ended.AddDays(-1), true), (Ended, false), (To.AddDays(-1), false) })
+        {
+            var rows = await new RegistryRowsQuery(db).PageVisibleEntriesAsync(
+                new VisibleEntriesFilter(headerId, day, null, null, [], [id]), after: 0, take: 1, default);
+            Assert.Equal(
+                (day, valid, valid, valid),
+                (day,
+                    PermitLifecycle.StatusOf(entry.IsActive, entry.ValidTo, Ended, day) == PermitStatuses.Active,
+                    new RegistryResolver().IsSelectable(entry, day),
+                    rows.Items.Count == 1));
+        }
     }
 
     /// <summary>The editor of registries, the grid, the import and the load from a source write through one writer.</summary>

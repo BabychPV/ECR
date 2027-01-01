@@ -246,6 +246,7 @@ function EditableHeader({ permit }: { readonly permit: Permit }): JSX.Element {
             />
             <DateField
               label={t('permits.page.header.actualEnd')}
+              description={t('permits.page.header.actualEndHint')}
               value={draft.actualEnd}
               onChange={(value) => set('actualEnd', value)}
             />
