@@ -91,7 +91,10 @@ public interface IRecalcOutbox
     /// <param name="parts">The parts, with different keys; empty - nothing is written.</param>
     /// <param name="held">Tickets the caller holds already: it may write the same document twice before it queues the recalculation.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <returns>What the caller may close. A part that already waited for another change is not here: that change is not the caller's.</returns>
+    /// <returns>
+    /// What the caller may close. A part that already waited is here when it waited for another caller and asks for the same work: the recalculation of this
+    /// caller does both, and the other one cannot close it any more (F439). Any other part that already waited is not here.
+    /// </returns>
     public Task<IReadOnlyList<RecalcIntentTicket>> AddForCallerAsync(
         string kind, IReadOnlyList<RecalcIntent> parts, IReadOnlyCollection<RecalcIntentTicket> held, CancellationToken ct);
 

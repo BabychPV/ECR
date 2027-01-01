@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using Ecr.Application.Calculations;
 using Ecr.Application.Ports;
 using Ecr.Domain.Abstractions;
@@ -111,15 +112,15 @@ public sealed partial class RecalcOutbox(
         """;
 
     private const string AddForCallerSql = $"""
-        DECLARE @stored TABLE (Id bigint NOT NULL, PayloadJson nvarchar(max) NOT NULL, TakenOver nvarchar(max) NULL);
+        DECLARE @stored TABLE (Id bigint NOT NULL, PayloadJson nvarchar(max) NOT NULL, TakenOver nvarchar(max) NULL, OfCaller bit NOT NULL);
         {TakeOverSetSql}
-        OUTPUT inserted.Id, inserted.PayloadJson, deleted.PayloadJson INTO @stored
+        OUTPUT inserted.Id, inserted.PayloadJson, deleted.PayloadJson, IIF(deleted.Attempts = 0 AND deleted.AvailableAt > @now, 1, 0) INTO @stored
         {TakeOverFromSql}
         INSERT INTO itg.RecalcOutbox (Kind, DedupKey, PayloadJson, CreatedAt, AvailableAt, Attempts)
-        OUTPUT inserted.Id, inserted.PayloadJson, NULL INTO @stored
+        OUTPUT inserted.Id, inserted.PayloadJson, NULL, 1 INTO @stored
         SELECT @kind, n.k, n.p, @now, @available, 0
         {NewPartsSql}
-        SELECT Id, PayloadJson, TakenOver FROM @stored;
+        SELECT Id, PayloadJson, TakenOver, OfCaller FROM @stored;
         """;
 
     // Nobody has claimed it and it still holds the work of the caller only.
@@ -250,7 +251,8 @@ public sealed partial class RecalcOutbox(
             .ConfigureAwait(false);
         return
         [
-            .. stored.Where(s => s.TakenOver is null || held.Contains(new RecalcIntentTicket(s.Id, s.TakenOver)))
+            .. stored.Where(s => s.TakenOver is null || held.Contains(new RecalcIntentTicket(s.Id, s.TakenOver))
+                                    || (s.OfCaller && SameWork(s.TakenOver, s.PayloadJson)))
                 .Select(s => new RecalcIntentTicket(s.Id, s.PayloadJson)),
         ];
     }
@@ -285,8 +287,34 @@ public sealed partial class RecalcOutbox(
             .ConfigureAwait(false);
     }
 
-    /// <summary>A row the parts were written to; <c>TakenOver</c> is its payload before, when it was there already.</summary>
-    private sealed record StoredPart(long Id, string PayloadJson, string? TakenOver);
+    /// <summary>
+    /// F439: the payloads differ in the moment of the change at most. The recalculation this caller queues after its commit then does the work of the
+    /// earlier caller too, and the earlier one cannot close the row any more.
+    /// </summary>
+    private static bool SameWork(string before, string after)
+    {
+        try
+        {
+            return JsonNode.DeepEquals(WithoutMoment(before), WithoutMoment(after));
+        }
+        catch (JsonException)
+        {
+            return string.Equals(before, after, StringComparison.Ordinal);
+        }
+
+        static JsonNode? WithoutMoment(string payload)
+        {
+            var node = JsonNode.Parse(payload);
+            (node as JsonObject)?.Remove("changedAt");
+            return node;
+        }
+    }
+
+    /// <summary>
+    /// A row the parts were written to; <c>TakenOver</c> is its payload before, when it was there already, and <c>OfCaller</c> tells that it still
+    /// waited for the caller that stored it.
+    /// </summary>
+    private sealed record StoredPart(long Id, string PayloadJson, string? TakenOver, bool OfCaller);
 
     /// <inheritdoc />
     public async Task DoneByCallerAsync(IReadOnlyCollection<RecalcIntentTicket> tickets, CancellationToken ct)
