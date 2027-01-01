@@ -1,5 +1,7 @@
 // tests/Ecr.Infrastructure.Tests/Jobs/YearLayoutCalculatedRoutingSqlTests.Readers.cs
 using Ecr.Application.Ports;
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Documents;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -132,6 +134,19 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests
     /// <summary>The document as nobody has opened a month of it but the first.</summary>
     private async Task NeverOpenedAsync(World world)
     {
+        // The tables of a month are created from the sheets of the document and the version of its project, as in a real one.
+        await using (var db = world.Builder.CreateContext())
+        {
+            db.DocumentSheets.Add(new DocumentSheet(world.Doc.DocumentId, world.Doc.SheetDefId));
+            if (!await db.ProjectTemplateVersions.AnyAsync(v => v.ProjectId == world.Doc.ProjectId))
+            {
+                db.ProjectTemplateVersions.Add(
+                    new ProjectTemplateVersion(world.Doc.ProjectId, world.Doc.TemplateId, Period(Anchor), world.Doc.TemplateVersionId));
+            }
+
+            await db.SaveChangesAsync();
+        }
+
         foreach (var table in new[] { "doc.CellValue", "doc.TableRow", "doc.TableInstance" })
         {
             var ofDocument = table switch
