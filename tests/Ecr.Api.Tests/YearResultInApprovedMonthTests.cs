@@ -165,6 +165,31 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
         await DrainAsync(app, w);
     }
 
+    /// <summary>F440: what the queue, the stored intents and the locks of the database look like when a job does not end.</summary>
+    private static async Task<string> QueueStateAsync(World w)
+    {
+        await using var db = w.Builder.CreateContext();
+        var parts = await db.Database.SqlQueryRaw<string>(
+            """
+            SELECT CONCAT('now: ', CONVERT(varchar(33), SYSUTCDATETIME(), 126)) AS Value
+            UNION ALL
+            SELECT CONCAT('jobs: ', (SELECT TOP (20) * FROM itg.JobProgress WHERE State IN ('Queued', 'Running') FOR JSON PATH))
+            UNION ALL
+            SELECT CONCAT('intents: ', (SELECT TOP (20) * FROM itg.RecalcOutbox WHERE DispatchedAt IS NULL FOR JSON PATH))
+            UNION ALL
+            SELECT CONCAT('application locks: ', (SELECT TOP (40) l.request_session_id AS session, l.resource_description AS resource,
+                       l.request_mode AS mode, l.request_status AS state, s.status AS sessionState, s.last_request_end_time AS lastRequest
+                  FROM sys.dm_tran_locks AS l JOIN sys.dm_exec_sessions AS s ON s.session_id = l.request_session_id
+                 WHERE l.resource_type = 'APPLICATION' AND l.resource_database_id = DB_ID() FOR JSON PATH))
+            UNION ALL
+            SELECT CONCAT('waiting: ', (SELECT TOP (20) r.session_id AS session, r.blocking_session_id AS blockedBy, r.wait_type AS wait, r.wait_time AS ms,
+                       LEFT(q.text, 300) AS text
+                  FROM sys.dm_exec_requests AS r CROSS APPLY sys.dm_exec_sql_text(r.sql_handle) AS q
+                 WHERE r.database_id = DB_ID() AND r.session_id <> @@SPID FOR JSON PATH))
+            """).ToListAsync();
+        return string.Join('\n', parts);
+    }
+
     /// <summary>Waits for the document's jobs and the intents that become jobs.</summary>
     private static async Task DrainAsync(EcrApiFactory app, World w)
     {
@@ -184,7 +209,11 @@ public sealed partial class YearResultInApprovedMonthTests(SqlServerFixture sql)
                 break;
             }
 
-            Assert.True(DateTime.UtcNow < until, $"Not finished: {string.Join(", ", open)}\n{app.ErrorsText}");
+            if (DateTime.UtcNow >= until)
+            {
+                Assert.Fail($"Not finished: {string.Join(", ", open)}\n{await QueueStateAsync(w)}\n{app.ErrorsText}");
+            }
+
             await Task.Delay(150);
         }
 
