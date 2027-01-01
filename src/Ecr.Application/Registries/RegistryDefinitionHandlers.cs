@@ -140,7 +140,8 @@ public sealed class GetRegistryDefinitionHandler(
             definition.CodeMode,
             kind,
             groupDescription,
-            IncompleteSumOf(definition, all, profile));
+            IncompleteSumOf(definition, all, profile),
+            IsArchived: !definition.IsActive);
     }
 
     /// <summary>The sum that <see cref="GasCompositionRules.SumCheckOf"/> looks for. ⛔ The code of a registry the reader is denied is not given away.</summary>

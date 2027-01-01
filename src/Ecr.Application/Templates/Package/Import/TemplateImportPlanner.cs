@@ -520,7 +520,7 @@ public static class TemplateImportPlanner
 
     private static TemplateImportDependencyDto Inaccessible(TemplateImportDependencyDto plan)
         => new(plan.Code, InaccessibleStatus, plan.Required, plan.RequiredBy, null, [], [], 0,
-            TemplateImportMessages.Reason("dependencyInaccessible", "залежність недоступна для читання"));
+            TemplateImportMessages.Reason("dependencyInaccessible", "the dependency is not open for reading"));
 
     /// <summary>
     /// Registries that only the database names: a field there refers to another registry than in the package. The report of such a
@@ -957,7 +957,7 @@ public static class TemplateImportPlanner
                         $"table {table.Code}: registry {table.Registry} of the package is not the registry of this table in the database",
                         ("where", "table:" + table.Code), ("actual", table.Registry))
                     : TemplateImportMessages.Reason(
-                        "permitRegistryCodeMismatch", $"таблиця {table.Code} — реєстр {other.Registry} ≠ {table.Registry}",
+                        "permitRegistryCodeMismatch", $"table {table.Code}: registry {other.Registry} instead of {table.Registry}",
                         ("where", "table:" + table.Code), ("actual", table.Registry), ("expected", other.Registry)));
             }
         }
@@ -1081,7 +1081,7 @@ public static class TemplateImportPlanner
             {
                 if (context.Unseen.Contains(field.ListRegistry!))
                 {
-                    yield return TemplateImportMessages.Reason("dependencyInaccessible", "залежність недоступна для читання");
+                    yield return TemplateImportMessages.Reason("dependencyInaccessible", "the dependency is not open for reading");
                     continue;
                 }
 

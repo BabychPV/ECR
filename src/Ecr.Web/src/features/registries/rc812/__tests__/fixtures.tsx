@@ -107,6 +107,8 @@ export interface ServerOptions {
   readonly readers?: { readonly total: number; readonly mayRead: number; readonly namesShown: boolean; readonly items: unknown[] };
   /** A "through the user's eyes" simulation session (`/me.isSimulation`). */
   readonly simulation?: boolean;
+  /** The registry is archived: the description says so and the list leaves it out. */
+  readonly archived?: boolean;
   /** A `Unit` field is added after the others, and these are the units of the catalog; by default - no such field. */
   readonly units?: readonly { readonly id: number; readonly code: string }[];
 }
@@ -163,7 +165,7 @@ export function mockServer(options: ServerOptions = {}): SentBatch[] {
       if (url.includes('/value-readers')) return json(options.readers ?? { total: 0, mayRead: 0, namesShown: true, items: [] });
       if (url.includes('/definition')) {
         const withUnit = { ...definition, fields: [...definition.fields, fieldDto(14, 'UNIT', 'Unit', 'Unit', false)] };
-        return json(options.units === undefined ? definition : withUnit);
+        return json({ ...(options.units === undefined ? definition : withUnit), isArchived: options.archived === true });
       }
       if (url.includes('/api/v1/registries/FLARE/rows')) {
         if (options.lookupStatus !== undefined && options.lookupStatus >= 400) {
@@ -182,7 +184,7 @@ export function mockServer(options: ServerOptions = {}): SentBatch[] {
         const items = options.rows ?? storedRows;
         return json({ items, nextCursor: null, totalCount: items.length });
       }
-      if (url.endsWith('/api/v1/registries')) return json(registries);
+      if (url.endsWith('/api/v1/registries')) return json(options.archived === true ? registries.filter((r) => r.id !== definition.id) : registries);
       if (url.includes('/api/v1/units')) return json(options.units ?? []);
 
       return json(null);

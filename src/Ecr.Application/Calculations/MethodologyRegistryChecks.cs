@@ -158,14 +158,14 @@ public static class MethodologyRegistryChecks
     }
 
     /// <summary>
-    /// Перевірки 15–19 над формулами версії: перелік усіх знахідок з позиціями.
+    /// Checks 15-19 over the formulas of a version: all findings with their positions.
     /// </summary>
     /// <param name="formulas">Розібрані формули версії.</param>
     /// <param name="shapes">Форми довідників.</param>
     /// <param name="warnings">Куди складати попередження 21а; <c>null</c> — нікуди.</param>
     /// <param name="argumentRegistries">Код Lookup-колонки → код довідника для аргументів <c>@Col</c> (RC14); <c>null</c> — невідомо.</param>
     /// <param name="strings">Каталог текстів мовою читача; <c>null</c> — англійський запас.</param>
-    /// <returns>Знахідки; порожньо — відмовляти нема чого (відмова — <see cref="InvalidReferences"/>).</returns>
+    /// <returns>Findings; empty - nothing to refuse (the refusal is <see cref="InvalidReferences"/>).</returns>
     /// <remarks>
     /// ⚠ Перелік, а не перша знахідка — як і решта перевірок публікації: методолог, що
     /// виправляє описки по одній за прогін, робить стільки прогонів, скільки описок.
@@ -284,11 +284,11 @@ public static class MethodologyRegistryChecks
     }
 
     /// <summary>
-    /// Відмова переліком знахідок. Код першої знахідки: <c>ECR-TMPL-4222</c> (15, 16, 19) або <c>ECR-TMPL-0422</c> (17),
-    /// обидва — 422. <c>messageKey</c> і підстановки — першої знахідки, <c>formula</c>, <c>position</c>, <c>length</c> — її
-    /// місце; <c>diagnostics</c> — усі.
+    /// The refusal with the list of findings. The code is that of the first one: <c>ECR-TMPL-4222</c> (15, 16, 19) or <c>ECR-TMPL-0422</c> (17),
+    /// both are 422. <c>messageKey</c> and its values are of the first finding, <c>formula</c>, <c>position</c>, <c>length</c> are its
+    /// place; <c>diagnostics</c> are all of them.
     /// </summary>
-    /// <param name="found">Знахідки, щонайменше одна.</param>
+    /// <param name="found">Findings, at least one.</param>
     public static BusinessRuleException InvalidReferences(IReadOnlyList<(string Formula, ExpressionDiagnostic Diagnostic)> found)
     {
         ArgumentNullException.ThrowIfNull(found);

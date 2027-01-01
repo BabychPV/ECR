@@ -34607,6 +34607,13 @@
               }
             ]
           },
+          "isArchived": {
+            "description": "The registry is archived: its records are read but not changed until it is restored.",
+            "type": [
+              "null",
+              "boolean"
+            ]
+          },
           "isTemporal": {
             "description": "Чи мають записи вікно чинності.",
             "type": "boolean"

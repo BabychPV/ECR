@@ -250,7 +250,8 @@ export function CompositionPanel({
   );
   const manualCode = definition.codeMode !== 'Auto';
   const external = definition.sourceKind === 'External';
-  const locked = readOnly || external;
+  const archived = node.definition.isArchived === true;
+  const locked = readOnly || external || archived;
   // ⚠ While the batch is in flight, edits are blocked: after success `setEdits(null)` removes ALL edits,
   // and what was typed during the request would vanish silently, and the grid would show the server value.
   const inputLocked = locked || busy;
@@ -333,6 +334,7 @@ export function CompositionPanel({
       </Group>
 
       {external && <Banner tone="info" text={t('registries.rc816.readOnlyExternal')} />}
+      {archived && <Banner tone="info" text={t('registries.data.archived')} />}
 
       {!isPart && (
         <TextInput

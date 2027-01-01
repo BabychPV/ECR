@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { Anchor, Button, Group, Stack, Text, TextInput, VisuallyHidden } from '@mantine/core';
+import { Anchor, Badge, Button, Group, Stack, Text, TextInput, VisuallyHidden } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
@@ -140,8 +140,11 @@ export function RegistryDataPage(): JSX.Element {
   const definitionMissing = definition.error instanceof EcrApiError && definition.error.problem.status === 404;
   const gasMissing = gasCode && ((list.isSuccess && registry === undefined) || definitionMissing);
   const canOpenGas = can(session.data, 'GasComposition.View');
+  // The list leaves an archived registry out, so the description tells it: its entries are read, the server refuses every change.
+  const archived = definition.data?.isArchived === true;
+  const shown = registry ?? (archived && definition.data !== undefined ? { ...definition.data, isHierarchical: false } : undefined);
   const readOnly =
-    simulation || !can(session.data, 'Registry.EditData') || isExternalRegistry(registry) || gasCode;
+    simulation || !can(session.data, 'Registry.EditData') || isExternalRegistry(registry) || gasCode || archived;
   const manualCode = definition.data?.codeMode !== 'Auto';
 
   const gridRows = useMemo<GridRow[]>(
@@ -365,7 +368,7 @@ export function RegistryDataPage(): JSX.Element {
     if (hasRows) preloadPart(loadEntryDrawer);
   }, [hasRows]);
 
-  const name = registry ? localized(registry.nameL10n) : code;
+  const name = shown ? localized(shown.nameL10n) : code;
   const openRow = panel?.startsWith('entry-') ? loaded.find((r) => entryPanelId(r.id) === panel) : undefined;
   const status = savedAt !== null
     ? t('registries.data.saved', { time: formatTime(savedAt) })
@@ -382,7 +385,14 @@ export function RegistryDataPage(): JSX.Element {
        */}
       <PageHeader
         title={name}
-        badge={name === code ? undefined : <Text size="sm" ff="monospace" c="dimmed">{code}</Text>}
+        badge={
+          name === code && !archived ? undefined : (
+            <Group gap="xs">
+              {name !== code && <Text size="sm" ff="monospace" c="dimmed">{code}</Text>}
+              {archived && <Badge variant="default" data-testid="registry-archived">{t('registries.deletion.archivedBadge')}</Badge>}
+            </Group>
+          )
+        }
         count={gasMissing || (gasCode && registry === undefined) ? undefined : totalCount}
         back={{ label: t('registries.data.back'), href: `/admin/registries?code=${encodeURIComponent(code)}` }}
         secondary={
@@ -421,15 +431,17 @@ export function RegistryDataPage(): JSX.Element {
         />
       )}
 
-      {readOnly && !gasCode && registry !== undefined && (
+      {readOnly && !gasCode && shown !== undefined && (
         <Banner
           tone="info"
           text={
             simulation
               ? t('deny.SimulationReadOnly')
-              : isExternalRegistry(registry)
-                ? t('registries.data.readOnlyExternal')
-                : t('registries.data.readOnly')
+              : archived
+                ? t('registries.data.archived')
+                : isExternalRegistry(registry)
+                  ? t('registries.data.readOnlyExternal')
+                  : t('registries.data.readOnly')
           }
         />
       )}
@@ -550,9 +562,9 @@ export function RegistryDataPage(): JSX.Element {
         </>
       )}
 
-      {openRow !== undefined && registry !== undefined && (
+      {openRow !== undefined && shown !== undefined && (
         <Suspense fallback={null}>
-          <EntryDrawer registry={registry} row={openRow} fields={allFields} asOf={asOf} readOnly={readOnly} />
+          <EntryDrawer registry={shown} row={openRow} fields={allFields} asOf={asOf} readOnly={readOnly} />
         </Suspense>
       )}
     </Stack>
