@@ -10,7 +10,9 @@ using Microsoft.AspNetCore.Hosting.Server;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.AspNetCore.TestHost;
 using Microsoft.Extensions.Configuration;
+using Microsoft.Extensions.Configuration.Json;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.FileProviders;
 using Microsoft.Extensions.Hosting;
 using Microsoft.Extensions.Logging;
 
@@ -172,6 +174,19 @@ public sealed class EcrApiFactory(
         {
             builder.UseSetting(key, value);
         }
+
+        // A computer with an installed ECR has a settings file of its own, which the program puts over everything given here: a test that
+        // switched something off ran with it on.
+        builder.ConfigureAppConfiguration((_, configuration) =>
+        {
+            var installed = Environment.GetFolderPath(Environment.SpecialFolder.CommonApplicationData);
+            foreach (var source in configuration.Sources.OfType<JsonConfigurationSource>()
+                         .Where(s => s.FileProvider is PhysicalFileProvider files && files.Root.StartsWith(installed, StringComparison.OrdinalIgnoreCase))
+                         .ToList())
+            {
+                configuration.Sources.Remove(source);
+            }
+        });
         builder.ConfigureLogging(logging =>
         {
             // ⛔ Типові постачальники прибираються ЦІЛКОМ, і головний тут —
