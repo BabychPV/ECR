@@ -141,4 +141,38 @@ public sealed partial class MaterializeCellBindingTests
         var cell = Assert.Single((IReadOnlyList<IntegrationCellValue>)write[3]!);
         Assert.Equal((binding.ColumnDefId, 744m), (cell.ColumnDefId, cell.Value));
     }
+
+    /// <summary>The documents a closed month is open for are read once, however many they are.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F425")]
+    public async Task The_number_of_opened_documents_adds_no_commands()
+    {
+        Assert.Equal(await CommandsAsync(opened: 1), await CommandsAsync(opened: 6));
+
+        async Task<int> CommandsAsync(int opened)
+        {
+            var stand = await MonthlyStandAsync(PeriodState.Closed);
+            await using var _ = stand;
+            for (var i = 1; i < 6; i++)
+            {
+                await stand.AddDocumentAsync();
+            }
+
+            await stand.BindAsync(1, AggregationKind.Sum, CellWindowSpec.CalendarMonth);
+            await stand.PointsAsync(Local2026, 31 * 24, _ => 1m);
+            var user = await CellSourceBindingTestKit.AnyUserIdAsync(stand.Db);
+            var documents = await stand.Db.TableInstances.Where(i => stand.Instances.Contains(i.Id)).Select(i => i.DocumentId).ToListAsync();
+            stand.Db.DocumentPeriodReopens.AddRange(documents.Take(opened).Select(d => DocumentPeriodReopen.Open(
+                d, stand.Chain.PeriodKey.Value, AfterAll.AddDays(1), "A number has to be corrected", user, AfterAll.AddDays(-2))));
+            await stand.Db.SaveChangesAsync();
+
+            var counter = new DbCommandCounter();
+            var patcher = RecordingPatcher();
+            await RunAsync(stand, patcher, Substitute.For<ICoverageJournal>(), counter, stand.Chain.PeriodKey.Value, Local2026, Local2026.AddDays(31));
+            Assert.Equal(opened, Written(patcher).Count);
+            return counter.Tally.Snapshot().Total;
+        }
+    }
 }
