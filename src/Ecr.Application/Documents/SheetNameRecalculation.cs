@@ -99,10 +99,11 @@ public static class SheetNameRecalculation
     /// <param name="period">Month.</param>
     /// <param name="userId">Who caused it; <c>null</c> - the system.</param>
     /// <param name="ct">Cancellation.</param>
+    /// <param name="calculatedByCaller">The caller calculates what the month reads from other months (F441).</param>
     /// <remarks>Outside a transaction of the caller: losing the race with another opening rolls back the one it happens in.</remarks>
     public static async Task OpenMonthAsync(
         IRowStore rowStore, IMetadataCache metadata, IBackgroundJobScheduler? jobs, long documentId, PeriodKey period, int? userId,
-        CancellationToken ct)
+        CancellationToken ct, bool calculatedByCaller = false)
     {
         if (await rowStore.EnsureTableInstancesAsync(documentId, period, ct).ConfigureAwait(false) == 0 || jobs is null)
         {
@@ -113,16 +114,23 @@ public static class SheetNameRecalculation
         if (instances.Count > 0)
         {
             var snapshot = await metadata.GetAsync(instances[0].TemplateVersionId, ct).ConfigureAwait(false);
-            await EnqueueForOpenedAsync(jobs, snapshot, instances, documentId, period, userId, ct).ConfigureAwait(false);
+            await EnqueueForOpenedAsync(jobs, snapshot, instances, documentId, period, userId, ct, calculatedByCaller).ConfigureAwait(false);
         }
     }
 
-    /// <summary>Queues the sheets with <c>SHEETNAME</c> of a month whose tables have just been created; nothing else would compute them.</summary>
+    /// <summary>
+    /// Queues the sheets with formulas of a month whose tables have just been created; nothing else would compute them. A formula may read another
+    /// month, or a number kept once a year, that was calculated or typed before this month had tables (F441). <paramref name="calculatedByCaller"/>:
+    /// only the sheets with <c>SHEETNAME</c>.
+    /// </summary>
     internal static async Task EnqueueForOpenedAsync(
         IBackgroundJobScheduler jobs, TemplateVersionSnapshot snapshot, IReadOnlyList<TableInstanceRef> instances, long documentId,
-        PeriodKey period, int? userId, CancellationToken ct)
+        PeriodKey period, int? userId, CancellationToken ct, bool calculatedByCaller = false)
     {
-        var sheets = SheetsUsing(snapshot).Where(s => s.Tables.Any(t => instances.Any(i => i.TableDefId == t.Id))).ToList();
+        var withFormulas = calculatedByCaller
+            ? SheetsUsing(snapshot)
+            : snapshot.Sheets.Where(s => !s.IsDeleted && s.Tables.Any(t => t.Formulas.Count > 0));
+        var sheets = withFormulas.Where(s => s.Tables.Any(t => instances.Any(i => i.TableDefId == t.Id))).ToList();
         if (sheets.Count > 0)
         {
             await EnqueueAsync(jobs, documentId, period, sheets.Count == 1 ? sheets[0].Id : null, userId, ct).ConfigureAwait(false);

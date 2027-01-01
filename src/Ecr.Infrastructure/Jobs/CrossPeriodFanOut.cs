@@ -332,7 +332,7 @@ public sealed class CrossPeriodFanOut(
                 }
 
                 await Ecr.Application.Documents.SheetNameRecalculation
-                    .OpenMonthAsync(rowStore, metadata, jobs, documentId, readerKey, userId: null, ct)
+                    .OpenMonthAsync(rowStore, metadata, jobs, documentId, readerKey, userId: null, ct, calculatedByCaller: true)
                     .ConfigureAwait(false);
                 shared?.ForgetMonth(documentId, readerKey);
             }
