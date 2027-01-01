@@ -778,6 +778,31 @@ public sealed class TemplateImportPlannerTests
         Assert.Equal(!sees, report.Blockers.Any(b => b is { Kind: "dependencyInaccessible", Location: list }));
     }
 
+    /// <summary>F427: which values the list of the database lacks or has switched off is told only with the list itself.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task F427_values_of_a_list_are_told_with_the_list_only(bool sees, bool switchedOff)
+    {
+        const string list = "PRM_PT1_TBL_KIND";
+        var package = Package();
+        var same = SameState(package);
+        var state = same with
+        {
+            Registries = [.. same.Registries.Select(r => r.Code != list
+                ? r
+                : r with { Entries = switchedOff ? [.. r.Entries.Select(e => e with { IsActive = false })] : [] })],
+        };
+
+        var report = await DryRunAsync(package, state, list, sees);
+
+        Assert.Equal(sees, Text(report).Contains("choice:TBL.KIND=", StringComparison.Ordinal));
+        Assert.Equal(!sees, report.Blockers.Any(b => b is { Kind: "dependencyInaccessible", Location: list }));
+    }
+
     private static TemplatePackageDto WithField(string refRegistry)
     {
         var package = Package();

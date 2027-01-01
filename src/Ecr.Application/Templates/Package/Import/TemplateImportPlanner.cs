@@ -999,6 +999,7 @@ public static class TemplateImportPlanner
             }
 
             incompatible.AddRange(ChoiceCodes(package, context, existingType: true));
+            LeaveOutClosedLists(existing, context, additions, differences);
         }
         else if (existing.Status == PermitTypeStatus.Draft)
         {
@@ -1032,6 +1033,24 @@ public static class TemplateImportPlanner
             Cap(differences),
             differences.Count,
             incompatible.Count > 0 ? string.Join("; ", incompatible) : null);
+    }
+
+    /// <summary>
+    /// F427: which values of a list the database has, lacks or switched off is told only to a person who may read the list. The list itself is in
+    /// the report as inaccessible and blocks the import.
+    /// </summary>
+    private static void LeaveOutClosedLists(
+        TemplatePackagePermitTypeDto existing, PermitContext context, List<string> additions, List<string> differences)
+    {
+        foreach (var field in existing.Fields.Where(f => f.ListRegistry is not null && context.Unseen.Contains(f.ListRegistry)))
+        {
+            foreach (var table in existing.Tables.Where(t => Same(t.Registry, field.Registry)))
+            {
+                bool Told(string item) => item.StartsWith($"choice:{table.Code}.{field.Field}=", StringComparison.OrdinalIgnoreCase);
+                additions.RemoveAll(Told);
+                differences.RemoveAll(Told);
+            }
+        }
     }
 
     /// <summary>Перелік того, що створить тип: таблиці, стовпці, перевірки, значення списків.</summary>
