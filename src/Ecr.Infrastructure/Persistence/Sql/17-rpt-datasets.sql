@@ -2026,7 +2026,8 @@ BEGIN
         THROW 50432, @msg, 1;
     END
 
-    DECLARE @order nvarchar(300) = N' ORDER BY q.[_SourceOrdinal], q.[_PeriodKey], q.[_DocumentId], q.[_RowOrdinal], q.[_Month]', @page nvarchar(300) = N'', @where nvarchar(max) = N'
+    -- The last three leave no two rows equal: the same question gives the same rows in the same order.
+    DECLARE @order nvarchar(300) = N' ORDER BY q.[_SourceOrdinal], q.[_PeriodKey], q.[_DocumentId], q.[_RowOrdinal], q.[_Month], q.[_RowId], q.[_SheetCopyOrdinal], q.[_RowKey]', @page nvarchar(300) = N'', @where nvarchar(max) = N'
  WHERE (q.[_ProjectId] = @p OR (q.[_ProjectId] IS NULL AND q.[_SourceTemplate] = N''''))   -- потік розрахунку (форма 3): під старими правилами й довідковий — спільний для проєктів (NULL); ✎ project-window 4d: під новими — лише рядки проєкту-власника місяця
    AND (@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)
    AND (@so IS NULL OR q.[_SourceOrdinal] = @so)';
@@ -2035,8 +2036,7 @@ BEGIN
     DECLARE @noMonth nvarchar(max) = STUFF((SELECT CONCAT(N', ', s.Ordinal) FROM cfg.ReportDatasetSource AS s WHERE s.RevisionId = @RevisionId AND s.Shape = 4
                                              ORDER BY s.Ordinal FOR XML PATH('')), 1, 2, N'');
     IF @noMonth IS NOT NULL
-        SELECT @order += N', q.[_RowId]',   -- they have no other key
-               @where = REPLACE(@where, N'AND (@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)',
+        SELECT @where = REPLACE(@where, N'AND (@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)',
                              CONCAT(N'AND (q.[_SourceOrdinal] IN (', @noMonth, N') OR ((@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)))'));
 
     -- rpt-wide-view-row-size: the sort keeps whole rows, at most 8,060 bytes of them (error 8618). Of a wider data set only the keys are sorted;
