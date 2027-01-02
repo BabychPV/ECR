@@ -65,12 +65,12 @@ export function ExecutorStrip({ documentId, periodKey }: ExecutorStripProps): JS
     });
   };
 
-  // ✎ DOCUX L7 (priority 5): «month handed over to you» — in the messages row; «Mark as filled» and comments — in Status.
+  // ✎ DOCUX L7 (priority 7: a standing reminder; F444: news from another person goes before it): «month handed over to you» — in the messages row; «Mark as filled» and comments — in Status.
   const open = items.filter((item) => item.status !== 'Filled').length;
   return (
     <NoticeSlot
       id="executor-strip"
-      priority={5}
+      priority={7}
       tone="info"
       text={t('document.notices.assignedToYou', { count: Math.max(open, items.length) })}
       testId="notice-executor"

@@ -2,6 +2,8 @@ using System.Globalization;
 using System.Net;
 using System.Net.Http.Json;
 using System.Text.Json;
+using Ecr.Application.Documents.Issues;
+using Ecr.Application.Ports;
 using Ecr.Application.Workflow;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Security;
@@ -67,6 +69,52 @@ public sealed class ValidationStoredCountSourceMonthTests(SqlServerFixture sql)
             .ConfigureAwait(true);
         await AwaitStoredGateAsync(app, world, expected: true, "after the source month is reopened").ConfigureAwait(true);
         await AssertParityAsync(app, client, world, gateShown: true).ConfigureAwait(true);
+    }
+
+    /// <summary>
+    /// F96: a check made while a recalculation is awaited says "at least" in the list. Once nothing is awaited, the exact number comes without
+    /// anybody checking again, also when that recalculation was of another month.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F96")]
+    public async Task A_check_made_during_a_recalculation_is_made_again_after_it()
+    {
+        var (world, userName) = await ArrangeAsync().ConfigureAwait(true);
+        using var app = new EcrApiFactory(sql);
+        using var client = await SignedInAsync(app, userName).ConfigureAwait(true);
+        var job = $"f96-{Guid.NewGuid():N}";
+        var (document, later) = (world.Land.DocumentId, DateTime.UtcNow.AddHours(1));
+        await using var db = sql.CreateContext();
+        await db.Database.ExecuteSqlAsync(
+            $"""
+            INSERT INTO itg.JobProgress (JobId, JobCode, TargetKey, Lane, [Percent], [State], StartedAt, UpdatedAt, CreatedAt, AvailableAt, DocumentId, Payload)
+            VALUES ({job}, {typeof(IRecalculationJob).FullName}, {$"doc{document}-p{ImpactWorld.March + 1}-auto"}, N'default', 0, N'Queued',
+                    SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME(), {later}, {document}, N'null')
+            """).ConfigureAwait(true);
+
+        await ValidateAsync(app, client, document).ConfigureAwait(true);
+        Assert.Equal(CheckSourceNote.Awaited, await StoredRunAsync(world).ConfigureAwait(true));
+
+        await db.JobProgresses.Where(j => j.JobId == job).ExecuteDeleteAsync().ConfigureAwait(true);
+        var deadline = DateTime.UtcNow + TimeSpan.FromMinutes(1);
+        while (await StoredRunAsync(world).ConfigureAwait(true) == CheckSourceNote.Awaited)
+        {
+            Assert.True(DateTime.UtcNow < deadline, $"The check was not made again.\n{app.ErrorsText}");
+            await Task.Delay(250).ConfigureAwait(true);
+        }
+    }
+
+    /// <summary>The run the newest stored check was counted on.</summary>
+    private async Task<long> StoredRunAsync(ImpactWorld.World world)
+    {
+        await using var db = sql.CreateContext();
+        var json = await db.ValidationResults.AsNoTracking()
+            .Where(r => r.DocumentId == world.Land.DocumentId && r.PeriodKey == Period)
+            .OrderByDescending(r => r.Id).Select(r => r.MessagesJson).FirstAsync().ConfigureAwait(false);
+        using var saved = JsonDocument.Parse(json);
+        return saved.RootElement[0].GetProperty("IssueCounts").GetProperty("src").GetProperty("run").GetInt64();
     }
 
     private static async Task AssertParityAsync(EcrApiFactory app, HttpClient client, ImpactWorld.World world, bool gateShown)

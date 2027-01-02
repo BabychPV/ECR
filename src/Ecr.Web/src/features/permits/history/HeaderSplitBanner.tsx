@@ -63,10 +63,10 @@ export function HeaderSplitBanner({ documentId, periodKey, tables, readOnly, onR
   return (
     <>
       {pending.length > 0 && (
-        // ✎ DOCUX L7 (priority 5): "row split needed" — in the message line; the row list — in Status.
+        // ✎ DOCUX L7 (priority 6, after the news of another person's change, F444): "row split needed" — in the message line; the row list — in Status.
         <NoticeSlot
           id="header-split"
-          priority={5}
+          priority={6}
           tone="warning"
           text={t('permits.header.bannerSplitTitle', {
             month: monthLabel,

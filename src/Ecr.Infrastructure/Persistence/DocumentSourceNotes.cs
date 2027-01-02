@@ -122,20 +122,18 @@ internal sealed class DocumentSourceNotes(EcrDbContext db, IDependencyGraphProvi
     {
         var (first, last) = (months.From, months.To);
         var owners = (await (
-                    from d in documents.Select(d => new { d.ProjectId, d.TemplateId }).Distinct()
+                    from d in PeriodVersions.Of(
+                        documents.Select(x => new { x.ProjectId, x.TemplateId }).Distinct()
+                            .Select(x => new PeriodVersions.Subject { DocumentId = 0, ProjectId = x.ProjectId, TemplateId = x.TemplateId }),
+                        db.Periods.AsNoTracking().Where(x => x.PeriodKeyValue >= first && x.PeriodKeyValue <= last))
                     join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                    join per in db.Periods.AsNoTracking() on d.ProjectId equals per.ProjectId
-                    where per.PeriodKeyValue >= first && per.PeriodKeyValue <= last
-                    from pv in db.TemplateVersions.AsNoTracking()
-                    where pv.Id == (d.TemplateId == null
-                        ? EcrDbContext.VersionOf(d.ProjectId, per.PeriodKeyValue)
-                        : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, per.PeriodKeyValue))
+                    join pv in db.TemplateVersions.AsNoTracking() on d.VersionId equals pv.Id
                     select new
                     {
                         Own = d.TemplateId,
                         Owner = new DirectSourceProjectCheck.Owner
                         {
-                            PeriodKey = per.PeriodKeyValue, ProjectId = d.ProjectId, ProjectCode = p.Code, VersionId = pv.Id, Status = pv.Status,
+                            PeriodKey = d.PeriodKey, ProjectId = d.ProjectId, ProjectCode = p.Code, VersionId = pv.Id, Status = pv.Status,
                             TemplateId = d.TemplateId ?? pv.TemplateId, PeriodKind = p.PeriodKind,
                         },
                     })
