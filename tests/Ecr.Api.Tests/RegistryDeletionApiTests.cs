@@ -547,6 +547,7 @@ public sealed partial class RegistryDeletionApiTests(SqlServerFixture sql)
             "dic.RegistryValue.RegistryFieldDefId", "dic.RegistryValue.ValueRefEntryId", "doc.CellPermitPart.RegistryEntryId", "doc.CellPermitPart.SubstanceEntryId",
             "doc.CellValue.ValueRegistryEntryId", "doc.DocumentHeaderValue.ValueRegistryEntryId", "doc.PermitSegment.RegistryEntryId",
             "ext.EntityFieldMap.TargetRegistryFieldDefId", "ext.SourceEntity.RegistryDefId", "ext.SourceEventValueMap.RegistryEntryId",
+            "gas.CompositionValue.ComponentEntryId", // E05: not its own, so it blocks
         ];
 
         await using var db = Context();

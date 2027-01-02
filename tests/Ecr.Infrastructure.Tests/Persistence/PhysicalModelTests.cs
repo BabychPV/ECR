@@ -282,7 +282,7 @@ public sealed class PhysicalModelTests(SqlServerFixture sql)
             FROM sys.tables t
             JOIN sys.schemas s ON s.schema_id = t.schema_id
             WHERE s.name NOT IN (N'cfg', N'doc', N'calc', N'rpt', N'ext', N'sec',
-                                 N'wf', N'dic', N'uom', N'arc', N'aud', N'itg', N'sys_ecr')
+                                 N'wf', N'dic', N'uom', N'arc', N'aud', N'itg', N'sys_ecr', N'gas')
               AND t.name NOT IN (N'__EFMigrationsHistory', N'Cache')
             ORDER BY 1
             """);
