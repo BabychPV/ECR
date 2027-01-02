@@ -342,8 +342,9 @@ async function suggestions(ui: Page): Promise<void> {
   const card = editor.locator('.suggest-details');
 
   // By the name, in the literal of a call: the code alone is inserted, in place of everything typed in it.
-  await typeScript(ui, 'var lakes = REGCOUNT("');
-  await ui.keyboard.type(`Lakes of ${Stamp}`);
+  // Pasted, so that the list does not open by itself: with an open list Ctrl+Space hides the card.
+  await typeScript(ui, '');
+  await ui.keyboard.insertText(`var lakes = REGCOUNT("Lakes of ${Stamp}`);
   await ui.keyboard.press('ControlOrMeta+Space');
   const row = list.locator('.monaco-list-row', { hasText: SuggestedCode });
   await expect(row, 'the registry is not offered by its name').toBeVisible({ timeout: 30_000 });
@@ -376,6 +377,10 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
     await page.request.post('/api/v1/registries', { data: { code: SuggestedCode, nameL10n: { en: SuggestedName, ru: `Озёра ${Stamp}` }, isTemporal: false } }),
     'registry for the suggestions',
   );
+  // The server keeps the catalogue for 30 seconds, and the page reads it once: a registry made a moment ago may not be in it yet.
+  await expect
+    .poll(async () => (await page.request.get(`/api/v1/catalogue?text=${SuggestedCode}&limit=50`)).text(), { timeout: 60_000, intervals: [3_000] })
+    .toContain(SuggestedCode);
 
   const arranged = await arrange(page, browser, ids.roleId);
   const context = arranged.context;
