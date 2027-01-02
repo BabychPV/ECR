@@ -75,7 +75,7 @@ public sealed class GasCaseConfiguration : IEntityTypeConfiguration<GasCase>
         builder.HasKey(x => x.Id).HasName("PK_GasCase");
         builder.Property(x => x.Name).HasMaxLength(400).IsRequired();
         builder.HasIndex(x => new { x.StreamId, x.Name }).IsUnique().HasFilter("[IsDeleted] = 0").HasDatabaseName("UQ_GasCase_Name");
-        builder.HasOne<GasStream>().WithMany().HasForeignKey(x => x.StreamId).OnDelete(DeleteBehavior.NoAction)
+        builder.HasOne<GasStream>().WithMany().HasForeignKey(x => x.StreamId).OnDelete(DeleteBehavior.Restrict)
                .HasConstraintName("FK_GasCase_Stream");
     }
 }
@@ -108,7 +108,7 @@ public sealed class GasCompositionVersionConfiguration : IEntityTypeConfiguratio
         builder.HasIndex(x => x.Code).IsUnique().HasDatabaseName("UQ_GasCompositionVersion_Code");
         builder.HasIndex(x => new { x.CaseId, x.ValidFrom }).IsUnique().HasFilter("[IsDeleted] = 0")
                .HasDatabaseName("UQ_GasCompositionVersion_From");
-        builder.HasOne<GasCase>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.NoAction)
+        builder.HasOne<GasCase>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.Restrict)
                .HasConstraintName("FK_GasCompositionVersion_Case");
     }
 }
@@ -125,9 +125,9 @@ public sealed class GasCompositionValueConfiguration : IEntityTypeConfiguration<
         builder.Property(x => x.ComponentEntryId).HasConversion<int>();
         builder.Property(x => x.MolPct).HasColumnType(GasSchema.Number);
         builder.HasIndex(x => x.ComponentEntryId).HasDatabaseName("IX_GasCompositionValue_Component");
-        builder.HasOne<GasCompositionVersion>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.NoAction)
+        builder.HasOne<GasCompositionVersion>().WithMany().HasForeignKey(x => x.VersionId).OnDelete(DeleteBehavior.Restrict)
                .HasConstraintName("FK_GasCompositionValue_Version");
-        builder.HasOne<RegistryEntry>().WithMany().HasForeignKey(x => x.ComponentEntryId).OnDelete(DeleteBehavior.NoAction)
+        builder.HasOne<RegistryEntry>().WithMany().HasForeignKey(x => x.ComponentEntryId).OnDelete(DeleteBehavior.Restrict)
                .HasConstraintName("FK_GasCompositionValue_Component");
     }
 }

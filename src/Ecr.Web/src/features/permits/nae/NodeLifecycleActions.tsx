@@ -26,6 +26,7 @@ export function referenceKindLabel(kind: string): string {
     case 'methodologyConstants': return t('registries.referenceKind.methodologyConstants');
     case 'methodologySubstances': return t('registries.referenceKind.methodologySubstances');
     case 'sourceEventValueMaps': return t('registries.referenceKind.sourceEventValueMaps');
+    case 'gasComposition': return t('registries.referenceKind.gasComposition');
     case 'snapshots': return t('registries.referenceKind.snapshots');
     case 'archivedCells': return t('registries.referenceKind.archivedCells');
     case 'matchRules': return t('registries.referenceKind.matchRules');
