@@ -104,6 +104,22 @@ public sealed class ArchiveProjectTests
         Assert.Equal(ProjectStatus.Active, project.Status);
     }
 
+    /// <summary>The months of an archived project say nothing: the refusal names the archive, also when a month counts as open.</summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Card", "F443")]
+    public async Task An_archived_project_is_refused_as_archived(bool monthOpen)
+    {
+        var project = ArrangeClosed(leaveOnePeriodOpen: monthOpen);
+        project.Archive(Now);
+
+        var error = await Assert.ThrowsAsync<DomainException>(() => Handler().HandleAsync(project.Id, CancellationToken.None));
+
+        Assert.Equal("err.ECR-PRD-0409.projectAlreadyArchived", error.Details!["messageKey"]);
+    }
+
     /// <summary>
     /// AC-0 (P-1201-LIMITS): у режимі власника архівує лише той, хто бачить УСІ документи проєкту (ViewAll) або адміністратор
     /// всього; керівник із самим грантом Manage — 403 з поясненням, проєкт не змінено.
