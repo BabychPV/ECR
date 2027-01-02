@@ -1,4 +1,5 @@
 using System.Globalization;
+using System.Text.RegularExpressions;
 using Ecr.Application.Documents;
 using Ecr.Application.Errors;
 using Ecr.Application.Localization;
@@ -16,10 +17,13 @@ namespace Ecr.Application.Integration;
 /// <param name="access">Access decisions.</param>
 /// <param name="profile">Rights of the reader.</param>
 /// <param name="documents">Where the sheets of a document are read; <c>null</c> - factories of tests.</param>
-internal sealed class JobMonthsByRight(IAccessDecisionService access, AccessProfile profile, IDocumentStore? documents)
+internal sealed partial class JobMonthsByRight(IAccessDecisionService access, AccessProfile profile, IDocumentStore? documents)
 {
     /// <summary>Parameters of a job message whose value is a month or a list of months.</summary>
     private static readonly string[] MonthParameters = ["months", "periods", "period", "periodKey", "month", MessageNames.SheetMonths];
+
+    /// <summary>The parameter with the reason of an attempt that is going to be repeated: a sentence, not a list of months.</summary>
+    private const string PlainReason = "error";
 
     /// <summary>Messages whose number is the number of the months they name.</summary>
     private static readonly string[] CountsItsMonths = ["jobs.recalcSkippedUnchanged", "jobs.recalcSkippedUnchangedWithLog"];
@@ -44,7 +48,7 @@ internal sealed class JobMonthsByRight(IAccessDecisionService access, AccessProf
         }
 
         var ids = jobs
-            .Where(j => j.DocumentId is not null && NamesMonths(j.Message))
+            .Where(j => j.DocumentId is not null && (NamesMonths(j.Message) || (j.Message is { } text && PlainMonth().IsMatch(text))))
             .Select(j => j.DocumentId!.Value).Distinct().ToList();
         if (ids.Count == 0)
         {
@@ -77,22 +81,47 @@ internal sealed class JobMonthsByRight(IAccessDecisionService access, AccessProf
     /// <summary>A name is stored once for each language: sheetMonths, sheetMonths@ru.</summary>
     private static bool IsMonthParameter(string name) => MonthParameters.Contains(name.Split('@')[0], StringComparer.Ordinal);
 
-    /// <summary>The stored message without the months the reader does not see; anything else is returned as it is.</summary>
+    /// <summary>
+    /// The stored message without the months the reader does not see; anything else is returned as it is. A reason that was stored as a plain
+    /// sentence, not as a key with parameters, has its months in the text.
+    /// </summary>
     /// <param name="raw">Stored message (or stored error) of the job.</param>
     /// <param name="documentId">Document of the job; <c>null</c> - not a job of a document.</param>
     /// <param name="ct">Cancellation.</param>
     public async Task<string?> MessageAsync(string? raw, long? documentId, CancellationToken ct)
     {
-        if (documentId is not { } document
-            || !DocumentSheetVisibility.HasRestrictions(profile)
-            || !JobProgressMessageCodec.TryDecode(raw, out var envelope))
+        if (raw is null || documentId is not { } document || !DocumentSheetVisibility.HasRestrictions(profile))
         {
             return raw;
+        }
+
+        if (!JobProgressMessageCodec.TryDecode(raw, out var envelope))
+        {
+            return await PlainAsync(raw, document, ct).ConfigureAwait(false);
         }
 
         var shown = await EnvelopeAsync(envelope, document, ct).ConfigureAwait(false);
         return ReferenceEquals(shown, envelope) ? raw : JobProgressMessageCodec.Encode(shown);
     }
+
+    /// <summary>The sentence with "…" instead of each month the reader does not see.</summary>
+    private async Task<string> PlainAsync(string text, long documentId, CancellationToken ct)
+    {
+        var shown = new System.Text.StringBuilder(text);
+        foreach (var match in PlainMonth().Matches(text).Reverse())
+        {
+            if (MonthsOf(match.Value) is not [var month] || !await SeesAsync(documentId, month, ct).ConfigureAwait(false))
+            {
+                shown.Remove(match.Index, match.Length).Insert(match.Index, NamedMonths.Hidden);
+            }
+        }
+
+        return shown.ToString();
+    }
+
+    /// <summary>A month in a sentence: <c>202603</c>, <c>2026-03</c> or <c>03.2026</c>, not a part of a longer number.</summary>
+    [GeneratedRegex(@"(?<![\d.\-])(?:20\d{2}-?(?:0[1-9]|1[0-2])|(?:0[1-9]|1[0-2])\.20\d{2})(?!\d)", RegexOptions.CultureInvariant, matchTimeoutMilliseconds: 1000)]
+    private static partial Regex PlainMonth();
 
     /// <summary>Of the months, those the reader sees.</summary>
     /// <param name="periodKeys">Months.</param>
@@ -124,9 +153,11 @@ internal sealed class JobMonthsByRight(IAccessDecisionService access, AccessProf
         Dictionary<string, string>? changed = null;
         if (envelope.Params is { } parameters)
         {
-            foreach (var (name, value) in parameters.Where(p => IsMonthParameter(p.Key)))
+            foreach (var (name, value) in parameters.Where(p => IsMonthParameter(p.Key) || p.Key == PlainReason))
             {
-                var shown = await ValueAsync(value, documentId, ct).ConfigureAwait(false);
+                var shown = name == PlainReason
+                    ? await PlainAsync(value, documentId, ct).ConfigureAwait(false)
+                    : await ValueAsync(value, documentId, ct).ConfigureAwait(false);
                 if (!string.Equals(shown, value, StringComparison.Ordinal))
                 {
                     changed ??= new Dictionary<string, string>(parameters, StringComparer.Ordinal);

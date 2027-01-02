@@ -1,5 +1,5 @@
 import { Suspense, useCallback, useEffect, useMemo, useRef, useState, type JSX } from 'react';
-import { Anchor, Button, Group, Stack, Text, TextInput, VisuallyHidden } from '@mantine/core';
+import { Anchor, Badge, Button, Group, Stack, Text, TextInput, VisuallyHidden } from '@mantine/core';
 import { useDebouncedValue } from '@mantine/hooks';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
@@ -17,6 +17,8 @@ import { t } from '@/shared/i18n';
 import { can, useSession } from '@/shared/session/useSession';
 import { AsyncBoundary } from '@/shared/ui/AsyncBoundary';
 import { joinedError } from '@/shared/ui/failedRead';
+import { changedRowKeys, readStoredNow, type StoredNow } from '@/features/registries/rows/changedMeanwhile';
+import { ChangedMeanwhileNotice } from '@/features/registries/rows/ChangedMeanwhileNotice';
 import { Banner } from '@/shared/ui/Banner';
 import { listPartText, type ListPart } from '@/shared/ui/listPart';
 import { showApiError } from '@/shared/ui/notify';
@@ -34,6 +36,7 @@ import { entryPanelId } from './entryPanel';
 import { RegistryDataGrid, type GridRow } from './RegistryDataGrid';
 import { FilterRow } from '@/shared/ui/FilterBar';
 import {
+  cellDisplay,
   cellValue,
   draftOf,
   duplicateKeys,
@@ -45,6 +48,7 @@ import {
   pastedBool,
   planBlockPaste,
   problemsByRow,
+  rebase,
   setCell,
   toBatch,
   validateCell,
@@ -140,8 +144,11 @@ export function RegistryDataPage(): JSX.Element {
   const definitionMissing = definition.error instanceof EcrApiError && definition.error.problem.status === 404;
   const gasMissing = gasCode && ((list.isSuccess && registry === undefined) || definitionMissing);
   const canOpenGas = can(session.data, 'GasComposition.View');
+  // The list leaves an archived registry out, so the description tells it: its entries are read, the server refuses every change.
+  const archived = definition.data?.isArchived === true;
+  const shown = registry ?? (archived && definition.data !== undefined ? { ...definition.data, isHierarchical: false } : undefined);
   const readOnly =
-    simulation || !can(session.data, 'Registry.EditData') || isExternalRegistry(registry) || gasCode;
+    simulation || !can(session.data, 'Registry.EditData') || isExternalRegistry(registry) || gasCode || archived;
   const manualCode = definition.data?.codeMode !== 'Auto';
 
   const gridRows = useMemo<GridRow[]>(
@@ -316,6 +323,7 @@ export function RegistryDataPage(): JSX.Element {
       setProblems(new Map());
       setCheckSummary('');
       setUnmatched(0);
+      setStoredNow(null);
       setSavedAt(new Date());
       // The impact page (RT-25) — a key outside the `registries` domain (`RegistryImpactPage` `impactKey`):
       // without this after an edit it showed the previous list of affected documents (L9-21).
@@ -327,7 +335,48 @@ export function RegistryDataPage(): JSX.Element {
     onError: showApiError,
   });
 
-  const canSave = !readOnly && dirty.length > 0 && !locallyInvalid && duplicates.size === 0 && !save.isPending;
+  // F445: somebody else has changed entries edited here. What is stored now is read, the edits stay over it.
+  const changedIds = changedRowKeys(problems).flatMap((key) => drafts.get(key)?.id ?? []);
+  const [storedNow, setStoredNow] = useState<readonly StoredNow[] | null>(null);
+  const load = useMutation({
+    mutationFn: async () => {
+      // The rows at the opening: by the answer the grid has the new ones already.
+      const opened = byKey;
+      const [read] = await Promise.all([readStoredNow(code, asOf, changedIds), rows.refetch()]);
+      return { ...read, opened };
+    },
+    onSuccess: ({ asked, rows: now, opened }) => {
+      const found: StoredNow[] = [];
+      const next = new Map(drafts);
+      for (const id of asked) {
+        const key = existingRowKey(id);
+        const draft = next.get(key);
+        if (draft === undefined) continue;
+        const was = opened.get(key);
+        const row = now.get(id);
+        if (row === undefined) {
+          next.delete(key);
+          found.push({ entry: was?.display ?? String(id), field: null, now: '' });
+          continue;
+        }
+        const over = rebase(draft, was, row);
+        next.set(key, over.draft);
+        for (const field of fields.filter((f) => over.both.includes(f.code))) {
+          found.push({
+            entry: row.display,
+            field: localized(field.nameL10n),
+            now: cellDisplay(row, undefined, field.code),
+            mine: cellDisplay(row, over.draft, field.code),
+          });
+        }
+      }
+      setDrafts(next);
+      setStoredNow(found);
+    },
+    onError: showApiError,
+  });
+
+  const canSave = !load.isPending && !readOnly && dirty.length > 0 && !locallyInvalid && duplicates.size === 0 && !save.isPending;
   // F158: before a changed value of an existing entry is saved - which formulas and scripts read it.
   const changedFields = [...new Set(dirty.filter((d) => d.id !== null && !d.deleted).flatMap((d) => Object.keys(d.values)))];
   const checked = useSaveWithReaders(code, changedFields, canSave, () => save.mutate());
@@ -365,7 +414,7 @@ export function RegistryDataPage(): JSX.Element {
     if (hasRows) preloadPart(loadEntryDrawer);
   }, [hasRows]);
 
-  const name = registry ? localized(registry.nameL10n) : code;
+  const name = shown ? localized(shown.nameL10n) : code;
   const openRow = panel?.startsWith('entry-') ? loaded.find((r) => entryPanelId(r.id) === panel) : undefined;
   const status = savedAt !== null
     ? t('registries.data.saved', { time: formatTime(savedAt) })
@@ -382,7 +431,14 @@ export function RegistryDataPage(): JSX.Element {
        */}
       <PageHeader
         title={name}
-        badge={name === code ? undefined : <Text size="sm" ff="monospace" c="dimmed">{code}</Text>}
+        badge={
+          name === code && !archived ? undefined : (
+            <Group gap="xs">
+              {name !== code && <Text size="sm" ff="monospace" c="dimmed">{code}</Text>}
+              {archived && <Badge variant="default" data-testid="registry-archived">{t('registries.deletion.archivedBadge')}</Badge>}
+            </Group>
+          )
+        }
         count={gasMissing || (gasCode && registry === undefined) ? undefined : totalCount}
         back={{ label: t('registries.data.back'), href: `/admin/registries?code=${encodeURIComponent(code)}` }}
         secondary={
@@ -421,15 +477,17 @@ export function RegistryDataPage(): JSX.Element {
         />
       )}
 
-      {readOnly && !gasCode && registry !== undefined && (
+      {readOnly && !gasCode && shown !== undefined && (
         <Banner
           tone="info"
           text={
             simulation
               ? t('deny.SimulationReadOnly')
-              : isExternalRegistry(registry)
-                ? t('registries.data.readOnlyExternal')
-                : t('registries.data.readOnly')
+              : archived
+                ? t('registries.data.archived')
+                : isExternalRegistry(registry)
+                  ? t('registries.data.readOnlyExternal')
+                  : t('registries.data.readOnly')
           }
         />
       )}
@@ -451,6 +509,8 @@ export function RegistryDataPage(): JSX.Element {
           dismiss={{ label: t('common.close'), onDismiss: () => setCutPaste(null) }}
         />
       )}
+
+      <ChangedMeanwhileNotice count={changedIds.length} loaded={storedNow} onLoad={() => load.mutate()} onDismiss={() => setStoredNow(null)} />
 
       <ReadersQuestionAlert question={checked.question} />
 
@@ -550,9 +610,9 @@ export function RegistryDataPage(): JSX.Element {
         </>
       )}
 
-      {openRow !== undefined && registry !== undefined && (
+      {openRow !== undefined && shown !== undefined && (
         <Suspense fallback={null}>
-          <EntryDrawer registry={registry} row={openRow} fields={allFields} asOf={asOf} readOnly={readOnly} />
+          <EntryDrawer registry={shown} row={openRow} fields={allFields} asOf={asOf} readOnly={readOnly} />
         </Suspense>
       )}
     </Stack>

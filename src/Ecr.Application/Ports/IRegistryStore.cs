@@ -44,6 +44,11 @@ public interface IRegistryStore
     /// <returns><c>true</c> — версія в базі інша (опис змінили після читання).</returns>
     public Task<bool> LockDefinitionIsStaleAsync(int registryDefId, int loadedVersion, CancellationToken ct);
 
+    /// <summary>Whether the registry is archived now, whatever the request has read before. Asked only to say why a save is refused.</summary>
+    /// <param name="registryDefId">Registry.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<bool> IsArchivedNowAsync(int registryDefId, CancellationToken ct) => Task.FromResult(false);
+
     /// <summary>
     /// B167: виключний замок ідемпотентного розгортання <paramref name="resource"/> до кінця поточної транзакції (між запитами й
     /// інстансами застосунку).
