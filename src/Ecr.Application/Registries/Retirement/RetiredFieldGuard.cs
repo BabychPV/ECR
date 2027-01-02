@@ -4,7 +4,6 @@ using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Security;
 using Ecr.Domain.Entities.Configuration;
-using Ecr.Domain.Enums;
 
 namespace Ecr.Application.Registries.Retirement;
 
@@ -92,9 +91,7 @@ public static class RetiredFieldGuard
         // The registry whose own rules are being saved is known to the person who saves them.
         async Task<bool> SeesAsync(int registryDefId)
             => registryDefId == saved?.Id
-               || (access is not null && userId is { } id
-                   && RegistryAccess.CanAccess(
-                       await access.BuildProfileAsync(id, ct).ConfigureAwait(false), "Registry.View", GrantLevel.Read, registryDefId));
+               || (await RegistrySight.OfAsync(access, userId, ct).ConfigureAwait(false))(registryDefId);
     }
 
     /// <summary>The refusal for who may not see the registry; a field the text doesn't name (a computed name) isn't named either.</summary>

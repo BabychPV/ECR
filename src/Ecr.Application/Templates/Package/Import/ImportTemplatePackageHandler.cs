@@ -90,7 +90,7 @@ public sealed class ImportTemplatePackageHandler(
         }
 
         var current = await state.ReadAsync(package, ct).ConfigureAwait(false);
-        var inaccessible = await InaccessibleAsync(current, ct).ConfigureAwait(false);
+        var inaccessible = await InaccessibleAsync(package, current, ct).ConfigureAwait(false);
         var report = TemplateImportPlanner.Plan(package, current, request.Accept, formulaEngine, inaccessible);
         var bindingCount = package.TemplateVersion.CalculationBindings?.Count ?? 0;
         report = report with { MissingPermissions = MissingPermissions(report, profile, bindingCount > 0) };
@@ -216,7 +216,8 @@ public sealed class ImportTemplatePackageHandler(
     /// Наявні довідники, типи й групи дозволів, на які в викликача заборона читання (та сама перевірка, що в експорті:
     /// <see cref="Registries.RegistryAccess"/>, рівень Read; заборона виграє). Їхній вміст у план не потрапляє.
     /// </summary>
-    private async Task<TemplateImportInaccessible> InaccessibleAsync(TemplateImportState current, CancellationToken ct)
+    private async Task<TemplateImportInaccessible> InaccessibleAsync(
+        TemplatePackageDto package, TemplateImportState current, CancellationToken ct)
     {
         var registries = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
         var types = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
@@ -228,6 +229,16 @@ public sealed class ImportTemplatePackageHandler(
             if (definition is not null && !await CanReadAsync(definition.Id, ct).ConfigureAwait(false))
             {
                 registries.Add(registry.Code);
+            }
+        }
+
+        // Only a difference that refuses the import has such codes.
+        foreach (var code in TemplateImportPlanner.RegistriesReferredElsewhere(package, current))
+        {
+            var definition = await registryStore.FindDefinitionAsync(code, ct).ConfigureAwait(false);
+            if (definition is null || !await CanReadAsync(definition.Id, ct).ConfigureAwait(false))
+            {
+                registries.Add(code);
             }
         }
 

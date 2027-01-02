@@ -115,6 +115,28 @@ public sealed class JobMessageMonthsByRightTests
         Assert.Equal(hidden, status!.Error!.Contains('…', StringComparison.Ordinal));
     }
 
+    /// <summary>F427: a reason stored as a sentence names only the months the reader sees; other numbers stay.</summary>
+    [Theory]
+    [InlineData("Month 2026-03 is closed.", "Month … is closed.")]
+    [InlineData("Month 202602 is closed, 202603 is not.", "Month 202602 is closed, … is not.")]
+    [InlineData("Sheet GAS, 03.2026: 1202603 rows, 15.03.2026.", "Sheet GAS, …: 1202603 rows, 15.03.2026.")]
+    public async Task Reason_stored_as_a_sentence_names_only_the_months_the_reader_sees(string stored, string shown)
+    {
+        var (jobs, access, user, catalog) = Arrange(new JobProgressMessageEnvelope("jobs.recalcMonthsClosed"));
+        jobs.GetStatusAsync(JobId, Arg.Any<CancellationToken>())
+            .Returns(
+                new JobStatus(JobId, "Failed", 100, null, stored, DocumentId: Document, CreatedByUserId: 9),
+                new JobStatus(
+                    JobId, "Queued", 0,
+                    JobProgressMessageCodec.Encode(new JobProgressMessageEnvelope(
+                        "jobs.retryScheduled", new Dictionary<string, string> { ["error"] = stored })),
+                    null, DocumentId: Document, CreatedByUserId: 9));
+        var handler = new GetJobStatusHandler(jobs, access, user, catalog);
+
+        Assert.Equal(shown, (await handler.HandleAsync(JobId, CancellationToken.None))!.Error);
+        Assert.Equal(shown, (await handler.HandleAsync(JobId, CancellationToken.None))!.Message);
+    }
+
     /// <summary>A sheet is named with a month only to who sees that sheet in that month; what is not understood is not shown.</summary>
     [Theory]
     [InlineData("GAS: 01.2026, 02.2026; OIL: 01.2026, 02.2026", "GAS: 01.2026, 02.2026; OIL: 01.2026, …")]
@@ -219,6 +241,7 @@ public sealed class JobMessageMonthsByRightTests
             .Returns(new UiStringCatalog("en", 1, new Dictionary<string, string>
             {
                 ["jobs.recalcMonthsClosed"] = "Closed: {months}.",
+                ["jobs.retryScheduled"] = "{error}",
                 ["jobs.recalcMonthsClosedMore"] = "Closed: {months}. {message}",
                 ["err.ECR-DOC-0409.migrateLockedMonths"] = "Refused: {months}.",
                 ["jobs.recalcMonthsApproved"] = "Approved: {months}.",

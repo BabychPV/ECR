@@ -79,14 +79,17 @@ public sealed class SessionRevocations(
 
         // ⚠ Прибирання тут же, малою порцією: окрема задача заради таблиці на десятки рядків була б зайвою.
         command.CommandText = """
-            DELETE TOP (500) FROM sec.RevokedSession WHERE ExpiresAt < SYSUTCDATETIME();
+            DELETE TOP (500) FROM sec.RevokedSession WHERE ExpiresAt < @now;
 
             INSERT sec.RevokedSession (SessionId, UserId, RevokedAt, ExpiresAt, Reason)
-            SELECT @id, @user, SYSUTCDATETIME(), @expires, @reason
+            SELECT @id, @user, @now, @expires, @reason
              WHERE NOT EXISTS (SELECT 1 FROM sec.RevokedSession WITH (UPDLOCK, HOLDLOCK) WHERE SessionId = @id);
             """;
         command.Parameters.AddWithValue("@id", sessionId);
         command.Parameters.AddWithValue("@user", userId);
+
+        // The lifetime of a session is counted by the clock of the application: by that of the server a row could go while its cookie is valid.
+        command.Parameters.Add("@now", System.Data.SqlDbType.DateTime2).Value = clock.UtcNow;
         command.Parameters.Add("@expires", System.Data.SqlDbType.DateTime2).Value = expiresAt;
         command.Parameters.AddWithValue("@reason", reason);
 

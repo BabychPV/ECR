@@ -530,7 +530,14 @@ public sealed class PublishMethodologyHandler(
             : MethodologyRegistryChecks.FormulaRegistries(parsed, argumentRegistries);
         if (registryShapes is not null)
         {
-            MethodologyRegistryChecks.RequireValidReferences(registryScope, registryShapes, warnings, argumentRegistries, strings);
+            var invalid = MethodologyRegistryChecks.FindInvalidReferences(registryScope, registryShapes, warnings, argumentRegistries, strings);
+            if (invalid.Count > 0)
+            {
+                var sees = await Registries.RegistrySight.OfAsync(access, currentUser.UserId, ct).ConfigureAwait(false);
+                throw MethodologyRegistryChecks.InvalidReferences(
+                    MethodologyRegistryChecks.ToldTo(invalid, registryScope, registryShapes, sees));
+            }
+
             _holdFormulaRegistries = token => RefuseRetiredFieldReadsAsync(methodology, registryScope, libraryScope, token);
         }
 

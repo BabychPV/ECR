@@ -190,6 +190,12 @@ public static class HiddenValidationIssues
             return true;
         }
 
+        // "N more" counts the numbers of all tables: for a reader with a closed column the number would speak of it too.
+        if (message.MessageKey == ValidationMessageTemplates.UnitMore && scope.HidesTableOrColumn())
+        {
+            return false;
+        }
+
         return scope.CanReadAt(message.TableDefId, message.ColumnCode)
                && (message.SourceTableDefId is not { } source || scope.CanReadAt(source, message.SourceColumnCode));
     }

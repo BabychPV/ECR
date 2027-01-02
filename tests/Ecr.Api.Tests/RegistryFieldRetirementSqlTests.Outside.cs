@@ -7,6 +7,8 @@ using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
+using Microsoft.AspNetCore.Mvc.Testing;
+using Microsoft.AspNetCore.TestHost;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
@@ -22,11 +24,18 @@ public sealed partial class RegistryFieldRetirementSqlTests
 {
     private const string StreamReadsRetired = "err.ECR-REG-0422.streamReadsRetired";
 
-    [Fact]
+    [Theory]
     [Trait(TestCategories.Category, TestCategories.Integration)]
-    public async Task A_permit_rule_saved_after_its_flag_was_retired_is_refused()
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task A_permit_rule_saved_after_its_flag_was_retired_is_refused(bool seesRegistry)
     {
-        using var app = new EcrApiFactory(sql);
+        using var plain = new EcrApiFactory(sql);
+        using var app = plain.WithWebHostBuilder(b => b.ConfigureTestServices(s =>
+        {
+            s.AddScoped(_ => seesRegistry ? Access("Registry.View") : Access());
+            s.AddScoped(_ => Actors().User);
+        }));
         var (registry, config) = await SeedStreamAsync();
         await using (var db = Context())
         {
@@ -36,7 +45,9 @@ public sealed partial class RegistryFieldRetirementSqlTests
 
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(() => SaveStreamAsync(app, config));
 
-        Assert.Equal(StreamReadsRetired, refused.Details!["messageKey"]);
+        Assert.Equal(StreamReadsRetired + (seesRegistry ? string.Empty : "Hidden"), refused.Details!["messageKey"]);
+        Assert.Equal(seesRegistry, refused.Details.ContainsKey("registryCode"));
+        Assert.Equal(seesRegistry, refused.Message.Contains(registry.Code, StringComparison.Ordinal));
     }
 
     /// <summary>The retirement has found no reader and hasn't committed yet: now a rule that reads the field is saved.</summary>
@@ -67,7 +78,7 @@ public sealed partial class RegistryFieldRetirementSqlTests
             Assert.Null(retirement);
             Assert.NotNull(rival);
             var refused = Assert.IsType<BusinessRuleException>(await rival);
-            Assert.Equal(StreamReadsRetired, refused.Details!["messageKey"]);
+            Assert.StartsWith(StreamReadsRetired, (string)refused.Details!["messageKey"]!, StringComparison.Ordinal);
         }
     }
 
@@ -136,7 +147,7 @@ public sealed partial class RegistryFieldRetirementSqlTests
         => db.RegistryDefs.Where(d => d.Id == registryId)
             .ExecuteUpdateAsync(set => set.SetProperty(d => d.SystemRole, role));
 
-    private static async Task SaveStreamAsync(EcrApiFactory app, CalcSubjectStreamDto config)
+    private static async Task SaveStreamAsync(WebApplicationFactory<Program> app, CalcSubjectStreamDto config)
     {
         await using var scope = app.Services.CreateAsyncScope();
         await scope.ServiceProvider.GetRequiredService<ICalcSubjectStreamAdminStore>().SaveAsync(null, config, CancellationToken.None);
