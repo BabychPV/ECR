@@ -36,15 +36,19 @@ for (const language of ['en', 'ru', 'kz'] as const) {
       if (at.endsWith('/versions/12/coverage')) return { inputs: [], outputs: [] };
       if (at.endsWith('/versions/12/derived-inputs')) return { fields: [] };
       if (at.endsWith('/script/validate')) return { diagnostics: [], outline, kind: null };
-      if (at === '/catalogue/describe') {
-        return Things.map((item) => ({ address: item['address'], found: true, item, links: [], fields: item['kind'] === 'pi' ? [column('V', { role: 'input', sourceName: 'Flow rate' })] : [column('DEPTH')] }));
-      }
       if (at === '/catalogue') {
         lists += 1;
         return { items: Things, nextCursor: null, total: Things.length, notShown: 0, incomplete: false };
       }
 
       return undefined;
+    });
+    await page.route('**/api/v1/catalogue/describe', async (route) => {
+      const asked = JSON.stringify(route.request().postDataJSON());
+      const found = Things.filter((item) => asked.includes(`"${String(item['address'])}"`));
+      await route.fulfill({
+        json: found.map((item) => ({ address: item['address'], found: true, item, links: [], fields: item['kind'] === 'pi' ? [column('V', { role: 'input', sourceName: 'Flow rate' })] : [column('DEPTH')] })),
+      });
     });
     await page.setViewportSize({ width: 1366, height: 800 });
     await page.goto('/admin/methodologies/1/versions/12/script');
@@ -83,7 +87,8 @@ for (const language of ['en', 'ru', 'kz'] as const) {
     await page.keyboard.press('ControlOrMeta+A');
     await page.keyboard.type('var a = OLD_RES'); // the list opens by itself; Ctrl+Space would now hide the card
     await expect(list.locator('.monaco-list-row', { hasText: 'OLD_RESULT' })).toBeVisible({ timeout: 20_000 });
-    await expect(card).toBeVisible();
+    await expect(card, 'the card speaks of another entry').toContainText('Result of the old');
+    await expect(card).not.toContainText(names[language]);
     await page.screenshot({ path: info.outputPath(`unusable-${language}.png`) });
     await page.keyboard.press('Enter');
     await expect(lines).toHaveText(/var.a.=.OLD_RES$/);
