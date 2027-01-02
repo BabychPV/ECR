@@ -25,13 +25,15 @@ public sealed record ScriptEnvironment(
 /// <param name="drafts">Сховище чернеток (коди методологій для пояснення циклу).</param>
 /// <param name="units">Довідник одиниць.</param>
 /// <param name="registries">Довідники.</param>
+/// <param name="sourceDocuments">Templates <c>DOCVALUE</c> may read.</param>
 /// <param name="monthCodes">Naming of month columns that the template does not link.</param>
 public sealed class ScriptEnvironmentChecker(
     IMethodologyStore methodologies,
     IMethodologyDraftStore drafts,
     IUnitCatalog units,
     IRegistryStore registries,
-    MonthColumnCodes? monthCodes = null)
+    MonthColumnCodes? monthCodes = null,
+    ISourceDocumentValues? sourceDocuments = null)
 {
     private readonly MonthColumnCodes _monthCodes = monthCodes ?? MonthColumnCodes.Default;
 
@@ -69,6 +71,7 @@ public sealed class ScriptEnvironmentChecker(
 
         await CheckEntriesAsync(script, diagnostics, ct).ConfigureAwait(false);
         await CheckRegistryRowFieldsAsync(script, text, diagnostics, ct).ConfigureAwait(false);
+        await CheckSourcesAsync(script, text, diagnostics, ct).ConfigureAwait(false);
 
         var sources = await CheckResultReadsAsync(methodologyId, used, diagnostics, ct).ConfigureAwait(false);
 
@@ -398,12 +401,15 @@ public sealed class ScriptEnvironmentChecker(
     /// <summary>
     /// ✎ D-580 / огляд M5: <c>ROW.&lt;поле&gt;{.&lt;поле&gt;}</c> в умові/виразі REG* — поле є в довіднику з літерального коду, проміжні
     /// сегменти — <c>Lookup</c> (як перевірки 15–20 формул, FEATURE-REGISTRY-TABLES §5.5); помилка — при збереженні й публікації,
-    /// а не <c>#REF</c> у кожному рядку прогону. Невідомий довідник тут не перевіряється (його називає рантайм / граф).
+    /// а не <c>#REF</c> у кожному рядку прогону.
+    /// F446: a registry or a PI calculation that does not exist is named here too: a run would only give nothing in every row.
     /// </summary>
     private async Task CheckRegistryRowFieldsAsync(CompiledScript script, string text, List<ScriptDiagnostic> diagnostics, CancellationToken ct)
     {
         var definitions = new Dictionary<string, Domain.Entities.Configuration.RegistryDef?>(StringComparer.OrdinalIgnoreCase);
         var reported = new HashSet<(string, string)>();
+        var checkedNames = new HashSet<(string, string, int)>();
+        var knownStreams = new Dictionary<string, bool>(StringComparer.OrdinalIgnoreCase);
         foreach (var root in ScriptRegistryScopes.Roots(script))
         {
             var pending = new Stack<(global::Ecr.Expressions.Ast.AstNode Node, string? Row)>();
@@ -420,12 +426,7 @@ public sealed class ScriptEnvironmentChecker(
                             break;
                         }
 
-                        if (!definitions.TryGetValue(row, out var definition))
-                        {
-                            definition = await registries.FindDefinitionAsync(row, ct).ConfigureAwait(false);
-                            definitions[row] = definition;
-                        }
-
+                        var definition = await DefinitionAsync(row).ConfigureAwait(false);
                         if (definition is not null && await RowFieldProblemAsync(definition, field.Path, ct).ConfigureAwait(false) is { } problem)
                         {
                             reported.Add((row, path));
@@ -439,6 +440,14 @@ public sealed class ScriptEnvironmentChecker(
                         var opens = global::Ecr.Expressions.Evaluation.RegistryForms.RowScopeNames.Contains(call.Name);
                         var code = opens && call.Arguments.Count > 0
                             && call.Arguments[0] is global::Ecr.Expressions.Ast.LiteralNode { Value: string literal } ? literal : null;
+                        if (call.Arguments.Count > 0 && call.Arguments[0] is global::Ecr.Expressions.Ast.LiteralNode { Value: string { Length: > 0 } named } place
+                            && checkedNames.Add((call.Name.ToUpperInvariant(), named, place.Position))
+                            && await UnknownNameAsync(call.Name, named).ConfigureAwait(false) is { } unknown)
+                        {
+                            diagnostics.Add(ScriptDiagnostic.At(
+                                unknown.Code, SpanAt(text, place.Position, named.Length + 2), unknown.Text, (unknown.Param, named)));
+                        }
+
                         for (var i = call.Arguments.Count - 1; i >= 0; i--)
                         {
                             pending.Push((call.Arguments[i], opens && i > 0 ? code : row));
@@ -461,6 +470,69 @@ public sealed class ScriptEnvironmentChecker(
                         break;
                 }
             }
+        }
+
+        return;
+
+        async Task<Domain.Entities.Configuration.RegistryDef?> DefinitionAsync(string code)
+        {
+            if (!definitions.TryGetValue(code, out var definition))
+            {
+                definition = await registries.FindDefinitionAsync(code, ct).ConfigureAwait(false);
+                definitions[code] = definition;
+            }
+
+            return definition;
+        }
+
+        async Task<(string Code, string Param, string Text)?> UnknownNameAsync(string function, string code)
+        {
+            if (RegistryReaders.Contains(function))
+            {
+                return await DefinitionAsync(code).ConfigureAwait(false) is null
+                    ? (ScriptDiagnosticCodes.UnknownRegistry, "registry", $"Registry '{code}' does not exist.")
+                    : null;
+            }
+
+            if (!string.Equals(function, global::Ecr.Expressions.Evaluation.ReferenceStreamForms.Name, StringComparison.OrdinalIgnoreCase))
+            {
+                return null;
+            }
+
+            if (!knownStreams.TryGetValue(code, out var known))
+            {
+                known = (await methodologies.FindCalcSubjectsByCodeAsync(code, ct).ConfigureAwait(false)).Count > 0;
+                knownStreams[code] = known;
+            }
+
+            return known ? null : (ScriptDiagnosticCodes.UnknownStream, "stream", $"PI calculation '{code}' does not exist.");
+        }
+    }
+
+    /// <summary>Functions whose first argument is the code of a registry.</summary>
+    private static readonly HashSet<string> RegistryReaders = new(
+        [.. global::Ecr.Expressions.Evaluation.RegistryForms.RowScopeNames, global::Ecr.Expressions.Evaluation.RegistryForms.Find,
+            global::Ecr.Expressions.Evaluation.RegistryForms.Applicable],
+        StringComparer.OrdinalIgnoreCase);
+
+    /// <summary>F446: template, table and row of every <c>DOCVALUE</c>, by the check of the publication (<see cref="MethodologySourceChecks"/>).</summary>
+    private async Task CheckSourcesAsync(CompiledScript script, string text, List<ScriptDiagnostic> diagnostics, CancellationToken ct)
+    {
+        if (sourceDocuments is null || script.SourceCalls.Count == 0)
+        {
+            return;
+        }
+
+        var sources = new global::Ecr.Expressions.Binding.SourceTemplateCatalog(
+            await sourceDocuments.ListSourceTemplatesAsync(ct).ConfigureAwait(false));
+        foreach (var (_, problem) in MethodologySourceChecks.Find(script.SourceCalls.Select(call => ("script", call)), sources))
+        {
+            diagnostics.Add(ScriptDiagnostic.At(
+                ScriptDiagnosticCodes.UnknownSource, SpanAt(text, problem.Position, problem.Length), problem.Message,
+                [.. (problem.MessageParams ?? new Dictionary<string, string>()).Select(p => (p.Key, p.Value))]) with
+            {
+                TextKey = problem.MessageKey,
+            });
         }
     }
 

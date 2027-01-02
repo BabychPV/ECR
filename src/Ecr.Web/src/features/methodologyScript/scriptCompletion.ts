@@ -1,5 +1,18 @@
 import { ScriptAggregates, ScriptKeywords } from './scriptLanguage';
 import type { ScriptOutlineDto } from './types';
+import { t } from '@/shared/i18n';
+import { functionDescription } from '../expressions/describe';
+import {
+  catalogueFieldItems,
+  catalogueItems,
+  exampleItems,
+  registryArgumentAt,
+  registryItems,
+  streamArgumentAt,
+  streamItems,
+  templateTableItems,
+  type ScriptCatalogueEntry,
+} from './scriptCatalogue';
 import {
   sourceArgumentAt,
   sourceArgumentOptions,
@@ -30,6 +43,14 @@ export interface ScriptCompletionItem {
   readonly detail?: string;
   readonly documentation?: string;
   readonly sortText?: string;
+  /** Name in the language of the person, beside the code. */
+  readonly name?: string;
+  /** What the typed text is compared with; not given - the label. */
+  readonly filterText?: string;
+  /** A script cannot use it yet: shown grey, choosing it changes nothing. */
+  readonly unusable?: boolean;
+  /** Address in the catalogue: its fields are asked for when the person stops at it. */
+  readonly address?: string;
 }
 
 export interface ScriptInputColumn {
@@ -41,6 +62,7 @@ export interface ScriptInputColumn {
   readonly monthNumber?: number | null;
   /** Name a script reads the column by month under; told by the server, the code is never parsed here. */
   readonly monthName?: string | null;
+  readonly unitCode?: string | null;
 }
 
 export interface ScriptInputTable {
@@ -67,6 +89,10 @@ export interface ScriptCompletionContext {
   readonly functions: readonly ScriptFunctionInfo[];
   /** ✎ hse400-direct-ref P1 (AC-5): `DOCVALUE` source templates (template → table → row); `undefined` means none. */
   readonly sourceTemplates?: readonly SourceTemplateOption[] | undefined;
+  /** F400: what the system has; not given - the editor does not know. */
+  readonly catalogue?: readonly ScriptCatalogueEntry[] | undefined;
+  /** Reads the fields of a thing of the catalogue. */
+  readonly describe?: ((entry: ScriptCatalogueEntry) => Promise<ScriptCatalogueEntry>) | undefined;
 }
 
 /** Members of `period.` (3.5). */
@@ -223,7 +249,14 @@ function columnItems(table: ScriptInputTable): ScriptCompletionItem[] {
       insertText: monthly ? `${name}[\${1:period.Month}]` : name,
       isSnippet: monthly,
       detail: monthly ? `${column.dataType}, ${tableCode}[m]` : `${column.dataType}, ${tableCode}`,
-      ...(header === '' ? {} : { documentation: header }),
+      ...(header === '' ? {} : { name: header }),
+      documentation: [
+        ...(header === '' ? [] : [header]),
+        t('expressions.doc.column', { table: tableCode }),
+        t('expressions.doc.type', { type: column.dataType }),
+        ...(column.unitCode === undefined || column.unitCode === null ? [] : [t('expressions.doc.unit', { unit: column.unitCode })]),
+        ...(monthly ? [t('methodologyScript.card.byMonth', { name })] : []),
+      ].join('\n'),
     });
   }
   // A monthly input alias is resolved first (13.2): `row.Alias[m]` without a column with that code.
@@ -236,6 +269,7 @@ function columnItems(table: ScriptInputTable): ScriptCompletionItem[] {
       insertText: `${alias}[\${1:period.Month}]`,
       isSnippet: true,
       detail: `${tableCode}[m]`,
+      documentation: [t('expressions.doc.column', { table: tableCode }), t('methodologyScript.card.byMonth', { name: alias })].join('\n'),
     });
   }
   return items;
@@ -306,6 +340,7 @@ function nameItems(context: ScriptCompletionContext): ScriptCompletionItem[] {
       insertText: c.name,
       isSnippet: false,
       detail: `const (${c.kind})`,
+      documentation: t('expressions.doc.constant'),
     })),
   );
   add(simple(findNames(before, /\bvar\s+([A-Za-z_]\w*)/g), 'variable', 'var'));
@@ -348,6 +383,12 @@ function qualifiedItems(
       break;
   }
 
+  // `rows from TEMPLATE.`, `table Alias = TEMPLATE.`
+  if (/\b(?:from|=)\s*\w+\s*\.\s*\w*$/.test(context.text.slice(0, context.offset))) {
+    const tables = templateTableItems(context.catalogue ?? [], qualifier);
+    if (tables.length > 0) return tables;
+  }
+
   const aliasTable = declaredAliases(context.text, context.outline).get(qualifier);
   if (aliasTable !== undefined) {
     const table = context.tables.find((t) => t.tableCode === aliasTable);
@@ -376,9 +417,26 @@ export function scriptCompletions(context: ScriptCompletionContext): ScriptCompl
     }));
   }
 
-  if (isInsideStringOrComment(context.text, context.offset)) return [];
+  const before = context.text.slice(0, Math.max(0, context.offset));
+  const registries = (context.catalogue ?? []).filter((entry) => entry.registryCode !== null);
+  const registry = registries.length === 0 ? null : registryArgumentAt(before);
+  if (isInsideStringOrComment(context.text, context.offset)) {
+    const stream = streamArgumentAt(before);
+    if (stream?.expects === 'code') return streamItems(context.catalogue ?? []);
+    if (stream !== null) {
+      const entry = (context.catalogue ?? []).find((candidate) => candidate.kind === 'pi' && candidate.code === stream.code);
+      return entry === undefined ? [] : catalogueFieldItems(entry);
+    }
+
+    // The code of a registry in REGSUM("...") and the like: only the code is inserted, the call is already there.
+    return registry?.inCode === true ? registryItems(registries) : [];
+  }
 
   const qualified = qualifierAt(context.text, context.offset);
+  if (qualified?.qualifier === 'ROW') {
+    const entry = registry === null ? undefined : registries.find((candidate) => candidate.registryCode === registry.code);
+    return entry === undefined ? [] : catalogueFieldItems(entry);
+  }
   if (qualified !== null) return qualifiedItems(context, qualified.qualifier);
 
   const items: ScriptCompletionItem[] = [];
@@ -424,15 +482,36 @@ export function scriptCompletions(context: ScriptCompletionContext): ScriptCompl
 
   for (const fn of context.functions) {
     if (fn.name.startsWith('$')) continue;
+    const description = functionDescription(fn);
     items.push({
       label: fn.name,
       kind: 'function',
       insertText: `${fn.name}($0)`,
       isSnippet: true,
       ...(fn.signature === undefined || fn.signature === null ? {} : { detail: fn.signature }),
+      ...(description === undefined ? {} : { documentation: description }),
       sortText: `4_${fn.name}`,
     });
   }
 
+  items.push(...exampleItems(context.catalogue ?? [], firstDocumentValue(context.sourceTemplates)));
+
+  // A name of the script itself goes first: the same code may be the name of a table.
+  const taken = new Set(items.map((item) => item.label));
+  items.push(...catalogueItems(context.catalogue ?? []).filter((item) => !taken.has(item.label)));
+
   return items;
+}
+
+/** The first value another document can give, for the example; `null` - there is none. */
+function firstDocumentValue(
+  templates: readonly SourceTemplateOption[] | undefined,
+): { readonly template: string; readonly table: string; readonly row: string } | null {
+  for (const template of templates ?? []) {
+    for (const table of template.tables) {
+      const row = table.rows[0];
+      if (row !== undefined) return { template: template.code, table: table.code, row };
+    }
+  }
+  return null;
 }

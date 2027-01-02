@@ -26,9 +26,12 @@ public sealed record ScriptDiagnostic(
 {
     /// <summary>Ключ каталогу перекладів: <c>script.&lt;code&gt;</c>; для <c>foreachTooLarge</c> — <c>script.foreachTooLarge.&lt;kind&gt;</c> (<c>depth</c>, <c>statements</c>, <c>tokens</c>): користувач бачить, яку саме межу перевищено.</summary>
     public string MessageKey
-        => Code == ScriptDiagnosticCodes.ForeachTooLarge && Params.TryGetValue("kind", out var kind)
+        => TextKey ?? (Code == ScriptDiagnosticCodes.ForeachTooLarge && Params.TryGetValue("kind", out var kind)
             ? "script." + Code + "." + kind
-            : "script." + Code;
+            : "script." + Code);
+
+    /// <summary>Key of a text that stands in the catalogue under another name, such as the checks shared with formulas; <c>null</c> - by the code.</summary>
+    public string? TextKey { get; init; }
 
     /// <summary>Найбільша кількість діагностик однієї компіляції: далі лексер, парсер і binder мовчать (текст-«сміття» не мусить давати відповідь на мегабайти).</summary>
     public const int MaxPerCompilation = 200;
@@ -168,6 +171,15 @@ public static class ScriptDiagnosticCodes
     public const string AmbiguousTable = "ambiguousTable";
     public const string UnknownColumn = "unknownColumn";
     public const string UnknownRegistryEntry = "unknownRegistryEntry";
+
+    /// <summary>A function of registries names a registry that does not exist: every row would get nothing.</summary>
+    public const string UnknownRegistry = "unknownRegistry";
+
+    /// <summary>STREAMVALUE names a PI calculation that does not exist.</summary>
+    public const string UnknownStream = "unknownStream";
+
+    /// <summary>DOCVALUE names a template, a table or a row that does not exist; the text is the one of the formulas.</summary>
+    public const string UnknownSource = "unknownSource";
     public const string NoBoundOutput = "noBoundOutput";
     public const string LibraryNotScript = "libraryNotScript";
 }

@@ -15,6 +15,12 @@ export const scriptKeys = {
   /** `GET /api/v1/methodologies/script/tables?codes=`: table columns for completion (key is codes joined by commas). */
   tables: (codes: string) => ['methodologies', 'scriptTables', codes] as const,
 
+  /** `GET /api/v1/catalogue`: what the system has, all pages (F400). */
+  catalogue: () => ['methodologies', 'scriptCatalogue'] as const,
+
+  /** `POST /api/v1/catalogue/describe`: fields of things (key is addresses joined by spaces). */
+  catalogueThings: (addresses: string) => ['methodologies', 'scriptCatalogue', 'things', addresses] as const,
+
   /** `GET /api/v1/methodologies/{methodologyId}/versions/{versionId}/substances`. */
   substances: (versionId: number) => ['methodologies', 'substances', versionId] as const,
 

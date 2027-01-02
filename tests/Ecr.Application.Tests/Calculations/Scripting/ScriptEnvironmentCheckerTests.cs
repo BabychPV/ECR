@@ -214,6 +214,58 @@ public sealed class ScriptEnvironmentCheckerTests
         Assert.Equal(2, substance.Line);
     }
 
+    /// <summary>F446: what a script names and the system does not have is refused, whatever its code; what was created is not.</summary>
+    [Theory]
+    [InlineData("REGCOUNT(\"{0}\", true)", ScriptDiagnosticCodes.UnknownRegistry, "registry")]
+    [InlineData("REGSUM('{0}', ROW.X > 0, ROW.X)", ScriptDiagnosticCodes.UnknownRegistry, "registry")]
+    [InlineData("REGFIND(\"{0}\", \"A\", \"Value\")", ScriptDiagnosticCodes.UnknownRegistry, "registry")]
+    [InlineData("STREAMVALUE(\"{0}\", \"V\", period.End)", ScriptDiagnosticCodes.UnknownStream, "stream")]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Finding", "F446")]
+    public async Task A_registry_or_a_PI_calculation_that_does_not_exist_is_named(string call, string code, string param)
+    {
+        var made = $"M{Guid.NewGuid():N}"[..12].ToUpperInvariant();
+        var store = ScriptTestKit.Store(ScriptTestKit.Table("T1", [ScriptTestKit.Column(1, "Hours")]));
+        store.FindCalcSubjectsByCodeAsync(Arg.Any<string>(), Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<CalcStreamSource>>([]));
+        store.FindCalcSubjectsByCodeAsync(made, Arg.Any<CancellationToken>()).Returns(Task.FromResult<IReadOnlyList<CalcStreamSource>>([null!]));
+        var registries = ScriptTestKit.EmptyRegistries();
+        var definition = new RegistryDef(
+            Domain.ValueObjects.EcrCode.Create(made), new Domain.ValueObjects.LocalizedText(new Dictionary<string, string> { ["en"] = "a" }), false);
+        registries.FindDefinitionAsync(made, Arg.Any<CancellationToken>()).Returns(definition);
+        var checker = ScriptTestKit.Checker(store, registries: registries);
+        string Text(string name) => $"rows from T1;\nvar a = {call.Replace("{0}", name, StringComparison.Ordinal)};\noutput O : t = a;";
+
+        var wrong = Assert.Single((await CheckAsync(Text(made + "X"), checker)).Diagnostics);
+        Assert.Equal((code, made + "X", 2), (wrong.Code, wrong.Params[param], wrong.Line));
+        Assert.Equal(Text(made + "X").Split('\n')[1].IndexOf(made, StringComparison.Ordinal), wrong.Column);
+        Assert.Equal(made.Length + 3, wrong.Length);
+
+        Assert.DoesNotContain(code, Codes(await CheckAsync(Text(made), checker)));
+    }
+
+    [Theory]
+    [InlineData("SRC_X", "T_A", "R_A", "expr.sourceTemplateUnknown")]
+    [InlineData("SRC_A", "T_X", "R_A", "expr.sourceTableUnknown")]
+    [InlineData("SRC_A", "T_A", "R_X", "expr.sourceRowUnknown")]
+    [InlineData("SRC_A", "T_A", "R_A", null)]
+    [Trait(TestCategories.Stage, TestCategories.Stage4)]
+    [Trait("Finding", "F446")]
+    public async Task A_source_of_DOCVALUE_that_does_not_exist_is_named_before_the_publication(string template, string table, string row, string? key)
+    {
+        var sources = Substitute.For<ISourceDocumentValues>();
+        sources.ListSourceTemplatesAsync(Arg.Any<CancellationToken>()).Returns(
+            [new Ecr.Expressions.Binding.SourceTemplateShape("SRC_A", [new Ecr.Expressions.Binding.SourceTableShape("T_A", ["R_A"])])]);
+        var checker = new ScriptEnvironmentChecker(
+            ScriptTestKit.Store(ScriptTestKit.Table("T1", [ScriptTestKit.Column(1, "Hours")])), Substitute.For<IMethodologyDraftStore>(),
+            ScriptTestKit.Catalog(), ScriptTestKit.EmptyRegistries(), sourceDocuments: sources);
+
+        var found = (await CheckAsync($"rows from T1;\nvar a = DOCVALUE(\"{template}\", \"{table}\", \"{row}\");\noutput O : t = a;", checker)).Diagnostics;
+
+        Assert.Equal(key is null ? [] : [key], found.Select(d => d.MessageKey));
+        Assert.All(found, d => Assert.Equal((ScriptDiagnosticCodes.UnknownSource, 2), (d.Code, d.Line)));
+        Assert.All(found, d => Assert.Contains(d.Params.Values, v => v.EndsWith("_X", StringComparison.Ordinal)));
+    }
+
     /// <summary>
     /// c11-10: код речовини в кількох довідниках («333» — C333 HSE400 і E333 повітря) — діагностика з кодами записів, коли методологія
     /// жодного з них не вживає; довідник, який методологія вже вживає, знімає неоднозначність без діагностики.

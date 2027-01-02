@@ -22,6 +22,11 @@ export type ScriptOutlineVariableDto = Schemas['ScriptOutlineVariableDto'];
 export type ScriptOutlineFunctionDto = Schemas['ScriptOutlineFunctionDto'];
 export type ScriptOutlineDto = Schemas['ScriptOutlineDto'];
 
+/** What the system has (F400). */
+export type CatalogueItemDto = Schemas['CatalogueItemDto'];
+export type CataloguePageDto = Schemas['CataloguePageDto'];
+export type CatalogueDescriptionDto = Schemas['CatalogueDescriptionDto'];
+
 /** Substance composition of a version. */
 export type MethodologySubstancesDto = Schemas['MethodologySubstancesDto'];
 

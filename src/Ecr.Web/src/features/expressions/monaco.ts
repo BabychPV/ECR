@@ -11,6 +11,8 @@ import 'monaco-editor/editor/contrib/suggest/browser/suggestController';
 import 'monaco-editor/editor/contrib/hover/browser/hoverContribution';
 import 'monaco-editor/editor/contrib/bracketMatching/browser/bracketMatching';
 import 'monaco-editor/editor/contrib/parameterHints/browser/parameterHints';
+// Ctrl+M: Tab moves the focus instead of indenting. Without it the keyboard could not leave an editor of many lines.
+import 'monaco-editor/editor/contrib/toggleTabFocusMode/browser/toggleTabFocusMode';
 
 // ⛔ The `comment` contribution is deliberately ABSENT. With it Ctrl+/ would insert comment
 // syntax that does not exist in the language (`02b` §1), and the expression would become
