@@ -2211,13 +2211,25 @@ public sealed partial class DocumentVersionMigrationStore(
             var json = JsonSerializer.Serialize(pairs);
             await db.Database
                 .ExecuteSqlAsync($"""
-                    UPDATE v
-                    SET    v.ColumnDefId = x.n
+                    SET NOCOUNT ON;
+                    SELECT v.PeriodKey, v.Id, x.n AS ColumnDefId
+                    INTO   #moving
                     FROM   ext.RowWindowValue v
                     JOIN   doc.Period p        ON p.ProjectId = {projectId} AND p.PeriodKey = v.PeriodKey
                     JOIN   doc.TableInstance ti ON ti.PeriodKey = v.PeriodKey AND ti.Id = v.TableInstanceId
                     JOIN   doc.Document d       ON d.Id = ti.DocumentId AND d.ProjectId = {projectId}
-                    JOIN   OPENJSON({json}) WITH (o int, n int) x ON x.o = v.ColumnDefId
+                    JOIN   OPENJSON({json}) WITH (o int, n int) x ON x.o = v.ColumnDefId;
+                    CREATE TABLE #portion (PeriodKey int NOT NULL, Id bigint NOT NULL, ColumnDefId int NOT NULL);
+                    WHILE 1 = 1
+                    BEGIN
+                        TRUNCATE TABLE #portion;
+                        DELETE TOP ({Portions.Rows}) m OUTPUT deleted.PeriodKey, deleted.Id, deleted.ColumnDefId INTO #portion FROM #moving AS m;
+                        IF @@ROWCOUNT = 0 BREAK;
+                        UPDATE v SET ColumnDefId = o.ColumnDefId
+                          FROM #portion AS o
+                         INNER LOOP JOIN ext.RowWindowValue AS v WITH (FORCESEEK (PK_RowWindowValue (PeriodKey, Id))) ON v.PeriodKey = o.PeriodKey AND v.Id = o.Id;
+                    END;
+                    DROP TABLE #portion, #moving;
                     """, ct)
                 .ConfigureAwait(false);
         }

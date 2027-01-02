@@ -152,17 +152,19 @@ public sealed class SourceEventViewStore(
         ArgumentNullException.ThrowIfNull(map);
 
         var tz = SiteTimeZone.Create(map.TimeZoneId).ToTimeZoneInfo();
+        var open = db.OpenForDocument(new SystemClock().UtcNow).Where(x => x.DocumentId == map.DocumentId);
         var rows = await (
                 from d in db.Documents.AsNoTracking()
                 where d.Id == map.DocumentId
                 join p in db.Periods.AsNoTracking() on d.ProjectId equals p.ProjectId
-                select new { p.PeriodKeyValue, p.State, p.PeriodStart, p.PeriodEnd })
+                select new { p.PeriodKeyValue, p.State, p.PeriodStart, p.PeriodEnd, ForDocument = open.Any(x => x.PeriodKeyValue == p.PeriodKeyValue) })
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
         return [.. rows
             .Select(p => new SourceEventPeriod(
-                p.PeriodKeyValue, p.State, Domain.Entities.Documents.Period.UtcBounds(p.PeriodStart, p.PeriodEnd, tz)))
+                p.PeriodKeyValue, Domain.Services.DocumentPeriodReopenRule.Apply(p.State, p.ForDocument),
+                Domain.Entities.Documents.Period.UtcBounds(p.PeriodStart, p.PeriodEnd, tz)))
             .OrderBy(p => p.Bounds.StartUtc)];
     }
 

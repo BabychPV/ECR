@@ -30,12 +30,15 @@ public sealed partial class MaterializationScheduler
     /// A table a move left on the former version (<c>@defs</c>: up to the month <c>b</c>) comes with a row of its own and its records, without a mapping:
     /// the mapping names the columns of the new version. It is always queued.
     /// </para>
+    /// <para>With <c>@document</c> only its tables, and the closed months open for it count as open ones (F425).</para>
     /// </remarks>
     internal const string OpenedSql = """
         SET NOCOUNT ON;
         SELECT DISTINCT p.PeriodKey INTO #months
           FROM OPENJSON(@months) WITH (p int '$') AS j
-          JOIN doc.Period AS p ON p.ProjectId = @project AND p.PeriodKey = j.p AND p.State IN (@open, @grace);
+          JOIN doc.Period AS p ON p.ProjectId = @project AND p.PeriodKey = j.p
+           AND (p.State IN (@open, @grace)
+                OR EXISTS (SELECT 1 FROM doc.DocumentPeriodReopen AS e WHERE e.DocumentId = @document AND e.PeriodKey = p.PeriodKey AND e.ClosedAt IS NULL AND e.OpenUntil > @now));
         SELECT j.t AS TableDefId, MAX(j.b) AS Before INTO #defs FROM OPENJSON(@defs) WITH (t int, b int) AS j GROUP BY j.t;
         SELECT m.Id, m.TableDefId, m.TargetColumnDefId, m.StartColumnDefId, m.EndColumnDefId, m.SelectorColumnDefId,
                CASE WHEN c.IsMonthColumn = 1 THEN c.MonthNumber END AS MonthNumber
@@ -51,7 +54,9 @@ public sealed partial class MaterializationScheduler
           JOIN doc.Document AS d ON d.ProjectId = p.ProjectId
           JOIN doc.TableInstance AS i ON i.PeriodKey = p.PeriodKey AND i.DocumentId = d.Id AND i.SheetCopyId IS NULL
           JOIN #defs AS f ON f.TableDefId = i.TableDefId AND p.PeriodKey < f.Before
-         WHERE p.ProjectId = @project AND p.State IN (@open, @grace)
+         WHERE p.ProjectId = @project AND (@document IS NULL OR d.Id = @document)
+           AND (p.State IN (@open, @grace)
+                OR EXISTS (SELECT 1 FROM doc.DocumentPeriodReopen AS e WHERE e.DocumentId = @document AND e.PeriodKey = p.PeriodKey AND e.ClosedAt IS NULL AND e.OpenUntil > @now))
            AND (o.PeriodKey IS NOT NULL
                 OR EXISTS (SELECT 1 FROM #maps AS m JOIN #months AS x ON x.PeriodKey = p.PeriodKey / 100 * 100 + m.MonthNumber
                             WHERE m.TableDefId = i.TableDefId));
@@ -86,32 +91,15 @@ public sealed partial class MaterializationScheduler
          WHERE w.Opened = 1 AND NOT EXISTS (SELECT 1 FROM #maps AS m WHERE m.TableDefId = w.TableDefId);
         """;
 
-    /// <summary>
-    /// Takes records off in portions: one statement with 5,000 locks would take the lock of the whole table until the opening is committed.
-    /// </summary>
-    private const string TakeOffSql = """
-        SET NOCOUNT ON;
-        SELECT j.p AS PeriodKey, j.i AS Id INTO #waiting FROM OPENJSON(@records) WITH (p int, i bigint) AS j;
-        CREATE TABLE #portion (PeriodKey int NOT NULL, Id bigint NOT NULL);
-        WHILE 1 = 1
-        BEGIN
-            TRUNCATE TABLE #portion;
-            DELETE TOP (2000) w OUTPUT deleted.PeriodKey, deleted.Id INTO #portion FROM #waiting AS w;
-            IF @@ROWCOUNT = 0 BREAK;
-            UPDATE v SET IsCurrent = 0
-              FROM #portion AS o
-             INNER LOOP JOIN ext.RowWindowValue AS v WITH (FORCESEEK (PK_RowWindowValue (PeriodKey, Id))) ON v.PeriodKey = o.PeriodKey AND v.Id = o.Id
-             WHERE v.IsCurrent = 1;
-        END;
-        """;
-
-    internal static object[] OpenedParameters(int projectId, IEnumerable<int> months, IEnumerable<(int TableDefId, int Before)> tableDefs) =>
+    internal static object[] OpenedParameters(int projectId, IEnumerable<int> months, IEnumerable<(int TableDefId, int Before)> tableDefs, long? documentId, DateTime now) =>
     [
         new SqlParameter("@project", SqlDbType.Int) { Value = projectId },
         new SqlParameter("@months", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(months) },
         new SqlParameter("@defs", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(tableDefs.Select(t => new { t = t.TableDefId, b = t.Before })) },
         new SqlParameter("@open", SqlDbType.TinyInt) { Value = (byte)PeriodState.Open },
         new SqlParameter("@grace", SqlDbType.TinyInt) { Value = (byte)PeriodState.Grace },
+        new SqlParameter("@document", SqlDbType.BigInt) { Value = documentId ?? (object)DBNull.Value },
+        new SqlParameter("@now", SqlDbType.DateTime2) { Value = now },
     ];
 
     /// <summary>Queues the tables whose row windows wait for their source in the months that have been opened.</summary>
@@ -121,7 +109,7 @@ public sealed partial class MaterializationScheduler
     /// records the load would leave alone for their age are taken off first: a job that starts at once has to find them gone. A repeated call finds these
     /// rows as rows without a record.
     /// </remarks>
-    private async Task EnqueueWindowsOfOpenedAsync(int projectId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
+    private async Task EnqueueWindowsOfOpenedAsync(int projectId, IReadOnlyCollection<int> periodKeys, long? documentId, CancellationToken ct)
     {
         // A month a move has left on the former version has its table there, while the mapping names the new one (B2): up to the first month of that version.
         var correspondences = MappingTargetResolver.Correspondences(db);
@@ -155,7 +143,7 @@ public sealed partial class MaterializationScheduler
         {
             // One month at a time: EF holds the whole answer in memory, and a year of a large project is opened in one go.
             var rows = db.Database
-                .SqlQueryRaw<OpenedRow>(OpenedSql, OpenedParameters(projectId, [month], mapped.Select(m => (m.TableDefId, m.Before))))
+                .SqlQueryRaw<OpenedRow>(OpenedSql, OpenedParameters(projectId, [month], mapped.Select(m => (m.TableDefId, m.Before)), documentId, Now))
                 .AsAsyncEnumerable();
             await foreach (var row in rows.WithCancellation(ct).ConfigureAwait(false))
             {
@@ -181,12 +169,7 @@ public sealed partial class MaterializationScheduler
 
         if (off.Count > 0)
         {
-            await db.Database
-                .ExecuteSqlRawAsync(
-                    TakeOffSql,
-                    [new SqlParameter("@records", SqlDbType.NVarChar, -1) { Value = JsonSerializer.Serialize(off.Select(r => new { p = r.PeriodKey, i = r.Id })) }],
-                    ct)
-                .ConfigureAwait(false);
+            await Portions.TakeOffAsync(db, [.. off.Select(r => (r.PeriodKey, r.Id))], ct).ConfigureAwait(false);
         }
 
         if (tables.Count > 0)
@@ -223,7 +206,7 @@ public sealed partial class MaterializationScheduler
     /// returned later. So the refusal stops being the current record: a window without one is read again whatever its age.
     /// F417: only in open months. The load skips a closed one, so its refusals stay for the day it is opened (<see cref="EnqueueWindowsOfOpenedAsync"/>).
     /// </remarks>
-    private async Task EnqueueRefusedWindowsAsync(int projectId, List<int> months, HashSet<long> instances, CancellationToken ct)
+    private async Task EnqueueRefusedWindowsAsync(int projectId, long documentId, List<int> months, HashSet<long> instances, CancellationToken ct)
     {
         if (instances.Count == 0)
         {
@@ -231,13 +214,15 @@ public sealed partial class MaterializationScheduler
         }
 
         var ids = instances.ToList();
+        var open = db.OpenForDocument(Now).Where(x => x.DocumentId == documentId);
         var refused = db.RowWindowValues.Where(v => v.IsCurrent
                                                     && months.Contains(v.PeriodKey)
                                                     && ids.Contains(v.TableInstanceId)
                                                     && v.Status == RowWindowValueStatus.SourceError
                                                     && v.ErrorCode == ErrorCodes.AccessDenied
-                                                    && db.Periods.Any(p => p.ProjectId == projectId && p.PeriodKeyValue == v.PeriodKey
-                                                                           && (p.State == PeriodState.Open || p.State == PeriodState.Grace)));
+                                                    && (db.Periods.Any(p => p.ProjectId == projectId && p.PeriodKeyValue == v.PeriodKey
+                                                                            && (p.State == PeriodState.Open || p.State == PeriodState.Grace))
+                                                        || open.Any(x => x.PeriodKeyValue == v.PeriodKey)));
         var windows = await refused
             .AsNoTracking()
             .Select(v => new { v.TableInstanceId, v.PeriodKey })
@@ -252,7 +237,7 @@ public sealed partial class MaterializationScheduler
 
         // Queued first: if the queue fails, the refusal stays current and a later return finds it again.
         await EnqueueWindowsAsync([.. windows.Select(w => new RowWindowFetchRequest(w.TableInstanceId, w.PeriodKey))], ct).ConfigureAwait(false);
-        await refused.ExecuteUpdateAsync(set => set.SetProperty(v => v.IsCurrent, false), ct).ConfigureAwait(false);
+        await Portions.TakeOffAsync(db, refused, ct).ConfigureAwait(false);
     }
 
     private async Task EnqueueWindowsAsync(List<RowWindowFetchRequest> tables, CancellationToken ct)

@@ -93,12 +93,14 @@ public sealed partial class MaterializeCollectedDataJob
             yield break;
         }
 
+        // A month that is open for one document only must not take the write away from the others.
+        var through = first.OpenForAll ? first : own.OpenForAll ? own : first.Writable ? first : own;
         foreach (var period in periods.Where(p => p.Key / 100 == periodKey / 100 && p.State != PeriodState.Scheduled))
         {
             var oneMonth = period.Start.Year == period.End.Year && period.Start.Month == period.End.Month;
             if (CellWindowRule.Resolve(period.Start, period.End, oneMonth ? period.Start.Month : null, spec, zone) is { } range)
             {
-                yield return new BindingWindow(cell, period, range, first.Writable ? first : own, kept);
+                yield return new BindingWindow(cell, period, range, through, kept);
             }
         }
     }

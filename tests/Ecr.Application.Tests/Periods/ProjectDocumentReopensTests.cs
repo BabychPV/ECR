@@ -237,6 +237,44 @@ public sealed class ProjectDocumentReopensTests
         await uow.DidNotReceive().SaveChangesAsync(Arg.Any<CancellationToken>());
     }
 
+    /// <summary>F425: the sources are asked when the month is open already: inside the change only if the queue is part of it.</summary>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait("Card", "F425")]
+    public async Task A_month_opened_for_a_document_asks_its_sources(bool queueInDatabase)
+    {
+        var store = Substitute.For<IDocumentPeriodReopenStore>();
+        store.GetFactsAsync(VisibleDocumentId, PeriodKey, Now, Arg.Any<CancellationToken>())
+            .Returns(new DocumentPeriodFacts(ProjectId, "PRJ", ProjectStatus.Active, 1, "UTC", "DOC-1", PeriodState.Closed));
+        store.FindOpenAsync(VisibleDocumentId, PeriodKey, Arg.Any<CancellationToken>()).Returns((DocumentPeriodReopen?)null);
+        var inside = false;
+        var uow = Substitute.For<IUnitOfWork>();
+        uow.ExecuteInTransactionAsync(Arg.Any<Func<CancellationToken, Task>>(), Arg.Any<CancellationToken>())
+            .Returns(async call =>
+            {
+                inside = true;
+                await call.Arg<Func<CancellationToken, Task>>()(CancellationToken.None);
+                inside = false;
+            });
+        var seen = new List<(bool Inside, bool Opened)>();
+        var sources = Substitute.For<IMaterializationScheduler>();
+        sources.EnlistsInCallerTransaction.Returns(queueInDatabase);
+        sources.EnqueueAfterDocumentOpenedAsync(VisibleDocumentId, PeriodKey, Arg.Any<CancellationToken>())
+            .Returns(_ =>
+            {
+                seen.Add((inside, store.ReceivedCalls().Any(c => c.GetMethodInfo().Name == nameof(IDocumentPeriodReopenStore.Add))));
+                return Task.CompletedTask;
+            });
+
+        await new OpenDocumentPeriodReopenHandler(
+                store, Access(withReopen: true), uow, Substitute.For<IAuditWriter>(), User(), new TestClock(Now), materialization: sources)
+            .HandleAsync(VisibleDocumentId, PeriodKey, "Letter 21", Now.AddHours(5), CancellationToken.None);
+
+        Assert.Equal([(queueInDatabase, true)], seen);
+    }
+
     // ── Підготовка ──────────────────────────────────────────────────────
 
     /// <summary>Сховище: факти закритого місяця і (за наявності) незакритий виняток.</summary>

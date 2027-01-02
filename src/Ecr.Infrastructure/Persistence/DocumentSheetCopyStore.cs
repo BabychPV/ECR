@@ -1,6 +1,8 @@
+using System.Data;
 using Ecr.Application.Ports;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
+using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
 
 namespace Ecr.Infrastructure.Persistence;
@@ -233,6 +235,90 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
         return archived.Count > 0 ? new SheetCopyWorkflowBlock(archived[0], DocumentStatus.Approved) : null;
     }
 
+    /// <summary>
+    /// What the tables of a copy have in one month, in portions (F436): a large sheet in one statement would lock the tables of the cells for
+    /// everybody until the copy is gone. The values of a source and those that wait have no foreign key to the table, so they are named here.
+    /// </summary>
+    private const string DeleteTablesSql = """
+        SET NOCOUNT ON;
+        SET @cells = 0;
+        DECLARE @part int;
+        SELECT i.Id INTO #tables FROM doc.TableInstance i WHERE i.PeriodKey = @period AND i.DocumentId = @document AND i.SheetCopyId = @copy;
+        SELECT r.Id INTO #rows FROM #tables t JOIN doc.TableRow r ON r.PeriodKey = @period AND r.TableInstanceId = t.Id;
+
+        SET @part = @most;
+        WHILE @part = @most
+        BEGIN
+            DELETE TOP (@most) x
+            FROM   #rows o
+            JOIN   doc.CellValue x WITH (ROWLOCK, FORCESEEK (PK_CellValue (PeriodKey, TableRowId))) ON x.PeriodKey = @period AND x.TableRowId = o.Id
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            SET @part = @@ROWCOUNT;
+            SET @cells += @part;
+        END;
+
+        SET @part = @most;
+        WHILE @part = @most
+        BEGIN
+            DELETE TOP (@most) x
+            FROM   #rows o
+            JOIN   doc.CellStyle x WITH (ROWLOCK, FORCESEEK (PK_CellStyle (PeriodKey, TableRowId))) ON x.PeriodKey = @period AND x.TableRowId = o.Id
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            SET @part = @@ROWCOUNT;
+        END;
+
+        SET @part = @most;
+        WHILE @part = @most
+        BEGIN
+            DELETE TOP (@most) x
+            FROM   #tables o
+            JOIN   doc.CellFormulaOverride x WITH (ROWLOCK, FORCESEEK (IX_CellFormulaOverride_Instance (PeriodKey, TableInstanceId))) ON x.PeriodKey = @period AND x.TableInstanceId = o.Id
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            SET @part = @@ROWCOUNT;
+        END;
+
+        SET @part = @most;
+        WHILE @part = @most
+        BEGIN
+            DELETE TOP (@most) x
+            FROM   #tables o
+            JOIN   ext.RowWindowValue x WITH (ROWLOCK, FORCESEEK (IX_RowWindowValue_Instance (PeriodKey, TableInstanceId))) ON x.PeriodKey = @period AND x.TableInstanceId = o.Id
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            SET @part = @@ROWCOUNT;
+        END;
+
+        SET @part = @most;
+        WHILE @part = @most
+        BEGIN
+            DELETE TOP (@most) x
+            FROM   #tables o
+            JOIN   ext.CellSourceValue x WITH (ROWLOCK, FORCESEEK (PK_CellSourceValue (TableInstanceId, PeriodKey))) ON x.PeriodKey = @period AND x.TableInstanceId = o.Id
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            SET @part = @@ROWCOUNT;
+        END;
+
+        SET @part = @most;
+        WHILE @part = @most
+        BEGIN
+            DELETE TOP (@most) x
+            FROM   #tables o
+            JOIN   ext.WaitingCellValue x WITH (ROWLOCK, FORCESEEK (PK_WaitingCellValue (PeriodKey, TableInstanceId))) ON x.PeriodKey = @period AND x.TableInstanceId = o.Id
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            SET @part = @@ROWCOUNT;
+        END;
+
+        SET @part = @most;
+        WHILE @part = @most
+        BEGIN
+            DELETE TOP (@most) x
+            FROM   #rows o
+            JOIN   doc.TableRow x WITH (ROWLOCK, FORCESEEK (PK_TableRow (PeriodKey, Id))) ON x.PeriodKey = @period AND x.Id = o.Id
+            OPTION (MAXDOP 1, LOOP JOIN, RECOMPILE);
+            SET @part = @@ROWCOUNT;
+        END;
+        DROP TABLE #rows, #tables;
+        """;
+
     /// <inheritdoc />
     public async Task<int> DeleteCopyAsync(long documentId, long sheetCopyId, CancellationToken ct)
     {
@@ -249,33 +335,20 @@ public sealed class DocumentSheetCopyStore(EcrDbContext db) : IDocumentSheetCopy
         // (той самий прийом, що в DocumentDeletionStore.DeleteAsync).
         foreach (var key in periodKeys.Order())
         {
-            var instances = db.TableInstances.Where(
-                i => i.PeriodKeyValue == key && i.DocumentId == documentId && i.SheetCopyId == sheetCopyId);
-            var rows = db.TableRows.Where(
-                r => r.PeriodKeyValue == key && instances.Any(i => i.Id == r.TableInstanceId));
-
-            cells += await db.CellValues
-                .Where(c => c.PeriodKeyValue == key && rows.Any(r => r.Id == c.TableRowId))
-                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
-            await db.CellStyles
-                .Where(s => s.PeriodKeyValue == key && rows.Any(r => r.Id == s.TableRowId))
-                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
-            await db.CellFormulaOverrides
-                .Where(o => o.PeriodKeyValue == key && instances.Any(i => i.Id == o.TableInstanceId))
-                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
-            await db.RowWindowValues
-                .Where(v => v.PeriodKey == key && instances.Any(i => i.Id == v.TableInstanceId))
-                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
-
-            // ✎ D-603: значення PI комірок копії (без зовнішнього ключа на екземпляр).
-            await db.CellSourceValues
-                .Where(v => v.PeriodKey == key && instances.Any(i => i.Id == v.TableInstanceId))
-                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
-            await db.WaitingCellValues
-                .Where(v => v.PeriodKey == key && instances.Any(i => i.Id == v.TableInstanceId))
-                .ExecuteDeleteAsync(ct).ConfigureAwait(false);
-
-            await rows.ExecuteDeleteAsync(ct).ConfigureAwait(false);
+            var count = new SqlParameter("@cells", SqlDbType.Int) { Direction = ParameterDirection.Output };
+            await db.Database
+                .ExecuteSqlRawAsync(
+                    DeleteTablesSql,
+                    [
+                        new SqlParameter("@period", SqlDbType.Int) { Value = key },
+                        new SqlParameter("@document", SqlDbType.BigInt) { Value = documentId },
+                        new SqlParameter("@copy", SqlDbType.BigInt) { Value = sheetCopyId },
+                        new SqlParameter("@most", SqlDbType.Int) { Value = Portions.Rows },
+                        count,
+                    ],
+                    ct)
+                .ConfigureAwait(false);
+            cells += (int)count.Value;
         }
 
         // ⛔ D-3: історія дозволів копії (J01) — зовнішнього ключа на копію немає. Частини — по одному періоду

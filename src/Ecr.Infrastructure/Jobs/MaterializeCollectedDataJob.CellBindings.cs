@@ -94,10 +94,16 @@ public sealed partial class MaterializeCollectedDataJob
     }
 
     /// <summary>Період проєкту в досяжності вікон.</summary>
-    private sealed record BindingPeriod(int Key, DateOnly Start, DateOnly End, PeriodState State, bool Archived)
+    private sealed record BindingPeriod(int Key, DateOnly Start, DateOnly End, PeriodState State, bool Archived, HashSet<long>? OpenFor = null)
     {
         /// <summary>У період пише матеріалізація (D-118).</summary>
-        public bool Writable => State is PeriodState.Open or PeriodState.Grace;
+        public bool OpenForAll => State is PeriodState.Open or PeriodState.Grace;
+
+        /// <summary>The month takes numbers of some document at least.</summary>
+        public bool Writable => OpenForAll || OpenFor is not null;
+
+        /// <summary>F425: a closed month takes the numbers of the documents it is open for, and of no other.</summary>
+        public bool Takes(long documentId) => OpenForAll || OpenFor?.Contains(documentId) == true;
 
         /// <summary>Закритий (не <c>Scheduled</c>): подія <c>SkippedPeriodClosed</c>.</summary>
         public bool Closed => State is not (PeriodState.Open or PeriodState.Grace or PeriodState.Scheduled);
@@ -349,11 +355,15 @@ public sealed partial class MaterializeCollectedDataJob
             .ToListAsync(ct)
             .ConfigureAwait(false);
 
+        var openFor = await DocumentsOpenForAsync(
+                task.ProjectId, [.. periodRows.Where(p => p.State == PeriodState.Closed).Select(p => p.PeriodKeyValue)], ct)
+            .ConfigureAwait(false);
         var periods = periodRows
             .Select(p => new BindingPeriod(
                 p.PeriodKeyValue, p.PeriodStart, p.PeriodEnd,
                 p.PeriodKeyValue == task.PeriodKey ? state : p.State,
-                p.LastArchiveDirection == ArchiveRun.ToArchive))
+                p.LastArchiveDirection == ArchiveRun.ToArchive,
+                openFor.GetValueOrDefault(p.PeriodKeyValue)))
             .Where(p => !p.Archived)
             .ToList();
 
@@ -437,7 +447,8 @@ public sealed partial class MaterializeCollectedDataJob
 
         // (5)+(6) Значення PI — ЗАВЖДИ, у всі екземпляри; комірки — лише відкриті періоди; закриті — подія раз на період.
         var closedRecorded = false;
-        foreach (var closed in folds.Select(f => f.Window.Through).Where(p => p.Closed).DistinctBy(p => p.Key))
+        foreach (var closed in folds.Select(f => f.Window.Through)
+                     .Where(p => p.Closed && instancesByPeriod[p.Key].Exists(i => !p.Takes(i.DocumentId))).DistinctBy(p => p.Key))
         {
             events.Add(new CoverageEvent(
                 task.SourceEntityId, new PeriodKey(closed.Key), CollectionCoverage.SkippedPeriodClosed,
@@ -767,7 +778,7 @@ public sealed partial class MaterializeCollectedDataJob
             }
 
             var cell = fold.Window.Cell;
-            if (row.Superseded)
+            if (row.Superseded || !fold.Window.Through.Takes(instance.DocumentId))
             {
                 ofLaterMonth.Add((instance.Id, cell.Binding.RowKey.ToUpperInvariant(), cell.Binding.ColumnDefId));
                 continue;
@@ -811,8 +822,8 @@ public sealed partial class MaterializeCollectedDataJob
 
         // Cells that are already right come back from the synchronisation as nothing at all, not as an empty write.
         var written = toWrite.Select(w => w.Instance.Id).ToHashSet();
-        var periodsToWrite = planned.Select(p => p.Window.Through.Key).ToHashSet();
-        var untouched = instances.Where(i => periodsToWrite.Contains(i.PeriodKey) && !written.Contains(i.Id));
+        var through = planned.Select(p => p.Window.Through).DistinctBy(p => p.Key).ToDictionary(p => p.Key);
+        var untouched = instances.Where(i => through.TryGetValue(i.PeriodKey, out var month) && month.Takes(i.DocumentId) && !written.Contains(i.Id));
 
         return await WriteInstancesAsync(
                 task, [.. toWrite.GroupBy(w => w.Instance, w => w.Cell).Select(g => new InstanceCells(g.Key, [.. g]))], ct,

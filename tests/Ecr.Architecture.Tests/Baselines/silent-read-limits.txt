@@ -302,7 +302,6 @@ batch|src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs|Take(MaxActorCandidates)
 batch|src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs|Take(MaxWarmSlices)|1|warm-up of a cache; what is not warmed is read on demand
 batch|src/Ecr.Infrastructure/Jobs/DocumentRecalcMarkSweeper.cs|FindStaleAsync(BatchSize)|1|marks taken are removed; the pass of the next minute takes the others
 batch|src/Ecr.Infrastructure/Jobs/EmptiedWindowCells.cs|loop<MaxDraws|1|draws of one look, in random order; what is not drawn has its turn at the look of the next hour
-batch|src/Ecr.Infrastructure/Jobs/MaterializationScheduler.Windows.cs|TOP(2000)|1|a portion of the records taken off; the loop goes on until none is left
 batch|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxExpiredDocumentReopens)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Jobs/ReportRetentionJob.cs|TOP(ValidationBatchSize)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Jobs/RowWindowRefetchJob.cs|TablesAsync(MaxInstances)|1|the tables with emptied cells; the rest follows in the next hour
@@ -310,6 +309,7 @@ batch|src/Ecr.Infrastructure/Jobs/WaitingValueSweep.cs|Take(DocumentsPerQuery)|1
 batch|src/Ecr.Infrastructure/Persistence/ArchiveRestoreQueue.cs|Take(MaxPending)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Persistence/ArchiveTransferStore.cs|Take(MaxBounds)|1|projects, boundaries and batches of the archive transfer
 batch|src/Ecr.Infrastructure/Persistence/ArchiveTransferStore.cs|Take(MaxProjects)|1|projects, boundaries and batches of the archive transfer
+batch|src/Ecr.Infrastructure/Persistence/DocumentVersionMigrationStore.cs|TOP(Portions.Rows)|1|a portion of the values moved to the new column; the loop goes on until none is left
 batch|src/Ecr.Infrastructure/Persistence/MethodologyArgumentsBackfill.cs|Take(MaxFormulas)|1|one-time fill at start; the next start goes on
 told|src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.Versions.cs|Take(ApprovedReadsCause.MaxVersions)|1|methodologies named in a hint; the answer has their full number and the page says "and N more"
 bounded|src/Ecr.Infrastructure/Persistence/ApprovedReadsMark.cs|ScriptFieldReadsAsync(RecalculationJob.DefaultReadFieldsCap)|1|at the cap every methodology counts as reading everything: more work or one mark too many, nothing missed
@@ -317,6 +317,7 @@ bounded|src/Ecr.Infrastructure/Persistence/SharedReadChangesReader.cs|TOP(214748
 bounded|src/Ecr.Infrastructure/Persistence/SourceDocumentReader.cs|TOP(9223372036854775807)|1|the largest number there is: it cuts nothing, it only makes the server choose the tables of the template before their rows
 batch|src/Ecr.Infrastructure/Persistence/MethodologyReadFieldsBackfill.cs|Take(MaxVersions)|1|one-time fill at start; the next start goes on
 batch|src/Ecr.Infrastructure/Persistence/MethodologyRegistryUseBackfill.cs|Take(MaxVersions)|1|one-time fill at start; the next start goes on
+batch|src/Ecr.Infrastructure/Persistence/Portions.cs|TOP(2000)|1|a portion of the records taken off; the loop goes on until none is left
 batch|src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.GiveUp.cs|Take(MaxRetries)|1|names in one line of the log; "..." says there are more, the health page has the whole number
 batch|src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.cs|Take(MaxRetries)|3|versions tried again at one start, the next start goes on; the log says "..." when it names a part
 batch|src/Ecr.Infrastructure/Persistence/RegistryUseCompletionBackfill.cs|Take(PageSize)|2|page of the versions; the loop goes on
