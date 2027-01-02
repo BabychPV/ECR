@@ -11,6 +11,9 @@ namespace Ecr.Api.Tests;
 [Trait(TestCategories.Category, TestCategories.Integration)]
 public sealed class MeasuredClassGrowthTests(SqlServerFixture sql)
 {
+    /// <summary>Growing and shrinking a file waits for the disk, which other test runs use too; the time is not what is checked here.</summary>
+    private const int FileWorkSeconds = 300;
+
     /// <summary>The database grows by more than a test may take while no test is measured; the measured test after it, which writes nothing, stays green.</summary>
     [Fact]
     public async Task What_the_classes_before_it_wrote_is_not_held_against_the_first_test_of_the_class()
@@ -29,7 +32,7 @@ public sealed class MeasuredClassGrowthTests(SqlServerFixture sql)
             EXEC (@sql);
             SELECT @file;
             """;
-        await using var grow = new SqlCommand(Resize, connection);
+        await using var grow = new SqlCommand(Resize, connection) { CommandTimeout = FileWorkSeconds };
         attribute.Before(test);
         attribute.After(test);
         var file = (string)(await grow.ExecuteScalarAsync())!;
@@ -41,7 +44,7 @@ public sealed class MeasuredClassGrowthTests(SqlServerFixture sql)
         finally
         {
             const string Shrink = "DECLARE @sql nvarchar(max) = N'DBCC SHRINKFILE (' + QUOTENAME(@file) + N', 8) WITH NO_INFOMSGS'; EXEC (@sql);";
-            await using var shrink = new SqlCommand(Shrink, connection);
+            await using var shrink = new SqlCommand(Shrink, connection) { CommandTimeout = FileWorkSeconds };
             shrink.Parameters.AddWithValue("@file", file);
             await shrink.ExecuteNonQueryAsync();
         }

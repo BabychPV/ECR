@@ -308,6 +308,13 @@ describe('шапка-форма', () => {
     expect(screen.getByRole('textbox', { name: /^Number/ })).toHaveProperty('value', 'KZ-100');
   });
 
+  it('says at the early end what saving does to the term (F432)', async () => {
+    await open();
+    const hint = screen.getByText(/saving shortens the term to this date\. If you clear it, enter the former term again/);
+    const field = document.querySelector(`[aria-describedby~="${hint.id}"]`);
+    expect(field).not.toBeNull();
+  });
+
   it('закінчений дозвіл і глядач бачать перелік пар, а не форму', async () => {
     await open('/admin/permits/5', permit({ status: 'Expired', actualEnd: '2026-09-01' }));
     expect(screen.queryByRole('form')).toBeNull();

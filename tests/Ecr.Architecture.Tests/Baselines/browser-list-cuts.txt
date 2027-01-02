@@ -41,6 +41,8 @@ told|src/Ecr.Web/src/features/permits/typeEditor/StructureTab.tsx|MaxProblemsSho
 told|src/Ecr.Web/src/features/piData/CoverageSummary.tsx|ShownGaps|1|the number of the others stands below
 told|src/Ecr.Web/src/features/projects/rollover/RolloverRecipientsEditor.tsx|UsersShown|1|the last item of the select says so
 told|src/Ecr.Web/src/features/recalc/RecalcFailedDocuments.tsx|FailedListLimit|1|ListPartNote under the list
+told|src/Ecr.Web/src/features/registries/rows/ChangedMeanwhileNotice.tsx|Shown|1|the number of the others stands below the list
+told|src/Ecr.Web/src/features/registries/rows/changedMeanwhile.ts|ReadAtOnce|1|the entries not read yet stay marked as changed, the banner counts them
 told|src/Ecr.Web/src/features/rowLocks/RowLockDialog.tsx|ListedRows|1|the number of the others stands below
 told|src/Ecr.Web/src/features/search/DataSearchPalette.tsx|SearchShown|1|ListPartNote under the matches
 told|src/Ecr.Web/src/features/templates/TemplateConnections.tsx|LinesShown|3|the number of the others stands below

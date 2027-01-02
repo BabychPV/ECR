@@ -4,6 +4,7 @@ using Ecr.Application.Common;
 using Ecr.Application.Ports;
 using Ecr.Application.Registries;
 using Ecr.Application.Registries.Flert;
+using Ecr.Domain.Entities.GasComposition;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
@@ -259,16 +260,37 @@ public sealed class FlaringRegistryProvisionerTests(SqlServerFixture sql)
                     Validity = new ValidityWindow(new DateOnly(2022, 1, 1), null),
                 })]), tx);
                 await uow.SaveChangesAsync(tx);
+                await ComposeAsync(services.GetRequiredService<EcrDbContext>(), ids, cases, set.Case.Id, tx);
 
                 if (prepare is not null)
                 {
                     await prepare(services, tx);
                 }
 
-                report = await services.GetRequiredService<FlaringRegistryProvisioner>().EnsureAsync(codes, set.Stream.Id, set.Case.Id, tx);
+                report = await services.GetRequiredService<FlaringRegistryProvisioner>().EnsureAsync(codes, set.Stream.Id, tx);
             },
             CancellationToken.None);
         return report!;
+    }
+
+    /// <summary>The same streams and cases in the tables of the composition: one set per database, so the one of the test before goes first.</summary>
+    private static async Task ComposeAsync(
+        EcrDbContext db, Dictionary<string, long> ids, (string Stream, string Name)[] cases, int caseRegistryId, CancellationToken ct)
+    {
+        await db.GasCompositionValues.ExecuteDeleteAsync(ct);
+        await db.GasCompositionVersions.ExecuteDeleteAsync(ct);
+        await db.GasCases.ExecuteDeleteAsync(ct);
+        await db.GasStreams.ExecuteDeleteAsync(ct);
+
+        db.GasStreams.AddRange(StreamIds.Select(s => new GasStream(ids[$"S{s}"], s, $"S{s}", $"S{s}", isOnshore: true)));
+        var own = cases.Select(c => new GasCase(ids[c.Stream], c.Name)).ToList();
+        db.GasCases.AddRange(own);
+        await db.SaveChangesAsync(ct);
+
+        var entries = await db.RegistryEntries.Where(e => e.RegistryDefId == caseRegistryId).ToDictionaryAsync(e => e.Code, e => e.Id, ct);
+        db.GasCompositionVersions.AddRange(own.Select((c, i) => new GasCompositionVersion(entries[$"C{i}"], c.Id, $"C{i}", null, null)));
+        await db.SaveChangesAsync(ct);
+        db.ChangeTracker.Clear();
     }
 
     private static async Task<long> EntryIdAsync(EcrDbContext db, string registry, string code)

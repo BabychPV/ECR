@@ -61,6 +61,9 @@ public sealed class RegistryDeletionLockTests(SqlServerFixture sql)
         await using var after = sql.CreateContext();
         await using var late = await after.Database.BeginTransactionAsync();
         Assert.True(await new RegistryStore(after).LockDefinitionIsStaleAsync(id, version, default), "The save does not see the change.");
+
+        // F445: the refusal says that it is archived, not that its definition is another one.
+        Assert.Equal(!delete, await new RegistryStore(after).IsArchivedNowAsync(id, default));
     }
 
     [Fact]

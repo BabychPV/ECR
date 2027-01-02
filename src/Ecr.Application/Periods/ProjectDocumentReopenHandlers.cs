@@ -27,7 +27,8 @@ public sealed class ListProjectDocumentReopensHandler(
     IDocumentPeriodReopenStore store,
     IAccessDecisionService access,
     ICurrentUser currentUser,
-    IClock clock)
+    IClock clock,
+    IDocumentStore? documents = null)    // `null` - tests.
 {
     /// <summary>Діючі винятки проєкту.</summary>
     /// <param name="projectId">Проєкт.</param>
@@ -60,8 +61,13 @@ public sealed class ListProjectDocumentReopensHandler(
         if (visible.Count > 0 && DocumentSheetVisibility.HasRestrictions(profile))
         {
             // Which month is opened, until when and why: only of months the reader sees something of. One read for all documents.
-            var scopes = await access.ReadScopesAsync(profile, [.. visible.Select(r => r.DocumentId).Distinct()], ct).ConfigureAwait(false);
-            visible = [.. visible.Where(r => scopes.TryGetValue(r.DocumentId, out var scope) && DocumentSheetVisibility.SeesMonth(scope, r.PeriodKey, sheetCodes: null))];
+            // The sheets are those each document has: a month opened for a sheet it was made without shows nothing.
+            List<long> ids = [.. visible.Select(r => r.DocumentId).Distinct()];
+            var scopes = await access.ReadScopesAsync(profile, ids, ct).ConfigureAwait(false);
+            var sheets = documents is null ? null : await documents.GetIncludedSheetIdsOfDocumentsAsync(ids, ct).ConfigureAwait(false);
+            IReadOnlyCollection<int>? SheetsOf(long id)
+                => sheets is not null && sheets.TryGetValue(id, out var included) && included.Count > 0 ? included : null;
+            visible = [.. visible.Where(r => scopes.TryGetValue(r.DocumentId, out var scope) && Documents.NamedMonths.MonthOfSheets(scope, r.PeriodKey, SheetsOf(r.DocumentId)))];
         }
 
         return new ProjectDocumentReopens(

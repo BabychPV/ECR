@@ -59697,6 +59697,8 @@ export interface components {
              */
             id: number;
             incompleteSum?: null | components["schemas"]["IncompleteSumDto"];
+            /** @description The registry is archived: its records are read but not changed until it is restored. */
+            isArchived?: null | boolean;
             /** @description Чи мають записи вікно чинності. */
             isTemporal: boolean;
             /**

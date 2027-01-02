@@ -3,6 +3,7 @@ using System.Net;
 using System.Text.Json;
 using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
+using Ecr.Domain.Entities.Security;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
@@ -195,6 +196,44 @@ public sealed partial class UnitLimitsApiTests
             Assert.All(messages, m => Assert.Equal(RuleCode, m.GetProperty("ruleCode").GetString()));
             Assert.StartsWith("200 more ", messages[^1].GetProperty("message").GetString(), StringComparison.Ordinal);
         }
+    }
+
+    /// <summary>
+    /// F427: the numbers of a closed column are among those the refusal does not name one by one. The person is told how many lines the list has
+    /// and that there is more, not how many there are; the commands do not grow with the rows.
+    /// </summary>
+    /// <param name="closed">Which of the two columns is closed: 1 - the share, 2 - the density.</param>
+    [Theory]
+    [InlineData(1)]
+    [InlineData(2)]
+    public async Task The_number_of_all_findings_is_not_told_to_whom_a_column_is_closed(int closed)
+    {
+        const int Rows = 2600;
+        var s = await ArrangeAsync(share: 140m, density: -1m, rowCount: Rows).ConfigureAwait(true);
+        await FillSharesAsync(s.Doc, 140m).ConfigureAwait(true);
+        await FillAsync(s.Doc, s.Doc.ColumnDefIds[2], -1m).ConfigureAwait(true);
+        var few = await ArrangeAsync(share: 140m, density: -1m).ConfigureAwait(true);
+        foreach (var each in new[] { s, few })
+        {
+            await using var db = new TestDocumentBuilder(sql.ConnectionString).CreateContext();
+            var role = await db.RoleAssignments
+                .Where(a => db.Users.Any(u => u.Id == a.UserId && u.UserName == each.User)).Select(a => a.RoleId).SingleAsync().ConfigureAwait(true);
+            db.ResourceGrants.Add(new ResourceGrant(role, ResourceKind.Column, each.Doc.ColumnDefIds[closed], GrantLevel.None, isDeny: true));
+            await db.SaveChangesAsync().ConfigureAwait(true);
+        }
+
+        var ofFew = await MeasureAsync("refusal of 2 rows, one column closed", few, "submit", HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
+        var limited = await MeasureAsync("refusal, one column closed", s, "submit", HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
+        await using var session = await OpenAsync(s).ConfigureAwait(true);
+        using var refusal = await session.PostAsync(HttpStatusCode.UnprocessableEntity, "submit", Sheet(s.Doc)).ConfigureAwait(true);
+
+        var messages = refusal.RootElement.GetProperty("messages").EnumerateArray().ToList();
+        var closedCode = closed == 1 ? s.ShareCode : s.DensityCode;
+        Assert.DoesNotContain(messages, m => m.GetProperty("columnCode").GetString() == closedCode);
+        Assert.DoesNotContain(" more ", messages[^1].GetProperty("message").GetString(), StringComparison.Ordinal);
+        Assert.Equal(messages.Count.ToString(System.Globalization.CultureInfo.InvariantCulture), refusal.RootElement.GetProperty("messageCount").GetString());
+        Assert.Equal("true", refusal.RootElement.GetProperty("truncated").GetString());
+        Assert.True(limited.Commands == ofFew.Commands, $"{ofFew.Commands} commands for 2 rows, {limited.Commands} for {Rows}");
     }
 
     private static object Sheet(TestDocument doc, long? copyId = null, int period = January)

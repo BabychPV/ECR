@@ -141,6 +141,7 @@ public sealed class UnretireRegistryEntryHandler(
                 var levels = await hierarchy.ListLevelsAsync(definition.Id, token).ConfigureAwait(false);
                 var naeTree = nae is not null && Nae.NaeTreeNodePolicy.IsNaeTree(definition);
                 var noValues = new Dictionary<string, object?>();
+                var endField = ActualEndRule.FieldOf(definition);
                 foreach (var node in nodes)
                 {
                     // The NAE number of a restored source must still be free in its region/area (the stored value is read).
@@ -149,7 +150,11 @@ public sealed class UnretireRegistryEntryHandler(
                         await nae!.EnsureCodeFreeAsync(definition, node, level, node.ParentEntryId, noValues, token).ConfigureAwait(false);
                     }
 
-                    node.SetValidity(node.ValidFrom, null);
+                    // F432: a record with an actual end comes back ended on that day.
+                    var end = endField is null
+                        ? null
+                        : ActualEndRule.Of(endField, await registries.ListValuesAsync(node.Id, token).ConfigureAwait(false));
+                    node.SetValidity(node.ValidFrom, end);
                     node.Activate();
                     node.MarkChangedBy(userId);
                     if (keys is not null)

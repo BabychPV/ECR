@@ -377,9 +377,7 @@ public sealed class RegistryEntryWriter(
     /// <c>err.ECR-REG-0404.registryEntry</c> з <c>Key</c> = Id запису.
     /// </para>
     /// <para>
-    /// ⚠ Записи читаються поштучно (<see cref="IRegistryStore.FindEntryAsync"/>): пакетного читання
-    /// за Id у порту немає, а порт — поза межами кроку S7. Значення — пакетом, як у
-    /// <see cref="WriteAsync"/>.
+    /// The records are read in one query, as their values are in <see cref="WriteAsync"/>.
     /// </para>
     /// </remarks>
     /// <param name="batch">Пакет.</param>
@@ -406,11 +404,12 @@ public sealed class RegistryEntryWriter(
         var userId = RequireUserId();
         var definition = await RequireDefinitionAsync(batch.RegistryDefId, ct).ConfigureAwait(false);
 
+        var found = (await registries.FindEntriesByIdsAsync(ids, ct).ConfigureAwait(false)).ToDictionary(e => e.Id);
         var targets = new List<WriteTarget>(batch.Entries.Count);
         for (var i = 0; i < batch.Entries.Count; i++)
         {
             var item = batch.Entries[i];
-            var entry = await registries.FindEntryAsync(item.RegistryEntryId, ct).ConfigureAwait(false);
+            var entry = found.GetValueOrDefault(item.RegistryEntryId);
             if (entry is null || entry.IsDeleted || entry.RegistryDefId != definition.Id)
             {
                 entry = null;
@@ -560,11 +559,15 @@ public sealed class RegistryEntryWriter(
             {
                 var prefetch = new RegistryValuesPrefetch(
                     isNew ? null : valuesByEntry.GetValueOrDefault(entry.Id) ?? [], lookupTargets);
-                changes = await ApplyValuesAsync(definition, entry, values, prefetch, ct, fieldsByCode).ConfigureAwait(false);
+                // D-212 PR-7: вікно дії — ДО звірки ключів нижче: рядки ключа дзеркалять вікно (RT-10b), і
+                // темпоральний дубль має звірятися з НОВИМ вікном. Порожнє вікно — помилка рядка.
+                changes = await ApplyValuesAsync(definition, entry, values, prefetch, ct, fieldsByCode, window: target.Validity).ConfigureAwait(false);
             }
             catch (Exception ex) when (ex is DomainException or BusinessRuleException)
             {
-                errors.Add(new RegistryEntryImportError(row, code, FieldOf(ex), MessageKeyOf(ex), ParamsOf(ex)));
+                var key = MessageKeyOf(ex);
+                var field = key == "err.validityWindowEmpty" ? ValidityFieldCode : FieldOf(ex);
+                errors.Add(new RegistryEntryImportError(row, code, field, key, ParamsOf(ex)));
                 continue;
             }
 
@@ -583,24 +586,6 @@ public sealed class RegistryEntryWriter(
                 }
 
                 changes = [.. changes, new RegistryValueFieldChange(ActiveFieldCode, wasActive, active)];
-            }
-
-            // D-212 PR-7: вікно дії — ДО звірки ключів нижче: рядки ключа дзеркалять вікно (RT-10b), і
-            // темпоральний дубль має звірятися з НОВИМ вікном. Порожнє вікно — помилка рядка.
-            if (target.Validity is { } window && entry.Window != window)
-            {
-                var old = entry.Window;
-                try
-                {
-                    entry.SetValidity(window.FromInclusive, window.ToExclusive);
-                }
-                catch (DomainException ex)
-                {
-                    errors.Add(new RegistryEntryImportError(row, code, ValidityFieldCode, MessageKeyOf(ex), ParamsOf(ex)));
-                    continue;
-                }
-
-                changes = [.. changes, new RegistryValueFieldChange(ValidityFieldCode, WindowText(old), WindowText(window))];
             }
 
             staged.Add(entry);
@@ -798,7 +783,7 @@ public sealed class RegistryEntryWriter(
     {
         if (await registries.LockDefinitionIsStaleAsync(definition.Id, definition.DefinitionVersion, ct).ConfigureAwait(false))
         {
-            throw SaveRegistryDefinitionHandler.DefinitionChanged(definition);
+            throw await ExternalRegistryGuard.ChangedMeanwhileAsync(registries, definition, ct).ConfigureAwait(false);
         }
     }
 
@@ -917,6 +902,7 @@ public sealed class RegistryEntryWriter(
     /// <c>true</c> - a required field that is empty already and isn't in <paramref name="values"/> doesn't refuse the write: ending a permit
     /// must stay possible after its type got a new required field.
     /// </param>
+    /// <param name="window">The new validity; <c>null</c> - as it is. An earlier actual end among the values ends it (<see cref="ActualEndRule"/>).</param>
     internal async Task<IReadOnlyList<RegistryValueFieldChange>> ApplyValuesAsync(
         RegistryDef definition,
         RegistryEntry entry,
@@ -924,11 +910,21 @@ public sealed class RegistryEntryWriter(
         RegistryValuesPrefetch? prefetch,
         CancellationToken ct,
         IReadOnlyDictionary<string, RegistryFieldDef>? fieldsByCode = null,
-        bool keepStoredGaps = false)
+        bool keepStoredGaps = false,
+        ValidityWindow? window = null)
     {
+        var endField = ActualEndRule.FieldOf(definition);
         if (values is null || values.Count == 0)
         {
-            return [];
+            if (window is null)
+            {
+                return [];
+            }
+
+            var stored = endField is null || !entry.IsPersisted
+                ? []
+                : prefetch?.ExistingValues ?? await registries.ListValuesAsync(entry.Id, ct).ConfigureAwait(false);
+            return WindowChange(entry, window.Value, ActualEndRule.Of(endField, stored));
         }
 
         var fields = fieldsByCode ?? definition.Fields.ToDictionary(f => f.Code, StringComparer.Ordinal);
@@ -1051,7 +1047,22 @@ public sealed class RegistryEntryWriter(
                 });
         }
 
+        changes.AddRange(WindowChange(entry, window ?? entry.Window, ActualEndRule.Of(endField, final.Values)));
         return changes;
+    }
+
+    /// <summary>F432: gives the record its window, ended no later than the actual end; the change for the journal, or none.</summary>
+    private static IReadOnlyList<RegistryValueFieldChange> WindowChange(RegistryEntry entry, ValidityWindow asked, DateOnly? actualEnd)
+    {
+        var window = ActualEndRule.Limit(asked, actualEnd);
+        var old = entry.Window;
+        if (window == old)
+        {
+            return [];
+        }
+
+        entry.SetValidity(window.FromInclusive, window.ToExclusive);
+        return [new RegistryValueFieldChange(ValidityFieldCode, WindowText(old), WindowText(window))];
     }
 
     /// <summary>Ключ тексту з винятку валідації; типова фраза домену — запасний варіант.</summary>
