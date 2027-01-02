@@ -32,7 +32,7 @@ public sealed partial class RowWindowFetchJobTests
             map, [new RowWindowFetchRequest(stand.InstanceId, 202601)], source, field, CancellationToken.None);
 
         Assert.Equal(rows, off);
-        Assert.Equal(0, await TableLocksAsync(db));
+        await AssertOthersWriteAsync();
         Assert.Equal(0, await db.RowWindowValues.CountAsync(v => v.TableInstanceId == stand.InstanceId && v.IsCurrent));
     }
 
@@ -55,7 +55,7 @@ public sealed partial class RowWindowFetchJobTests
         await using var transaction = await db.Database.BeginTransactionAsync();
         await new MaterializationScheduler(db, jobs).EnqueueAfterSheetReturnAsync(stand.DocumentId, sheet, 202601, CancellationToken.None);
 
-        Assert.Equal(0, await TableLocksAsync(db));
+        await AssertOthersWriteAsync();
         Assert.Equal(0, await db.RowWindowValues.CountAsync(v => v.TableInstanceId == stand.InstanceId && v.IsCurrent));
     }
 
@@ -109,11 +109,21 @@ public sealed partial class RowWindowFetchJobTests
         return (map.Id, source.SourceEntityId, source.SourceField);
     }
 
-    /// <summary>Locks of this transaction that keep everybody else out of the whole table.</summary>
-    private static Task<int> TableLocksAsync(EcrDbContext db)
-        => db.Database.SqlQuery<int>($"""
-            SELECT COUNT(*) AS Value FROM sys.dm_tran_locks
-            WHERE request_session_id = @@SPID AND resource_type = 'OBJECT' AND resource_database_id = DB_ID()
-              AND resource_associated_entity_id = OBJECT_ID(N'ext.RowWindowValue') AND request_mode IN ('S', 'U', 'X', 'SIX')
-            """).SingleAsync();
+    /// <summary>Somebody else writes into the same table while the transaction of the test is open.</summary>
+    /// <remarks>
+    /// Asked with a second connection and not counted in <c>sys.dm_tran_locks</c>: there SQL Server 2019 shows an X lock of the object
+    /// after the mere reading of the values (most likely of a statistics update), before anything is changed.
+    /// </remarks>
+    private async Task AssertOthersWriteAsync()
+    {
+        await using var other = sql.CreateContext();
+        await using var transaction = await other.Database.BeginTransactionAsync();
+
+        // A row that does not exist: the statement asks only for the lock of the table that every change of a row needs.
+        await other.Database.ExecuteSqlRawAsync("""
+            SET LOCK_TIMEOUT 0;
+            DECLARE @n int = (SELECT COUNT(*) FROM ext.RowWindowValue WITH (UPDLOCK, ROWLOCK) WHERE PeriodKey = 202601 AND Id = -1);
+            SET LOCK_TIMEOUT -1;
+            """);
+    }
 }
