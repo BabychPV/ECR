@@ -59,6 +59,41 @@ public sealed partial class RowWindowFetchJobTests
         Assert.Equal(0, await db.RowWindowValues.CountAsync(v => v.TableInstanceId == stand.InstanceId && v.IsCurrent));
     }
 
+    /// <summary>The same answer leaves one record with the time of the last reading; another one leaves both.</summary>
+    /// <param name="next">What the source answers later.</param>
+    /// <param name="records">Records in the end.</param>
+    [Theory]
+    [InlineData(5, 1)]
+    [InlineData(6, 2)]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F436")]
+    public async Task A_repeated_answer_does_not_add_a_record(int next, int records)
+    {
+        await using var stand = await ArrangeAsync(RowWindowSummaryKind.Average, s => (s.StdCubicId, s.StdCubicId));
+        await AddRowAsync(stand, "R1", LocalStart, LocalEnd);
+        await RunAsync(stand, new FakeWindowSource(Result(5m)));
+        var first = Assert.Single(await ValuesAsync(stand));
+
+        for (var i = 0; i < 3; i++)
+        {
+            await using (var db = sql.CreateContext())
+            {
+                // Read before the end of the window: every run asks again.
+                await db.RowWindowValues.Where(v => v.TableInstanceId == stand.InstanceId && v.IsCurrent)
+                    .ExecuteUpdateAsync(s => s.SetProperty(v => v.RetrievedAt, v => v.ToUtc.AddMinutes(-1)));
+            }
+
+            await RunAsync(stand, new FakeWindowSource(Result(next)));
+        }
+
+        var all = await ValuesAsync(stand);
+        Assert.Equal(records, all.Count);
+        var current = Assert.Single(all, v => v.IsCurrent);
+        Assert.Equal((next, true), (current.ValueTarget, current.Id > first.Id && current.RetrievedAt > current.ToUtc));
+        Assert.Equal(next, await NumberAsync(stand));
+    }
+
     private async Task<(int Map, int Source, string Field)> ManyAsync(Stand stand, int rows, string status, string? error)
     {
         await using var db = sql.CreateContext();
