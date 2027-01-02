@@ -527,9 +527,6 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
             // того, як усі числа пораховані.
             modelBuilder.HasSequence<long>("CalculationResultSeq", "calc").StartsAt(1).IncrementsBy(1);
 
-            // Number of a new gas stream: two people who create streams at once must not get the same one (it was MAX + 1).
-            modelBuilder.HasSequence<int>("StreamIdSeq", "gas").StartsAt(1).IncrementsBy(1);
-
             // ✎ JQ-FIFO (b10): порядок вставки рядка черги — розв'язує рівність AvailableAt у claim (DbJobQueue). DEFAULT ставить
             // база: і сирий INSERT черги, і дзеркало Quartz (EF) отримують значення, не називаючи стовпця.
             modelBuilder.HasSequence<long>("JobProgressEnqueueSeq", "itg").StartsAt(1).IncrementsBy(1);

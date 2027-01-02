@@ -49,7 +49,7 @@ public sealed class GasStreamConfiguration : IEntityTypeConfiguration<GasStream>
         ArgumentNullException.ThrowIfNull(builder);
         GasSchema.Temporal(builder, "Stream");
         builder.HasKey(x => x.Id).HasName("PK_GasStream");
-        builder.Property(x => x.Id).UseIdentityColumn(GasStream.FirstOwnId);
+        builder.Property(x => x.Id).ValueGeneratedNever();
         builder.Property(x => x.Code).HasMaxLength(100).IsRequired();
         builder.Property(x => x.Number).HasMaxLength(200);
         builder.Property(x => x.Name).HasMaxLength(400).IsRequired();
@@ -89,7 +89,7 @@ public sealed class GasCompositionVersionConfiguration : IEntityTypeConfiguratio
             "CompositionVersion",
             ("CK_GasCompositionVersion_Period", "ValidFrom IS NULL OR ValidTo IS NULL OR ValidFrom < ValidTo"));
         builder.HasKey(x => x.Id).HasName("PK_GasCompositionVersion");
-        builder.Property(x => x.Id).UseIdentityColumn(GasStream.FirstOwnId);
+        builder.Property(x => x.Id).ValueGeneratedNever();
         builder.Property(x => x.Code).HasMaxLength(100).IsRequired();
         builder.Property(x => x.ValidFrom).HasColumnType("date");
         builder.Property(x => x.ValidTo).HasColumnType("date");

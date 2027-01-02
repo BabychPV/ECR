@@ -3,28 +3,28 @@ using Ecr.Domain.Abstractions;
 
 namespace Ecr.Domain.Entities.GasComposition;
 
-/// <summary>A gas stream of the «Gas composition» screen (<c>gas.Stream</c>): its own record, not an entry of a registry.</summary>
+/// <summary>A gas stream of the «Gas composition» screen (<c>gas.Stream</c>): all that is known about it.</summary>
 /// <remarks>
-/// A stream that was moved keeps the id of its registry entry; a new one gets an id above <see cref="FirstOwnId"/>, out of the range of registry
-/// entries, so what was stored about a composition still points at it.
+/// Its id is the id of a registry entry that holds nothing but the code, the name and the days: a registry, a document or a source that refers to a
+/// stream goes on referring to that entry. A version has such an entry too; a share has none, nothing refers to it.
 /// </remarks>
 public sealed class GasStream : Entity<long>
 {
-    /// <summary>First id of a stream and of a version created here; an id of a registry entry is an <c>int</c>.</summary>
-    public const long FirstOwnId = 10_000_000_000;
-
     private GasStream() { }
 
     /// <summary>Creates a stream.</summary>
-    /// <param name="streamId">Number of the stream, from <c>gas.StreamIdSeq</c>.</param>
+    /// <param name="id">Its registry entry.</param>
+    /// <param name="streamId">Number of the stream.</param>
     /// <param name="code">Code by which a calculation script names the stream.</param>
     /// <param name="name">Name.</param>
     /// <param name="isOnshore">Onshore or offshore.</param>
-    public GasStream(int streamId, string code, string name, bool isOnshore)
+    public GasStream(long id, int streamId, string code, string name, bool isOnshore)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(id);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(streamId);
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
+        Id = id;
         StreamId = streamId;
         Code = code;
         Name = name;

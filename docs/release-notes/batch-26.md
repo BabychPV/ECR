@@ -1,11 +1,7 @@
 # Примітки до оновлення: пачка 26
 
-Поверх пачки 25. Міграцій три: `20270101145711_PE01PermitActualEnd`, `20270102053552_GAS01CompositionEntity`,
-`20270102060000_GAS02MoveCompositionData`. Нове право служби одне, надайте його одразу після міграцій:
-
-```sql
-GRANT UPDATE ON OBJECT::gas.StreamIdSeq TO [<обліковий запис служби>];
-```
+Поверх пачки 25. Міграцій три: `20270101145711_PE01PermitActualEnd`, `20270102062953_GAS01CompositionEntity`,
+`20270102063000_GAS02MoveCompositionData`. Нових прав служби немає.
 
 ## Для користувача
 

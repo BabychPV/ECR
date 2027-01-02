@@ -14,17 +14,12 @@ namespace Ecr.Infrastructure.Persistence.Migrations
             migrationBuilder.EnsureSchema(
                 name: "gas");
 
-            migrationBuilder.CreateSequence<int>(
-                name: "StreamIdSeq",
-                schema: "gas");
-
             migrationBuilder.CreateTable(
                 name: "Stream",
                 schema: "gas",
                 columns: table => new
                 {
-                    Id = table.Column<long>(type: "bigint", nullable: false)
-                        .Annotation("SqlServer:Identity", "10000000000, 1"),
+                    Id = table.Column<long>(type: "bigint", nullable: false),
                     StreamId = table.Column<int>(type: "int", nullable: false),
                     Code = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
                     Number = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: true),
@@ -90,8 +85,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 schema: "gas",
                 columns: table => new
                 {
-                    Id = table.Column<long>(type: "bigint", nullable: false)
-                        .Annotation("SqlServer:Identity", "10000000000, 1"),
+                    Id = table.Column<long>(type: "bigint", nullable: false),
                     CaseId = table.Column<int>(type: "int", nullable: false),
                     Code = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
                     ValidFrom = table.Column<DateOnly>(type: "date", nullable: true),
@@ -258,10 +252,6 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 .Annotation("SqlServer:TemporalHistoryTableSchema", "gas")
                 .Annotation("SqlServer:TemporalPeriodEndColumnName", "PeriodEnd")
                 .Annotation("SqlServer:TemporalPeriodStartColumnName", "PeriodStart");
-
-            migrationBuilder.DropSequence(
-                name: "StreamIdSeq",
-                schema: "gas");
         }
     }
 }

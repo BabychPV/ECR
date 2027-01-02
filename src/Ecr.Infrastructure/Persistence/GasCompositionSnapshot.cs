@@ -17,7 +17,7 @@ namespace Ecr.Infrastructure.Persistence;
 internal sealed class GasCompositionSnapshot(EcrDbContext db)
 {
     /// <summary>First id of a share in a snapshot: out of the range of every other entry. It isn't stored anywhere.</summary>
-    private const long FirstShareId = 2 * GasStream.FirstOwnId;
+    private const long FirstShareId = 20_000_000_000;
 
     private static readonly string[] Roles = [FlertCompositionSchema.StreamRole, FlertCompositionSchema.CaseRole, FlertCompositionSchema.CompositionRole];
 

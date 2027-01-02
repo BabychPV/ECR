@@ -7,8 +7,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// the roles <c>gas.stream</c>, <c>gas.case</c> and <c>gas.composition</c> into the tables of the gas composition.
 /// </summary>
 /// <remarks>
-/// The registries stay as they are: they are the history before the move and the way back. A second run moves only what isn't there yet. Streams and versions keep the id of their registry entry. What can't be
-/// moved without a loss (a version without a stream or a name, two versions of a case from one day, a share without a component) stops the update and
+/// The registries stay as they are: they are the history before the move and the way back. A second run moves only what isn't there yet. A stream and a version have the id of
+/// their registry entry: others refer to it. What can't be moved without a loss (a version without a stream or a name, two versions of a case from one day, a share without a component) stops the update and
 /// is named; nothing is left out in silence. A record switched off in the registry wasn't read by a calculation, so a version comes over as deleted, a
 /// share doesn't come over. Registries are found by their role and fields by the codes of the product; an installation without them moves nothing.
 /// </remarks>
@@ -85,13 +85,11 @@ public static class GasCompositionMigrationSql
             THROW 50440, @bad, 1;
         END;
 
-        SET IDENTITY_INSERT gas.Stream ON;
         INSERT INTO gas.Stream (Id, StreamId, Code, Number, Name, IsOnshore, IsSour, IsHmb, HmbDoc, StreamGroup, IsHidden, IsDeleted)
         SELECT s.EntryId, ISNULL(s.StreamId, m.Top1 + ROW_NUMBER() OVER (PARTITION BY IIF(s.StreamId IS NULL, 1, 0) ORDER BY s.EntryId)),
                s.Code, s.Number, s.Name, s.IsOnshore, s.IsSour, s.IsHmb, s.HmbDoc, s.StreamGroup, s.IsHidden, s.IsDeleted
           FROM #s AS s
          CROSS JOIN (SELECT ISNULL(MAX(x.Id), 0) AS Top1 FROM (SELECT StreamId AS Id FROM #s UNION ALL SELECT StreamId FROM gas.Stream) AS x) AS m;
-        SET IDENTITY_INSERT gas.Stream OFF;
 
         INSERT INTO gas.[Case] (StreamId, Name, IsDeleted)
         SELECT t.Id, v.Name, MIN(CAST(v.IsDeleted AS int))
@@ -99,7 +97,6 @@ public static class GasCompositionMigrationSql
          WHERE NOT EXISTS (SELECT 1 FROM gas.[Case] AS c WHERE c.StreamId = t.Id AND c.Name = v.Name)
          GROUP BY t.Id, v.Name;
 
-        SET IDENTITY_INSERT gas.CompositionVersion ON;
         INSERT INTO gas.CompositionVersion (Id, CaseId, Code, ValidFrom, ValidTo, TemperatureC, DensityOp, MwHysys, Z, RuleParse, NoComposition, SourceAliases, LegacyTypeId,
                LegacyCompositionId, Revision, IsDeleted)
         SELECT v.EntryId, c.Id, v.Code, v.ValidFrom, v.ValidTo, v.TemperatureC, v.DensityOp, v.MwHysys, v.Z, v.RuleParse, v.NoComposition, v.SourceAliases, v.LegacyTypeId,
@@ -107,13 +104,9 @@ public static class GasCompositionMigrationSql
           FROM #v AS v
           JOIN gas.Stream AS t ON t.Id = v.StreamEntryId
           JOIN gas.[Case] AS c ON c.StreamId = t.Id AND c.Name = v.Name;
-        SET IDENTITY_INSERT gas.CompositionVersion OFF;
 
         INSERT INTO gas.CompositionValue (VersionId, ComponentEntryId, MolPct)
         SELECT c.VersionEntryId, c.ComponentEntryId, c.MolPct FROM #c AS c;
-
-        DECLARE @next nvarchar(200) = (SELECT CONCAT(N'ALTER SEQUENCE gas.StreamIdSeq RESTART WITH ', MAX(StreamId) + 1) FROM gas.Stream HAVING COUNT(*) > 0);
-        IF EXISTS (SELECT 1 FROM #s) EXEC (@next);
 
         DROP TABLE #s, #v, #c;
         """;

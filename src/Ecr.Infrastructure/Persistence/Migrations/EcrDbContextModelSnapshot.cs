@@ -28,8 +28,6 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
             modelBuilder.HasSequence("RegistryEntryCodeSeq", "dic");
 
-            modelBuilder.HasSequence<int>("StreamIdSeq", "gas");
-
             modelBuilder.HasSequence("TableInstanceSeq", "doc");
 
             modelBuilder.HasSequence("TableRowSeq", "doc");
@@ -7411,10 +7409,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Ecr.Domain.Entities.GasComposition.GasCompositionVersion", b =>
                 {
                     b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"), 10000000000L);
 
                     b.Property<int>("CaseId")
                         .HasColumnType("int");
@@ -7517,10 +7512,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Ecr.Domain.Entities.GasComposition.GasStream", b =>
                 {
                     b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"), 10000000000L);
 
                     b.Property<int?>("ChangedByUserId")
                         .HasColumnType("int");

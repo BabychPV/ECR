@@ -12,8 +12,8 @@ using Microsoft.EntityFrameworkCore.Storage.ValueConversion;
 namespace Ecr.Infrastructure.Persistence.Migrations
 {
     [DbContext(typeof(EcrDbContext))]
-    [Migration("20270102053552_GAS01CompositionEntity")]
-    partial class GAS01CompositionEntity
+    [Migration("20270102063000_GAS02MoveCompositionData")]
+    partial class GAS02MoveCompositionData
     {
         /// <inheritdoc />
         protected override void BuildTargetModel(ModelBuilder modelBuilder)
@@ -30,8 +30,6 @@ namespace Ecr.Infrastructure.Persistence.Migrations
             modelBuilder.HasSequence("JobProgressEnqueueSeq", "itg");
 
             modelBuilder.HasSequence("RegistryEntryCodeSeq", "dic");
-
-            modelBuilder.HasSequence<int>("StreamIdSeq", "gas");
 
             modelBuilder.HasSequence("TableInstanceSeq", "doc");
 
@@ -7414,10 +7412,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Ecr.Domain.Entities.GasComposition.GasCompositionVersion", b =>
                 {
                     b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"), 10000000000L);
 
                     b.Property<int>("CaseId")
                         .HasColumnType("int");
@@ -7520,10 +7515,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
             modelBuilder.Entity("Ecr.Domain.Entities.GasComposition.GasStream", b =>
                 {
                     b.Property<long>("Id")
-                        .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
-
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"), 10000000000L);
 
                     b.Property<int?>("ChangedByUserId")
                         .HasColumnType("int");

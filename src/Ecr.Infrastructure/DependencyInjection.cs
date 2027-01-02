@@ -760,6 +760,7 @@ public static class DependencyInjection
         services.AddScoped<Jobs.FlertCompositionSyncJob>();
         services.AddScoped<IGasCompositionProvisioning, Jobs.GasCompositionProvisioning>();
         services.AddScoped<IGasCompositionStore, GasCompositionStore>();
+        services.AddScoped<IGasCompositionWriter, GasCompositionWriter>();
         services.AddScoped<Jobs.NotificationJob>();
 
         // ⚠ Розсилка черги — окремий компонент, бо відправників двоє: зведення

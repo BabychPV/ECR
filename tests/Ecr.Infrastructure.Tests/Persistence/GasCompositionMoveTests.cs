@@ -85,7 +85,6 @@ public sealed class GasCompositionMoveTests : IAsyncLifetime
         var values = await read.GasCompositionValues.AsNoTracking().ToListAsync();
         Assert.Equal([exact, null], values.OrderBy(v => v.ComponentEntryId).Select(v => v.MolPct));
         Assert.All(values, v => Assert.Equal(versions[0].Id, v.VersionId));
-        Assert.Equal([43], await read.Database.SqlQueryRaw<int>("SELECT NEXT VALUE FOR gas.StreamIdSeq AS Value").ToListAsync());
     }
 
     /// <summary>Mutation: take the check of two versions from one day out - the update ends with a message of the index, not with the codes.</summary>

@@ -24,7 +24,6 @@ INSERT @want (kind, cls, name, perm, state) VALUES
     (N''SEQUENCE'', N''OBJECT'', N''calc.CalculationResultSeq'', N''UPDATE'', ''G''),
     (N''SEQUENCE'', N''OBJECT'', N''dic.RegistryEntryCodeSeq'', N''UPDATE'', ''G''),
     (N''SEQUENCE'', N''OBJECT'', N''itg.JobProgressEnqueueSeq'', N''UPDATE'', ''G''),
-    (N''SEQUENCE'', N''OBJECT'', N''gas.StreamIdSeq'', N''UPDATE'', ''G''),
     (N''TYPE'', N''TYPE'', N''doc.CellValueTvp'', N''EXECUTE'', ''G''),
     (N''TYPE'', N''TYPE'', N''aud.CellChangeTvp'', N''EXECUTE'', ''G''),
     (N''PROCEDURE'', N''OBJECT'', N''arc.usp_ArchiveYear'', N''EXECUTE'', ''G''),

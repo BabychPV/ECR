@@ -408,6 +408,9 @@ public sealed partial class FlertCompositionSyncJob(
                         await uow.SaveChangesAsync(tx).ConfigureAwait(false);
                     }
 
+                    // E05: what has been read goes into the tables of the composition at once; the registries keep the entries others refer to.
+                    await scoped.Database.ExecuteSqlRawAsync(GasCompositionMigrationSql.Move, tx).ConfigureAwait(false);
+
                     // D-610: «registrySource» (колишнє дзеркало перейшло у власність ECR) — довідкове, не погіршення.
                     var status = excluded.Count > 0 || issues.Any(i => i.Severity == FlertIssueSeverity.Warning && i.Kind is "componentMissing")
                         ? Degraded

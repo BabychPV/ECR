@@ -10,14 +10,17 @@ public sealed class GasCompositionVersion : Entity<long>
     private GasCompositionVersion() { }
 
     /// <summary>Creates a version.</summary>
+    /// <param name="id">Its registry entry.</param>
     /// <param name="caseId">Case.</param>
     /// <param name="code">Code by which a calculation script names the version.</param>
     /// <param name="validFrom">First day.</param>
     /// <param name="validTo">Day it stops being in force (not included); <c>null</c> - open.</param>
-    public GasCompositionVersion(int caseId, string code, DateOnly? validFrom, DateOnly? validTo)
+    public GasCompositionVersion(long id, int caseId, string code, DateOnly? validFrom, DateOnly? validTo)
     {
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(id);
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(caseId);
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
+        Id = id;
         CaseId = caseId;
         Code = code;
         ValidFrom = validFrom;

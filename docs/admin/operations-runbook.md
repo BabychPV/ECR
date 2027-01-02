@@ -3402,7 +3402,7 @@ dotnet ef migrations script $from $back --idempotent `
 | Міграція | Що зникає | Що лишається |
 |---|---|---|
 | `GAS02MoveCompositionData` | Нічого: довідники складу газу не змінювалися, попередня версія знову читає їх | Усі дані довідників. Зміни складу, зроблені після оновлення, разом із `GAS01` зникають: перед поверненням випишіть їх зі сторінки «Склад газу» |
-| `GAS01CompositionEntity` | Таблиці схеми `gas` (потоки, варіанти, версії, частки) з їхньою історією та послідовність `gas.StreamIdSeq` | Довідники складу газу, якими вони були до оновлення |
+| `GAS01CompositionEntity` | Таблиці схеми `gas` (потоки, варіанти, версії, частки) з їхньою історією | Довідники складу газу, якими вони були до оновлення |
 | `PE01PermitActualEnd` | Нічого: схема та сама. Строк дозволу, звужений до фактичного закінчення, лишається звуженим; попередній строк видно в історії запису, за потреби його вводять у формі дозволу | Усі дані |
 | `SR01RunMonthIndex` | Індекс `IX_CalculationRun_Month` на `calc.CalculationRun`. Попередня версія працює без нього, як і раніше; нова без нього відповідає так само, але в багато разів довше | Усі дані |
 | `RDS04DatasetBases` | Колонка `BaseJson` таблиці `cfg.ReportDatasetSource` і дозвіл на джерела звітних наборів, що починаються з дозволу, довідника чи складу газу. Поки такі джерела є, повернення зупиняється (помилка 50436) і називає набори: експортуйте їхні описи, приберіть ці джерела з чернеток у програмі й повторіть. Опублікована редакція з таким джерелом теж зупиняє повернення, а змінити її не можна: тоді лишається п. 9. Набір в архіві програма вже не змінює: для нього - «`RDS04`: чернетки наборів в архіві» під таблицею | Усі інші набори та їхні джерела |
@@ -3851,7 +3851,6 @@ GRANT UPDATE ON OBJECT::doc.TableRowSeq TO [<SERVICE_ACCOUNT>];
 GRANT UPDATE ON OBJECT::calc.CalculationResultSeq TO [<SERVICE_ACCOUNT>];
 GRANT UPDATE ON OBJECT::dic.RegistryEntryCodeSeq TO [<SERVICE_ACCOUNT>];
 GRANT UPDATE ON OBJECT::itg.JobProgressEnqueueSeq TO [<SERVICE_ACCOUNT>];
-GRANT UPDATE ON OBJECT::gas.StreamIdSeq TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON TYPE::doc.CellValueTvp TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON TYPE::aud.CellChangeTvp TO [<SERVICE_ACCOUNT>];
 GRANT EXECUTE ON OBJECT::arc.usp_ArchiveYear TO [<SERVICE_ACCOUNT>];
