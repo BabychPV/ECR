@@ -1,4 +1,5 @@
 using System.Text.Json;
+using System.Text.Json.Nodes;
 using System.Text.Json.Serialization;
 using Ecr.Domain.Entities.ReportDatasets;
 
@@ -34,6 +35,11 @@ public sealed record ReportDatasetSpec(
         DefaultIgnoreCondition = JsonIgnoreCondition.WhenWritingNull,
         Converters = { new JsonStringEnumConverter(JsonNamingPolicy.CamelCase) },
     };
+
+    /// <summary>Whether another description says the same: the order of names and of mapped columns does not matter.</summary>
+    /// <param name="other">The other description.</param>
+    public bool SaysTheSameAs(ReportDatasetSpec other)
+        => JsonNode.DeepEquals(JsonSerializer.SerializeToNode(this, SerializerOptions), JsonSerializer.SerializeToNode(other, SerializerOptions));
 }
 
 /// <summary>Колонка набору.</summary>

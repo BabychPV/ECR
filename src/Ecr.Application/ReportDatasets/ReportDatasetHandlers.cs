@@ -982,6 +982,14 @@ public sealed class PublishReportDatasetHandler(
             throw ReportDatasetChecker.Invalid(diagnostics);
         }
 
+        // F442: a draft that says what the revision in force says makes no new revision; the view is made anew if it is not there.
+        var inForce = await store.GetPublishedAsync(datasetId, ct).ConfigureAwait(false);
+        if (inForce is not null && inForce.Spec.SaysTheSameAs(draft.Spec))
+        {
+            var kept = await GenerateAsync(datasetId, draft.Spec.Code, ct).ConfigureAwait(false);
+            return Answer(inForce.Revision, kept, diagnostics);
+        }
+
         var now = clock.UtcNow;
         var published = await store.PublishDraftAsync(datasetId, rowVersion, profile.UserId, request.Reason.Trim(), now, ct).ConfigureAwait(false);
         if (published is null)
@@ -1009,18 +1017,19 @@ public sealed class PublishReportDatasetHandler(
         // Вʼюха — одразу: публікація без вʼюхи нічого не міняє для звіту. Не вдалося (читачі тримають вʼюху, джерело
         // зникло між перевіркою і генерацією) — редакція лишається опублікованою, вʼюха попередньою, причина у відповіді;
         // повторить фонова генерація.
-        var generated = await views.GenerateAsync(datasetId, ct).ConfigureAwait(false);
-        var view = generated.Count > 0
-            ? generated[0]
-            : new DatasetViewResult(ReportDatasetValidator.ViewName(draft.Spec.Code), "Kept", "the generator returned nothing");
-
-        return new ReportDatasetPublishedDto(
-            published.Revision,
-            view.ViewName,
-            view.Action,
-            view.Warning,
-            [.. diagnostics.Where(d => d.Level != DatasetDiagnosticLevel.Error)]);
+        return Answer(published.Revision, await GenerateAsync(datasetId, draft.Spec.Code, ct).ConfigureAwait(false), diagnostics);
     }
+
+    private async Task<DatasetViewResult> GenerateAsync(int datasetId, string code, CancellationToken ct)
+    {
+        var generated = await views.GenerateAsync(datasetId, ct).ConfigureAwait(false);
+        return generated.Count > 0
+            ? generated[0]
+            : new DatasetViewResult(ReportDatasetValidator.ViewName(code), "Kept", "the generator returned nothing");
+    }
+
+    private static ReportDatasetPublishedDto Answer(int revision, DatasetViewResult view, IReadOnlyList<DatasetDiagnostic> diagnostics)
+        => new(revision, view.ViewName, view.Action, view.Warning, [.. diagnostics.Where(d => d.Level != DatasetDiagnosticLevel.Error)]);
 
     /// <summary>What the journal keeps of a publication; the numbers of the sources that show drafts or rows not in force only when there are such.</summary>
     private static string WhatIsPublished(ReportDatasetSpec spec, int revision)

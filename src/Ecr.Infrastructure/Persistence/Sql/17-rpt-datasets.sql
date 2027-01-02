@@ -1775,7 +1775,12 @@ AS
 
             EXEC sys.sp_executesql @ddlWrap, N'@d nvarchar(max)', @d = @sql;
             COMMIT TRANSACTION;
-            INSERT INTO @result VALUES (@view, CASE WHEN @existing IS NULL THEN N'Created' ELSE N'Altered' END, NULL);
+            -- F442: the text holds the number of the revision, so it is written again (rpt.usp_DatasetViewState reads the number), but a view
+            -- whose text differs only in that line gives the same columns and rows: unchanged for whoever reads it.
+            INSERT INTO @result VALUES (@view, CASE WHEN @existing IS NULL THEN N'Created'
+                 WHEN SUBSTRING(@existing, CHARINDEX(NCHAR(10), @existing, @pos), LEN(@existing)) COLLATE Latin1_General_BIN2
+                    = SUBSTRING(@sql, CHARINDEX(NCHAR(10), @sql, CHARINDEX(@marker, @sql)), LEN(@sql)) COLLATE Latin1_General_BIN2 THEN N'Unchanged'
+                 ELSE N'Altered' END, NULL);
         END TRY
         BEGIN CATCH
             IF XACT_STATE() <> 0

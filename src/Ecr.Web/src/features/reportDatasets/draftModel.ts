@@ -479,6 +479,21 @@ export function timelineIssues(spec: DatasetSpec): TimelineIssue[] {
 }
 
 /** What will change for the report author after publishing the draft. Without an active revision all columns are new. */
+/** Whether two descriptions say the same: the order of keys and empty optional fields do not matter. */
+export function sameSpec(a: DatasetSpec, b: DatasetSpec): boolean {
+  return canonical(a) === canonical(b);
+}
+
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_, part: unknown) =>
+    part === null
+      ? undefined
+      : typeof part === 'object' && !Array.isArray(part)
+        ? Object.fromEntries(Object.entries(part as Record<string, unknown>).filter(([, v]) => v !== null).sort(([x], [y]) => (x < y ? -1 : 1)))
+        : part,
+  );
+}
+
 export function contractDiff(published: DatasetSpec | null, draft: DatasetSpec): ContractDiff {
   const before = new Map((published?.columns ?? []).map((column) => [column.code.toLowerCase(), column]));
   const after = new Map(draft.columns.map((column) => [column.code.toLowerCase(), column]));
