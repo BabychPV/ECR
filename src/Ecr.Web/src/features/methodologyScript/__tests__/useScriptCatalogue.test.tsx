@@ -52,6 +52,16 @@ describe('useScriptCatalogue', () => {
     expect(findInCatalogue).toHaveBeenCalledTimes(2);
   });
 
+  it('a script that names more registries than one question takes has the fields of all of them', async () => {
+    const codes = Array.from({ length: 120 }, (_, index) => `R${String(index)}`);
+    vi.mocked(findInCatalogue).mockResolvedValue({ items: codes.map(registry), nextCursor: null, total: 120, notShown: 0, incomplete: false });
+    const { result } = render(codes.map((code) => `REGCOUNT("${code}", true)`).join(' + '));
+
+    await waitFor(() => expect(result.current.entries.filter((entry) => entry.fields.length === 1)).toHaveLength(120));
+    expect(vi.mocked(describeCatalogue).mock.calls.map(([addresses]) => addresses.length)).toEqual([50, 50, 20]);
+    expect(findInCatalogue).toHaveBeenCalledTimes(1);
+  });
+
   it('a thing is described once, and stays as it is known when its fields cannot be read', async () => {
     const { result } = render('');
     await waitFor(() => expect(result.current.entries).toHaveLength(2));

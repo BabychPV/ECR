@@ -3,6 +3,7 @@ import { useCallback, useMemo } from 'react';
 import { describeCatalogue, findInCatalogue } from './api';
 import {
   namedRegistries,
+  namedStreams,
   withDescribed,
   type ScriptCatalogueEntry,
   type ScriptCatalogueGrain,
@@ -81,11 +82,19 @@ async function readAll(): Promise<readonly ScriptCatalogueEntry[]> {
   return entries;
 }
 
+/** However many registries a script names, each one is described: in portions of what the server takes at once. */
+async function describeAll(addresses: readonly string[]): ReturnType<typeof describeCatalogue> {
+  const portions: string[][] = [];
+  for (let from = 0; from < addresses.length; from += MaxAddresses) portions.push(addresses.slice(from, from + MaxAddresses));
+
+  return (await Promise.all(portions.map((portion) => describeCatalogue(portion)))).flat();
+}
+
 const describedQuery = (addresses: readonly string[]) =>
   queryOptions({
     queryKey: scriptKeys.catalogueThings(addresses.join(' ')),
     queryFn: async () =>
-      (await describeCatalogue(addresses))
+      (await describeAll(addresses))
         .map((answer) => (answer.item === null ? null : catalogueEntry(answer.item, answer.fields)))
         .filter((entry) => entry !== null),
     staleTime: StaleMs,
@@ -97,17 +106,21 @@ export interface ScriptCatalogue {
   readonly describe: (entry: ScriptCatalogueEntry) => Promise<ScriptCatalogueEntry>;
 }
 
-/** What the system has. Registries the script names come with their fields; of the rest they are asked for one by one, `describe`. */
+/** What the system has. Registries and PI calculations the script names come with their fields; of the rest they are asked for one by one, `describe`. */
 export function useScriptCatalogue(text: string): ScriptCatalogue {
   const client = useQueryClient();
   const list = useQuery({ queryKey: scriptKeys.catalogue(), queryFn: readAll, staleTime: StaleMs });
   const all = list.data ?? Nothing;
 
   const named = namedRegistries(text).join(' ');
+  const streams = namedStreams(text).join(' ');
   const addresses = useMemo(() => {
     const codes = new Set(named.split(' '));
-    return all.filter((entry) => entry.registryCode !== null && codes.has(entry.registryCode)).map((entry) => entry.address).slice(0, MaxAddresses);
-  }, [all, named]);
+    const streamCodes = new Set(streams.split(' '));
+    return all
+      .filter((entry) => (entry.registryCode !== null && codes.has(entry.registryCode)) || (entry.kind === 'pi' && streamCodes.has(entry.code)))
+      .map((entry) => entry.address);
+  }, [all, named, streams]);
   const described = useQuery({ ...describedQuery(addresses), enabled: addresses.length > 0 }).data;
 
   const describe = useCallback(

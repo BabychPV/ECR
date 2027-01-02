@@ -8,6 +8,8 @@ import {
   exampleItems,
   registryArgumentAt,
   registryItems,
+  streamArgumentAt,
+  streamItems,
   templateTableItems,
   type ScriptCatalogueEntry,
 } from './scriptCatalogue';
@@ -419,6 +421,13 @@ export function scriptCompletions(context: ScriptCompletionContext): ScriptCompl
   const registries = (context.catalogue ?? []).filter((entry) => entry.registryCode !== null);
   const registry = registries.length === 0 ? null : registryArgumentAt(before);
   if (isInsideStringOrComment(context.text, context.offset)) {
+    const stream = streamArgumentAt(before);
+    if (stream?.expects === 'code') return streamItems(context.catalogue ?? []);
+    if (stream !== null) {
+      const entry = (context.catalogue ?? []).find((candidate) => candidate.kind === 'pi' && candidate.code === stream.code);
+      return entry === undefined ? [] : catalogueFieldItems(entry);
+    }
+
     // The code of a registry in REGSUM("...") and the like: only the code is inserted, the call is already there.
     return registry?.inCode === true ? registryItems(registries) : [];
   }

@@ -7,6 +7,7 @@ import {
   catalogueCard,
   catalogueFilterText,
   registryArgumentAt,
+  streamArgumentAt,
   type ScriptCatalogueEntry,
   type ScriptCatalogueField,
 } from '../scriptCatalogue';
@@ -140,6 +141,37 @@ describe('a registry inside a call', () => {
     expect(at('var a = REGSUM("|').map((item) => item.insertText)).toEqual(['DEMO_WELLS']);
     expect(labels(at('var a = REGSUM("DEMO_WELLS", ROW.|'))).toEqual(['Code', 'Depth']);
     expect(at('var a = ROW.|')).toEqual([]);
+  });
+});
+
+describe('a PI calculation inside STREAMVALUE', () => {
+  const Daily: ScriptCatalogueEntry = {
+    ...Flow, address: 'pi/DEMO_DAILY', code: 'DEMO_DAILY', names: { en: 'Demo daily' }, whyNot: null,
+    use: 'STREAMVALUE("DEMO_DAILY", "Flow rate", period.End)', fields: [field('Flow rate', { unit: 'm3' }), field('Tag', { dataType: 'Text' })],
+  };
+  const catalogue = [Wells, Flow, Daily];
+
+  it.each([
+    ['STREAMVALUE("DE', { code: 'DE', expects: 'code' }],
+    ['STREAMVALUE("A", "', { code: 'A', expects: 'column' }],
+    ["STREAMVALUE('A', 'Flow r", { code: 'A', expects: 'column' }],
+    ['STREAMVALUE("A", "X", period.End, "', { code: 'A', expects: 'column' }],
+    ['STREAMVALUE("A", "X", Max(1, 2), "K", "', null],
+    ['STREAMVALUE("A", "X", Max(1, 2), "K", 5, "', { code: 'A', expects: 'column' }],
+    ['STREAMVALUE("A", "X", "', null],
+    ['STREAMVALUE("A", ', null],
+    ['STREAMVALUE("A", "X", period.End) + Max("', null],
+    ['STREAMVALUE("A", "X", period.End); var b = "', null],
+    ['Max("', null],
+  ])('%s', (before, expected) => {
+    expect(streamArgumentAt(before)).toEqual(expected);
+  });
+
+  it('the first literal takes the code of what a script can read, the others the columns of the source', () => {
+    expect(at('var a = STREAMVALUE("|', { catalogue }).map((item) => item.insertText)).toEqual(['DEMO_DAILY']);
+    expect(labels(at('var a = STREAMVALUE("DEMO_DAILY", "|', { catalogue }))).toEqual(['Flow rate', 'Tag']);
+    expect(labels(at('var a = STREAMVALUE("DEMO_DAILY", "Tag", period.End, "|', { catalogue }))).toEqual(['Flow rate', 'Tag']);
+    expect(at('var a = STREAMVALUE("UNKNOWN", "|', { catalogue })).toEqual([]);
   });
 });
 

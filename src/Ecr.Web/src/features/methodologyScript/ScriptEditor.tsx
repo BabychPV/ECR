@@ -11,6 +11,7 @@ import { t } from '@/shared/i18n';
 import type { MonacoModule } from '../expressions/monaco';
 import { loadScriptEditorModules } from './preloadScriptEditor';
 import {
+  isInsideStringOrComment,
   scriptCompletions,
   ScriptTriggerCharacters,
   type ScriptCompletionContext,
@@ -116,7 +117,10 @@ function registerProvider(monaco: MonacoModule): void {
       const range = {
         startLineNumber: position.lineNumber,
         endLineNumber: position.lineNumber,
-        startColumn: word.startColumn,
+        startColumn: items.length > 0 && isInsideStringOrComment(text, offset)
+          // A name in a literal may have spaces and points: the whole beginning of it is replaced, not its last word.
+          ? position.column - (offset - 1 - Math.max(text.lastIndexOf('"', offset - 1), text.lastIndexOf("'", offset - 1)))
+          : word.startColumn,
         endColumn: word.endColumn,
       };
 

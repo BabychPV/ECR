@@ -1,6 +1,7 @@
 import { act, screen, waitFor } from '@testing-library/react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { renderWithMantine } from '@/test/render';
+import type { ScriptCatalogueEntry } from '../scriptCatalogue';
 import { ScriptEditor } from '../ScriptEditor';
 
 /*
@@ -192,9 +193,9 @@ describe('F400: ScriptEditor - the list, the card and the keyboard', () => {
     state.card.shown = false;
   });
 
-  async function opened(): Promise<FakeEditor> {
+  async function opened(catalogue: readonly ScriptCatalogueEntry[] = [Land]): Promise<FakeEditor> {
     renderWithMantine(
-      <ScriptEditor {...props('LAN', vi.fn())} completion={() => ({ outline: null, tables: [], functions: [], catalogue: [Land] })} />,
+      <ScriptEditor {...props('LAN', vi.fn())} completion={() => ({ outline: null, tables: [], functions: [], catalogue })} />,
     );
     await waitFor(() => {
       expect(editors()).toHaveLength(1);
@@ -212,6 +213,21 @@ describe('F400: ScriptEditor - the list, the card and the keyboard', () => {
     );
     const land = suggestions.find((s) => typeof s.label === 'object' && s.label.label === 'LAN_1');
     expect(land).toMatchObject({ label: { detail: '  Land fuel' }, insertText: 'LAN', tags: [1] });
+  });
+
+  it.each([
+    ['REGCOUNT("Demo la', 11],
+    ["REGCOUNT('Demo la", 11],
+    ['REGCOUNT("', 11],
+  ])('in a literal the whole beginning of the name is replaced, not its last word: %s', async (typed, startColumn) => {
+    await opened([{ ...Land, kind: 'registry', code: 'Demo lakes', registryCode: 'Demo lakes' }]);
+    const { suggestions } = await (
+      state.completion as { provideCompletionItems: (model: unknown, position: unknown) => Promise<{ suggestions: { range: unknown }[] }> }
+    ).provideCompletionItems(
+      { ...fakeModel, getValue: () => typed, getWordUntilPosition: () => ({ word: 'la', startColumn: typed.length - 1, endColumn: typed.length + 1 }) },
+      { lineNumber: 1, column: typed.length + 1 },
+    );
+    expect(suggestions.map((s) => s.range)).toEqual([{ startLineNumber: 1, endLineNumber: 1, startColumn, endColumn: typed.length + 1 }]);
   });
 
   it('the mouse over a name gets its card, over an unknown word nothing', async () => {

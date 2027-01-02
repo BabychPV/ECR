@@ -154,7 +154,7 @@ export function catalogueItems(catalogue: readonly ScriptCatalogueEntry[]): Scri
   });
 }
 
-/** Fields of a registry for `ROW.` inside REGSUM and the like. */
+/** Fields of a registry for `ROW.` inside REGSUM and the like, columns of a PI calculation in STREAMVALUE. */
 export function catalogueFieldItems(entry: ScriptCatalogueEntry): ScriptCompletionItem[] {
   return entry.fields.map((field, index) => ({
     label: field.code,
@@ -206,6 +206,49 @@ export function registryArgumentAt(before: string): RegistryArgument | null {
     if (isOpen(before.slice(close + 1))) found = { inCode: false, code: before.slice(start, close) };
   }
   return found;
+}
+
+/** Codes of PI calculations named in the text, each once, in order. */
+export function namedStreams(text: string): readonly string[] {
+  return [...new Set([...text.matchAll(/\bSTREAMVALUE\s*\(\s*(?:"([^"\n]+)"|'([^'\n]+)')/g)].map((call) => call[1] ?? call[2] ?? ''))];
+}
+
+/** Where the cursor is in `STREAMVALUE("code", "column", time, "key", value, ...)`. */
+export interface StreamArgument {
+  readonly code: string;
+  readonly expects: 'code' | 'column';
+}
+
+/** The literal of a STREAMVALUE call the cursor stands in; `null` - it stands in none, or this argument is a value. */
+export function streamArgumentAt(before: string): StreamArgument | null {
+  const call = [...before.matchAll(/\bSTREAMVALUE\s*\(/g)].at(-1);
+  if (call === undefined) return null;
+
+  const text = before.slice(call.index + call[0].length);
+  let argument = 0;
+  let depth = 1;
+  let code = '';
+  for (const { 0: token, index } of text.matchAll(/"[^"\n]*"?|'[^'\n]*'?|[(),;\n]/g)) {
+    if (token === '(') depth += 1;
+    else if (token === ')') depth -= 1;
+    else if (token === ',' && depth === 1) argument += 1;
+    else if (token.length > 0 && (token[0] === '"' || token[0] === "'")) {
+      const open = token.length === 1 || token.at(-1) !== token[0];
+      if (open) {
+        if (depth !== 1 || index + token.length < text.length) return null;
+        if (argument === 0) return { code: token.slice(1), expects: 'code' };
+        return argument === 1 || (argument >= 3 && argument % 2 === 1) ? { code, expects: 'column' } : null;
+      }
+      if (argument === 0 && depth === 1) code = token.slice(1, -1);
+    }
+    if (depth === 0 || token === ';') return null;
+  }
+  return null;
+}
+
+/** PI calculations for the first literal of STREAMVALUE; those a script cannot read are not offered there. */
+export function streamItems(catalogue: readonly ScriptCatalogueEntry[]): ScriptCompletionItem[] {
+  return catalogueItems(catalogue.filter((entry) => entry.kind === 'pi' && entry.use !== null)).map((item) => ({ ...item, insertText: item.label }));
 }
 
 /** Whether the bracket opened before the text is still open at its end; brackets inside strings do not count. */
