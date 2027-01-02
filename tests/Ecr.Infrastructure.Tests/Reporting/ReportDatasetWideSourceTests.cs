@@ -30,25 +30,30 @@ public sealed class ReportDatasetWideSourceTests : IAsyncLifetime
     {
         await _sql.InitializeAsync();
         var data = string.Join(", ", Enumerable.Range(1, WideColumns).Select(i => $"CAST({i} AS decimal(34,16)) AS C{i:000}"));
-        await ExecuteAsync(
+        var wide =
             "CREATE VIEW rpt.v_T_S_Wide AS SELECT 1 AS _ProjectId, CAST(N'P1' AS nvarchar(64)) AS _ProjectCode, CAST(10 AS bigint) AS _DocumentId, "
             + "CAST(N'D' AS nvarchar(200)) AS _DocumentKey, 202601 AS _PeriodKey, CAST(2 AS tinyint) AS _Status, CAST(1 AS bigint) AS _RowId, "
             + "CAST(N'r' AS nvarchar(100)) AS _RowKey, 1 AS _RowOrdinal, CAST(N'1' AS nvarchar(20)) AS _TemplateVersion, " + data
             + ", CAST(0 AS smallint) AS _SheetCopyOrdinal, CAST(N's' AS nvarchar(4000)) AS _SheetDisplayName, CAST(0 AS bit) AS _IsArchived, "
-            + "CAST(0 AS tinyint) AS _WorkflowMode, CAST(0 AS tinyint) AS _RecalculatedAfterSubmission");
+            + "CAST(0 AS tinyint) AS _WorkflowMode, CAST(0 AS tinyint) AS _RecalculatedAfterSubmission";
+        await ExecuteAsync(wide);
+
+        // Three rows equal in everything but the row itself, in no order.
+        await ExecuteAsync(wide.Replace("v_T_S_Wide", "v_T_S_Equal", StringComparison.Ordinal)
+            .Replace("CAST(1 AS bigint) AS _RowId", "CAST(x.n AS bigint) AS _RowId", StringComparison.Ordinal) + " FROM (VALUES (3), (1), (2)) AS x (n)");
     }
 
     public Task DisposeAsync() => _sql.DisposeAsync();
 
-    private static ReportDatasetSpec WideSpec(int columns)
+    private static ReportDatasetSpec WideSpec(int columns, string table = "Wide")
     {
         var cols = Enumerable.Range(1, columns).Select(i => new DatasetColumnSpec($"K{i:000}", ReportDatasetColumnKind.Number)).ToList();
         var map = Enumerable.Range(1, columns).ToDictionary(
             i => $"K{i:000}", i => new DatasetMapSpec(ReportDatasetMapKind.Column, Column: $"C{Math.Min(i, WideColumns):000}"));
         var source = new DatasetSourceSpec(
-            null, "T", "S", "Wide", ReportDatasetSourceShape.Wide, null, null, null, null, null, map);
+            null, "T", "S", table, ReportDatasetSourceShape.Wide, null, null, null, null, null, map);
         return new ReportDatasetSpec(
-            ReportDatasetSpec.CurrentSchema, "Wide", new Dictionary<string, string> { ["en"] = "Wide" }, null, null, cols, [source]);
+            ReportDatasetSpec.CurrentSchema, table, new Dictionary<string, string> { ["en"] = "Wide" }, null, null, cols, [source]);
     }
 
     /// <summary>AC-0 і AC-3: перевірка без помилок, публікація, вʼюха на 532 колонки + службові, SELECT TOP 1, час збірки ≤ 5 с.</summary>
@@ -100,6 +105,27 @@ public sealed class ReportDatasetWideSourceTests : IAsyncLifetime
         await using var reader = await top.ExecuteReaderAsync();
         Assert.True(await reader.ReadAsync());
         Assert.Equal(532m, reader.GetDecimal(reader.GetOrdinal("K532")));
+    }
+
+    /// <summary>Rows with the same month, document and place come in one order, whether the data set is read once or by its keys.</summary>
+    [Theory]
+    [InlineData(2)]
+    [InlineData(500)]
+    public async Task Equal_rows_of_a_preview_have_one_order(int columns)
+    {
+        await using var db = _sql.CreateContext();
+        var store = new ReportDatasetStore(db);
+        var id = (await store.CreateAsync(WideSpec(columns, "Equal"), Now, default))!.Value;
+        var draft = await store.GetDraftAsync(id, default);
+
+        async Task<string> LookAsync(int top)
+        {
+            var seen = await new ReportDatasetViewGenerator(db).PreviewAsync(draft!.RevisionId, null, projectId: 1, null, null, null, top, default);
+            var row = seen.Columns.ToList().IndexOf("_RowId");
+            return string.Join(' ', seen.Rows.Select(r => r[row]));
+        }
+
+        Assert.Equal(("1 2 3", "1 2"), (await LookAsync(10), await LookAsync(2)));
     }
 
     private async Task ExecuteAsync(string script)

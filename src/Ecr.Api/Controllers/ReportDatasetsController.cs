@@ -236,6 +236,7 @@ public sealed class ReportDatasetsController(
     /// <summary>
     /// Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі; для форми <c>CalcSubject</c> — колонки
     /// вʼюхи потоку розрахунку <c>rpt.cs_&lt;Код&gt;</c> (<paramref name="calcSubjectCode"/>, коди таблиці не потрібні). Лише метадані.
+    /// For <c>GasComposition</c> - the columns of a level of the gas composition (<paramref name="gasLevel"/>).
     /// </summary>
     [HttpGet("source-columns")]
     [ProducesResponseType<DatasetSourceSchema>(StatusCodes.Status200OK)]
@@ -246,8 +247,9 @@ public sealed class ReportDatasetsController(
         [FromQuery] string? tableCode,
         [FromQuery] ReportDatasetSourceShape shape,
         [FromQuery] string? calcSubjectCode,
+        [FromQuery] DatasetGasLevel? gasLevel,
         CancellationToken ct)
-        => Ok(await queries.DescribeSourceAsync(templateCode, sheetCode, tableCode, shape, ct, calcSubjectCode).ConfigureAwait(false));
+        => Ok(await queries.DescribeSourceAsync(templateCode, sheetCode, tableCode, shape, ct, calcSubjectCode, gasLevel).ConfigureAwait(false));
 
     /// <summary>
     /// Потоки розрахунку для джерела «Зовнішній розрахунок» (integ-calc-pi-3): код, назва, чи діє, тип дозволу,

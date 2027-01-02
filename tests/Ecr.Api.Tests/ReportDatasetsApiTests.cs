@@ -132,6 +132,17 @@ public sealed partial class ReportDatasetsApiTests(SqlServerFixture sql)
         var item = Assert.Single(listed.EnumerateArray());
         Assert.Equal(1, item.GetProperty("publishedRevision").GetInt32());
         Assert.False(item.GetProperty("hasDraft").GetBoolean());
+
+        // F442: a draft that says the same makes no new revision, and the answer says so.
+        var same = await JsonAsync(
+            await client.PutAsJsonAsync(At(created.DatasetId, "draft"), new { spec = Spec(s, s.Code), rowVersion = (string?)null })
+                .ConfigureAwait(true)).ConfigureAwait(true);
+        var again = await JsonAsync(
+            await client.PostAsJsonAsync(At(created.DatasetId, "draft/publish"), new { rowVersion = same.GetProperty("rowVersion").GetString(), reason = "same" })
+                .ConfigureAwait(true)).ConfigureAwait(true);
+        Assert.Equal((1, "Unchanged"), (again.GetProperty("revision").GetInt32(), again.GetProperty("viewAction").GetString()));
+        Assert.Equal(0, await ScalarAsync($"SELECT COUNT(*) FROM aud.PublicationEvent WHERE ChangeReason = N'same' AND ResultDiffJson LIKE N'%\"{s.Code}\"%'")
+            .ConfigureAwait(true));
     }
 
     [Fact]

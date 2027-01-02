@@ -76,6 +76,32 @@ public sealed class ReportDatasetViewTests : IAsyncLifetime
             rows.Select(Line).ToList());
     }
 
+    /// <summary>F442: a new revision with the same columns and rows leaves the view unchanged for its readers, and the view knows its revision.</summary>
+    [Fact]
+    public async Task A_revision_that_gives_the_same_rows_is_unchanged()
+    {
+        var id = await CreateAsync("Twice", OldUntil(202606));
+        await PublishAsync(id);
+        Assert.Equal("Created", (await GenerateAsync(id)).Action);
+
+        await using (var db = _sql.CreateContext())
+        {
+            Assert.NotNull(await new ReportDatasetStore(db).SaveDraftAsync(id, Spec("Twice", OldUntil(202606)) with { Consumer = "another" }, null, Now, default));
+        }
+
+        await PublishAsync(id);
+        Assert.Equal("Unchanged", (await GenerateAsync(id)).Action);
+        Assert.Contains("revision 2.", await DefinitionAsync("ds_Twice"), StringComparison.Ordinal);
+
+        await using (var db = _sql.CreateContext())
+        {
+            Assert.NotNull(await new ReportDatasetStore(db).SaveDraftAsync(id, Spec("Twice", OldUntil(202605)), null, Now, default));
+        }
+
+        await PublishAsync(id);
+        Assert.Equal("Altered", (await GenerateAsync(id)).Action);
+    }
+
     [Fact]
     public async Task Місяць_рядок_рядок_немісячних_колонок_має_власне_відро_0_а_не_дублює_місяць_періоду()
     {

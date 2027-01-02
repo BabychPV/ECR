@@ -31053,6 +31053,7 @@ export interface paths {
         /**
          * Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі; для форми `CalcSubject` — колонки
          *     вʼюхи потоку розрахунку `rpt.cs_&lt;Код&gt;` (calcSubjectCode, коди таблиці не потрібні). Лише метадані.
+         *     For `GasComposition` - the columns of a level of the gas composition (gasLevel).
          */
         get: {
             parameters: {
@@ -31062,6 +31063,7 @@ export interface paths {
                     tableCode?: string;
                     shape?: components["schemas"]["ReportDatasetSourceShape"];
                     calcSubjectCode?: string;
+                    gasLevel?: components["schemas"]["DatasetGasLevel"];
                 };
                 header?: never;
                 path?: never;

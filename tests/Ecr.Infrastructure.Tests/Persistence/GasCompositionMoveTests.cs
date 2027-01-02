@@ -1,10 +1,13 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/GasCompositionMoveTests.cs
 using Ecr.Application.Registries;
+using Ecr.Application.ReportDatasets;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
+using Ecr.Domain.Entities.ReportDatasets;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
+using Ecr.Infrastructure.Reporting;
 using Ecr.TestKit;
 using Microsoft.Data.SqlClient;
 using Microsoft.EntityFrameworkCore;
@@ -118,6 +121,59 @@ public sealed class GasCompositionMoveTests : IAsyncLifetime
         await read.GasCompositionValues.ExecuteUpdateAsync(s => s.SetProperty(v => v.MolPct, 80m));
         await read.GasCases.ExecuteUpdateAsync(s => s.SetProperty(c => c.Name, "Winter"));
         Assert.Equal(["V1_P1|P1|80|V1|Winter|15.5|2026-01-01|A41|North|41|1"], await read.Database.SqlQueryRaw<string>(Report).ToListAsync());
+    }
+
+    /// <summary>
+    /// F448: a data set that starts from a level of the gas composition has a row for each flow, variant or component. The registry is found by its role:
+    /// its code is not the usual one here. Mutation: give two levels of <c>rpt.fn_GasLevelRegistry</c> one role - the rows are of another level.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_data_set_starts_from_each_level_of_the_composition()
+    {
+        await using (var db = _sql.CreateContext())
+        {
+            var methane = await EntryAsync(db, _components, "P1");
+            var ethane = await EntryAsync(db, _components, "P2");
+            var north = await EntryAsync(db, _streams, "A41", null, null, ("LEGACY_ID", 41), ("NAME", "North"));
+            await EntryAsync(db, _cases, "OLD", new DateOnly(2025, 1, 1), new DateOnly(2026, 1, 1), ("STREAM", north), ("CASE_NAME", "Design"));
+            var version = await EntryAsync(db, _cases, "V1", new DateOnly(2026, 1, 1), null, ("STREAM", north), ("CASE_NAME", "Design"));
+            await EntryAsync(db, _rows, "V1_P1", null, null, ("CASE", version), ("COMPONENT", methane), ("MOL_PCT", 90m));
+            await EntryAsync(db, _rows, "V1_P2", null, null, ("CASE", version), ("COMPONENT", ethane), ("MOL_PCT", 10m));
+        }
+
+        await MoveAsync();
+        Assert.Equal(["A41"], await RowsAsync(DatasetGasLevel.Flow, "_EntryCode"));
+        Assert.Equal(["V1"], await RowsAsync(DatasetGasLevel.Variant, "_EntryCode"));
+        Assert.Equal(["P1", "P2"], await RowsAsync(DatasetGasLevel.Component, "COMPONENT_Code"));
+
+        // The registry of a level is known to be read by these data sets, the components themselves only through it.
+        await using var read = _sql.CreateContext();
+        var readers = new RegistryFieldReaderStore(read);
+        Assert.Equal(["GasComponent"], (await readers.ListReportDatasetUsesAsync("MV_SHARES", "COMPONENT", default)).Select(u => u.Label));
+        Assert.Empty(await readers.ListReportDatasetUsesAsync("MV_STATES", "CASE_NAME", default));
+
+        async Task<List<string>> RowsAsync(DatasetGasLevel level, string column)
+        {
+            await using var db = _sql.CreateContext();
+            var (store, code) = (new ReportDatasetStore(db), "Gas" + level);
+            var source = new DatasetSourceSpec(
+                null, string.Empty, string.Empty, string.Empty, ReportDatasetSourceShape.GasComposition, null, null, null, null, null,
+                new Dictionary<string, DatasetMapSpec> { ["Code"] = new(ReportDatasetMapKind.Column, Column: column) },
+                Base: new DatasetBaseSpec(
+                    GasLevel: level, Drafts: DatasetRowsAnswer.LeaveOut, NotInForce: DatasetRowsAnswer.LeaveOut, InForce: DatasetInForceDay.Date,
+                    InForceFrom: new DateOnly(2026, 6, 30)));
+            var spec = new ReportDatasetSpec(
+                ReportDatasetSpec.CurrentSchema, code, new Dictionary<string, string> { ["en"] = code }, null, null, [new("Code", ReportDatasetColumnKind.Text)], [source]);
+            var id = (await store.CreateAsync(spec, DateTime.UtcNow, default))!.Value;
+            var draft = (await store.GetDraftAsync(id, default))!;
+            Assert.NotNull(await store.PublishDraftAsync(id, draft.RowVersion, 1, "test", DateTime.UtcNow, default));
+            var made = Assert.Single(await new ReportDatasetViewGenerator(db).GenerateAsync(id, default));
+            Assert.True(made.Action == "Created", $"{made.Action}: {made.Warning}");
+            var read = "SELECT Code AS Value FROM rpt.ds_" + code;
+            return [.. (await db.Database.SqlQueryRaw<string>(read).ToListAsync()).Order(StringComparer.Ordinal)];
+        }
     }
 
     /// <summary>

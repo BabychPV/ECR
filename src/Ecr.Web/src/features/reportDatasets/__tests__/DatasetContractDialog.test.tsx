@@ -56,6 +56,11 @@ describe('contractText', () => {
     expect(alone).toContain("WHERE [_PermitStatus] = N'Active'");
     expect(alone).not.toContain('_ProjectCode');
 
+    // F448: an entry of a registry has no state of a permit either.
+    const registry = contractSelectText('ds_WaterIntake', { ...table, sources: [{ ...permit, shape: 'Registry' as const }] });
+    expect(registry).toBe('SELECT\n    [Source],\n    [Volume]\nFROM rpt.[ds_WaterIntake];');
+    expect(contractSelectText('ds_WaterIntake', { ...table, sources: [{ ...permit, shape: 'PermitTable' as const }] })).toBe(alone);
+
     const both = contractSelectText('ds_WaterIntake', { ...table, sources: [...table.sources, permit] });
     expect(both).toContain('[_PermitStatus]');
     expect(both).toContain('WHERE [_ProjectCode] = @ProjectCode');

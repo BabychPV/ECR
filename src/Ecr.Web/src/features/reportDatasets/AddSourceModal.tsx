@@ -6,11 +6,11 @@ import { showApiError } from '@/shared/ui/notify';
 import { StillNeeded } from '@/shared/ui/StillNeeded';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { automapSource, fetchSourceColumns } from './api';
-import { addSource, addSuccessor, isYearMonth, newSource, type DatasetSpec } from './draftModel';
+import { automapSource, sourceSchemaQuery } from './api';
+import { addSource, addSuccessor, isBaseShape, isYearMonth, sameNameProposals, type DatasetSpec } from './draftModel';
 import { sourceTitle } from './MappingMatrix';
 import { monthError } from './monthError';
-import { EmptySourcePick, pickMissing, pickRef, SourceTablePicker, type SourcePick } from './SourceTablePicker';
+import { EmptySourcePick, pickMissing, pickRef, pickSource, SourceTablePicker, type SourcePick } from './SourceTablePicker';
 import { YearMonthInput } from './YearMonthInput';
 
 /**
@@ -36,22 +36,28 @@ export function AddSourceModal({
   const [from, setFrom] = useState<number | null>(null);
   const [viewMissing, setViewMissing] = useState<string | null>(null);
   const ref = pickRef(pick);
+  const source = pickSource(pick);
+  const isBase = isBaseShape(pick.shape);
 
   const add = useMutation({
     mutationFn: async (): Promise<DatasetSpec | null> => {
-      if (ref === null) {
+      if (source === null) {
         return null;
       }
 
-      const schema = await fetchSourceColumns(ref);
+      const schema = await sourceSchemaQuery(source).queryFn();
       if (!schema.exists) {
         setViewMissing(schema.viewName);
         return null;
       }
 
-      const proposals = spec.columns.length === 0 ? [] : (await automapSource({ ...ref, columns: spec.columns })).proposals;
-      const source = newSource(ref, pick.calcPermitType ?? null);
-      return previous !== null && from !== null
+      const proposals =
+        spec.columns.length === 0
+          ? []
+          : ref === null
+            ? sameNameProposals(spec, schema)
+            : (await automapSource({ ...ref, columns: spec.columns })).proposals;
+      return !isBase && previous !== null && from !== null
         ? addSuccessor(spec, previous, source, from, proposals)
         : addSource(spec, source, proposals);
     },
@@ -70,7 +76,7 @@ export function AddSourceModal({
   // The list names what is really not selected, with the labels of the same fields as above them.
   const needed: string[] = pickMissing(pick);
 
-  if (previous !== null && (from === null || !isYearMonth(from))) {
+  if (!isBase && previous !== null && (from === null || !isYearMonth(from))) {
     needed.push(t('reportDatasets.sources.from'));
   }
 
@@ -85,7 +91,7 @@ export function AddSourceModal({
           }}
         />
 
-        {spec.sources.length > 0 && (
+        {!isBase && spec.sources.length > 0 && (
           <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
             <Select
               label={t('reportDatasets.sources.succeeds')}
@@ -112,7 +118,9 @@ export function AddSourceModal({
           <Alert color="statusWarning" title={t('reportDatasets.create.viewMissingTitle')}>
             {pick.shape === 'CalcSubject'
               ? t('reportDatasets.create.calcViewMissing', { view: `rpt.${viewMissing}` })
-              : t('reportDatasets.create.viewMissing', { view: `rpt.${viewMissing}` })}
+              : isBase
+                ? t(pick.shape === 'GasComposition' ? 'rds.check.gasMissing' : 'reportDatasets.base.viewMissing')
+                : t('reportDatasets.create.viewMissing', { view: `rpt.${viewMissing}` })}
           </Alert>
         )}
 

@@ -270,7 +270,7 @@ public static class ReportDatasetValidator
                     parameters: P(("view", schema.ViewName), ("subject", source.CalcSubjectCode ?? string.Empty))));
                 schema = null;
             }
-            else if (schema is { Exists: false } && source.Shape == ReportDatasetSourceShape.Permit)
+            else if (schema is { Exists: false } && ReportDatasetBaseRules.IsBase(source))
             {
                 result.Add(ReportDatasetBaseRules.BaseMissing(source, ordinal));
                 schema = null;
