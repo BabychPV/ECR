@@ -575,6 +575,10 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
             return [];
         }
 
+        // F448: a source of the gas composition names a level; the registry is the one with the role of the level.
+        var role = await db.RegistryDefs.AsNoTracking().Where(r => r.Code == registryCode).Select(r => r.SystemRole).FirstOrDefaultAsync(ct).ConfigureAwait(false);
+        DatasetGasLevel? gasLevel = role is not null && ReportDatasetStore.GasLevelRoles.TryGetValue(role, out var level) ? level : null;
+
         // A permit type and each of its tables keep their entries in a registry of their own.
         var permitTypes = (await db.PermitTypeDefs.AsNoTracking()
                 .Where(t => db.RegistryDefs.Any(r => r.Id == t.HeaderRegistryDefId && r.Code == registryCode))
@@ -601,7 +605,8 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
         };
 
         bool OfBase(string? json)
-            => json is not null && JsonSerializer.Deserialize<DatasetBaseSpec>(json, Json) is { } start && Reads(start.PermitType, start.Table, start.Registry);
+            => json is not null && JsonSerializer.Deserialize<DatasetBaseSpec>(json, Json) is { } start
+               && (start.GasLevel is { } asked ? asked == gasLevel : Reads(start.PermitType, start.Table, start.Registry));
 
         static IReadOnlyList<T> Listed<T>(string? json) => json is null ? [] : JsonSerializer.Deserialize<List<T>>(json, Json) ?? [];
 

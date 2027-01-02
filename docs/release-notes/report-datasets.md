@@ -186,8 +186,9 @@ No new rights: the new function `rpt.fn_ReportViewRebuilds` is read through `db_
   language are in `rpt.v_StateName`, kind `Permit`. Only datasets with such a source have the column. The journal of publications keeps which sources show drafts or permits not in force.
   To check, preview or publish such a dataset a person must be able to view the permits of that type.
 - Before a field of a registry is retired, the published datasets that take it from a permit or from a table of a permit are named too, not only those that join the registry.
-- This version does not read the rows of the other three kinds yet, and the editor offers none of the four: such a source comes from a file. A draft
-  that has one of the three is kept, and the check, the preview and the publication say so. One such source also blocks the preview and the count of a join for the other sources of the same draft
-  until it is removed. Datasets and files made before are not changed.
+- A source can start from a table of a permit, a registry or a level of the gas composition too, and the editor offers them all. For the gas composition
+  one row is one flow, one variant or one component; its registries are found by their roles, so their codes don't matter, and the rows come from the
+  tables of the composition. To check, preview or publish such a dataset a person must be able to view the registry of that level. Datasets and files made
+  before are not changed.
 - **Migration `RDS04DatasetBases`** adds the column `cfg.ReportDatasetSource.BaseJson` and widens the checks of the table; no row is changed. The way back
   refuses while a dataset has such a source and names the datasets.

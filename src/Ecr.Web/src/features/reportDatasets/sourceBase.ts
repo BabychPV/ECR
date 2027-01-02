@@ -19,15 +19,29 @@ export function baseShapeText(source: Pick<Source, 'shape'>): string | null {
   }
 }
 
-function startText(source: Source): string {
-  const start = source.base;
-  switch (start?.gasLevel) {
+export type DatasetGasLevel = NonNullable<NonNullable<Source['base']>['gasLevel']>;
+
+export const GasLevels: readonly DatasetGasLevel[] = ['Flow', 'Variant', 'Component'];
+
+/** What one row of a source of the gas composition is about. */
+export function gasLevelText(level: DatasetGasLevel): string {
+  switch (level) {
     case 'Flow':
       return t('reportDatasets.gasLevel.flow');
     case 'Variant':
       return t('reportDatasets.gasLevel.variant');
     case 'Component':
       return t('reportDatasets.gasLevel.component');
+  }
+}
+
+function startText(source: Source): string {
+  const start = source.base;
+  switch (start?.gasLevel) {
+    case 'Flow':
+    case 'Variant':
+    case 'Component':
+      return gasLevelText(start.gasLevel);
     default:
       return [start?.permitType, start?.table, start?.registry].filter((code) => (code ?? '') !== '').join(' / ');
   }

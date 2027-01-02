@@ -5,6 +5,7 @@ import { monthError } from './monthError';
 import { SourceTimeline } from './SourceTimeline';
 import {
   addUnreadColumns,
+  isBaseShape,
   removeSource,
   timelineIssues,
   unreadSourceColumns,
@@ -22,6 +23,7 @@ import { lazyPart } from '@/shared/ui/lazyPart';
 // The join and row filter dialogs open on demand — as separate chunks (route budget D-132).
 const JoinsModal = lazyPart(async () => ({ default: (await import('./JoinsModal')).JoinsModal }));
 const AddSourceModal = lazyPart(async () => ({ default: (await import('./AddSourceModal')).AddSourceModal }));
+const BaseSourceModal = lazyPart(async () => ({ default: (await import('./BaseSourceModal')).BaseSourceModal }));
 const SourceFilterModal = lazyPart(async () => ({ default: (await import('./SourceFilterModal')).SourceFilterModal }));
 
 function issueText(issue: TimelineIssue): string {
@@ -70,6 +72,8 @@ export function SourcesPanel({
   const [adding, setAdding] = useState(false);
   const [joinsOf, setJoinsOf] = useState<number | null>(null);
   const joinsSchema = joinsOf === null ? undefined : schemas[joinsOf - 1];
+  const [baseOf, setBaseOf] = useState<number | null>(null);
+  const baseSource = baseOf === null ? undefined : spec.sources[baseOf - 1];
   const [filterOf, setFilterOf] = useState<number | null>(null);
   const filterSchema = filterOf === null ? undefined : schemas[filterOf - 1];
   const issues = timelineIssues(spec);
@@ -123,6 +127,11 @@ export function SourcesPanel({
                             ? t('reportDatasets.shape.calcSubject')
                             : (baseShapeText(source) ?? t('reportDatasets.shape.wide'))}
                           </Badge>
+                          {isBaseShape(source.shape) && (
+                            <Button size="xs" variant="default" onClick={() => setBaseOf(ordinal)}>
+                              {t('reportDatasets.base.rows')}
+                            </Button>
+                          )}
                           {(joins > 0 || !readOnly) && (
                             <Button size="xs" variant="default" onClick={() => setJoinsOf(ordinal)}>
                               {t('reportDatasets.sources.joins', { count: joins })}
@@ -163,45 +172,55 @@ export function SourcesPanel({
                         }}
                       />
                     </Table.Td>
-                    <Table.Td>
-                      <YearMonthInput
-                        size="xs"
-                        miw={110}
-                        aria-label={t('reportDatasets.sources.fromOf', { n: ordinal })}
-                        placeholder={t('reportDatasets.sources.open')}
-                        readOnly={readOnly}
-                        value={source.fromYearMonth}
-                        error={monthError(source.fromYearMonth)}
-                        onChange={(value) => onChange(updateSource(spec, ordinal, { fromYearMonth: value }))}
-                      />
-                    </Table.Td>
-                    <Table.Td>
-                      <YearMonthInput
-                        size="xs"
-                        miw={110}
-                        aria-label={t('reportDatasets.sources.toOf', { n: ordinal })}
-                        placeholder={t('reportDatasets.sources.open')}
-                        readOnly={readOnly}
-                        value={source.toYearMonth}
-                        error={monthError(source.toYearMonth)}
-                        onChange={(value) => onChange(updateSource(spec, ordinal, { toYearMonth: value }))}
-                      />
-                    </Table.Td>
-                    <Table.Td>
-                      <Select
-                        size="xs"
-                        miw={220}
-                        aria-label={t('reportDatasets.sources.succeedsOf', { n: ordinal })}
-                        placeholder={t('reportDatasets.sources.succeedsNone')}
-                        clearable={!readOnly}
-                        readOnly={readOnly}
-                        data={spec.sources
-                          .map((_, other) => ({ value: String(other + 1), label: sourceTitle(spec, other + 1) }))
-                          .filter((option) => option.value !== String(ordinal))}
-                        value={source.succeeds === null ? null : String(source.succeeds)}
-                        onChange={(value) => onChange(updateSource(spec, ordinal, { succeeds: value === null ? null : Number(value) }))}
-                      />
-                    </Table.Td>
+                    {isBaseShape(source.shape) ? (
+                      <Table.Td colSpan={3}>
+                        <Text size="sm" c="dimmed">
+                          {t('reportDatasets.base.noMonths')}
+                        </Text>
+                      </Table.Td>
+                    ) : (
+                      <>
+                        <Table.Td>
+                          <YearMonthInput
+                            size="xs"
+                            miw={110}
+                            aria-label={t('reportDatasets.sources.fromOf', { n: ordinal })}
+                            placeholder={t('reportDatasets.sources.open')}
+                            readOnly={readOnly}
+                            value={source.fromYearMonth}
+                            error={monthError(source.fromYearMonth)}
+                            onChange={(value) => onChange(updateSource(spec, ordinal, { fromYearMonth: value }))}
+                          />
+                        </Table.Td>
+                        <Table.Td>
+                          <YearMonthInput
+                            size="xs"
+                            miw={110}
+                            aria-label={t('reportDatasets.sources.toOf', { n: ordinal })}
+                            placeholder={t('reportDatasets.sources.open')}
+                            readOnly={readOnly}
+                            value={source.toYearMonth}
+                            error={monthError(source.toYearMonth)}
+                            onChange={(value) => onChange(updateSource(spec, ordinal, { toYearMonth: value }))}
+                          />
+                        </Table.Td>
+                        <Table.Td>
+                          <Select
+                            size="xs"
+                            miw={220}
+                            aria-label={t('reportDatasets.sources.succeedsOf', { n: ordinal })}
+                            placeholder={t('reportDatasets.sources.succeedsNone')}
+                            clearable={!readOnly}
+                            readOnly={readOnly}
+                            data={spec.sources
+                              .map((_, other) => ({ value: String(other + 1), label: sourceTitle(spec, other + 1) }))
+                              .filter((option) => option.value !== String(ordinal))}
+                            value={source.succeeds === null ? null : String(source.succeeds)}
+                            onChange={(value) => onChange(updateSource(spec, ordinal, { succeeds: value === null ? null : Number(value) }))}
+                          />
+                        </Table.Td>
+                      </>
+                    )}
                     {!readOnly && (
                       <Table.Td>
                         <ActionIcon
@@ -241,6 +260,17 @@ export function SourcesPanel({
       {adding && (
         <Suspense fallback={null}>
           <AddSourceModal spec={spec} opened onClose={() => setAdding(false)} onAdd={onChange} />
+        </Suspense>
+      )}
+
+      {baseOf !== null && baseSource !== undefined && (
+        <Suspense fallback={null}>
+          <BaseSourceModal
+            source={baseSource}
+            readOnly={readOnly}
+            onClose={() => setBaseOf(null)}
+            onSave={(base) => onChange(updateSource(spec, baseOf, { base }))}
+          />
         </Suspense>
       )}
 

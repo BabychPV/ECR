@@ -1,5 +1,5 @@
 import { useEffect, type JSX } from 'react';
-import { Select, SimpleGrid } from '@mantine/core';
+import { Select, SimpleGrid, Stack } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
@@ -9,7 +9,8 @@ import { t } from '@/shared/i18n';
 import { localized } from '@/shared/i18n/localized';
 import { truncatedOption } from '@/shared/ui/truncatedOption';
 import { calcSubjectsQuery } from './api';
-import { calcSubjectRef, type DatasetSourceShape, type SourceRef } from './draftModel';
+import { baseMissing, BaseSourceFields } from './BaseSourceFields';
+import { calcSubjectRef, isBaseShape, newBaseSource, newSource, type DatasetBase, type DatasetSourceShape, type DatasetSourceSpec, type SourceRef } from './draftModel';
 
 /**
  * An incomplete source choice: each next level is reset by a change of the previous one. The `CalcSubject` form («External
@@ -22,12 +23,18 @@ export interface SourcePick {
   readonly shape: DatasetSourceShape;
   readonly calcSubjectCode?: string | null;
   readonly calcPermitType?: string | null;
+  /** For a permit, its table and a registry: what the source starts from and which rows it takes. */
+  readonly base?: DatasetBase;
 }
 
 export const EmptySourcePick: SourcePick = { templateCode: null, sheetCode: null, tableCode: null, shape: 'Wide' };
 
 /** A ready source reference or `null` until the choice is complete. */
 export function pickRef(pick: SourcePick): SourceRef | null {
+  if (isBaseShape(pick.shape)) {
+    return null;
+  }
+
   if (pick.shape === 'CalcSubject') {
     return pick.calcSubjectCode !== null && pick.calcSubjectCode !== undefined && pick.calcSubjectCode.length > 0
       ? calcSubjectRef(pick.calcSubjectCode)
@@ -39,8 +46,22 @@ export function pickRef(pick: SourcePick): SourceRef | null {
     : null;
 }
 
+/** The chosen source for the description, or `null` until the choice is complete. */
+export function pickSource(pick: SourcePick): DatasetSourceSpec | null {
+  if (isBaseShape(pick.shape)) {
+    return pickMissing(pick).length === 0 ? newBaseSource(pick.shape, pick.base ?? {}) : null;
+  }
+
+  const ref = pickRef(pick);
+  return ref === null ? null : newSource(ref, pick.calcPermitType ?? null);
+}
+
 /** Labels of fields not yet chosen (for «Still needed»). */
 export function pickMissing(pick: SourcePick): string[] {
+  if (isBaseShape(pick.shape)) {
+    return baseMissing(pick.shape, pick.base ?? {});
+  }
+
   if (pick.shape === 'CalcSubject') {
     // ✎ integ-calc-pi-4: a flow without `calcPermitType` (the list has not arrived yet) — the choice is incomplete: otherwise the dataset would be created without
     // the permit header join.
@@ -68,7 +89,7 @@ export function pickMissing(pick: SourcePick): string[] {
   return needed;
 }
 
-const SHAPES: readonly DatasetSourceShape[] = ['Wide', 'MonthRows', 'PermitFact', 'CalcSubject'];
+const SHAPES: readonly DatasetSourceShape[] = ['Wide', 'MonthRows', 'PermitFact', 'CalcSubject', 'Permit', 'PermitTable', 'Registry', 'GasComposition'];
 
 function nameWithCode(name: string, code: string): string {
   return name.length > 0 && name !== code ? `${name} (${code})` : code;
@@ -167,7 +188,7 @@ export function SourceTablePicker({
   const shapeSelect = (
     <Select
       label={t('reportDatasets.pick.shape')}
-      description={t('reportDatasets.pick.shapeHint')}
+      description={isBaseShape(value.shape) ? undefined : t('reportDatasets.pick.shapeHint')}
       inputWrapperOrder={['label', 'input', 'description', 'error']}
       allowDeselect={false}
       data={[
@@ -175,17 +196,31 @@ export function SourceTablePicker({
         { value: 'MonthRows', label: t('reportDatasets.shape.monthRows') },
         { value: 'PermitFact', label: t('reportDatasets.shape.permitFact') },
         { value: 'CalcSubject', label: t('reportDatasets.shape.calcSubject') },
+        { value: 'Permit', label: t('reportDatasets.shape.permit') },
+        { value: 'PermitTable', label: t('reportDatasets.shape.permitTable') },
+        { value: 'Registry', label: t('reportDatasets.shape.registry') },
+        { value: 'GasComposition', label: t('reportDatasets.shape.gasComposition') },
       ]}
       value={value.shape}
       onChange={(shape) => {
         const next = SHAPES.find((item) => item === shape) ?? 'Wide';
-        // Switching between a template table and a calculation flow resets the choice: they have nothing in common.
-        onChange(
-          (next === 'CalcSubject') === (value.shape === 'CalcSubject') ? { ...value, shape: next } : { ...EmptySourcePick, shape: next },
-        );
+        // Switching between a template table, a calculation flow and a permit or registry resets the choice: they have nothing in common.
+        const kind = (shapeOf: DatasetSourceShape): string => (isBaseShape(shapeOf) ? 'base' : shapeOf === 'CalcSubject' ? 'calc' : 'table');
+        onChange(kind(next) === kind(value.shape) ? { ...value, shape: next } : { ...EmptySourcePick, shape: next });
       }}
     />
   );
+
+  if (isBaseShape(value.shape)) {
+    return (
+      <Stack gap="sm">
+        <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
+          {shapeSelect}
+        </SimpleGrid>
+        <BaseSourceFields shape={value.shape} base={value.base ?? {}} onChange={(base) => onChange({ ...value, base })} />
+      </Stack>
+    );
+  }
 
   if (value.shape === 'CalcSubject') {
     return (

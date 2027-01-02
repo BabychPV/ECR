@@ -210,6 +210,57 @@ public sealed class ReportDatasetPermitSourceTests
         }
     }
 
+    /// <summary>A source starts only from what its reader may see: a table needs the right to its permit as well, and a refusal doesn't say which one is closed.</summary>
+    [Theory]
+    [InlineData(ReportDatasetSourceShape.PermitTable, "OPEN", null, true)]
+    [InlineData(ReportDatasetSourceShape.PermitTable, "CLOSED", null, false)]
+    [InlineData(ReportDatasetSourceShape.PermitTable, "NOPE", null, false)]
+    [InlineData(ReportDatasetSourceShape.PermitTable, "OPEN", Registry, false)]
+    [InlineData(ReportDatasetSourceShape.Registry, "OPEN", null, true)]
+    [InlineData(ReportDatasetSourceShape.Registry, "CLOSED", null, false)]
+    [InlineData(ReportDatasetSourceShape.Registry, "NOPE", null, false)]
+    public async Task A_table_or_a_registry_is_read_only_when_it_is_known(ReportDatasetSourceShape shape, string code, int? denied, bool known)
+    {
+        const int Open = 41, Closed = 42;
+        var isTable = shape == ReportDatasetSourceShape.PermitTable;
+        var kind = isTable ? ReportDatasetJoinKind.PermitTable : ReportDatasetJoinKind.Registry;
+        _store.PermitTableRegistriesAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns([new DatasetPermitTableRegistry("TYPE_A", "OPEN", Open), new DatasetPermitTableRegistry("TYPE_A", "CLOSED", Closed)]);
+        _store.RegistryIdsAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(new Dictionary<string, int> { ["OPEN"] = Open, ["CLOSED"] = Closed });
+        var (target, table) = isTable ? ("TYPE_A", code) : (code, null);
+        _views.DescribeJoinAsync(kind, target, table, Arg.Any<CancellationToken>()).Returns(
+            new DatasetSourceSchema("v", Exists: true, [new DatasetSourceColumn("Number", "nvarchar", ReportDatasetColumnKind.Text, false, false)]));
+        var spec = Spec("TYPE_A");
+        var start = isTable ? new DatasetBaseSpec(PermitType: " TYPE_A ", Table: code + " ") : new DatasetBaseSpec(Registry: code + " ");
+        spec = spec with
+        {
+            Sources = [spec.Sources[0] with { Shape = shape, Base = start with { Drafts = DatasetRowsAnswer.LeaveOut, NotInForce = DatasetRowsAnswer.Show } }],
+        };
+        Use("right", spec);
+        var access = new AccessBuilder { UserId = UserId }.Permission(PreviewReportDatasetHandler.Permission).Permission(SaveReportDatasetHandler.Permission)
+            .Permission("Registry.View").Deny(ResourceKind.Registry, Closed);
+        var profile = (denied is { } id ? access.Deny(ResourceKind.Registry, id) : access).Build();
+        _access.BuildProfileAsync(UserId, Arg.Any<CancellationToken>()).Returns(profile);
+
+        var found = await new ReportDatasetChecker(_store, _views, new ReportDatasetLimits()).CheckAsync(spec, null, profile, CancellationToken.None);
+        var refusal = await Record.ExceptionAsync(
+            () => new PreviewReportDatasetHandler(_store, _views, Substitute.For<IAuditWriter>(), _access, _user, Substitute.For<IClock>())
+                .HandleAsync(5, new PreviewReportDatasetRequest(1, null, null, null, null), CancellationToken.None));
+
+        var expected = isTable ? "rds.check.permitTypeMissing" : "rds.check.registryMissing";
+        Assert.Equal(known ? [] : [expected], found.Where(d => d.Level == DatasetDiagnosticLevel.Error).Select(d => d.MessageKey));
+        if (known)
+        {
+            Assert.Null(refusal);
+            return;
+        }
+
+        var said = (IReadOnlyList<DatasetDiagnostic>)Assert.IsType<BusinessRuleException>(refusal).Details!["diagnostics"]!;
+        Assert.Equal(expected, Assert.Single(said).MessageKey);
+        await _views.DidNotReceive().DescribeJoinAsync(kind, target, table, Arg.Any<CancellationToken>());
+    }
+
     [Theory]
     [InlineData(ReportDatasetJoinKind.PermitHeader, null)]
     [InlineData(ReportDatasetJoinKind.PermitTable, "OPEN")]
@@ -239,12 +290,45 @@ public sealed class ReportDatasetPermitSourceTests
         return spec with { Sources = [spec.Sources[0] with { Joins = [join] }] };
     }
 
+    /// <summary>F448: a level of the gas composition is read as the registry with its role, under the right to that registry.</summary>
     [Theory]
-    [InlineData(ReportDatasetSourceShape.Permit, false)]
-    [InlineData(ReportDatasetSourceShape.PermitTable, true)]
-    [InlineData(ReportDatasetSourceShape.Registry, true)]
-    [InlineData(ReportDatasetSourceShape.GasComposition, true)]
-    public async Task Only_a_permit_is_read_so_far(ReportDatasetSourceShape shape, bool refused)
+    [InlineData(true, true, false)]
+    [InlineData(true, false, true)]
+    [InlineData(false, true, true)]
+    public async Task The_gas_composition_is_read_by_whoever_may_read_its_registry(bool setUp, bool right, bool missing)
+    {
+        _store.GasLevelRegistriesAsync(Arg.Any<CancellationToken>()).Returns(
+            setUp ? new Dictionary<DatasetGasLevel, string> { [DatasetGasLevel.Flow] = "PIPES" } : new Dictionary<DatasetGasLevel, string>());
+        _store.RegistryIdsAsync(Arg.Any<IReadOnlyCollection<string>>(), Arg.Any<CancellationToken>())
+            .Returns(call => call.Arg<IReadOnlyCollection<string>>().Where(c => c == "PIPES").ToDictionary(c => c, _ => 77));
+        _views.DescribeJoinAsync(ReportDatasetJoinKind.Registry, "PIPES", null, Arg.Any<CancellationToken>()).Returns(
+            new DatasetSourceSchema("reg_PIPES", Exists: true, [new DatasetSourceColumn("Number", "nvarchar", ReportDatasetColumnKind.Text, false, false)]));
+        var spec = Spec("TYPE_A");
+        spec = spec with
+        {
+            Sources =
+            [
+                spec.Sources[0] with
+                {
+                    Shape = ReportDatasetSourceShape.GasComposition,
+                    Base = new DatasetBaseSpec(GasLevel: DatasetGasLevel.Flow, Drafts: DatasetRowsAnswer.LeaveOut, NotInForce: DatasetRowsAnswer.Show),
+                },
+            ],
+        };
+
+        var found = await new ReportDatasetChecker(_store, _views, new ReportDatasetLimits())
+            .CheckAsync(spec, null, Profile(right ? "right" : "none"), CancellationToken.None);
+
+        Assert.Equal(missing, found.Any(d => d.MessageKey == "rds.check.gasMissing"));
+        await _views.Received(missing ? 0 : 1).DescribeJoinAsync(ReportDatasetJoinKind.Registry, "PIPES", null, Arg.Any<CancellationToken>());
+    }
+
+    [Theory]
+    [InlineData(ReportDatasetSourceShape.Permit)]
+    [InlineData(ReportDatasetSourceShape.PermitTable)]
+    [InlineData(ReportDatasetSourceShape.Registry)]
+    [InlineData(ReportDatasetSourceShape.GasComposition)]
+    public async Task Every_start_can_be_read(ReportDatasetSourceShape shape)
     {
         var start = shape switch
         {
@@ -261,7 +345,7 @@ public sealed class ReportDatasetPermitSourceTests
 
         var found = await new ReportDatasetChecker(_store, _views, new ReportDatasetLimits()).CheckAsync(spec, null, Profile("right"), CancellationToken.None);
 
-        Assert.Equal(refused, found.Any(d => d.MessageKey == "rds.check.baseNotBuilt"));
+        Assert.DoesNotContain(found, d => d.MessageKey == "rds.check.baseNotBuilt");
     }
 
     /// <summary>The numbers are kept in the database and read by the SQL of the view: a name may change, a number may not.</summary>

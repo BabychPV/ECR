@@ -2,7 +2,18 @@ import { useQuery, type UseQueryResult } from '@tanstack/react-query';
 import { apiFetch, apiFetchResponse } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
-import type { DatasetCalcSubject, DatasetJoinKind, DatasetJoinSpec, DatasetSourceSchema, DatasetSpec, SourceRef } from './draftModel';
+import { sourceRefOf } from './draftModel';
+import type { DatasetGasLevel } from './sourceBase';
+import type {
+  DatasetCalcSubject,
+  DatasetJoinKind,
+  DatasetJoinSpec,
+  DatasetSourceSchema,
+  DatasetSourceShape,
+  DatasetSourceSpec,
+  DatasetSpec,
+  SourceRef,
+} from './draftModel';
 
 /** A row of the report datasets list. */
 export type ReportDatasetListItem = components['schemas']['ReportDatasetListItem'];
@@ -225,6 +236,59 @@ export function fetchOutOfRangeRows(datasetId: number): Promise<DatasetOutOfRang
   return apiFetch<DatasetOutOfRangeRows[]>(`/api/v1/report-datasets/${String(datasetId)}/out-of-range-rows`);
 }
 
+/** The reference view a source with a base (F399) starts from: the same view a join reads. */
+const BASE_VIEW: Partial<Record<DatasetSourceShape, DatasetJoinKind>> = {
+  Permit: 'PermitHeader',
+  PermitTable: 'PermitTable',
+  Registry: 'Registry',
+};
+
+/**
+ * Columns a source of the description gives: of its table or flow, and of a source that starts from a permit or a registry - of
+ * that reference view. Nothing is asked while it is not said what the source starts from.
+ */
+export function sourceSchemaQuery(
+  source: DatasetSourceSpec,
+): { queryKey: readonly unknown[]; queryFn: () => Promise<DatasetSourceSchema>; enabled: boolean } {
+  const kind = BASE_VIEW[source.shape];
+  if (kind === undefined) {
+    return source.shape === 'GasComposition' ? gasColumnsQuery(source.base?.gasLevel ?? null) : { ...sourceColumnsQuery(sourceRefOf(source)), enabled: true };
+  }
+
+  const code = ((kind === 'Registry' ? source.base?.registry : source.base?.permitType) ?? '').trim();
+  const table = kind === 'PermitTable' ? (source.base?.table ?? '').trim() : null;
+  return {
+    queryKey: queryKeys.reportDatasets.joinColumns(kind, code, table),
+    queryFn: () => fetchJoinColumns(kind, code, table),
+    enabled: code.length > 0 && table !== '',
+  };
+}
+
+/** Columns of a level of the gas composition; the server knows which registry has the role of the level. */
+function gasColumnsQuery(level: DatasetGasLevel | null): ReturnType<typeof sourceSchemaQuery> {
+  return {
+    queryKey: queryKeys.reportDatasets.sourceColumns('', '', level ?? '', 'GasComposition'),
+    queryFn: () =>
+      apiFetch<DatasetSourceSchema>(
+        `/api/v1/report-datasets/source-columns?${new URLSearchParams({ shape: 'GasComposition', gasLevel: level ?? '' }).toString()}`,
+      ),
+    enabled: level !== null,
+  };
+}
+
+function fetchJoinColumns(kind: DatasetJoinKind | null, code: string, table: string | null): Promise<DatasetSourceSchema> {
+  const query = new URLSearchParams({ code });
+  if (kind !== null) {
+    query.set('kind', kind);
+  }
+
+  if (table !== null && table.length > 0) {
+    query.set('table', table);
+  }
+
+  return apiFetch<DatasetSourceSchema>(`/api/v1/report-datasets/join-columns?${query.toString()}`);
+}
+
 /**
  * Target columns of a described join. «Another document table» is the stable table view of the SAME template, so its
  * columns are returned by the source columns request; the other kinds — `join-columns`. Without a complete target the request does not go.
@@ -245,16 +309,7 @@ export function useJoinTargetColumns(join: DatasetJoinSpec | undefined, template
         return fetchSourceColumns({ templateCode, sheetCode: sheet, tableCode: siblingTable, shape: 'Wide' });
       }
 
-      const query = new URLSearchParams({ code });
-      if (kind !== null) {
-        query.set('kind', kind);
-      }
-
-      if (table !== null && table.length > 0) {
-        query.set('table', table);
-      }
-
-      return apiFetch<DatasetSourceSchema>(`/api/v1/report-datasets/join-columns?${query.toString()}`);
+      return fetchJoinColumns(kind, code, table);
     },
     enabled:
       join !== undefined &&
@@ -277,18 +332,7 @@ export function useJoinColumns(kind: DatasetJoinKind | null, code: string, table
   const tableText = table === null ? null : table.trim();
   return useQuery({
     queryKey: queryKeys.reportDatasets.joinColumns(kind, codeText, tableText),
-    queryFn: () => {
-      const query = new URLSearchParams({ code: codeText });
-      if (kind !== null) {
-        query.set('kind', kind);
-      }
-
-      if (tableText !== null && tableText.length > 0) {
-        query.set('table', tableText);
-      }
-
-      return apiFetch<DatasetSourceSchema>(`/api/v1/report-datasets/join-columns?${query.toString()}`);
-    },
+    queryFn: () => fetchJoinColumns(kind, codeText, tableText),
     enabled: codeText.length > 0 && (kind !== 'PermitTable' || (tableText !== null && tableText.length > 0)),
     retry: false,
   });

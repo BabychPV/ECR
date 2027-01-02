@@ -8539,7 +8539,8 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   `datetime2(3)`, 3 так/ні `bit`, 4 ключ `bigint`), `cfg.ReportDatasetSource` (шаблон, аркуш, таблиця, форма 0 широка /
   1 «місяць — рядок», межі `FromYearMonth`/`ToYearMonth` у форматі `yyyymm`, перелік версій, відбір рядків; F399: форми 4 permit,
   5 table of a permit, 6 registry, 7 gas composition have no template table, `BaseJson` keeps the codes, the answers about drafts and validity and
-  the form of time; without a month they take no month bounds),
+  the form of time; without a month they take no month bounds; a level of the gas composition is the registry with its role, `rpt.fn_GasLevelRegistry`,
+  and `GET …/source-columns?shape=GasComposition&gasLevel=` gives its columns),
   `cfg.ReportDatasetMap` (вид: 0 колонка, 1 стала, 2 порожньо, 3 перша непорожня, 4 службове значення). Опублікована й
   замінена редакції незмінні: тригери `TR_ReportDataset{Revision,Column,Source,Map}_Immutable`, помилка 50433.
 - **Вʼюха** — `UNION ALL` гілок, по одній на джерело; гілка читає стабільну вʼюху таблиці (`rpt.v_<Шаблон>_<Аркуш>_<Таблиця>`

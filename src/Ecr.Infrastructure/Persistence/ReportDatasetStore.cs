@@ -1,5 +1,6 @@
 using System.Text.Json;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries.Flert;
 using Ecr.Application.ReportDatasets;
 using Ecr.Domain.Entities.ReportDatasets;
 using Ecr.Domain.Enums;
@@ -560,6 +561,14 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
     /// Форма відбору рядків і приєднань у базі — та, яку читає генератор: <c>[{"column":…,"op":…,"values":[…]}]</c> і
     /// <c>[{"alias":…,"kind":0,"target":{…},"keys":[{"source":…,"target":…,"from":…}]}]</c> (вид — числом).
     /// </summary>
+    /// <summary>The same pairs as <c>rpt.fn_GasLevelRegistry</c>, which reads the level of a stored source.</summary>
+    internal static readonly Dictionary<string, DatasetGasLevel> GasLevelRoles = new(StringComparer.Ordinal)
+    {
+        [FlertCompositionSchema.StreamRole] = DatasetGasLevel.Flow,
+        [FlertCompositionSchema.CaseRole] = DatasetGasLevel.Variant,
+        [FlertCompositionSchema.CompositionRole] = DatasetGasLevel.Component,
+    };
+
     private static readonly JsonSerializerOptions FilterJson = new(JsonSerializerDefaults.Web);
 
     private void AddChildren(int revisionId, ReportDatasetSpec spec)
@@ -649,6 +658,14 @@ public sealed class ReportDatasetStore(EcrDbContext db) : IReportDatasetStore
         return await db.PermitTypeDefs.AsNoTracking().Where(t => wanted.Contains(t.Code))
             .Join(db.PermitTypeTables.AsNoTracking(), t => t.Id, x => x.PermitTypeDefId, (t, x) => new DatasetPermitTableRegistry(t.Code, x.Code, x.RegistryDefId))
             .ToListAsync(ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task<IReadOnlyDictionary<DatasetGasLevel, string>> GasLevelRegistriesAsync(CancellationToken ct)
+    {
+        var found = await db.RegistryDefs.AsNoTracking().Where(r => GasLevelRoles.Keys.Contains(r.SystemRole!)).Select(r => new { r.SystemRole, r.Code })
+            .ToListAsync(ct).ConfigureAwait(false);
+        return found.ToDictionary(r => GasLevelRoles[r.SystemRole!], r => r.Code);
     }
 
     /// <inheritdoc />

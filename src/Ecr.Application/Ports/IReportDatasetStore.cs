@@ -188,6 +188,10 @@ public interface IReportDatasetStore
     /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<DatasetPermitTableRegistry>> PermitTableRegistriesAsync(IReadOnlyCollection<string> permitTypes, CancellationToken ct);
 
+    /// <summary>F448: the registry of each level of the gas composition, by its role; a level without one is not in the answer.</summary>
+    /// <param name="ct">Cancellation.</param>
+    public Task<IReadOnlyDictionary<DatasetGasLevel, string>> GasLevelRegistriesAsync(CancellationToken ct);
+
     /// <summary>F399: ids of registries by code; unknown codes are not in the answer.</summary>
     /// <param name="codes">Codes of registries.</param>
     /// <param name="ct">Cancellation.</param>

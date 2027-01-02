@@ -187,7 +187,8 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
     public async Task<IReadOnlyList<DatasetDiagnostic>> CheckAsync(ReportDatasetSpec spec, int? datasetId, AccessProfile profile, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(spec);
-        var notKnown = await UnknownTargetsAsync(store, spec, profile, ct).ConfigureAwait(false);
+        var gasLevels = await GasLevelsAsync(store, spec, ct).ConfigureAwait(false);
+        var notKnown = await UnknownTargetsAsync(store, spec, profile, gasLevels, ct).ConfigureAwait(false);
 
         var schemas = new Dictionary<int, DatasetSourceSchema>();
         var known = new Dictionary<(string, string, string, ReportDatasetSourceShape), DatasetSourceSchema>();
@@ -257,12 +258,12 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
                 continue;
             }
 
-            // F399: a permit is read from the same view as a join by its type.
-            if (s.Shape == ReportDatasetSourceShape.Permit && !string.IsNullOrWhiteSpace(s.Base?.PermitType))
+            // F399: a permit, its table and a registry are read from the same view as a join by their codes.
+            if (ReportDatasetBaseRules.ViewOf(s, gasLevels) is { } start)
             {
                 schemas[i + 1] = notKnown.Contains((i + 1, null))
                     ? new DatasetSourceSchema(string.Empty, Exists: false, [])
-                    : await Cached(ReportDatasetJoinKind.PermitHeader, s.Base.PermitType.Trim(), null).ConfigureAwait(false);
+                    : await Cached(start.Kind, start.Code, start.Table).ConfigureAwait(false);
             }
 
             // Потік розрахунку не має шапки документа й інших таблиць шаблону — лише дозвіл і реєстри (про решту скаже перевірка).
@@ -317,7 +318,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
 
         var published = datasetId is { } id ? await store.GetPublishedAsync(id, ct).ConfigureAwait(false) : null;
         var found = ReportDatasetValidator.Validate(spec, published?.Spec, schemas, Limits, joinSchemas, calcSubjects, shadows);
-        return [.. found, .. NotBuilt(spec)];
+        return found;
 
         async Task<DatasetSourceSchema> Cached(ReportDatasetJoinKind? kind, string code, string? table)
         {
@@ -331,27 +332,34 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
         }
     }
 
-    /// <summary>F399: the sources whose rows this version cannot read yet, so the dataset can be neither published nor previewed.</summary>
-    private static IEnumerable<DatasetDiagnostic> NotBuilt(ReportDatasetSpec spec)
-        => (spec.Sources ?? []).Select((s, i) => (Source: s, Ordinal: i + 1))
-            .Where(x => ReportDatasetBaseRules.IsBase(x.Source) && x.Source.Shape != ReportDatasetSourceShape.Permit)
-            .Select(x => ReportDatasetBaseRules.NotBuilt(x.Ordinal));
+    /// <summary>The registries of the levels of the gas composition, asked for only when a source starts from one.</summary>
+    private static async Task<IReadOnlyDictionary<DatasetGasLevel, string>> GasLevelsAsync(IReportDatasetStore store, ReportDatasetSpec spec, CancellationToken ct)
+        => ReportDatasetBaseRules.AsksGas(spec)
+            ? await store.GasLevelRegistriesAsync(ct).ConfigureAwait(false)
+            : new Dictionary<DatasetGasLevel, string>();
 
     /// <summary>
     /// What a source starts from or joins that is not known to this reader (<c>null</c> - the base itself, otherwise the alias of the join): the rule of the
     /// registries it is kept in. The joined types are checked like the base; the tables of the source's own template are not asked for here.
     /// </summary>
     private static async Task<HashSet<(int Ordinal, string? Alias)>> UnknownTargetsAsync(
-        IReportDatasetStore store, ReportDatasetSpec spec, AccessProfile profile, CancellationToken ct)
+        IReportDatasetStore store, ReportDatasetSpec spec, AccessProfile profile, IReadOnlyDictionary<DatasetGasLevel, string> gasLevels, CancellationToken ct)
     {
         var types = new List<(int Ordinal, string? Alias, string Type, string? Table)>();
         var registries = new List<(int Ordinal, string? Alias, string Code)>();
         var refused = new List<(int Ordinal, string? Alias)>();
         foreach (var (source, ordinal) in (spec.Sources ?? []).Select((s, i) => (s, i + 1)))
         {
-            if (source.Shape == ReportDatasetSourceShape.Permit && !string.IsNullOrWhiteSpace(source.Base?.PermitType))
+            if (ReportDatasetBaseRules.ViewOf(source, gasLevels) is { } start)
             {
-                types.Add((ordinal, null, source.Base.PermitType.Trim(), null));
+                if (start.Kind == ReportDatasetJoinKind.Registry)
+                {
+                    registries.Add((ordinal, null, start.Code));
+                }
+                else
+                {
+                    types.Add((ordinal, null, start.Code, start.Table));
+                }
             }
 
             // A join is read only when it is known: one that names nothing to ask about, or is of a kind these rows cannot have, is refused.
@@ -405,7 +413,8 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
     /// <summary>Refuses to read rows when a source starts from or joins what is not known to this reader, in the words of the check.</summary>
     internal static async Task RequireTargetsAsync(IReportDatasetStore store, ReportDatasetSpec spec, AccessProfile profile, CancellationToken ct)
     {
-        var unknown = await UnknownTargetsAsync(store, spec, profile, ct).ConfigureAwait(false);
+        var gasLevels = await GasLevelsAsync(store, spec, ct).ConfigureAwait(false);
+        var unknown = await UnknownTargetsAsync(store, spec, profile, gasLevels, ct).ConfigureAwait(false);
         if (unknown.Count > 0)
         {
             throw Invalid(
@@ -424,17 +433,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
         var join = new DatasetJoinSpec("j", kind, new DatasetJoinTarget(PermitType: code, Table: table, Registry: code), []);
         var source = new DatasetSourceSpec(null, string.Empty, string.Empty, string.Empty, ReportDatasetSourceShape.Wide, null, null, null, null, null, null!, [join]);
         var spec = new ReportDatasetSpec(ReportDatasetSpec.CurrentSchema, string.Empty, new Dictionary<string, string>(), null, null, [], [source]);
-        return (await UnknownTargetsAsync(store, spec, profile, ct).ConfigureAwait(false)).Count == 0;
-    }
-
-    /// <summary>Refuses to read the rows of a description with such a source.</summary>
-    internal static void RequireBuilt(ReportDatasetSpec spec)
-    {
-        var refused = NotBuilt(spec).ToList();
-        if (refused.Count > 0)
-        {
-            throw Invalid(refused);
-        }
+        return (await UnknownTargetsAsync(store, spec, profile, new Dictionary<DatasetGasLevel, string>(), ct).ConfigureAwait(false)).Count == 0;
     }
 
     /// <summary>Refuses to describe the columns of a source with a base: the request has no code of a permit type; a join by that type gives them.</summary>
@@ -547,11 +546,22 @@ public sealed class ReportDatasetQueries(
     /// <summary>
     /// Колонки стабільної вʼюхи таблиці — для вибору в редакторі; для «зовнішнього розрахунку» — вʼюхи потоку
     /// <c>rpt.cs_&lt;Код&gt;</c> (<paramref name="calcSubjectCode"/>). Лише метадані, даних не читає.
+    /// For a source of the gas composition - of its level (<paramref name="gasLevel"/>).
     /// </summary>
     public async Task<DatasetSourceSchema> DescribeSourceAsync(
-        string? templateCode, string? sheetCode, string? tableCode, ReportDatasetSourceShape shape, CancellationToken ct, string? calcSubjectCode = null)
+        string? templateCode, string? sheetCode, string? tableCode, ReportDatasetSourceShape shape, CancellationToken ct, string? calcSubjectCode = null,
+        DatasetGasLevel? gasLevel = null)
     {
         await PermissionCheck.RequireAsync(access, currentUser, Permission, ct).ConfigureAwait(false);
+        if (shape == ReportDatasetSourceShape.GasComposition && gasLevel is { } level)
+        {
+            // A level is the registry with its role, so its columns and its right are those of the registry.
+            var levels = await store.GasLevelRegistriesAsync(ct).ConfigureAwait(false);
+            return levels.TryGetValue(level, out var registry)
+                ? await DescribeJoinAsync(ReportDatasetJoinKind.Registry, registry, null, ct).ConfigureAwait(false)
+                : new DatasetSourceSchema(string.Empty, Exists: false, []);
+        }
+
         ReportDatasetChecker.RequireBuilt(shape);
         if (shape == ReportDatasetSourceShape.CalcSubject)
         {
@@ -648,7 +658,6 @@ public sealed class ReportDatasetQueries(
             ]);
         }
 
-        ReportDatasetChecker.RequireBuilt(revision.Spec);
         await ReportDatasetChecker.RequireTargetsAsync(store, revision.Spec, profile, ct).ConfigureAwait(false);
         return await views.CheckJoinAsync(revision.RevisionId, revision.RowVersion, request.SourceOrdinal, request.Alias, ct).ConfigureAwait(false);
     }
@@ -982,6 +991,14 @@ public sealed class PublishReportDatasetHandler(
             throw ReportDatasetChecker.Invalid(diagnostics);
         }
 
+        // F442: a draft that says what the revision in force says makes no new revision; the view is made anew if it is not there.
+        var inForce = await store.GetPublishedAsync(datasetId, ct).ConfigureAwait(false);
+        if (inForce is not null && inForce.Spec.SaysTheSameAs(draft.Spec))
+        {
+            var kept = await GenerateAsync(datasetId, draft.Spec.Code, ct).ConfigureAwait(false);
+            return Answer(inForce.Revision, kept, diagnostics);
+        }
+
         var now = clock.UtcNow;
         var published = await store.PublishDraftAsync(datasetId, rowVersion, profile.UserId, request.Reason.Trim(), now, ct).ConfigureAwait(false);
         if (published is null)
@@ -1009,18 +1026,19 @@ public sealed class PublishReportDatasetHandler(
         // Вʼюха — одразу: публікація без вʼюхи нічого не міняє для звіту. Не вдалося (читачі тримають вʼюху, джерело
         // зникло між перевіркою і генерацією) — редакція лишається опублікованою, вʼюха попередньою, причина у відповіді;
         // повторить фонова генерація.
-        var generated = await views.GenerateAsync(datasetId, ct).ConfigureAwait(false);
-        var view = generated.Count > 0
-            ? generated[0]
-            : new DatasetViewResult(ReportDatasetValidator.ViewName(draft.Spec.Code), "Kept", "the generator returned nothing");
-
-        return new ReportDatasetPublishedDto(
-            published.Revision,
-            view.ViewName,
-            view.Action,
-            view.Warning,
-            [.. diagnostics.Where(d => d.Level != DatasetDiagnosticLevel.Error)]);
+        return Answer(published.Revision, await GenerateAsync(datasetId, draft.Spec.Code, ct).ConfigureAwait(false), diagnostics);
     }
+
+    private async Task<DatasetViewResult> GenerateAsync(int datasetId, string code, CancellationToken ct)
+    {
+        var generated = await views.GenerateAsync(datasetId, ct).ConfigureAwait(false);
+        return generated.Count > 0
+            ? generated[0]
+            : new DatasetViewResult(ReportDatasetValidator.ViewName(code), "Kept", "the generator returned nothing");
+    }
+
+    private static ReportDatasetPublishedDto Answer(int revision, DatasetViewResult view, IReadOnlyList<DatasetDiagnostic> diagnostics)
+        => new(revision, view.ViewName, view.Action, view.Warning, [.. diagnostics.Where(d => d.Level != DatasetDiagnosticLevel.Error)]);
 
     /// <summary>What the journal keeps of a publication; the numbers of the sources that show drafts or rows not in force only when there are such.</summary>
     private static string WhatIsPublished(ReportDatasetSpec spec, int revision)
@@ -1077,7 +1095,6 @@ public sealed class PreviewReportDatasetHandler(
             ?? await store.GetPublishedAsync(datasetId, ct).ConfigureAwait(false)
             ?? throw ReportDatasetChecker.NotFound(datasetId);
 
-        ReportDatasetChecker.RequireBuilt(revision.Spec);
         await ReportDatasetChecker.RequireTargetsAsync(store, revision.Spec, profile, ct).ConfigureAwait(false);
 
         // Before the rows: a rebuild that ends in between is told once too often, not once too few.

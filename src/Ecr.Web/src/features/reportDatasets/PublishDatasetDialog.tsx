@@ -7,7 +7,7 @@ import { showApiError } from '@/shared/ui/notify';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
 import { DatasetConflictCode, DatasetInvalidCode, publishDatasetDraft, validateDatasetDraft, type DatasetDiagnostic, type ReportDatasetPublished } from './api';
 import { diagnosticPlace, diagnosticText } from './diagnosticText';
-import { contractDiff, type ContractDiff, type DatasetSpec } from './draftModel';
+import { contractDiff, sameSpec, type ContractDiff, type DatasetSpec } from './draftModel';
 
 /** Whether the draft changes what the report author sees (the composition, types or order of columns). */
 export function contractChanged(diff: ContractDiff): boolean {
@@ -54,6 +54,7 @@ export function PublishDatasetDialog({
   const [rejected, setRejected] = useState<DatasetDiagnostic[]>([]);
   const [conflict, setConflict] = useState(false);
   const diff = contractDiff(published, draft);
+  const nothingNew = published !== null && sameSpec(published, draft);
 
   const publish = useMutation({
     mutationFn: () => publishDatasetDraft(datasetId, rowVersion, reason.trim()),
@@ -100,6 +101,10 @@ export function PublishDatasetDialog({
           </Title>
           {published === null ? (
             <Text size="sm">{t('reportDatasets.publish.first', { columns: draft.columns.length, sources: draft.sources.length })}</Text>
+          ) : nothingNew ? (
+            <Text size="sm" data-publish-nothing="">
+              {t('reportDatasets.publish.nothing')}
+            </Text>
           ) : !contractChanged(diff) && diff.sourcesBefore === diff.sourcesAfter ? (
             <Text size="sm">{t('reportDatasets.publish.sameContract')}</Text>
           ) : (
@@ -191,8 +196,8 @@ export function PublishDatasetDialog({
             {t('common.cancel')}
           </Button>
           <Button
-            disabled={reason.trim().length === 0 || conflict || blocked || unverified}
-            title={blocked ? t('reportDatasets.publish.blocked') : undefined}
+            disabled={reason.trim().length === 0 || conflict || blocked || unverified || nothingNew}
+            title={blocked ? t('reportDatasets.publish.blocked') : nothingNew ? t('reportDatasets.publish.nothing') : undefined}
             loading={publishLoading}
             onClick={() => {
               if (!opened || publish.isPending) {
