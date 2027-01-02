@@ -236,6 +236,7 @@ public sealed class CrossPeriodFanOut(
         var sources = new ReaderSources(source, [.. instances.Select(t => t.TemplateVersionId).Distinct()], [.. changed], [.. inputChanged ?? []]);
 
         IReadOnlyList<(int Sequence, int TemplateVersionId)>? months = null;
+        IReadOnlyCollection<int> neverOpened = [];
         foreach (var versionId in sources.Versions)
         {
             await AddReadersOfVersionAsync(versionId).ConfigureAwait(false);
@@ -247,7 +248,11 @@ public sealed class CrossPeriodFanOut(
             && (months is not null
                 || !await IsYearOnAsync(documentId, source, sources.Versions, shared?.YearVersions ?? yearVersions, ct).ConfigureAwait(false)))
         {
-            months ??= await MonthVersionsAsync(shared, documentId, source.Year, ct).ConfigureAwait(false);
+            if (months is null)
+            {
+                (months, neverOpened) = await MonthVersionsAsync(shared, documentId, source.Year, ct).ConfigureAwait(false);
+            }
+
             foreach (var versionId in months.Select(m => m.TemplateVersionId).Distinct().Except(sources.Versions).ToList())
             {
                 await AddReadersOfVersionAsync(versionId).ConfigureAwait(false);
@@ -262,11 +267,23 @@ public sealed class CrossPeriodFanOut(
                 return;
             }
 
-            months ??= await MonthVersionsAsync(shared, documentId, source.Year, ct).ConfigureAwait(false);
+            if (months is null)
+            {
+                (months, neverOpened) = await MonthVersionsAsync(shared, documentId, source.Year, ct).ConfigureAwait(false);
+            }
+
             var existing = months
                 .Where(m => sources.Versions.Contains(versionId) || m.TemplateVersionId == versionId)
                 .Select(m => m.Sequence)
                 .ToHashSet();
+
+            // F441: the tables of a month are created when somebody opens it. A month nobody has opened reads the change too; left out here, it stayed
+            // empty, without a mark, until a person recalculated it on its own page.
+            if (metadata is not null && sources.Versions.Contains(versionId))
+            {
+                existing.UnionWith(neverOpened);
+            }
+
             readers.UnionWith(CrossPeriodReaders.ReaderSequences(read.Dependencies, read.Relevant, read.Routed, source.Sequence, existing));
             foreach (var (_, writer) in read.Summed)
             {
@@ -276,7 +293,8 @@ public sealed class CrossPeriodFanOut(
 
         foreach (var reader in readers)
         {
-            if (onlyEarlierReaders && reader > source.Sequence)
+            // The run of a year calculates its later months itself, but only those that have tables: F441.
+            if (onlyEarlierReaders && reader > source.Sequence && !neverOpened.Contains(reader))
             {
                 continue;
             }
@@ -303,6 +321,20 @@ public sealed class CrossPeriodFanOut(
                     is { AwaitingOpen: true })
             {
                 continue;
+            }
+
+            if (metadata is not null && neverOpened.Contains(reader))
+            {
+                // Its tables will be those of the month of the change. Nothing to calculate there - nothing is created.
+                if (await SourcesWithWorkAsync(documentId, readerKey, sources, shared, ct, instances).ConfigureAwait(false) is null)
+                {
+                    continue;
+                }
+
+                await Ecr.Application.Documents.SheetNameRecalculation
+                    .OpenMonthAsync(rowStore, metadata, jobs, documentId, readerKey, userId: null, ct, calculatedByCaller: true)
+                    .ConfigureAwait(false);
+                shared?.ForgetMonth(documentId, readerKey);
             }
 
             // L1: не ставимо задачу, яка б повернулася з `written = 0` (порожні цілі в періоді-читачі).
@@ -342,7 +374,8 @@ public sealed class CrossPeriodFanOut(
         PeriodKey reader,
         ReaderSources changed,
         RecalculationSharedLoad? shared,
-        CancellationToken ct)
+        CancellationToken ct,
+        IReadOnlyList<TableInstanceRef>? expected = null)
     {
         if (metadata is null)
         {
@@ -352,7 +385,7 @@ public sealed class CrossPeriodFanOut(
 
         var found = new List<CrossPeriodSource>();
         var hasWork = false;
-        var instances = await InstancesAsync(shared, documentId, reader, ct).ConfigureAwait(false);
+        var instances = expected ?? await InstancesAsync(shared, documentId, reader, ct).ConfigureAwait(false);
         foreach (var group in instances.GroupBy(i => i.TemplateVersionId))
         {
             var snapshot = await metadata.GetAsync(group.Key, ct).ConfigureAwait(false);
@@ -689,21 +722,23 @@ public sealed class CrossPeriodFanOut(
     /// <summary>
     /// The months of the year with tables of the document, each with the versions it stands on: one command, kept for the pass.
     /// </summary>
-    private async Task<IReadOnlyList<(int Sequence, int TemplateVersionId)>> MonthVersionsAsync(
+    private async Task<(IReadOnlyList<(int Sequence, int TemplateVersionId)> Months, IReadOnlyCollection<int> NeverOpened)> MonthVersionsAsync(
         RecalculationSharedLoad? shared, long documentId, int year, CancellationToken ct)
     {
         if (shared?.MonthVersions.TryGetValue((documentId, year), out var known) == true)
         {
-            return known;
+            return (known, shared.NeverOpened[(documentId, year)]);
         }
 
-        var rows = await MonthsOfDocument.ReadAsync(db, documentId, year, ct).ConfigureAwait(false);
+        var (rows, missing) = await MonthsOfDocument.ReadCalendarAsync(db, documentId, year, ct).ConfigureAwait(false);
         IReadOnlyList<(int Sequence, int TemplateVersionId)> months = [.. rows.Select(r => (r.PeriodKey % 100, r.TemplateVersionId))];
+        IReadOnlyCollection<int> neverOpened = [.. missing.Select(key => key % 100)];
         if (shared is not null)
         {
             shared.MonthVersions[(documentId, year)] = months;
+            shared.NeverOpened[(documentId, year)] = neverOpened;
         }
 
-        return months;
+        return (months, neverOpened);
     }
 }
