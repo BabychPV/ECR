@@ -1,4 +1,5 @@
 // tests/Ecr.Infrastructure.Tests/Persistence/GasCompositionMoveTests.cs
+using Ecr.Application.Registries;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.Dictionaries;
 using Ecr.Domain.Enums;
@@ -108,6 +109,68 @@ public sealed class GasCompositionMoveTests : IAsyncLifetime
         Assert.Contains(": LONELY, TWIN1, TWIN2", refused.Message, StringComparison.Ordinal);
         await using var read = _sql.CreateContext();
         Assert.False(await read.GasStreams.AnyAsync());
+    }
+
+    /// <summary>
+    /// A calculation reads the same from the new tables as it did from the registries, then only the new tables; a moment before the move keeps what it had.
+    /// Mutation: read the registries after the move - the changed share isn't seen; drop the lower bound of the moment - the past is empty.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_calculation_reads_the_same_after_the_move_and_the_past_stays()
+    {
+        long first;
+        await using (var db = _sql.CreateContext())
+        {
+            var methane = await EntryAsync(db, _components, "P1");
+            var north = await EntryAsync(db, _streams, "A41", null, null, ("LEGACY_ID", 41), ("NAME", "North"), ("IS_ONSHORE", true), ("NUMBER", "N-1"));
+            first = await EntryAsync(db, _cases, "V1", new DateOnly(2026, 1, 1), new DateOnly(2026, 7, 1), ("STREAM", north), ("CASE_NAME", "Design"), ("T_C", 15.5m), ("NO_COMPOSITION", false));
+            await EntryAsync(db, _cases, "V2", new DateOnly(2026, 7, 1), null, ("STREAM", north), ("CASE_NAME", "Design"), ("NO_COMPOSITION", true));
+            await EntryAsync(db, _rows, "V1_P1", null, null, ("CASE", first), ("COMPONENT", methane), ("MOL_PCT", 12.3456789012345678m));
+        }
+
+        var before = await ReadAsync(null);
+        var moment = await ServerTimeAsync();
+        await MoveAsync();
+
+        Assert.Equal(14, before.Count);
+        Assert.Equal(before, await ReadAsync(null));
+
+        await using (var db = _sql.CreateContext())
+        {
+            await db.GasCompositionValues.Where(v => v.VersionId == first).ExecuteUpdateAsync(s => s.SetProperty(v => v.MolPct, 50m));
+        }
+
+        Assert.Contains(await ReadAsync(null), line => line.Contains("MOL_PCT=50", StringComparison.Ordinal));
+        Assert.Equal(before, await ReadAsync(moment));
+    }
+
+    /// <summary>What a calculation gets of the gas composition, without the ids of the shares: nothing stores them.</summary>
+    private async Task<List<string>> ReadAsync(DateTime? asOf)
+    {
+        await using var db = _sql.CreateContext();
+        int[] ids = [_streams.Id, _cases.Id, _rows.Id];
+        var source = (RegistrySnapshotSource)await new RegistrySnapshotLoader(db).LoadSourceAsync(ids, asOf, CancellationToken.None);
+        var fields = source.Registries.SelectMany(r => r.Fields).ToDictionary(f => f.Id, f => f.Code);
+        var values = source.Values.ToLookup(v => v.EntryId);
+        return
+        [
+            .. from e in source.Entries
+               let id = e.RegistryDefId == _rows.Id ? 0 : e.Id
+               let head = FormattableString.Invariant($"{e.RegistryDefId}/{id}/{e.Code}/{e.ValidFrom:yyyy-MM-dd}/{e.ValidTo:yyyy-MM-dd}/{e.IsActive}")
+               from text in values[e.Id]
+                   .Where(v => v.Numeric is not null || v.Text is not null || v.Bool is not null || v.RefEntryId is not null)
+                   .Select(v => FormattableString.Invariant($"{head} {fields[v.FieldDefId]}={v.Numeric:0.################}{v.Text}{v.Bool}{v.RefEntryId}"))
+               orderby text
+               select text,
+        ];
+    }
+
+    private async Task<DateTime> ServerTimeAsync()
+    {
+        await using var db = _sql.CreateContext();
+        return (await db.Database.SqlQueryRaw<DateTime>("SELECT SYSUTCDATETIME() AS Value").ToListAsync())[0];
     }
 
     private async Task MoveAsync()
