@@ -22,6 +22,12 @@ internal sealed class CommandsOfRequest : IDisposable
                 return false;
             }
 
+            // A setting of the system is read again when its copy is old: that depends on the clock, not on what the request asks for.
+            if (command.CommandText.Contains("sys_ecr.SystemSetting", StringComparison.Ordinal))
+            {
+                return false;
+            }
+
             _sent.Enqueue(command.CommandText);
             return true;
         });
