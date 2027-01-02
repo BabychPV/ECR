@@ -105,7 +105,7 @@ public sealed class RegistryUserNumbersTests
     [Fact]
     public async Task Синк_через_writer_під_ru_лишається_інваріантним()
     {
-        var registries = Substitute.For<IRegistryStore>();
+        var registries = RegistryStoreDoubles.WithEntriesById();
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(5);
         user.Language.Returns("ru");

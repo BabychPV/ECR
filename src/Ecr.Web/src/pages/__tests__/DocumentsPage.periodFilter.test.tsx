@@ -170,7 +170,8 @@ describe('DocumentsPage: вибір року справді фільтрує (la
     'варіанти «Year» повні, поки календарі проєктів ще вантажаться (роки — з /documents/years)',
     async () => {
       mockFetch(true);
-      show('/');
+      // The year is given: without it the page opens the current one and adds it to the list.
+      show('/?year=2026');
 
       const year = await screen.findByRole('textbox', { name: '⟦documents.year⟧' }, { timeout: SlowEnvTimeout });
       fireEvent.click(year);

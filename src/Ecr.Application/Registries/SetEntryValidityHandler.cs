@@ -114,6 +114,21 @@ public sealed class SetEntryValidityHandler(
                 ct)
             .ConfigureAwait(false);
 
+        // F432: only the window is changed here, so an earlier actual end isn't moved without a word: the person clears or moves it first.
+        if (ActualEndRule.FieldOf(definition) is { } endField
+            && ActualEndRule.Of(endField, await registries.ListValuesAsync(entry.Id, ct).ConfigureAwait(false)) is { } actualEnd
+            && ActualEndRule.Limit(new ValidityWindow(from, to), actualEnd).ToExclusive != to)
+        {
+            throw new BusinessRuleException(
+                "ECR-REG-0422",
+                $"The record has the actual end {actualEnd:yyyy-MM-dd}, it can't be valid after it.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = "err.ECR-REG-0422.validAfterActualEnd",
+                    ["actualEnd"] = actualEnd.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture),
+                });
+        }
+
         // Порожнє вікно відхиляє сутність (ECR-REG-0422) — до будь-яких змін
         // у документах.
         entry.SetValidity(from, to);

@@ -227,7 +227,11 @@ public sealed partial class PermitUsageAfterMoveTests
             await CrowdAsync(foreign, permit, prefix + "a", 1_000);
             var few = await PagesOfQuestionsAsync(world);
             var history = await HistoryPagesAsync();
-            await CrowdAsync(foreign, permit, prefix + "b", 9_000);
+            for (var portion = 1; portion <= 3; portion++)
+            {
+                await CrowdAsync(foreign, permit, $"{prefix}b{portion}", 3_000);
+            }
+
             var many = await PagesOfQuestionsAsync(world);
 
             // The new records may fill pages of deleted ones, and pages are given back meanwhile: then the history looks as if it had not grown.
@@ -246,10 +250,13 @@ public sealed partial class PermitUsageAfterMoveTests
             await db.Database.ExecuteSqlAsync($"""
                 DELETE doc.CellPermitPart WHERE RegistryEntryId = {permit};
                 DELETE doc.PermitSegment WHERE RegistryEntryId = {permit};
+                CHECKPOINT;
                 DELETE r FROM doc.TableRow AS r JOIN doc.TableInstance AS i ON i.PeriodKey = r.PeriodKey AND i.Id = r.TableInstanceId
                   JOIN doc.Document AS d ON d.Id = i.DocumentId WHERE d.ProjectId = {foreign.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
+                CHECKPOINT;
                 DELETE i FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId
                  WHERE d.ProjectId = {foreign.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
+                CHECKPOINT;
                 DELETE doc.Document WHERE ProjectId = {foreign.ProjectId} AND BusinessKey LIKE {prefix + "%"};
                 """);
             await RemoveArchivedAsync(world);
@@ -276,17 +283,21 @@ public sealed partial class PermitUsageAfterMoveTests
               FROM doc.Document AS d
              CROSS JOIN (SELECT TOP ({count}) ROW_NUMBER() OVER (ORDER BY (SELECT NULL)) AS i FROM sys.all_columns AS a CROSS JOIN sys.all_columns AS b) AS n
              WHERE d.Id = {like.DocumentId};
+            CHECKPOINT;
             INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
             SELECT {like.PeriodKey.Value}, NEXT VALUE FOR doc.TableInstanceSeq, d.Id, {like.TableDefId}, SYSUTCDATETIME(), SYSUTCDATETIME()
               FROM doc.Document AS d WHERE d.ProjectId = {like.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
+            CHECKPOINT;
             INSERT INTO doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, ModifiedAt)
             SELECT i.PeriodKey, NEXT VALUE FOR doc.TableRowSeq, i.Id, CONCAT(N'R', n.n), n.n, SYSUTCDATETIME()
               FROM doc.TableInstance AS i JOIN doc.Document AS d ON d.Id = i.DocumentId AND d.ProjectId = {like.ProjectId} AND d.BusinessKey LIKE {prefix + "%"}
              CROSS JOIN (VALUES (1), (2), (3), (4), (5)) AS n(n)
              WHERE i.PeriodKey = {like.PeriodKey.Value};
+            CHECKPOINT;
             INSERT INTO doc.PermitSegment (DocumentId, TableDefId, RowKey, ColumnDefId, ValidFrom, RegistryEntryId, CreatedByUserId, CreatedAt)
             SELECT d.Id, {like.TableDefId}, N'R1', {like.ColumnDefIds[0]}, '20260101', {permit}, (SELECT MIN(u.Id) FROM sec.[User] AS u), SYSUTCDATETIME()
               FROM doc.Document AS d WHERE d.ProjectId = {like.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
+            CHECKPOINT;
             INSERT INTO doc.CellPermitPart (PeriodKey, DocumentId, TableDefId, RowKey, ColumnDefId, PartNo, RegistryEntryId, DayFrom, DayTo, ValueNumeric)
             SELECT {like.PeriodKey.Value}, d.Id, {like.TableDefId}, N'R1', {like.ColumnDefIds[0]}, 1, {permit}, '20260201', '20260212', 3
               FROM doc.Document AS d WHERE d.ProjectId = {like.ProjectId} AND d.BusinessKey LIKE {prefix + "%"};
