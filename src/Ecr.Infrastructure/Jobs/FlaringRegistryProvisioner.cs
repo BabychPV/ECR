@@ -126,10 +126,9 @@ public sealed class FlaringRegistryProvisioner(
     /// <summary>Заводить відсутні довідники факелів із рядками; наявні не чіпає.</summary>
     /// <param name="codes">Коди довідників факелів.</param>
     /// <param name="streamRegistryId">Довідник потоків складу (<c>STREAM</c>).</param>
-    /// <param name="caseRegistryId">Довідник кейсів складу (<c>STREAM_CASE</c>).</param>
     /// <param name="ct">Скасування.</param>
     public async Task<FlaringRegistryReport> EnsureAsync(
-        FlaringRegistryCodes codes, int streamRegistryId, int caseRegistryId, CancellationToken ct)
+        FlaringRegistryCodes codes, int streamRegistryId, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(codes);
         var userId = currentUser.UserId
@@ -159,7 +158,7 @@ public sealed class FlaringRegistryProvisioner(
             return new FlaringRegistryReport(created, rows, warnings);
         }
 
-        var streams = await StreamsAsync(streamRegistryId, ct).ConfigureAwait(false);
+        var streams = await StreamsAsync(ct).ConfigureAwait(false);
 
         var location = await flert.FindAsync(codes.Location, codes.Role(FlaringRegistryLock.LocationRole), ct).ConfigureAwait(false);
         if (location is null)
@@ -229,7 +228,7 @@ public sealed class FlaringRegistryProvisioner(
         if (await IsEmptyAsync(pin, ct).ConfigureAwait(false))
         {
             var def = pin;
-            var caseNames = await CaseNamesAsync(caseRegistryId, ct).ConfigureAwait(false);
+            var caseNames = await CaseNamesAsync(ct).ConfigureAwait(false);
             var sorOnly = (seed.SorOnlyColumns ?? []).ToHashSet(StringComparer.Ordinal);
             var writes = new List<RegistryEntryWrite>();
             foreach (var (column, train, streamId) in seed.Pins)
@@ -320,47 +319,22 @@ public sealed class FlaringRegistryProvisioner(
     private async Task<bool> IsEmptyAsync(RegistryDef def, CancellationToken ct)
         => !await db.RegistryEntries.AsNoTracking().AnyAsync(e => e.RegistryDefId == def.Id, ct).ConfigureAwait(false);
 
-    /// <summary>Id FLERT → запис <c>STREAM</c>.</summary>
-    private async Task<Dictionary<int, long>> StreamsAsync(int streamRegistryId, CancellationToken ct)
-    {
-        var rows = await (
-                from f in db.RegistryFieldDefs.AsNoTracking()
-                where f.RegistryDefId == streamRegistryId && f.Code == FlertCompositionSchema.StreamLegacyId
-                join v in db.RegistryValues.AsNoTracking() on f.Id equals v.RegistryFieldDefId
-                join e in db.RegistryEntries.AsNoTracking() on v.RegistryEntryId equals e.Id
-                where !e.IsDeleted && v.ValueNumeric != null
-                select new { e.Id, v.ValueNumeric })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        return rows.GroupBy(r => (int)r.ValueNumeric!.Value).ToDictionary(g => g.Key, g => g.Min(r => r.Id));
-    }
+    /// <summary>Number of a stream in FLERT → its entry, by the tables of the composition (E05).</summary>
+    private async Task<Dictionary<int, long>> StreamsAsync(CancellationToken ct)
+        => (await db.GasStreams.AsNoTracking()
+                .Where(s => !s.IsDeleted)
+                .Select(s => new { s.Id, s.StreamId })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToDictionary(s => s.StreamId, s => s.Id);
 
-    /// <summary>Запис потоку → назви його кейсів (усі версії).</summary>
-    private async Task<Dictionary<long, IReadOnlyList<string>>> CaseNamesAsync(int caseRegistryId, CancellationToken ct)
-    {
-        var fields = await db.RegistryFieldDefs.AsNoTracking()
-            .Where(f => f.RegistryDefId == caseRegistryId
-                        && (f.Code == FlertCompositionSchema.CaseStream || f.Code == FlertCompositionSchema.CaseName))
-            .ToDictionaryAsync(f => f.Code, f => f.Id, ct)
-            .ConfigureAwait(false);
-        if (fields.Count < 2)
-        {
-            return [];
-        }
-
-        var streamField = fields[FlertCompositionSchema.CaseStream];
-        var nameField = fields[FlertCompositionSchema.CaseName];
-        var rows = await (
-                from s in db.RegistryValues.AsNoTracking()
-                where s.RegistryFieldDefId == streamField && s.ValueRefEntryId != null
-                join n in db.RegistryValues.AsNoTracking() on s.RegistryEntryId equals n.RegistryEntryId
-                where n.RegistryFieldDefId == nameField && n.ValueString != null
-                join e in db.RegistryEntries.AsNoTracking() on s.RegistryEntryId equals e.Id
-                where !e.IsDeleted
-                select new { Stream = s.ValueRefEntryId!.Value, Name = n.ValueString! })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        return rows.GroupBy(r => r.Stream)
-            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(r => r.Name).Distinct(StringComparer.Ordinal)]);
-    }
+    /// <summary>Entry of a stream → names of its cases that have a version.</summary>
+    private async Task<Dictionary<long, IReadOnlyList<string>>> CaseNamesAsync(CancellationToken ct)
+        => (await db.GasCases.AsNoTracking()
+                .Where(c => !c.IsDeleted && db.GasCompositionVersions.Any(v => v.CaseId == c.Id && !v.IsDeleted))
+                .Select(c => new { c.StreamId, c.Name })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .GroupBy(c => c.StreamId)
+            .ToDictionary(g => g.Key, g => (IReadOnlyList<string>)[.. g.Select(c => c.Name).Distinct(StringComparer.Ordinal)]);
 }

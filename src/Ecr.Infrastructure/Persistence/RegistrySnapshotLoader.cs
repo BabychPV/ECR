@@ -14,7 +14,7 @@ namespace Ecr.Infrastructure.Persistence;
 /// <remarks>
 /// ⛔ <b>Кількість запитів стала</b> — п'ять, хоч би скільки було довідників і записів
 /// (<c>D-162</c>): ребра <c>Lookup</c> (для замикання переліку), описи з полями, первинні
-/// ключі, записи, значення. Перелік довідників іде одним параметром (<c>OPENJSON</c>), а не
+/// ключі, записи, значення; довідники складу газу додають ще до чотирьох (<see cref="GasCompositionSnapshot"/>). Перелік довідників іде одним параметром (<c>OPENJSON</c>), а не
 /// запитом на кожен.
 ///
 /// ⚠ Фільтра видимості в SQL немає навмисно: її застосовує <see cref="RegistrySnapshot"/>
@@ -63,6 +63,11 @@ public sealed class RegistrySnapshotLoader(EcrDbContext db) : IRegistrySnapshotL
             .Where(k => ids.Contains(k.RegistryDefId) && k.IsPrimary && k.IsActive)
             .ToListAsync(ct).ConfigureAwait(false);
 
+        // E05: streams, cases and shares of the gas composition live in their own tables; the registries describe them.
+        var gas = new GasCompositionSnapshot(db);
+        var owned = await gas.OwnedAsync(registries, registryAsOfUtc, ct).ConfigureAwait(false);
+        ids = owned.Count == 0 ? ids : [.. ids.Except(owned.Select(r => r.Id))];
+
         var entries = await Entries(registryAsOfUtc)
             .Where(e => ids.Contains(e.RegistryDefId))
             .ToListAsync(ct).ConfigureAwait(false);
@@ -84,6 +89,13 @@ public sealed class RegistrySnapshotLoader(EcrDbContext db) : IRegistrySnapshotL
                     v.ValueUnitId,
                     u == null ? null : u.Code))
             .ToListAsync(ct).ConfigureAwait(false);
+
+        if (owned.Count > 0)
+        {
+            var composition = await gas.ReadAsync(owned, registryAsOfUtc, ct).ConfigureAwait(false);
+            entries.AddRange(composition.Entries);
+            values.AddRange(composition.Values);
+        }
 
         return new RegistrySnapshotSource(registries, primaryKeys, entries, values);
     }
