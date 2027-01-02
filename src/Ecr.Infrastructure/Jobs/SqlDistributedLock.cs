@@ -130,8 +130,39 @@ public sealed class SqlDistributedLock : IAsyncDisposable
         }
         catch
         {
-            await connection.DisposeAsync().ConfigureAwait(false);
+            await LetGoAsync(connection, resource).ConfigureAwait(false);
             throw;
+        }
+    }
+
+    /// <summary>
+    /// Closes a connection whose session may hold the lock. A closed connection goes back to the pool with its session, and the session keeps
+    /// the lock until somebody takes that connection again: F440, a document nobody could calculate for minutes. So the lock is given back
+    /// by name, and if the server does not take it, the pool does not keep the connection.
+    /// </summary>
+    private static async Task LetGoAsync(SqlConnection connection, string resource)
+    {
+        try
+        {
+            if (connection.State == System.Data.ConnectionState.Open)
+            {
+                await using var release = connection.CreateCommand();
+                release.CommandText =
+                    "IF @@TRANCOUNT > 0 ROLLBACK; " +
+                    "IF APPLOCK_MODE('public', @Resource, 'Session') <> 'NoLock' " +
+                    "EXEC sp_releaseapplock @Resource = @Resource, @LockOwner = 'Session';";
+                release.CommandTimeout = AskSeconds;
+                release.Parameters.AddWithValue("@Resource", resource);
+                await release.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+            }
+        }
+        catch (Exception ex) when (ex is SqlException or InvalidOperationException)
+        {
+            SqlConnection.ClearPool(connection);
+        }
+        finally
+        {
+            await connection.DisposeAsync().ConfigureAwait(false);
         }
     }
 
@@ -139,7 +170,7 @@ public sealed class SqlDistributedLock : IAsyncDisposable
     /// Команди, що підуть у ТОМУ Ж зверненні, що й звільнення лока, перед <c>sp_releaseapplock</c> (сесія ще тримає лок).
     /// </summary>
     /// <param name="batch">Команди; <c>null</c> — лише звільнення.</param>
-    /// <remarks>Помилка цих команд не тримає лок: сесію закрито, і СУБД забирає лок із собою.</remarks>
+    /// <remarks>An error of these commands does not keep the lock: it is given back by a command of its own.</remarks>
     public void BeforeRelease(SqlLockSideBatch? batch) => beforeRelease = batch;
 
     /// <summary>
@@ -189,6 +220,7 @@ public sealed class SqlDistributedLock : IAsyncDisposable
         }
 
         released = true;
+        var freed = false;
 
         try
         {
@@ -204,6 +236,7 @@ public sealed class SqlDistributedLock : IAsyncDisposable
                 }
             }
             await release.ExecuteNonQueryAsync(CancellationToken.None).ConfigureAwait(false);
+            freed = true;
         }
         catch (SqlException)
         {
@@ -217,7 +250,7 @@ public sealed class SqlDistributedLock : IAsyncDisposable
         }
         finally
         {
-            await connection.DisposeAsync().ConfigureAwait(false);
+            await (freed ? connection.DisposeAsync().AsTask() : LetGoAsync(connection, resource)).ConfigureAwait(false);
         }
     }
 }

@@ -18,7 +18,8 @@ namespace Ecr.Infrastructure;
 public static class DependencyInjection
 {
     /// <summary>Ім'я рядка підключення. Значення задається змінною <c>ECR_ConnectionStrings__Ecr</c>.</summary>
-    private const string ConnectionName = "Ecr";
+    /// <summary>Name of the connection string.</summary>
+    public const string ConnectionName = "Ecr";
 
     /// <summary><c>Application Name</c> процесу Api (PSS-03).</summary>
     public const string ApiApplicationName = "Ecr.Api";

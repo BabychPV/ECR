@@ -128,6 +128,7 @@ public sealed class OutboundConnectionPolicyTests
         OwnDb("src/Ecr.Infrastructure/Startup/SchemaValidator.cs", 1),
         OwnDb("src/Ecr.Infrastructure/Startup/SqlCapabilitiesProbe.cs", 2),       // StartupSequence: db.Database; +1 CALC-ENGINE-PERF (крок 3): ядра SQL для стелі перерахунків (рядок з'єднання застосунку)
         OwnDb("src/Ecr.Infrastructure/Jobs/SqlDistributedLock.cs", 1),           // QuartzJobAdapter, RegistrySyncJob: db.Database
+        OwnDb("src/Ecr.Infrastructure/Jobs/SharedNumberSettings.cs", 2), // F433: the stored settings of the Api, read and written at a start
         OwnDb("src/Ecr.Infrastructure/Jobs/DocumentRecalcMarks.cs", 1),          // integ-recalc-coalesce: позначки перерахунку, рядок з'єднання EcrDbContext
         OwnDb("src/Ecr.Infrastructure/Localization/UiStringCatalogStore.cs", 11), // +1 PSS-29: ревізія читається окремо від зрізу (мемо 5 с)
         OwnDb("src/Ecr.Infrastructure/Persistence/ConsistencyIssueReader.cs", 2),

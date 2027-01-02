@@ -41,6 +41,19 @@ public sealed class RecalculationSharedLoad(
     /// </summary>
     public Dictionary<(long DocumentId, int Year), IReadOnlyList<int?>> YearVersions { get; } = [];
 
+    /// <summary>F441: the months of a year in which a document has no table yet, by document and year.</summary>
+    public Dictionary<(long DocumentId, int Year), IReadOnlyCollection<int>> NeverOpened { get; } = [];
+
+    /// <summary>Forgets what was read of a month whose tables the pass has just created.</summary>
+    /// <param name="documentId">Document.</param>
+    /// <param name="period">Month.</param>
+    public void ForgetMonth(long documentId, PeriodKey period)
+    {
+        _instances.Remove((documentId, period.Value));
+        MonthVersions.Remove((documentId, period.Year));
+        NeverOpened.Remove((documentId, period.Year));
+    }
+
     /// <summary>Екземпляри таблиць документа за період.</summary>
     public async Task<IReadOnlyList<TableInstanceRef>> InstancesAsync(long documentId, PeriodKey period, CancellationToken ct)
     {

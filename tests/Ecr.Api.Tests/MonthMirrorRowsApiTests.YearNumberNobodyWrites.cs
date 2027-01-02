@@ -115,6 +115,12 @@ public sealed partial class MonthMirrorYearNumberTests
             INSERT INTO doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated)
             VALUES ({Jan}, {table.RowIds[0]}, {column.Id}, {table.TableDefId}, 8, 1)
             """).ConfigureAwait(false));
+
+        // The sheet was opened in October before: a month opened for the first time is calculated, and the submission waits for that (F441).
+        Assert.Equal(1, await db.Database.ExecuteSqlAsync($"""
+            INSERT INTO doc.TableInstance (PeriodKey, Id, DocumentId, TableDefId, CreatedAt, ModifiedAt)
+            VALUES ({Oct}, NEXT VALUE FOR doc.TableInstanceSeq, {s.Doc.DocumentId}, {table.TableDefId}, SYSUTCDATETIME(), SYSUTCDATETIME())
+            """).ConfigureAwait(false));
         return sheet.Id;
     }
 }
