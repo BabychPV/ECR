@@ -1,4 +1,4 @@
-import type { DatasetSpec } from './draftModel';
+import { isBaseShape, type DatasetSpec } from './draftModel';
 
 /** The schema of report dataset views: `rpt_reader` has `SELECT` on it. */
 const ViewSchema = 'rpt';
@@ -11,7 +11,7 @@ const StubServiceColumns = ['_ProjectCode', '_PeriodKey', '_Status', '_SourceOrd
 
 /** Whether a source starts from a permit: the view then has the column `_PermitStatus`. */
 export function hasPermitSource(spec: DatasetSpec): boolean {
-  return spec.sources.some((source) => source.shape === 'Permit');
+  return spec.sources.some((source) => source.shape === 'Permit' || source.shape === 'PermitTable');
 }
 
 function quoted(name: string): string {
@@ -36,16 +36,17 @@ export function contractColumnsText(spec: DatasetSpec): string {
  */
 export function contractSelectText(viewName: string, spec: DatasetSpec): string {
   const permits = hasPermitSource(spec);
-  const onlyPermits = permits && spec.sources.every((source) => source.shape === 'Permit');
-  const service = [...(onlyPermits ? [] : StubServiceColumns), ...(permits ? ['_PermitStatus'] : [])];
+  const withoutDocument = spec.sources.length > 0 && spec.sources.every((source) => isBaseShape(source.shape));
+  const onlyPermits = permits && withoutDocument;
+  const service = [...(withoutDocument ? [] : StubServiceColumns), ...(permits ? ['_PermitStatus'] : [])];
   const columns = [...service, ...spec.columns.map((column) => column.code)].map(quoted);
-  // A permit has no project and no month: the usual filters would leave none of its rows.
-  if (onlyPermits) {
+  // A permit and an entry of a registry have no project and no month: the usual filters would leave none of their rows.
+  if (withoutDocument) {
     return [
       'SELECT',
       columns.map((column) => `    ${column}`).join(',\n'),
-      `FROM ${ViewSchema}.${quoted(viewName)}`,
-      "WHERE [_PermitStatus] = N'Active'; -- Draft, NotStarted, Active, Expired",
+      `FROM ${ViewSchema}.${quoted(viewName)}${onlyPermits ? '' : ';'}`,
+      ...(onlyPermits ? ["WHERE [_PermitStatus] = N'Active'; -- Draft, NotStarted, Active, Expired"] : []),
     ].join('\n');
   }
   return [

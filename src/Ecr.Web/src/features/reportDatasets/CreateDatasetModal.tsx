@@ -9,9 +9,9 @@ import { showApiError, showDone } from '@/shared/ui/notify';
 import { StillNeeded } from '@/shared/ui/StillNeeded';
 import { useRestoreFocus } from '@/shared/ui/useRestoreFocus';
 import { usePendingLoading } from '@/features/common/usePendingLoading';
-import { createReportDataset, fetchSourceColumns } from './api';
-import { emptySpec, isValidCode, parseSpecText, specFromTable, type DatasetSpec } from './draftModel';
-import { EmptySourcePick, pickMissing, pickRef, SourceTablePicker, type SourcePick } from './SourceTablePicker';
+import { createReportDataset, sourceSchemaQuery } from './api';
+import { emptySpec, isValidCode, isBaseShape, parseSpecText, specFromSource, type DatasetSpec } from './draftModel';
+import { EmptySourcePick, pickMissing, pickSource, SourceTablePicker, type SourcePick } from './SourceTablePicker';
 
 type CreateMode = 'table' | 'empty' | 'file';
 
@@ -51,7 +51,7 @@ export function CreateDatasetModal({
   const [fileError, setFileError] = useState<string | null>(null);
   const [viewMissing, setViewMissing] = useState<string | null>(null);
 
-  const ref = pickRef(pick);
+  const source = pickSource(pick);
   const codeOk = isValidCode(code.trim());
 
   const create = useMutation({
@@ -65,17 +65,17 @@ export function CreateDatasetModal({
 
         spec = fileSpec;
       } else if (mode === 'table') {
-        if (ref === null) {
+        if (source === null) {
           return null;
         }
 
-        const schema = await fetchSourceColumns(ref);
+        const schema = await sourceSchemaQuery(source).queryFn();
         if (!schema.exists) {
           setViewMissing(schema.viewName);
           return null;
         }
 
-        spec = specFromTable(code.trim(), name, consumerText, ref, schema, pick.calcPermitType ?? null);
+        spec = specFromSource(code.trim(), name, consumerText, source, schema);
       } else {
         spec = emptySpec(code.trim(), name, consumerText);
       }
@@ -131,7 +131,9 @@ export function CreateDatasetModal({
       needed.push(t('reportDatasets.create.name'));
     }
 
-    if (mode === 'table' && ref === null) {
+    if (mode === 'table' && isBaseShape(pick.shape)) {
+      needed.push(...pickMissing(pick));
+    } else if (mode === 'table' && source === null) {
       needed.push(t('reportDatasets.create.table'));
     } else if (mode === 'table' && pickMissing(pick).length > 0) {
       // The flow is chosen but its permit type is not yet loaded (see `pickMissing`): we wait, we do not create without the permit header.
@@ -201,7 +203,9 @@ export function CreateDatasetModal({
           <Alert color="yellow" title={t('reportDatasets.create.viewMissingTitle')}>
             {pick.shape === 'CalcSubject'
               ? t('reportDatasets.create.calcViewMissing', { view: `rpt.${viewMissing}` })
-              : t('reportDatasets.create.viewMissing', { view: `rpt.${viewMissing}` })}
+              : isBaseShape(pick.shape)
+                ? t('reportDatasets.base.viewMissing')
+                : t('reportDatasets.create.viewMissing', { view: `rpt.${viewMissing}` })}
           </Alert>
         )}
 
