@@ -320,15 +320,21 @@ export function language(): Language {
 }
 
 /**
+ * The language the last session of this browser was shown in. Apart from `uiLanguage`, which is a choice of a person: that one is carried over to
+ * the settings of whoever signs in, and the language of somebody else's profile must not be.
+ */
+const LastSessionLanguageKey = 'uiLanguage:lastSession';
+
+/**
  * Мова, яку слід показати до входу.
  *
- * ⚠ Порядок: збережений вибір → мова браузера → мова за замовчуванням.
+ * ⚠ Порядок: мова останнього сеансу → збережений вибір → мова браузера → мова за замовчуванням.
  * Показати англійську тому, хто щойно перемкнувся на казахську, означає
  * змусити його перемикатися щоразу.
  */
 export function preferredLanguage(): Language {
-  const stored = safeGet('uiLanguage');
-  if (stored !== null && stored.length > 0) return stored;
+  const stored = safeGet(LastSessionLanguageKey) || safeGet('uiLanguage');
+  if (stored) return stored;
 
   const browser = typeof navigator === 'undefined' ? '' : (navigator.language ?? '');
   if (browser.length < 2) return DefaultLanguage;
@@ -395,6 +401,7 @@ export function setLanguage(value: Language): void {
   current = value;
   loginChosen = null;
   safeSet('uiLanguage', value);
+  safeSet(LastSessionLanguageKey, value);
   bumpCatalog();
 
   for (const notify of [...chosenListeners]) notify(value);
@@ -442,6 +449,9 @@ function isLatestRequest(scope: Scope, requestId: number): boolean {
  * ті самі.
  */
 export function loadCatalog(lang: Language, scope: Scope, unlessJustLoaded = false): Promise<void> {
+  // Only a signed-in page asks for the private texts.
+  if (scope === 'private') safeSet(LastSessionLanguageKey, lang);
+
   // The profile and the saved settings name the same language in the usual case, and both ask for its texts: one request answers both.
   const running = inFlight.get(scope);
   if (running?.lang === lang) return running.done;

@@ -134,6 +134,10 @@ public static class ProjectArchiving
         ArgumentNullException.ThrowIfNull(project);
 
         var projectId = project.Id;
+        if (mode == ArchiveMode.Manual)
+        {
+            project.EnsureCanBeArchived();
+        }
 
         // Збережені стани на момент читання — до зсуву (звірка під замком нижче).
         var stored = project.Periods.ToDictionary(p => p.PeriodKeyValue, p => p.State);

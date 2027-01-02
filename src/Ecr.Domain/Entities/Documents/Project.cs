@@ -324,6 +324,15 @@ public sealed class Project : Entity<int>
     /// </remarks>
     public void Archive(DateTime utcNow)
     {
+        EnsureCanBeArchived();
+        Status = ProjectStatus.Archived;
+        ClosedAt = utcNow;
+    }
+
+    /// <summary>Refuses a project whose own state does not let it be archived. Asked before its months: of an archived project they say nothing.</summary>
+    /// <exception cref="DomainException">Archived already, or not active.</exception>
+    public void EnsureCanBeArchived()
+    {
         // ⛔ F-12 (UX-прохід, четвертий раунд): `DomainException` з кодом, а не
         // `InvalidOperationException`. Повторна архівація проходила перевірку
         // «усі періоди закриті» (вони й закриті) і падала ТУТ — конвеєр не знає
@@ -353,9 +362,6 @@ public sealed class Project : Entity<int>
                     ["status"] = Status.ToString(),
                 });
         }
-
-        Status = ProjectStatus.Archived;
-        ClosedAt = utcNow;
     }
 
     /// <summary>

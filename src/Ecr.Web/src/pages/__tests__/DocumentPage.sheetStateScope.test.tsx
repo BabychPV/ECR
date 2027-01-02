@@ -62,6 +62,8 @@ interface Setup {
   /** Стан аркуша за місяць (`submission-target.monthColumns`); `null` — колонок немає. */
   readonly monthStatus: ((periodKey: number) => string) | null;
   readonly sheetState: string;
+  /** The year of the sheet is on its way until this is settled. */
+  readonly yearComes?: Promise<void>;
   /** Діючий виняток «місяць відкрито для документа». */
   readonly reopened?: boolean;
 }
@@ -130,6 +132,7 @@ function mockFetch(setup: Setup): void {
       if (url.includes('/recall')) return jsonResponse({ canRecall: false });
       if (url.includes('/approver-edit')) return jsonResponse({ canApproverEdit: false });
       if (url.includes('/submission-target')) {
+        await setup.yearComes;
         const status = setup.monthStatus;
         return jsonResponse({
           targetPeriodKey: null,
@@ -214,6 +217,36 @@ describe('DocumentPage: чий стан у чипі «Sheet:» (AC-2, b14)', () 
       expect(strip.querySelector(`[data-action-month="${String(September)}"]`)?.getAttribute('data-strip-cell')).toBe('open');
       expect(screen.getByTestId('document-progress').textContent).not.toMatch(/status\.sheet\./);
       expect(screen.queryByTestId('document-sheet-state-scope')).toBeNull();
+    },
+    SlowEnvTimeout,
+  );
+
+  it.each([
+    ['Submitted', 'PartlySubmitted'],
+    ['Draft', 'Draft'],
+  ])(
+    'F443: a year document - until the year of the sheet has come, its tab shows no state (January %s, year %s)',
+    async (january, year) => {
+      let come: () => void = () => undefined;
+      const yearComes = new Promise<void>((resolve) => {
+        come = resolve;
+      });
+      mockFetch({
+        templateLayout: 'YearWithMonthColumns',
+        periodState: (key) => (key <= September ? 'Open' : 'Scheduled'),
+        monthStatus: (key) => (key === Anchor ? january : 'Draft'),
+        sheetState: january,
+        yearComes,
+      });
+      show(`/documents/1?periodKey=${String(Anchor)}`);
+
+      const tab = await screen.findByRole('tab', { name: /General/ }, { timeout: FindTimeout });
+      expect(tab.querySelector('[data-sheet-state-pending]')).not.toBeNull();
+      expect(tab.textContent).not.toMatch(/status\.sheet\./);
+
+      come();
+      await waitFor(() => expect(tab.textContent).toContain(`status.sheet.${year}`), { timeout: FindTimeout });
+      expect(tab.querySelector('[data-sheet-state-pending]')).toBeNull();
     },
     SlowEnvTimeout,
   );
