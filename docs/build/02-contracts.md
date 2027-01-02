@@ -1634,6 +1634,9 @@ public interface IExternalConnectionCheck
 потоків, версій кейсів із рядками складу, компонентів, замкнених періодів (закритий період або затверджений аркуш оригіналу,
 що читав склад) і років залежних документів; `IGasCompositionProvisioning` — заведення довідників складу (`Local`) і
 перехід колишнього дзеркала `External` у власність ECR.
+E05: потоки, варіанти, версії й частки зберігаються у власних таблицях `gas.*` з історією; пише їх `IGasCompositionWriter` (кожен виклик – у транзакції сторінки).
+Потік і версія мають запис-якір у своєму довіднику (той самий Id; код, назва, дні, без значень), щоб на них могли посилатися інші довідники й документи.
+Розрахунок читає `gas.*` через `RegistrySnapshotLoader` у тій самій формі; момент до перенесення – історію довідників.
 
 The sum of the components (F146, decision of the owner 25.12): a sum that is not 100 %, and a version without components, are findings and never a
 refusal. `POST …/versions` and `PUT …/versions/{id}` have no `acceptSumDeviation` any more, and `gasCompositionSumDeviation` is gone. The allowed

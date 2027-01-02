@@ -41,8 +41,7 @@ public sealed partial class GasCompositionService(
     IGasCompositionStore store,
     IGasCompositionProvisioning provisioning,
     IRegistryStore registries,
-    RegistryEntryWriter writer,
-    RegistryKeyService keys,
+    IGasCompositionWriter writer,
     IUnitOfWork uow,
     IAuditWriter audit,
     IAccessDecisionService access,
@@ -197,27 +196,22 @@ public sealed partial class GasCompositionService(
     {
         ArgumentNullException.ThrowIfNull(request);
         var userId = await RequireEditAsync(ct).ConfigureAwait(false);
-        var values = StreamValues(request, out var name);
+        var fields = StreamFields(request);
+        var name = fields.Name;
         var ids = await provisioning.EnsureAsync(ct).ConfigureAwait(false);
 
         long created = 0;
         await uow.ExecuteInTransactionAsync(
             async tx =>
             {
+                await LockAsync([ids.Stream], tx).ConfigureAwait(false);
                 var streams = await store.ListStreamsAsync(ids, tx).ConfigureAwait(false);
                 RequireUniqueName(streams, name, request.IsOnshore, exceptId: null);
 
-                var streamId = await store.MaxStreamIdAsync(ids, tx).ConfigureAwait(false) + 1;
-                values[FlertCompositionSchema.StreamLegacyId] = streamId;
-                var code = FlertCompositionMapping.StreamCode(streamId);
+                (created, var streamId) = await writer.AddStreamAsync(fields, userId, tx).ConfigureAwait(false);
+                await WrittenAsync([ids.Stream], tx).ConfigureAwait(false);
 
-                var result = await writer.WriteAsync(
-                    new RegistryEntryWriteBatch(ids.Stream, [new RegistryEntryWrite(code, values) { DisplayName = name }]) { CreateOnly = true },
-                    tx).ConfigureAwait(false);
-                RequireApplied(result);
-                created = result.Rows[0].Entry.Id;
-
-                await LogAsync(userId, "createStream", $"{streamId} {name}", new() { ["location"] = request.IsOnshore ? "onshore" : "offshore", ["number"] = values[FlertCompositionSchema.StreamNumber] }, tx).ConfigureAwait(false);
+                await LogAsync(userId, "createStream", $"{streamId} {name}", new() { ["location"] = request.IsOnshore ? "onshore" : "offshore", ["number"] = fields.Number }, tx).ConfigureAwait(false);
             },
             ct).ConfigureAwait(false);
 
@@ -236,7 +230,8 @@ public sealed partial class GasCompositionService(
     {
         ArgumentNullException.ThrowIfNull(request);
         var userId = await RequireEditAsync(ct).ConfigureAwait(false);
-        var values = StreamValues(request, out var name);
+        var fields = StreamFields(request);
+        var name = fields.Name;
         var ids = await store.FindRegistriesAsync(ct).ConfigureAwait(false) ?? throw StreamNotFound(streamEntryId);
 
         var calcChanged = false;
@@ -250,7 +245,7 @@ public sealed partial class GasCompositionService(
                 RequireSame(request.BaseVersion, seen.Stream, () => StreamChanged(stream));
                 RequireUniqueName(streams, name, request.IsOnshore, exceptId: streamEntryId);
 
-                calcChanged = stream.Number != values[FlertCompositionSchema.StreamNumber] as string
+                calcChanged = stream.Number != fields.Number
                               || stream.IsOnshore != request.IsOnshore || stream.IsSour != request.IsSour
                               || stream.IsHmb != request.IsHmb || stream.Group != request.Group;
                 if (calcChanged)
@@ -260,16 +255,8 @@ public sealed partial class GasCompositionService(
                 }
 
                 await RequireStillAsync(ids, [ids.Stream], streamEntryId, seen, m => calcChanged ? m.Content : m.Stream, tx).ConfigureAwait(false);
-                if (!string.Equals(stream.Name, name, StringComparison.Ordinal)
-                    && await registries.FindEntryAsync(streamEntryId, tx).ConfigureAwait(false) is { } entry)
-                {
-                    entry.Rename(Display(name));
-                }
-
-                var result = await writer.UpdateAsync(
-                    new RegistryEntryUpdateBatch(ids.Stream, [new RegistryEntryUpdate(streamEntryId, values)]), tx).ConfigureAwait(false);
-                RequireNoErrors(result);
-                await uow.SaveChangesAsync(tx).ConfigureAwait(false);
+                await writer.UpdateStreamAsync(streamEntryId, fields, userId, tx).ConfigureAwait(false);
+                await WrittenAsync([ids.Stream], tx).ConfigureAwait(false);
 
                 await LogAsync(userId, "updateStream", Label(stream), new()
                 {
@@ -316,7 +303,7 @@ public sealed partial class GasCompositionService(
                 // Посилання ЗЗОВНІ набору (комірки документів, константи методологій): склад самого потоку не рахується.
                 var set = new List<long> { streamEntryId };
                 set.AddRange(versions.Select(v => v.Id));
-                set.AddRange(versions.SelectMany(v => v.Rows).Select(r => r.Id));
+                set.AddRange(await store.ListMovedPartsAsync(ids, set, tx).ConfigureAwait(false));
                 var references = await registries.CountReferencesFromOutsideAsync(set, tx).ConfigureAwait(false);
                 if (references.Total > 0)
                 {
@@ -326,12 +313,8 @@ public sealed partial class GasCompositionService(
                         ("references", references.Total.ToString(CultureInfo.InvariantCulture)));
                 }
 
-                foreach (var version in versions)
-                {
-                    await SoftDeleteVersionAsync(ids, version, userId, tx).ConfigureAwait(false);
-                }
-
-                await SoftDeleteAsync(ids.Stream, [streamEntryId], userId, tx).ConfigureAwait(false);
+                await writer.DeleteStreamAsync(streamEntryId, userId, tx).ConfigureAwait(false);
+                await WrittenAsync(ids.All, tx).ConfigureAwait(false);
                 await LogAsync(userId, "deleteStream", Label(stream), new() { ["versions"] = versions.Select(Snapshot).ToList() }, tx)
                     .ConfigureAwait(false);
 
@@ -382,20 +365,12 @@ public sealed partial class GasCompositionService(
                 var host = timeline.Where(v => v.Slot.From < request.ValidFrom).MaxBy(v => v.Slot.From) ?? timeline.MinBy(v => v.Slot.From);
                 var name = timeline.FirstOrDefault()?.CaseName ?? caseName;
 
-                await AdjustAsync(ids, plan.Adjustments, tx).ConfigureAwait(false);
-                var code = await NewVersionCodeAsync(ids, timeline, request.ValidFrom, tx).ConfigureAwait(false);
-                var caseValues = CaseValues(streamEntryId, name, Values(request), validated);
-                caseValues[FlertCompositionSchema.CaseRuleParse] = host?.RuleParse;
-                var result = await writer.WriteAsync(
-                    new RegistryEntryWriteBatch(ids.Case, [new RegistryEntryWrite(code, caseValues) { DisplayName = name, Validity = plan.NewWindow }])
-                    {
-                        CreateOnly = true,
-                    },
-                    tx).ConfigureAwait(false);
-                RequireApplied(result);
-                var versionId = result.Rows[0].Entry.Id;
-
-                await WriteRowsAsync(ids, versionId, code, [], validated.Components, tx).ConfigureAwait(false);
+                await writer.SetWindowsAsync(plan.Adjustments, userId, tx).ConfigureAwait(false);
+                var code = await NewVersionCodeAsync(timeline, request.ValidFrom, tx).ConfigureAwait(false);
+                await writer.AddVersionAsync(
+                    streamEntryId, name, code, host?.RuleParse,
+                    await ContentAsync(ids, plan.NewWindow!.Value, Values(request), validated, tx).ConfigureAwait(false), userId, tx).ConfigureAwait(false);
+                await WrittenAsync([ids.Case, ids.Composition], tx).ConfigureAwait(false);
                 await LogAsync(userId, "createVersion", Label(stream), new()
                 {
                     ["case"] = name,
@@ -453,21 +428,18 @@ public sealed partial class GasCompositionService(
                 var later = moved && request.ValidFrom > version.ValidFrom;
                 if (!later)
                 {
-                    await AdjustAsync(ids, plan.Adjustments, tx).ConfigureAwait(false);
+                    await writer.SetWindowsAsync(plan.Adjustments, userId, tx).ConfigureAwait(false);
                 }
 
-                var caseValues = CaseValues(version.StreamEntryId, version.CaseName, values, validated);
-                var result = await writer.UpdateAsync(
-                    new RegistryEntryUpdateBatch(ids.Case, [new RegistryEntryUpdate(versionId, caseValues) { Validity = plan.NewWindow }]), tx)
-                    .ConfigureAwait(false);
-                RequireNoErrors(result);
+                await writer.UpdateVersionAsync(
+                    versionId, await ContentAsync(ids, plan.NewWindow!.Value, values, validated, tx).ConfigureAwait(false), userId, tx).ConfigureAwait(false);
 
                 if (later)
                 {
-                    await AdjustAsync(ids, plan.Adjustments, tx).ConfigureAwait(false);
+                    await writer.SetWindowsAsync(plan.Adjustments, userId, tx).ConfigureAwait(false);
                 }
 
-                await WriteRowsAsync(ids, versionId, version.Code, version.Rows, validated.Components, tx).ConfigureAwait(false);
+                await WrittenAsync([ids.Case, ids.Composition], tx).ConfigureAwait(false);
                 await LogAsync(userId, "updateVersion", await LabelAsync(ids, version.StreamEntryId, tx).ConfigureAwait(false), new()
                 {
                     ["case"] = version.CaseName,
@@ -518,8 +490,9 @@ public sealed partial class GasCompositionService(
                 affected = plan.Affected;
 
                 // Спершу видалити (звільнити ключ у вікні), потім продовжити попередню.
-                await SoftDeleteVersionAsync(ids, version, userId, tx).ConfigureAwait(false);
-                await AdjustAsync(ids, plan.Adjustments, tx).ConfigureAwait(false);
+                await writer.DeleteVersionAsync(versionId, userId, tx).ConfigureAwait(false);
+                await writer.SetWindowsAsync(plan.Adjustments, userId, tx).ConfigureAwait(false);
+                await WrittenAsync([ids.Case, ids.Composition], tx).ConfigureAwait(false);
                 await LogAsync(userId, "deleteVersion", await LabelAsync(ids, version.StreamEntryId, tx).ConfigureAwait(false), new()
                 {
                     ["case"] = version.CaseName,
@@ -578,20 +551,8 @@ public sealed partial class GasCompositionService(
                 await RequireStillAsync(ids, [ids.Case, ids.Composition], streamEntryId, seen, m => m.Content, tx).ConfigureAwait(false);
                 affected = Union(timeline.Select(v => GasCompositionRules.AffectedByEdit(v.Slot)));
 
-                foreach (var version in timeline)
-                {
-                    if (await registries.FindEntryAsync(version.Id, tx).ConfigureAwait(false) is { } entry)
-                    {
-                        entry.Rename(Display(to));
-                    }
-                }
-
-                var result = await writer.UpdateAsync(
-                    new RegistryEntryUpdateBatch(ids.Case, [.. timeline.Select(v => new RegistryEntryUpdate(
-                        v.Id, new Dictionary<string, object?>(StringComparer.Ordinal) { [FlertCompositionSchema.CaseName] = to }))]),
-                    tx).ConfigureAwait(false);
-                RequireNoErrors(result);
-                await uow.SaveChangesAsync(tx).ConfigureAwait(false);
+                await writer.RenameCaseAsync(timeline[0].Id, to, userId, tx).ConfigureAwait(false);
+                await WrittenAsync([ids.Case], tx).ConfigureAwait(false);
                 await LogAsync(userId, "renameCase", await LabelAsync(ids, streamEntryId, tx).ConfigureAwait(false), new() { ["from"] = timeline[0].CaseName, ["to"] = to, ["versions"] = timeline.Count }, tx).ConfigureAwait(false);
 
                 stored = await AddIntentsAsync(ids, affected, [ids.Case], tx).ConfigureAwait(false);
@@ -645,7 +606,7 @@ public sealed partial class GasCompositionService(
             ? group
             : FlertCompositionSchema.InitialGroups.GetValueOrDefault(code, FlertCompositionSchema.OtherGroup);
 
-    private static decimal Sum(GasVersionRecord version) => version.ActiveRows.Sum(r => r.MolPct);
+    private static decimal Sum(GasVersionRecord version) => version.Rows.Sum(r => r.MolPct);
 
     private static bool SameCase(string a, string b) => string.Equals(a.Trim(), b.Trim(), StringComparison.OrdinalIgnoreCase);
 
@@ -654,9 +615,6 @@ public sealed partial class GasCompositionService(
 
     private static GasVersionValues Values(GasVersionUpdateRequest r)
         => new(r.TemperatureC, r.DensityOp, r.MwHysys, r.Z, r.Components ?? []);
-
-    private static LocalizedText Display(string text)
-        => new(new Dictionary<string, string> { [UiStringResolver.DefaultLanguage] = text });
 
     private static string Window(ValidityWindow window)
         => $"[{window.FromInclusive?.ToString("yyyy-MM-dd", CultureInfo.InvariantCulture) ?? "-∞"}, "
@@ -670,7 +628,7 @@ public sealed partial class GasCompositionService(
         density = v.DensityOp,
         mw = v.MwHysys,
         v.Z,
-        components = v.ActiveRows.ToDictionary(r => r.Component, r => r.MolPct, StringComparer.Ordinal),
+        components = v.Rows.ToDictionary(r => r.Component, r => r.MolPct, StringComparer.Ordinal),
     };
 
     private static GasDateRange? Union(IEnumerable<GasDateRange> ranges)
@@ -708,21 +666,13 @@ public sealed partial class GasCompositionService(
         return text;
     }
 
-    private static Dictionary<string, object?> StreamValues(GasStreamRequest request, out string name)
-    {
-        name = RequireText(request.Name, "name", MaxStreamName)!;
-        return new Dictionary<string, object?>(StringComparer.Ordinal)
-        {
-            [FlertCompositionSchema.StreamNumber] = RequireText(request.Number, "number", 100, required: false),
-            [FlertCompositionSchema.StreamName] = name,
-            [FlertCompositionSchema.StreamIsOnshore] = request.IsOnshore,
-            [FlertCompositionSchema.StreamIsSour] = request.IsSour,
-            [FlertCompositionSchema.StreamIsHmb] = request.IsHmb,
-            [FlertCompositionSchema.StreamHmbDoc] = RequireText(request.HmbDoc, "hmbDoc", 255, required: false),
-            [FlertCompositionSchema.StreamGroup] = request.Group,
-            [FlertCompositionSchema.StreamExcludeInList] = request.Hidden,
-        };
-    }
+    private static GasStreamFields StreamFields(GasStreamRequest request)
+        => new(
+            RequireText(request.Name, "name", MaxStreamName)!,
+            RequireText(request.Number, "number", 100, required: false),
+            request.IsOnshore, request.IsSour, request.IsHmb,
+            RequireText(request.HmbDoc, "hmbDoc", 255, required: false),
+            request.Group, request.Hidden);
 
     private static void RequireUniqueName(IReadOnlyList<GasStreamRecord> streams, string name, bool isOnshore, long? exceptId)
     {
@@ -733,17 +683,12 @@ public sealed partial class GasCompositionService(
         }
     }
 
-    private static Dictionary<string, object?> CaseValues(long streamEntryId, string caseName, GasVersionValues values, GasValidatedValues validated)
-        => new(StringComparer.Ordinal)
-        {
-            [FlertCompositionSchema.CaseStream] = streamEntryId,
-            [FlertCompositionSchema.CaseName] = caseName,
-            [FlertCompositionSchema.CaseTemperature] = values.TemperatureC,
-            [FlertCompositionSchema.CaseDensityOp] = values.DensityOp,
-            [FlertCompositionSchema.CaseMwHysys] = values.MwHysys,
-            [FlertCompositionSchema.CaseZ] = values.Z,
-            [FlertCompositionSchema.CaseNoComposition] = validated.NoComposition,
-        };
+    private async Task<GasVersionContent> ContentAsync(
+        GasRegistryIds ids, ValidityWindow window, GasVersionValues values, GasValidatedValues validated, CancellationToken ct)
+    {
+        var components = (await store.ListComponentsAsync(ids, ct).ConfigureAwait(false)).ToDictionary(c => c.Code, c => c.Id, StringComparer.OrdinalIgnoreCase);
+        return new GasVersionContent(window, values, validated.NoComposition, validated.Components.ToDictionary(c => components[c.Key], c => c.Value));
+    }
 
     /// <summary>
     /// Найменша різниця, яку вважаємо зміною. ⚠ Клієнт (браузер) читає <c>decimal(20,16)</c> як число JavaScript (~15–17
@@ -762,7 +707,7 @@ public sealed partial class GasCompositionService(
     private static (GasVersionValues Values, GasValidatedValues Validated) KeepPrecision(
         GasVersionRecord version, GasVersionValues values, GasValidatedValues validated)
     {
-        var stored = version.ActiveRows.ToDictionary(r => r.Component, r => r.MolPct, StringComparer.OrdinalIgnoreCase);
+        var stored = version.Rows.ToDictionary(r => r.Component, r => r.MolPct, StringComparer.OrdinalIgnoreCase);
         var components = validated.Components.ToDictionary(
             c => c.Key,
             c => stored.TryGetValue(c.Key, out var old) && Close(old, c.Value) ? old : c.Value,
@@ -780,42 +725,13 @@ public sealed partial class GasCompositionService(
 
     private static bool SameValues(GasVersionRecord version, GasVersionValues values, GasValidatedValues validated)
     {
-        var current = version.ActiveRows.ToDictionary(r => r.Component, r => r.MolPct, StringComparer.OrdinalIgnoreCase);
+        var current = version.Rows.ToDictionary(r => r.Component, r => r.MolPct, StringComparer.OrdinalIgnoreCase);
         return Close(version.TemperatureC, values.TemperatureC)
                && Close(version.DensityOp, values.DensityOp)
                && Close(version.MwHysys, values.MwHysys)
                && Close(version.Z, values.Z)
                && current.Count == validated.Components.Count
                && validated.Components.All(c => current.TryGetValue(c.Key, out var v) && Close(v, c.Value));
-    }
-
-    private static void RequireApplied(RegistryEntryWriteResult result)
-    {
-        RequireNoErrors(result);
-        if (result.Rows.Count == 0)
-        {
-            throw new InvalidOperationException("Запис довідника не повернув рядка.");
-        }
-    }
-
-    private static void RequireNoErrors(RegistryEntryWriteResult result)
-    {
-        if (result.Errors.Count == 0)
-        {
-            return;
-        }
-
-        var error = result.Errors[0];
-        var details = new Dictionary<string, object?> { ["messageKey"] = error.MessageKey, ["field"] = error.Field, ["code"] = error.Key };
-        foreach (var (key, value) in error.Params ?? new Dictionary<string, string>())
-        {
-            details[key] = value;
-        }
-
-        var code = error.MessageKey.StartsWith("err.ECR-REG-0409", StringComparison.Ordinal) || error.MessageKey.Contains("4092", StringComparison.Ordinal)
-            ? ErrorCodes.RegistryEntryInUse
-            : ErrorCodes.RegistrySwitchInOpenPeriod;
-        throw new BusinessRuleException(code, $"Write rejected: {error.MessageKey} ({error.Field}).", details);
     }
 
     private static NotFoundException StreamNotFound(long id) => NotFound(StreamNotFoundKey, $"Потоку {id} немає.", id);
@@ -882,14 +798,7 @@ public sealed partial class GasCompositionService(
     private async Task RequireStillAsync(
         GasRegistryIds ids, IEnumerable<int> registryIds, long streamEntryId, GasStreamMarks seen, Func<GasStreamMarks, GasMark> what, CancellationToken ct)
     {
-        foreach (var registryId in registryIds.Order())
-        {
-            if (await registries.FindDefinitionByIdAsync(registryId, ct).ConfigureAwait(false) is { } definition
-                && await registries.LockDefinitionIsStaleAsync(registryId, definition.DefinitionVersion, ct).ConfigureAwait(false))
-            {
-                throw SaveRegistryDefinitionHandler.DefinitionChanged(definition);
-            }
-        }
+        await LockAsync(registryIds, ct).ConfigureAwait(false);
 
         if (what(await store.ReadMarksAsync(ids, streamEntryId, ct).ConfigureAwait(false)) != what(seen))
         {
@@ -897,6 +806,18 @@ public sealed partial class GasCompositionService(
                 ErrorCodes.CellConflict,
                 $"Gas stream {streamEntryId} was changed at the same moment.",
                 new Dictionary<string, object?> { ["messageKey"] = "err.ECR-CELL-0409.concurrentChange" });
+        }
+    }
+
+    private async Task LockAsync(IEnumerable<int> registryIds, CancellationToken ct)
+    {
+        foreach (var registryId in registryIds.Order())
+        {
+            if (await registries.FindDefinitionByIdAsync(registryId, ct).ConfigureAwait(false) is { } definition
+                && await registries.LockDefinitionIsStaleAsync(registryId, definition.DefinitionVersion, ct).ConfigureAwait(false))
+            {
+                throw SaveRegistryDefinitionHandler.DefinitionChanged(definition);
+            }
         }
     }
 
@@ -932,24 +853,11 @@ public sealed partial class GasCompositionService(
         return (version, [.. versions.Where(v => SameCase(v.CaseName, version.CaseName))], seen);
     }
 
-    private async Task AdjustAsync(GasRegistryIds ids, IReadOnlyList<GasVersionAdjustment> adjustments, CancellationToken ct)
-    {
-        if (adjustments.Count == 0)
-        {
-            return;
-        }
-
-        var result = await writer.UpdateAsync(
-            new RegistryEntryUpdateBatch(ids.Case, [.. adjustments.Select(a => new RegistryEntryUpdate(a.Id, new Dictionary<string, object?>()) { Validity = a.Window })]),
-            ct).ConfigureAwait(false);
-        RequireNoErrors(result);
-    }
-
     /// <summary>Код нової версії: <c>C{номер кейсу}_{yyyyMMdd}</c>; зайнятий (видалена версія тієї ж дати) — з суфіксом.</summary>
-    private async Task<string> NewVersionCodeAsync(GasRegistryIds ids, IReadOnlyList<GasVersionRecord> timeline, DateOnly from, CancellationToken ct)
+    private async Task<string> NewVersionCodeAsync(IReadOnlyList<GasVersionRecord> timeline, DateOnly from, CancellationToken ct)
     {
         var number = timeline.Select(v => CaseNumber(v.Code)).FirstOrDefault(n => n is not null);
-        var all = await store.ListCodesAsync(ids.Case, "C", ct).ConfigureAwait(false);
+        var all = await store.ListVersionCodesAsync(ct).ConfigureAwait(false);
         if (number is null)
         {
             number = all.Select(CaseNumber).Where(n => n is not null).Select(n => n!.Value).DefaultIfEmpty(0).Max() + 1;
@@ -977,86 +885,15 @@ public sealed partial class GasCompositionService(
         return int.TryParse(digits, NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? n : null;
     }
 
-    /// <summary>
-    /// Рядки складу версії: змінене — оновити, нове — додати (вимкнений рядок того ж компонента — увімкнути), прибране —
-    /// вимкнути (не видаляти: код і ключ лишаються за рядком, історія читабельна).
-    /// </summary>
-    private async Task WriteRowsAsync(
-        GasRegistryIds ids, long versionId, string versionCode, IReadOnlyList<GasRowRecord> existing,
-        IReadOnlyDictionary<string, decimal> components, CancellationToken ct)
+    /// <summary>The composition has changed: whoever keeps a copy of these registries reads them again.</summary>
+    private async Task WrittenAsync(IEnumerable<int> registryIds, CancellationToken ct)
     {
-        var byComponent = existing.ToDictionary(r => r.Component, StringComparer.OrdinalIgnoreCase);
-        var componentIds = (await store.ListComponentsAsync(ids, ct).ConfigureAwait(false))
-            .ToDictionary(c => c.Code, c => c.Id, StringComparer.OrdinalIgnoreCase);
-
-        var updates = new List<RegistryEntryUpdate>();
-        var creates = new List<RegistryEntryWrite>();
-        foreach (var (component, value) in components)
+        foreach (var registryId in registryIds.Order())
         {
-            if (byComponent.TryGetValue(component, out var row))
+            if (await registries.FindDefinitionByIdAsync(registryId, ct).ConfigureAwait(false) is { } definition)
             {
-                if (!row.IsActive || !Close(row.MolPct, value))
-                {
-                    updates.Add(new RegistryEntryUpdate(row.Id, new Dictionary<string, object?>(StringComparer.Ordinal)
-                    {
-                        [FlertCompositionSchema.RowMolPct] = value,
-                    })
-                    { IsActive = true });
-                }
+                definition.BumpDataRevision();
             }
-            else
-            {
-                creates.Add(new RegistryEntryWrite($"{versionCode}_{component}", new Dictionary<string, object?>(StringComparer.Ordinal)
-                {
-                    [FlertCompositionSchema.RowCase] = versionId,
-                    [FlertCompositionSchema.RowComponent] = componentIds[component],
-                    [FlertCompositionSchema.RowMolPct] = value,
-                }));
-            }
-        }
-
-        updates.AddRange(existing
-            .Where(r => r.IsActive && !components.ContainsKey(r.Component))
-            .Select(r => new RegistryEntryUpdate(r.Id, new Dictionary<string, object?>()) { IsActive = false }));
-
-        if (updates.Count > 0)
-        {
-            RequireNoErrors(await writer.UpdateAsync(new RegistryEntryUpdateBatch(ids.Composition, updates), ct).ConfigureAwait(false));
-        }
-
-        if (creates.Count > 0)
-        {
-            RequireNoErrors(await writer.WriteAsync(new RegistryEntryWriteBatch(ids.Composition, creates) { CreateOnly = true }, ct)
-                .ConfigureAwait(false));
-        }
-    }
-
-    private async Task SoftDeleteVersionAsync(GasRegistryIds ids, GasVersionRecord version, int userId, CancellationToken ct)
-    {
-        await SoftDeleteAsync(ids.Composition, [.. version.Rows.Select(r => r.Id)], userId, ct).ConfigureAwait(false);
-        await SoftDeleteAsync(ids.Case, [version.Id], userId, ct).ConfigureAwait(false);
-    }
-
-    /// <summary>Логічне видалення записів одного довідника: ключі звільняються, ревізія даних рухається.</summary>
-    private async Task SoftDeleteAsync(int registryDefId, IReadOnlyList<long> entryIds, int userId, CancellationToken ct)
-    {
-        if (entryIds.Count == 0)
-        {
-            return;
-        }
-
-        var entries = (await registries.FindEntriesByIdsAsync(entryIds, ct).ConfigureAwait(false))
-            .Where(e => !e.IsDeleted && e.RegistryDefId == registryDefId)
-            .ToList();
-        foreach (var entry in entries)
-        {
-            entry.SoftDelete(userId, clock.UtcNow);
-        }
-
-        await keys.ReleaseManyAsync(entries, ct).ConfigureAwait(false);
-        if (await registries.FindDefinitionByIdAsync(registryDefId, ct).ConfigureAwait(false) is { } definition)
-        {
-            definition.BumpDataRevision();
         }
 
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
@@ -1285,8 +1122,8 @@ public sealed partial class GasCompositionService(
                     v.LegacyCompositionId,
                     v.FlertAliases,
                     Sum(v),
-                    !v.ActiveRows.Any(),
-                    [.. v.ActiveRows.OrderBy(r => r.Component, StringComparer.Ordinal).Select(r => new GasComponentValue(r.Component, r.MolPct))],
+                    v.Rows.Count == 0,
+                    [.. v.Rows.OrderBy(r => r.Component, StringComparer.Ordinal).Select(r => new GasComponentValue(r.Component, r.MolPct))],
                     [.. GasCompositionRules.LocksOf(GasCompositionRules.AffectedByEdit(v.Slot), locked).Select(p => new GasLockDto(p.Label, p.Reason))],
                     marks.Of([v.Id]).Text))],
                 marks.Of(g.Select(v => v.Id)).Text))

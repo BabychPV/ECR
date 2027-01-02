@@ -624,6 +624,16 @@ public sealed class RegistryStore(EcrDbContext db, IClock? clock = null) : IRegi
                 .OrderBy(m => m.Id)
                 .Take(HardReferenceCap).CountAsync(ct)).ConfigureAwait(false);
 
+        // Each of the three has the id at most once at a time; the past of a composition is what an approved month reads.
+        await AddAsync(
+            RegistryEntryHardReferences.GasComposition,
+            db.GasCompositionValues.TemporalAll().AsNoTracking()
+                .Where(v => v.ComponentEntryId == id)
+                .OrderBy(v => v.ComponentEntryId)
+                .Take(HardReferenceCap).CountAsync(ct)).ConfigureAwait(false);
+        await AddAsync(RegistryEntryHardReferences.GasComposition, db.GasStreams.AsNoTracking().CountAsync(s => s.Id == id, ct)).ConfigureAwait(false);
+        await AddAsync(RegistryEntryHardReferences.GasComposition, db.GasCompositionVersions.AsNoTracking().CountAsync(v => v.Id == id, ct)).ConfigureAwait(false);
+
         // The rules of today, of the approved months and of the archived years: no foreign key, the entry is a text in them.
         var rules = await MatchRuleEntryUsage.CountAsync(db, id, HardReferenceCap, ct).ConfigureAwait(false);
         Add(RegistryEntryHardReferences.MatchRules, rules.Live);

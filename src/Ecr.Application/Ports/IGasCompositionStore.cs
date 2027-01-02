@@ -56,7 +56,7 @@ public sealed record GasStreamRecord(
 /// <param name="LegacyTypeId">FLERT case Id.</param>
 /// <param name="LegacyCompositionId">FLERT composition Id.</param>
 /// <param name="FlertAliases">Values of FLERT's long duplicate columns that diverged from the short code.</param>
-/// <param name="Rows">Composition rows, including disabled ones (for re-enabling).</param>
+/// <param name="Rows">Shares.</param>
 public sealed record GasVersionRecord(
     long Id,
     string Code,
@@ -76,18 +76,13 @@ public sealed record GasVersionRecord(
 {
     /// <summary>Timeline slot (an empty start is considered the earliest).</summary>
     public GasVersionSlot Slot => new(Id, ValidFrom ?? DateOnly.MinValue, ValidTo);
-
-    /// <summary>Enabled composition rows.</summary>
-    public IEnumerable<GasRowRecord> ActiveRows => Rows.Where(r => r.IsActive);
 }
 
-/// <summary>Рядок складу версії.</summary>
-/// <param name="Id">Запис <c>GAS_COMPOSITION</c>.</param>
-/// <param name="Code">Код запису.</param>
-/// <param name="Component">Код компонента.</param>
-/// <param name="MolPct">Мол.%.</param>
-/// <param name="IsActive">Увімкнений.</param>
-public sealed record GasRowRecord(long Id, string Code, string Component, decimal MolPct, bool IsActive);
+/// <summary>Share of a component in a version.</summary>
+/// <param name="ComponentEntryId">Entry of the component.</param>
+/// <param name="Component">Code of the component.</param>
+/// <param name="MolPct">Mol %.</param>
+public sealed record GasRowRecord(long ComponentEntryId, string Component, decimal MolPct);
 
 /// <summary>Компонент довідника <c>COMPONENT</c>.</summary>
 /// <param name="Id">Запис.</param>
@@ -230,16 +225,18 @@ public interface IGasCompositionStore
     /// <param name="ct">Cancellation.</param>
     public Task<IReadOnlyList<GasDependentDocument>> ListDependentDocumentsAsync(GasRegistryIds ids, CancellationToken ct);
 
-    /// <summary>Найбільший Id потоку серед УСІХ записів (зокрема видалених): Id не перевикористовується.</summary>
-    /// <param name="ids">Довідники.</param>
-    /// <param name="ct">Скасування.</param>
-    public Task<int> MaxStreamIdAsync(GasRegistryIds ids, CancellationToken ct);
+    /// <summary>All codes of versions, of deleted ones too: a code isn't given twice.</summary>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<string>> ListVersionCodesAsync(CancellationToken ct);
 
-    /// <summary>All record codes of a reference list (including deleted): a code of a deleted one stays taken.</summary>
-    /// <param name="registryDefId">Reference list.</param>
-    /// <param name="prefix">Code prefix.</param>
-    /// <param name="ct">Cancellation.</param>
-    public Task<IReadOnlyList<string>> ListCodesAsync(int registryDefId, string prefix, CancellationToken ct);
+    /// <summary>
+    /// Entries of the cases and shares that stayed in the registries after the move (E05) and refer to these owners: they are the same composition,
+    /// not data from outside.
+    /// </summary>
+    /// <param name="ids">Registries.</param>
+    /// <param name="owners">Stream and versions.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<long>> ListMovedPartsAsync(GasRegistryIds ids, IReadOnlyCollection<long> owners, CancellationToken ct);
 }
 
 /// <summary>A month of a document that depends on a reference list of the gas composition.</summary>

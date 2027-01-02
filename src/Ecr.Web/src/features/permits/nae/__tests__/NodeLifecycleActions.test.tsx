@@ -66,6 +66,7 @@ describe('nodeLifecycle', () => {
     expect(referenceKindLabel('matchRules')).toBe('registries.referenceKind.matchRules');
     expect(referenceKindLabel('approvedMatchRules')).toBe('registries.referenceKind.approvedMatchRules');
     expect(referenceKindLabel('archivedMatchRules')).toBe('registries.referenceKind.archivedMatchRules');
+    expect(referenceKindLabel('gasComposition')).toBe('registries.referenceKind.gasComposition');
     expect(referenceKindLabel('cells')).toBe('registries.referenceKind.cells');
     expect(referenceKindLabel('somethingNew')).toBe('registries.referenceKind.other');
   });

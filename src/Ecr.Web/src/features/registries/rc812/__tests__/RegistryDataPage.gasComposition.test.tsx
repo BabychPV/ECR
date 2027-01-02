@@ -44,6 +44,8 @@ const notFound = (code: string): Response =>
   );
 
 let codesDown = false;
+/** The registry of streams exists: its entries hold only what others refer to (E05). */
+let streamsExist = false;
 
 /** Перелік довідників без складу газу; опис і рядки будь-якого довідника — 404, як на стенді до імпорту. */
 function serve(
@@ -81,6 +83,9 @@ function serve(
           isHierarchical: false,
           sourceKind: 'Local',
         },
+        ...(streamsExist
+          ? [{ id: 69, code: 'STREAM', nameL10n: { values: { en: 'Gas streams' } }, fields: [], isTemporal: false, isHierarchical: false, sourceKind: 'Local' }]
+          : []),
       ]);
     }
     return json(null);
@@ -160,6 +165,23 @@ describe('D-610: довідники складу газу керуються с�
       await new Promise((resolve) => setTimeout(resolve, 50));
     });
     expect(requested(fetchMock).filter((url) => url.includes('/api/v1/registries/STREAM'))).toEqual([]);
+  });
+
+  it('E05: an existing registry of the composition asks for no rows and shows none, with the way to its page and to its definition', async () => {
+    streamsExist = true;
+    try {
+      const fetchMock = serve();
+      await loadCatalog('en', 'private');
+      show('STREAM');
+
+      expect(await screen.findByText('Gas streams')).toBeTruthy();
+      expect(await screen.findByRole('link', { name: Open! })).toBeTruthy();
+      expect(screen.getByText(Catalog['registries.constructor']!)).toBeTruthy();
+      expect(screen.queryByText(Catalog['registries.search']!)).toBeNull();
+      expect(requested(fetchMock).filter((url) => url.includes('/api/v1/registries/STREAM'))).toEqual([]);
+    } finally {
+      streamsExist = false;
+    }
   });
 
   /** ✎ #1242 огляд (LOW): коди не прийшли — опис довідника не питається (жодного 404 на складі газу), помилка з кодами. */

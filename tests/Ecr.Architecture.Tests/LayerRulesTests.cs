@@ -171,6 +171,13 @@ public sealed class LayerRulesTests
     /// </summary>
     private static readonly (string Path, string Read, int Count)[] ReadWhole =
     [
+        // The gas composition: hundreds of flows and versions, read whole by the page that lists them and by a calculation, which fails on a missing one.
+        // The shares are those of the versions just read; the codes are compared to give a new version a free one.
+        ("src/Ecr.Infrastructure/Persistence/GasCompositionStore.cs", "db.GasCompositionValues on v.Version.Id", 1),
+        ("src/Ecr.Infrastructure/Persistence/GasCompositionStore.cs", "ListVersionCodesAsync", 1),
+        ("src/Ecr.Infrastructure/Persistence/GasCompositionSnapshot.cs", "At(db.GasStreams, asOfUtc)", 1),
+        ("src/Ecr.Infrastructure/Persistence/GasCompositionSnapshot.cs", "At(db.GasCompositionVersions, asOfUtc)", 1),
+
         // The published versions of one template that have a column more than the one just published. A version left out would keep a view that shows a
         // number the approved month does not have (F60).
         ("src/Ecr.Infrastructure/Reporting/ReportViewGenerator.cs", "SqlQuery<int>", 1),
