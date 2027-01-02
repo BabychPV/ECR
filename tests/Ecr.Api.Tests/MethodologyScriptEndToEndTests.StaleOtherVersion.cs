@@ -29,11 +29,16 @@ public sealed partial class MethodologyScriptEndToEndTests
     public async Task An_old_number_of_a_month_of_an_older_version_is_said_before_the_submission(bool december)
     {
         Stand s;
+        string calculations;
         using (var before = AppWithoutAutomaticRecalculation())
         {
             (s, _, var u) = await UnseenStandAsync(before, calculate: true).ConfigureAwait(true);
             await PatchCellAsync(before, u.Worker, s, rowIndex: 0, 30m).ConfigureAwait(true);
             await NothingQueuedAsync(before, u, s).ConfigureAwait(true);
+
+            // The formulas of the edit too: a program stopped before they are done stores the month, and the next program calculates all of it.
+            await DocumentRecalculationWait.UntilSettledAsync(before, s.Document.DocumentId, s.PeriodKey).ConfigureAwait(true);
+            calculations = await CalculationsAsync(s).ConfigureAwait(true);
         }
 
         var newer = await AddMonthOfNewVersionAsync(s, s.PeriodKey + 1).ConfigureAwait(true);
@@ -42,7 +47,6 @@ public sealed partial class MethodologyScriptEndToEndTests
 
         // A recalculation that waits is the first reason of a refusal, and only then the old number. F439: a request nobody closed comes back after a
         // minute and calculates the number, and there is no old one to tell about: the count says so.
-        var calculations = await CalculationsAsync(s).ConfigureAwait(true);
         await DocumentRecalculationWait.UntilSettledAsync(app, s.Document.DocumentId, s.PeriodKey).ConfigureAwait(true);
         Assert.Equal(calculations, await CalculationsAsync(s).ConfigureAwait(true));
 
