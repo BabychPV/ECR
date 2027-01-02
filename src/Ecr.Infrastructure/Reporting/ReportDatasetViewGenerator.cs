@@ -285,7 +285,7 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
     }
 
     /// <summary>The columns a preview is ordered by, as <c>rpt.usp_PreviewDataset</c> chooses its rows.</summary>
-    private static readonly string[] PreviewOrder = ["_SourceOrdinal", "_PeriodKey", "_DocumentId", "_RowOrdinal", "_Month"];
+    private static readonly string[] PreviewOrder = ["_SourceOrdinal", "_PeriodKey", "_DocumentId", "_RowOrdinal", "_Month", "_RowId", "_SheetCopyOrdinal", "_RowKey"];
 
     /// <summary>The rows of a wide data set come in no order: the server cannot sort rows of more than 8,060 bytes.</summary>
     private static List<IReadOnlyList<object?>> InOrder(string[] names, List<IReadOnlyList<object?>> rows)
@@ -294,13 +294,6 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         foreach (var at in PreviewOrder.Select(name => Array.IndexOf(names, name)).Where(at => at >= 0))
         {
             ordered = ordered is null ? rows.OrderBy(row => row[at]) : ordered.ThenBy(row => row[at]);
-        }
-
-        // Rows that start from a permit have no month and no document; the entry is their key.
-        var (period, id) = (Array.IndexOf(names, "_PeriodKey"), Array.IndexOf(names, "_RowId"));
-        if (period >= 0 && id >= 0)
-        {
-            ordered = ordered?.ThenBy(row => row[period] is null ? row[id] : null);
         }
 
         return ordered is null ? rows : [.. ordered];

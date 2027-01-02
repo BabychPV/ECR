@@ -2547,7 +2547,7 @@ LEFT HASH JOIN (SELECT k.ProjectId, k.DocumentId, k.Yr, k.SourceRowKey' + @orvEx
                                                                     OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM {RUN} AS ru2
                                                                          WHERE ru2.ProjectId = od.ProjectId AND ru2.Status = N''Current''
                                                                            AND ru2.DocumentId = od.Id AND ru2.PeriodKey = oi.PeriodKey)))
-                                                          JOIN {CR} AS cr ON cr.PeriodKey = oi.PeriodKey AND cr.DocumentId = od.Id AND cr.CalculationRunId = ru.Id
+                                                          INNER LOOP JOIN {CR} AS cr ON cr.PeriodKey = oi.PeriodKey AND cr.DocumentId = od.Id AND cr.CalculationRunId = ru.Id
                                                                AND (cr.TableInstanceId = oi.Id OR cr.TableInstanceId IS NULL)
                                                           INNER HASH JOIN (SELECT bb.Id, bb.ColumnDefId, bb.OutputCode, bb.SetId, mv.Id AS MvId, fm.Slot, fm.Mo{BPKcol}' + CASE WHEN @rvPred = 1 THEN rpt.fn_OwnerConditionSql('N', NULL, NULL) ELSE N'' END + N'
                                                                   FROM {BND} AS bb
@@ -4279,7 +4279,7 @@ LEFT HASH JOIN (SELECT k.ProjectId, k.DocumentId, k.Yr, k.SourceRowKey' + @orvEx
                                                                     OR (ru.DocumentId IS NULL AND NOT EXISTS (SELECT 1 FROM {RUN} AS ru2
                                                                          WHERE ru2.ProjectId = od.ProjectId AND ru2.Status = N''Current''
                                                                            AND ru2.DocumentId = od.Id AND ru2.PeriodKey = oi.PeriodKey)))
-                                                          JOIN {CR} AS cr ON cr.PeriodKey = oi.PeriodKey AND cr.DocumentId = od.Id AND cr.CalculationRunId = ru.Id
+                                                          INNER LOOP JOIN {CR} AS cr ON cr.PeriodKey = oi.PeriodKey AND cr.DocumentId = od.Id AND cr.CalculationRunId = ru.Id
                                                                AND (cr.TableInstanceId = oi.Id OR cr.TableInstanceId IS NULL)
                                                           INNER HASH JOIN (SELECT bb.Id, bb.TableDefId, bb.ColumnDefId, bb.OutputCode, bb.SetId, mv.Id AS MvId, fm.Slot, fm.Mo, fm.Scope{BPKcol}' + CASE WHEN @rvPred = 1 THEN rpt.fn_OwnerConditionSql('N', NULL, NULL) ELSE N'' END + N'
                                                                   FROM {BND} AS bb

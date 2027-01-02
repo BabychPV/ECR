@@ -66,6 +66,9 @@ const published = specFromTable(
   schema,
 );
 
+/** A change the columns of the view do not show. */
+const otherConsumer: DatasetSpec = { ...published, consumer: 'Annual report' };
+
 function problem(status: number, errorCode: string, extensions: Record<string, unknown>): EcrApiError {
   return new EcrApiError({
     status,
@@ -124,7 +127,7 @@ describe('PublishDatasetDialog', () => {
   });
 
   it('без змін у колонках каже, що контракт той самий', () => {
-    open(published, published);
+    open(otherConsumer, published);
 
     expect(screen.getByText(/The columns of the view stay the same/)).toBeTruthy();
     expect(
@@ -151,7 +154,7 @@ describe('PublishDatasetDialog', () => {
       diagnostics: [],
     };
     route(okVerdict, () => Promise.resolve(result));
-    open(published, published, onPublished, onClose);
+    open(otherConsumer, published, onPublished, onClose);
 
     const submit = screen.getByRole('button', { name: 'Publish' });
     expect(submit.hasAttribute('disabled')).toBe(true);
@@ -189,7 +192,7 @@ describe('PublishDatasetDialog', () => {
         ],
       }),
     ));
-    open(published, published, onPublished);
+    open(otherConsumer, published, onPublished);
 
     await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'why');
     await waitFor(() => expect(document.querySelector('[data-publish-checking]')).toBeNull());
@@ -201,6 +204,19 @@ describe('PublishDatasetDialog', () => {
     expect(onPublished).not.toHaveBeenCalled();
   });
 
+  it('a draft equal to the published revision says so and cannot be published', async () => {
+    const user = userEvent.setup();
+    route(okVerdict, () => Promise.reject(new Error('publish must not be called')));
+    const { name, ...rest } = published;
+    open({ ...rest, description: null, name: { ...name } }, published);
+
+    expect(document.querySelector('[data-publish-nothing]')?.textContent).toContain('There is nothing to publish');
+    expect(screen.queryByText(/Only where the values come from/)).toBeNull();
+    await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'why');
+    await waitFor(() => expect(document.querySelector('[data-publish-checking]')).toBeNull());
+    expect(screen.getByRole('button', { name: 'Publish' }).hasAttribute('disabled')).toBe(true);
+  });
+
   it('конфлікт забороняє публікувати повторно', async () => {
     const user = userEvent.setup();
     route(okVerdict, () => Promise.reject(
@@ -208,7 +224,7 @@ describe('PublishDatasetDialog', () => {
         messageKey: 'err.ECR-RDS-0409.draftChanged',
       }),
     ));
-    open(published, published);
+    open(otherConsumer, published);
 
     await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'why');
     await waitFor(() => expect(document.querySelector('[data-publish-checking]')).toBeNull());
@@ -237,7 +253,7 @@ describe('PublishDatasetDialog', () => {
       },
       () => Promise.reject(new Error('publish must not be called')),
     );
-    open(published, published);
+    open(otherConsumer, published);
 
     await waitFor(() => expect(fetchMock).toHaveBeenCalledWith('/api/v1/report-datasets/7/draft/validate', expect.anything()));
     expect(await screen.findByText(/Cannot be published: fix the errors below/)).toBeTruthy();
@@ -253,7 +269,7 @@ describe('PublishDatasetDialog', () => {
     const user = userEvent.setup();
     let finish: (value: unknown) => void = () => undefined;
     route(new Promise((resolve) => { finish = resolve; }), () => Promise.resolve({ revision: 3, viewName: 'v', viewAction: 'Altered', viewWarning: null, diagnostics: [] }));
-    open(published, published);
+    open(otherConsumer, published);
 
     await user.type(screen.getByRole('textbox', { name: 'Reason' }), 'why');
     expect(screen.getByRole('button', { name: 'Publish' }).hasAttribute('disabled')).toBe(true);

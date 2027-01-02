@@ -144,12 +144,15 @@ AS
 RETURN
     SELECT MIN(r.Code) AS Code, x.V AS ViewName
       FROM cfg.ReportDatasetSource AS s
-     CROSS APPLY OPENJSON(CASE WHEN ISJSON(s.JoinsJson) = 1 THEN s.JoinsJson END)
-                 WITH (alias nvarchar(64) N'$.alias', kind nvarchar(20) N'$.kind', registry nvarchar(100) N'$.target.registry') AS a
+     CROSS APPLY (SELECT o.alias, o.kind, o.registry
+                    FROM OPENJSON(CASE WHEN ISJSON(s.JoinsJson) = 1 THEN s.JoinsJson END)
+                         WITH (alias nvarchar(64) N'$.alias', kind nvarchar(20) N'$.kind', registry nvarchar(100) N'$.target.registry') AS o
+                  UNION ALL   -- F399: the registry a source starts from
+                  SELECT NULL, N'2', JSON_VALUE(s.BaseJson, N'$.registry') WHERE s.Shape = 6 AND ISJSON(s.BaseJson) = 1) AS a
       JOIN cfg.RegistryDef AS r ON r.Code = a.registry
      CROSS APPLY (SELECT rpt.fn_DatasetJoinView(2, r.Code, NULL) AS V) AS x
      WHERE s.RevisionId = @RevisionId AND a.kind = N'2'
-       AND (a.alias = @CheckAlias
+       AND (a.alias IS NULL OR a.alias = @CheckAlias
             OR EXISTS (SELECT 1 FROM cfg.ReportDatasetMap AS m WHERE m.SourceId = s.Id AND m.Kind IN (0, 3) AND JSON_VALUE(m.ArgsJson, N'$.join') = a.alias))
      GROUP BY x.V;
 GO
@@ -859,7 +862,7 @@ BEGIN
             @from int, @to int, @versions nvarchar(400), @filter nvarchar(max), @joins nvarchar(max), @joinSql nvarchar(max), @baseJoin nvarchar(max),
             @view sysname, @oid int, @missing nvarchar(400), @svcList nvarchar(max), @colList nvarchar(max),
             @where nvarchar(max), @part nvarchar(max), @branch nvarchar(max), @sql nvarchar(max) = N'',
-            @base nvarchar(max), @permitType nvarchar(100), @inForce nvarchar(max), @statusDay nvarchar(60),
+            @base nvarchar(max), @permitType nvarchar(100), @permitTable nvarchar(100), @owner nvarchar(10), @baseFrom nvarchar(300), @inForce nvarchar(max), @statusDay nvarchar(60),
             @statusLastDay nvarchar(60);
 
     -- ✎ sync-months-outside-project (AC-D): _OutdatedReason - the LAST column of a dataset that has at least one calculation stream among
@@ -868,7 +871,7 @@ BEGIN
     -- F399: _PermitStatus, a word as _PeriodStatus of a stream: Draft, Active, Expired - the words of the list of permits (PermitLifecycle.StatusOf) - and
     -- NotStarted, which the list shows as Active; names: rpt.v_StateName, kind Permit. The end is the earlier of the end kept and the actual one (the field of the
     -- header with the role permit.actualEnd, asked for by its role each time: another field may get the role without the data set being made again). Only a dataset that starts from a permit has it (NULL in its other branches). _Status is the number of a sheet: NULL here.
-    DECLARE @hasPermit bit = CASE WHEN EXISTS (SELECT 1 FROM cfg.ReportDatasetSource WHERE RevisionId = @RevisionId AND Shape = 4) THEN 1 ELSE 0 END;
+    DECLARE @hasPermit bit = CASE WHEN EXISTS (SELECT 1 FROM cfg.ReportDatasetSource WHERE RevisionId = @RevisionId AND Shape IN (4, 5)) THEN 1 ELSE 0 END;
 
     DECLARE cur_src CURSOR LOCAL FAST_FORWARD FOR
         SELECT Id, Ordinal, TemplateCode, SheetCode, TableCode, Shape, FromYearMonth, ToYearMonth, TemplateVersionsJson, RowFilterJson,
@@ -879,15 +882,19 @@ BEGIN
     WHILE @@FETCH_STATUS = 0
     BEGIN
         -- F399: a source that starts from a permit (shape 4) reads the view of its permit type, rpt.pt_<Type>: one row is one permit, deleted ones are
-        -- not in it. ⚠ These numbers are not for rpt.fn_DatasetSourceView, whose own 4 is another view. The other bases (5-7) have no reader yet.
-        SELECT @permitType = NULL, @inForce = N'';
+        -- not in it. Shape 5 - a table of the type, rpt.pt_<Type>_<Table>: a row is asked about together with its permit (alias own), whose draft or end
+        -- is that of the row too. Shape 6 - a registry, rpt.reg_<Registry>; @permitType then holds its code. ⚠ These numbers are not for
+        -- rpt.fn_DatasetSourceView, whose own 4 is another view. The gas composition (7) has no reader yet.
+        SELECT @permitType = NULL, @permitTable = NULL, @inForce = N'', @owner = CASE WHEN @shape = 5 THEN N'own' ELSE N's' END;
         IF @shape >= 4
         BEGIN
-            IF @shape = 4 AND ISJSON(@base) = 1
-                SET @permitType = NULLIF(JSON_VALUE(@base, N'$.permitType'), N'');
-            IF @permitType IS NULL
+            IF @shape IN (4, 5, 6) AND ISJSON(@base) = 1
+                SELECT @permitType = NULLIF(CASE WHEN @shape = 6 THEN JSON_VALUE(@base, N'$.registry') ELSE JSON_VALUE(@base, N'$.permitType') END, N''),
+                       @permitTable = CASE WHEN @shape = 5 THEN NULLIF(JSON_VALUE(@base, N'$.table'), N'') END;
+            IF @permitType IS NULL OR (@shape = 5 AND @permitTable IS NULL)
             BEGIN
-                SET @Error = CONCAT(N'source ', @ord, CASE WHEN @shape = 4 THEN N': the permit type is not set' ELSE N': this version cannot read a source of this kind' END);
+                SET @Error = CONCAT(N'source ', @ord, CASE @shape WHEN 4 THEN N': the permit type is not set' WHEN 5 THEN N': the permit type or its table is not set'
+                                                                  WHEN 6 THEN N': the registry is not set' ELSE N': this version cannot read a source of this kind' END);
                 BREAK;
             END
             -- The answers are numbers: drafts and notInForce 0 leave out, 1 show; inForce 0 today, 1 a date, 2 a range. None of them is guessed.
@@ -904,7 +911,7 @@ BEGIN
             END
             IF @from IS NOT NULL OR @to IS NOT NULL OR COALESCE(JSON_VALUE(@base, N'$.time'), N'0') <> N'0'
             BEGIN
-                SET @Error = CONCAT(N'source ', @ord, N': a permit has no month, so it has no bounds of months and no row for every month');
+                SET @Error = CONCAT(N'source ', @ord, CASE WHEN @shape = 6 THEN N': an entry of a registry' ELSE N': a permit' END, N' has no month, so it has no bounds of months and no row for every month');
                 BREAK;
             END
             -- The day of the row: the one the author asks about, the first of a range (a permit that ends within it is in force on a day of it), otherwise today.
@@ -913,7 +920,7 @@ BEGIN
             -- The last day asked about: a permit that begins within a range has begun.
             SET @statusLastDay = CASE WHEN @day = N'2' AND @dayTo > @dayFrom THEN CONCAT(N'CAST(''', CONVERT(char(8), @dayTo, 112), N''' AS date)') ELSE @statusDay END;
             IF @drafts = N'0'
-                SET @inForce += N' AND s.[_IsActive] = 1';
+                SET @inForce += N' AND s.[_IsActive] = 1' + CASE WHEN @shape = 5 THEN N' AND own.[_IsActive] = 1' ELSE N'' END;
             -- In force: from ValidFrom, that day included, to ValidTo, the first day it is NOT in force (as RegistryResolver compares); an empty end is open.
             IF @notInForce = N'0'
             BEGIN
@@ -921,15 +928,18 @@ BEGIN
                                                       ELSE CONCAT(N'CAST(''', CONVERT(char(8), @dayFrom, 112), N''' AS date)') END;
                 DECLARE @lastDay nvarchar(60) = CASE WHEN @day = N'2' THEN CONCAT(N'CAST(''', CONVERT(char(8), @dayTo, 112), N''' AS date)') ELSE @firstDay END;
                 SET @inForce += CONCAT(N' AND (s.[_ValidFrom] IS NULL OR s.[_ValidFrom] <= ', @lastDay, N') AND (s.[_ValidTo] IS NULL OR s.[_ValidTo] > ', @firstDay, N')');
+                IF @shape = 5
+                    SET @inForce += CONCAT(N' AND (own.[_ValidFrom] IS NULL OR own.[_ValidFrom] <= ', @lastDay, N') AND (own.[_ValidTo] IS NULL OR own.[_ValidTo] > ', @firstDay, N')');
             END
         END
-        SET @view = CASE WHEN @shape = 4 THEN rpt.fn_DatasetJoinView(0, @permitType, NULL) WHEN @shape = 3 THEN rpt.fn_DatasetCalcSubjectView(@calc) WHEN @shape = 1 THEN rpt.fn_DatasetMonthView(@sid)
+        SET @view = CASE WHEN @shape IN (4, 5, 6) THEN rpt.fn_DatasetJoinView(@shape - 4, @permitType, @permitTable) WHEN @shape = 3 THEN rpt.fn_DatasetCalcSubjectView(@calc) WHEN @shape = 1 THEN rpt.fn_DatasetMonthView(@sid)
                          ELSE rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, @shape) END;
         SET @oid = OBJECT_ID(N'rpt.' + QUOTENAME(@view), N'V');
         IF @oid IS NULL
         BEGIN
-            SET @Error = LEFT(CASE WHEN @shape = 4
-                                   THEN CONCAT(N'source ', @ord, N': view rpt.', @view, N' does not exist (permit type ', @permitType, N')')
+            SET @Error = LEFT(CASE WHEN @shape IN (4, 5, 6)
+                                   THEN CONCAT(N'source ', @ord, N': view rpt.', @view, CASE WHEN @shape = 6 THEN N' does not exist (registry ' ELSE N' does not exist (permit type ' END,
+                                               @permitType, N', table ' + @permitTable, N')')
                                    WHEN @shape = 3
                                    THEN CONCAT(N'source ', @ord, N': view rpt.', COALESCE(@view, N'cs_'), N' does not exist (calculation stream ',
                                                COALESCE(@calc, N'(not set)'), N')')
@@ -940,7 +950,19 @@ BEGIN
         END
 
         -- The view may be of another type (rpt.fn_PermitViewShared): its rows are not taken.
-        IF @shape = 4 AND rpt.fn_PermitViewShared(@permitType, NULL) = 1
+        IF @shape = 5
+            SET @baseFrom = rpt.fn_DatasetJoinView(0, @permitType, NULL);
+        IF @shape = 5 AND OBJECT_ID(N'rpt.' + QUOTENAME(@baseFrom), N'V') IS NULL
+        BEGIN
+            SET @Error = LEFT(CONCAT(N'source ', @ord, N': view rpt.', @baseFrom, N' does not exist (permit type ', @permitType, N')'), 2000);
+            BREAK;
+        END
+        IF @shape = 6 AND EXISTS (SELECT 1 FROM cfg.RegistryDef AS o WHERE o.Code <> @permitType AND rpt.fn_DatasetJoinView(2, o.Code, NULL) = @view)
+        BEGIN
+            SET @Error = LEFT(CONCAT(N'source ', @ord, N': view rpt.', @view, N' is shared by registry ', @permitType, N' and another one; change one of the codes'), 2000);
+            BREAK;
+        END
+        IF @shape IN (4, 5) AND (rpt.fn_PermitViewShared(@permitType, NULL) = 1 OR (@shape = 5 AND rpt.fn_PermitViewShared(@permitType, @permitTable) = 1))
         BEGIN
             SET @Error = LEFT(CONCAT(N'source ', @ord, N': view rpt.', @view, N' is shared by permit type ', @permitType,
                                      N' and another permit type or table of one; change one of the codes'), 2000);
@@ -954,9 +976,10 @@ BEGIN
         -- (потік спільний для проєктів, зазвичай NULL); решта — NULL типу стабільних вʼюх: документа, рядка шаблону, копії
         -- аркуша й версії шаблону в потоку немає.
         SELECT TOP (1) @missing = s.Name
-          FROM (SELECT Ord, Name FROM @svc WHERE @shape <> 4
+          FROM (SELECT Ord, Name FROM @svc WHERE @shape < 4
                 UNION ALL
-                SELECT p.Ord, p.Name FROM (VALUES (1, N'_IsActive'), (2, N'_ValidFrom'), (3, N'_ValidTo'), (4, N'_EntryId')) AS p (Ord, Name) WHERE @shape = 4) AS s
+                SELECT p.Ord, p.Name FROM (VALUES (1, N'_IsActive'), (2, N'_ValidFrom'), (3, N'_ValidTo'), (4, N'_EntryId'), (5, N'_PermitId')) AS p (Ord, Name)
+                 WHERE @shape IN (4, 5, 6) AND (p.Ord < 5 OR @shape = 5)) AS s
          WHERE NOT (s.Name = N'_Month' AND @shape = 0)
            AND (@shape <> 3 OR s.Name = N'_PeriodKey')
            AND NOT EXISTS (SELECT 1 FROM sys.columns AS c WHERE c.object_id = @oid AND c.name = s.Name)
@@ -966,7 +989,7 @@ BEGIN
             SET @Error = LEFT(CONCAT(N'source ', @ord, N': view rpt.', @view, N' has no service column ', @missing), 2000);
             BREAK;
         END
-        IF @shape = 4   -- no project, no document, no month; the row is the permit, so its entry is the id of the row: without a key a page of rows is not a fixed one
+        IF @shape IN (4, 5, 6)   -- no project, no document, no month; the row is an entry of a registry, so that is the id of the row: without a key a page of rows is not a fixed one
             SET @svcList = STUFF((SELECT CASE WHEN s.Name = N'_RowId' THEN N', CAST(s.[_EntryId] AS bigint) AS [_RowId]'
                                               ELSE N', CAST(NULL AS ' + s.SqlType + N') AS ' + QUOTENAME(s.Name) END
                                     FROM @svc AS s
@@ -1134,10 +1157,10 @@ BEGIN
         END
 
         -- Потік розрахунку (форма 3) дає дозвіл рядка сам (_PermitId): історії дозволу документа в нього немає.
-        IF @shape = 4 AND (EXISTS (SELECT 1 FROM @key AS k WHERE k.AsOf = 1)
+        IF @shape IN (4, 5, 6) AND (EXISTS (SELECT 1 FROM @key AS k WHERE k.AsOf = 1)
                            OR (ISJSON(@versions) = 1 AND EXISTS (SELECT 1 FROM OPENJSON(@versions))))
         BEGIN
-            SET @Error = CONCAT(N'source ', @ord, N': a permit has no document: "permit valid at period end" and template versions do not apply');
+            SET @Error = CONCAT(N'source ', @ord, CASE WHEN @shape = 6 THEN N': an entry of a registry' ELSE N': a permit' END, N' has no document: "permit valid at period end" and template versions do not apply');
             BREAK;
         END
         IF @shape = 3 AND EXISTS (SELECT 1 FROM @key AS k WHERE k.AsOf = 1)
@@ -1218,6 +1241,8 @@ BEGIN
         SET @baseJoin = CASE WHEN @shape = 1 AND EXISTS (SELECT 1 FROM @key AS k WHERE k.Ok = 1 AND k.AsOf = 1 AND k.SrcPrefix = N's')
                              THEN CONCAT(N' LEFT JOIN rpt.', QUOTENAME(rpt.fn_DatasetSourceView(@tpl, @sheet, @tbl, 0)),
                                          N' AS bw ON bw.[_RowId] = s.[_RowId]')
+                             -- The permit of the row; a deleted one is not in its view, so its rows go with it.
+                             WHEN @shape = 5 THEN CONCAT(N' JOIN rpt.', QUOTENAME(@baseFrom), N' AS own ON own.[_EntryId] = s.[_PermitId]')
                              ELSE N'' END;
         SET @joinSql = @baseJoin
                      + COALESCE((SELECT N' LEFT JOIN rpt.' + QUOTENAME(j.ViewName) + N' AS ' + j.Prefix + N' ON ' + j.OnSql
@@ -1255,7 +1280,7 @@ BEGIN
                                                 FOR XML PATH(''), TYPE).value('.', 'nvarchar(max)')
                                           + N'NULL)' END
                     -- Потік розрахунку (форма 3): лише рік, місяць і період — решти службових значень у нього немає.
-                    WHEN 4 THEN CASE WHEN @shape = 4 THEN NULL   -- F399: a permit has none of them
+                    WHEN 4 THEN CASE WHEN @shape >= 4 THEN NULL   -- F399: a permit and an entry have none of them
                                      WHEN @shape = 3 AND COALESCE(JSON_VALUE(m.ArgsJson, N'$.service'), N'') NOT IN (N'year', N'month', N'periodKey')
                                      THEN NULL ELSE
                                 N'TRY_CAST(' + CASE JSON_VALUE(m.ArgsJson, N'$.service')
@@ -1306,7 +1331,7 @@ BEGIN
             IF @from IS NOT NULL SET @where += CONCAT(N' AND s.[_PeriodKey] >= ', @from / 100 * 100 + 1);
             IF @to IS NOT NULL SET @where += CONCAT(N' AND s.[_PeriodKey] <= ', @to / 100 * 100 + 12);
         END
-        ELSE IF @shape IN (0, 3, 4)
+        ELSE IF @shape IN (0, 3, 4, 5, 6)
         BEGIN
             IF @from IS NOT NULL SET @where += CONCAT(N' AND s.[_PeriodKey] >= ', @from);
             IF @to IS NOT NULL SET @where += CONCAT(N' AND s.[_PeriodKey] <= ', @to);
@@ -1421,16 +1446,19 @@ BEGIN
 N'SELECT ', @svcList, N',
        CAST(', @ord, N' AS int) AS [_SourceOrdinal], CAST(N''', REPLACE(@tpl, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTemplate], CAST(N''',
             -- Потік розрахунку: шаблону немає (_SourceTemplate порожній), _SourceTable — код потоку.
-            REPLACE(CASE @shape WHEN 3 THEN @calc WHEN 4 THEN @permitType ELSE @tbl END, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTable],
+            REPLACE(CASE @shape WHEN 3 THEN @calc WHEN 4 THEN @permitType WHEN 5 THEN CONCAT(@permitType, N'/', @permitTable) WHEN 6 THEN @permitType ELSE @tbl END, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTable],
        CAST(', COALESCE(N'N''' + @permitSource + N'''', N'NULL'), N' AS nvarchar(10)) AS [_PermitSource],
        ', @colList,
+            -- The field of the actual end is found by its registry: a permit of a type without such a field reads none of its values for it.
             CASE WHEN @hasPermit = 0 THEN N''
-                 WHEN @shape = 4 THEN CONCAT(N',
-       CAST(CASE WHEN s.[_IsActive] = 1
-                 THEN CASE WHEN s.[_ValidTo] <= ', @statusDay, N'
-                             OR (SELECT MAX(av.ValueDate) FROM dic.RegistryValue AS av JOIN cfg.RegistryFieldDef AS af ON af.Id = av.RegistryFieldDefId AND af.SystemRole = N''permit.actualEnd''
-                                  WHERE av.RegistryEntryId = s.[_EntryId]) <= ', @statusDay, N' THEN N''Expired''
-                           WHEN s.[_ValidFrom] > ', @statusLastDay, N' THEN N''NotStarted'' ELSE N''Active'' END
+                 WHEN @shape IN (4, 5) THEN CONCAT(N',
+       CAST(CASE WHEN ', @owner, N'.[_IsActive] = 1
+                 THEN CASE WHEN ', @owner, N'.[_ValidTo] <= ', @statusDay, N'
+                             OR (SELECT MAX(av.ValueDate) FROM dic.RegistryValue AS av
+                                  WHERE av.RegistryEntryId = ', @owner, N'.[_EntryId]
+                                    AND av.RegistryFieldDefId = (SELECT af.Id FROM cfg.RegistryFieldDef AS af WHERE af.RegistryDefId = ',
+                                  (SELECT TOP (1) pt.HeaderRegistryDefId FROM cfg.PermitTypeDef AS pt WHERE pt.Code = @permitType ORDER BY pt.Id), N' AND af.SystemRole = N''permit.actualEnd'')) <= ', @statusDay, N' THEN N''Expired''
+                           WHEN ', @owner, N'.[_ValidFrom] > ', @statusLastDay, N' THEN N''NotStarted'' ELSE N''Active'' END
                  ELSE N''Draft'' END AS nvarchar(10)) AS [_PermitStatus]')
                  ELSE N',
        CAST(NULL AS nvarchar(10)) AS [_PermitStatus]' END,
@@ -1775,7 +1803,12 @@ AS
 
             EXEC sys.sp_executesql @ddlWrap, N'@d nvarchar(max)', @d = @sql;
             COMMIT TRANSACTION;
-            INSERT INTO @result VALUES (@view, CASE WHEN @existing IS NULL THEN N'Created' ELSE N'Altered' END, NULL);
+            -- F442: the text holds the number of the revision, so it is written again (rpt.usp_DatasetViewState reads the number), but a view
+            -- whose text differs only in that line gives the same columns and rows: unchanged for whoever reads it.
+            INSERT INTO @result VALUES (@view, CASE WHEN @existing IS NULL THEN N'Created'
+                 WHEN SUBSTRING(@existing, CHARINDEX(NCHAR(10), @existing, @pos), LEN(@existing)) COLLATE Latin1_General_BIN2
+                    = SUBSTRING(@sql, CHARINDEX(NCHAR(10), @sql, CHARINDEX(@marker, @sql)), LEN(@sql)) COLLATE Latin1_General_BIN2 THEN N'Unchanged'
+                 ELSE N'Altered' END, NULL);
         END TRY
         BEGIN CATCH
             IF XACT_STATE() <> 0
@@ -2018,17 +2051,17 @@ BEGIN
         THROW 50432, @msg, 1;
     END
 
-    DECLARE @order nvarchar(300) = N' ORDER BY q.[_SourceOrdinal], q.[_PeriodKey], q.[_DocumentId], q.[_RowOrdinal], q.[_Month]', @page nvarchar(300) = N'', @where nvarchar(max) = N'
+    -- The last three leave no two rows equal: the same question gives the same rows in the same order.
+    DECLARE @order nvarchar(300) = N' ORDER BY q.[_SourceOrdinal], q.[_PeriodKey], q.[_DocumentId], q.[_RowOrdinal], q.[_Month], q.[_RowId], q.[_SheetCopyOrdinal], q.[_RowKey]', @page nvarchar(300) = N'', @where nvarchar(max) = N'
  WHERE (q.[_ProjectId] = @p OR (q.[_ProjectId] IS NULL AND q.[_SourceTemplate] = N''''))   -- потік розрахунку (форма 3): під старими правилами й довідковий — спільний для проєктів (NULL); ✎ project-window 4d: під новими — лише рядки проєкту-власника місяця
    AND (@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)
    AND (@so IS NULL OR q.[_SourceOrdinal] = @so)';
 
     -- F399: rows that start from a permit have no month; the chosen months do not hide them.
-    DECLARE @noMonth nvarchar(max) = STUFF((SELECT CONCAT(N', ', s.Ordinal) FROM cfg.ReportDatasetSource AS s WHERE s.RevisionId = @RevisionId AND s.Shape = 4
+    DECLARE @noMonth nvarchar(max) = STUFF((SELECT CONCAT(N', ', s.Ordinal) FROM cfg.ReportDatasetSource AS s WHERE s.RevisionId = @RevisionId AND s.Shape IN (4, 5, 6)
                                              ORDER BY s.Ordinal FOR XML PATH('')), 1, 2, N'');
     IF @noMonth IS NOT NULL
-        SELECT @order += N', q.[_RowId]',   -- they have no other key
-               @where = REPLACE(@where, N'AND (@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)',
+        SELECT @where = REPLACE(@where, N'AND (@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)',
                              CONCAT(N'AND (q.[_SourceOrdinal] IN (', @noMonth, N') OR ((@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)))'));
 
     -- rpt-wide-view-row-size: the sort keeps whole rows, at most 8,060 bytes of them (error 8618). Of a wider data set only the keys are sorted;
