@@ -92,6 +92,10 @@ internal sealed class MethodologyPhaseReadCache(long maxRetainedCells)
     internal Task<TableInstanceRef> InstanceAsync(long tableInstanceId, Func<Task<TableInstanceRef>> load)
         => GetAsync(_instances, tableInstanceId, load, static _ => 0);
 
+    /// <summary>F429: an instance read with all the others of the call, in one command.</summary>
+    internal void SeedInstance(TableInstanceRef instance)
+        => _instances.TryAdd(instance.TableInstanceId, new Lazy<Task<TableInstanceRef>>(Task.FromResult(instance)));
+
     /// <summary>Ключ рядка → <c>TableRow.Id</c> екземпляра за періодом, з яким читають.</summary>
     internal Task<IReadOnlyDictionary<string, long>> RowIdsAsync(
         long tableInstanceId, PeriodKey period, Func<Task<IReadOnlyDictionary<string, long>>> load)

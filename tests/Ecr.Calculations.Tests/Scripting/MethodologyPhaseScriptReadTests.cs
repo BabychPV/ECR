@@ -83,6 +83,33 @@ public sealed class MethodologyPhaseScriptReadTests
         await stand.Rows.Received(3).GetTableInstancesAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>());
     }
 
+    /// <summary>
+    /// F429: what the tables of a run are is asked in two commands, one for the order of the scripts and one for the calculation, whatever the number of the
+    /// tables. Before, every table was asked about alone: 1,268 commands for a year of a large document.
+    /// </summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Finding", "F429")]
+    [InlineData(2)]
+    [InlineData(12)]
+    public async Task What_the_tables_are_is_asked_in_the_same_commands_for_any_number_of_tables(int tables)
+    {
+        var stand = new Stand(aliasPeriod: RunPeriod);
+        long[] instances = [.. Enumerable.Range(0, tables).Select(i => 600L + i)];
+        stand.AddTables(instances);
+
+        List<CalculationOutput> written;
+        using (CalculationJobCache.Begin())
+        {
+            written = await stand.RunAsync(instances);
+        }
+
+        Assert.Equal(2 * tables, written.Count);
+        Assert.All(written, o => Assert.Equal(4m, o.Values.Single().Value));
+        await stand.Rows.Received(2).ResolveTableInstancesAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>());
+        await stand.Rows.DidNotReceive().ResolveTableInstanceAsync(Arg.Is<long>(id => id >= 600), Arg.Any<CancellationToken>());
+    }
+
     /// <summary>Стенд: справжні оркестратор, резолвер, селектор, збирач входів і модуль скрипта; сховища — підміни.</summary>
     private sealed class Stand
     {
@@ -180,7 +207,27 @@ public sealed class MethodologyPhaseScriptReadTests
 
         private static (int MethodologyId, int VersionId)[] Versions => [(71, 7101), (72, 7102)];
 
-        public async Task<List<CalculationOutput>> RunAsync()
+        /// <summary>More tables like the main one, read together or alone.</summary>
+        public void AddTables(long[] ids)
+        {
+            TableInstanceRef Of(long id) => new(id, DocumentId, MainDef, TemplateVersionId, RunPeriod);
+            IReadOnlyList<CellRecord> CellsOf(long id) => [Cell(RunPeriod, id * 10, MainK, MainDef, new CellValueData { ValueString = "a" })];
+            var alias = new TableInstanceRef(AliasInstance, DocumentId, AliasDef, TemplateVersionId, RunPeriod);
+            Rows.GetTableInstancesAsync(DocumentId, Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>()).Returns([.. ids.Select(Of), alias]);
+            Rows.ResolveTableInstancesAsync(Arg.Any<IReadOnlyCollection<long>>(), Arg.Any<CancellationToken>())
+                .Returns(call => call.Arg<IReadOnlyCollection<long>>().ToDictionary(id => id, Of));
+            Rows.GetRowIdsBatchAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+                .Returns(call => call.Arg<IReadOnlyList<long>>().ToDictionary(
+                    id => id, id => (IReadOnlyDictionary<string, long>)new Dictionary<string, long>(StringComparer.Ordinal) { ["R1"] = id * 10 }));
+            Cells.ReadSlicesAsync(Arg.Any<IReadOnlyList<long>>(), Arg.Any<PeriodKey>(), Arg.Any<CancellationToken>())
+                .Returns(call => call.Arg<IReadOnlyList<long>>().ToDictionary(id => id, CellsOf));
+            foreach (var id in ids)
+            {
+                Rows.ResolveTableInstanceAsync(id, Arg.Any<CancellationToken>()).Returns(Of(id));
+            }
+        }
+
+        public async Task<List<CalculationOutput>> RunAsync(params long[] instances)
         {
             var orchestrator = new CalculationOrchestrator(
                 _provider.GetRequiredService<MethodologyResolver>(),
@@ -191,7 +238,7 @@ public sealed class MethodologyPhaseScriptReadTests
                 1,
                 DocumentId,
                 new PeriodKey(RunPeriod),
-                [.. Versions.Select(v => new CalculationBindingRef(MainInstance, v.MethodologyId))],
+                [.. (instances.Length == 0 ? [MainInstance] : instances).SelectMany(i => Versions.Select(v => new CalculationBindingRef(i, v.MethodologyId)))],
                 NoOpProgress.Instance,
                 CancellationToken.None);
 

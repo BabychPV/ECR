@@ -40,8 +40,11 @@ public sealed partial class MethodologyScriptEndToEndTests
         using var app = AppWithoutAutomaticRecalculation();
         using var author = await SignInAsync(app, ["Document.View"], s, GrantLevel.Submit).ConfigureAwait(true);
 
-        // A recalculation that waits is the first reason of a refusal, and only then the old number.
+        // A recalculation that waits is the first reason of a refusal, and only then the old number. F439: a request nobody closed comes back after a
+        // minute and calculates the number, and there is no old one to tell about: the count says so.
+        var calculations = await CalculationsAsync(s).ConfigureAwait(true);
         await DocumentRecalculationWait.UntilSettledAsync(app, s.Document.DocumentId, s.PeriodKey).ConfigureAwait(true);
+        Assert.Equal(calculations, await CalculationsAsync(s).ConfigureAwait(true));
 
         var (sheet, page) = december ? (newer, s.PeriodKey + 1) : (s.Document.SheetDefId, s.PeriodKey);
         var target = await JsonAsync(
@@ -58,6 +61,18 @@ public sealed partial class MethodologyScriptEndToEndTests
             month.TryGetProperty("outOfDate", out var mark) && mark.ValueKind == JsonValueKind.Object
             && mark.GetProperty("messageKey").GetString() == SubmitBlockChecks.StaleMethodologyMessageKey,
             $"Nothing was said before the submission was refused: {month.GetRawText()}");
+    }
+
+    /// <summary>The calculations of the document, as "month x number of runs".</summary>
+    private static async Task<string> CalculationsAsync(Stand s)
+    {
+        await using var db = s.Builder.CreateContext();
+        var months = await db.CalculationRuns.AsNoTracking()
+            .Where(r => r.DocumentId == s.Document.DocumentId || (r.DocumentId == null && r.ProjectId == s.Document.ProjectId))
+            .GroupBy(r => r.PeriodKey)
+            .Select(g => new { Month = g.Key, Runs = g.Count() })
+            .ToListAsync().ConfigureAwait(false);
+        return string.Join(", ", months.OrderBy(m => m.Month).Select(m => $"{m.Month} x {m.Runs}"));
     }
 
     /// <summary>A new version with the same sheet and table, and an open month of it with the table.</summary>

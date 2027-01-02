@@ -40,13 +40,14 @@ internal static class ProjectMonthsJobs
     public static readonly string LiveProjectSql = LiveProjectPart("Queued") + "\nUNION ALL\n" + LiveProjectPart("Running");
 
     /// <summary>The same for the in-memory queue: its rows have neither a target nor a payload, the target is in the id.</summary>
+    /// <remarks>The id begins with the target and is in the index: by it the jobs of others are left out before their rows are opened (F431).</remarks>
     /// <param name="effectiveTarget">SQL that gives the target of the row <c>q</c> as <c>e.Tk</c>.</param>
     public static string InMemoryProjectSql(string effectiveTarget) => $"""
         SELECT e.Tk AS TargetKey, q.[State]
           FROM doc.Document AS owner
           JOIN itg.JobProgress AS q WITH (INDEX(IX_JobProgress_State_UpdatedAt)) ON q.[State] IN ('Queued', 'Running')
         {effectiveTarget}
-         WHERE owner.Id = @doc AND q.TargetKey IS NULL AND q.Lane IS NULL AND e.Tk LIKE CONCAT(N'{ProjectPrefix}', owner.ProjectId, N'-%')
+         WHERE owner.Id = @doc AND q.JobId LIKE N'{ProjectPrefix}%' AND q.TargetKey IS NULL AND q.Lane IS NULL AND e.Tk LIKE CONCAT(N'{ProjectPrefix}', owner.ProjectId, N'-%')
            AND {CoversYear("q", "e.Tk", "@period / 100")}
         """;
 

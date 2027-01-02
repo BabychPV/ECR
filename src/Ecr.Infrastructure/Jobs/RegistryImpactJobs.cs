@@ -35,7 +35,9 @@ internal static partial class RegistryImpactJobs
            + (effectiveTarget is null
                ? string.Empty
                : "\nUNION ALL\n" + Part(
-                   "IX_JobProgress_State_UpdatedAt", "q.[State] IN ('Queued', 'Running') AND q.TargetKey IS NULL AND q.Lane IS NULL", "e.Tk",
+                   // The id begins with the target and is in the index: the jobs of others are left out before their rows are opened (F431).
+                   "IX_JobProgress_State_UpdatedAt",
+                   $"q.[State] IN ('Queued', 'Running') AND q.JobId LIKE N'{AnyTargetPrefix}%' AND q.TargetKey IS NULL AND q.Lane IS NULL", "e.Tk",
                    effectiveTarget));
 
     /// <summary>Whether the list of documents in the payload of the job names the document.</summary>

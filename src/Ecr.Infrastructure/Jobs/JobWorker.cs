@@ -145,6 +145,12 @@ public sealed record JobWorkerOptions
     /// </summary>
     public Action? OnHang { get; init; }
 
+    /// <summary>
+    /// Asked once for every claimed job, before it begins: whether this process must end first, because it stands on settings that no longer
+    /// count (F433). The job goes back untouched and the next process takes it. Services of the process come with the question. <c>null</c> - never.
+    /// </summary>
+    public Func<IServiceProvider, CancellationToken, Task<bool>>? MustEndBeforeJob { get; init; }
+
     /// <summary>Код виходу дочірнього воркера, чия задача зависла (L2-03).</summary>
     public const int ExitJobHung = 6;
 
@@ -407,6 +413,13 @@ public sealed partial class JobWorker(
                 break;
             }
 
+            if (await MustEndAsync(stopping).ConfigureAwait(false))
+            {
+                await ReturnUnbegunAsync(job).ConfigureAwait(false);
+                slots.Release();
+                break;
+            }
+
             Prune();
             var phases = new JobPhaseClock { ClaimStarted = claimStarted, Claimed = Stopwatch.GetTimestamp() };
             running[job.Claim.Token] = RunAsync(job, phases, slots, stopping);
@@ -434,6 +447,17 @@ public sealed partial class JobWorker(
 
         var start = (int)((uint)turn % (uint)lanes.Length);
         return [.. lanes.Skip(start), .. lanes.Take(start)];
+    }
+
+    private async Task<bool> MustEndAsync(CancellationToken stopping)
+    {
+        if (options.MustEndBeforeJob is not { } mustEnd)
+        {
+            return false;
+        }
+
+        await using var scope = scopes.CreateAsyncScope();
+        return await mustEnd(scope.ServiceProvider, stopping).ConfigureAwait(false);
     }
 
     /// <summary>Puts a job that was claimed but not begun back into the queue; the stop goes on also when that fails.</summary>
