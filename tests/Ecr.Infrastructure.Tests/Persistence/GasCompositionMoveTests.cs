@@ -120,6 +120,39 @@ public sealed class GasCompositionMoveTests : IAsyncLifetime
         Assert.Equal(["V1_P1|P1|80|V1|Winter|15.5|2026-01-01|A41|North|41|1"], await read.Database.SqlQueryRaw<string>(Report).ToListAsync());
     }
 
+    /// <summary>
+    /// An entry of a composition isn't deleted for good while the composition has it, and a component not even afterwards: an approved month reads the past.
+    /// Mutation: count the components of today only - the last answer is empty.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task What_a_composition_has_or_had_is_in_use()
+    {
+        await using var db = _sql.CreateContext();
+        var methane = await EntryAsync(db, _components, "P1");
+        var unused = await EntryAsync(db, _components, "P2");
+        var north = await EntryAsync(db, _streams, "A41", null, null, ("LEGACY_ID", 41), ("NAME", "North"));
+        var version = await EntryAsync(db, _cases, "V1", new DateOnly(2026, 1, 1), null, ("STREAM", north), ("CASE_NAME", "Design"));
+        await EntryAsync(db, _rows, "V1_P1", null, null, ("CASE", version), ("COMPONENT", methane), ("MOL_PCT", 90m));
+        await MoveAsync();
+
+        foreach (var (entry, uses) in new[] { (methane, 1), (unused, 0), (north, 1), (version, 1) })
+        {
+            Assert.Equal(uses, await UsesAsync(entry));
+        }
+
+        await db.GasCompositionValues.ExecuteDeleteAsync();
+        Assert.Equal(1, await UsesAsync(methane));
+
+        async Task<int> UsesAsync(long id)
+        {
+            await using var read = _sql.CreateContext();
+            var found = await new RegistryStore(read).FindHardReferencesAsync(await read.RegistryEntries.SingleAsync(e => e.Id == id), default);
+            return found.GetValueOrDefault(Ecr.Application.Ports.RegistryEntryHardReferences.GasComposition);
+        }
+    }
+
     /// <summary>Mutation: take the check of two versions from one day out - the update ends with a message of the index, not with the codes.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]

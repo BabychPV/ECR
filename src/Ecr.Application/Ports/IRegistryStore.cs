@@ -632,6 +632,12 @@ public static class RegistryEntryHardReferences
     /// <summary><c>itg.SourceEventValueMap.RegistryEntryId</c> (FK_SEVM_Entry).</summary>
     public const string SourceEventValueMaps = "sourceEventValueMaps";
 
+    /// <summary>
+    /// E05: a component of a gas composition (FK_GasCompositionValue_Component), also one that only the history has: an approved month reads it. Without a
+    /// foreign key: the entry a flow or a version of a composition has its number from.
+    /// </summary>
+    public const string GasComposition = "gasComposition";
+
     /// <summary>Без FK: id у <c>calc.SubmissionSnapshot.PayloadJson</c> (<c>"value":"id","type":"ref"</c>), D-67.</summary>
     public const string Snapshots = "snapshots";
 
@@ -676,5 +682,6 @@ public static class RegistryEntryHardReferences
         ["FK_MC_Substance"] = MethodologyConstants,
         ["FK_MS_Substance"] = MethodologySubstances,
         ["FK_SEVM_Entry"] = SourceEventValueMaps,
+        ["FK_GasCompositionValue_Component"] = GasComposition,
     };
 }
