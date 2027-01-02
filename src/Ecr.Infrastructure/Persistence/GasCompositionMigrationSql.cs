@@ -1,3 +1,5 @@
+using Ecr.Application.Registries.Flert;
+
 namespace Ecr.Infrastructure.Persistence;
 
 /// <summary>
@@ -13,20 +15,20 @@ namespace Ecr.Infrastructure.Persistence;
 public static class GasCompositionMigrationSql
 {
     /// <summary>The whole step.</summary>
-    public const string Move = """
-        DECLARE @streams int = (SELECT Id FROM cfg.RegistryDef WHERE SystemRole = N'gas.stream');
-        DECLARE @cases int = (SELECT Id FROM cfg.RegistryDef WHERE SystemRole = N'gas.case');
-        DECLARE @rows int = (SELECT Id FROM cfg.RegistryDef WHERE SystemRole = N'gas.composition');
+    public const string Move = $$"""
+        DECLARE @streams int = (SELECT Id FROM cfg.RegistryDef WHERE SystemRole = N'{{FlertCompositionSchema.StreamRole}}');
+        DECLARE @cases int = (SELECT Id FROM cfg.RegistryDef WHERE SystemRole = N'{{FlertCompositionSchema.CaseRole}}');
+        DECLARE @rows int = (SELECT Id FROM cfg.RegistryDef WHERE SystemRole = N'{{FlertCompositionSchema.CompositionRole}}');
         DECLARE @bad nvarchar(1800);
 
         CREATE TABLE #s (EntryId int NOT NULL PRIMARY KEY, Code nvarchar(100) COLLATE DATABASE_DEFAULT NOT NULL, StreamId int NULL, Number nvarchar(4000) COLLATE DATABASE_DEFAULT NULL, Name nvarchar(4000) COLLATE DATABASE_DEFAULT NULL,
             IsOnshore bit NOT NULL, IsSour bit NOT NULL, IsHmb bit NOT NULL, HmbDoc nvarchar(4000) COLLATE DATABASE_DEFAULT NULL, StreamGroup int NULL, IsHidden bit NOT NULL, IsDeleted bit NOT NULL);
         INSERT INTO #s
-        SELECT e.Id, e.Code, CAST(MAX(IIF(f.Code = N'LEGACY_ID', v.ValueNumeric, NULL)) AS int), MAX(IIF(f.Code = N'NUMBER', v.ValueString, NULL)),
-               MAX(IIF(f.Code = N'NAME', v.ValueString, NULL)), MAX(IIF(f.Code = N'IS_ONSHORE' AND v.ValueBool = 1, 1, 0)),
-               MAX(IIF(f.Code = N'IS_SOUR' AND v.ValueBool = 1, 1, 0)), MAX(IIF(f.Code = N'IS_HMB' AND v.ValueBool = 1, 1, 0)),
-               MAX(IIF(f.Code = N'HMB_DOC', v.ValueString, NULL)), CAST(MAX(IIF(f.Code = N'GROUP', v.ValueNumeric, NULL)) AS int),
-               IIF(e.IsActive = 0 OR MAX(IIF(f.Code = N'EXCLUDE_IN_LIST' AND v.ValueBool = 1, 1, 0)) = 1, 1, 0), e.IsDeleted
+        SELECT e.Id, e.Code, CAST(MAX(IIF(f.Code = N'{{FlertCompositionSchema.StreamLegacyId}}', v.ValueNumeric, NULL)) AS int), MAX(IIF(f.Code = N'{{FlertCompositionSchema.StreamNumber}}', v.ValueString, NULL)),
+               MAX(IIF(f.Code = N'{{FlertCompositionSchema.StreamName}}', v.ValueString, NULL)), MAX(IIF(f.Code = N'{{FlertCompositionSchema.StreamIsOnshore}}' AND v.ValueBool = 1, 1, 0)),
+               MAX(IIF(f.Code = N'{{FlertCompositionSchema.StreamIsSour}}' AND v.ValueBool = 1, 1, 0)), MAX(IIF(f.Code = N'{{FlertCompositionSchema.StreamIsHmb}}' AND v.ValueBool = 1, 1, 0)),
+               MAX(IIF(f.Code = N'{{FlertCompositionSchema.StreamHmbDoc}}', v.ValueString, NULL)), CAST(MAX(IIF(f.Code = N'{{FlertCompositionSchema.StreamGroup}}', v.ValueNumeric, NULL)) AS int),
+               IIF(e.IsActive = 0 OR MAX(IIF(f.Code = N'{{FlertCompositionSchema.StreamExcludeInList}}' AND v.ValueBool = 1, 1, 0)) = 1, 1, 0), e.IsDeleted
           FROM dic.RegistryEntry AS e
           LEFT JOIN dic.RegistryValue AS v ON v.RegistryEntryId = e.Id
           LEFT JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId
@@ -37,11 +39,11 @@ public static class GasCompositionMigrationSql
             TemperatureC decimal(34,16) NULL, DensityOp decimal(34,16) NULL, MwHysys decimal(34,16) NULL, Z decimal(34,16) NULL, RuleParse nvarchar(4000) COLLATE DATABASE_DEFAULT NULL,
             NoComposition bit NOT NULL, SourceAliases nvarchar(4000) COLLATE DATABASE_DEFAULT NULL, LegacyTypeId bigint NULL, LegacyCompositionId bigint NULL, IsDeleted bit NOT NULL);
         INSERT INTO #v
-        SELECT e.Id, e.Code, MAX(IIF(f.Code = N'STREAM', v.ValueRefEntryId, NULL)), MAX(IIF(f.Code = N'CASE_NAME', v.ValueString, NULL)), e.ValidFrom, e.ValidTo,
-               MAX(IIF(f.Code = N'T_C', v.ValueNumeric, NULL)), MAX(IIF(f.Code = N'DENSITY_OP', v.ValueNumeric, NULL)), MAX(IIF(f.Code = N'MW_HYSYS', v.ValueNumeric, NULL)),
-               MAX(IIF(f.Code = N'Z', v.ValueNumeric, NULL)), MAX(IIF(f.Code = N'RULE_PARSE', v.ValueString, NULL)),
-               MAX(IIF(f.Code = N'NO_COMPOSITION' AND v.ValueBool = 1, 1, 0)), MAX(IIF(f.Code = N'FLERT_ALIASES', v.ValueString, NULL)),
-               CAST(MAX(IIF(f.Code = N'LEGACY_TYPE_ID', v.ValueNumeric, NULL)) AS bigint), CAST(MAX(IIF(f.Code = N'LEGACY_COMPOSITION_ID', v.ValueNumeric, NULL)) AS bigint),
+        SELECT e.Id, e.Code, MAX(IIF(f.Code = N'{{FlertCompositionSchema.CaseStream}}', v.ValueRefEntryId, NULL)), MAX(IIF(f.Code = N'{{FlertCompositionSchema.CaseName}}', v.ValueString, NULL)), e.ValidFrom, e.ValidTo,
+               MAX(IIF(f.Code = N'{{FlertCompositionSchema.CaseTemperature}}', v.ValueNumeric, NULL)), MAX(IIF(f.Code = N'{{FlertCompositionSchema.CaseDensityOp}}', v.ValueNumeric, NULL)), MAX(IIF(f.Code = N'{{FlertCompositionSchema.CaseMwHysys}}', v.ValueNumeric, NULL)),
+               MAX(IIF(f.Code = N'{{FlertCompositionSchema.CaseZ}}', v.ValueNumeric, NULL)), MAX(IIF(f.Code = N'{{FlertCompositionSchema.CaseRuleParse}}', v.ValueString, NULL)),
+               MAX(IIF(f.Code = N'{{FlertCompositionSchema.CaseNoComposition}}' AND v.ValueBool = 1, 1, 0)), MAX(IIF(f.Code = N'{{FlertCompositionSchema.CaseFlertAliases}}', v.ValueString, NULL)),
+               CAST(MAX(IIF(f.Code = N'{{FlertCompositionSchema.CaseLegacyTypeId}}', v.ValueNumeric, NULL)) AS bigint), CAST(MAX(IIF(f.Code = N'{{FlertCompositionSchema.CaseLegacyCompositionId}}', v.ValueNumeric, NULL)) AS bigint),
                IIF(e.IsDeleted = 1 OR e.IsActive = 0, 1, 0)
           FROM dic.RegistryEntry AS e
           LEFT JOIN dic.RegistryValue AS v ON v.RegistryEntryId = e.Id
@@ -56,8 +58,8 @@ public static class GasCompositionMigrationSql
         CREATE TABLE #c (VersionEntryId int NOT NULL, ComponentEntryId int NULL, MolPct decimal(34,16) NULL, EntryId int NOT NULL);
         INSERT INTO #c
         SELECT p.VersionEntryId, p.ComponentEntryId, p.MolPct, p.EntryId
-          FROM (SELECT e.Id AS EntryId, MAX(IIF(f.Code = N'CASE', v.ValueRefEntryId, NULL)) AS VersionEntryId,
-                       MAX(IIF(f.Code = N'COMPONENT', v.ValueRefEntryId, NULL)) AS ComponentEntryId, MAX(IIF(f.Code = N'MOL_PCT', v.ValueNumeric, NULL)) AS MolPct
+          FROM (SELECT e.Id AS EntryId, MAX(IIF(f.Code = N'{{FlertCompositionSchema.RowCase}}', v.ValueRefEntryId, NULL)) AS VersionEntryId,
+                       MAX(IIF(f.Code = N'{{FlertCompositionSchema.RowComponent}}', v.ValueRefEntryId, NULL)) AS ComponentEntryId, MAX(IIF(f.Code = N'{{FlertCompositionSchema.RowMolPct}}', v.ValueNumeric, NULL)) AS MolPct
                   FROM dic.RegistryEntry AS e
                   JOIN dic.RegistryValue AS v ON v.RegistryEntryId = e.Id
                   JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId

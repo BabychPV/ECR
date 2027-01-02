@@ -264,7 +264,7 @@ public sealed partial class ServiceAccountGrantsRunbookTests
     [GeneratedRegex(@"CREATE\s+TYPE\s+(\w+\.\w+)\s+AS\s+TABLE", RegexOptions.IgnoreCase)]
     private static partial Regex TableTypeDeclaration();
 
-    [GeneratedRegex(@"HasSequence\(""(\w+)"",\s*""(\w+)""\)")]
+    [GeneratedRegex(@"HasSequence(?:<\w+>)?\(""(\w+)"",\s*""(\w+)""\)")]
     private static partial Regex SequenceDeclaration();
 
     [GeneratedRegex(@"""\s*EXEC(?:UTE)?\s+(\w+\.usp_\w+)", RegexOptions.IgnoreCase)]
