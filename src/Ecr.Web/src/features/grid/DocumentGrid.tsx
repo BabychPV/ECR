@@ -739,6 +739,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   const addRow = useAddRow(documentId, tableInstanceId, (rowKey) => { serverQuery.append(rowKey); void slice.refetch(); }, periodKey);
   const history = useRef(new UndoStack(`${tableInstanceId}:${periodKey}`));
   const [rejected, setRejected] = useState<PasteRejection[]>([]);
+  const [rejectedClipped, setRejectedClipped] = useState({ rows: 0, columns: 0 });
 
   /**
    * Current grid selection (audit §10.1).
@@ -2304,6 +2305,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
         const planned = piece.planPastedCells(data, text, dataAnchor, listNames, copied);
         if (planned.rejected.length > 0) {
           setRejected(planned.rejected);
+          setRejectedClipped(planned.clipped);
           return;
         }
 
@@ -4519,6 +4521,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             showRounded={showRounded}
             onCloseRounded={() => setShowRounded(false)}
             rejected={rejected}
+            rejectedClipped={rejectedClipped}
             onCloseRejected={() => setRejected([])}
             confirmHint={confirmRequest?.hint ?? null}
             onCancelConfirm={() => setConfirmRequest(null)}

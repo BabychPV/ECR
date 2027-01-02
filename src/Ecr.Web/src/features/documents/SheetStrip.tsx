@@ -9,7 +9,8 @@ import './documentSheetStrip.css';
 export interface SheetStripItem {
   readonly code: string;
   readonly name: string;
-  readonly state: string;
+  /** `null`: not known yet (the year of the sheet is still being read) - no state is shown rather than that of one month. */
+  readonly state: string | null;
 }
 
 export interface SheetStripProps {
@@ -101,7 +102,7 @@ export function SheetStrip({ sheets, activeCode, onSelect, children }: SheetStri
               key={s.code}
               data-active={s.code === activeCode ? '' : undefined}
               fw={s.code === activeCode ? 600 : undefined}
-              rightSection={<StatusBadge kind="sheet" state={s.state} />}
+              rightSection={<SheetState state={s.state} />}
               onClick={() => {
                 onSelect(s.code);
               }}
@@ -116,7 +117,7 @@ export function SheetStrip({ sheets, activeCode, onSelect, children }: SheetStri
       <Tabs.List ref={list} className="doc-sheet-strip" aria-label={t('documents.sheets')} data-doc-sheet-strip="">
         {sheets.map((s) => (
           <Tabs.Tab key={s.code} value={s.code} className="doc-sheet-tab">
-            {s.name} <StatusBadge kind="sheet" state={s.state} />
+            {s.name} <SheetState state={s.state} />
             {/* ✎ DOCUX L2 (§4.4): empty required cells of the open sheet (mounted tables) — as a number on the tab. */}
             {s.code === activeCode && needs.count > 0 && <NeedsInputTabBadge count={needs.count} blocking={needs.blocking > 0} />}
           </Tabs.Tab>
@@ -126,6 +127,11 @@ export function SheetStrip({ sheets, activeCode, onSelect, children }: SheetStri
       {children !== undefined && children !== null && <div className="doc-sheet-scroll">{children}</div>}
     </div>
   );
+}
+
+/** The state of a sheet; while it is not known, its place is kept, so the tabs do not move when it comes. */
+function SheetState({ state }: { readonly state: string | null }): JSX.Element {
+  return state === null ? <span className="doc-sheet-state-pending" data-sheet-state-pending="" /> : <StatusBadge kind="sheet" state={state} />;
 }
 
 /** ✎ DOCUX L2: "N" empty required cells on a sheet tab — in the `badgeLook` tone, with an explanation for the screen reader. */
