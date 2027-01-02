@@ -8,8 +8,11 @@ import { useEffect, useSyncExternalStore, type JSX } from 'react';
  * Published by whoever knows the fact (page, grid, sheet actions) — the store is module-level, because the grids are in a lazy chunk (`D-132`).
  *
  * Priority (lower — more important): 1 edit recovery · 2 save failure · 3 conflict · 4 submission block / unsaved
- * due to required fields, a foreign sheet state transition · 5 row split, month handover, foreign data change · 6 calculation problems ·
- * 8 note (rounded, save remarks).
+ * due to required fields, a foreign sheet state transition · 5 foreign data change · 6 row split, calculation problems ·
+ * 7 month handover · 8 note (rounded, save remarks).
+ *
+ * ⛔ F444: what stands on the page from its opening must not share a priority with news that comes later: of two equal ones the
+ * earlier is shown, and "Updated by …" stayed behind "+1 more" for everybody whom a month was handed over to.
  *
  * ⛔ `blocking` — a notice that stops the person's next action (save failure, conflict): in the row it is ALWAYS visible
  * as its own row, not behind "+N more".

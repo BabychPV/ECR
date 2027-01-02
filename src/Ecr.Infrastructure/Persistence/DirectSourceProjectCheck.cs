@@ -418,18 +418,14 @@ internal static partial class DirectSourceProjectCheck
 
     /// <summary>Версія документа й проєкт за кожен період, заведений у <c>doc.Period</c> (у продукті — кожен період документа).</summary>
     private static IQueryable<Owner> OwnersQuery(EcrDbContext db, long documentId, List<int> keys)
-        => from d in db.Documents.AsNoTracking()
-           where d.Id == documentId
+        => from d in PeriodVersions.Of(
+               PeriodVersions.Each(db.Documents.AsNoTracking().Where(x => x.Id == documentId)),
+               db.Periods.AsNoTracking().Where(x => keys.Contains(x.PeriodKeyValue)))
            join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-           join per in db.Periods.AsNoTracking() on d.ProjectId equals per.ProjectId
-           where keys.Contains(per.PeriodKeyValue)
-           from pv in db.TemplateVersions.AsNoTracking()
-           where pv.Id == (d.TemplateId == null
-               ? EcrDbContext.VersionOf(d.ProjectId, per.PeriodKeyValue)
-               : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, per.PeriodKeyValue))
-           select new Owner { PeriodKey = per.PeriodKeyValue, ProjectId = d.ProjectId, ProjectCode = p.Code, VersionId = pv.Id, Status = pv.Status, TemplateId = d.TemplateId ?? pv.TemplateId, PeriodKind = p.PeriodKind,
+           join pv in db.TemplateVersions.AsNoTracking() on d.VersionId equals pv.Id
+           select new Owner { PeriodKey = d.PeriodKey, ProjectId = d.ProjectId, ProjectCode = p.Code, VersionId = pv.Id, Status = pv.Status, TemplateId = d.TemplateId ?? pv.TemplateId, PeriodKind = p.PeriodKind,
                ApprovedOtherwise = (from a in db.ApprovalStates
-                                    where a.DocumentId == documentId && a.PeriodKey == per.PeriodKeyValue && a.Status == DocumentStatus.Approved
+                                    where a.DocumentId == documentId && a.PeriodKey == d.PeriodKey && a.Status == DocumentStatus.Approved
                                     join f in db.ApprovedBindingSetItems on a.ApprovedBindingSetId equals (int?)f.SetId
                                     where !db.CalculationBindings.Any(b => b.TableDefId == f.TableDefId && b.MethodologyId == f.MethodologyId && b.IsActive)
                                     select f.SetId).Any(),

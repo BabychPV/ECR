@@ -363,14 +363,12 @@ public sealed class DocumentSourceMonthGate(
         var documentIds = months.Keys.ToList();
         var keys = months.Values.SelectMany(p => p).Distinct().ToList();
         var found = await (
-                from d in db.Documents.AsNoTracking()
-                where documentIds.Contains(d.Id)
+                from d in PeriodVersions.Of(
+                    PeriodVersions.Each(db.Documents.AsNoTracking().Where(x => documentIds.Contains(x.Id))),
+                    db.Periods.AsNoTracking().Where(x => keys.Contains(x.PeriodKeyValue)))
                 join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                join per in db.Periods.AsNoTracking() on d.ProjectId equals per.ProjectId
-                where keys.Contains(per.PeriodKeyValue)
-                from pv in db.TemplateVersions.AsNoTracking()
-                where pv.Id == (d.TemplateId == null ? EcrDbContext.VersionOf(d.ProjectId, per.PeriodKeyValue) : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, per.PeriodKeyValue))
-                select new { d.Id, PeriodKey = per.PeriodKeyValue, TemplateId = d.TemplateId ?? pv.TemplateId, p.PeriodKind, d.ProjectId })
+                join pv in db.TemplateVersions.AsNoTracking() on d.VersionId equals pv.Id
+                select new { Id = d.DocumentId, d.PeriodKey, TemplateId = d.TemplateId ?? pv.TemplateId, p.PeriodKind, d.ProjectId })
             .ToListAsync(ct).ConfigureAwait(false);
         var sources = await LinksByTemplateAsync(db, graph, [.. found.Select(r => r.TemplateId).Distinct()], includeAny: true, ct).ConfigureAwait(false);
 
@@ -457,14 +455,12 @@ public sealed class DocumentSourceMonthGate(
         if (owners is null)
         {
             var found = await (
-                    from d in db.Documents.AsNoTracking()
-                    where d.Id == documentId
+                    from d in PeriodVersions.Of(
+                        PeriodVersions.Each(db.Documents.AsNoTracking().Where(x => x.Id == documentId)),
+                        db.Periods.AsNoTracking().Where(x => keys.Contains(x.PeriodKeyValue)))
                     join p in db.Projects.AsNoTracking() on d.ProjectId equals p.Id
-                    join per in db.Periods.AsNoTracking() on d.ProjectId equals per.ProjectId
-                    where keys.Contains(per.PeriodKeyValue)
-                    from pv in db.TemplateVersions.AsNoTracking()
-                    where pv.Id == (d.TemplateId == null ? EcrDbContext.VersionOf(d.ProjectId, per.PeriodKeyValue) : EcrDbContext.TemplateVersionOf(d.ProjectId, d.TemplateId.Value, per.PeriodKeyValue))
-                    select new { PeriodKey = per.PeriodKeyValue, TemplateId = d.TemplateId ?? pv.TemplateId, p.PeriodKind, d.ProjectId })
+                    join pv in db.TemplateVersions.AsNoTracking() on d.VersionId equals pv.Id
+                    select new { d.PeriodKey, TemplateId = d.TemplateId ?? pv.TemplateId, p.PeriodKind, d.ProjectId })
                 .ToListAsync(ct).ConfigureAwait(false);
 
             result = [.. found.Select(r => new OwnTemplate(r.PeriodKey, r.TemplateId, r.PeriodKind, r.ProjectId))];

@@ -3,6 +3,7 @@ using System.Text.Json;
 using Ecr.Application.Documents;
 using Ecr.Application.Documents.Issues;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.ValueObjects;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Logging.Abstractions;
@@ -27,6 +28,7 @@ namespace Ecr.Infrastructure.Jobs;
 public sealed partial class RecalculationRevalidation(
     IValidationResultStore results,
     IBackgroundJobScheduler jobs,
+    IClock clock,
     ILogger<RecalculationRevalidation>? logger = null) : IRecalculationRevalidation
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
@@ -53,7 +55,7 @@ public sealed partial class RecalculationRevalidation(
 
                     await jobs.EnqueueCoalescedAsync<IRevalidateDocumentJob>(
                             RevalidateDocumentTarget.Of(documentId, period),
-                            new RevalidateDocumentRequest(documentId, period),
+                            new RevalidateDocumentRequest(documentId, period, clock.UtcNow),
                             ct,
                             createdByUserId: null)
                         .ConfigureAwait(false);
@@ -78,8 +80,19 @@ public sealed partial class RecalculationRevalidation(
 /// <summary>✎ P-1204-ISSUES-ONE-SOURCE (огляд MED-4b): задача тихої повторної перевірки документа за місяць.</summary>
 /// <remarks>Даних не змінює — лише пише новий підсумок перевірки (<see cref="ValidateDocumentHandler.RevalidateAsSystemAsync"/>).</remarks>
 /// <param name="validate">Перевірка документа.</param>
-public sealed class RevalidateDocumentJob(ValidateDocumentHandler validate) : IRevalidateDocumentJob
+/// <param name="gate">Whether a recalculation of the month is still awaited.</param>
+/// <param name="clock">Clock.</param>
+public sealed class RevalidateDocumentJob(ValidateDocumentHandler validate, ISourceCascadePendingGate gate, IClock clock) : IRevalidateDocumentJob
 {
+    /// <summary>
+    /// How long a check waits for the recalculations. Then it is made as it is, and the list says "at least" (<see cref="CheckSourceNote.Awaited"/>).
+    /// Shorter than <see cref="JobDeferral.MaxDeferral"/>, after which the job would fail.
+    /// </summary>
+    internal static readonly TimeSpan WaitsFor = TimeSpan.FromMinutes(20);
+
+    private static readonly TimeSpan ShortestPause = TimeSpan.FromSeconds(2);
+    private static readonly TimeSpan LongestPause = TimeSpan.FromSeconds(15);
+
     private static readonly JsonSerializerOptions Options = new(JsonSerializerDefaults.Web);
 
     /// <inheritdoc />
@@ -91,7 +104,34 @@ public sealed class RevalidateDocumentJob(ValidateDocumentHandler validate) : IR
                           payload as string ?? JsonSerializer.Serialize(payload), Options)
                       ?? throw new InvalidOperationException("Revalidation job cannot be parsed: unknown payload shape.");
 
+        // F96: the check of a month came while the later months of the year were calculated. It could only say "a recalculation is awaited", nobody
+        // made it again, and the list showed "N+" until the next recalculation.
+        if (await PauseAsync(request, ct).ConfigureAwait(false) is { } pause)
+        {
+            throw new JobDeferredException(pause, "The month is still being recalculated; it is checked after that.");
+        }
+
         await validate.RevalidateAsSystemAsync(request.DocumentId, new PeriodKey(request.PeriodKey), ct).ConfigureAwait(false);
         await progress.ReportAsync(100, null, ct).ConfigureAwait(false);
+    }
+
+    /// <summary>When to look again; <c>null</c> - the month is checked now.</summary>
+    /// <remarks>An intent that cannot be read is not waited for: it ends only when a person acts.</remarks>
+    internal async Task<TimeSpan?> PauseAsync(RevalidateDocumentRequest request, CancellationToken ct)
+    {
+        if (request.AskedAt is not { } asked)
+        {
+            return null;
+        }
+
+        var waited = clock.UtcNow - asked;
+        if (waited >= WaitsFor
+            || await gate.GetPendingReasonAsync(request.DocumentId, request.PeriodKey, ct).ConfigureAwait(false)
+                is CascadePendingReason.None or CascadePendingReason.NotQueued or CascadePendingReason.NotQueuedOverdue)
+        {
+            return null;
+        }
+
+        return waited < ShortestPause ? ShortestPause : waited > LongestPause ? LongestPause : waited;
     }
 }
