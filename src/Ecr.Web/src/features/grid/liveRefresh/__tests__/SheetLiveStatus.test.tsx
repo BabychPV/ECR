@@ -11,6 +11,9 @@ import { seenApprovalRevision, forgetApprovalRevision } from '@/features/workflo
 import { MemoryRouter } from 'react-router-dom';
 import { NoticeLine } from '@/features/documents/notices/NoticeLine';
 import { resetNotices } from '@/features/documents/notices/noticeStore';
+import { ExecutorStrip } from '@/features/editAssignments/ExecutorStrip';
+import { myAssignment } from '@/features/editAssignments/__tests__/fixture';
+import { queryKeys } from '@/api/queryKeys';
 
 // The poll and the banners are lazy modules: load them before the tests, so their first import does not race the fake timers.
 beforeAll(async () => { await Promise.all([import('../SheetLivePart'), import('../SheetLiveBanners'), import('../statusTransition')]); });
@@ -147,12 +150,13 @@ function Probe(): JSX.Element {
   );
 }
 
-function mount(withLine = false): void {
+function mount(withLine = false, handedOver = false): void {
   render(
     <MantineProvider>
       <QueryClientProvider client={client}>
         <MemoryRouter initialEntries={['/documents/7']}>
           {withLine && <NoticeLine />}
+          {handedOver && <ExecutorStrip documentId={7} periodKey={Period} />}
           <Probe />
         </MemoryRouter>
       </QueryClientProvider>
@@ -314,6 +318,28 @@ describe('Live status (LIVE-STATUS)', () => {
     expect(line?.getAttribute('data-notice-top')).toMatch(/^live-status:/);
     const shown = line?.querySelector('[data-testid="notice-live-status"]');
     expect(shown?.getAttribute('data-live-status')).toBe('Submitted');
+    expect(document.querySelector('[data-testid="document-notice-more"]')).not.toBeNull();
+  });
+
+  /*
+   * F444: the person a month was handed over to has that reminder in the line from the opening of the page. "Updated by A" came
+   * later with the same priority and stayed behind "+1 more". Mutation: `priority={5}` in ExecutorStrip - red.
+   */
+  it('on the page notice line another person\'s change is shown before the reminder of a month handed over', async () => {
+    client.setQueryData(queryKeys.editAssignments.mine(), { assignedToMe: [myAssignment({ assignmentId: 11, documentId: 7 })], awaitingMyValidation: [], sentByMe: [] });
+    answers = [
+      { revision: 'r1', state: 'Draft' },
+      { revision: 'r1', state: 'Draft', dataChanged: true },
+    ];
+    mount(true, true);
+    await tick(10);
+    expect(document.querySelector('[data-testid="notice-executor"]')).not.toBeNull();
+
+    await tick(30_100);
+
+    const line = document.querySelector('[data-testid="document-notice-line"]');
+    expect(line?.getAttribute('data-notice-top')).toMatch(/^live-change:/);
+    expect(line?.querySelector('[data-testid="notice-live-change"]')).not.toBeNull();
     expect(document.querySelector('[data-testid="document-notice-more"]')).not.toBeNull();
   });
 

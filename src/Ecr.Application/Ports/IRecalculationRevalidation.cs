@@ -23,7 +23,10 @@ public interface IRevalidateDocumentJob : IBackgroundJob;
 /// <summary>Payload <see cref="IRevalidateDocumentJob"/>.</summary>
 /// <param name="DocumentId">Документ.</param>
 /// <param name="PeriodKey">Місяць.</param>
-public sealed record RevalidateDocumentRequest(long DocumentId, int PeriodKey);
+/// <param name="AskedAt">
+/// When the check was asked for (UTC). It waits from then for the recalculations of the month; <c>null</c> - it does not wait.
+/// </param>
+public sealed record RevalidateDocumentRequest(long DocumentId, int PeriodKey, DateTime? AskedAt = null);
 
 /// <summary>Ціль черги тихої повторної перевірки.</summary>
 public static class RevalidateDocumentTarget
