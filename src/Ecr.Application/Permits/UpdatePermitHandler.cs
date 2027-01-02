@@ -58,7 +58,10 @@ public sealed class UpdatePermitHandler(
 
         var number = PermitInput.Number(request.Number);
         var location = PermitInput.Location(request.Location);
-        PermitInput.Validity(request.ValidFrom, request.ValidTo);
+
+        // F432: an earlier actual end is the end of the permit for everybody who reads it.
+        var window = Registries.ActualEndRule.Limit(new ValidityWindow(request.ValidFrom, request.ValidTo), request.ActualEnd);
+        PermitInput.Validity(request.ValidFrom, window.ToExclusive ?? request.ValidTo);
 
         var reader = new PermitReader(permits, registries, rows, stats, clock);
         var view = await reader.ViewAsync(type, ct).ConfigureAwait(false) ?? throw PermitErrors.NotFound(permitId);
@@ -83,7 +86,7 @@ public sealed class UpdatePermitHandler(
         // Чинний дозвіл тримає ключ: зміна номера чи вікна не має перетнути інший чинний дозвіл того самого номера (4092).
         // Чернетка ключ не тримає, її вікно звіряє активація.
         if (current.Entry.IsActive
-            && PermitLifecycle.ActiveOverlap(all, permitId, number, new ValidityWindow(request.ValidFrom, request.ValidTo)) is { } other)
+            && PermitLifecycle.ActiveOverlap(all, permitId, number, window) is { } other)
         {
             throw PermitErrors.Overlap(permitId, other.Entry.Id, number);
         }
@@ -113,14 +116,7 @@ public sealed class UpdatePermitHandler(
                 }
             }
 
-            var changes = (await writer.ApplyValuesAsync(view.Header, entry, values, prefetch: null, innerCt).ConfigureAwait(false)).ToList();
-            if (entry.Window != new ValidityWindow(request.ValidFrom, request.ValidTo))
-            {
-                var old = entry.Window;
-                entry.SetValidity(request.ValidFrom, request.ValidTo);
-                changes.Add(new RegistryValueFieldChange(
-                    RegistryEntryWriter.ValidityFieldCode, PermitWindowText.Of(old), PermitWindowText.Of(entry.Window)));
-            }
+            var changes = (await writer.ApplyValuesAsync(view.Header, entry, values, prefetch: null, innerCt, window: window).ConfigureAwait(false)).ToList();
 
             entry.Rename(new LocalizedText(MergedName(entry.DisplayL10n, number)));
             try

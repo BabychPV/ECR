@@ -300,6 +300,11 @@ public sealed class PublishPermitTypeHandler(
         var before = await permits.ReadReportWindowsAsync(type.Code, ct).ConfigureAwait(false);
         await MoveRolesAsync(header.Fields, columns, ct).ConfigureAwait(false);
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
+        if (moved.Contains(PermitFieldRoles.ActualEnd) && await permits.EndOnActualEndAsync(header.Id, ct).ConfigureAwait(false) > 0)
+        {
+            header.BumpDataRevision();
+        }
+
         var after = await permits.ReadReportWindowsAsync(type.Code, ct).ConfigureAwait(false);
 
         var windows = PermitReportMonths.ChangedWindows(before, after);

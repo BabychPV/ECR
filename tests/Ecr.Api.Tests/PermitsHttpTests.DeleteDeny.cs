@@ -33,7 +33,7 @@ public sealed partial class PermitsHttpTests
         using var editor = await SystemHealthControllerTests.SignedInAsync(sql, app, AllRights);
         var type = await PublishTypeAsync(editor, app);
         var registry = $"PRM_{type}_Rows";
-        var created = await editor.PostAsJsonAsync(new Uri("/api/v1/permits", UriKind.Relative), Create(type, "HT-DENY", "2026-01-01", "2027-01-01"));
+        var created = await editor.PostAsJsonAsync(new Uri("/api/v1/permits", UriKind.Relative), Create(type, "HT-DENY", $"{Year}-01-01", $"{Year + 1}-01-01"));
         Assert.True(created.StatusCode == HttpStatusCode.Created, $"{created.StatusCode}: {app.ErrorsText}");
         var permitId = (await Json(created)).GetProperty("id").GetInt64();
         var batch = await editor.PostAsJsonAsync(
