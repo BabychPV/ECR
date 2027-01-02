@@ -72,6 +72,9 @@ public sealed partial class MaterializeCollectedDataJob
             if (await db.Periods.AsNoTracking().AnyAsync(p => p.ProjectId == task.ProjectId && p.StateChangedAt >= since, ct).ConfigureAwait(false)
                 || await db.ApprovalStates.AsNoTracking()
                     .AnyAsync(a => a.ReopenedAt >= since && db.Documents.Any(d => d.Id == a.DocumentId && d.ProjectId == task.ProjectId), ct)
+                    .ConfigureAwait(false)
+                || await db.DocumentPeriodReopens.AsNoTracking()
+                    .AnyAsync(x => x.OpenedAt >= since && db.Documents.Any(d => d.Id == x.DocumentId && d.ProjectId == task.ProjectId), ct)
                     .ConfigureAwait(false))
             {
                 return null;

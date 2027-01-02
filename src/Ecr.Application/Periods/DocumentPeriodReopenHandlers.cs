@@ -106,7 +106,10 @@ public sealed class OpenDocumentPeriodReopenHandler(
     IWorkflowStore? workflow = null,
 
     // Queues the opened month; null - tests that build the handler by hand.
-    IUnlockedMonthRecalculation? unlocked = null)
+    IUnlockedMonthRecalculation? unlocked = null,
+
+    // Brings the data of the sources the month could not take while it was closed (F425).
+    IMaterializationScheduler? materialization = null)
 {
     /// <summary>Право дії — те саме, що відкриває період цілком.</summary>
     public const string Permission = ReopenPeriodHandler.Permission;
@@ -210,7 +213,17 @@ public sealed class OpenDocumentPeriodReopenHandler(
                 ? null
                 : await unlocked
                     .MarkAsync(new UnlockedMonths(locked.ProjectId, documentId, [periodKey], InsideOpenWindow: true), innerCt).ConfigureAwait(false);
+
+            if (materialization is { EnlistsInCallerTransaction: true })
+            {
+                await materialization.EnqueueAfterDocumentOpenedAsync(documentId, periodKey, innerCt).ConfigureAwait(false);
+            }
         }, ct).ConfigureAwait(false);
+
+        if (materialization is { EnlistsInCallerTransaction: false })
+        {
+            await materialization.EnqueueAfterDocumentOpenedAsync(documentId, periodKey, CancellationToken.None).ConfigureAwait(false);
+        }
 
         if (unlocked is not null)
         {
