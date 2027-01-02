@@ -32,7 +32,7 @@ public sealed class RegistryEntryWriterModeTests
     private const int UserId = 7;
     private static readonly DateTime Now = new(2026, 9, 28, 12, 0, 0, DateTimeKind.Utc);
 
-    private readonly IRegistryStore _registries = Substitute.For<IRegistryStore>();
+    private readonly IRegistryStore _registries = RegistryStoreDoubles.WithEntriesById();
     private readonly IUnitOfWork _uow = Substitute.For<IUnitOfWork>();
     private readonly IAuditWriter _audit = Substitute.For<IAuditWriter>();
     private readonly ICurrentUser _user = Substitute.For<ICurrentUser>();
