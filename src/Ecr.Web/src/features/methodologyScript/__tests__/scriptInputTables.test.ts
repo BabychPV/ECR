@@ -165,8 +165,8 @@ describe('колонки з script/tables', () => {
       {
         tableCode: 'Fuel',
         columns: [
-          { code: 'Hours', header: null, dataType: 'Decimal', isMonthColumn: false, monthNumber: null, monthName: null },
-          { code: 'Jan', header: null, dataType: 'Decimal', isMonthColumn: true, monthNumber: 1, monthName: null },
+          { code: 'Hours', header: null, dataType: 'Decimal', isMonthColumn: false, monthNumber: null, monthName: null, unitCode: 'h' },
+          { code: 'Jan', header: null, dataType: 'Decimal', isMonthColumn: true, monthNumber: 1, monthName: null, unitCode: null },
         ],
         monthAliases: [],
       },

@@ -43,7 +43,12 @@ const EditorPermissions = [
   'Calculation.Recalculate',
   'Template.View',
   'Document.View',
+  // F400: the suggestions name only what the person may see.
+  'Registry.View',
 ];
+
+const SuggestedCode = `E2E_SUG_${Stamp}`;
+const SuggestedName = `Lakes of ${Stamp}`;
 
 const BadScript = `rows from ${TableCode}; output ${OutputCode} : t = row.Missing * 2;`;
 const GoodScript = `rows from ${TableCode}; output ${OutputCode} : t = row.A * 2;`;
@@ -330,10 +335,52 @@ test('methodology script: type with an error → fix → save → preview shows 
   }
 });
 
+/** F400: the list, the card and the keyboard in the real editor; of its private parts only `scriptEditorKeys.ts` knows, and this guards them. */
+async function suggestions(ui: Page): Promise<void> {
+  const editor = ui.getByTestId('script-editor');
+  const list = editor.locator('.suggest-widget');
+  const card = editor.locator('.suggest-details');
+
+  // By the name, in the literal of a call: the code alone is inserted, in place of everything typed in it.
+  // Pasted, so that the list does not open by itself: with an open list Ctrl+Space hides the card.
+  await typeScript(ui, '');
+  await ui.keyboard.insertText(`var lakes = REGCOUNT("Lakes of ${Stamp}`);
+  await ui.keyboard.press('ControlOrMeta+Space');
+  const row = list.locator('.monaco-list-row', { hasText: SuggestedCode });
+  await expect(row, 'the registry is not offered by its name').toBeVisible({ timeout: 30_000 });
+  await expect(row).toContainText(SuggestedName);
+  await expect(card, 'the card is not shown from the first time').toBeVisible();
+  await expect(card).toContainText(SuggestedName);
+  await shot(ui, 'script-suggestions');
+  await ui.keyboard.press('Enter');
+  await expect(editor.locator('.view-lines')).toContainText(`REGCOUNT("${SuggestedCode}`);
+  await expect(editor.locator('.view-lines')).not.toContainText('Lakes');
+
+  // Escape closes the list; then Tab leaves the editor and types nothing.
+  await typeScript(ui, 'var lakes = ');
+  await ui.keyboard.type('E2E_S');
+  await expect(list.locator('.monaco-list-row').first()).toBeVisible({ timeout: 30_000 });
+  await ui.keyboard.press('Escape');
+  await expect(list).toBeHidden();
+  await ui.keyboard.press('Tab');
+  expect(await editor.evaluate((element) => element.contains(document.activeElement)), 'the focus is still in the editor').toBe(false);
+  await expect(editor.locator('.view-lines')).toHaveText(/E2E_S$/);
+}
+
 async function runScenario(page: Page, browser: Browser, created: { roleId: number; userId: number }): Promise<void> {
   const ids = await createEditor(page, browser);
   created.roleId = ids.roleId;
   created.userId = ids.userId;
+
+  // F400: a registry made here is offered by its name without a change of the program.
+  await ok(
+    await page.request.post('/api/v1/registries', { data: { code: SuggestedCode, nameL10n: { en: SuggestedName, ru: `Озёра ${Stamp}` }, isTemporal: false } }),
+    'registry for the suggestions',
+  );
+  // The server keeps the catalogue for 30 seconds, and the page reads it once: a registry made a moment ago may not be in it yet.
+  await expect
+    .poll(async () => (await page.request.get(`/api/v1/catalogue?text=${SuggestedCode}&limit=50`)).text(), { timeout: 60_000, intervals: [3_000] })
+    .toContain(SuggestedCode);
 
   const arranged = await arrange(page, browser, ids.roleId);
   const context = arranged.context;
@@ -359,6 +406,8 @@ async function runScenario(page: Page, browser: Browser, created: { roleId: numb
     await ui.getByRole('tab', { name: /Problems/ }).click();
     const problems = ui.getByTestId('script-problems');
     await expect(problems).toContainText(/Column Missing was not found/, { timeout: 30_000 });
+
+    await suggestions(ui);
 
     // 3. Виправлення: перелік порожній, «Save» записує текст на сервері.
     await typeScript(ui, GoodScript);

@@ -109,7 +109,10 @@ describe('підказки: після крапки', () => {
     const result = at('var x = row.|');
     expect(labels(result)).toContain('Land_Fuel');
     expect(labels(result)).not.toContain('Gtu_Month');
-    expect(result.find((i) => i.label === 'Land_Fuel')?.documentation).toBe('Fuel');
+    // The name stands beside the code and on the first line of the card.
+    const fuel = result.find((i) => i.label === 'Land_Fuel');
+    expect(fuel?.name).toBe('Fuel');
+    expect(fuel?.documentation?.split('\n')[0]).toBe('Fuel');
   });
 
   it('row. — місячні колонки згортаються в одну з індексом [m]', () => {
