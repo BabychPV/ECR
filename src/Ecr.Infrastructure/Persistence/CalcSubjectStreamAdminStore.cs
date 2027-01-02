@@ -3,6 +3,8 @@ using Ecr.Application.Calculations.Subjects.CalcSubjectSync;
 using Ecr.Application.Common;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
+using Ecr.Application.Registries;
+using Ecr.Application.Security;
 using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.Calculations;
 using Ecr.Domain.Entities.ReportDatasets;
@@ -18,7 +20,8 @@ namespace Ecr.Infrastructure.Persistence;
 /// entirely. Rows and the sync state are not touched: another range or rule will change on the next sync (range signature).
 /// </remarks>
 public sealed class CalcSubjectStreamAdminStore(
-    EcrDbContext db, CalcSubjectSyncStore sync, IAuditWriter? audit = null, ICurrentUser? author = null, IClock? clock = null)
+    EcrDbContext db, CalcSubjectSyncStore sync, IAuditWriter? audit = null, ICurrentUser? author = null, IClock? clock = null,
+    IAccessDecisionService? access = null)
     : ICalcSubjectStreamAdminStore
 {
     /// <summary>Datasets named in a refusal; the rest is told as a count.</summary>
@@ -181,6 +184,19 @@ public sealed class CalcSubjectStreamAdminStore(
             .FirstOrDefaultAsync(ct).ConfigureAwait(false);
         if (retired is not null)
         {
+            var sees = await RegistrySight.OfAsync(access, author?.UserId, ct).ConfigureAwait(false);
+            if (!sees(registryId))
+            {
+                throw new BusinessRuleException(
+                    "ECR-REG-0422",
+                    $"A permit rule of stream {config.Code} reads the retired field {retired.Field} of the registry behind the permit type.",
+                    new Dictionary<string, object?>
+                    {
+                        ["messageKey"] = "err.ECR-REG-0422.streamReadsRetiredHidden",
+                        ["fieldCode"] = retired.Field,
+                    });
+            }
+
             throw new BusinessRuleException(
                 "ECR-REG-0422",
                 $"A permit rule of stream {config.Code} reads the retired field {retired.Field} of registry {retired.Registry}.",

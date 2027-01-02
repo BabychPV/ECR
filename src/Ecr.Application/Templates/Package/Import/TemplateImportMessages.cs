@@ -78,7 +78,7 @@ public static class TemplateImportMessages
         "permitRegistryCodeMismatch", "permitListRegistryNotTable", "permitTypeDraftOpen", "permitTypeNotPublished",
         "permitGroupMemberUnknown", "permitGroupMemberNotPublished", "permitChoiceCodeNotReproducible", "permitChoiceMissingInBase",
         "permitRegistryMissing", "permitTypeRegistryMissing", "permitUnitMissing", "permitRuleKindUnsupported",
-        "permitDefinitionInvalid",
+        "permitDefinitionInvalid", "registryFieldRefDiffersHidden", "permitRegistryCodeMismatchHidden",
     ];
 
     /// <summary>Усі імена зауважень (ключ <c>templatePackage.msg.&lt;name&gt;</c>), які може дати план чи обробник.</summary>

@@ -35,6 +35,7 @@ namespace Ecr.Application.Registries.Dto;
 /// цілі, якої немає в переліку <c>GET /registries</c> (опція «unlisted»), а не розпізнає за префіксом коду.
 /// </param>
 /// <param name="DescriptionL10n">Опис групи типів дозволів; для решти <c>null</c>.</param>
+/// <param name="IsArchived">The registry is archived: its records are read but not changed until it is restored.</param>
 /// <param name="IncompleteSum">The sum of which a check reads the parameter <c>incompleteBelow</c> of a rule; <c>null</c> - of none.</param>
 /// <remarks>
 /// ⚠ <paramref name="Keys"/> і <paramref name="CodeMode"/> мають типові значення лише заради
@@ -56,7 +57,8 @@ public sealed record RegistryDefinitionDto(
     Domain.Enums.RegistryCodeMode? CodeMode = null,
     RegistryDefKind Kind = RegistryDefKind.Dictionary,
     LocalizedText? DescriptionL10n = null,
-    IncompleteSumDto? IncompleteSum = null);
+    IncompleteSumDto? IncompleteSum = null,
+    bool? IsArchived = null);
 
 /// <summary>The sum of parts of which a check reads the limit of an incomplete sum. A rule over another sum has no use for the limit.</summary>
 /// <param name="Child">Code of the registry of the parts.</param>

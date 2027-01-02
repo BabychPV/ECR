@@ -1,5 +1,6 @@
 // src/Ecr.Application/Registries/ExternalRegistryGuard.cs
 using Ecr.Application.Errors;
+using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
@@ -87,6 +88,27 @@ public static class ExternalRegistryGuard
         await flaring.EnsureEditAllowedAsync(definition, await edits().ConfigureAwait(false), ct, willWrite).ConfigureAwait(false);
     }
 
+    /// <summary>
+    /// The refusal of a save whose registry has changed since it was read: archived in the meantime, or its definition is another one.
+    /// </summary>
+    /// <param name="registries">Registries.</param>
+    /// <param name="definition">Registry as it was read.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<Exception> ChangedMeanwhileAsync(IRegistryStore registries, RegistryDef definition, CancellationToken ct)
+        => await registries.IsArchivedNowAsync(definition.Id, ct).ConfigureAwait(false)
+            ? Archived(definition)
+            : SaveRegistryDefinitionHandler.DefinitionChanged(definition);
+
+    private static BusinessRuleException Archived(RegistryDef definition)
+        => new(
+            ErrorCodes.RegistryEntryInUse,
+            $"Довідник «{definition.Code}» в архіві: спершу поверніть його з архіву.",
+            new Dictionary<string, object?>
+            {
+                ["messageKey"] = ArchivedMessageKey,
+                ["registryCode"] = definition.Code,
+            });
+
     /// <summary>Відмовляє, якщо записи довідника синхронізуються з AF.</summary>
     /// <param name="definition">Довідник, записи якого змінює запит.</param>
     /// <exception cref="BusinessRuleException"><c>ECR-REG-0409</c>, <see cref="MessageKey"/>.</exception>
@@ -102,14 +124,7 @@ public static class ExternalRegistryGuard
         // адміністратор не поверне його з архіву. (Неактивний реєстр групи дозволів відмовив рядком вище.)
         if (!definition.IsActive)
         {
-            throw new BusinessRuleException(
-                ErrorCodes.RegistryEntryInUse,
-                $"Довідник «{definition.Code}» в архіві: спершу поверніть його з архіву.",
-                new Dictionary<string, object?>
-                {
-                    ["messageKey"] = ArchivedMessageKey,
-                    ["registryCode"] = definition.Code,
-                });
+            throw Archived(definition);
         }
 
         // D-610: склад газу — власність ECR, але писати його можна лише сторінкою «Склад газу» (незалежно від SourceKind:

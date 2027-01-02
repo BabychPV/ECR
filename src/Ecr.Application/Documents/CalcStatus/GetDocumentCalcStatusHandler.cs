@@ -116,10 +116,12 @@ public sealed class GetDocumentCalcStatusHandler(
         // some month is closed to the reader. The cache of the facts is shared by the readers, so this comes after it.
         if (scope is { } limits)
         {
+            // A month opened for a sheet this document was made without shows nothing, so it is not named.
+            var sheets = await NamedMonths.SheetsAsync(documents, documentId, ct).ConfigureAwait(false);
             var monthsClosed = profile.ProjectsSeenWithinScope().Any()
-                               || !Enumerable.Range(1, 12).All(m => DocumentSheetVisibility.SeesMonth(limits, (key.Year * 100) + m, sheetCodes: null));
+                               || !Enumerable.Range(1, 12).All(m => NamedMonths.MonthOfSheets(limits, (key.Year * 100) + m, sheets));
             bool Shown(int? period, int? author)
-                => period is { } p ? DocumentSheetVisibility.SeesMonth(limits, p, sheetCodes: null) : !monthsClosed || (me is not null && author == me);
+                => period is { } p ? NamedMonths.MonthOfSheets(limits, p, sheets) : !monthsClosed || (me is not null && author == me);
             jobs = [.. jobs.Where(j => Shown(j.CurrentPeriodKey, j.CreatedByUserId))];
             failure = failures.FirstOrDefault(f => Shown(f.PeriodKey, f.CreatedByUserId));
         }
