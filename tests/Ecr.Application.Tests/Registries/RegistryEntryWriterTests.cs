@@ -38,7 +38,7 @@ public sealed class RegistryEntryWriterTests
     private static readonly string[] BatchCodes = ["E1", "E2"];
     private static readonly string[] KeyFieldCodes = ["STREAM", "CASE_NAME"];
 
-    private readonly IRegistryStore _registries = Substitute.For<IRegistryStore>();
+    private readonly IRegistryStore _registries = RegistryStoreDoubles.WithEntriesById();
     private readonly IRegistryKeyStore _keyStore = Substitute.For<IRegistryKeyStore>();
     private readonly IUnitOfWork _uow = Substitute.For<IUnitOfWork>();
     private readonly IAuditWriter _audit = Substitute.For<IAuditWriter>();

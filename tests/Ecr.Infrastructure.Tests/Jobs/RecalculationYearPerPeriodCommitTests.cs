@@ -50,6 +50,9 @@ public sealed partial class RecalculationYearPerPeriodCommitTests(SqlServerFixtu
 {
     private static readonly DateTime Now = new(2026, 11, 20, 10, 0, 0, DateTimeKind.Utc);
 
+    /// <summary>A parked job is never due.</summary>
+    private const int ParkedYear = 9999;
+
     private static readonly PeriodKey February = new(202602);
 
     private static readonly PeriodKey March = new(202603);
@@ -116,8 +119,9 @@ public sealed partial class RecalculationYearPerPeriodCommitTests(SqlServerFixtu
 
         // Залежні березня — запарковані ланцюжком до його кроку березня; ручний і авто — ні.
         AssertParked(await RowAsync(marchDependents), jobId);
-        Assert.Equal(("Queued", 2026), ((await RowAsync(marchManual))!.State, (await RowAsync(marchManual))!.AvailableAt!.Value.Year));
-        Assert.Equal(2026, (await RowAsync(marchAuto))!.AvailableAt!.Value.Year);
+        Assert.Equal("Queued", (await RowAsync(marchManual))!.State);
+        Assert.NotEqual(ParkedYear, (await RowAsync(marchManual))!.AvailableAt!.Value.Year);
+        Assert.NotEqual(ParkedYear, (await RowAsync(marchAuto))!.AvailableAt!.Value.Year);
 
         // Між місяцями: на документ чекає правка — лейн перерахунку документ не бере (поступається їй), її бере воркер Api;
         // лок документа вільний.
@@ -677,7 +681,7 @@ public sealed partial class RecalculationYearPerPeriodCommitTests(SqlServerFixtu
     private static void AssertParked(Domain.Entities.Integration.JobProgress? row, string covererJobId)
     {
         Assert.Equal("Queued", row?.State);
-        Assert.Equal(9999, row!.AvailableAt!.Value.Year);
+        Assert.Equal(ParkedYear, row!.AvailableAt!.Value.Year);
         Assert.True(JobProgressMessageCodec.TryDecode(row.Message, out var envelope), row.Message);
         Assert.Equal((IJobQueue.ParkedMessageKey, covererJobId), (envelope.Key, envelope.Params?["jobId"]));
     }

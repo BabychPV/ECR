@@ -21,7 +21,7 @@ public sealed partial class PermitFieldRoleTests
 {
     /// <summary>
     /// The end date moves. With an approved month it is refused and the report stays; with the month reopened it is published, and the
-    /// report of the past month names another permit (that is what the refusal protects). Mutation: return no month from
+    /// report of the past month names no permit any more (that is what the refusal protects). Mutation: return no month from
     /// <c>PermitReportMonths.Touched</c> - the first publication goes through and the approved report changes.
     /// </summary>
     [Fact]
@@ -30,34 +30,35 @@ public sealed partial class PermitFieldRoleTests
     public async Task Approved_month_keeps_its_permit_when_a_date_of_the_permits_moves()
     {
         await using var h = await PermitHarness.CreateAsync(sql, PermitHarness.EverythingWithData);
-        await PermitFixtures.PublishTypeAsync(h, TypeCode);
+        await PublishWithExtendedAsync(h);
         await using var create = await h.NextRequestAsync();
         var permit = await create.CreatePermit.HandleAsync(new CreatePermitRequest(TypeCode, "R-1", "North", Issued, From, To, Flags), default);
         await using var update = await h.NextRequestAsync();
         await update.UpdatePermit.HandleAsync(
-            permit.Id, new UpdatePermitRequest(permit.RowVersion, "R-1", "North", Issued, From, To, new DateOnly(2026, 2, 15), Flags), default);
+            permit.Id, new UpdatePermitRequest(permit.RowVersion, "R-1", "North", Issued, From, To, null, Flags, new Dictionary<string, string?> { ["Extended"] = "2026-02-15" }), default);
 
         await using var activate = await h.NextRequestAsync();
         await activate.ActivatePermit.HandleAsync(permit.Id, default);
 
-        // The permit ended on 15 February: the row of 20 March is outside it, and that is approved.
+        // The row of 20 March belongs to the permit, and that is approved. The other field says 15 February.
         var flag = (await h.Get.HandleAsync(TypeCode, default)).HeaderFields.Single(f => f.SystemRole == "report.form300").Code;
         var subject = await StreamAsync(flag);
-        Assert.Equal("Unknown permit", await ReportedPermitAsync(subject));
+        Assert.Equal("R-1", await ReportedPermitAsync(subject));
 
         await using var open = await h.NextRequestAsync();
         var opened = await open.OpenVersion.HandleAsync(TypeCode, default);
-        PermitTypeColumnDto[] extended = [.. opened.HeaderFields, HeaderField("Extended", "Date")];
         await using var put = await h.NextRequestAsync();
-        var draft = await put.Replace.HandleAsync(TypeCode, Request(opened, WithRole(extended, "permit.actualEnd", "Extended")), default);
+        var draft = await put.Replace.HandleAsync(
+            TypeCode, Request(opened, WithRole(opened.HeaderFields, "permit.actualEnd", "Extended")), default);
 
         await using var publish = await h.NextRequestAsync();
         var refused = await Assert.ThrowsAsync<BusinessRuleException>(
             () => publish.Publish.HandleAsync(TypeCode, new PublishPermitTypeRequest("the end date moves", draft.RowVersion), default));
         Assert.Equal("err.ECR-PRM-0422.headerRoleApprovedMonths", refused.Details!["messageKey"]);
         Assert.Equal(("permit.actualEnd", "1", $"S{TypeCode} 2026-03"), (refused.Details["role"], refused.Details["count"], refused.Details["months"]));
-        Assert.Equal("Unknown permit", await ReportedPermitAsync(subject));
-        Assert.DoesNotContain(await StoredHeaderAsync(), f => f.StartsWith("Extended=", StringComparison.Ordinal));
+        Assert.Equal("R-1", await ReportedPermitAsync(subject));
+        Assert.DoesNotContain("Extended=permit.actualEnd", await StoredHeaderAsync());
+        Assert.Equal((From, To), await WindowAsync(permit.Id));
 
         await using (var db = sql.CreateContext())
         {
@@ -69,7 +70,10 @@ public sealed partial class PermitFieldRoleTests
         var current = await again.Get.HandleAsync(TypeCode, default);
         await again.Publish.HandleAsync(TypeCode, new PublishPermitTypeRequest("the end date moves", current.RowVersion), default);
         Assert.Contains("Extended=permit.actualEnd", await StoredHeaderAsync());
-        Assert.Equal("R-1", await ReportedPermitAsync(subject));
+        Assert.Equal("Unknown permit", await ReportedPermitAsync(subject));
+
+        // F432: the calculation reads the term only, so it ends with the report.
+        Assert.Equal((From, new DateOnly(2026, 2, 15)), await WindowAsync(permit.Id));
     }
 
     /// <summary>
@@ -82,13 +86,13 @@ public sealed partial class PermitFieldRoleTests
     public async Task Approved_month_before_the_changed_permit_is_valid_does_not_stop_the_move()
     {
         await using var h = await PermitHarness.CreateAsync(sql, PermitHarness.EverythingWithData);
-        await PermitFixtures.PublishTypeAsync(h, TypeCode);
+        await PublishWithExtendedAsync(h);
         var may = new DateOnly(2026, 5, 1);
         await using var create = await h.NextRequestAsync();
         var permit = await create.CreatePermit.HandleAsync(new CreatePermitRequest(TypeCode, "R-1", null, Issued, may, To, Flags), default);
         await using var update = await h.NextRequestAsync();
         await update.UpdatePermit.HandleAsync(
-            permit.Id, new UpdatePermitRequest(permit.RowVersion, "R-1", null, Issued, may, To, new DateOnly(2026, 8, 15), Flags), default);
+            permit.Id, new UpdatePermitRequest(permit.RowVersion, "R-1", null, Issued, may, To, null, Flags, new Dictionary<string, string?> { ["Extended"] = "2026-08-15" }), default);
         await using var activate = await h.NextRequestAsync();
         await activate.ActivatePermit.HandleAsync(permit.Id, default);
         await StreamAsync((await h.Get.HandleAsync(TypeCode, default)).HeaderFields.Single(f => f.SystemRole == "report.form300").Code);
@@ -97,7 +101,7 @@ public sealed partial class PermitFieldRoleTests
         var opened = await open.OpenVersion.HandleAsync(TypeCode, default);
         await using var put = await h.NextRequestAsync();
         var draft = await put.Replace.HandleAsync(
-            TypeCode, Request(opened, WithRole([.. opened.HeaderFields, HeaderField("Extended", "Date")], "permit.actualEnd", "Extended")), default);
+            TypeCode, Request(opened, WithRole(opened.HeaderFields, "permit.actualEnd", "Extended")), default);
         await using var publish = await h.NextRequestAsync();
         await publish.Publish.HandleAsync(TypeCode, new PublishPermitTypeRequest("March isn't concerned", draft.RowVersion), default);
 
@@ -127,6 +131,15 @@ public sealed partial class PermitFieldRoleTests
         await publish.Publish.HandleAsync(TypeCode, new PublishPermitTypeRequest("no permit has an end date", draft.RowVersion), default);
 
         Assert.Contains("Extended=permit.actualEnd", await StoredHeaderAsync());
+    }
+
+    /// <summary>The type with one more date in its header; nothing reads it until it gets a role.</summary>
+    private async Task PublishWithExtendedAsync(PermitHarness h)
+    {
+        await PermitFixtures.PublishTypeAsync(h, TypeCode);
+        var draft = await DraftWithAsync(h, HeaderField("Extended", "Date"));
+        await using var publish = await h.NextRequestAsync();
+        await publish.Publish.HandleAsync(TypeCode, new PublishPermitTypeRequest("one more date", draft.RowVersion), default);
     }
 
     /// <summary>A stream whose rows belong to permits of the type with the flag: one row on 20 March 2026, its month approved.</summary>

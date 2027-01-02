@@ -28,16 +28,16 @@ public sealed partial class PermitsHttpTests
         var type = await PublishTypeAsync(client, app);
         var wrong = new List<string>();
         var created = await Json(await TakenAsync(
-            "create", () => client.PostAsJsonAsync(new Uri("/api/v1/permits", UriKind.Relative), Create(type, "LO-1", "2026-01-01", "2027-01-01")), "number"));
+            "create", () => client.PostAsJsonAsync(new Uri("/api/v1/permits", UriKind.Relative), Create(type, "LO-1", $"{Year}-01-01", $"{Year + 1}-01-01")), "number"));
         var id = created.GetProperty("id").GetInt64();
 
         await TakenAsync("edit", () => client.PutAsJsonAsync(
             Permit(id),
-            new { rowVersion = created.GetProperty("rowVersion").GetString(), number = "LO-2", location = "Moved", issueDate = (string?)null, validFrom = "2026-01-01", validTo = "2027-01-01", actualEnd = (string?)null, reportingFlags = (object?)null }), "record", "number");
+            new { rowVersion = created.GetProperty("rowVersion").GetString(), number = "LO-2", location = "Moved", issueDate = (string?)null, validFrom = $"{Year}-01-01", validTo = $"{Year + 1}-01-01", actualEnd = (string?)null, reportingFlags = (object?)null }), "record", "number");
         await TakenAsync("activate", () => client.PostAsJsonAsync(Permit(id, "/activate"), new { }), "record");
-        var renewed = await Json(await TakenAsync("renew", () => client.PostAsJsonAsync(Permit(id, "/renew"), new { validTo = "2028-01-01" }), "record", "number"));
+        var renewed = await Json(await TakenAsync("renew", () => client.PostAsJsonAsync(Permit(id, "/renew"), new { validTo = $"{Year + 2}-01-01" }), "record", "number"));
         await TakenAsync("delete", () => client.DeleteAsync(Permit(renewed.GetProperty("id").GetInt64())), "record");
-        await TakenAsync("end", () => client.PostAsJsonAsync(Permit(id, "/end"), new { reason = "The site is closed for good", endDate = "2026-12-01" }), "record");
+        await TakenAsync("end", () => client.PostAsJsonAsync(Permit(id, "/end"), new { reason = "The site is closed for good", endDate = $"{Year}-12-01" }), "record");
 
         Assert.True(wrong.Count == 0, string.Join('\n', wrong));
 
@@ -83,11 +83,11 @@ public sealed partial class PermitsHttpTests
         });
         InOrder("publish", 3);
 
-        var created = await Json(await client.PostAsJsonAsync(new Uri("/api/v1/permits", UriKind.Relative), Create(type, "LO-3", "2026-01-01", "2027-01-01")));
+        var created = await Json(await client.PostAsJsonAsync(new Uri("/api/v1/permits", UriKind.Relative), Create(type, "LO-3", $"{Year}-01-01", $"{Year + 1}-01-01")));
         var id = created.GetProperty("id").GetInt64();
         Assert.True((await client.PostAsJsonAsync(Permit(id, "/activate"), new { })).IsSuccessStatusCode, app.ErrorsText);
         locks.Definitions.Clear();
-        using var renewed = await client.PostAsJsonAsync(Permit(id, "/renew"), new { validTo = "2028-01-01" });
+        using var renewed = await client.PostAsJsonAsync(Permit(id, "/renew"), new { validTo = $"{Year + 2}-01-01" });
         Assert.True(renewed.IsSuccessStatusCode, await renewed.Content.ReadAsStringAsync());
         InOrder("renew", 3);
 

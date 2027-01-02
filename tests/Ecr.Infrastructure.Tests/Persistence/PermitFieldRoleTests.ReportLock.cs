@@ -55,12 +55,12 @@ public sealed partial class PermitFieldRoleTests
     /// <summary>An active permit for 2026, a stream with March approved, and a draft of the type that gives the role of the end date to a new field.</summary>
     private async Task<(int Subject, string RowVersion)> DraftThatMovesTheEndDateAsync(PermitHarness h, DateOnly? actualEnd)
     {
-        await PermitFixtures.PublishTypeAsync(h, TypeCode);
+        await PublishWithExtendedAsync(h);
         await using var create = await h.NextRequestAsync();
         var permit = await create.CreatePermit.HandleAsync(new CreatePermitRequest(TypeCode, "R-1", null, Issued, From, To, Flags), default);
         await using var update = await h.NextRequestAsync();
         await update.UpdatePermit.HandleAsync(
-            permit.Id, new UpdatePermitRequest(permit.RowVersion, "R-1", null, Issued, From, To, actualEnd, Flags), default);
+            permit.Id, new UpdatePermitRequest(permit.RowVersion, "R-1", null, Issued, From, To, null, Flags, new Dictionary<string, string?> { ["Extended"] = actualEnd?.ToString("yyyy-MM-dd", System.Globalization.CultureInfo.InvariantCulture) }), default);
         await using var activate = await h.NextRequestAsync();
         await activate.ActivatePermit.HandleAsync(permit.Id, default);
         var subject = await StreamAsync((await h.Get.HandleAsync(TypeCode, default)).HeaderFields.Single(f => f.SystemRole == "report.form300").Code);
@@ -69,7 +69,7 @@ public sealed partial class PermitFieldRoleTests
         var opened = await open.OpenVersion.HandleAsync(TypeCode, default);
         await using var put = await h.NextRequestAsync();
         var draft = await put.Replace.HandleAsync(
-            TypeCode, Request(opened, WithRole([.. opened.HeaderFields, HeaderField("Extended", "Date")], "permit.actualEnd", "Extended")), default);
+            TypeCode, Request(opened, WithRole(opened.HeaderFields, "permit.actualEnd", "Extended")), default);
         return (subject, draft.RowVersion);
     }
 
