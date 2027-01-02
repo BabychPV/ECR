@@ -7339,8 +7339,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("datetime2(3)")
                         .HasColumnName("PeriodStart");
 
-                    b.Property<int>("StreamId")
-                        .HasColumnType("int");
+                    b.Property<long>("StreamId")
+                        .HasColumnType("bigint");
 
                     b.HasKey("Id")
                         .HasName("PK_GasCase");
@@ -7414,7 +7414,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .ValueGeneratedOnAdd()
                         .HasColumnType("bigint");
 
-                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"), 10000000000L);
 
                     b.Property<int>("CaseId")
                         .HasColumnType("int");
@@ -7471,9 +7471,6 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasMaxLength(2000)
                         .HasColumnType("nvarchar(2000)");
 
-                    b.Property<int?>("SourceEntryId")
-                        .HasColumnType("int");
-
                     b.Property<decimal?>("TemperatureC")
                         .HasPrecision(34, 16)
                         .HasColumnType("decimal(34,16)");
@@ -7494,11 +7491,6 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     b.HasIndex("Code")
                         .IsUnique()
                         .HasDatabaseName("UQ_GasCompositionVersion_Code");
-
-                    b.HasIndex("SourceEntryId")
-                        .IsUnique()
-                        .HasDatabaseName("UQ_GasCompositionVersion_Source")
-                        .HasFilter("[SourceEntryId] IS NOT NULL");
 
                     b.HasIndex("CaseId", "ValidFrom")
                         .IsUnique()
@@ -7524,8 +7516,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
             modelBuilder.Entity("Ecr.Domain.Entities.GasComposition.GasStream", b =>
                 {
-                    b.Property<int>("Id")
-                        .HasColumnType("int");
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"), 10000000000L);
 
                     b.Property<int?>("ChangedByUserId")
                         .HasColumnType("int");
@@ -7575,10 +7570,10 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .HasColumnType("datetime2(3)")
                         .HasColumnName("PeriodStart");
 
-                    b.Property<int?>("SourceEntryId")
+                    b.Property<int?>("StreamGroup")
                         .HasColumnType("int");
 
-                    b.Property<int?>("StreamGroup")
+                    b.Property<int>("StreamId")
                         .HasColumnType("int");
 
                     b.HasKey("Id")
@@ -7588,10 +7583,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .IsUnique()
                         .HasDatabaseName("UQ_GasStream_Code");
 
-                    b.HasIndex("SourceEntryId")
+                    b.HasIndex("StreamId")
                         .IsUnique()
-                        .HasDatabaseName("UQ_GasStream_Source")
-                        .HasFilter("[SourceEntryId] IS NOT NULL");
+                        .HasDatabaseName("UQ_GasStream_StreamId");
 
                     b.HasIndex("Name", "IsOnshore")
                         .IsUnique()

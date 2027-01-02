@@ -4,6 +4,7 @@ using Ecr.Domain.Abstractions;
 namespace Ecr.Domain.Entities.GasComposition;
 
 /// <summary>A version of a composition (<c>gas.CompositionVersion</c>): what the case is made of from a day until another day.</summary>
+/// <remarks>Its id: see <see cref="GasStream"/>.</remarks>
 public sealed class GasCompositionVersion : Entity<long>
 {
     private GasCompositionVersion() { }
@@ -67,9 +68,6 @@ public sealed class GasCompositionVersion : Entity<long>
 
     /// <summary>Deleted; the record stays for its history.</summary>
     public bool IsDeleted { get; set; }
-
-    /// <summary>Entry of the registry this version was moved from; <c>null</c> - created here.</summary>
-    public long? SourceEntryId { get; private set; }
 
     /// <summary>Who changed the record last; <c>null</c> - a move of data.</summary>
     public int? ChangedByUserId { get; private set; }

@@ -67,10 +67,12 @@ public sealed class GasCompositionMoveTests : IAsyncLifetime
         await MoveAsync();
 
         await using var read = _sql.CreateContext();
-        var streams = await read.GasStreams.AsNoTracking().OrderBy(s => s.Id).ToListAsync();
-        Assert.Equal([(41, "A41", "N-1", true), (42, "B", null, false)], streams.Select(s => (s.Id, s.Code, s.Number, s.IsOnshore)));
+        var streams = await read.GasStreams.AsNoTracking().OrderBy(s => s.StreamId).ToListAsync();
+        Assert.Equal([(41, "A41", "N-1", true), (42, "B", null, false)], streams.Select(s => (s.StreamId, s.Code, s.Number, s.IsOnshore)));
         var cases = await read.GasCases.AsNoTracking().OrderBy(c => c.StreamId).ToListAsync();
-        Assert.Equal([(41, "Design"), (42, "Design")], cases.Select(c => (c.StreamId, c.Name)));
+        Assert.Equal([(streams[0].Id, "Design"), (streams[1].Id, "Design")], cases.Select(c => (c.StreamId, c.Name)));
+        // What is stored about a stream or a version keeps pointing at it.
+        Assert.Equal(streams.Select(s => s.Code), await read.RegistryEntries.Where(e => e.Id == streams[0].Id || e.Id == streams[1].Id).OrderBy(e => e.Id).Select(e => e.Code).ToListAsync());
         var versions = await read.GasCompositionVersions.AsNoTracking().OrderBy(v => v.Code).ToListAsync();
         Assert.Equal(
             [

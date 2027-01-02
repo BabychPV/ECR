@@ -49,16 +49,15 @@ public sealed class GasStreamConfiguration : IEntityTypeConfiguration<GasStream>
         ArgumentNullException.ThrowIfNull(builder);
         GasSchema.Temporal(builder, "Stream");
         builder.HasKey(x => x.Id).HasName("PK_GasStream");
-        builder.Property(x => x.Id).ValueGeneratedNever();
+        builder.Property(x => x.Id).UseIdentityColumn(GasStream.FirstOwnId);
         builder.Property(x => x.Code).HasMaxLength(100).IsRequired();
-        builder.Property(x => x.SourceEntryId).HasConversion<int?>();
         builder.Property(x => x.Number).HasMaxLength(200);
         builder.Property(x => x.Name).HasMaxLength(400).IsRequired();
         builder.Property(x => x.HmbDoc).HasMaxLength(400);
 
         builder.HasIndex(x => x.Code).IsUnique().HasDatabaseName("UQ_GasStream_Code");
         builder.HasIndex(x => new { x.Name, x.IsOnshore }).IsUnique().HasFilter("[IsDeleted] = 0").HasDatabaseName("UQ_GasStream_Name");
-        builder.HasIndex(x => x.SourceEntryId).IsUnique().HasFilter("[SourceEntryId] IS NOT NULL").HasDatabaseName("UQ_GasStream_Source");
+        builder.HasIndex(x => x.StreamId).IsUnique().HasDatabaseName("UQ_GasStream_StreamId");
     }
 }
 
@@ -90,8 +89,8 @@ public sealed class GasCompositionVersionConfiguration : IEntityTypeConfiguratio
             "CompositionVersion",
             ("CK_GasCompositionVersion_Period", "ValidFrom IS NULL OR ValidTo IS NULL OR ValidFrom < ValidTo"));
         builder.HasKey(x => x.Id).HasName("PK_GasCompositionVersion");
+        builder.Property(x => x.Id).UseIdentityColumn(GasStream.FirstOwnId);
         builder.Property(x => x.Code).HasMaxLength(100).IsRequired();
-        builder.Property(x => x.SourceEntryId).HasConversion<int?>();
         builder.Property(x => x.ValidFrom).HasColumnType("date");
         builder.Property(x => x.ValidTo).HasColumnType("date");
         builder.Property(x => x.TemperatureC).HasColumnType(GasSchema.Number);
@@ -106,8 +105,6 @@ public sealed class GasCompositionVersionConfiguration : IEntityTypeConfiguratio
         builder.HasIndex(x => x.Code).IsUnique().HasDatabaseName("UQ_GasCompositionVersion_Code");
         builder.HasIndex(x => new { x.CaseId, x.ValidFrom }).IsUnique().HasFilter("[IsDeleted] = 0")
                .HasDatabaseName("UQ_GasCompositionVersion_From");
-        builder.HasIndex(x => x.SourceEntryId).IsUnique().HasFilter("[SourceEntryId] IS NOT NULL")
-               .HasDatabaseName("UQ_GasCompositionVersion_Source");
         builder.HasOne<GasCase>().WithMany().HasForeignKey(x => x.CaseId).OnDelete(DeleteBehavior.NoAction)
                .HasConstraintName("FK_GasCompositionVersion_Case");
     }

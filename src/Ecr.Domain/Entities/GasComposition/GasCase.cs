@@ -11,7 +11,7 @@ public sealed class GasCase : Entity<int>
     /// <summary>Creates a case.</summary>
     /// <param name="streamId">Stream.</param>
     /// <param name="name">Name, unique within the stream.</param>
-    public GasCase(int streamId, string name)
+    public GasCase(long streamId, string name)
     {
         ArgumentOutOfRangeException.ThrowIfNegativeOrZero(streamId);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
@@ -20,7 +20,7 @@ public sealed class GasCase : Entity<int>
     }
 
     /// <summary>Stream.</summary>
-    public int StreamId { get; private set; }
+    public long StreamId { get; private set; }
 
     /// <summary>Name, unique within the stream.</summary>
     public string Name { get; set; } = null!;

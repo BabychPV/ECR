@@ -4,26 +4,35 @@ using Ecr.Domain.Abstractions;
 namespace Ecr.Domain.Entities.GasComposition;
 
 /// <summary>A gas stream of the «Gas composition» screen (<c>gas.Stream</c>): its own record, not an entry of a registry.</summary>
-/// <remarks>The number is the stream number of the source system, kept when streams are moved; a new one comes from <c>gas.StreamIdSeq</c>.</remarks>
-public sealed class GasStream : Entity<int>
+/// <remarks>
+/// A stream that was moved keeps the id of its registry entry; a new one gets an id above <see cref="FirstOwnId"/>, out of the range of registry
+/// entries, so what was stored about a composition still points at it.
+/// </remarks>
+public sealed class GasStream : Entity<long>
 {
+    /// <summary>First id of a stream and of a version created here; an id of a registry entry is an <c>int</c>.</summary>
+    public const long FirstOwnId = 10_000_000_000;
+
     private GasStream() { }
 
     /// <summary>Creates a stream.</summary>
-    /// <param name="id">Number of the stream, from <c>gas.StreamIdSeq</c>.</param>
+    /// <param name="streamId">Number of the stream, from <c>gas.StreamIdSeq</c>.</param>
     /// <param name="code">Code by which a calculation script names the stream.</param>
     /// <param name="name">Name.</param>
     /// <param name="isOnshore">Onshore or offshore.</param>
-    public GasStream(int id, string code, string name, bool isOnshore)
+    public GasStream(int streamId, string code, string name, bool isOnshore)
     {
-        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(id);
+        ArgumentOutOfRangeException.ThrowIfNegativeOrZero(streamId);
         ArgumentException.ThrowIfNullOrWhiteSpace(code);
         ArgumentException.ThrowIfNullOrWhiteSpace(name);
-        Id = id;
+        StreamId = streamId;
         Code = code;
         Name = name;
         IsOnshore = isOnshore;
     }
+
+    /// <summary>Number of the stream in the source system, also for the streams created here; unique.</summary>
+    public int StreamId { get; private set; }
 
     /// <summary>Code by which a calculation script names the stream; never changes.</summary>
     public string Code { get; private set; } = null!;
@@ -54,9 +63,6 @@ public sealed class GasStream : Entity<int>
 
     /// <summary>Deleted; the record stays for its history.</summary>
     public bool IsDeleted { get; set; }
-
-    /// <summary>Entry of the registry this stream was moved from; <c>null</c> - created here.</summary>
-    public long? SourceEntryId { get; private set; }
 
     /// <summary>Who changed the record last; <c>null</c> - a move of data.</summary>
     public int? ChangedByUserId { get; set; }

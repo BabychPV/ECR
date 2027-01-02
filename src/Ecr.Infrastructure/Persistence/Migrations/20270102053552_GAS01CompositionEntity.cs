@@ -23,7 +23,9 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 schema: "gas",
                 columns: table => new
                 {
-                    Id = table.Column<int>(type: "int", nullable: false),
+                    Id = table.Column<long>(type: "bigint", nullable: false)
+                        .Annotation("SqlServer:Identity", "10000000000, 1"),
+                    StreamId = table.Column<int>(type: "int", nullable: false),
                     Code = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
                     Number = table.Column<string>(type: "nvarchar(200)", maxLength: 200, nullable: true),
                     Name = table.Column<string>(type: "nvarchar(400)", maxLength: 400, nullable: false),
@@ -34,7 +36,6 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     StreamGroup = table.Column<int>(type: "int", nullable: true),
                     IsHidden = table.Column<bool>(type: "bit", nullable: false),
                     IsDeleted = table.Column<bool>(type: "bit", nullable: false),
-                    SourceEntryId = table.Column<int>(type: "int", nullable: true),
                     ChangedByUserId = table.Column<int>(type: "int", nullable: true),
                     PeriodEnd = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: false)
                         .Annotation("SqlServer:TemporalIsPeriodEndColumn", true),
@@ -58,7 +59,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 {
                     Id = table.Column<int>(type: "int", nullable: false)
                         .Annotation("SqlServer:Identity", "1, 1"),
-                    StreamId = table.Column<int>(type: "int", nullable: false),
+                    StreamId = table.Column<long>(type: "bigint", nullable: false),
                     Name = table.Column<string>(type: "nvarchar(400)", maxLength: 400, nullable: false),
                     IsDeleted = table.Column<bool>(type: "bit", nullable: false),
                     ChangedByUserId = table.Column<int>(type: "int", nullable: true),
@@ -90,7 +91,7 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 columns: table => new
                 {
                     Id = table.Column<long>(type: "bigint", nullable: false)
-                        .Annotation("SqlServer:Identity", "1, 1"),
+                        .Annotation("SqlServer:Identity", "10000000000, 1"),
                     CaseId = table.Column<int>(type: "int", nullable: false),
                     Code = table.Column<string>(type: "nvarchar(100)", maxLength: 100, nullable: false),
                     ValidFrom = table.Column<DateOnly>(type: "date", nullable: true),
@@ -106,7 +107,6 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     LegacyCompositionId = table.Column<long>(type: "bigint", nullable: true),
                     Revision = table.Column<int>(type: "int", nullable: false),
                     IsDeleted = table.Column<bool>(type: "bit", nullable: false),
-                    SourceEntryId = table.Column<int>(type: "int", nullable: true),
                     ChangedByUserId = table.Column<int>(type: "int", nullable: true),
                     PeriodEnd = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: false)
                         .Annotation("SqlServer:TemporalIsPeriodEndColumn", true),
@@ -198,14 +198,6 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 filter: "[IsDeleted] = 0");
 
             migrationBuilder.CreateIndex(
-                name: "UQ_GasCompositionVersion_Source",
-                schema: "gas",
-                table: "CompositionVersion",
-                column: "SourceEntryId",
-                unique: true,
-                filter: "[SourceEntryId] IS NOT NULL");
-
-            migrationBuilder.CreateIndex(
                 name: "UQ_GasStream_Code",
                 schema: "gas",
                 table: "Stream",
@@ -221,12 +213,11 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                 filter: "[IsDeleted] = 0");
 
             migrationBuilder.CreateIndex(
-                name: "UQ_GasStream_Source",
+                name: "UQ_GasStream_StreamId",
                 schema: "gas",
                 table: "Stream",
-                column: "SourceEntryId",
-                unique: true,
-                filter: "[SourceEntryId] IS NOT NULL");
+                column: "StreamId",
+                unique: true);
         }
 
         /// <inheritdoc />
