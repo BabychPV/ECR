@@ -16,7 +16,7 @@ export interface TemplatedEvent {
    * ✎ D-451: the email is addressed — the server computes recipients from access to the sheet (`SheetWorkflowNotifier`), and the channel
    * of the rule provides only the mail transport. `undefined` — channel recipients (roles, `D-263`).
    */
-  readonly addressed?: 'sheetSubmitted' | 'sheetReturned' | 'sheetApproved';
+  readonly addressed?: 'sheetSubmitted' | 'sheetReturned' | 'sheetApproved' | 'ownerStandInChanged';
 }
 
 /**
@@ -32,6 +32,18 @@ export const TemplatePlaceholders = ['period', 'project'] as const;
  */
 const SheetPlaceholders = ['at', 'by', 'document', 'link', 'period', 'sheet'] as const;
 const SheetReturnedPlaceholders = ['at', 'by', 'document', 'link', 'period', 'reason', 'sheet'] as const;
+
+/** Substitutions of the letter to an owner about who works in their place (`OwnerStandInNotifier`). */
+const OwnerStandInPlaceholders = [
+  'action',
+  'approval',
+  'by',
+  'documents',
+  'firstDay',
+  'lastDay',
+  'project',
+  'standIn',
+] as const;
 
 /**
  * Events with their own email template (`AN-9`, `PeriodStateJob.NotifyAsync`; ✎ D-451 — sheet emails,
@@ -79,6 +91,13 @@ export const TemplatedEvents = [
     bodyKey: 'notifications.sheetApproved.body',
     placeholders: SheetPlaceholders,
     addressed: 'sheetApproved',
+  },
+  {
+    eventKind: 'OwnerStandInChanged',
+    subjectKey: 'notifications.ownerStandInChanged.subject',
+    bodyKey: 'notifications.ownerStandInChanged.body',
+    placeholders: OwnerStandInPlaceholders,
+    addressed: 'ownerStandInChanged',
   },
 ] as const satisfies readonly TemplatedEvent[];
 

@@ -77,12 +77,11 @@ public sealed class SetEntryValidityHandler(
         var definition = await lookup.RequireAsync(ct).ConfigureAwait(false);
 
         // ⛔ D01: the version before the record itself, and once more under the locks (see UpsertRegistryEntryHandler).
-        DateTime? seen = null;
+        RegistryRowStamp? seen = null;
         if (baseVersion is not null)
         {
             var query = rows ?? throw new InvalidOperationException("IRegistryRowsQuery is required to compare the version of a record.");
-            var now = await query.ReadRowsAsync([registryEntryId], asOfUtc: null, ct).ConfigureAwait(false);
-            seen = now.Versions.GetValueOrDefault(registryEntryId);
+            seen = (await query.ReadVersionsAsync([registryEntryId], ct).ConfigureAwait(false)).GetValueOrDefault(registryEntryId);
         }
 
         var entry = await registries.FindEntryAsync(registryEntryId, ct).ConfigureAwait(false);
@@ -202,7 +201,7 @@ public sealed class SetEntryValidityHandler(
 
     /// <summary>The dates this person changed, the others as they are now.</summary>
     private async Task<(DateOnly? From, DateOnly? To)> OnTopOfOthersAsync(
-        Domain.Entities.Dictionaries.RegistryEntry entry, DateOnly? from, DateOnly? to, string? baseVersion, DateTime current, CancellationToken ct)
+        Domain.Entities.Dictionaries.RegistryEntry entry, DateOnly? from, DateOnly? to, string? baseVersion, RegistryRowStamp current, CancellationToken ct)
     {
         var readable = Rows.RegistryRowVersion.TryDecode(baseVersion, out var opened);
         if (readable && opened == current)
@@ -210,8 +209,8 @@ public sealed class SetEntryValidityHandler(
             return (from, to);
         }
 
-        var then = readable ? await rows!.FindEntryAsOfAsync(entry.Id, opened, ct).ConfigureAwait(false) : null;
-        if (then is null)
+        var past = readable ? await rows!.ReadRowsAsync([entry.Id], opened.SinceUtc, ct).ConfigureAwait(false) : null;
+        if (past?.AtVersion(entry.Id, opened) is not { } then)
         {
             throw RegistryEntryVersionCheck.Changed(entry);
         }

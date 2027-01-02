@@ -121,8 +121,7 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
     private async Task<bool> IsAutomaticOnlyAsync(
         long documentId, int key, IQueryable<Ecr.Domain.Entities.Documents.TableInstance> instances, CancellationToken ct)
     {
-        if (await db.RowWindowValues.AnyAsync(v => v.PeriodKey == key && instances.Any(i => i.Id == v.TableInstanceId), ct)
-                .ConfigureAwait(false))
+        if (await HasWindowValuesAsync(documentId, key, ct).ConfigureAwait(false))
         {
             return false;
         }
@@ -152,6 +151,19 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
     }
 
     private sealed record JournalStats(long Total, long Other);
+
+    /// <summary>Whether a table of the document has values of row windows in the month, those that are no longer current too.</summary>
+    /// <remarks>
+    /// Each table is asked for its first value: IX_RowWindowValue_Instance answers with one seek. "Any value whose table is one of the document"
+    /// lets the server walk the values of all documents until it meets one, and there may be none.
+    /// </remarks>
+    private async Task<bool> HasWindowValuesAsync(long documentId, int key, CancellationToken ct)
+        => (await db.Database.SqlQuery<int>($"""
+            SELECT TOP (1) 1 AS Value
+            FROM   doc.TableInstance i
+            WHERE  i.PeriodKey = {key} AND i.DocumentId = {documentId}
+              AND  (SELECT TOP (1) v.Id FROM ext.RowWindowValue v WHERE v.PeriodKey = i.PeriodKey AND v.TableInstanceId = i.Id) IS NOT NULL
+            """).ToListAsync(ct).ConfigureAwait(false)).Count > 0;
 
     private async Task<DocumentFreezeFacts> LockFreezeFactsCoreAsync(long documentId, bool humanOnly, CancellationToken ct)
     {
@@ -209,9 +221,7 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
                         r => r.PeriodKeyValue == key && r.Id == c.TableRowId
                              && instances.Any(i => i.Id == r.TableInstanceId)),
                     ct).ConfigureAwait(false)
-                || await db.RowWindowValues.AnyAsync(
-                    v => v.PeriodKey == key && instances.Any(i => i.Id == v.TableInstanceId),
-                    ct).ConfigureAwait(false);
+                || await HasWindowValuesAsync(documentId, key, ct).ConfigureAwait(false);
 
             // ✎ AC-5 (Legacy): значення, створені автоматично (перерахунок/дозвіл), «введеними даними» не є.
             if (hasData && await IsAutomaticOnlyAsync(documentId, key, instances, ct).ConfigureAwait(false))
@@ -331,7 +341,7 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
     /// </remarks>
     internal const int PartKeys = 2_000;
 
-    private sealed record OwnKey(int PeriodKey, long Id);
+    internal sealed record OwnKey(int PeriodKey, long Id);
 
     private sealed record OwnRow(int PeriodKey, long Id, int Cells);
 
@@ -368,15 +378,16 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
 
     /// <summary>The values of the row windows, those that are no longer current too.</summary>
     /// <remarks>
-    /// No index leads to the old ones by their table, so this reads the values of the period. It takes no locks; the deletion goes by the ids. None is
-    /// added after the list: <c>RowWindowFetchJob</c> records under the shared lock of the structure, which the caller holds exclusively.
+    /// Table by table: the TOP, which takes all, keeps the server from joining the values of the whole month, and IX_RowWindowValue_Instance has the
+    /// answer. Without that index the list is the same, only slower. It takes no locks; the deletion goes by the ids. None is added after the list:
+    /// <c>RowWindowFetchJob</c> records under the shared lock of the structure, which the caller holds exclusively.
     /// </remarks>
-    private const string OwnWindowValuesSql = """
-        SELECT v.PeriodKey, v.Id
+    internal const string OwnWindowValuesSql = """
+        SELECT i.PeriodKey, v.Id
         FROM   doc.TableInstance i
-        JOIN   ext.RowWindowValue v ON v.PeriodKey = i.PeriodKey AND v.TableInstanceId = i.Id
+        CROSS APPLY (SELECT TOP (9223372036854775807) w.Id FROM ext.RowWindowValue w WHERE w.PeriodKey = i.PeriodKey AND w.TableInstanceId = i.Id) v
         WHERE  i.DocumentId = @documentId
-        ORDER BY v.PeriodKey, v.Id
+        ORDER BY i.PeriodKey, v.Id
         OPTION (MAXDOP 1, RECOMPILE);
         """;
 
@@ -684,6 +695,9 @@ public sealed class DocumentDeletionStore(EcrDbContext db, IDependencyGraphProvi
 
         // Приймальна 08.11 (i): винятки «місяць відкрито для документа» — FK без каскаду; журнал лишається в аудиті.
         await db.DocumentPeriodReopens.Where(x => x.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
+
+        // F384: the document leaves the entries it was chosen in; an entry left without documents gives nothing and ends by its day.
+        await db.OwnerStandInDocuments.Where(x => x.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);
 
         // ✎ project-window (етап 7, §10.2): зняття з очікування («не подається») — FK без каскаду; журнал лишається в аудиті.
         await db.SheetPeriodWaivers.Where(x => x.DocumentId == documentId).ExecuteDeleteAsync(ct).ConfigureAwait(false);

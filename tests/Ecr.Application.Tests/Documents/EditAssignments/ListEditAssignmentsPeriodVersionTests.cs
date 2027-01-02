@@ -155,7 +155,7 @@ public sealed class ListEditAssignmentsPeriodVersionTests
                     VersionsByMonth = [new TimelineEntry(209901, OldVersion), new TimelineEntry(209903, CurrentVersion)],
                 };
             access.ReadScopeAsync(Arg.Any<AccessProfile>(), Document, Arg.Any<CancellationToken>())
-                .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), AccessBuilder.ProjectId, all, Caller));
+                .Returns(call => DocumentReadScope.For(call.Arg<AccessProfile>(), AccessBuilder.ProjectId, all, Caller, documentId: 1));
 
             var store = Substitute.For<IEditAssignmentManagementStore>();
             store.FindDocumentAsync(Document, Arg.Any<CancellationToken>())

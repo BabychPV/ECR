@@ -309,10 +309,10 @@ public sealed class ReportDatasetViewTests : IAsyncLifetime
         var draft = await new ReportDatasetStore(db).GetDraftAsync(id, default);
         var generator = new ReportDatasetViewGenerator(db);
 
-        var all = await generator.PreviewAsync(draft!.RevisionId, projectId: 1, null, null, null, top: 100, default);
-        var two = await generator.PreviewAsync(draft.RevisionId, projectId: 1, null, null, null, top: 2, default);
-        var june = await generator.PreviewAsync(draft.RevisionId, projectId: 1, 202606, 202606, sourceOrdinal: 1, top: 100, default);
-        var foreign = await generator.PreviewAsync(draft.RevisionId, projectId: 2, null, null, null, top: 100, default);
+        var all = await generator.PreviewAsync(draft!.RevisionId, null, projectId: 1, null, null, null, top: 100, default);
+        var two = await generator.PreviewAsync(draft.RevisionId, null, projectId: 1, null, null, null, top: 2, default);
+        var june = await generator.PreviewAsync(draft.RevisionId, null, projectId: 1, 202606, 202606, sourceOrdinal: 1, top: 100, default);
+        var foreign = await generator.PreviewAsync(draft.RevisionId, null, projectId: 2, null, null, null, top: 100, default);
 
         Assert.Equal(3 + 6, all.Rows.Count);
         Assert.Contains("Volume", all.Columns);

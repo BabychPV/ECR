@@ -134,6 +134,7 @@ public sealed class ReportDatasetLegacySpecJsonTests
         // null-поля не пишуться (WhenWritingNull): файл обміну старого набору лишається байт-у-байт читабельним старим кодом.
         Assert.DoesNotContain("calcSubjectCode", written, StringComparison.Ordinal);
         Assert.DoesNotContain("calcSubject", written, StringComparison.OrdinalIgnoreCase);
+        Assert.DoesNotContain("\"base\"", written, StringComparison.OrdinalIgnoreCase); // F399
         var again = JsonSerializer.Deserialize<ReportDatasetSpec>(written, ReportDatasetSpec.SerializerOptions)!;
         Assert.Equal(spec.Sources.Select(s => (s.TableCode, s.Shape)), again.Sources.Select(s => (s.TableCode, s.Shape)));
     }

@@ -20,6 +20,7 @@ function tabLabel(tab: ProjectTabId): string {
   if (tab === 'templates') return t('projects.tab.templates');
   if (tab === 'general') return t('projects.tab.general');
   if (tab === 'lifecycle') return t('projects.tab.lifecycle');
+  if (tab === 'stand-ins') return t('projects.tab.standIns');
 
   return t('projects.tab.periods');
 }
@@ -88,7 +89,8 @@ export function ProjectLayout(): JSX.Element {
           />
           {project !== undefined && <ProjectRecalculationFailure projectId={projectId} />}
           <nav className="ecr-project-tabs" aria-label={t('projects.sections')}>
-            {ProjectTabs.map((tab) => (
+            {/* A stand-in is needed only where owners see just their own documents. */}
+            {ProjectTabs.filter((tab) => tab !== 'stand-ins' || project?.documentAccessMode === 'OwnerScoped').map((tab) => (
               <NavLink key={tab} to={projectTabPath(projectId, tab)} className="ecr-project-tab" data-project-tab={tab}>
                 {tabLabel(tab)}
               </NavLink>

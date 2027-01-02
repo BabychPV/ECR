@@ -356,7 +356,7 @@ public sealed class FormulaOverrideRecalculationRaceTests(SqlServerFixture sql)
                           LEFT JOIN sys.partitions AS p ON p.hobt_id = l.resource_associated_entity_id AND l.resource_type = 'KEY'
                          WHERE l.resource_database_id = DB_ID()
                            AND ((l.resource_type = 'KEY' AND p.object_id = OBJECT_ID('doc.CellFormulaOverride'))
-                             OR (l.resource_type = 'OBJECT' AND l.request_mode NOT IN ('IS', 'IU', 'IX', 'Sch-S')
+                             OR (l.resource_type = 'OBJECT' AND l.resource_subtype = '' AND l.request_mode NOT IN ('IS', 'IU', 'IX', 'Sch-S')
                                  AND l.resource_associated_entity_id = OBJECT_ID('doc.CellFormulaOverride')))
                          GROUP BY l.resource_type, l.request_mode) AS x
                 """;

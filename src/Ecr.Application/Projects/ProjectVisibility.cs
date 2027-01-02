@@ -111,7 +111,7 @@ public static class ProjectVisibility
 
         // ⚠ Учасник — ПЕРЕД роллю: роль на проєкт без Document.View у ньому інакше забрала б у виконавця його надання (403).
         if (profile.IsOwnerScoped(projectId)
-            && profile.HasDocumentParticipations
+            && profile.HasDocumentsOfOthers
             && await access.ParticipatesInProjectAsync(profile, projectId, ct).ConfigureAwait(false))
         {
             return true;

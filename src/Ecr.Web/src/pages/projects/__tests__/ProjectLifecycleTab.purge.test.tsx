@@ -318,15 +318,15 @@ describe('ProjectLifecycleTab: Delete project with all data (✎ 25.11)', () => 
   );
 
   it(
-    '✎ R3 C2-g/C2-f: попередження HSE400_GOLD і затверджені місяці видно, але видалення доступне',
+    '✎ R3 C2-g/C2-f: попередження про проєкт для інструментів і затверджені місяці видно, але видалення доступне',
     async () => {
-      respond(Admin, { blocker: null, dependants: [], warnings: ['hse400Tools'] });
+      respond(Admin, { blocker: null, dependants: [], warnings: ['keptForTools'] });
       show();
       const dialog = await openDialog();
 
-      await waitFor(() => expect(dialog.querySelector('[data-purge-warning="hse400Tools"]')).not.toBeNull());
-      expect(dialog.querySelector('[data-purge-warning="hse400Tools"]')?.textContent).toContain(
-        '⟦projects.purge.warning.hse400Tools⟧',
+      await waitFor(() => expect(dialog.querySelector('[data-purge-warning="keptForTools"]')).not.toBeNull());
+      expect(dialog.querySelector('[data-purge-warning="keptForTools"]')?.textContent).toContain(
+        '⟦projects.purge.warning.keptForTools⟧',
       );
       expect(dialog.querySelector('[data-purge-approved-months]')?.textContent).toContain('projects.purge.approvedMonths');
 

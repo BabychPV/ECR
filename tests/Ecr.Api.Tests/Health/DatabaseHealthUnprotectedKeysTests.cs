@@ -75,14 +75,32 @@ public sealed class DatabaseHealthUnprotectedKeysTests(SqlServerFixture sql)
         Assert.DoesNotContain(limitations, l => l.StartsWith(UnprotectedPrefix, StringComparison.Ordinal));
     }
 
-    private async Task<HealthCheckResult> CheckAsync(DataProtectionKeyProtection protection, string environment)
+    /// <summary>F413: the first finding hid the next one until it was repaired.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage3)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Two_findings_are_both_named_and_the_first_gives_the_reason()
+    {
+        var far = new DateTime(2150, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+        var alone = await CheckAsync(DataProtectionKeyProtection.ProtectedBy(new string('A', 40)), Environments.Production, far);
+        Assert.Equal(PublicHealthReason.PartitionsLow, alone.Data[PublicHealthReason.DataKey]);
+
+        var result = await CheckAsync(DataProtectionKeyProtection.Unprotected, Environments.Production, far);
+
+        Assert.Equal(HealthStatus.Degraded, result.Status);
+        Assert.StartsWith(UnprotectedPrefix, result.Description, StringComparison.Ordinal);
+        Assert.Contains(alone.Description!, result.Description, StringComparison.Ordinal);
+        Assert.Equal(PublicHealthReason.SessionKeysUnprotected, result.Data[PublicHealthReason.DataKey]);
+    }
+
+    private async Task<HealthCheckResult> CheckAsync(DataProtectionKeyProtection protection, string environment, DateTime? now = null)
     {
         var capabilities = Substitute.For<ISqlCapabilities>();
         capabilities.SupportsOnlineIndexRebuild.Returns(true);
         capabilities.SupportsResourceGovernor.Returns(true);
 
         var clock = Substitute.For<IClock>();
-        clock.UtcNow.Returns(new DateTime(2026, 9, 28, 0, 0, 0, DateTimeKind.Utc));
+        clock.UtcNow.Returns(now ?? new DateTime(2026, 9, 28, 0, 0, 0, DateTimeKind.Utc));
 
         var host = Substitute.For<IHostEnvironment>();
         host.EnvironmentName.Returns(environment);

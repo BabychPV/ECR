@@ -41,18 +41,40 @@ internal static class LateRowYearResults
         """;
 
     /// <summary>
-    /// The columns, after a source <c>x</c> of documents (<c>d</c> - document, <c>j</c> - project) for the months <c>@lateFrom</c> to
-    /// <c>@lateTo</c>: <c>a</c> - approval, <c>s</c> - sheet, <c>t</c> - table, <c>c</c> - column, <c>b</c> - binding, <c>late</c> - the first
+    /// The approved original sheets of a first month of a year layout, for a few documents: the only ones that can have an entry. Everything else
+    /// (<see cref="ListSql"/>) is asked about these alone, and not at all when there are none.
+    /// </summary>
+    private const string ApprovedSheetsSql = $"""
+        SELECT a.Id AS [Value]
+        FROM (SELECT d.Id AS d, d.ProjectId AS j
+              FROM (SELECT DISTINCT CAST(k.value AS bigint) AS id FROM OPENJSON(@lateDocuments) k) w
+              INNER LOOP JOIN doc.Document d ON d.Id = w.id) x
+        {OutdatedYearResults.ApprovalsSql}
+        {Hints}
+        """;
+
+    /// <summary>
+    /// The sheets <see cref="ApprovedSheetsSql"/> gave: <c>a</c> - approval, <c>x</c> - its document (<c>d</c>) and project (<c>j</c>), <c>s</c> - sheet.
+    /// </summary>
+    /// <remarks>
+    /// The months are not a parameter here. The server plans a statement for the values of whoever asks first and keeps that plan for everybody:
+    /// planned for a month nobody has, this one took twelve processors and 99 MB for every document after it. A list of sheets gives every
+    /// caller the same plan. The state is asked again, because a sheet may have been returned in between.
+    /// </remarks>
+    internal const string FromApprovedSheetsSql = """
+        FROM (SELECT DISTINCT CAST(k.value AS bigint) AS id FROM OPENJSON(@lateApprovals) k) w
+        INNER LOOP JOIN wf.ApprovalState a ON a.Id = w.id AND a.Status = 2   -- 2: Approved
+        INNER LOOP JOIN doc.Document d ON d.Id = a.DocumentId
+        CROSS APPLY (SELECT d.Id AS d, d.ProjectId AS j) x
+        INNER LOOP JOIN cfg.SheetDef s ON s.Id = a.SheetDefId
+        """;
+
+    /// <summary>
+    /// The columns, after <see cref="FromApprovedSheetsSql"/>: <c>t</c> - table, <c>c</c> - column, <c>b</c> - binding, <c>late</c> - the first
     /// row and the number of rows without a current result, those the methodology leaves out included (<see cref="FindAsync"/> takes them out).
     /// </summary>
     /// <remarks>The order is fixed: the approvals of a document are few, and only the approved sheets of the first month ask for rows.</remarks>
     private const string ColumnsSql = $"""
-        INNER LOOP JOIN wf.ApprovalState a WITH (FORCESEEK, INDEX(IX_ApprovalState_Document))
-          ON a.DocumentId = x.d AND a.PeriodKey >= @lateFrom AND a.PeriodKey <= @lateTo AND a.SheetCopyId IS NULL
-             AND a.Status = 2 AND (a.ApprovedRowMark IS NOT NULL                                                   -- 2: Approved
-                                   OR EXISTS (SELECT 1 FROM wf.ApprovedLateColumn e WHERE e.ApprovalStateId = a.Id))
-        INNER LOOP JOIN cfg.SheetDef s ON s.Id = a.SheetDefId
-        INNER LOOP JOIN cfg.TemplateVersion v ON v.Id = s.TemplateVersionId AND v.Layout = 1 AND v.WorkflowMode <> 1   -- 1: YearWithMonthColumns, 1: None
         INNER LOOP JOIN cfg.TableDef t ON t.SheetDefId = s.Id AND t.IsDeleted = 0
         INNER LOOP JOIN cfg.CalculationBinding b ON b.TableDefId = t.Id AND b.IsActive = 1
         INNER LOOP JOIN cfg.ColumnDef c ON c.Id = b.ColumnDefId AND c.DataType = @calculated AND c.IsMonthColumn = 0 AND c.IsDeleted = 0
@@ -62,7 +84,7 @@ internal static class LateRowYearResults
                      FROM doc.TableRow r WITH (FORCESEEK (IX_TableRow_Live (PeriodKey, TableInstanceId)))
                      WHERE {LateRow}) late
         WHERE late.n > 0
-          AND NOT EXISTS (SELECT 1 FROM doc.Period p WHERE p.ProjectId = x.j AND p.PeriodKey > a.PeriodKey / 100 * 100 AND p.PeriodKey < a.PeriodKey)
+          AND (a.ApprovedRowMark IS NOT NULL OR EXISTS (SELECT 1 FROM wf.ApprovedLateColumn e WHERE e.ApprovalStateId = a.Id))
         """;
 
     /// <summary>
@@ -88,11 +110,16 @@ internal static class LateRowYearResults
                a.PeriodKey, t.Id AS TableDefId, t.Code AS TableCode, c.Id AS ColumnDefId, c.Code AS ColumnCode, b.MethodologyId,
                (SELECT m.Code FROM calc.Methodology m WHERE m.Id = b.MethodologyId) AS MethodologyCode, late.firstRow AS FirstRowKey, late.n AS [Rows], ISNULL(a.ApprovedAt, a.SubmittedAt) AS ApprovedAt,
                CAST(NULL AS datetime2) AS Since
-        FROM (SELECT d.Id AS d, d.ProjectId AS j
-              FROM (SELECT DISTINCT CAST(k.value AS bigint) AS id FROM OPENJSON(@lateDocuments) k) w
-              JOIN doc.Document d ON d.Id = w.id) x
+        {FromApprovedSheetsSql}
         {ColumnsSql}
         """;
+
+    /// <summary>Neither spreads over processors nor asks for memory to join: there are few sheets, and each is looked up.</summary>
+    private const string Hints = "OPTION (LOOP JOIN, MAXDOP 1)";
+
+    private const string ListAloneSql = $"{ListSql}\n{Hints}";
+
+    internal static readonly string ListWithOutdatedSql = $"{ListSql}\nUNION ALL\n{OutdatedYearResults.ListSql}\n{Hints}";
 
     /// <summary>
     /// The rows of the entries whose methodology has a rule, with the values the rule asks for: one line per row and column. A column of a
@@ -126,7 +153,7 @@ internal static class LateRowYearResults
     /// <param name="documentId">Document.</param>
     /// <param name="periodKeys">Months of one or more years.</param>
     /// <param name="ct">Cancellation token.</param>
-    /// <remarks>One command while there is no such row; then <see cref="FindAsync"/> and the headers of the columns.</remarks>
+    /// <remarks>One small command while no first month is approved, two while no row is found; then <see cref="FindAsync"/> and the headers of the columns.</remarks>
     public static async Task<ILookup<int, CalculationIssueRow>> ListAsync(
         EcrDbContext db, IRowExclusion? exclusion, long documentId, IReadOnlyCollection<int> periodKeys, CancellationToken ct)
     {
@@ -179,18 +206,30 @@ internal static class LateRowYearResults
 
     /// <summary>The entries with the rows the methodology counts; an entry without any is kept with no rows.</summary>
     /// <remarks>
-    /// The commands do not grow with the documents: the entries, the versions and the months of the methodologies, the rows of those with a
+    /// The commands do not grow with the documents: the approved sheets, the entries, the versions and the months of the methodologies, the rows of those with a
     /// rule; the rule of a table is read once per version of its methodology.
     /// </remarks>
     private static async Task<List<Found>> FindAsync(
         EcrDbContext db, IRowExclusion? exclusion, IReadOnlyCollection<long> documentIds, int from, int to, bool withOutdated, CancellationToken ct)
     {
-        var found = await db.Database
-            .SqlQueryRaw<Found>(
-                withOutdated ? $"{ListSql}\nUNION ALL\n{OutdatedYearResults.ListSql}" : ListSql,
+        // Not composed (ToListAsync): the hints stand at the end of the statement.
+        var sheets = await db.Database
+            .SqlQueryRaw<long>(
+                ApprovedSheetsSql,
                 Json("@lateDocuments", JsonSerializer.Serialize(documentIds)),
                 new Microsoft.Data.SqlClient.SqlParameter("@lateFrom", from),
-                new Microsoft.Data.SqlClient.SqlParameter("@lateTo", to),
+                new Microsoft.Data.SqlClient.SqlParameter("@lateTo", to))
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+        if (sheets.Count == 0)
+        {
+            return [];
+        }
+
+        var found = await db.Database
+            .SqlQueryRaw<Found>(
+                withOutdated ? ListWithOutdatedSql : ListAloneSql,
+                Json("@lateApprovals", JsonSerializer.Serialize(sheets)),
                 new Microsoft.Data.SqlClient.SqlParameter("@calculated", (byte)CellDataType.Calculated))
             .ToListAsync(ct)
             .ConfigureAwait(false);

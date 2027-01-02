@@ -509,7 +509,7 @@ public sealed record MethodologyDescriptor(
     /// ⚠ Does not affect the calculation: the module calculates and collects the trace in memory per <see cref="TraceLevel"/> the same way
     /// (inputs of <c>calc.CalculationInput</c> and the row issue <c>StepError</c> are derived from the steps), and only
     /// the write (<c>CalculationOutputWriter</c>) discards the steps. So the numbers with and without the flag are bit-for-bit the same.
-    /// Set by the orchestrator with one read per run (<c>MethodologyResolver.TraceStepMethodologiesAsync</c>).
+    /// Set by the orchestrator with one read per run (<c>MethodologyResolver.RunSwitchesAsync</c>).
     /// </remarks>
     public bool TraceSteps { get; init; }
 }

@@ -12,7 +12,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'registries.data.cutPaste', N'en', N'{count} pasted cells were left unchanged. Too many entries contain this text (for example, "{text}") and not all of them were checked, so the entry may exist. {part} Paste the full code of the entry (or its full name, if only a part of it was pasted), or choose the entry in the cell itself.', 1)
+    (N'registries.data.cutPaste', N'en', N'{count} pasted {count|cell|cells} {count|was|were} left unchanged. Too many entries contain this text (for example, "{text}") and not all of them were checked, so the entry may exist. {part} Paste the full code of the entry (or its full name, if only a part of it was pasted), or choose the entry in the cell itself.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

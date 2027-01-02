@@ -21,7 +21,8 @@ namespace Ecr.Architecture.Tests;
 /// </para>
 /// <para>
 /// ⚠ Правила (IL, як <see cref="ProjectPermissionCheckTests"/>): (1) метод, що СТВОРЮЄ <see cref="CellAccessContext"/>
-/// (<c>newobj</c>/<c>initobj</c>), у тому самому вихідному методі задає <c>DocumentOwnerUserId</c>; (2) перевантаження без
+/// (<c>newobj</c>/<c>initobj</c>), у тому самому вихідному методі задає <c>DocumentOwnerUserId</c> і
+/// <c>DocumentId</c>; (2) перевантаження без
 /// власника (<c>DocumentReadScope.For/ForParticipant</c> без <c>documentOwnerUserId</c>, <c>EditRules.CanReadIn</c> на 8
 /// параметрів, <c>EditRules.CanRead</c>) кличуть лише місця з <see cref="OwnerlessSites"/>.
 /// </para>
@@ -39,12 +40,9 @@ public sealed class OwnerAwareAccessContextTests
         ("Ecr.Application.Security.EditRules", "CanRead", 5),
     ];
 
-    /// <summary>Самі правила: перевантаження без власника делегують у повні (власник = <c>null</c>, закрито).</summary>
-    private static readonly HashSet<string> RuleTypes = new(StringComparer.Ordinal)
-    {
-        "Ecr.Application.Security.DocumentReadScope",
-        "Ecr.Application.Security.EditRules",
-    };
+    /// <summary>The overloads without an owner themselves: they hand over to the full ones and are not looked at.</summary>
+    private static bool IsOwnerlessSink(MethodReference method)
+        => OwnerlessSinks.Any(s => s.Type == method.DeclaringType.FullName && s.Method == method.Name && s.Parameters == method.Parameters.Count);
 
     /// <summary>
     /// Місця без власника документа — з причиною. Ключ: <c>"Тип::метод"</c>. У режимі власника вони ЗАКРИТІ (лише надання
@@ -129,6 +127,8 @@ public sealed class OwnerAwareAccessContextTests
         Assert.False(facts[nameof(OwnerAwareSamples.OneOfTwoWithoutOwner)].SetsOwner);
         Assert.False(facts[nameof(OwnerAwareSamples.SecondWithoutOwner)].SetsOwner);
         Assert.True(facts[nameof(OwnerAwareSamples.BothWithOwner)].SetsOwner);
+        Assert.True(facts[nameof(OwnerAwareSamples.OwnerWithoutDocument)].CreatesContext);
+        Assert.False(facts[nameof(OwnerAwareSamples.OwnerWithoutDocument)].SetsOwner);
         Assert.True(facts[nameof(OwnerAwareSamples.DefaultWithOwner)].SetsOwner);
     }
 
@@ -157,7 +157,7 @@ public sealed class OwnerAwareAccessContextTests
             }
 
             violations.Add(
-                $"  {site.Key}: " + (ownerless ? "перевантаження без власника" : "умови доступу без DocumentOwnerUserId"));
+                $"  {site.Key}: " + (ownerless ? "перевантаження без власника" : "умови доступу без DocumentOwnerUserId чи DocumentId"));
         }
 
         return (violations, hits);
@@ -200,14 +200,15 @@ public sealed class OwnerAwareAccessContextTests
         foreach (var method in methods.Where(m => m.HasBody))
         {
             var (owner, name) = Origin(method);
-            if (RuleTypes.Contains(owner))
+            if (IsOwnerlessSink(method))
             {
                 continue;
             }
 
             var created = 0;
             var owned = 0;
-            var current = false;      // останні створені умови вже мають власника
+            var hasOwner = false;     // the last conditions made have the owner
+            var hasDocument = false;  // and the document itself
             var pendingZero = false;  // initobj, ще не підтверджений set_ProjectId
             var setsOwnerAnywhere = false;
             var ownerless = false;
@@ -215,7 +216,16 @@ public sealed class OwnerAwareAccessContextTests
             void Create()
             {
                 created++;
-                current = false;
+                hasOwner = hasDocument = false;
+            }
+
+            void Set(ref bool part, bool other)
+            {
+                if (created > 0 && !part)
+                {
+                    part = true;
+                    owned += other ? 1 : 0;
+                }
             }
 
             foreach (var instruction in method.Body.Instructions)
@@ -242,16 +252,12 @@ public sealed class OwnerAwareAccessContextTests
                     case MethodReference m when m.DeclaringType.FullName == ContextType
                                                 && m.Name == "set_DocumentOwnerUserId":
                         setsOwnerAnywhere = true;
-                        if (created > 0 && !current)
-                        {
-                            owned++;
-                            current = true;
-                        }
-
+                        Set(ref hasOwner, hasDocument);
                         break;
-                    case MethodReference m when OwnerlessSinks.Any(s => s.Type == m.DeclaringType.FullName
-                                                                         && s.Method == m.Name
-                                                                         && s.Parameters == m.Parameters.Count):
+                    case MethodReference m when m.DeclaringType.FullName == ContextType && m.Name == "set_DocumentId":
+                        Set(ref hasDocument, hasOwner);
+                        break;
+                    case MethodReference m when IsOwnerlessSink(m):
                         ownerless = true;
                         break;
                 }
@@ -289,18 +295,22 @@ public sealed class OwnerAwareAccessContextTests
     {
         public static (CellAccessContext A, CellAccessContext B) OneOfTwoWithoutOwner(int project, int owner)
             => (new CellAccessContext(project, 1, 0, 0, default, false, default, default, false, false, false) { SheetCode = "S" },
-                new CellAccessContext(project, 2, 0, 0, default, false, default, default, false, false, false) { DocumentOwnerUserId = owner });
+                new CellAccessContext(project, 2, 0, 0, default, false, default, default, false, false, false) { DocumentOwnerUserId = owner, DocumentId = 1 });
 
         public static (CellAccessContext A, CellAccessContext B) SecondWithoutOwner(int project, int owner)
-            => (new CellAccessContext(project, 1, 0, 0, default, false, default, default, false, false, false) { DocumentOwnerUserId = owner },
+            => (new CellAccessContext(project, 1, 0, 0, default, false, default, default, false, false, false) { DocumentOwnerUserId = owner, DocumentId = 1 },
                 new CellAccessContext(project, 2, 0, 0, default, false, default, default, false, false, false) { SheetCode = "S" });
 
         public static (CellAccessContext A, CellAccessContext B) BothWithOwner(int project, int owner)
-            => (new CellAccessContext(project, 1, 0, 0, default, false, default, default, false, false, false) { DocumentOwnerUserId = owner },
-                new CellAccessContext(project, 2, 0, 0, default, false, default, default, false, false, false) { SheetCode = "S", DocumentOwnerUserId = owner });
+            => (new CellAccessContext(project, 1, 0, 0, default, false, default, default, false, false, false) { DocumentOwnerUserId = owner, DocumentId = 1 },
+                new CellAccessContext(project, 2, 0, 0, default, false, default, default, false, false, false) { SheetCode = "S", DocumentOwnerUserId = owner, DocumentId = 2 });
 
         public static CellAccessContext DefaultWithOwner(int project, int owner)
-            => default(CellAccessContext) with { ProjectId = project, DocumentOwnerUserId = owner };   }
+            => default(CellAccessContext) with { ProjectId = project, DocumentOwnerUserId = owner, DocumentId = 1 };
+
+        public static CellAccessContext OwnerWithoutDocument(int project, int owner)
+            => default(CellAccessContext) with { ProjectId = project, DocumentOwnerUserId = owner };
+    }
 
     private static string? SourceName(string name)
     {

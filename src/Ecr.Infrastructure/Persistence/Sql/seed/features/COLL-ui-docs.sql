@@ -71,7 +71,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'documents.openDocument', N'en', N'Open document', 1),
     (N'documents.quickLookResponsible', N'en', N'Responsible', 1),
     (N'documents.lastChangedBy', N'en', N'Last changed by', 1),
-    (N'documents.quickLookTablesFilled', N'en', N'{filled} of {total} tables filled', 1),
+    (N'documents.quickLookTablesFilled', N'en', N'{filled} of {total} {total|table|tables} filled', 1),
     (N'documents.quickLookLatestChanges', N'en', N'Latest changes', 1),
     (N'documents.clearFilters', N'en', N'Clear filters', 1)
        ) AS v ([Key], Lang, Val, Scope)

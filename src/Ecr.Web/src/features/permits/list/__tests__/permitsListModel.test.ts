@@ -13,6 +13,7 @@ import {
   readByText,
   rowsText,
   typeOptions,
+  usedInText,
 } from '../permitsListModel';
 import { FixturePermits, makePermit } from './permitFixture';
 
@@ -28,6 +29,15 @@ vi.mock('@/shared/i18n', async (importOriginal) => ({
  * «межа 120 днів включна»; `actionsFor('Expired')` з `'end'` валить «закінчений лише поновлюють»; без
  * `status !== 'Expired'` в `isNotRead` закінчений без аркушів потрапляє в «не читає жоден аркуш».
  */
+describe('usedInText (F412)', () => {
+  it('counted and nowhere is 0; not known is empty, never 0', () => {
+    expect(usedInText(makePermit(1, { usedInDocumentCount: 12 }))).toBe('12');
+    expect(usedInText(makePermit(1, { usedInDocumentCount: 0 }))).toBe('0');
+    expect(usedInText({})).toBeNull();
+    expect(usedInText({ usedInDocumentCount: null })).toBeNull();
+  });
+});
+
 describe('listStats', () => {
   it('рахує всі, чинні, ті що скоро закінчуються, і ті що ніхто не читає', () => {
     expect(listStats(FixturePermits)).toEqual({ all: 4, active: 2, ending: 1, free: 2 });

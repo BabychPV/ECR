@@ -443,6 +443,7 @@ public sealed partial class EndpointCoverageTests
                 "deny.SimulationReadOnly", "deny.OutsidePermitWindow", "deny.InsufficientGrantLevel",
                 "deny.LockedByOwner", "deny.AssignmentFilled", "deny.AssignmentValidated", "deny.AssignmentExpired",
                 "deny.NotAssignedToYou", "deny.RowLocked", "deny.DependentMonthsLocked",
+                "deny.StandInMayNotReopenApproved",
             ],
             "Підказка сірої комірки за причиною заборони."),
 
@@ -841,6 +842,8 @@ public sealed partial class EndpointCoverageTests
         new("features/jobs/JobFacts.tsx", "errorKey(errorCode)", 1, null, [], "errorCode провалу фонової задачі — код каталогу помилок сервера."),
         new("shared/ui/problemText.ts", "key", 1, null, [],
             "errorCodeText (X-04): errorCode провалу задачі — код каталогу помилок сервера; без рядка — запасний текст викликача."),
+        new("features/registries/RegistryImportPanel.tsx", "conflict.messageKey", 1, null, [],
+            "F404: why a row was left out of an import (RegistryEntryImportReport.Conflicts): messageKey from the server."),
         new("features/registries/RegistryImportPanel.tsx", "error.messageKey", 1, null, [],
             "messageKey рядка звіту імпорту записів довідника (BE-24, RegistryEntryImportError) — "
             + "реюзить відкритий набір ключів валідації UpsertRegistryEntryHandler, клієнт його не перелічує."),
@@ -974,6 +977,7 @@ public sealed partial class EndpointCoverageTests
         "notifications.event.PeriodGraceStarted",
         "notifications.event.SheetSubmitted", "notifications.event.SheetReturned",
         "notifications.event.SheetApproved",
+        "notifications.event.OwnerStandInChanged",
     ];
 
     /// <summary>Стани <c>statusTable</c> у <c>StatusBadge.tsx</c> станом на 2026-09-21.</summary>

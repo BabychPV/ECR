@@ -121,7 +121,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'security.notGranted', N'en', N'not granted', 1),
     (N'security.domainOther', N'en', N'Other', 1),
     (N'security.onlyDiff', N'en', N'Only differences', 1),
-    (N'security.compareHint', N'en', N'Permissions are rows, roles are columns — read across to see who can do one thing. Showing {shown} of {total} permissions for {roles} roles.', 1),
+    (N'security.compareHint', N'en', N'Permissions are rows, roles are columns — read across to see who can do one thing. Showing {shown} of {total} {total|permission|permissions} for {roles} {roles|role|roles}.', 1),
     (N'security.identicalRoles', N'en', N'These roles are identical: they grant exactly the same permissions.', 1),
     (N'security.permissionColumn', N'en', N'Permission', 1),
     (N'security.matrixLabel', N'en', N'Role comparison matrix', 1),

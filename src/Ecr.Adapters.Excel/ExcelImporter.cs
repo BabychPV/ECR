@@ -180,7 +180,9 @@ public sealed class ExcelImporter(
                          new Dictionary<string, object?> { ["messageKey"] = "err.ECR-AUTH-0401.signInRequired" });
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
-        var (lookups, unusableLookups, ambiguousLookups, hiddenLookups) = await LookupsAsync(snapshot, documentId, map.PeriodKey, profile, ct).ConfigureAwait(false);
+        var (lookups, unusableLookups, ambiguousLookups, hiddenLookups) = await LookupsAsync(
+            snapshot, documentId, map.PeriodKey,
+            await Ecr.Application.Security.StandInWrites.ForChoosingInAsync(access, profile, documentId, ct).ConfigureAwait(false), ct).ConfigureAwait(false);
 
         // ⛔ S6 (FR-6.6): read limits of the importer. The preview compares the
         // workbook with CURRENT values, and any answer that depends on

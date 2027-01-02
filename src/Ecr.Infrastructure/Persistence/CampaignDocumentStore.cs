@@ -333,6 +333,13 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
             .ToDictionaryAsync(u => u.Id, u => u.DisplayName, ct)
             .ConfigureAwait(false);
 
+        // Who works today in place of the owner enters the data as well, and approves where they may.
+        var ownerScoped = docs.Where(d => d.OwnerScoped).Select(d => d.Id).ToList();
+        var inPlace = (ownerScoped.Count == 0
+                ? []
+                : await OwnerStandInQueries.OfDocumentsAsync(db, ownerScoped, now, ct).ConfigureAwait(false))
+            .ToLookup(s => s.DocumentId);
+
         var result = new Dictionary<long, CampaignResponsible>(docs.Count);
         foreach (var d in docs)
         {
@@ -341,7 +348,8 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
                 .Select(s => s.SubmittedByUserId!.Value)
                 .Append(d.CreatedByUserId)
                 .Where(names.ContainsKey)
-                .Select(id => names[id]);
+                .Select(id => names[id])
+                .Concat(inPlace[d.Id].Select(s => s.DisplayName));
 
             IEnumerable<string> approvers = [];
             if (d.OwnerScoped)
@@ -350,7 +358,8 @@ public sealed class CampaignDocumentStore(EcrDbContext db, IClock clock) : ICamp
                 if (ownerSubmitted.Contains(d.Id))
                 {
                     approvers = supervisors.Where(h => EffectiveIn(h, d.ProjectId)).Select(h => h.DisplayName)
-                        .Concat(names.TryGetValue(d.CreatedByUserId, out var owner) ? [owner] : []);
+                        .Concat(names.TryGetValue(d.CreatedByUserId, out var owner) ? [owner] : [])
+                        .Concat(inPlace[d.Id].Where(s => s.MayApprove).Select(s => s.DisplayName));
                 }
             }
             else if (plans.TryGetValue(d.Id, out var plan))

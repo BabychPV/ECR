@@ -3,7 +3,7 @@ import { cleanup, render, screen } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { PermitAirImportPage } from '@/pages/admin/PermitAirImportPage';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { Catalog, catalogText } from '@/test/__tests__/a11yFixtures';
 import { TestProviders } from '@/test/render';
 import * as airApi from '@/features/permits/air/airApi';
 import * as permitsApi from '@/features/permits/api/permitsApi';
@@ -19,10 +19,7 @@ import { airPermitType, profiles, scopeCodes, scopeFields } from './airFixtures'
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 vi.mock('@/features/permits/api/permitsApi', () => ({ getPermit: vi.fn() }));
 vi.mock('@/features/permits/api/typesApi', () => ({ getPermitType: vi.fn() }));

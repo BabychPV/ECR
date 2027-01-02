@@ -52,7 +52,7 @@ import { captureRange, isRangeEdit, type RangeEditDetail } from './rangeEdit';
 import type { editsOverTheirs, OpenConflict } from './conflictModel';
 import { cellStateClass, cellStateOf, gridReadOnlyFor, rowsLockedBySheet, sheetLockClass, type LocalCellFlags } from './cellState';
 import { isMissingColumns, isSliceEmpty } from './emptiness';
-import { columnWidth, fitRowLabelWidth, stepRowLabelWidth, TightTotalClass, totalIsTight, wholeNumberMinWidth, widthsFromEvent } from './columnWidths';
+import { columnWidth, fitRowLabelWidth, headerMarksWidth, headerWordMinWidth, stepRowLabelWidth, TightTotalClass, totalIsTight, wholeNumberMinWidth, widthsFromEvent } from './columnWidths';
 import { CopiedEntriesType, copiedEntries, copiedTextOf, unnamedColumnOf, type ListNames } from './listClipboard';
 import { createLookupCellEditor, lookupCellDisplay, NameOnItsWay } from './LookupCellEditor';
 import { lateColumnMark } from './lateColumn';
@@ -320,6 +320,7 @@ import { clearedRequired, isAmong, requiredKeptText, restoreLabel } from './requ
 import { useAddRow } from './useAddRow';
 import { GridRowActionsPlaceholder } from './GridRowActionsPlaceholder';
 import { useRowHeight } from '@/shared/theme/preferences';
+import { TextScale, useTextSize } from '@/shared/theme/textSize';
 import { language, t } from '@/shared/i18n';
 import { useMonthColumnMonths, useMonthColumnStatuses, type MarkedMonthStatus } from '@/features/grid/monthColumnStatus';
 import { formatPeriodKey } from '@/shared/format/periodKey';
@@ -509,6 +510,10 @@ function dataColumnIndexOf(gridColumnIndex: number, data: TableSliceDto): number
  * same mechanism as for the other columns.
  */
 const RowLabelColumnWidth = 260;
+
+/** The width of the label column: the user's own, or the default for the text of the page. */
+const rowLabelWidth = (widths: Readonly<Record<string, number>>, scale: number): number =>
+  widths[RowLabelProp] ?? Math.ceil(RowLabelColumnWidth * scale);
 
 const NoGroupCounts: ReadonlyMap<string, { readonly shown: number; readonly total: number }> = new Map();
 
@@ -1210,7 +1215,8 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
   // ⚠ Widths — per user and table DEFINITION (`FR-14.29`, `D-201`):
   // the key is `tableDefId`, not `tableInstanceId`, otherwise widths would be lost on
   // every new period. The hook resets its state itself when the table changes.
-  const { widths, onResize: saveColumnWidths, reset: resetColumnWidths } = useColumnWidths(tableDefId);
+  const textScale = TextScale[useTextSize()];
+  const { widths, onResize: saveColumnWidths, reset: resetColumnWidths } = useColumnWidths(tableDefId, columnWidth(undefined, null, undefined, 0, textScale));
   useEffect(() => {
     preloadPart(loadCellColorMenu);
   }, []);
@@ -2065,6 +2071,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
             waitingCells,
             emptyYearCells,
             periodName,
+            textScale,
           ),
     [
       data,
@@ -2093,6 +2100,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
       emptyYearCells,
       changedSince,
       periodName,
+      textScale,
     ],
   );
   const columns = useMemo(
@@ -4428,7 +4436,7 @@ export function DocumentGridView(props: DocumentGridProps): JSX.Element {
           event.preventDefault();
           event.stopPropagation();
           const grid = event.currentTarget.querySelector('revo-grid');
-          saveColumnWidths({ [RowLabelProp]: stepRowLabelWidth(widths[RowLabelProp] ?? RowLabelColumnWidth, direction, grid?.clientWidth ?? 0) });
+          saveColumnWidths({ [RowLabelProp]: stepRowLabelWidth(rowLabelWidth(widths, textScale), direction, grid?.clientWidth ?? 0) });
         }}
         onDoubleClickCapture={(event) => {
           const target = event.target as HTMLElement;
@@ -4653,6 +4661,8 @@ export function gridColumns(
   emptyYearCells: ReadonlyMap<string, string> = new Map(),
   // Names of the periods of the document: a key is a month, a quarter or a year.
   periodName: PeriodName = periodNameOf,
+  // How much larger the text of the page is (A+ / A++): the widths that nobody has set grow with it.
+  textScale = 1,
 ): ColumnRegular[] {
   // ⚠ The type is declared EXPLICITLY, not inferred from `map`. Without it the lambdas
   // inside (`readonly`, `cellProperties`, `cellTemplate`) lose the
@@ -4711,7 +4721,13 @@ export function gridColumns(
     const isNumeric = isNumericColumn(column);
     // `P2`: value format — with per-column memoization (twice per cell + every scroll).
     const display = cellDisplayMemo(column);
-    const size = columnWidth(widths[column.code], column.widthPx, column.header, wholeNumberMinWidth(column, slice.rows.length));
+    const size = columnWidth(
+      widths[column.code],
+      column.widthPx,
+      column.header,
+      Math.max(wholeNumberMinWidth(column, slice.rows.length), headerWordMinWidth(column.header, headerMarksWidth(isRequired, !readOnly && needsHeader !== undefined))),
+      textScale,
+    );
     const numericClass = isNumeric ? 'ecr-cell-numeric' : null;
 
     const headerStyled = headerStyleProps(slice.headerStyle);
@@ -4781,68 +4797,66 @@ export function gridColumns(
       // the template only lays the same markup out into two lines, and the comma for
       // the screen reader stays hidden, so "Name, unit" is announced.
       // ✎ D-441: the monthly column period state ("Submitted"/"Approved") — in the name row, after it; the screen reader
-      // hears "Name, Submitted". A column without a mark and without a unit stays an ordinary header.
+      // hears "Name, Submitted".
+      // ✎ F412: a name alone has the same markup. As bare text it stood on ONE line and was cut («Runnin…»), while the width of the column
+      // (`headerWordMinWidth`) is that of its longest word and counts on the second line.
       // ✎ DOCUX L2 (§4.3): the asterisk is a separate "value needed" colour sign (`aria-hidden`: the requirement is told to the screen reader by
       // the header's `aria-required` and the tooltip), next to it — the number of empty required cells of the column (a button — to the first).
-      ...(column.unitSymbol === null && monthState === null && !isRequired && endsAt === undefined && late === null
-        ? {}
-        : {
-            columnTemplate: (h) =>
-              h('span', { class: 'ecr-header-two-line' }, [
-                monthState === null
-                  ? h('span', { class: 'ecr-header-name', title: column.header, 'data-truncation-clamp': '' }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader, endsAt))
-                  : h('span', { class: 'ecr-header-name' }, [
-                      h('span', { title: column.header }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader, endsAt)),
-                      h('span', { class: 'ecr-header-sr' }, ', '),
-                      decisionKind === undefined || monthPeriod === null || monthDecision === undefined
-                        ? h(
-                            'span',
-                            {
-                              class: `ecr-header-month-status ecr-header-month-status--${monthState.toLowerCase()}`,
-                              'data-month-status': monthState,
-                            },
-                            monthState === 'Approved' ? t('status.sheet.Approved') : t('status.sheet.Submitted'),
-                          )
-                        : // ✎ D-6: a real button — Enter/Space trigger it; the click does not reach the grid header (sorting, focus).
-                          h(
-                            'button',
-                            {
-                              type: 'button',
-                              class: `ecr-header-month-status ecr-header-month-status--${monthState.toLowerCase()} ecr-header-month-status--action`,
-                              'data-month-status': monthState,
-                              // ⛔ WCAG 2.5.3: the accessible name starts with the visible text of the mark ("Submitted — …").
-                              'aria-label':
-                                decisionKind === 'Approved'
-                                  ? t('grid.monthMakeReturn', {
-                                      status: t('status.sheet.Approved'),
-                                      period: formatPeriodKey(monthPeriod) || String(monthPeriod),
-                                    })
-                                  : t('grid.monthMakeDecision', {
-                                      status: t('status.sheet.Submitted'),
-                                      period: formatPeriodKey(monthPeriod) || String(monthPeriod),
-                                    }),
-                              'aria-pressed': targetKind === decisionKind ? 'true' : 'false',
-                              onClick: (event: Event) => {
-                                event.stopPropagation();
-                                monthDecision.choose(monthPeriod, decisionKind);
-                              },
-                              onKeyDown: (event: Event) => event.stopPropagation(),
-                              onMouseDown: (event: Event) => event.stopPropagation(),
-                            },
-                            monthState === 'Approved' ? t('status.sheet.Approved') : t('status.sheet.Submitted'),
-                          ),
-                    ]),
-                ...(column.unitSymbol === null
-                  ? []
-                  : [
-                      h('span', { class: 'ecr-header-sr' }, ', '),
-                      h('span', { class: 'ecr-header-unit' }, column.unitSymbol),
-                    ]),
-                ...(late === null
-                  ? []
-                  : [h('span', { class: 'ecr-header-sr' }, ', '), h('span', { class: 'ecr-header-late', 'data-late-column': column.code }, late.text)]),
+      columnTemplate: (h) =>
+        h('span', { class: 'ecr-header-two-line' }, [
+          monthState === null
+            ? h('span', { class: 'ecr-header-name', title: column.header, 'data-truncation-clamp': '' }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader, endsAt))
+            : h('span', { class: 'ecr-header-name' }, [
+                h('span', { title: column.header }, requiredHeaderParts(h, column.header, isRequired, needsCount, column.code, needsHeader, endsAt)),
+                h('span', { class: 'ecr-header-sr' }, ', '),
+                decisionKind === undefined || monthPeriod === null || monthDecision === undefined
+                  ? h(
+                      'span',
+                      {
+                        class: `ecr-header-month-status ecr-header-month-status--${monthState.toLowerCase()}`,
+                        'data-month-status': monthState,
+                      },
+                      monthState === 'Approved' ? t('status.sheet.Approved') : t('status.sheet.Submitted'),
+                    )
+                  : // ✎ D-6: a real button — Enter/Space trigger it; the click does not reach the grid header (sorting, focus).
+                    h(
+                      'button',
+                      {
+                        type: 'button',
+                        class: `ecr-header-month-status ecr-header-month-status--${monthState.toLowerCase()} ecr-header-month-status--action`,
+                        'data-month-status': monthState,
+                        // ⛔ WCAG 2.5.3: the accessible name starts with the visible text of the mark ("Submitted — …").
+                        'aria-label':
+                          decisionKind === 'Approved'
+                            ? t('grid.monthMakeReturn', {
+                                status: t('status.sheet.Approved'),
+                                period: formatPeriodKey(monthPeriod) || String(monthPeriod),
+                              })
+                            : t('grid.monthMakeDecision', {
+                                status: t('status.sheet.Submitted'),
+                                period: formatPeriodKey(monthPeriod) || String(monthPeriod),
+                              }),
+                        'aria-pressed': targetKind === decisionKind ? 'true' : 'false',
+                        onClick: (event: Event) => {
+                          event.stopPropagation();
+                          monthDecision.choose(monthPeriod, decisionKind);
+                        },
+                        onKeyDown: (event: Event) => event.stopPropagation(),
+                        onMouseDown: (event: Event) => event.stopPropagation(),
+                      },
+                      monthState === 'Approved' ? t('status.sheet.Approved') : t('status.sheet.Submitted'),
+                    ),
               ]),
-          }),
+          ...(column.unitSymbol === null
+            ? []
+            : [
+                h('span', { class: 'ecr-header-sr' }, ', '),
+                h('span', { class: 'ecr-header-unit' }, column.unitSymbol),
+              ]),
+          ...(late === null
+            ? []
+            : [h('span', { class: 'ecr-header-sr' }, ', '), h('span', { class: 'ecr-header-late', 'data-late-column': column.code }, late.text)]),
+        ]),
 
       // Saved width of this column for this user (FR-14.29, D-201).
       size,
@@ -4961,7 +4975,7 @@ export function gridColumns(
           // ⚠ `U-05`: the total is aligned by the same rule as the
           // column. A sum under a column aligned differently from itself
           // reads as a foreign row.
-          const tight = totalIsTight(total === undefined ? '' : String(display(total.sum)), size) ? ` ${TightTotalClass}` : '';
+          const tight = totalIsTight(total === undefined ? '' : String(display(total.sum)), size / textScale) ? ` ${TightTotalClass}` : '';
           const totalsClass = `${cellStateClass('readOnly')}${numericClass === null ? '' : ` ${numericClass}`}${tight}`;
           // grid-total-mixed-units: no unit is known, neither of the column nor of these rows: the sum may add tonnes to cubic metres.
           const unitHint = column.unitSymbol === null && unitOfTotal(total) === null ? `${t('grid.totalsNoUnitHint')} ` : '';
@@ -5252,7 +5266,7 @@ export function gridColumns(
           prop: RowLabelProp,
           name: t('grid.rowLabelHeader'),
           readonly: true,
-          size: widths[RowLabelProp] ?? RowLabelColumnWidth,
+          size: rowLabelWidth(widths, textScale),
           // ✎ doc-header-1366-4 (AC-4): a focusable column-border "handle": ←/→ ±16 px, double-click - fit to the longest name
           // (handlers — on the grid container, `rowLabelResizeHandlers`); mouse - RevoGrid's own border on the right.
           columnTemplate: (createElement) =>
@@ -5264,7 +5278,7 @@ export function gridColumns(
                 tabindex: '0',
                 'aria-orientation': 'vertical',
                 'aria-label': t('grid.rowLabelHeader'),
-                'aria-valuenow': String(widths[RowLabelProp] ?? RowLabelColumnWidth),
+                'aria-valuenow': String(rowLabelWidth(widths, textScale)),
                 'aria-valuemin': '30',
                 'data-rowlabel-grip': '',
               }),

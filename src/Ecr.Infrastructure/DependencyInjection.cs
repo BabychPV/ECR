@@ -278,6 +278,8 @@ public static class DependencyInjection
         services.AddScoped<IEditAssignmentStore, EditAssignmentStore>();
         services.AddScoped<IEditorSetStore, EditorSetStore>();
         services.AddScoped<IEditAssignmentManagementStore, EditAssignmentManagementStore>();
+        services.AddScoped<IOwnerStandInStore, OwnerStandInStore>();
+        services.AddScoped<IOwnerStandInQuery, OwnerStandInQuery>();
         services.AddScoped<IOrphanedEditAssignmentStore, OrphanedEditAssignmentStore>();
         services.AddScoped<ITableDiscussionStore, TableDiscussionStore>();
         services.AddScoped<ISheetChangeStore, SheetChangeStore>();

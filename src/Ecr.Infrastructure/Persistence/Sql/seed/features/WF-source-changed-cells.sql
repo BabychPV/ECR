@@ -6,7 +6,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'grid.sinceSubmission.count', N'en', N'Changed since the submission: {count}. These cells have a frame.', 1),
     (N'grid.sinceSubmission.atLeast', N'en', N'Changed since the submission: at least {count}. Only the newest changes have a frame; the approval window lists all of them.', 1),
     (N'grid.sinceSubmission.newestSame', N'en', N'There are many changes since the submission. The newest of them left the values of this sheet as submitted; older ones aren''t checked here. The approval window lists all of them.', 1),
-    (N'grid.sinceSubmission.resultsNotCompared', N'en', N'Not compared with the submission: {count} results. Their submitted numbers aren''t known for certain: they aren''t kept any more, or a methodology binding or a value its rule uses was changed. These cells have no frame.', 1),
+    (N'grid.sinceSubmission.resultsNotCompared', N'en', N'Not compared with the submission: {count} {count|result|results}. Their submitted numbers aren''t known for certain: they aren''t kept any more, or a methodology binding or a value its rule uses was changed. These cells have no frame.', 1),
     (N'grid.sinceSubmission.failed', N'en', N'Changes since submission could not be loaded.', 1),
     (N'grid.sinceSubmission.next', N'en', N'Next changed cell', 1),
     (N'grid.sinceSubmission.hint', N'en', N'Changed since the submission by a calculation. Submitted: {value}.', 1),

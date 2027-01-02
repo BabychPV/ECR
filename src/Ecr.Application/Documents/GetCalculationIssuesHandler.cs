@@ -157,6 +157,7 @@ public sealed class GetCalculationIssuesHandler(
         var tables = parts.Where(p => p.Tables is not null).SelectMany(p => p.Tables!)
             .DistinctBy(t => (t.TableCode, t.SheetCopyId))
             .ToList();
+        var notes = parts.SelectMany(p => p.Notes ?? []).ToList();
         var wrongCompositions = parts.SelectMany(p => p.Compositions ?? []).ToList();
         return new CalculationIssuesDto(
             [.. parts.SelectMany(p => p.Items)],
@@ -167,7 +168,8 @@ public sealed class GetCalculationIssuesHandler(
             waiting is null ? null : await waiting.ListAsync(profile, documentId, months, sheetCopyId, ct).ConfigureAwait(false),
             wrongCompositions.Count == 0
                 ? null
-                : await CompositionIssues.NamedAsync(compositions, profile, wrongCompositions, ct).ConfigureAwait(false));
+                : await CompositionIssues.NamedAsync(compositions, profile, wrongCompositions, ct).ConfigureAwait(false),
+            notes.Count == 0 ? null : notes);
     }
 
     /// <summary>
@@ -515,7 +517,9 @@ public sealed class GetCalculationIssuesHandler(
             return scope.CanReadColumn(columnId);
         }
 
-        var seen = VisibleOf(rows, readable);
+        // The notes about hidden owners are no problems: they go apart, and nothing counts them.
+        var all = VisibleOf(rows, readable).ToList();
+        var seen = all.Where(r => r.Kind != ICalculationIssueStore.RegistryNote).ToList();
         var visible = seen.Where(r => r.Kind != ICalculationIssueStore.CompositionSum).ToList();
 
         // ⚡ b31: перший прохід «за рік» — лише збір (адреси комірок, правила); відповіді не будує.
@@ -590,7 +594,8 @@ public sealed class GetCalculationIssuesHandler(
             built.Tables.Count == 0 ? null : built.Tables,
             formulaErrorItems,
             formulaErrorItems is null ? null : visibleErrorCount,
-            Compositions: CompositionIssues.OfMonth(seen.Where(r => r.Kind == ICalculationIssueStore.CompositionSum), periodKey));
+            Compositions: CompositionIssues.OfMonth(seen.Where(r => r.Kind == ICalculationIssueStore.CompositionSum), periodKey),
+            Notes: HiddenOwnerNote.OfMonth(all.Where(r => r.Kind == ICalculationIssueStore.RegistryNote), periodKey));
     }
 
     /// <summary>

@@ -72,6 +72,10 @@ public sealed record SaveImportProfileRequest(Dictionary<string, string> NameL10
 /// Permit type whose tables the analysis reads; <c>null</c> - the first type with emission tables. Preview and apply take the type
 /// of the permit.
 /// </param>
+/// <param name="BaseVersion">
+/// <c>baseVersion</c> of the preview; apply only (F418): rows it replaces that were changed since are named - <c>409 ECR-REG-4093 importRowsReplaced</c>,
+/// and nothing is written. Without it only a change during the apply itself is refused.
+/// </param>
 public sealed record AirLimitsImportOptions(
     string? ProfileCode,
     RegistryImportSpec? Spec,
@@ -82,7 +86,8 @@ public sealed record AirLimitsImportOptions(
     string? ExpectedFingerprint,
     long? RegionEntryId = null,
     long? AreaEntryId = null,
-    string? TypeCode = null);
+    string? TypeCode = null,
+    string? BaseVersion = null);
 
 /// <summary>One value the import wizard offers for a scope column, with the NAE tree scope it maps to.</summary>
 /// <param name="EntryId">Registry entry id (Registry kind: what <c>regionEntryId</c>/<c>areaEntryId</c> take); <c>null</c> for a List choice.</param>

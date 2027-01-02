@@ -177,6 +177,11 @@ export function WorkflowEventsPanel({ from, to }: { from: string; to: string }):
                             changedByUserId: event.changedByUserId,
                             changedByDisplayName: event.changedByDisplayName,
                           })}
+                      {event.inPlaceOfDisplayName == null ? null : (
+                        <Text size="xs" c="var(--ecr-muted)">
+                          {t('standIn.auditInPlace', { owner: event.inPlaceOfDisplayName })}
+                        </Text>
+                      )}
                     </Table.Td>
                     <Table.Td title={event.action}>
                       <Badge size="sm" variant="light" color={event.action === 'Reject' ? 'statusWarning' : 'brand'}>

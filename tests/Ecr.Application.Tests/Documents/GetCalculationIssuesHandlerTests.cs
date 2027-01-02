@@ -78,6 +78,30 @@ public sealed class GetCalculationIssuesHandlerTests
         Assert.All(result.Items, i => Assert.Equal(77, i.SheetCopyId));
     }
 
+    /// <summary>F400: a note is no problem: it goes apart from the items, and only for a table the reader sees.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage5)]
+    [Trait("Requirement", "F400-1")]
+    public async Task Notes_about_hidden_owners_go_apart_from_the_problems()
+    {
+        var (handler, _) = Arrange(
+            deny: true,
+            visibleDocument: true,
+            extra: table =>
+            [
+                new CalculationIssueRow(table, "T1", null, 5, "R5", ICalculationIssueStore.RegistryNote, "M1", Detected, StepCode: "Ended", AffectedCount: 3),
+            ],
+            ofHidden: table =>
+            [
+                new CalculationIssueRow(table, "T2", null, 5, "R5", ICalculationIssueStore.RegistryNote, "M1", Detected, StepCode: "Draft", AffectedCount: 1),
+            ]);
+
+        var result = await handler.HandleAsync(Document, Period, null, CancellationToken.None);
+
+        Assert.DoesNotContain(result.Items, i => i.Kind == ICalculationIssueStore.RegistryNote);
+        Assert.Equal([new RegistryNoteDto(Period, "Ended", "T1", null, 3)], result.Notes!);
+    }
+
     /// <remarks>
     /// B66: StepError несе перший невдалий крок, код і кількість кроків; RowInactive — кількість відсіяних рядків таблиці.
     /// Мутація: не передати <c>r.StepCode</c>/<c>r.AffectedCount</c> у DTO в <c>GetCalculationIssuesHandler.PeriodAsync</c> —

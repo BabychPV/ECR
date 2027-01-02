@@ -96,7 +96,7 @@ public sealed class RenewPermitHandler(
 
         await uow.ExecuteInTransactionAsync(async innerCt =>
         {
-            await rows.LockEntriesAsync([permitId], innerCt).ConfigureAwait(false);
+            await PermitLock.TakeWithTablesAsync(registries, rows, view, permitId, innerCt).ConfigureAwait(false);
 
             // ⛔ Той самий замок (тип, номер), що в Create/Update: перевірка вище бачить лише закомічене, тож два паралельні
             // поновлення (або поновлення й створення з тим самим номером і початком) обидва її минали й давали дві чернетки.

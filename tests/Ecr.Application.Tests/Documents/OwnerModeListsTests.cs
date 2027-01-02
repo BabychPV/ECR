@@ -385,10 +385,10 @@ public sealed class OwnerModeListsTests
         };
 
     private DocumentReadScope Scope(AccessProfile profile, long documentId)
-        => DocumentReadScope.For(profile, Project, _snapshot, documentId == Own ? Me : Other);
+        => DocumentReadScope.For(profile, Project, _snapshot, documentId == Own ? Me : Other, documentId);
 
     private static bool Visible(AccessProfile profile, long documentId)
-        => profile.SeesDocument(Project, documentId == Own ? Me : Other);
+        => profile.SeesDocument(Project, documentId == Own ? Me : Other, documentId);
 
     private static DocumentSummary Doc(long id, int owner)
         => new(id, Project, $"D{id}", DateTime.UnixEpoch, 1, new Dictionary<string, string>()) { OwnerUserId = owner };

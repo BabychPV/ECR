@@ -1652,6 +1652,11 @@ how many the entry stands for). `GET /api/v1/documents/{id}/calculation-issues` 
 `compositions: [{ periodKey, caseEntryId, sum, count, streamName, caseName, validFrom }]`; the names only with `GasComposition.View`
 (`IGasCompositionStore.ListCaseNamesAsync`, one command). A warning, it refuses nothing.
 
+A number that was given although the registry entry that owns the rows is not in force, or none is chosen (F400): the run stores one
+`calc.CalculationIssue` of the kind `RegistryNote` for each table and note (`StepCode` - the note, `AffectedCount` - the rows). The same endpoint
+returns them apart: `notes: [{ periodKey, note, tableCode, sheetCopyId, rows }]`, only of tables the reader sees, and counts them nowhere. All this only
+while the switch `Calculation:HiddenGivesReason` is on: off, a run stores none, and those stored before are not returned. The preview of a script returns the same names in `rows[].notes`.
+
 ```csharp
 // src/Ecr.Application/Ports/IFlertSyncStatusReader.cs
 public interface IFlertCompositionSyncJob : IBackgroundJob;
@@ -2996,7 +3001,7 @@ public interface IDocumentDeletionStore
 є документи-споживачі інших проєктів), `purgeHasEventMap` (✎ R3: мапи подій джерела на ВЛАСНИХ документах — прибрати в
 Sources), `purgeConcurrentChange` (FK 547 — у проєкті з'явився рядок, якого немає у фактах; відкат). Задачі документів
 проєкту в `itg.JobProgress` скасовуються (Queued → Cancelled, Running → `CancelRequestedAt`); у журнал — затверджені місяці,
-видалені без повернення, і кількість скасованих задач; `warnings` (`hse400Tools` для HSE400_GOLD) не блокують. `aud.*` не
+видалені без повернення, і кількість скасованих задач; `warnings` (`keptForTools` для проєкту з `ExcludeFromSources`, хоч би який шаблон) не блокують. `aud.*` не
 чіпається.
 
 ✎ project-window (етап 4, §7.8; рішення 16-B). Разом із проєктом видаляються дані НЕдовідкових потоків розрахунку за
@@ -5711,6 +5716,7 @@ public sealed class NotFoundException(string errorCode, string message)
 | `err.ECR-TMPL-0422.migrateTargetNotPublished` | 422 | цільова версія не опублікована |
 | `err.ECR-TMPL-0422.ordinalInvalid` | 422 | порядковий номер колонки (перестановка в конструкторі) поза допустимим діапазоном |
 | `err.ECR-TMPL-0422.formulaAttributeUnknown` | 422 | F164: a formula of the version reads an attribute that its registry does not have, directly or through a reference; `place` (sheet / table / row / column), `registry`, `field`; to a publisher who may not see the registry `formulaAttributeUnknownHidden`, without `registry`; every such formula is one item of `diagnostics`. F218: active validation rules too (`place` ends with the code of the rule), and `formulaAttributeNoReference` / `…Hidden` for a path that goes on behind an attribute that is no reference. Published versions and drafts are not touched |
+| `err.ECR-REG-0422.publishReadsRetiredHidden`, `err.ECR-REG-0422.publishMayReadRetiredHidden`, `err.ECR-REG-0409.definitionChangedHidden` | 422 / 409 | text of the refusal for a retired field without `registryCode`, for a publisher without the right to view the registry; the variant for a computed field name has no `fieldCode` either |
 | `err.ECR-TMPL-0422.columnTypeFamilyChanged` | 422 | ✎ R-3 (D-478): публікація версії, у якій код колонки (той самий аркуш і таблиця за кодом) має іншу родину типу зберігання, ніж в опублікованих/застарілих версіях шаблону (родини: String; Bool; Date; Lookup; Unit; число = Int/Decimal/Formula/Calculated); `columnPath`, `publishedTypes`, `newType`; іде в `diagnostics` загальної відмови `publishRejected` |
 | `expr.ref.methodologyResultColumn` | 422 | F332: a template formula reads a column that a methodology fills (`column`, `table`); code `ECR-TMPL-0422`. The same answer at saving, in the editor, at import and publication. A rule of validation may read it: the editor sends the optional `isRule` of `POST /expressions/validate` |
 | `expr.ref.methodologyResultRow` | 422 | F332: the same for a month cell of a calculated row (`row`, `column`, `table`) |
@@ -6149,6 +6155,12 @@ public sealed class NotFoundException(string errorCode, string message)
 | `POST` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}/validate` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments/{assignmentId}/return` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `GET` | `/api/v1/documents/{id}/edit-assignments/candidates` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
+| `GET` | `/api/v1/me/stand-ins` | — (F384: хто працює замість читача і замість кого працює читач; лише власні записи) | 8 |
+| `GET` | `/api/v1/projects/{projectId}/stand-ins` | — (F384: власник бачить свої записи; усі — хто бачить усі документи проєкту і має `Manage`; обробник) | 8 |
+| `GET` | `/api/v1/projects/{projectId}/stand-ins/candidates` | — (як `POST` для `ownerUserId`; `q` від 2 знаків, до 20 людей, лише імена; обробник) | 8 |
+| `POST` | `/api/v1/projects/{projectId}/stand-ins` | — (власник документів або хто бачить усі документи проєкту і має `Manage`; погодження дозволяє лише власник або хто погоджує в усьому проєкті; обробник) | 8 |
+| `PUT` | `/api/v1/stand-ins/{id}` | — (як `POST`; `baseVersion` — версія, яку бачив читач, інакше 409; обробник) | 8 |
+| `POST` | `/api/v1/stand-ins/{id}/end` | — (власник, сам заступник або хто керує всіма записами; повтор нічого не змінює; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments/apply-set` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `POST` | `/api/v1/documents/{id}/edit-assignments/copy` | — (автор документа ∨ `Manage` проєкту; обробник) | 8 |
 | `GET` | `/api/v1/me/edit-assignments` | — (лише рядки самого викликача) | 8 |
@@ -6708,6 +6720,20 @@ public sealed class NotFoundException(string errorCode, string message)
 > The condition in the request is ignored for such a rule, also while the rule is off; a `tolerance` that is not a number from zero up is refused, and so is an
 > `incompleteBelow` (optional, no part of the condition) that is not above zero and below `target`. A stored
 > `childSum` rule sent with `parametersJson = null`: with the same condition its parameters stay, with another one - `422 sumRuleParametersMissing` (`ruleCode`).
+>
+> ✎ 2026-12-31 (F404, F405): версія запису довідника — номер бази (`RowVer`), а не початок транзакції; рядок непрозорий, виданий до
+> оновлення відповідає `ECR-REG-4093 entryChanged`. `POST …/entries/import?dryRun=true` віддає `baseVersions`; застосування приймає його
+> полем форми `baseVersions`: рядок, чий запис хтось змінив, створив чи видалив після перевірки, не пишеться й названий у `conflicts`, решта
+> пишеться. Без поля — як раніше. Синхронізація так само лишає змінений тим часом запис і називає його в журналі запуску
+> (`err.ECR-REG-4093.syncEntryChanged`).
+>
+> ✎ 2026-12-31 (F418): the gas composition and the import of emission limits do the same. `GET /gas-composition/streams/{id}` gives `version` (attributes) and
+> `contentVersion` (the stream with everything below it), and a `version` for each case and each composition. `PUT` takes it back as `baseVersion` in the body,
+> `DELETE …/streams/{id}` (`contentVersion`) and `DELETE …/versions/{versionId}` as `?baseVersion=`: changed since - `409 ECR-REG-4093` `gasStreamChanged`
+> (`stream`), `gasCaseChanged` (`caseName`), `gasVersionChanged` (`caseName`, `from`), nothing is written. The preview of an import gives `baseVersion`, the
+> apply takes it in `request`: rows it replaces that were changed, created or deleted since are named, `409 ECR-REG-4093 importRowsReplaced` (`count`, `keys`:
+> the first 20), nothing is written. Renaming a case whose name is not in the stream (renamed or deleted since) - `404 ECR-REG-0404 gasCompositionCase`
+> (`caseName`). Without `baseVersion` the last save wins, as before; the import still refuses a change made while it is being applied.
 
 > ✎ 2026-09-21: `GET /sources/{id}/mapping/preview` — `fields[].isActive`
 > (обов'язкове; `false` — мапінг призупинений, `BE-27`, і його точки адрес не
@@ -7826,6 +7852,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   `CanCreateRowsAsync`, колір/очищення). Порядок: після симуляції, архіву, періоду, стану аркуша й ознак
   колонки/рядка/комірки, ДО гранта (поруч із забороною передачі). Власник блокування пише (Q1); інтеграція (збір) і
   перерахунок блокування не бачать (Q2). Блокування — на весь рядок, усі місячні колонки (Q3).
+- **F384. `EditDenyReason.StandInMayNotReopenApproved = 23`** (`deny.StandInMayNotReopenApproved`): аркуш погоджено, людина
+  працює замість власника без права погоджувати — повернути в роботу може власник або заступник із цим правом. Одне правило —
+  `EditRules.InPlaceOfOwnerReopens`.
 - **Право `Document.RowLock`** — проєктне, не звужуване, не небезпечне; `SystemAdministrator` отримує його шаблоном `%`.
 - **F13 (B75).** Код таблиці унікальний лише в межах аркуша — рядок ідентифікує `(SheetCopyId, SheetCode, TableCode,
   RowKey)`. Стан аркуша під замком (`SheetEditGate`) для версії документа за період із `WorkflowMode = None` — `Draft`
@@ -8504,7 +8533,9 @@ integ-access-gaps AC-19 (✎ 17.12): чинні передачі (не прос�
   (`Status`: 0 чернетка, 1 опублікована, 2 замінена; одна чернетка й одна опублікована на набір — унікальні
   фільтровані індекси), `cfg.ReportDatasetColumn` (`Kind`: 0 текст `nvarchar(4000)`, 1 число `decimal(34,16)`, 2 дата
   `datetime2(3)`, 3 так/ні `bit`, 4 ключ `bigint`), `cfg.ReportDatasetSource` (шаблон, аркуш, таблиця, форма 0 широка /
-  1 «місяць — рядок», межі `FromYearMonth`/`ToYearMonth` у форматі `yyyymm`, перелік версій, відбір рядків),
+  1 «місяць — рядок», межі `FromYearMonth`/`ToYearMonth` у форматі `yyyymm`, перелік версій, відбір рядків; F399: форми 4 permit,
+  5 table of a permit, 6 registry, 7 gas composition have no template table, `BaseJson` keeps the codes, the answers about drafts and validity and
+  the form of time; without a month they take no month bounds),
   `cfg.ReportDatasetMap` (вид: 0 колонка, 1 стала, 2 порожньо, 3 перша непорожня, 4 службове значення). Опублікована й
   замінена редакції незмінні: тригери `TR_ReportDataset{Revision,Column,Source,Map}_Immutable`, помилка 50433.
 - **Вʼюха** — `UNION ALL` гілок, по одній на джерело; гілка читає стабільну вʼюху таблиці (`rpt.v_<Шаблон>_<Аркуш>_<Таблиця>`
@@ -9434,8 +9465,11 @@ reopened, or a person leaves the approved one.
   with `perSubstance = false` has one value for the row and must not be added over substances.
 - Use today: `script` and `dataset` are `{ state, insert, reason }`. `state` is `yes`, `join` (a dataset adds its columns to a source) or `notYet` with a `reason`:
   `noReader` (no function reads this kind by its address yet: a permit is read by `registryCode` with the functions of registries), `codeNotSingle` (its template
-  has several tables with this code), `noInput` (a PI calculation without a column of the source). `insert` is text that compiles today: `rows from T.TABLE;`,
-  `REGCOUNT("R", true)`, `STREAMVALUE("P", "COLUMN", period.End)`.
+  has several tables with this code), `noInput` (a PI calculation without a column of the source
+  that is neither a key nor a text), `eventEnd` (rows of the calculation are events: `period.End` is 00:00 of the last day, its events would be missed). `yes` has the
+  reason `newestOfAnyKey` for PI: without pairs of a key column and its value `STREAMVALUE` reads the newest row of any object. `insert` is text that compiles today: `rows from T.TABLE;`,
+  `REGCOUNT("R", true)`, `STREAMVALUE("P", "COLUMN", period.End)`. `period.End` is 00:00 of the last day of the period: a daily or monthly PI row whose time
+  lies later on that day is not seen by this text.
 - PI: `grain` is `piEvent`, `piDay` or `piMonth`; `isKey` - a key column of the row; `unitCode` - only of results, when one methodology calculates all rows,
   otherwise `null` = not known. `code` is the column of the report view (datasets); `role` is `input`, `result`, `permit` or `service`; `sourceName` is the name
   where the value comes from: `STREAMVALUE` reads an `input` by it and none of the others.
@@ -9445,3 +9479,10 @@ reopened, or a person leaves the approved one.
 - Definitions only: no values, no entries of registries. `ISystemCatalogueStore` keeps them for 30 seconds without anything of a person, one reading for all who ask at the same moment (changed fields
   are seen within 60: the list they are read by may be 30 seconds old); seven commands for the
   list, four for the details of 1 or 50 addresses.
+
+## F384: a person works in place of the owner of documents
+
+- `IOwnerStandInStore`: the entries (`doc.OwnerStandIn`) for whoever sets, changes and ends them: `EnterAsync` is the one lock of a project for these actions,
+  for a change of the owner of a document and for a change of the access mode; it takes the rows that the saves of a person in place hold.
+- `IOwnerStandInQuery`: reads only: the lists, the choice of people and documents, and at what times somebody worked in place of the present owner of a document
+  (`ListTimesAsync`, for the names in the history of cells; the evidence is the security journal).

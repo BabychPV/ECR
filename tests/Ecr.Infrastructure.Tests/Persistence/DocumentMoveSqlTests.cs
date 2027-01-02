@@ -1079,6 +1079,8 @@ public sealed class DocumentMoveSqlTests(SqlServerFixture sql) : IAsyncLifetime
         ["doc.DocumentHeaderValue"] = "Follows", ["doc.DocumentIndexValue"] = "Follows", ["doc.TableDiscussionRead"] = "Follows",
         // R4: hidden rows of an approved month hang on the approval and the row, both keep their ids; empty until part 3 writes them.
         ["wf.ApprovedHiddenRow"] = "Follows",
+        // F384: an entry of the project left behind gives nothing in the new one (the right asks for the project), so the choice may go along.
+        ["doc.OwnerStandInDocument"] = "Follows",
         // Late columns hang on the approval and the column; the move between projects keeps the template version, so both ids stay.
         ["wf.ApprovedLateColumn"] = "Follows",
         ["wf.ValidationResult"] = "Follows", ["ext.SourceEventMap"] = "Follows", ["ext.SourceEventFieldMap"] = "Follows", ["ext.SourceEventValueMap"] = "Follows",

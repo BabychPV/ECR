@@ -82,6 +82,11 @@ public sealed class ListMyApprovalQueueHandler(
             ? await access.ActiveParticipationsAsync(profile, ct).ConfigureAwait(false)
             : NoParticipations;
 
+        // In place of an owner only with the right to approve; without it the sheet is the owner's to decide.
+        long[] inPlace = profile.StandIns.Any(s => s.MayApprove)
+            ? [.. (await access.StandInDocumentsAsync(profile, ct).ConfigureAwait(false)).Where(d => d.Value.MayApprove).Select(d => d.Key)]
+            : [];
+
         var allProjects = (await store.ListProjectsAsync(ct).ConfigureAwait(false)).ToDictionary(p => p.ProjectId);
         var projects = allProjects.Values
             // ✎ P-1201-LIMITS: і проєкти звуженої ролі погодження — рядок поза областю відсіює `EditRules.CanApprove`.
@@ -95,7 +100,7 @@ public sealed class ListMyApprovalQueueHandler(
             .Select(p => p.ProjectId)
             .Order()
             .ToList();
-        if (projects.Count == 0 && participations.Count == 0 && owned.Count == 0)
+        if (projects.Count == 0 && participations.Count == 0 && owned.Count == 0 && inPlace.Length == 0)
         {
             return Empty;
         }
@@ -107,7 +112,7 @@ public sealed class ListMyApprovalQueueHandler(
         // власника сам по собі черги не звужує (інакше один такий проєкт вимагав складу документа в усіх інших).
         var restricted = DocumentSheetVisibility.HasRestrictionsWhereGrantsApply(profile);
         var projectIds = projects.Keys.ToList();
-        var participatedIds = participations.Keys.ToList();
+        var participatedIds = participations.Keys.Union(inPlace).ToList();
 
         var snapshots = new Dictionary<int, TemplateVersionSnapshot>();
         var pairVersions = new Dictionary<(int ProjectId, int TemplateId, int PeriodKey), int?>();   // B74 P3
@@ -132,7 +137,7 @@ public sealed class ListMyApprovalQueueHandler(
             // ✎ P-1129-ACCESS (3c, AC-17): власна робота — зі СИРИХ передач (рішення затвердження рахує так само, прострочена теж),
             // один запит на порцію і лише суперкористувачеві режиму власника; Legacy — без запиту.
             var foreign = batch
-                .Where(r => profile.ApprovesSomewhereIn(r.ProjectId) && r.DocumentOwnerUserId != profile.UserId)
+                .Where(r => (profile.ApprovesSomewhereIn(r.ProjectId) || ApprovesInPlace(profile, r)) && r.DocumentOwnerUserId != profile.UserId)
                 .Select(r => r.DocumentId)
                 .Distinct()
                 .ToList();
@@ -159,6 +164,7 @@ public sealed class ListMyApprovalQueueHandler(
                 // ✎ P-1129-ACCESS (3a): за ролями — «повний» проєкт або (режим власника) власний документ; інакше лише надання.
                 if (!allProjects.TryGetValue(row.ProjectId, out var project)
                     || (grants is null
+                        && !ApprovesInPlace(profile, row)
                         && !(projects.ContainsKey(row.ProjectId)
                              || (owned.Contains(row.ProjectId) && row.DocumentOwnerUserId == profile.UserId))))
                 {
@@ -246,6 +252,9 @@ public sealed class ListMyApprovalQueueHandler(
             : p.Item)];
     }
 
+    private static bool ApprovesInPlace(AccessProfile profile, ApprovalQueueCandidate row)
+        => profile.StandInFor(row.ProjectId, row.DocumentOwnerUserId, row.DocumentId) is { MayApprove: true };
+
     private static ApprovalQueueItemDto? Evaluate(
         ApprovalQueueCandidate row,
         ApprovalQueueProject project,
@@ -276,15 +285,18 @@ public sealed class ListMyApprovalQueueHandler(
             DocumentReadScope? scope;
             // ✎ P-1129-ACCESS (3a, B2): межі ролі — спільні на проєкт лише там, де рольові гранти діють (Legacy, ViewAll,
             // власний документ); інакше — ключ документа (межі одного документа не дістаються іншому).
-            var cacheKey = (project.ProjectId, versionId,
-                profile.RoleGrantsApplyIn(project.ProjectId, row.DocumentOwnerUserId) ? 0L : row.DocumentId);
+            var shared = profile.RoleGrantsApplyIn(project.ProjectId, row.DocumentOwnerUserId)
+                         && profile.StandInFor(project.ProjectId, row.DocumentOwnerUserId, row.DocumentId) is null;
+            var cacheKey = (project.ProjectId, versionId, shared ? 0L : row.DocumentId);
             if (grants is not null)
             {
-                scope = DocumentReadScope.ForParticipant(profile, project.ProjectId, snapshot, grants, row.DocumentOwnerUserId);
+                scope = DocumentReadScope.ForParticipant(profile, project.ProjectId, snapshot, grants, row.DocumentOwnerUserId, row.DocumentId);
             }
             else if (!scopes.TryGetValue(cacheKey, out scope))
             {
-                scope = DocumentReadScope.For(profile, project.ProjectId, snapshot, row.DocumentOwnerUserId);
+                // Shared by the documents of one key above, so no single document is named then.
+                scope = DocumentReadScope.For(
+                    profile, project.ProjectId, snapshot, row.DocumentOwnerUserId, shared ? null : row.DocumentId);
                 scopes[cacheKey] = scope;
             }
 
@@ -327,6 +339,7 @@ public sealed class ListMyApprovalQueueHandler(
             SheetCode = sheet.Code,
             Period = period,
             DocumentOwnerUserId = row.DocumentOwnerUserId,
+            DocumentId = row.DocumentId,
 
             // ✎ D-444 (AN-131): рівень надання на аркуш — ТА САМА формула, що в `WithParticipationAsync` служби
             // (`DocumentParticipation.LevelAt`, таблиця = null: надання на таблицю аркуша не погоджує). Роль кроку

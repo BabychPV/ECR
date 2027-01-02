@@ -26,8 +26,8 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.editor.header.values.none', N'en', N'No values yet.', 1),
     (N'permits.editor.header.values.only', N'en', N'The only permit has a value.', 1),
     (N'permits.editor.header.values.one', N'en', N'{count} of {total} permits has a value.', 1),
-    (N'permits.editor.header.values.some', N'en', N'{count} of {total} permits have a value.', 1),
-    (N'permits.editor.header.values.all', N'en', N'All {total} permits have a value.', 1)
+    (N'permits.editor.header.values.some', N'en', N'{count} of {total} {total|permit|permits} {count|has|have} a value.', 1),
+    (N'permits.editor.header.values.all', N'en', N'All {total} {total|permit|permits} {total|has|have} a value.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

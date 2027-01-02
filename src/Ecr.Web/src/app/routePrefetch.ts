@@ -115,6 +115,10 @@ const ProjectLifecycleTabLoader = async () => ({
   default: (await import('@/pages/projects/ProjectLifecycleTab')).ProjectLifecycleTab,
 });
 export const ProjectLifecycleTab = lazy(ProjectLifecycleTabLoader);
+const ProjectStandInsTabLoader = async () => ({
+  default: (await import('@/pages/projects/ProjectStandInsTab')).ProjectStandInsTab,
+});
+export const ProjectStandInsTab = lazy(ProjectStandInsTabLoader);
 
 const SourcesPageLoader = async () => ({ default: (await import('@/pages/admin/SourcesPage')).SourcesPage });
 export const SourcesPage = lazy(SourcesPageLoader);

@@ -93,7 +93,7 @@ public sealed partial class RowWindowFetchJobTests
                         ELSE OBJECT_SCHEMA_NAME(p.object_id) + N'.' + OBJECT_NAME(p.object_id) END)
               FROM sys.dm_tran_locks AS l
               LEFT JOIN sys.partitions AS p ON l.resource_type IN (N'KEY', N'PAGE', N'RID', N'HOBT') AND p.hobt_id = l.resource_associated_entity_id
-             WHERE l.request_session_id = @session AND l.resource_database_id = DB_ID() AND l.resource_type <> N'DATABASE';
+             WHERE l.request_session_id = @session AND l.resource_database_id = DB_ID() AND l.resource_type <> N'DATABASE' AND l.resource_subtype = N'';
             """;
         command.Parameters.AddWithValue("@session", session);
         var found = new List<string>();

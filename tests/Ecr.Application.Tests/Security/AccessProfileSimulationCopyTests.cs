@@ -74,7 +74,7 @@ public sealed class AccessProfileSimulationCopyTests
 
     private static AccessProfile Subject(string kind) => kind == nameof(Member) ? Member() : AdministratorOfAll();
 
-    private static AccessProfile Member() => new()
+    private static AccessProfile Member() => new AccessProfile
     {
         CacheKey = "u:41|stamp-a|p1",
         UserId = SubjectUserId,
@@ -92,6 +92,19 @@ public sealed class AccessProfileSimulationCopyTests
         OwnerScopedProjectIds = new HashSet<int> { 3 },
         IsIntegrationWriter = true,
         BringsSourceValues = true,
+    }.WithStandIns([new StandInRight(1, "v1", 3, 55, new HashSet<long> { 9 }, MayApprove: true, new DateOnly(2027, 1, 15), StoodInFor())])
+        .WithChoiceOf(StoodInFor());
+
+    private static AccessProfile StoodInFor() => new()
+    {
+        CacheKey = "u:55|stamp-c|p0",
+        UserId = 55,
+        SecurityStamp = "stamp-c",
+        Permissions = Set("Document.View"),
+        Grants = new Dictionary<string, GrantLevel> { ["Project:3"] = GrantLevel.Submit },
+        Denies = Set(),
+        RoleIds = new HashSet<int> { 5 },
+        OwnerScopedProjectIds = new HashSet<int> { 3 },
     };
 
     private static AccessProfile AdministratorOfAll() => new AccessProfile

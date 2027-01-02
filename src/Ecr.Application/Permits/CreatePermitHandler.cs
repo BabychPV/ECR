@@ -112,6 +112,8 @@ public sealed class CreatePermitHandler(
             // вище обидва (вона бачить лише закомічене) і створювали двадцять чернеток; чернетка ключ не тримає, унікального
             // індексу немає (міграції немає). Замок на (тип, номер) серіалізує створення, а повторна перевірка під ним бачить
             // чернетку переможця, тож решта дістає 409 ECR-PRM-4095, як і послідовний дубль.
+            // The definition before the number, as every other change of a permit (F404).
+            await PermitLock.DefinitionAsync(registries, view.Header, innerCt).ConfigureAwait(false);
             await stats.LockNumberAsync(type.Code, number, innerCt).ConfigureAwait(false);
             await EnsureNoTwinAsync(innerCt).ConfigureAwait(false);
 

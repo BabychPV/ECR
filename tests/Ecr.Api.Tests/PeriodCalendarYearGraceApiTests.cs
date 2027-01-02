@@ -35,7 +35,7 @@ public sealed class PeriodCalendarYearGraceApiTests(SqlServerFixture sql)
     [Trait("Requirement", "ФВ-1.8")]
     public async Task Календар_віддає_зміщення_року_проєкту_а_не_політики()
     {
-        var chain = await new TestDocumentBuilder(sql.ConnectionString)
+        var chain = await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }
             .BuildAsync(ct: CancellationToken.None).ConfigureAwait(true);
 
         int projectId;

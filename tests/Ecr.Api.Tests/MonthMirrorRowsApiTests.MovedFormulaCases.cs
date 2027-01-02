@@ -195,11 +195,6 @@ public sealed partial class MonthMirrorMovedFormulaTests
             _ => Task.CompletedTask,
             async (s, app, _, _, user, target) =>
             {
-                using (await MoveToAsync(app, user, s, target, dryRun: true).ConfigureAwait(false))
-                {
-                    // The first one fills the caches of the versions.
-                }
-
                 var one = await CheckAsync(1).ConfigureAwait(false);
                 await AddDocumentsAsync(s, 99).ConfigureAwait(false);
                 var hundred = await CheckAsync(100).ConfigureAwait(false);
@@ -210,6 +205,11 @@ public sealed partial class MonthMirrorMovedFormulaTests
 
                 async Task<(int Commands, long Pages, string Text)> CheckAsync(int documents)
                 {
+                    using (await MoveToAsync(app, user, s, target, dryRun: true).ConfigureAwait(false))
+                    {
+                        // Fills the caches of the versions. The one of a draft is kept for five seconds only, so before each of the measured checks.
+                    }
+
                     using var pages = new SessionPages(Measuring, sql.ConnectionString);
                     var text = string.Empty;
                     var seen = await MeasureAsync(async () =>

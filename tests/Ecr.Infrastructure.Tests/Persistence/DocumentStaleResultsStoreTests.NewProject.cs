@@ -138,10 +138,13 @@ public sealed partial class DocumentStaleResultsStoreTests
             var over = await OverLimitAsync(command with { Text = command.Text + "\nOPTION (RECOMPILE)" }, read, pairs, projects);
             Assert.True(over.Count == 0, $"{read} documents, {pairs} pairs with a registry, over the limit:\n{string.Join('\n', over)}\nall:\n{_operators}");
 
-            // The record of FullCalculation.RecordedOfFormulas is the only JSON these statements open. The plan names the function, never its alias.
+            // These statements open JSON only in the record of a run: FullCalculation.RecordedOfFormulas and the list of NotLeftBehindByFirst. The plan names the function, never its alias.
             var parsed = Regex.Matches(_operators, @"\[OPENJSON_\w+\].* executions (\d+)").Select(m => long.Parse(m.Groups[1].Value, CultureInfo.InvariantCulture)).ToList();
             Assert.True(parsed.Count > 0, $"The record is not in the plan:\n{_operators}");
             Assert.True(parsed.Sum() <= lines, $"The record is read {parsed.Sum()} times for {read} documents, {lines} lines:\n{_operators}");
+
+            // F423: these runs have no record of a first run, so nothing may open it as a table for each of the lines.
+            Assert.DoesNotContain("[OPENJSON_EXPLICIT]", _operators, StringComparison.Ordinal);
         }
         finally
         {

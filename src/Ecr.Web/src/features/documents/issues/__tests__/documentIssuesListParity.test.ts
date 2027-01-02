@@ -5,6 +5,7 @@ import type { DocumentTableDto, ValidationFindingDto } from '@/api/types';
 import type { CalculationIssue, FormulaErrorIssue, SourceIssue } from '@/features/calculationIssues/api';
 import { lockedMonthKey } from '@/features/calculationIssues/lockedMonths';
 import { compositionIssues, type CompositionIssue } from '../../compositions/compositionIssues';
+import { registryNoteIssues } from '../registryNoteIssues';
 import { buildDocumentIssues, issueSummary, type IssueItem, type IssueSources } from '../documentIssuesModel';
 
 /**
@@ -18,7 +19,7 @@ const Situations = ['open', 'submitted', 'emptyCell', 'formulaError'] as const;
 type Situation = (typeof Situations)[number];
 type Kind = {
   readonly kind: string;
-  readonly from: 'row' | 'formula' | 'source' | 'composition';
+  readonly from: 'row' | 'formula' | 'source' | 'composition' | 'note';
   /** Where the number of the list is proven, or why the list does not count it; not set - `DocumentListYearIssuesTests.Parity.cs`. */
   readonly list?: { readonly test?: string; readonly notCounted?: string };
 } & Partial<Readonly<Record<Situation, readonly [number, number]>>>;
@@ -47,6 +48,7 @@ const Parts: Readonly<Record<keyof IssueSources, string>> = {
   calcState: 'cells typed and not calculated yet',
   retired: NotCounted,
   approvedMonths: NotCounted,
+  registryNotes: NotCounted,
 };
 
 const Month = 203104;
@@ -149,6 +151,9 @@ function panel(kind: Kind, situation: Situation): readonly [number, number] {
           },
         },
       ],
+      // The server answers a note beside the issues, not among them.
+      registryNotes:
+        kind.from === 'note' ? registryNoteIssues([{ periodKey: Month, note: 'Ended', tableCode: 'T1', sheetCopyId: null, rows: 1 }], [Table], false) : [],
       compositions: kind.from === 'composition' ? compositionIssues([Composition], false) : [],
       ...(situation === 'submitted' ? { lockedMonths: new Set([lockedMonthKey(5, Month)]), submittedTables: new Set([5]) } : {}),
     }),
@@ -186,7 +191,7 @@ describe('one number for the panel and the list of documents', () => {
   // Mutation: either part among the counted lines again - red.
   it('the parts that the list does not count are shown and not counted', () => {
     const parts = Object.entries(Parts).filter(([, how]) => how === NotCounted).map(([part]) => part);
-    expect(parts).toEqual(['retired', 'approvedMonths']);
+    expect(parts).toEqual(['retired', 'approvedMonths', 'registryNotes']);
     for (const part of parts) {
       const line: IssueItem = { ...compositionIssues([Composition], false)[0]!, id: `one of ${part}`, count: 3 };
       const issues = buildDocumentIssues({ ...Nothing, [part]: [line] });

@@ -60,6 +60,7 @@ import {
   yearAnchors,
 } from '@/features/documents/yearLayout';
 import { SheetStrip } from '@/features/documents/SheetStrip';
+import { SheetStripHome, SheetStripInPanel, StripScrollPlace, useStripNodes } from '@/features/documents/SheetStripPlace';
 import { instanceInMonth, isByMonth, monthOfInstance, useTablesByMonth, type PageTable } from '@/features/documents/tablesByMonth';
 import { copyFieldsOf, sheetTabKey } from '@/features/documents/sheetCopies/sheetCopyTypes';
 import {
@@ -237,6 +238,9 @@ const HeaderSplitBanner = lazyPart(async () => ({
  * завжди його код (разом із `restoreEdits`) сторінці не потрібен.
  */
 const loadRestoreEditsBanner = () => import('@/features/grid/RestoreEditsBanner');
+const StandInDocumentBanner = lazyPart(async () => ({
+  default: (await import('@/features/standIns/StandInDocumentBanner')).StandInDocumentBanner,
+}), PanelNotLoaded);
 const RestoreEditsBanner = lazyPart(async () => ({
   default: (await loadRestoreEditsBanner()).RestoreEditsBanner,
 }), PanelNotLoaded);
@@ -988,6 +992,7 @@ function DocumentPageBody(): JSX.Element {
   // ⚠ Викликається БЕЗУМОВНО і до будь-якого розгалуження показу: правило
   // хуків не знає про `AsyncBoundary` нижче.
   const gridModule = useSheetTablesModule();
+  const stripNodes = useStripNodes();
   useClearCellNavigationOnUnmount();
 
   /*
@@ -1520,6 +1525,12 @@ function DocumentPageBody(): JSX.Element {
       </Suspense>
 
 
+      {document.inPlaceOf == null ? null : (
+        <Suspense fallback={null}>
+          <StandInDocumentBanner inPlaceOf={document.inPlaceOf} approvedClosed={state === 'Approved'} />
+        </Suspense>
+      )}
+
       {/* `UI-42`: чому тут нічого не змінити на телефоні — тим самим місцем, що й інші блокування.
           Аркуш і так закритий (банер вище) — другий банер не потрібен. */}
       {narrow && lock === null && isEditable(state) && (
@@ -1601,7 +1612,7 @@ function DocumentPageBody(): JSX.Element {
           // AN-39/L8-13: сервер править шапку за `EditRules.CanEdit` документа цілком - не в
           // симуляції, не в архівному проєкті, не за поданого/затвердженого аркуша.
           canEdit={
-            hasProjectGrant(session.data, document.projectId, 'Write') &&
+            (hasProjectGrant(session.data, document.projectId, 'Write') || document.myAccess === 'StandIn') &&
             session.data?.isSimulation !== true &&
             lock !== 'projectArchived' &&
             !hasLockedSheet(document.sheetStates) &&
@@ -1850,25 +1861,19 @@ function DocumentPageBody(): JSX.Element {
                     ) : undefined
                   }
                   // ✎ ui-sheet-bottom: смуга аркушів — у нижньому рядку панелі таблиці, поруч із її прокруткою.
-                  bottomBar={(scroll) => (
-                    <SheetStrip sheets={stripItems(document.sheetStates)} activeCode={active.key} onSelect={setSheet}>
-                      {scroll}
-                    </SheetStrip>
-                  )}
+                  bottomBar={(scroll) => <SheetStripInPanel nodes={stripNodes} scroll={scroll} />}
                 />
               )}
             </Stack>
           </Tabs.Panel>
         )}
 
-        {/* Поки чанк сітки вантажиться (або аркуша немає) — смуга окремо, як раніше. */}
-        {(gridModule.component === null || active === undefined) && (
-          <SheetStrip
-            sheets={stripItems(document.sheetStates)}
-            activeCode={active?.key}
-            onSelect={setSheet}
-          />
-        )}
+        {/* The strip itself: under the page while the grid loads (or there is no sheet), then in the panel of the grid - the same elements (F397). */}
+        <SheetStripHome nodes={stripNodes}>
+          <SheetStrip sheets={stripItems(document.sheetStates)} activeCode={active?.key} onSelect={setSheet}>
+            {gridModule.component !== null && active !== undefined ? <StripScrollPlace nodes={stripNodes} /> : null}
+          </SheetStrip>
+        </SheetStripHome>
       </Tabs>
 
       {/* ⚠ Без аркушів панелі немає, а відмова чанка має лишатися видимою —

@@ -150,7 +150,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.nae.manual.excel.row', N'en', N'Row {row}', 1),
     (N'permits.nae.manual.excel.errors', N'en', N'Errors', 1),
     (N'permits.nae.manual.excel.warnings', N'en', N'Warnings', 1),
-    (N'permits.nae.manual.excel.dropped', N'en', N'{count} more findings are not shown.', 1),
+    (N'permits.nae.manual.excel.dropped', N'en', N'{count} more {count|finding|findings} {count|is|are} not shown.', 1),
     (N'permits.nae.manual.excel.stale', N'en', N'The preview is out of date: the file or the tree changed. Run the preview again.', 1),
     (N'permits.nae.manual.issue.headerNotFound', N'en', N'The header row with the template columns was not found.', 1),
     (N'permits.nae.manual.issue.regionRequired', N'en', N'Region is required on every row.', 1),

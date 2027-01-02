@@ -25,16 +25,20 @@ export const DefaultColumnWidth = 140;
 /**
  * Initial column width: the user's (D-201) → the template's `WidthPx`
  * (D-234) → the default. The user's only overrides the template's, it does not change it.
+ *
+ * `scale`: the text of the page (A+ / A++, `TextScale`). A width that was drawn for the usual letters grows with them, otherwise the heading that fitted
+ * is cut («Runnin…»). The user's own width is what they have seen and set: it stays.
  */
 export function columnWidth(
   userWidth: number | undefined,
   templateWidth: number | null | undefined,
   headerName?: string,
   contentWidth = 0,
+  scale = 1,
 ): number {
   if (userWidth !== undefined) return userWidth;
 
-  return Math.max(templateWidth ?? DefaultColumnWidth, headerWordMinWidth(headerName), contentWidth);
+  return Math.ceil(Math.max(templateWidth ?? DefaultColumnWidth, headerWordMinWidth(headerName), contentWidth) * scale);
 }
 
 /** A digit of a cell (px) and the padding of the cell on both sides with the place of a corner mark. */
@@ -69,18 +73,27 @@ export function totalIsTight(shown: string, width: number): boolean {
 /** Width of a letter of the column name (px, bold header font) and cell padding on both sides. */
 const HeaderCharWidth = 9.5;
 const HeaderCellPadding = 28;
+/** The asterisk of a required column and the counter of its empty cells (up to two digits), with their distances. */
+const AsteriskWidth = 11;
+const CounterWidth = 28;
 /** Ceiling: a very long word is truncated with an ellipsis rather than stretching the column. */
 const HeaderWordMaxWidth = 160;
 
 /**
  * ✎ doc-header-1366-3 (Water Report): the template width of ~80 px cut month names ("Febru…", "Septe…"). A column is not narrower
  * than the longest word of its name (the user's own width takes precedence over all).
+ * `marks`: what stands beside the name on its line (`headerMarksWidth`), otherwise it takes the place of the letters.
  */
-export function headerWordMinWidth(headerName: string | undefined): number {
+export function headerWordMinWidth(headerName: string | undefined, marks = 0): number {
   const longest = (headerName ?? '').split(/\s+/).reduce((max, word) => Math.max(max, word.length), 0);
   if (longest === 0) return 0;
 
-  return Math.min(HeaderWordMaxWidth, Math.ceil(longest * HeaderCharWidth + HeaderCellPadding));
+  return Math.min(HeaderWordMaxWidth, Math.ceil(longest * HeaderCharWidth + HeaderCellPadding)) + marks;
+}
+
+/** Room of the marks of a heading. The counter comes and goes with the values: its room is kept where it can come, so the columns do not jump. */
+export function headerMarksWidth(isRequired: boolean, hasCounter: boolean): number {
+  return isRequired ? AsteriskWidth + (hasCounter ? CounterWidth : 0) : 0;
 }
 
 /** Row-name column: default width (minimum), keyboard step, ceiling - a fraction of the grid width, allowance for the badge/cell padding. */

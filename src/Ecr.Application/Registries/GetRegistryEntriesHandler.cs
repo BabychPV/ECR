@@ -187,7 +187,7 @@ public sealed class GetRegistryEntriesHandler(
         // PRMG: піклер групи типів дозволів - обʼєднання дозволів типів складу, а не записи самого (порожнього) реєстру групи.
         if (Permits.Groups.PermitGroupRegistryGuard.IsGroupRegistry(definition.Code) && groups is not null && groupStore is not null)
         {
-            return await GroupEntriesAsync(definition, asOf, window, viewerProject ?? denyProject, ct).ConfigureAwait(false);
+            return await GroupEntriesAsync(definition, asOf, window, viaScoped ? viewer : null, viewerProject ?? denyProject, ct).ConfigureAwait(false);
         }
 
         // ⚠ Дата потрібна й тоді, коли темпоральний не сам довідник, а його батько композиції:
@@ -287,7 +287,8 @@ public sealed class GetRegistryEntriesHandler(
     /// порожній перелік. Група з дозволом на реєстр групи, але без глобального права, бачить усіх не заборонених членів.
     /// </remarks>
     private async Task<IReadOnlyList<RegistryEntryDto>> GroupEntriesAsync(
-        RegistryDef group, DateOnly asOf, (DateOnly Start, DateOnly End)? window, int? project, CancellationToken ct)
+        RegistryDef group, DateOnly asOf, (DateOnly Start, DateOnly End)? window, Security.AccessProfile? viaDocument, int? project,
+        CancellationToken ct)
     {
         if (window is null && asOf == default)
         {
@@ -307,9 +308,10 @@ public sealed class GetRegistryEntriesHandler(
         }
 
         await groups!.EnsureFreshAsync(ct).ConfigureAwait(false);
-        var profile = await access.BuildProfileAsync(currentUser.UserId!.Value, ct).ConfigureAwait(false);
+        var profile = viaDocument ?? await access.BuildProfileAsync(currentUser.UserId!.Value, ct).ConfigureAwait(false);
 
-        var members = groups.MemberRegistryIds(group.Id).Where(id => !RegistryAccess.IsDeniedIn(profile, id, project)).ToList();
+        var members = groups.MemberRegistryIds(group.Id)
+            .Where(id => Permits.Groups.LookupTargetMatcher.ShowsMember(profile, id, project)).ToList();
         if (members.Count == 0)
         {
             return [];
@@ -374,7 +376,8 @@ public sealed class GetRegistryEntriesHandler(
         }
 
         var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
-        if (profile.Scoped.Count == 0 || profile.IsIntegrationWriter)
+        profile = await Security.StandInWrites.ForChoosingInAsync(access, profile, documentId, ct).ConfigureAwait(false);
+        if ((profile.Scoped.Count == 0 && profile.AlsoChoosesAs is null) || profile.IsIntegrationWriter)
         {
             return (null, null);
         }
@@ -394,7 +397,7 @@ public sealed class GetRegistryEntriesHandler(
 
         // ✎ P-1129-ACCESS (3c): у режимі власника — власний документ, ViewAll або діюче надання саме в ньому; Legacy — як було.
         var visible = document is not null
-                      && (profile!.SeesDocument(document.ProjectId, document.OwnerUserId)
+                      && (profile!.SeesDocument(document.ProjectId, document.OwnerUserId, documentId)
                           || (profile.IsOwnerScoped(document.ProjectId)
                               && profile.HasDocumentParticipations
                               && !profile.DeniesProject(document.ProjectId)

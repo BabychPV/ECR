@@ -108,9 +108,9 @@ public sealed class JobsHealthCheck(
                 // the load balancer would pull an API that is serving requests because of
                 // the scheduler state. Severity is shown by the text
                 // (`health.jobs.stopped`) and `schedulerStopped = true`.
-                var data = Data(0, 0);
-                data["schedulerStopped"] = true;
-                return HealthCheckResult.Degraded(stopped, data: data);
+                var stoppedData = Data(0, 0);
+                stoppedData["schedulerStopped"] = true;
+                return HealthCheckResult.Degraded(stopped, data: stoppedData);
             }
 
             var jobs = await scheduler
@@ -133,6 +133,10 @@ public sealed class JobsHealthCheck(
                 return HealthCheckResult.Degraded(noSchedules, data: Data(jobs.Count, 0));
             }
 
+            // F413: every finding is named, as in the database check: the first one no longer hides the others.
+            var findings = new List<string>();
+            var data = Data(jobs.Count, triggers.Count);
+
             // ⛔ U16: "the scheduler is alive" does not yet mean "jobs are not hanging".
             // Previously the check was green while `/jobs` showed jobs "running" for months
             // that had been abandoned by a process that vanished.
@@ -143,7 +147,6 @@ public sealed class JobsHealthCheck(
 
                 if (stale.Count > 0)
                 {
-                    var data = Data(jobs.Count, triggers.Count);
                     data["staleJobs"] = stale.Count;
 
                     var unswept = stale.OldestHeartbeatAt is not { } oldest || now - oldest > UnsweptAfter;
@@ -166,7 +169,7 @@ public sealed class JobsHealthCheck(
                     // a hung BACKGROUND — and an identical state of the shared database would pull
                     // all instances together just the same (coordinator's decision). Severity
                     // is distinguished by the text and `cleanupStalled`, not by the response code.
-                    return HealthCheckResult.Degraded(text, data: data);
+                    findings.Add(text);
                 }
 
                 // ⛔ D-2 of review O1: a job that exhausted the deferral ceiling is closed as Failed
@@ -185,7 +188,6 @@ public sealed class JobsHealthCheck(
 
                 if (exhausted > 0)
                 {
-                    var data = Data(jobs.Count, triggers.Count);
                     data["deferralExhausted"] = exhausted;
                     var text = await Text(
                             "health.jobs.deferralExhausted",
@@ -198,7 +200,7 @@ public sealed class JobsHealthCheck(
                         .ConfigureAwait(false);
 
                     // Only Degraded — the same principle as for the hung jobs above.
-                    return HealthCheckResult.Degraded(text, data: data);
+                    findings.Add(text);
                 }
 
                 // ⛔ PRD-13 (NFR-8.6.4): a recalculation that finished but exceeded the budget (by
@@ -213,7 +215,6 @@ public sealed class JobsHealthCheck(
 
                 if (overBudget > 0)
                 {
-                    var data = Data(jobs.Count, triggers.Count);
                     data["recalcOverBudget"] = overBudget;
                     var text = await Text(
                             "health.jobs.recalcOverBudget",
@@ -226,7 +227,7 @@ public sealed class JobsHealthCheck(
                         .ConfigureAwait(false);
 
                     // Only Degraded: a slow recalculation does not take the instance out of rotation.
-                    return HealthCheckResult.Degraded(text, data: data);
+                    findings.Add(text);
                 }
 
                 // ⛔ CL-5: a failure summary without a transport was closed as `Succeeded` ("failures: N;
@@ -248,7 +249,6 @@ public sealed class JobsHealthCheck(
                     // ⚠ Parsing is tolerant: the envelope in the DB is foreign input. A non-numeric `failures` must
                     // not bring /health/ready down with an exception (503), so the first NUMERIC parameter is taken.
                     var count = failures.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                    var data = Data(jobs.Count, triggers.Count);
                     data["notificationsUndelivered"] = failures;
                     var text = await Text(
                             "health.jobs.notificationsUndelivered",
@@ -258,13 +258,18 @@ public sealed class JobsHealthCheck(
                         .ConfigureAwait(false);
 
                     // Only Degraded: an undelivered notification does not take the instance out of rotation.
-                    return HealthCheckResult.Degraded(text, data: data);
+                    findings.Add(text);
                 }
+            }
+
+            if (findings.Count > 0)
+            {
+                return HealthCheckResult.Degraded(string.Join(" ", findings), data: data);
             }
 
             var running = await Text("health.jobs.running", "The scheduler is running.", cancellationToken)
                 .ConfigureAwait(false);
-            return HealthCheckResult.Healthy(running, data: Data(jobs.Count, triggers.Count));
+            return HealthCheckResult.Healthy(running, data);
         }
         catch (SchedulerException failure)
         {

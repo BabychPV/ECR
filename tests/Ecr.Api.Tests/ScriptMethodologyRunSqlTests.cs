@@ -20,6 +20,7 @@ using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.DependencyInjection;
 using NSubstitute;
 using Xunit;
+using Xunit.Abstractions;
 
 namespace Ecr.Api.Tests;
 
@@ -37,7 +38,7 @@ namespace Ecr.Api.Tests;
 /// <c>CalculationNode.DependsOn</c> у оркестраторі — читач рахується в одній пачці з джерелом і бачить порожнє.
 /// </remarks>
 [Collection("SqlServer")]
-public sealed partial class ScriptMethodologyRunSqlTests(SqlServerFixture sql)
+public sealed partial class ScriptMethodologyRunSqlTests(SqlServerFixture sql, ITestOutputHelper output)
 {
     private static readonly DateTime Now = new(2099, 1, 10, 9, 0, 0, DateTimeKind.Utc);
 

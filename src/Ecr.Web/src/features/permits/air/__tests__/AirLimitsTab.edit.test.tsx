@@ -3,7 +3,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { Catalog, catalogText } from '@/test/__tests__/a11yFixtures';
 import { TestProviders } from '@/test/render';
 import * as airApi from '@/features/permits/air/airApi';
 import * as rowsApi from '@/features/registries/rows/api';
@@ -23,10 +23,7 @@ import { card, source, substance } from './airFixtures';
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 vi.mock('@/features/permits/air/airApi', () => ({ getAirLimits: vi.fn() }));
 vi.mock('@/features/registries/rows/api', () => ({ saveBatch: vi.fn() }));

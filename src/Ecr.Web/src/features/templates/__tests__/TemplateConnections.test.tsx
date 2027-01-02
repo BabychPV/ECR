@@ -6,16 +6,13 @@ import { MemoryRouter } from 'react-router-dom';
 import { apiFetch } from '@/api/client';
 import type { TemplateConnectionsDto } from '@/api/types';
 import { TestProviders } from '@/test/render';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { catalogText } from '@/test/__tests__/a11yFixtures';
 import { TemplateConnectionsAnswer, TemplateConnectionsNote } from '../TemplateConnections';
 
 /** fx-publish-connects-columns: the publish dialog says before the press what will be connected; the page shows what was done. */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),

@@ -8,6 +8,7 @@ using Ecr.Application.Documents;
 using Ecr.Application.Errors;
 using Ecr.Application.Ports;
 using Ecr.Application.Recalculation;
+using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
@@ -303,6 +304,7 @@ public sealed partial class RecalculationJob(
         // an entered cell queues its formulas (IFormulaRecalculationJob), with the automatic recalculation off too, and a waiting formula job
         // ends the claim after this month (TryContinueInPlaceAsync, 'edit'). What is parked instead makes the store forget (ParkAsync).
         using var ownerYear = first is { DocumentId: > 0, PeriodKey: null } ? formulas.BeginMultiPeriodOwnerSession() : null;
+        var versions = await PublishedVersionsAsync(ct).ConfigureAwait(false);
         var started = Stopwatch.GetTimestamp();
         while (true)
         {
@@ -314,6 +316,13 @@ public sealed partial class RecalculationJob(
             catch (JobContinuedException next)
             {
                 if (next.Delay > TimeSpan.Zero)
+                {
+                    throw;
+                }
+
+                // F429: the claim reads the versions of methodologies once. A publication marks the months with numbers or with a run that goes on;
+                // a later month of this claim has neither, and with the version read before it would look up to date. The next claim reads anew.
+                if (await PublishedVersionsAsync(ct).ConfigureAwait(false) != versions)
                 {
                     throw;
                 }
@@ -332,6 +341,22 @@ public sealed partial class RecalculationJob(
                 InPlaceSteps++;
             }
         }
+    }
+
+    /// <summary>Tag of the one small question a claim asks after every month: was a methodology published meanwhile.</summary>
+    internal const string PublishedVersionsTag = "published-versions-between-months";
+
+    /// <summary>What a publication of any methodology changes: how many versions are published and when the last one was.</summary>
+    private async Task<(int Count, DateTime? Last)> PublishedVersionsAsync(CancellationToken ct)
+    {
+        var published = await db.MethodologyVersions.AsNoTracking()
+            .Where(v => v.Status != TemplateVersionStatus.Draft)
+            .GroupBy(_ => 1)
+            .Select(g => new { Count = g.Count(), Last = g.Max(v => v.PublishedAt) })
+            .TagWith(PublishedVersionsTag)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        return (published?.Count ?? 0, published?.Last);
     }
 
     /// <summary>
@@ -940,13 +965,23 @@ public sealed partial class RecalculationJob(
         {
             if (!periodRuns.TryGetValue(periodKey, out var entry))
             {
+                var givesReason = false;
+                bool? keptGivesReason = null;
                 if (request.DocumentId > 0)
                 {
+                    // Read with the previous run or with the setup; only the first run of a month that has read no setup asks for it alone.
+                    var switchOfHidden = db.Database.SqlQuery<string>(
+                        $"SELECT s.Value AS [Value] FROM sys_ecr.SystemSetting AS s WHERE s.[Key] = {HiddenOwnerRules.SettingKey}");
+
                     // With the project: the index of current runs begins with it, and a run has the project of its document.
                     var previous = await db.CalculationRuns.AsNoTracking()
                         .Where(r => r.ProjectId == projectId && r.DocumentId == request.DocumentId && r.PeriodKey == periodKey
                                     && r.Status == Domain.Entities.Calculations.CalculationRun.CurrentStatus)
-                        .Select(r => new { r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, r.FinishedAt, r.FullAsOfUtc, r.ModulesProfileJson })
+                        .Select(r => new
+                        {
+                            r.Id, r.InputsCellChangeWatermark, r.SourceStateJson, r.StartedAt, r.FinishedAt, r.InputsAsOfUtc, r.FullAsOfUtc, r.ModulesProfileJson,
+                            GivesReason = switchOfHidden.FirstOrDefault(),
+                        })
                         .FirstOrDefaultAsync(ct)
                         .ConfigureAwait(false);
                     previousInputsWatermarks[periodKey] = previous?.InputsCellChangeWatermark;
@@ -956,7 +991,7 @@ public sealed partial class RecalculationJob(
                         : new(
                             previous.StartedAt, previous.ModulesProfileJson,
                             Persistence.FullCalculation.ByItself(previous.StartedAt, previous.FullAsOfUtc, previous.ModulesProfileJson),
-                            previous.FinishedAt);
+                            previous.FinishedAt, previous.InputsAsOfUtc);
                     // ✎ Огляд b11 №5: попереднього документного прогону немає — числа, яких неповний прогін не чіпав, невідомо звідки.
                     previousSourceStates[periodKey] = previous is null ? DocumentSourceIssues.UnknownState : previous.SourceStateJson;
                     if (LaterMonths != UnreadChanges.Off)
@@ -965,12 +1000,32 @@ public sealed partial class RecalculationJob(
                             await SetupAsync(request.DocumentId, periodKey / 100, ct).ConfigureAwait(false),
                             await TablesOfMonthAsync(request.DocumentId, periodKey, ct).ConfigureAwait(false));
                     }
+
+                    var setting = previous is null && _setupGivesReason is null
+                        ? (await switchOfHidden.ToListAsync(ct).ConfigureAwait(false)).FirstOrDefault()
+                        : previous?.GivesReason;
+                    givesReason = _setupGivesReason
+                        ?? await Persistence.MethodologyStore.OfJobAsync(HiddenOwnerRules.IsOn(setting), ct).ConfigureAwait(false);
+
+                    // F400: a run of a part of the month stays with the position of the rest, and says so: the next night then calculates the whole month.
+                    if (partialAll && previous is not null)
+                    {
+                        keptGivesReason = givesReason =
+                            previous.ModulesProfileJson?.Contains(ModuleProfile.HiddenGivesReasonOn, StringComparison.Ordinal) == true;
+                    }
                 }
 
                 entry = (NewRun(periodKey), new ModuleProfile());
+
+                // A month without methodologies too: otherwise it would count as calculated with the other position for ever.
+                entry.Profile.RecordHiddenGivesReason(givesReason);
                 periodRuns.Add(periodKey, entry);
                 db.CalculationRuns.Add(entry.Run);
                 await db.SaveChangesAsync(ct).ConfigureAwait(false);
+                if (keptGivesReason is { } kept)
+                {
+                    orchestrator.KeepHiddenGivesReason(entry.Run.Id, kept);
+                }
             }
 
             return entry;
@@ -1034,7 +1089,17 @@ public sealed partial class RecalculationJob(
                 _projectOf = (request.DocumentId, projectId);
                 if (LaterMonths != UnreadChanges.Off && (request.Year ?? request.PeriodKey / 100) is { } setupYear)
                 {
-                    _ = await SetupAsync(request.DocumentId, setupYear, ct, request.PeriodKey).ConfigureAwait(false);
+                    var setup = await SetupAsync(request.DocumentId, setupYear, ct, request.PeriodKey).ConfigureAwait(false);
+                    if (await jobCache.Cache.ForgetOtherSetupAsync(setup, ct).ConfigureAwait(false))
+                    {
+                        // What the setup itself keeps for the job (the switch of the reasons) went too: read with the rest, not against it.
+                        _setup = null;
+                        _ = await SetupAsync(request.DocumentId, setupYear, ct, request.PeriodKey).ConfigureAwait(false);
+                    }
+                }
+                else
+                {
+                    _ = await jobCache.Cache.ForgetOtherSetupAsync(null, ct).ConfigureAwait(false);
                 }
             }
 
@@ -1614,9 +1679,9 @@ public sealed partial class RecalculationJob(
                         : sourceStates;
 
                     // Review MED-1(b): all in one statement per run (a known value only; an unknown one leaves the column).
-                    await PartialRunInheritance
-                        .ApplyAsync(db, run.Id, previousRunIds.GetValueOrDefault(period), partial, watermark, state, ct)
-                        .ConfigureAwait(false);
+                    runProfile.RecordFirstRun(await PartialRunInheritance
+                        .ApplyAsync(db, run.Id, previousRunIds.GetValueOrDefault(period), partial, watermark, state, ct, monthRouter is { AllVersions: true })
+                        .ConfigureAwait(false));
                 }
             }
 
@@ -1727,6 +1792,12 @@ public sealed partial class RecalculationJob(
                                     }
 
                                     await HoldMonthOnceAsync(token).ConfigureAwait(false);
+
+                                    // F419: a number of the year that stays for an approved month keeps the mark of its registry.
+                                    var beforeKept = formulaOutputs is { KeptYearNumbers: true }
+                                        ? await Persistence.KeptYearNumbers.HoldBackAsync(db, run.Id, token).ConfigureAwait(false)
+                                        : null;
+                                    profile.RecordKeptNumbers(beforeKept is null ? null : run.StartedAt, beforeKept);
 
                                     // ✎ B79: після воріт (стан аркушів уже під блокуванням) і ДО переносу й перемикання —
                                     // поки є з чим порівнювати.

@@ -563,7 +563,7 @@ public sealed partial class CalcSubjectStreamSqlTests(SqlServerFixture sql)
     [InlineData("CalcSubjectMethodologyRule", "MethodologyId")]
     public async Task Ключі_потоку_мають_індекс(string table, string column)
     {
-        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var builder = new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) };
         await using var db = builder.CreateContext();
         var count = await db.Database.SqlQuery<int>($"""
             SELECT COUNT(*) AS Value
@@ -804,7 +804,7 @@ public sealed partial class CalcSubjectStreamSqlTests(SqlServerFixture sql)
 
     private async Task<Fixture> ArrangeAsync()
     {
-        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var builder = new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) };
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         var projectA = (await builder.BuildAsync(periodKey: 202603, columnCount: 1, rowCount: 1)).ProjectId;
         var projectB = (await builder.BuildAsync(periodKey: 202603, columnCount: 1, rowCount: 1)).ProjectId;

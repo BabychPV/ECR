@@ -1,4 +1,5 @@
 using Ecr.Application.GasComposition;
+using Ecr.Application.Registries;
 using Microsoft.AspNetCore.Authorization;
 using Microsoft.AspNetCore.Mvc;
 
@@ -12,7 +13,7 @@ namespace Ecr.Api.Controllers;
 [ApiController]
 [Route("api/v1/gas-composition")]
 [Authorize]
-public sealed class GasCompositionController(GasCompositionService service) : ControllerBase
+public sealed class GasCompositionController(GasCompositionService service, RegistryWriteRetry retry) : ControllerBase
 {
     /// <summary>Перелік потоків зі зведенням версій, право змін і стан імпорту з FLERT.</summary>
     /// <param name="ct">Скасування.</param>
@@ -62,18 +63,21 @@ public sealed class GasCompositionController(GasCompositionService service) : Co
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> UpdateStream(long id, [FromBody] GasStreamRequest request, CancellationToken ct)
-        => Ok(await service.UpdateStreamAsync(id, request, ct).ConfigureAwait(false));
+        => Ok(await retry.RunAsync(service, s => s.UpdateStreamAsync(id, request, ct)).ConfigureAwait(false));
 
     /// <summary>Логічне видалення потоку з усіма версіями.</summary>
     /// <param name="id">Запис потоку.</param>
+    /// <param name="baseVersion">
+    /// <c>contentVersion</c> of the stream (F418): changed by someone else since - <c>409 ECR-REG-4093</c>. Without it what was changed is deleted too.
+    /// </param>
     /// <param name="ct">Скасування.</param>
     [HttpDelete("streams/{id:long}")]
     [ProducesResponseType<GasChangeResultDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> DeleteStream(long id, CancellationToken ct)
-        => Ok(await service.DeleteStreamAsync(id, ct).ConfigureAwait(false));
+    public async Task<IActionResult> DeleteStream(long id, [FromQuery] string? baseVersion, CancellationToken ct)
+        => Ok(await retry.RunAsync(service, s => s.DeleteStreamAsync(id, ct, baseVersion)).ConfigureAwait(false));
 
     /// <summary>Нова версія кейсу (або перша версія нового кейсу).</summary>
     /// <param name="id">Запис потоку.</param>
@@ -86,7 +90,7 @@ public sealed class GasCompositionController(GasCompositionService service) : Co
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> CreateVersion(long id, [FromBody] GasVersionCreateRequest request, CancellationToken ct)
-        => Ok(await service.CreateVersionAsync(id, request, ct).ConfigureAwait(false));
+        => Ok(await retry.RunAsync(service, s => s.CreateVersionAsync(id, request, ct)).ConfigureAwait(false));
 
     /// <summary>Перейменування кейсу потоку (усіх його версій).</summary>
     /// <param name="id">Запис потоку.</param>
@@ -99,7 +103,7 @@ public sealed class GasCompositionController(GasCompositionService service) : Co
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> RenameCase(long id, [FromBody] GasCaseRenameRequest request, CancellationToken ct)
-        => Ok(await service.RenameCaseAsync(id, request, ct).ConfigureAwait(false));
+        => Ok(await retry.RunAsync(service, s => s.RenameCaseAsync(id, request, ct)).ConfigureAwait(false));
 
     /// <summary>Зміна версії (значення і/або місяць початку).</summary>
     /// <param name="versionId">Версія.</param>
@@ -112,18 +116,21 @@ public sealed class GasCompositionController(GasCompositionService service) : Co
     [ProducesResponseType(StatusCodes.Status409Conflict)]
     [ProducesResponseType(StatusCodes.Status422UnprocessableEntity)]
     public async Task<IActionResult> UpdateVersion(long versionId, [FromBody] GasVersionUpdateRequest request, CancellationToken ct)
-        => Ok(await service.UpdateVersionAsync(versionId, request, ct).ConfigureAwait(false));
+        => Ok(await retry.RunAsync(service, s => s.UpdateVersionAsync(versionId, request, ct)).ConfigureAwait(false));
 
     /// <summary>Видалення версії (попередня продовжується на її вікно).</summary>
     /// <param name="versionId">Версія.</param>
+    /// <param name="baseVersion">
+    /// <c>version</c> of the composition (F418): changed by someone else since - <c>409 ECR-REG-4093</c>. Without it what was changed is deleted too.
+    /// </param>
     /// <param name="ct">Скасування.</param>
     [HttpDelete("versions/{versionId:long}")]
     [ProducesResponseType<GasChangeResultDto>(StatusCodes.Status200OK)]
     [ProducesResponseType(StatusCodes.Status403Forbidden)]
     [ProducesResponseType(StatusCodes.Status404NotFound)]
     [ProducesResponseType(StatusCodes.Status409Conflict)]
-    public async Task<IActionResult> DeleteVersion(long versionId, CancellationToken ct)
-        => Ok(await service.DeleteVersionAsync(versionId, ct).ConfigureAwait(false));
+    public async Task<IActionResult> DeleteVersion(long versionId, [FromQuery] string? baseVersion, CancellationToken ct)
+        => Ok(await retry.RunAsync(service, s => s.DeleteVersionAsync(versionId, ct, baseVersion)).ConfigureAwait(false));
 
     /// <summary>Разовий імпорт із FLERT (лише в порожню базу): 202 з <c>jobId</c>.</summary>
     /// <param name="ct">Скасування.</param>

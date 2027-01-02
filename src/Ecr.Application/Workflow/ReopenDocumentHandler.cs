@@ -96,7 +96,21 @@ public sealed class ReopenDocumentHandler(
         => await HasPermissionAsync(access, profile, documentId, ct).ConfigureAwait(false)
            || await OwnsInOwnerModeAsync(documents, profile, documentId, ct).ConfigureAwait(false);
 
-    /// <summary>Документ проєкту режиму власника, і викликач — його власник (Legacy — <c>false</c> без запиту).</summary>
+    /// <summary>Whether the person may return the sheet for editing: the right to return at all, and the decision about this sheet.</summary>
+    /// <param name="access">Access decisions.</param>
+    /// <param name="documents">Documents.</param>
+    /// <param name="profile">Rights of the person.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="sheet">The sheet, or a copy of it.</param>
+    /// <param name="period">Month.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal static async Task<bool> MayReopenAsync(
+        IAccessDecisionService access, IDocumentStore documents, AccessProfile profile, long documentId, (int DefId, long? CopyId) sheet,
+        PeriodKey period, CancellationToken ct)
+        => await MayReturnAsync(access, documents, profile, documentId, ct).ConfigureAwait(false)
+           && (await access.CanReopenOfAsync(profile, documentId, sheet.DefId, period, sheet.CopyId, ct).ConfigureAwait(false)).IsAllowed;
+
+    /// <summary>Документ проєкту режиму власника, і викликач — його власник або працює замість нього (Legacy — <c>false</c> без запиту).</summary>
     private static async Task<bool> OwnsInOwnerModeAsync(
         IDocumentStore documents, AccessProfile profile, long documentId, CancellationToken ct)
     {
@@ -109,9 +123,9 @@ public sealed class ReopenDocumentHandler(
 
         var document = await documents.FindAsync(documentId, new PeriodKeyFilter(null), ct).ConfigureAwait(false);
         return document?.OwnerUserId is { } owner
-               && owner == profile.UserId
                && profile.IsOwnerScoped(document.ProjectId)
-               && !profile.IsSimulation;
+               && !profile.IsSimulation
+               && (owner == profile.UserId || profile.StandInFor(document.ProjectId, owner, documentId) is not null);
     }
 
     /// <summary>Повертає аркуш у <c>Draft</c>.</summary>
@@ -228,7 +242,7 @@ public sealed class ReopenDocumentHandler(
         ApprovedRecalculationOverride? approvedOverride = null;
         RecalcIntentRef? unlockedIntent = null;
         RecalcIntentRef? sourceIntent = null;
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, profile, documentId, async innerCt =>
         {
             reopenedFromApproved = false;
             approvedOverride = null;
@@ -292,6 +306,9 @@ public sealed class ReopenDocumentHandler(
                     .ConfigureAwait(false);
             }
 
+            var inPlaceOf = await access.OwnerInWhosePlaceAsync(
+                profile, documentId, own => MayReopenAsync(access, documents, own, documentId, (sheetDefId, sheetCopyId), key, innerCt)).ConfigureAwait(false);
+
             var approvedAt = fromStatus == DocumentStatus.Approved ? state.ApprovedAt : null;
             var approvedRowMark = state.ApprovedRowMark;
             state.Reopen(userId, reason, now);
@@ -301,7 +318,8 @@ public sealed class ReopenDocumentHandler(
 
             // `BE-11`: перехід і його причина — у журнал тим самим комітом.
             await workflow.AddEventAsync(
-                ApprovalEvent.For(state, fromStatus, ApprovalAction.Reopen, userId, now, reason),
+                ApprovalEvent.For(state, fromStatus, ApprovalAction.Reopen, userId, now, reason)
+                    .InPlaceOf(inPlaceOf),
                 innerCt).ConfigureAwait(false);
 
             await uow.SaveChangesAsync(innerCt).ConfigureAwait(false);

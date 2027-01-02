@@ -92,7 +92,7 @@ test.describe('Permit bindings pages', () => {
 
     // Примітка про охоплення: спершу «Read X of Y … so far», по завершенні — «Checked N of M templates (…)».
     const note = page.locator('[data-scan-note]');
-    await expect(note).toContainText(/Checked \d+ of \d+ templates \(\d+ published or draft versions\)/, {
+    await expect(note).toContainText(/Checked \d+ of \d+ templates? \(\d+ published or draft versions?\)/, {
       timeout: 120_000,
     });
     await expect(page.getByTestId('bindings-failed'), 'версії, прив’язки яких не прочиталися').toHaveCount(0);

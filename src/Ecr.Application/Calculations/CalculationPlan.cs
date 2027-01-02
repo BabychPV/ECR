@@ -130,6 +130,8 @@ public sealed class ModuleProfile
     private readonly SortedSet<int> _foreignOwnerReads = [];
     private readonly List<HeldYearColumn> _heldYearColumns = [];
     private readonly List<CompositionRead> _compositionReads = [];
+    private readonly List<HiddenOwnerNote> _hiddenOwners = [];
+    private bool _hiddenGivesReason;
     private readonly SortedSet<int> _stepsRecorded = [];
     private readonly SortedSet<int> _stepsNotRecorded = [];
     private bool _traceFactKnown;
@@ -177,6 +179,34 @@ public sealed class ModuleProfile
     /// <param name="numbers">The moments.</param>
     public void RecordNumbersSince(NumbersSince numbers) => _numbersSince = numbers;
 
+    /// <summary>Adds <see cref="NumbersSince.First"/> to what was recorded; without a record nothing.</summary>
+    /// <param name="first">The value; <c>null</c> - nothing to add.</param>
+    public void RecordFirstRun(string? first)
+    {
+        if (first is not null)
+        {
+            _numbersSince = _numbersSince?.WithFirst(first);
+        }
+    }
+
+    /// <summary>
+    /// F419: the run kept a number all months share for an approved month. A run of the whole month gets a record of its own, a partial one adds to its record.
+    /// Said anew by each attempt to make the run the current one.
+    /// </summary>
+    /// <param name="startedAt">Start of the run; <c>null</c> - nothing kept.</param>
+    /// <param name="before">Of a partial run: since when it vouched for the month before the kept number moved that back.</param>
+    public void RecordKeptNumbers(DateTime? startedAt, DateTime? before = null)
+    {
+        if (_numbersSince is null or { Kept: true })
+        {
+            _numbersSince = startedAt is { } at ? NumbersSince.OfWholeMonthWithKept(at) : null;
+        }
+        else if (before is { } moment)
+        {
+            _numbersSince = _numbersSince.WithKept(moment);
+        }
+    }
+
     /// <summary>A run of the first month of a year: when the sheets were calculated before a month of theirs was approved.</summary>
     /// <param name="numbers">The moments.</param>
     public void RecordNumbersBeforeApproval(NumbersBeforeApproval numbers) => _numbersBeforeApproval = numbers;
@@ -223,6 +253,8 @@ public sealed class ModuleProfile
         _inactive.AddRange(other._inactive);
         _heldYearColumns.AddRange(other._heldYearColumns);
         _compositionReads.AddRange(other._compositionReads);
+        _hiddenOwners.AddRange(other._hiddenOwners);
+        _hiddenGivesReason |= other._hiddenGivesReason;
         _rowStatuses.AddRange(other._rowStatuses);
         foreach (var (row, arguments) in other._missingArguments)
         {
@@ -302,6 +334,7 @@ public sealed class ModuleProfile
         _missingInputs.RemoveAll(r => tableInstanceIds.Contains(r.TableInstanceId));
         _stepErrors.RemoveAll(e => tableInstanceIds.Contains(e.Row.TableInstanceId));
         _compositionReads.RemoveAll(r => tableInstanceIds.Contains(r.Row.TableInstanceId));
+        _hiddenOwners.RemoveAll(n => tableInstanceIds.Contains(n.Row.TableInstanceId));
         _inactive.RemoveAll(t => tableInstanceIds.Contains(t.TableInstanceId));
         _rowStatuses.RemoveAll(r => tableInstanceIds.Contains(r.TableInstanceId));
         foreach (var row in _missingArguments.Keys.Where(r => tableInstanceIds.Contains(r.TableInstanceId)).ToList())
@@ -346,6 +379,23 @@ public sealed class ModuleProfile
     /// <param name="reads">All reads of a document.</param>
     public void RecordCompositionReads(IEnumerable<CompositionRead> reads)
         => _compositionReads.AddRange(CompositionRead.PerTable(reads));
+
+    /// <summary>What the tables were told about hidden owners: one entry for each table and note. Not in the JSON.</summary>
+    public IReadOnlyList<HiddenOwnerNote> HiddenOwners => _hiddenOwners;
+
+    /// <summary>Records what was told about hidden owners (<see cref="HiddenOwnerNote.PerTable"/>).</summary>
+    /// <param name="notes">All notes of a document.</param>
+    public void RecordHiddenOwners(IEnumerable<HiddenOwnerNote> notes) => _hiddenOwners.AddRange(HiddenOwnerNote.PerTable(notes));
+
+    /// <summary>Key of the position of the switch in the profile; written only when it is on.</summary>
+    public const string HiddenGivesReasonKey = "hiddenGivesReason";
+
+    /// <summary>What a stored profile has in it when its run was calculated with the switch on.</summary>
+    public const string HiddenGivesReasonOn = "\"" + HiddenGivesReasonKey + "\":true";
+
+    /// <summary>Records the position of the switch the run calculates with (<see cref="HiddenOwnerRules.SettingKey"/>).</summary>
+    /// <param name="on">On.</param>
+    public void RecordHiddenGivesReason(bool on) => _hiddenGivesReason = on;
 
     /// <summary>
     /// Методології, привʼязки яких пропущено, бо жодної версії не опубліковано (G14). Сортовано, без дублікатів.
@@ -578,6 +628,12 @@ public sealed class ModuleProfile
         if (_traceFactKnown)
         {
             root["traceSteps"] = new { recorded = _stepsRecorded.ToList(), notRecorded = _stepsNotRecorded.ToList() };
+        }
+
+        // Only when it is on: the profile of a run with the switch off stays as it was.
+        if (_hiddenGivesReason)
+        {
+            root[HiddenGivesReasonKey] = true;
         }
 
         if (_inputsScope is not null)

@@ -21,6 +21,9 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
     /// <summary>Помилка процедури «опис набору не збирається у вʼюху».</summary>
     public const int CannotBuildError = 50432;
 
+    /// <summary>The errors of the procedures "no such revision" and "the revision was changed after it was read".</summary>
+    private const int RevisionMissingError = 50431, RevisionChangedError = 50438;
+
     /// <summary>Межа часу генерації всіх наборів, секунд.</summary>
     public const int GenerateTimeoutSeconds = 300;
 
@@ -88,17 +91,30 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         command.Parameters.Add(new SqlParameter("@Kind", SqlDbType.TinyInt) { Value = kind is { } k ? (byte)k : DocumentHeaderJoinKind });
         command.Parameters.Add(new SqlParameter("@Code", SqlDbType.NVarChar, 100) { Value = code });
         command.Parameters.Add(new SqlParameter("@Table", SqlDbType.NVarChar, 100) { Value = (object?)table ?? DBNull.Value });
-        return await ReadSchemaAsync(command, ct).ConfigureAwait(false);
+        try
+        {
+            return await ReadSchemaAsync(command, ct).ConfigureAwait(false);
+        }
+        catch (SqlException ex) when (ex.Number == CannotBuildError)
+        {
+            throw CannotBuild(ex);
+        }
+        catch
+        {
+            await RollbackOrphanTransactionAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     /// <inheritdoc />
-    public async Task<DatasetJoinCardinality> CheckJoinAsync(int revisionId, int sourceOrdinal, string alias, CancellationToken ct)
+    public async Task<DatasetJoinCardinality> CheckJoinAsync(int revisionId, byte[]? rowVersion, int sourceOrdinal, string alias, CancellationToken ct)
     {
         await using var command = await CreateAsync("rpt.usp_CheckDatasetJoin", ct).ConfigureAwait(false);
         command.CommandTimeout = OutOfRangeTimeoutSeconds;
         command.Parameters.Add(new SqlParameter("@RevisionId", SqlDbType.Int) { Value = revisionId });
         command.Parameters.Add(new SqlParameter("@SourceOrdinal", SqlDbType.Int) { Value = sourceOrdinal });
         command.Parameters.Add(new SqlParameter("@Alias", SqlDbType.NVarChar, 64) { Value = alias });
+        command.Parameters.Add(RowVersion(rowVersion));
         try
         {
             await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);
@@ -114,11 +130,16 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         {
             throw RowTooWide();
         }
+        catch (SqlException ex) when (rowVersion is not null && ex.Number is RevisionMissingError or RevisionChangedError)
+        {
+            throw RevisionChanged();
+        }
+        catch
+        {
+            await RollbackOrphanTransactionAsync().ConfigureAwait(false);
+            throw;
+        }
     }
-
-    /// <inheritdoc />
-    public Task<IReadOnlyList<DatasetViewResult>> GenerateRegistryViewAsync(string registryCode, CancellationToken ct)
-        => GenerateViewsAsync("rpt.usp_GenerateRegistryViews", new SqlParameter("@RegistryCode", SqlDbType.NVarChar, 100) { Value = registryCode }, ct);
 
     /// <inheritdoc />
     public async Task<DatasetArchiveResult> ArchiveAsync(int datasetId, CancellationToken ct)
@@ -158,12 +179,14 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         var exists = false;
         var oneRowAYear = false;
         var monthRowsSplit = false;
+        var nameShared = false;
         string? monthColumnsLeft = null, monthNamesOther = null;
         if (await reader.ReadAsync(ct).ConfigureAwait(false))
         {
             viewName = reader.GetString(0);
             exists = reader.GetBoolean(1);
-            oneRowAYear = reader.FieldCount > 2 && reader.GetBoolean(2);
+            nameShared = reader.FieldCount == 3 && reader.GetBoolean(2);   // the third column of a join
+            oneRowAYear = reader.FieldCount > 3 && reader.GetBoolean(2);
             monthRowsSplit = reader.FieldCount > 3 && reader.GetBoolean(3);
             monthColumnsLeft = reader.FieldCount > 4 ? reader.GetValue(4) as string : null;
             monthNamesOther = reader.FieldCount > 5 ? reader.GetValue(5) as string : null;
@@ -200,6 +223,7 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         {
             OneRowAYear = oneRowAYear,
             MonthRowsSplit = monthRowsSplit,
+            NameShared = nameShared,
             MonthColumnsLeft = monthColumnsLeft,
             MonthNamesOther = monthNamesOther,
         };
@@ -207,7 +231,7 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
 
     /// <inheritdoc />
     public async Task<DatasetPreview> PreviewAsync(
-        int revisionId, int projectId, int? periodFrom, int? periodTo, int? sourceOrdinal, int top, CancellationToken ct)
+        int revisionId, byte[]? rowVersion, int projectId, int? periodFrom, int? periodTo, int? sourceOrdinal, int top, CancellationToken ct)
     {
         await using var command = await CreateAsync("rpt.usp_PreviewDataset", ct).ConfigureAwait(false);
         command.Parameters.Add(new SqlParameter("@RevisionId", SqlDbType.Int) { Value = revisionId });
@@ -216,6 +240,7 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         command.Parameters.Add(new SqlParameter("@PeriodTo", SqlDbType.Int) { Value = (object?)periodTo ?? DBNull.Value });
         command.Parameters.Add(new SqlParameter("@SourceOrdinal", SqlDbType.Int) { Value = (object?)sourceOrdinal ?? DBNull.Value });
         command.Parameters.Add(new SqlParameter("@Top", SqlDbType.Int) { Value = top });
+        command.Parameters.Add(RowVersion(rowVersion));
 
         try
         {
@@ -248,6 +273,15 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
         {
             throw RowTooWide();
         }
+        catch (SqlException ex) when (rowVersion is not null && ex.Number is RevisionMissingError or RevisionChangedError)
+        {
+            throw RevisionChanged();
+        }
+        catch
+        {
+            await RollbackOrphanTransactionAsync().ConfigureAwait(false);
+            throw;
+        }
     }
 
     /// <summary>The columns a preview is ordered by, as <c>rpt.usp_PreviewDataset</c> chooses its rows.</summary>
@@ -262,8 +296,24 @@ public sealed class ReportDatasetViewGenerator(EcrDbContext db) : IReportDataset
             ordered = ordered is null ? rows.OrderBy(row => row[at]) : ordered.ThenBy(row => row[at]);
         }
 
+        // Rows that start from a permit have no month and no document; the entry is their key.
+        var (period, id) = (Array.IndexOf(names, "_PeriodKey"), Array.IndexOf(names, "_RowId"));
+        if (period >= 0 && id >= 0)
+        {
+            ordered = ordered?.ThenBy(row => row[period] is null ? row[id] : null);
+        }
+
         return ordered is null ? rows : [.. ordered];
     }
+
+    private static SqlParameter RowVersion(byte[]? rowVersion)
+        => new("@RowVersion", SqlDbType.Binary, 8) { Value = (object?)rowVersion ?? DBNull.Value };
+
+    /// <summary>The revision that was read and allowed is not there any more: another version of it, or none.</summary>
+    private static ConcurrencyConflictException RevisionChanged() => new(
+        ErrorCodes.ReportDatasetConflict,
+        "The revision of the report dataset was changed after it was read.",
+        new Dictionary<string, object?> { ["messageKey"] = "err.ECR-RDS-0409.draftChanged" });
 
     /// <summary>Текст процедури — про обʼєкти бази (імʼя вʼюхи, колонки), даних у ньому немає: віддаємо як причину.</summary>
     private static BusinessRuleException CannotBuild(SqlException ex) => new(

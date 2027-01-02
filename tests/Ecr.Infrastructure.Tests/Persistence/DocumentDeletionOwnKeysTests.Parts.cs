@@ -43,6 +43,7 @@ public sealed partial class DocumentDeletionOwnKeysTests
                 SELECT CONCAT(OBJECT_NAME(CAST(resource_associated_entity_id AS int)), N' ', request_mode) AS Value
                 FROM   sys.dm_tran_locks
                 WHERE  request_session_id = @@SPID AND resource_database_id = DB_ID() AND resource_type = N'OBJECT'
+                  AND  resource_subtype = N'' -- not UPDSTATS and the like: they lock a part of the metadata, not the rows
                 """).ToListAsync();
             string[] tables = [.. Watched, "RowWindowValue", "WaitingCellValue"];
             Assert.All(tables, t => Assert.Contains(locks, l => l.StartsWith(t + " ", StringComparison.Ordinal)));

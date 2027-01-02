@@ -5,7 +5,7 @@ import { MantineProvider } from '@mantine/core';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { MemoryRouter } from 'react-router-dom';
 import type { DocumentTableDto } from '@/api/types';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { Catalog, catalogText } from '@/test/__tests__/a11yFixtures';
 import { testTheme } from '@/test/render';
 import { DiscussionPollMs } from '../api';
 import { TableChatPanel } from '../TableChatPanel';
@@ -18,10 +18,7 @@ import { FakeChatServer, message } from './fakeChatServer';
  */
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 vi.mock('@/shared/session/useSession', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/session/useSession')>()),

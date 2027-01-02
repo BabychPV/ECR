@@ -119,7 +119,8 @@ describe('gridColumns — стан періоду місячної колонк�
   it('колонка без позначки (чернетка чи не місячна) — заголовок той самий, що й був', () => {
     const columns = columnsWith(new Map([['JAN', 'Submitted']]), [column({ code: 'TOTAL', header: 'Total' })]);
 
-    expect(header(columns, 'TOTAL')).toBeNull();
+    expect(find(header(columns, 'TOTAL') as Node, 'ecr-header-month-status')).toBeNull();
+    expect(textOf(header(columns, 'TOTAL') as Node)).toBe('Total');
     expect(String(columns.find((c) => c.prop === 'TOTAL')?.name)).toBe('Total');
   });
 });

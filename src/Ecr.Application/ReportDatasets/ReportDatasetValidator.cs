@@ -211,7 +211,19 @@ public static class ReportDatasetValidator
             var source = draft.Sources[i];
 
             var isCalc = source.Shape == ReportDatasetSourceShape.CalcSubject;
-            if (isCalc)
+            if (ReportDatasetBaseRules.IsBase(source))
+            {
+                if (!ReportDatasetBaseRules.Check(source, ordinal, result))
+                {
+                    continue;
+                }
+            }
+            else if (ReportDatasetBaseRules.NotStorable(source, ordinal) is { } mixed)
+            {
+                result.Add(mixed);
+                continue;
+            }
+            else if (isCalc)
             {
                 if (!CheckCalcSubject(source, ordinal, calcSubjects, shadows, result))
                 {
@@ -257,6 +269,15 @@ public static class ReportDatasetValidator
                     ordinal,
                     parameters: P(("view", schema.ViewName), ("subject", source.CalcSubjectCode ?? string.Empty))));
                 schema = null;
+            }
+            else if (schema is { Exists: false } && source.Shape == ReportDatasetSourceShape.Permit)
+            {
+                result.Add(ReportDatasetBaseRules.BaseMissing(source, ordinal));
+                schema = null;
+            }
+            else if (schema is { NameShared: true } && ReportDatasetBaseRules.IsBase(source))
+            {
+                result.Add(ReportDatasetBaseRules.ViewShared(source.Base?.PermitType, ordinal));
             }
             else if (schema is { Exists: false })
             {
@@ -514,7 +535,8 @@ public static class ReportDatasetValidator
         var isCalc = source.Shape == ReportDatasetSourceShape.CalcSubject;
         var headerUsed = mapped.Contains(DatasetJoinSpec.HeaderAlias)
             || joins.Any(j => (j.Keys ?? []).Any(k => string.Equals(k.From, DatasetJoinSpec.HeaderAlias, StringComparison.Ordinal)));
-        if (!isCalc)
+        var isBase = ReportDatasetBaseRules.IsBase(source);
+        if (!isCalc && !isBase)
         {
             known[DatasetJoinSpec.HeaderAlias] = Columns(DatasetJoinSpec.HeaderAlias, headerUsed);
         }
@@ -552,6 +574,13 @@ public static class ReportDatasetValidator
                 continue;
             }
 
+            if (isBase && (join.Kind == ReportDatasetJoinKind.TemplateTable || (join.Keys ?? []).Any(k => k.AsOf is not null)))
+            {
+                known[join.Alias] = null;
+                result.Add(ReportDatasetBaseRules.JoinNeedsDocument(ordinal, join.Alias));
+                continue;
+            }
+
             if (isCalc && join.Kind == ReportDatasetJoinKind.TemplateTable)
             {
                 known[join.Alias] = null;
@@ -584,6 +613,12 @@ public static class ReportDatasetValidator
 
             var columns = Columns(join.Alias, required: true);
             known[join.Alias] = columns;
+            if (joinSchemas is not null && joinSchemas.TryGetValue((ordinal, join.Alias), out var joined) && joined.NameShared)
+            {
+                // F421: a dataset that already works this way goes on being published, so there it is only a warning.
+                var shared = ReportDatasetBaseRules.ViewShared(join.Target!.PermitType, ordinal);
+                result.Add(isBase ? shared : shared with { Level = DatasetDiagnosticLevel.Warning });
+            }
 
             if (join.Keys is null || join.Keys.Count == 0)
             {
@@ -629,7 +664,7 @@ public static class ReportDatasetValidator
                 }
 
                 if (string.IsNullOrWhiteSpace(key.Source) || string.IsNullOrWhiteSpace(key.Target) || (key.From is not null && !fromHeader)
-                    || (fromHeader && isCalc))
+                    || (fromHeader && (isCalc || isBase)))
                 {
                     result.Add(Error(
                         "rds.check.joinKey",
@@ -713,7 +748,11 @@ public static class ReportDatasetValidator
                 return schema.Columns.ToDictionary(c => c.Name, StringComparer.OrdinalIgnoreCase);
             }
 
-            if (required)
+            if (required && (isBase || schema.ViewName.Length == 0))   // no name: not known to this reader
+            {
+                result.Add(ReportDatasetBaseRules.JoinTargetMissing(ordinal, alias));
+            }
+            else if (required)
             {
                 result.Add(Error(
                     "rds.check.joinViewMissing",
@@ -838,6 +877,12 @@ public static class ReportDatasetValidator
             }
 
             var prev = sources[prevOrdinal - 1];
+            if (ReportDatasetBaseRules.IsBase(prev) || ReportDatasetBaseRules.IsBase(next))
+            {
+                result.Add(ReportDatasetBaseRules.CannotSucceed(i + 1, prevOrdinal));
+                continue;
+            }
+
             if (prev.ToYearMonth is null || next.FromYearMonth is null)
             {
                 result.Add(Error(

@@ -6,7 +6,7 @@ import { apiFetch } from '@/api/client';
 import { PermitPage } from '@/pages/admin/PermitPage';
 import * as rowsApi from '@/features/registries/rows/api';
 import type { RegistryBatchResult } from '@/features/registries/rows/api';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { catalogText } from '@/test/__tests__/a11yFixtures';
 import { settle } from '@/test/closedDialogProbe';
 import { TestProviders } from '@/test/render';
 import * as permitsApi from '../../api/permitsApi';
@@ -30,10 +30,7 @@ import { permit, permitType, PlacesRegistry, rowsFor } from './permitFixtures';
 vi.mock('@/features/common/usePendingLoading', () => ({ usePendingLoading: () => false }));
 vi.mock('@/shared/i18n', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/shared/i18n')>()),
-  t: (key: string, params?: Record<string, string | number>) =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    ),
+  t: (key: string, params?: Record<string, string | number>) => catalogText(key, params),
 }));
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),

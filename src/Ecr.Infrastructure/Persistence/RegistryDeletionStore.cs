@@ -159,9 +159,11 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
                 IF @r < 0 THROW 51000, N'Registry deletion lock timeout.', 1;
                 """, ct).ConfigureAwait(false);
 
-            // Рядок довідника — під UPDLOCK, HOLDLOCK: зміна опису чи паралельне архівування чекають кінця транзакції.
+            // F424: the row itself is locked, by its key. Searched by the code alone it is answered by the index of codes, and only the
+            // entry of that index is locked: a save of a record, which holds the definition by Id, did not wait for the archiving.
             var locked = await db.Database.SqlQuery<int>($"""
-                SELECT d.Id AS Value FROM cfg.RegistryDef AS d WITH (UPDLOCK, HOLDLOCK) WHERE d.Code = {code}
+                SELECT d.Id AS Value FROM cfg.RegistryDef AS d WITH (UPDLOCK, HOLDLOCK, FORCESEEK)
+                 WHERE d.Id = (SELECT x.Id FROM cfg.RegistryDef AS x WHERE x.Code = {code})
                 """).ToListAsync(ct).ConfigureAwait(false);
             if (locked.Count == 0)
             {
@@ -208,9 +210,11 @@ public sealed class RegistryDeletionStore(EcrDbContext db) : IRegistryDeletionSt
     /// <inheritdoc />
     public Task SetArchivedAsync(int registryDefId, bool archived, CancellationToken ct)
     {
+        // F424: the version too. A save that read the registry before and waited for this transaction compares it and is refused.
         var active = !archived;
         return db.RegistryDefs.Where(d => d.Id == registryDefId)
-            .ExecuteUpdateAsync(s => s.SetProperty(d => d.IsActive, active), ct);
+            .ExecuteUpdateAsync(
+                s => s.SetProperty(d => d.IsActive, active).SetProperty(d => d.DefinitionVersion, d => d.DefinitionVersion + 1), ct);
     }
 
     /// <inheritdoc />

@@ -450,7 +450,7 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
     {
         var f = await ArrangeSourceDocumentAsync();
         var first = f.Documents.ProjectId;
-        var second = (await new TestDocumentBuilder(sql.ConnectionString).BuildAsync()).ProjectId;
+        var second = (await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }.BuildAsync()).ProjectId;
         f.Source.Rows = [Row("EF1", 10m)];
         f.Documents.Set(3, 2m);
         f.Documents.SetOther(second, 3, 5m);
@@ -601,7 +601,7 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
     [Trait("Acceptance", "CALC-PI-AC-L")]
     public async Task Зміна_рядків_довідкового_потоку_ставить_залежні_відкриті_періоди()
     {
-        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var builder = new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) };
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         var stream = "RREF_" + tag;
         int subjectId, versionId;
@@ -773,7 +773,7 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
 
     private async Task<Fixture> ArrangeRegistryAsync()
     {
-        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var builder = new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) };
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         await using var db = builder.CreateContext();
 
@@ -820,7 +820,7 @@ public sealed class CalcSubjectRecalcTriggersSqlTests(SqlServerFixture sql)
 
     private async Task<Fixture> ArrangeSourceDocumentAsync()
     {
-        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var builder = new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) };
         var document = await builder.BuildAsync();
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();
         await using var db = builder.CreateContext();

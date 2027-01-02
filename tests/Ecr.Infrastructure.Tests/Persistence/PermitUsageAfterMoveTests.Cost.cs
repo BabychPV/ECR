@@ -36,6 +36,7 @@ public sealed partial class PermitUsageAfterMoveTests
     /// </remarks>
     private const int LooksOfStatement = 3;
     private const int LooksOfQuestion = 10;
+    private const int RecordsOfPage = 80;
     private const int PagesOfDocument = 60;
     private const int FixedPages = 5_000;
 
@@ -228,7 +229,9 @@ public sealed partial class PermitUsageAfterMoveTests
             var history = await HistoryPagesAsync();
             await CrowdAsync(foreign, permit, prefix + "b", 9_000);
             var many = await PagesOfQuestionsAsync(world);
-            var grown = Math.Max(0, await HistoryPagesAsync() - history); // pages of what another test deleted are given back meanwhile
+
+            // The new records may fill pages of deleted ones, and pages are given back meanwhile: then the history looks as if it had not grown.
+            var grown = Math.Max(2 * 9_000 / RecordsOfPage, await HistoryPagesAsync() - history);
 
             output.WriteLine(string.Join(Environment.NewLine, few.Zip(many, (f, m) => $"{f.Name}: {f.Pages} pages, with ten times the foreign rows {m.Pages}")));
             output.WriteLine($"The history has {grown} pages more");
@@ -443,6 +446,8 @@ public sealed partial class PermitUsageAfterMoveTests
             Assert.Equal(documents, DocumentsOf((await new PermitStore(db).FindPlacesAsync([w.Before, w.After, .. w.Unused], projects, none)).Places, w.Before)));
         yield return ("places of a type", 9, async db =>
             Assert.Equal(documents, DocumentsOf((await new PermitStore(db).FindTypePlacesAsync([w.RegistryId], projects, none)).Places, w.RegistryId)));
+        yield return ("references of permits", 10, async db =>
+            Assert.NotEqual(0, (await new RegistryStore(db).CountReferencesByEntryAsync([w.Before, w.After, .. w.Unused], none))[w.Before].Cells));
         yield return ("documents of an entry", 4, async db =>
             Assert.Equal(documents, (await new RegistryStore(db).FindEntryDocumentsAsync(w.Before, projects, 50, none)).Total));
         yield return ("parts of a row", 1, async db =>

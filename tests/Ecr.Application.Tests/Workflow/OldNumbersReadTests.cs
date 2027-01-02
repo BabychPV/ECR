@@ -79,6 +79,21 @@ public sealed class OldNumbersReadTests
         Assert.Empty(await BehindAsync(_a.Sheet)); // Its own submission calculates it.
     }
 
+    /// <summary>The number of A was kept for an approved later month: no recalculation renews it, so it holds none of its readers.</summary>
+    /// <param name="kept">Otherwise the table was not calculated since the registry changed.</param>
+    /// <param name="behind">The month has to be calculated first.</param>
+    [Theory]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [Trait("Requirement", "F419")]
+    public async Task A_number_kept_for_an_approved_month_holds_no_reader(bool kept, bool behind)
+    {
+        Reads(_b, _a, Cell);
+        _months[March] = Since(new ChangedFormulaRegistry("R1", _a.Table, IsKept: kept));
+
+        Assert.Equal(behind ? [March] : [], await BehindAsync(_b.Sheet));
+    }
+
     /// <summary>
     /// The change of the header marks the month, not a sheet: only what reads the header is old, and what reads that, step by step. Sheet D reads
     /// a number of C that has nothing to do with the header.

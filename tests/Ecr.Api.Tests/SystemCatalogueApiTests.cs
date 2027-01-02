@@ -91,16 +91,15 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
         // What a script gets inserted compiles today, for every kind that says yes; a permit gives the code of its registry instead.
         var uses = described.Select(d => d.GetProperty("item").GetProperty("script")).ToList();
         Assert.Equal(
-            ["yes", "yes", "notYet", "notYet", "yes", "yes", "yes", "yes", "notYet"], uses.Select(u => u.GetProperty("state").GetString()));
+            ["yes", "yes", "notYet", "notYet", "yes", "yes", "yes", "notYet", "notYet"], uses.Select(u => u.GetProperty("state").GetString()));
         foreach (var use in uses.Where(u => u.GetProperty("state").GetString() == "yes"))
         {
-            var insert = use.GetProperty("insert").GetString()!;
-            var script = insert.StartsWith("rows ", StringComparison.Ordinal) ? $"{insert}\noutput Y: kg = 1;" : $"rows from T1;\nvar a = {insert};\noutput Y: kg = a;";
-            var compiled = ScriptCompiler.Compile(script, new ScriptCompileOptions(NumericMode.Strict, IsLibrary: false));
-            Assert.True(compiled.IsSuccess, $"{script}: {string.Join("; ", compiled.Diagnostics)}");
+            Compiles(use.GetProperty("insert").GetString()!);
         }
 
         Assert.All(uses, u => Assert.Equal(u.GetProperty("state").GetString() == "yes", u.GetProperty("reason").ValueKind == JsonValueKind.Null));
+        // The last day of the period starts at midnight there, so the events of that day would be missed.
+        Assert.Equal("eventEnd", uses[7].GetProperty("reason").GetString());
         Assert.All(described.Skip(1).Take(6), d => Assert.False(string.IsNullOrEmpty(d.GetProperty("item").GetProperty("registryCode").GetString())));
         Assert.Equal(
             ["yes", "join", "join", "join", "join", "join", "join", "yes", "notYet"],
@@ -149,13 +148,16 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
                 db.RegistryFieldDefs.Add(measured);
             }
 
-            var source = await db.CalcSubjects.Where(s => s.Code == "PI" + _tag).Select(s => s.DataSourceId).SingleAsync().ConfigureAwait(true);
+            var source = await db.CalcSubjects.Where(s => s.Code == "PI" + _tag).Select(s => new { s.DataSourceId, s.MethodologyId }).SingleAsync().ConfigureAwait(true);
             foreach (var grain in new[] { CalcSubjectGrain.Day, CalcSubjectGrain.Month })
             {
-                var subject = new CalcSubject($"PI{_tag}{grain}", "Rows", source, "SELECT 1", "EventNo;Part", null, null, grain);
+                var subject = new CalcSubject($"PI{_tag}{grain}", "Rows", source.DataSourceId, "SELECT 1", "EventNo;Part", null, source.MethodologyId, grain);
                 db.CalcSubjects.Add(subject);
                 await db.SaveChangesAsync().ConfigureAwait(true);
-                db.CalcSubjectViewColumns.Add(new CalcSubjectViewColumn(subject.Id, 1, CalcSubjectViewColumnKind.Input, "Part", "PART", "Text", true));
+                db.CalcSubjectViewColumns.AddRange(
+                    new CalcSubjectViewColumn(subject.Id, 1, CalcSubjectViewColumnKind.Input, "Part", "PART", "Number", true),
+                    new CalcSubjectViewColumn(subject.Id, 2, CalcSubjectViewColumnKind.Input, "Remark", "REMARK", "Text", true),
+                    new CalcSubjectViewColumn(subject.Id, 3, CalcSubjectViewColumnKind.Input, "Flow", "FLOW", "Number", true));
                 days.Add($"pi/{subject.Code}");
             }
 
@@ -180,7 +182,17 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
             Assert.Equal((true, unitCode), (field.GetProperty("isKey").GetBoolean(), field.GetProperty("unitCode").GetString()));
         }
 
-        Assert.All(described.Skip(5).Take(2), d => Assert.True(Assert.Single(d.GetProperty("fields").EnumerateArray()).GetProperty("isKey").GetBoolean()));
+        foreach (var d in described.Skip(5).Take(2))
+        {
+            Assert.Equal([true, false, false], d.GetProperty("fields").EnumerateArray().Select(f => f.GetProperty("isKey").GetBoolean()));
+
+            // The example reads a number that is no key, and says that without keys it is the newest row of any object.
+            var use = d.GetProperty("item").GetProperty("script");
+            Assert.Equal(("yes", "newestOfAnyKey"), (use.GetProperty("state").GetString(), use.GetProperty("reason").GetString()));
+            Assert.Contains("\"Flow\"", use.GetProperty("insert").GetString(), StringComparison.Ordinal);
+            Compiles(use.GetProperty("insert").GetString()!);
+        }
+
         Assert.Equal([false, true], described.Skip(7).Select(d => d.GetProperty("fields")[0].GetProperty("perSubstance").GetBoolean()));
         Assert.All(described.Skip(7), d => Assert.Equal(unitCode, d.GetProperty("fields")[0].GetProperty("unitCode").GetString()));
     }
@@ -323,6 +335,13 @@ public sealed class SystemCatalogueApiTests(SqlServerFixture sql, ITestOutputHel
         var text = await refused.Content.ReadAsStringAsync().ConfigureAwait(true);
         Assert.Equal(HttpStatusCode.UnprocessableEntity, refused.StatusCode);
         Assert.Contains("50", text, StringComparison.Ordinal);
+    }
+
+    private static void Compiles(string insert)
+    {
+        var script = insert.StartsWith("rows ", StringComparison.Ordinal) ? $"{insert}\noutput Y: kg = 1;" : $"rows from T1;\nvar a = {insert};\noutput Y: kg = a;";
+        var compiled = ScriptCompiler.Compile(script, new ScriptCompileOptions(NumericMode.Strict, IsLibrary: false));
+        Assert.True(compiled.IsSuccess, $"{script}: {string.Join("; ", compiled.Diagnostics)}");
     }
 
     private static bool IsDetail(string command)

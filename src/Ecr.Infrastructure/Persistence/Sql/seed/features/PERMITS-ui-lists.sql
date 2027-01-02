@@ -160,7 +160,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'permits.lists.kindShort.permit', N'en', N'Permit table', 1),
     (N'permits.lists.values.one', N'en', N'1 value', 1),
     (N'permits.lists.values.other', N'en', N'{count} values', 1),
-    (N'permits.lists.values.nodes', N'en', N'{count} nodes', 1),
+    (N'permits.lists.values.nodes', N'en', N'{count} {count|node|nodes}', 1),
     (N'permits.lists.values.previewMore', N'en', N'+{count} more', 1),
     (N'permits.lists.used.more', N'en', N'+{count} more', 1),
     (N'permits.lists.col.list', N'en', N'List', 1),

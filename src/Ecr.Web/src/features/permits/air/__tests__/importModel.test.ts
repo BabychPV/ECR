@@ -53,13 +53,15 @@ describe('buildOptions', () => {
         [resolutionKey(missing[1]!)]: { choice: 'skip', createUnder: '' },
       },
     };
-    const options = buildOptions(draft, { missing, ownerKeys: ['7', '9'], fingerprint: 'fp-1' });
+    const options = buildOptions(draft, { missing, ownerKeys: ['7', '9'], fingerprint: 'fp-1', baseVersion: 'bv-1' });
     expect(options.resolutions).toEqual([
       { kind: 'nae', code: '3544', action: 'create', createUnder: '3' },
       { kind: 'nae', code: '3545', action: 'skip' },
     ]);
     expect(options.confirmedOtherOwners).toEqual(['7', '9']);
     expect(options.expectedFingerprint).toBe('fp-1');
+    expect(options.baseVersion).toBe('bv-1');
+    expect(buildOptions(base, { baseVersion: null })).not.toHaveProperty('baseVersion');
     expect(buildOptions(base).confirmedOtherOwners).toBeUndefined();
   });
 });

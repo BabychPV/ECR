@@ -76,7 +76,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'projects.general.recipientsEdit', N'en', N'Edit rollover recipients…', 1),
     (N'projects.general.rolloverDefault', N'en', N'Rollover system default', 1),
     (N'projects.general.rolloverDefaultValue', N'en', N'Switch, days, reminder and default recipients', 1),
-    (N'projects.general.windowSystem', N'en', N'System: {days} days', 1),
+    (N'projects.general.windowSystem', N'en', N'System: {days} {days|day|days}', 1),
     (N'projects.general.archive', N'en', N'Archive settings', 1),
     (N'projects.general.archiveValue', N'en', N'Auto-marking and nightly transfer', 1)
        ) AS v ([Key], Lang, Val, Scope)

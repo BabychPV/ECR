@@ -378,7 +378,7 @@ public sealed class OldNumbersRead(
         }
 
         var states = _known = _months.Where(m => freshness.GetValueOrDefault(m) is not null).ToDictionary(m => m, m => WithWholeApproval(freshness[m]));
-        var suspects = states.Where(m => m.Value.FormulaRegistries.Count > 0 || m.Value.RegistriesBeforeSheetRun.Count > 0 || m.Value.LostFormulaTables.Count > 0
+        var suspects = states.Where(m => m.Value.FormulaRegistries.Any(r => !r.IsKept) || m.Value.RegistriesBeforeSheetRun.Count > 0 || m.Value.LostFormulaTables.Count > 0
                                             || (m.Value.HeaderChangedAt is not null && _readHeader.Count > 0) || m.Value.RenamedSheetTables.Count > 0)
             .Select(m => m.Key).ToHashSet();
         if (suspects.Count == 0)
@@ -395,7 +395,7 @@ public sealed class OldNumbersRead(
 
         // One question for all months: with several registries a table may count as behind for one that it has not seen in another month only. Its own
         // recalculation takes that away.
-        _codes = [.. suspects.SelectMany(m => states[m].FormulaRegistries.Select(r => r.Code).Concat(states[m].RegistriesBeforeSheetRun))
+        _codes = [.. suspects.SelectMany(m => states[m].FormulaRegistries.Where(r => !r.IsKept).Select(r => r.Code).Concat(states[m].RegistriesBeforeSheetRun))
             .Distinct(StringComparer.Ordinal).Order(StringComparer.Ordinal)];
         var reading = _codes.Length == 0
             ? new Dictionary<int, DateTime>()
@@ -543,7 +543,8 @@ public sealed class OldNumbersRead(
             tables.Add((null, null));
         }
 
-        foreach (var left in month.FormulaRegistries)
+        // A number kept for an approved month is no old number of this month: nobody could renew it (owner: a kept number is a warning).
+        foreach (var left in month.FormulaRegistries.Where(r => !r.IsKept))
         {
             if (left.TableDefId is { } table && sheetOfTable.ContainsKey(table))
             {

@@ -12,7 +12,7 @@ GO
 INSERT INTO #UiEn ([Key], Lang, Val, Scope)
 SELECT v.[Key], v.Lang, v.Val, v.Scope
   FROM (VALUES
-    (N'jobs.foundInLoaded', N'en', N'{found} of the {count} loaded jobs match', 1),
+    (N'jobs.foundInLoaded', N'en', N'{found} of the {count} loaded {count|job|jobs} {found|matches|match}', 1),
     (N'err.ECR-REQ-0422.jobCursor', N'en', N'Could not tell where to continue the job list from. Reload the page.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);

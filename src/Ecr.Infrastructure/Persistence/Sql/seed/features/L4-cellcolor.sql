@@ -61,7 +61,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'grid.cellColor.scope.row', N'en', N'Colour: whole row', 1),
     (N'grid.cellColor.scope.column', N'en', N'Colour: whole column', 1),
     (N'grid.cellColor.scope.table', N'en', N'Colour: whole table', 1),
-    (N'grid.cellColor.partial', N'en', N'{count} cells were not changed (reason: {reasons}); the rest were coloured.', 1)
+    (N'grid.cellColor.partial', N'en', N'{count} {count|cell|cells} {count|was|were} not changed (reason: {reasons}); the rest were coloured.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO

@@ -154,6 +154,7 @@ public static class RowLockRules
 
             // ✎ P-1129-ACCESS: режим власника — гранти ролі лише у власному документі.
             DocumentOwnerUserId = target.OwnerUserId,
+            DocumentId = null, // a lock is set by the owner of the document or by a person with the right to lock
         });
 
         return target.OwnerUserId != profile.UserId || level < GrantLevel.Write
@@ -260,9 +261,9 @@ public static class RowLockRules
     /// <summary>Чи бачить профіль таблицю (межа читання аркуша/таблиці, D-214).</summary>
     /// <remarks>✎ P-1129-ACCESS: <paramref name="documentOwnerUserId"/> — власник документа (режим власника).</remarks>
     internal static bool CanReadTable(
-        AccessProfile profile, int projectId, SheetDef sheet, TableDef table, int periodKey, int documentOwnerUserId)
+        AccessProfile profile, int projectId, SheetDef sheet, TableDef table, int periodKey, int documentOwnerUserId, long documentId)
         => EditRules.CanReadIn(
-            profile, projectId, sheet.Id, sheet.Code, table.Id, 0, new PeriodKey(periodKey), GrantLevel.None, documentOwnerUserId);
+            profile, projectId, sheet.Id, sheet.Code, table.Id, 0, new PeriodKey(periodKey), GrantLevel.None, documentOwnerUserId, documentId);
 }
 
 /// <summary>✎ B75: <c>GET /documents/{id}/row-locks?periodKey=</c> — незняті й не прострочені блокування.</summary>
@@ -309,7 +310,7 @@ public sealed class GetRowLocksHandler(
             if (!readable.TryGetValue(tableKey, out var canRead))
             {
                 canRead = RowLockRules.FindTable(snapshot, record.SheetCode, record.TableCode) is { } found
-                          && RowLockRules.CanReadTable(profile, target.ProjectId, found.Sheet, found.Table, key.Value, target.OwnerUserId);
+                          && RowLockRules.CanReadTable(profile, target.ProjectId, found.Sheet, found.Table, key.Value, target.OwnerUserId, documentId);
                 readable[tableKey] = canRead;
             }
 
@@ -395,7 +396,7 @@ public sealed class CreateRowLocksHandler(
 
         var snapshot = await metadata.GetAsync(target.TemplateVersionId, ct).ConfigureAwait(false);
         if (RowLockRules.FindTable(snapshot, request.SheetCode, request.TableCode) is not { } found
-            || !RowLockRules.CanReadTable(profile, target.ProjectId, found.Sheet, found.Table, key.Value, target.OwnerUserId)
+            || !RowLockRules.CanReadTable(profile, target.ProjectId, found.Sheet, found.Table, key.Value, target.OwnerUserId, documentId)
             || (request.SheetCopyId is { } copy
                 && !await documents.HasSheetCopyAsync(documentId, found.Sheet.Id, copy, ct).ConfigureAwait(false)))
         {
@@ -437,7 +438,7 @@ public sealed class CreateRowLocksHandler(
         }
 
         var created = new List<RowLock>(rowKeys.Count);
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, profile, documentId, async innerCt =>
         {
             created.Clear();
 
@@ -553,7 +554,7 @@ public sealed class RowLockCapability(IRowLockStore store, IMetadataCache metada
             foreach (var table in sheet.Tables)
             {
                 if (!table.IsDeleted
-                    && RowLockRules.CanReadTable(profile, target.ProjectId, sheet, table, periodKey, target.OwnerUserId)
+                    && RowLockRules.CanReadTable(profile, target.ProjectId, sheet, table, periodKey, target.OwnerUserId, documentId)
                     && RowLockRules.LockDenial(profile, target, sheet, table, periodKey) == EditDenyReason.None)
                 {
                     return true;
@@ -584,7 +585,7 @@ public sealed class ReleaseRowLockHandler(
         await DocumentVisibility.RequireVisibleAsync(access, profile, documentId, ct).ConfigureAwait(false);
 
         var now = clock.UtcNow;
-        await uow.ExecuteInTransactionAsync(async innerCt =>
+        await uow.WriteDocumentAsync(access, profile, documentId, async innerCt =>
         {
             await store.LockDocumentAsync(documentId, innerCt).ConfigureAwait(false);
 

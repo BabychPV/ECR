@@ -6,6 +6,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { act } from '@testing-library/react';
 import { mantineProviderProps } from '@/shared/theme/provider';
 import { readSeedEnCatalog } from '@/test/seedSql';
+import { withForms } from '@/shared/i18n';
 import { yearFixtureFor } from '@/features/calcResults/__tests__/fixture';
 
 /**
@@ -235,6 +236,16 @@ function seededStrings(): Record<string, string> {
 }
 
 export const Catalog = seededStrings();
+
+/**
+ * The text of the catalogue as `t()` puts it together, for a test that replaces `t()`: the word beside a number has its forms in the text
+ * (F412), and a copy of the replacement in a test showed them raw.
+ */
+export function catalogText(key: string, params: Record<string, string | number> = {}): string {
+  return withForms(Catalog[key] ?? `⟦${key}⟧`, params, 'en').replace(/\{(\w+)\}/g, (match, name: string) =>
+    name in params ? String(params[name]) : match,
+  );
+}
 
 /** Профіль `/me` для сканування — ПОВНИЙ каталог прав, а не порожній масив. */
 export const FullAccessPermissions: readonly string[] = [

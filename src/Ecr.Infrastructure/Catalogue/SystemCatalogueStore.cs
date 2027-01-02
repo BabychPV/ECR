@@ -303,7 +303,9 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
                          {
                              s.Id, s.Code, s.Name, s.Grain, s.RowKeyColumns, s.MethodologyId,
                              FirstInput = db.CalcSubjectViewColumns
-                                 .Where(v => v.CalcSubjectId == s.Id && v.Kind == CalcSubjectViewColumnKind.Input && v.IsVisible)
+                                 .Where(v => v.CalcSubjectId == s.Id && v.Kind == CalcSubjectViewColumnKind.Input && v.IsVisible
+                                             && v.DataType != CalcSubjectValueTypes.Text
+                                             && !(";" + s.RowKeyColumns.Replace("; ", ";").Replace(" ;", ";") + ";").Contains(";" + v.SourceName + ";"))
                                  .OrderBy(v => v.Ordinal).Select(v => v.SourceName).FirstOrDefault(),
                              Others = db.CalcSubjectMethodologyRules.Any(r => r.CalcSubjectId == s.Id && r.MethodologyId != s.MethodologyId),
                          })).ConfigureAwait(false))
@@ -312,8 +314,9 @@ public sealed class SystemCatalogueStore(EcrDbContext db, IUnitCatalog units, Sy
             Add($"pi/{c.Code}", CatalogueKinds.Pi, c.Code, new CatalogueNames(c.Name, c.Name, c.Name), null,
                 c.Grain switch { CalcSubjectGrain.Event => CatalogueGrains.PiEvent, CalcSubjectGrain.Day => CatalogueGrains.PiDay, _ => CatalogueGrains.PiMonth },
                 CatalogueTimes.Month, c.Id, null,
-                c.FirstInput is { } input && input.IndexOfAny(['"', '\\']) < 0
-                    ? Yes($"STREAMVALUE(\"{c.Code}\", \"{input}\", period.End)")
+                c.Grain == CalcSubjectGrain.Event ? NotYet(CatalogueUseReasons.EventEnd)
+                    : c.FirstInput is { } input && input.IndexOfAny(['"', '\\']) < 0
+                    ? new CatalogueUseDto(CatalogueUses.Yes, $"STREAMVALUE(\"{c.Code}\", \"{input}\", period.End)", CatalogueUseReasons.NewestOfAnyKey)
                     : NotYet(CatalogueUseReasons.NoInput),
                 Yes(null));
         }

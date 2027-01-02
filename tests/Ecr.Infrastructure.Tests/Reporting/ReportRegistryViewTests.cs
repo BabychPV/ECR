@@ -78,22 +78,32 @@ public sealed class ReportRegistryViewTests : IAsyncLifetime
         Assert.Equal(["Title:nvarchar", "Area:decimal"], await ColumnsAsync("reg_SITES_REGA", "Title", "Area"));
     }
 
-    /// <summary>Набір приєднує реєстр, знаючи лише його код: вʼюха будується за кодом; невідомий код не будує нічого.</summary>
+    /// <summary>F421: a look at the columns of a registry without a view leaves none; the view made by the code later has the same columns.</summary>
     [Fact]
-    public async Task Вʼюха_реєстру_будується_за_кодом_а_невідомий_код_нічого_не_будує()
+    public async Task Колонки_реєстру_без_вʼюхи_відомі_а_вʼюхи_огляд_не_лишає()
     {
         await SeedPermitTypeAsync("REGC");
         await using var db = _sql.CreateContext();
         var generator = new ReportDatasetViewGenerator(db);
 
-        Assert.Empty(await generator.GenerateRegistryViewAsync("NO_SUCH_REGISTRY", default));
-        Assert.False((await generator.DescribeJoinAsync(Domain.Entities.ReportDatasets.ReportDatasetJoinKind.Registry, "SITES_REGC", null, default)).Exists);
+        var before = await generator.DescribeJoinAsync(Domain.Entities.ReportDatasets.ReportDatasetJoinKind.Registry, "SITES_REGC", null, default);
+        Assert.Equal(("reg_SITES_REGC", true), (before.ViewName, before.Exists));
+        Assert.Null(await ScalarAsync("SELECT OBJECT_ID(N'rpt.reg_SITES_REGC')"));
+        Assert.False((await generator.DescribeJoinAsync(Domain.Entities.ReportDatasets.ReportDatasetJoinKind.Registry, "NO_SUCH_REGISTRY", null, default)).Exists);
 
-        var created = Assert.Single(await generator.GenerateRegistryViewAsync("SITES_REGC", default));
-        Assert.Equal(("reg_SITES_REGC", "Created"), (created.ViewName, created.Action));
+        // A name that is taken: the look says why the registry cannot be joined and leaves no transaction behind.
+        await ExecuteAsync("CREATE TABLE rpt.reg_SITES_REGC (Id int);");
+        var told = await Assert.ThrowsAsync<Ecr.Application.Errors.BusinessRuleException>(
+            () => generator.DescribeJoinAsync(Domain.Entities.ReportDatasets.ReportDatasetJoinKind.Registry, "SITES_REGC", null, default));
+        Assert.Contains("the name is taken", (string)told.Details!["reason"]!, StringComparison.Ordinal);
+        Assert.Equal(0, await db.Database.SqlQueryRaw<int>("SELECT @@TRANCOUNT AS Value").SingleAsync());
+        await ExecuteAsync("DROP TABLE rpt.reg_SITES_REGC;");
+
+        await ExecuteAsync("EXEC rpt.usp_GenerateRegistryViews @RegistryCode = N'NO_SUCH_REGISTRY'; EXEC rpt.usp_GenerateRegistryViews @RegistryCode = N'SITES_REGC';");
 
         // Опис приєднання бачить справжню вʼюху: службові колонки й поле реєстру.
         var schema = await generator.DescribeJoinAsync(Domain.Entities.ReportDatasets.ReportDatasetJoinKind.Registry, "SITES_REGC", null, default);
+        Assert.Equal(before.Columns, schema.Columns);
         Assert.True(schema.Exists);
         Assert.Contains(schema.Columns, c => c is { Name: "_EntryId", IsService: true });
         Assert.Contains(schema.Columns, c => c is { Name: "Title", IsService: false });

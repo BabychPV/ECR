@@ -188,7 +188,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'inspector.issues.pending', N'en', N'Edited — re-checking…', 1),
     (N'inspector.issues.ruleCode', N'en', N'Rule: {code}', 1),
     (N'inspector.issues.errorCode', N'en', N'Error code: {code}', 1),
-    (N'inspector.issues.tables', N'en', N'{count} tables', 1),
+    (N'inspector.issues.tables', N'en', N'{count} {count|table|tables}', 1),
     (N'inspector.issues.lockedTitle', N'en', N'Locked periods (for information)', 1),
     (N'inspector.issues.required.problem', N'en', N'{column} is empty', 1),
     (N'inspector.issues.required.notCalculated', N'en', N'Until it is filled, these rows are not calculated either.', 1),

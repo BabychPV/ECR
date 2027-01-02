@@ -94,7 +94,7 @@ public sealed class ListMyPermitTasksHandler(
         var take = Math.Clamp(limit ?? DefaultLimit, 1, MaxLimit);
         var today = DateOnly.FromDateTime(clock.UtcNow);
         var lastEnd = today.AddDays(DaysAhead);
-        var each = profile.HasDocumentParticipations;
+        var each = profile.HasDocumentsOfOthers;
         int[] registries = [.. all.Select(t => t.HeaderRegistryDefId).Distinct().Order()];
         var state = await StateAsync(registries, ct).ConfigureAwait(false);
         var question = string.Create(

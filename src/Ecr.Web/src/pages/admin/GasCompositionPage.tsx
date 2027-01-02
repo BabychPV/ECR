@@ -16,6 +16,7 @@ import {
   type GasStreamDetail,
   type GasStreamListItem,
 } from '@/features/gasComposition/api';
+import { isChangedMeanwhile, useRereadIfGone, useRereadStream } from '@/features/gasComposition/changedMeanwhile';
 import { rounded, sumNotCheckedText } from '@/features/gasComposition/sumText';
 import { StreamFormModal } from '@/features/gasComposition/StreamFormModal';
 import { formatDateTime } from '@/shared/format';
@@ -127,14 +128,18 @@ export function GasCompositionPage(): JSX.Element {
   const components = useQuery({ queryKey: queryKeys.gasComposition.components(), queryFn: listComponents, staleTime: 60 * 60 * 1000 });
 
   const streams = list.data?.streams;
-  const openId = streams?.find((s) => streamPanelId(s.id) === panel)?.id;
+  const [form, setForm] = useState<GasStreamDetail | 'new' | null>(null);
+  const [typingIn, setTypingIn] = useState<number | undefined>();
+  // F418: a stream someone else deleted leaves the list, but the drawer stays while a form with typed values is open in it.
+  const typed = form !== null && form !== 'new' ? form.id : typingIn;
+  const openId =
+    streams?.find((s) => streamPanelId(s.id) === panel)?.id ?? (typed !== undefined && streamPanelId(typed) === panel ? typed : undefined);
   const detail = useQuery({
     queryKey: queryKeys.gasComposition.stream(openId),
     queryFn: () => getStream(openId ?? 0),
     enabled: openId !== undefined,
   });
 
-  const [form, setForm] = useState<GasStreamDetail | 'new' | null>(null);
   const [deleting, setDeleting] = useState<GasStreamDetail | null>(null);
 
   const applied = async (result: GasChangeResult): Promise<void> => {
@@ -148,8 +153,10 @@ export function GasCompositionPage(): JSX.Element {
     }
   };
 
+  const reread = useRereadStream();
+  const rereadIfGone = useRereadIfGone();
   const remove = useMutation({
-    mutationFn: (id: number) => deleteStream(id),
+    mutationFn: (stream: GasStreamDetail) => deleteStream(stream.id, stream.contentVersion),
     onSuccess: async (result) => {
       // LOW: «Deleted.» without a subject — we name what exactly was deleted.
       const deletedName = deleting?.name ?? '';
@@ -159,7 +166,15 @@ export function GasCompositionPage(): JSX.Element {
       showDone(withRecalculation(deletedName.length > 0 ? t('gasComposition.deletedNamed', { name: deletedName }) : t('gasComposition.deleted'), result));
       if (result.failedYears.length > 0) showWarning(t('gasComposition.recalcFailed', { years: result.failedYears.join(', ') }));
     },
-    onError: showApiError,
+    onError: async (error, stream) => {
+      showApiError(error);
+      const gone = rereadIfGone(error);
+      if (!gone && !isChangedMeanwhile(error)) return;
+      // Deleting is asked again from the values stored now.
+      setDeleting(null);
+      if (gone) return;
+      await reread(stream.id);
+    },
   });
 
   const runImport = useMutation({
@@ -297,7 +312,7 @@ export function GasCompositionPage(): JSX.Element {
           verb={t('common.delete')}
           isPending={remove.isPending}
           onConfirm={() => {
-            if (deleting !== null) remove.mutate(deleting.id);
+            if (deleting !== null) remove.mutate(deleting);
           }}
           onClose={() => setDeleting(null)}
         >
@@ -418,7 +433,7 @@ export function GasCompositionPage(): JSX.Element {
               ) : undefined,
               children: (
                 <Suspense fallback={<Text size="sm" c="dimmed">{t('common.loading')}</Text>}>
-                  <StreamDetailBody stream={open} components={components.data ?? []} sumCheck={sumCheck} onChanged={(result) => void applied(result)} />
+                  <StreamDetailBody stream={open} components={components.data ?? []} sumCheck={sumCheck} onChanged={(result) => void applied(result)} onTyping={setTypingIn} />
                   {streamModals}
                 </Suspense>
               ),

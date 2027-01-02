@@ -40,7 +40,7 @@ public sealed class GetProjectTemplateTimelineHandler(
             .ConfigureAwait(false);
 
         var byParticipation = !profile.SeesDocumentsOf(projectId)
-                              && profile.HasDocumentParticipations
+                              && profile.HasDocumentsOfOthers
                               && await access.ParticipatesInProjectAsync(profile, projectId, ct).ConfigureAwait(false);
         if (!byParticipation)
         {

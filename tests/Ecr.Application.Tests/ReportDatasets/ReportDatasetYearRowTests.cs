@@ -76,7 +76,7 @@ public sealed class ReportDatasetYearRowTests
         store.GetDraftAsync(5, Arg.Any<CancellationToken>())
             .Returns(new ReportDatasetRevisionSpec(5, 50, 1, ReportDatasetRevisionStatus.Draft, Spec(null, null), []));
         var views = Substitute.For<IReportDatasetViewGenerator>();
-        views.PreviewAsync(50, 1, from, to, null, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new DatasetPreview([], []));
+        views.PreviewAsync(50, Arg.Any<byte[]?>(), 1, from, to, null, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new DatasetPreview([], []));
         views.DescribeSourceAsync("LAND", "S", "T", ReportDatasetSourceShape.Wide, Arg.Any<CancellationToken>()).Returns(Schema(oneRowAYear));
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(UserId);
@@ -112,7 +112,7 @@ public sealed class ReportDatasetYearRowTests
         store.ViewRebuildsAsync(Arg.Any<CancellationToken>()).Returns(
             [new ReportViewRebuild(template, since.AddMinutes(5), null), new ReportViewRebuild(template, since, null), new ReportViewRebuild(template, null, since)]);
         var views = Substitute.For<IReportDatasetViewGenerator>();
-        views.PreviewAsync(50, 1, null, null, null, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new DatasetPreview([], []));
+        views.PreviewAsync(50, Arg.Any<byte[]?>(), 1, null, null, null, Arg.Any<int>(), Arg.Any<CancellationToken>()).Returns(new DatasetPreview([], []));
         var user = Substitute.For<ICurrentUser>();
         user.UserId.Returns(UserId);
         var access = Substitute.For<IAccessDecisionService>();

@@ -4,17 +4,14 @@ import userEvent from '@testing-library/user-event';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import { TestProviders } from '@/test/render';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { Catalog, catalogText } from '@/test/__tests__/a11yFixtures';
 import type { ReportDatasetListItem } from '../api';
 import { DatasetLifecycleDialog } from '../DatasetLifecycleDialog';
 import { filterDatasets, lifecycleAction } from '../listModel';
 
 /** Dataset deletion and archive: the button leads to a dialog, the refusal «the view is read by other objects» names them and closes nothing. */
 vi.mock('@/shared/i18n', async (importOriginal) => {
-  const text = (key: string, params?: Record<string, string | number>): string =>
-    (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    );
+  const text = (key: string, params?: Record<string, string | number>): string => catalogText(key, params);
   return {
     ...(await importOriginal<typeof import('@/shared/i18n')>()),
     t: text,

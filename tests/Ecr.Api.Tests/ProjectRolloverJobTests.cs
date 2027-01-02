@@ -101,7 +101,7 @@ public sealed class ProjectRolloverJobTests(SqlServerFixture sql)
         Assert.Equal(0L, await ScalarAsync($"SELECT COUNT(*) FROM doc.ProjectRollover WHERE PredecessorProjectId = {s.ProjectId}"));
 
         // Останній день року, код наступника зайнятий іншим проєктом: «уже є вручну», без наступника — і лише раз.
-        var other = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        var other = await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }.BuildAsync();
         await ExecuteAsync($"UPDATE doc.Project SET Code = N'{s.NextCode}' WHERE Id = {other.ProjectId}");
         clock.Set(new DateTime(2026, 12, 31, 18, 59, 0, DateTimeKind.Utc));
         await RunAsync(provider);
@@ -296,7 +296,7 @@ public sealed class ProjectRolloverJobTests(SqlServerFixture sql)
 
     private async Task<Scenario> ArrangeAsync(bool enabled, int leadDays)
     {
-        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        var doc = await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }.BuildAsync();
         await ExecuteAsync($"""
             UPDATE doc.Project SET TimeZoneId = N'Asia/Atyrau', RolloverEnabled = {(enabled ? 1 : 0)}, RolloverLeadDays = {leadDays},
                    PeriodStart = '2026-01-01', PeriodEnd = '2026-12-31', Status = {(byte)ProjectStatus.Active}

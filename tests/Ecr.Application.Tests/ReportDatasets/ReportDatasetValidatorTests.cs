@@ -11,7 +11,7 @@ namespace Ecr.Application.Tests.ReportDatasets;
 /// Опорний сценарій — той, заради якого набори зроблено: таблиця шаблону змінилась посеред року, стара діє до червня,
 /// нова — з липня, а звіт має читати 12 місяців одним запитом.
 /// </remarks>
-public sealed class ReportDatasetValidatorTests
+public sealed partial class ReportDatasetValidatorTests
 {
     private static readonly ReportDatasetLimits Limits = new();
 

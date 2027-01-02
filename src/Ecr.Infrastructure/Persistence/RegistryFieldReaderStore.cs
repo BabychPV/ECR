@@ -560,30 +560,62 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
     public async Task<IReadOnlyList<UsageItemDto>> ListReportDatasetUsesAsync(
         string registryCode, string fieldCode, CancellationToken ct)
     {
+        // Not picked by the text of the description: a code with a sign that JSON escapes is not in it as it is written. There are few published sources.
         var sources = await (
                 from source in db.Set<ReportDatasetSource>().AsNoTracking()
-                where source.JoinsJson != null && source.JoinsJson.Contains(registryCode)
+                where source.JoinsJson != null || source.BaseJson != null
                 join revision in db.Set<ReportDatasetRevision>().AsNoTracking() on source.RevisionId equals revision.Id
                 where revision.Status == ReportDatasetRevisionStatus.Published
                 join dataset in db.Set<ReportDataset>().AsNoTracking() on revision.DatasetId equals dataset.Id
                 where dataset.IsActive
-                select new { SourceId = source.Id, source.JoinsJson, DatasetId = dataset.Id, dataset.Code })
+                select new { SourceId = source.Id, source.JoinsJson, source.BaseJson, source.RowFilterJson, DatasetId = dataset.Id, dataset.Code })
             .ToListAsync(ct).ConfigureAwait(false);
         if (sources.Count == 0)
         {
             return [];
         }
 
+        // A permit type and each of its tables keep their entries in a registry of their own.
+        var permitTypes = (await db.PermitTypeDefs.AsNoTracking()
+                .Where(t => db.RegistryDefs.Any(r => r.Id == t.HeaderRegistryDefId && r.Code == registryCode))
+                .Select(t => t.Code).ToListAsync(ct).ConfigureAwait(false))
+            .ToHashSet(StringComparer.OrdinalIgnoreCase);
+        var permitTables = await db.PermitTypeTables.AsNoTracking()
+            .Where(x => db.RegistryDefs.Any(r => r.Id == x.RegistryDefId && r.Code == registryCode))
+            .Join(db.PermitTypeDefs.AsNoTracking(), x => x.PermitTypeDefId, t => t.Id, (x, t) => new { Type = t.Code, Table = x.Code })
+            .ToListAsync(ct).ConfigureAwait(false);
+
+        bool Reads(string? permitType, string? table, string? registry)
+            => registry is not null ? string.Equals(registry, registryCode, StringComparison.OrdinalIgnoreCase)
+                : permitType is not null && (table is null
+                    ? permitTypes.Contains(permitType)
+                    : permitTables.Exists(x => string.Equals(x.Type, permitType, StringComparison.OrdinalIgnoreCase)
+                                               && string.Equals(x.Table, table, StringComparison.OrdinalIgnoreCase)));
+
+        bool OfJoin(DatasetJoinSpec join) => join.Kind switch
+        {
+            ReportDatasetJoinKind.PermitHeader => Reads(join.Target?.PermitType, null, null),
+            ReportDatasetJoinKind.PermitTable => Reads(join.Target?.PermitType, join.Target?.Table ?? string.Empty, null),
+            ReportDatasetJoinKind.Registry => Reads(null, null, join.Target?.Registry),
+            _ => false,
+        };
+
+        bool OfBase(string? json)
+            => json is not null && JsonSerializer.Deserialize<DatasetBaseSpec>(json, Json) is { } start && Reads(start.PermitType, start.Table, start.Registry);
+
+        static IReadOnlyList<T> Listed<T>(string? json) => json is null ? [] : JsonSerializer.Deserialize<List<T>>(json, Json) ?? [];
+
         var sourceIds = sources.Select(s => s.SourceId).ToList();
         var maps = (await db.Set<ReportDatasetMap>().AsNoTracking()
                 .Where(m => sourceIds.Contains(m.SourceId) && m.ArgsJson != null)
-                .Select(m => new { m.SourceId, m.ArgsJson })
+                .Select(m => new { m.SourceId, m.Kind, m.ArgsJson })
                 .ToListAsync(ct).ConfigureAwait(false))
-            .ToLookup(m => m.SourceId, m => m.ArgsJson!);
+            .ToLookup(m => m.SourceId, m => DatasetMapSpec.FromArgsJson(m.Kind, m.ArgsJson));
 
         return
         [
-            .. sources.Where(s => TakesField(s.JoinsJson!, maps[s.SourceId], registryCode, fieldCode))
+            .. sources.Where(s => TakesField(
+                        Listed<DatasetJoinSpec>(s.JoinsJson), OfBase(s.BaseJson), Listed<DatasetRowFilterSpec>(s.RowFilterJson), maps[s.SourceId], OfJoin, fieldCode))
                 .Select(s => (s.DatasetId, s.Code))
                 .Distinct()
                 .Select(s => new UsageItemDto(UsageKinds.ReportDataset, Text(s.DatasetId), s.Code, null)),
@@ -591,52 +623,30 @@ public sealed class RegistryFieldReaderStore(EcrDbContext db) : IRegistryFieldRe
     }
 
     /// <summary>
-    /// Whether a join of the registry takes the field: as a key, or as a column of the data set. The view names a column by the
-    /// code of the field (and <c>code_Code</c>, <c>code_Id</c>, <c>code_Name</c> for a lookup).
+    /// Whether the source takes the field out of the view of the registry, which it starts from or joins as a registry, a permit type or a table of one: as a
+    /// key, in the choice of its rows, or as a column of the data set. The view names a column by the code of the field (and <c>code_Code</c>,
+    /// <c>code_Id</c>, <c>code_Name</c>, <c>code_Name_en</c> for a lookup, <c>code_UnitId</c> for a number with a unit).
     /// </summary>
-    private static bool TakesField(string joinsJson, IEnumerable<string> maps, string registryCode, string fieldCode)
+    private static bool TakesField(
+        IReadOnlyList<DatasetJoinSpec> joins, bool isBase, IReadOnlyList<DatasetRowFilterSpec> filter, IEnumerable<DatasetMapSpec> maps,
+        Func<DatasetJoinSpec, bool> readsRegistry, string fieldCode)
     {
         bool IsColumn(string? column)
             => column is not null
-               && new[] { string.Empty, "_Code", "_Id", "_Name" }
-                   .Any(suffix => string.Equals(column, fieldCode + suffix, StringComparison.OrdinalIgnoreCase));
+               && (new[] { string.Empty, "_Code", "_Id", "_UnitId", "_Name" }
+                       .Any(suffix => string.Equals(column, fieldCode + suffix, StringComparison.OrdinalIgnoreCase))
+                   || column.StartsWith(fieldCode + "_Name_", StringComparison.OrdinalIgnoreCase));
 
-        var joins = (JsonSerializer.Deserialize<List<DatasetJoinSpec>>(joinsJson, Json) ?? [])
-            .Where(j => string.Equals(j.Target?.Registry, registryCode, StringComparison.OrdinalIgnoreCase))
-            .ToList();
-        if (joins.Count == 0)
-        {
-            return false;
-        }
-
-        if (joins.Any(j => j.Keys.Any(k => IsColumn(k.Target))))
+        var ofRegistry = joins.Where(readsRegistry).ToList();
+        if (ofRegistry.Any(j => (j.Keys ?? []).Any(k => IsColumn(k.Target)))
+            || (isBase && (filter.Any(f => IsColumn(f.Column)) || joins.Any(j => (j.Keys ?? []).Any(k => IsColumn(k.Source))))))
         {
             return true;
         }
 
-        var aliases = joins.Select(j => j.Alias).ToHashSet(StringComparer.OrdinalIgnoreCase);
-        foreach (var args in maps)
-        {
-            using var document = JsonDocument.Parse(args);
-            var root = document.RootElement;
-            if (!root.TryGetProperty("join", out var join) || join.GetString() is not { } alias || !aliases.Contains(alias))
-            {
-                continue;
-            }
-
-            if (root.TryGetProperty("column", out var column) && IsColumn(column.GetString()))
-            {
-                return true;
-            }
-
-            if (root.TryGetProperty("columns", out var columns) && columns.ValueKind == JsonValueKind.Array
-                && columns.EnumerateArray().Any(c => IsColumn(c.GetString())))
-            {
-                return true;
-            }
-        }
-
-        return false;
+        var aliases = ofRegistry.Select(j => j.Alias).ToHashSet(StringComparer.OrdinalIgnoreCase);
+        return maps.Any(m => (string.IsNullOrWhiteSpace(m.Join) ? isBase : aliases.Contains(m.Join))
+                             && (IsColumn(m.Column) || (m.Columns ?? []).Any(IsColumn)));
     }
 
     /// <summary>Columns of active bindings, with the registry of the permit table they read.</summary>

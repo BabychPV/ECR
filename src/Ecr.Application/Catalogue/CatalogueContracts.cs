@@ -130,14 +130,20 @@ public static class CatalogueUseReasons
     /// <summary>Its template has several tables with this code, so the code alone does not name it: give the table a code of its own.</summary>
     public const string CodeNotSingle = "codeNotSingle";
 
-    /// <summary>The calculation has no column of the source that a script could read: add one to its view.</summary>
+    /// <summary>The calculation has no column of the source that is neither a key nor a text: add one to its view.</summary>
     public const string NoInput = "noInput";
+
+    /// <summary>Rows are events: <c>period.End</c> is the start of the last day, so the events of that day would be missed without a word.</summary>
+    public const string EventEnd = "eventEnd";
+
+    /// <summary>It can be used, but as inserted it reads the newest row of any object: add pairs of a key column and its value.</summary>
+    public const string NewestOfAnyKey = "newestOfAnyKey";
 }
 
 /// <summary>Use of a thing.</summary>
 /// <param name="State">One of <see cref="CatalogueUses"/>.</param>
 /// <param name="Insert">Text that compiles today; <c>null</c> - nothing to insert.</param>
-/// <param name="Reason">One of <see cref="CatalogueUseReasons"/>; <c>null</c> - it can be used.</param>
+/// <param name="Reason">One of <see cref="CatalogueUseReasons"/>: why not yet, or what to mind when it is used; <c>null</c> - nothing to say.</param>
 public sealed record CatalogueUseDto(string State, string? Insert, string? Reason);
 
 /// <summary>A thing in the list.</summary>

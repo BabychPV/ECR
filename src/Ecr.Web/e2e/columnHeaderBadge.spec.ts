@@ -362,7 +362,9 @@ test('column header badge (any width, theme, 1–3 digits) is fully visible and 
       const options = await select.locator('option').evaluateAll((nodes) => nodes.map((n) => (n as HTMLOptionElement).value));
       const pinned = options.find((value) => value !== 'default' && value !== 'none' && value !== '0') ?? options[options.length - 1] ?? '';
       await select.selectOption(pinned);
-      await page.keyboard.press('Escape');
+      // Escape closes the menu only while the focus is in it; left open, it lies over the headings that are measured.
+      await page.locator('[data-grid-view-menu]').first().click();
+      await expect(select).toBeHidden({ timeout: 10_000 });
       await page.waitForTimeout(800);
       const frozen = [...(await measureAllHeaders(page)), ...(await measure(page)).flatMap((g) => g.problems.map((p) => `«${g.text}» ${p}`))];
       await shot(page, `col-header-badge-frozen-${String(width)}`);

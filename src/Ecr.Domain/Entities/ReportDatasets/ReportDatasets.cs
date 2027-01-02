@@ -61,6 +61,18 @@ public enum ReportDatasetSourceShape : byte
     /// порожні, джерело задає <see cref="ReportDatasetSource.CalcSubjectCode"/>.
     /// </summary>
     CalcSubject = 3,
+
+    /// <summary>F399: one row is one permit (<c>rpt.pt_&lt;Type&gt;</c>). For this shape and the next ones <see cref="ReportDatasetSource.BaseJson"/> says what it starts from.</summary>
+    Permit = 4,
+
+    /// <summary>One row is one row of a table of a permit type (<c>rpt.pt_&lt;Type&gt;_&lt;Table&gt;</c>), with the fields of its permit.</summary>
+    PermitTable = 5,
+
+    /// <summary>One row is one entry of a registry (<c>rpt.reg_&lt;Registry&gt;</c>).</summary>
+    Registry = 6,
+
+    /// <summary>One row is one flow, variant or component of the gas composition; the registries are found by their roles.</summary>
+    GasComposition = 7,
 }
 
 /// <summary>
@@ -332,6 +344,11 @@ public sealed class ReportDatasetSource
             throw new ArgumentException("Джерело «зовнішній розрахунок» створюється через ForCalcSubject.", nameof(shape));
         }
 
+        if (HasBase(shape))
+        {
+            throw new ArgumentException("A source with a base of its own is made by ForBase.", nameof(shape));
+        }
+
         RevisionId = revisionId;
         Ordinal = ordinal;
         TemplateCode = templateCode;
@@ -374,6 +391,45 @@ public sealed class ReportDatasetSource
         };
     }
 
+    /// <summary>
+    /// F399: a source that starts from a permit, a table of a permit, a registry or the gas composition. The codes of the template are empty
+    /// (<c>CK_ReportDatasetSource_Base</c> holds the same).
+    /// </summary>
+    /// <param name="revisionId">The revision.</param>
+    /// <param name="ordinal">Number of the branch, from 1.</param>
+    /// <param name="shape">One of the shapes with a base (<see cref="HasBase"/>).</param>
+    /// <param name="baseJson">What it starts from, by codes, and the answers of the author.</param>
+    /// <param name="fromYearMonth">First month; only for one row a month.</param>
+    /// <param name="toYearMonth">Last month; only for one row a month.</param>
+    public static ReportDatasetSource ForBase(
+        int revisionId, int ordinal, ReportDatasetSourceShape shape, string baseJson, int? fromYearMonth, int? toYearMonth)
+    {
+        ArgumentException.ThrowIfNullOrWhiteSpace(baseJson);
+        if (!HasBase(shape))
+        {
+            throw new ArgumentException("The shape reads a template table or a calculation.", nameof(shape));
+        }
+
+        return new ReportDatasetSource
+        {
+            RevisionId = revisionId,
+            Ordinal = ordinal,
+            TemplateCode = string.Empty,
+            SheetCode = string.Empty,
+            TableCode = string.Empty,
+            Shape = shape,
+            BaseJson = baseJson,
+            FromYearMonth = fromYearMonth,
+            ToYearMonth = toYearMonth,
+        };
+    }
+
+    /// <summary>Whether a source of the shape starts from a permit, a registry or the gas composition, not from a document or a calculation.</summary>
+    /// <param name="shape">The shape.</param>
+    public static bool HasBase(ReportDatasetSourceShape shape)
+        => shape is ReportDatasetSourceShape.Permit or ReportDatasetSourceShape.PermitTable
+            or ReportDatasetSourceShape.Registry or ReportDatasetSourceShape.GasComposition;
+
     /// <summary>Найбільша довжина коду потоку розрахунку в джерелі.</summary>
     public const int MaxCalcSubjectCodeLength = 100;
 
@@ -385,6 +441,9 @@ public sealed class ReportDatasetSource
 
     /// <summary>Код потоку розрахунку для <see cref="ReportDatasetSourceShape.CalcSubject"/>; для решти форм — <c>null</c>.</summary>
     public string? CalcSubjectCode { get; private set; }
+
+    /// <summary>What a source of a shape with a base starts from (JSON: codes, the answers of the author, the form of time); <c>null</c> for the others.</summary>
+    public string? BaseJson { get; private set; }
 
     /// <summary>Номер гілки вʼюхи (<c>_SourceOrdinal</c>), з 1.</summary>
     public int Ordinal { get; private set; }

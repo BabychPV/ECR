@@ -107,7 +107,7 @@ public sealed partial class AnswersFollowRoleMonthsTests
         var access = Substitute.For<IAccessDecisionService>();
         access.BuildProfileAsync(Reader, Arg.Any<CancellationToken>()).Returns(profile);
         access.ReadScopeAsync(profile, DocumentId, Arg.Any<CancellationToken>())
-            .Returns(DocumentReadScope.For(profile, AccessBuilder.ProjectId, both, Reader));
+            .Returns(DocumentReadScope.For(profile, AccessBuilder.ProjectId, both, Reader, DocumentId));
         access.CanReadDocumentAsync(profile, DocumentId, Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
         access.CanReadDocumentAsync(profile, DocumentId, Arg.Any<int?>(), Arg.Any<CancellationToken>()).Returns(EditDecision.Allow());
         var user = Substitute.For<Ecr.Application.Common.ICurrentUser>();

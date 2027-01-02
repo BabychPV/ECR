@@ -237,4 +237,7 @@ public sealed class FormulaWriteOutputs
 
     /// <summary>Submitted months of the year (period, sheet) whose non-month value was written.</summary>
     public HashSet<(int PeriodKey, int SheetDefId)> SubmittedYearWritten { get; } = [];
+
+    /// <summary>A number all months share would be another one today and was left as it is for an approved month (<c>FormulaError.YearApprovedCode</c>).</summary>
+    public bool KeptYearNumbers { get; set; }
 }

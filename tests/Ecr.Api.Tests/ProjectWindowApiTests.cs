@@ -574,7 +574,7 @@ public sealed class ProjectWindowApiTests(SqlServerFixture sql)
     /// <summary>Проєкт будівника (2026, «як у системі») з рядком шаблону; користувач із правами й грантом на проєкт.</summary>
     private async Task<Scenario> ArrangeAsync(IEnumerable<string> permissions, GrantLevel level)
     {
-        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        var doc = await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }.BuildAsync();
 
         await using var db = new EcrDbContext(new DbContextOptionsBuilder<EcrDbContext>().UseSqlServer(sql.ConnectionString).Options);
         var projectTemplateId = await db.ProjectTemplates

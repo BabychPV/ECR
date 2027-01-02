@@ -83,6 +83,16 @@ public interface IEditAssignmentManagementStore
     public Task<IReadOnlyList<MyEditAssignmentRow>> ListMineAsync(
         int userId, long? documentId, IReadOnlyCollection<int> reviewedProjectIds, CancellationToken ct)
         => ListMineAsync(userId, documentId, ct);
+
+    /// <summary>The same with the handovers that wait for acceptance in single documents, where the person accepts in place of the owner.</summary>
+    /// <param name="userId">The person.</param>
+    /// <param name="documentId">Document; <c>null</c> - all.</param>
+    /// <param name="reviewedProjectIds">Projects where the person accepts in every document.</param>
+    /// <param name="reviewedDocumentIds">Documents where the person accepts in place of the owner.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public Task<IReadOnlyList<MyEditAssignmentRow>> ListMineAsync(
+        int userId, long? documentId, IReadOnlyCollection<int> reviewedProjectIds, IReadOnlyCollection<long> reviewedDocumentIds,
+        CancellationToken ct);
 }
 
 /// <summary>Документ для перевірки прав керування передачами.</summary>

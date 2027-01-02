@@ -3,7 +3,7 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, fireEvent, render, screen, within, waitFor } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { TestProviders } from '@/test/render';
-import { Catalog } from '@/test/__tests__/a11yFixtures';
+import { catalogText } from '@/test/__tests__/a11yFixtures';
 import { moveColumn, moveColumns, removeColumns, specFromTable, updateColumn, type ColumnShift, type DatasetSourceSchema, type DatasetSpec } from '../draftModel';
 import { MappingMatrix } from '../MappingMatrix';
 
@@ -24,9 +24,7 @@ vi.mock('@/shared/i18n', async (importOriginal) => ({
       calls.header += 1;
     }
 
-    return (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
-      params !== undefined && name in params ? String(params[name]) : match,
-    );
+    return catalogText(key, params);
   },
 }));
 

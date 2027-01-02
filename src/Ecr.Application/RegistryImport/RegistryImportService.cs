@@ -81,7 +81,7 @@ public sealed record ImportRowChange(
 /// <param name="Resolved">The decision taken, if any.</param>
 public sealed record MissingReference(string Kind, string Code, int Row, string? GroupLabel, MissingAction? Resolved);
 
-/// <summary>What a preview shows.</summary>
+/// <summary>What a preview shows. <c>BaseVersion</c> goes back with the apply: it says which stored rows the person has seen (F418).</summary>
 public sealed record RegistryImportPreview(
     ImportHeaderReport? Header,
     ImportStats Stats,
@@ -94,7 +94,8 @@ public sealed record RegistryImportPreview(
     bool CanApply,
     string Fingerprint,
     IReadOnlyList<ImportRowChange>? Rows = null,
-    int RowsDropped = 0);
+    int RowsDropped = 0,
+    string? BaseVersion = null);
 
 /// <summary>Caller's choices for a preview or a commit.</summary>
 /// <param name="Scope">Owner and bucket.</param>
@@ -105,6 +106,10 @@ public sealed record RegistryImportPreview(
 /// <param name="ProfileCode">Profile used, for the audit trail.</param>
 /// <param name="FileName">✎ D-569: name of the uploaded file, for the audit trail.</param>
 /// <param name="SpecJson">✎ D-569: the specification as JSON, for the audit trail.</param>
+/// <param name="BaseVersion">
+/// <see cref="RegistryImportPreview.BaseVersion"/> (F418): a row that is replaced and was changed since is named, and nothing is written. Without it only
+/// a change during the apply itself is noticed.
+/// </param>
 public sealed record ImportRequest(
     ImportScope Scope,
     IReadOnlyList<MissingResolution>? Resolutions = null,
@@ -113,7 +118,8 @@ public sealed record ImportRequest(
     string? FileSha256 = null,
     string? ProfileCode = null,
     string? FileName = null,
-    string? SpecJson = null);
+    string? SpecJson = null,
+    string? BaseVersion = null);
 
 /// <summary>Result of a commit.</summary>
 /// <param name="Plan">The plan that was applied.</param>
@@ -160,6 +166,12 @@ public sealed class RegistryImportService(IRegistryImportTarget target, IEnumera
                 });
         }
 
+        // Before the fingerprint: a deleted or created row changes that too, and here it is named.
+        if (ImportBase.Decode(request.BaseVersion) is { } seen)
+        {
+            RequireSame(seen, built.Plan.Seen!, request.Scope.OwnerKey, built.Plan.Insert);
+        }
+
         if (request.ExpectedFingerprint is { } expected
             && !string.Equals(expected, preview.Fingerprint, StringComparison.Ordinal))
         {
@@ -186,6 +198,27 @@ public sealed class RegistryImportService(IRegistryImportTarget target, IEnumera
 
         await target.ApplyAsync(built.Plan, ct).ConfigureAwait(false);
         return new ImportCommitResult(built.Plan, preview.Diff, preview.Replace);
+    }
+
+    /// <summary>Most rows a refusal names; the rest are counted.</summary>
+    private const int NamedRows = 20;
+
+    /// <summary>Refuses an import that would write over rows changed since they were seen.</summary>
+    internal static void RequireSame(ImportBase seen, ImportBase now, string ownerKey, IReadOnlyList<ImportedParent> insert)
+    {
+        var changed = seen.ChangedIn(now, ownerKey, insert.Select(p => p.Key).ToHashSet(StringComparer.Ordinal));
+        if (changed.Count > 0)
+        {
+            throw new ConcurrencyConflictException(
+                Domain.Errors.ErrorCodes.RegistryEntryChanged,
+                $"{changed.Count} rows were changed after the preview: nothing was written.",
+                new Dictionary<string, object?>
+                {
+                    ["messageKey"] = RegistryImportKeys.RowsChanged,
+                    ["count"] = changed.Count.ToString(CultureInfo.InvariantCulture),
+                    ["keys"] = string.Join(", ", changed.Take(NamedRows)) + (changed.Count > NamedRows ? ", …" : string.Empty),
+                });
+        }
     }
 
     private sealed record Built(RegistryImportPreview Preview, ImportApplyPlan Plan);
@@ -386,11 +419,11 @@ public sealed class RegistryImportService(IRegistryImportTarget target, IEnumera
 
         var plan = new ImportApplyPlan(
             request.Scope, delete, inserted, creations, fingerprint, request.FileSha256, request.ProfileCode, stats,
-            request.FileName, request.SpecJson);
+            request.FileName, request.SpecJson) { Seen = ImportBase.Of(stored) };
 
         var preview = new RegistryImportPreview(
             parsed.Header, parsed.Stats, parsed.Groups, issues, parsed.DroppedIssues, diff, missing, replace, canApply, fingerprint,
-            rows.Kept, rows.Dropped);
+            rows.Kept, rows.Dropped, plan.Seen.Encode());
 
         return new Built(preview, plan);
     }

@@ -287,7 +287,7 @@ public sealed class CalcSubjectStreamApiContractTests(SqlServerFixture sql)
 
     private async Task<Scenario> ArrangeAsync()
     {
-        var doc = await new TestDocumentBuilder(sql.ConnectionString).BuildAsync();
+        var doc = await new TestDocumentBuilder(sql.ConnectionString) { ProjectEnd = new DateOnly(2026, 12, 31) }.BuildAsync();
 
         await using var db = Context();
         var tag = Guid.NewGuid().ToString("N")[..8].ToUpperInvariant();

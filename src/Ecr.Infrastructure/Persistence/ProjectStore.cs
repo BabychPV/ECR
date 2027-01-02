@@ -24,8 +24,14 @@ public sealed class ProjectStore(
         => ListAsync(page, visibleIds, [], userId: 0, ct);
 
     /// <inheritdoc />
-    public async Task<PagedResult<ProjectSummary>> ListAsync(
+    public Task<PagedResult<ProjectSummary>> ListAsync(
         CursorRequest page, IReadOnlyCollection<int> visibleIds, IReadOnlyCollection<int> ownOnlyIds, int userId, CancellationToken ct)
+        => ListAsync(page, visibleIds, ownOnlyIds, userId, [], ct);
+
+    /// <inheritdoc />
+    public async Task<PagedResult<ProjectSummary>> ListAsync(
+        CursorRequest page, IReadOnlyCollection<int> visibleIds, IReadOnlyCollection<int> ownOnlyIds, int userId,
+        IReadOnlyCollection<long> alsoDocumentIds, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(page);
         ArgumentNullException.ThrowIfNull(visibleIds);
@@ -56,7 +62,7 @@ public sealed class ProjectStore(
                     p.CurrentPeriodId,
                     db.Periods.Count(period => period.ProjectId == p.Id),
                     db.Documents.Count(document => document.ProjectId == p.Id
-                                                   && (!ownOnlyIds.Contains(p.Id) || document.CreatedByUserId == userId)),
+                                                   && (!ownOnlyIds.Contains(p.Id) || document.CreatedByUserId == userId || alsoDocumentIds.Contains(document.Id))),
                     p.DocumentAccessMode),
 
                 // ✎ b29 AC-5: JSON тягнеться лише коли в ньому є маркер «видалення не завершено».
@@ -161,6 +167,10 @@ public sealed class ProjectStore(
                  DELETE FROM doc.ProjectTemplateVersion WHERE ProjectId = {projectId};
                  DELETE FROM doc.ProjectTemplate WHERE ProjectId = {projectId};
                  DELETE FROM doc.ProjectWindowChange WHERE ProjectId = {projectId};
+                 DELETE d FROM doc.OwnerStandInDocument d
+                   JOIN doc.OwnerStandIn s ON s.Id = d.StandInId
+                  WHERE s.ProjectId = {projectId};
+                 DELETE FROM doc.OwnerStandIn WHERE ProjectId = {projectId};
                  DELETE FROM calc.CalcSubjectProjectFilter WHERE ProjectId = {projectId};
                  DELETE FROM calc.CalcSubjectProject WHERE ProjectId = {projectId};
                  DELETE FROM calc.CalcSubjectSourceProject WHERE ProjectId = {projectId};

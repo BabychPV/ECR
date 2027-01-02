@@ -354,7 +354,7 @@ public sealed partial class PatchCellsHandler
                 profile: active[0].Context.Profile)
             .ConfigureAwait(false);
 
-        await uow.ExecuteInTransactionAsync(
+        await uow.WriteDocumentAsync(access, active[0].Context.Profile, documentId,
             innerCt => PersistWorkbookAsync(
                 active, documentId, period, userId, now, isLateEdit, previous, structureHeld, innerCt),
             ct).ConfigureAwait(false);
@@ -873,11 +873,10 @@ public sealed partial class PatchCellsHandler
 
         foreach (var item in active)
         {
-            item.Applied = item.Applied! with
-            {
-                NewRowVersions = written.GetValueOrDefault(item.Id),
-                Routed = routedItems.TryGetValue(item.Id, out var routed) ? routed.Groups : null,
-            };
+            var ofWrite = written.GetValueOrDefault(item.Id);
+            item.Applied = routedItems.TryGetValue(item.Id, out var routed)
+                ? WithVersions(item.Applied!, routed.Written, ofWrite ?? new Dictionary<long, string>()) with { Routed = routed.Groups }
+                : item.Applied! with { NewRowVersions = ofWrite, Routed = null };
         }
 
         await documents.TouchAsync(documentId, userId, now, ct).ConfigureAwait(false);
@@ -887,7 +886,7 @@ public sealed partial class PatchCellsHandler
             [.. active.SelectMany(x =>
             {
                 var changes = routedItems.TryGetValue(x.Id, out var routed) ? routed.Physical : x.Applied!;
-                var (overrideReasons, restored, sourced) = AuditOverrides(x.Context, x.Applied!);
+                var (overrideReasons, restored, sourced) = AuditOverrides(x.Context, changes);
                 return BuildAuditRecords(
                     x.Request, changes.Upserts, changes.Deletes, userId, now, documentId,
                     changes.RowKeyById, auditPrevious, isLateEdit, AuditCorrelationId(), x.Context.OutOfWindow,

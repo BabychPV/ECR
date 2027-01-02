@@ -9,6 +9,11 @@ const ViewSchema = 'rpt';
  */
 const StubServiceColumns = ['_ProjectCode', '_PeriodKey', '_Status', '_SourceOrdinal'] as const;
 
+/** Whether a source starts from a permit: the view then has the column `_PermitStatus`. */
+export function hasPermitSource(spec: DatasetSpec): boolean {
+  return spec.sources.some((source) => source.shape === 'Permit');
+}
+
 function quoted(name: string): string {
   return `[${name.replaceAll(']', ']]')}]`;
 }
@@ -30,11 +35,24 @@ export function contractColumnsText(spec: DatasetSpec): string {
  * of branches (17-rpt-datasets.sql). `_PeriodKey` = year × 100 + month.
  */
 export function contractSelectText(viewName: string, spec: DatasetSpec): string {
-  const columns = [...StubServiceColumns, ...spec.columns.map((column) => column.code)].map(quoted);
+  const permits = hasPermitSource(spec);
+  const onlyPermits = permits && spec.sources.every((source) => source.shape === 'Permit');
+  const service = [...(onlyPermits ? [] : StubServiceColumns), ...(permits ? ['_PermitStatus'] : [])];
+  const columns = [...service, ...spec.columns.map((column) => column.code)].map(quoted);
+  // A permit has no project and no month: the usual filters would leave none of its rows.
+  if (onlyPermits) {
+    return [
+      'SELECT',
+      columns.map((column) => `    ${column}`).join(',\n'),
+      `FROM ${ViewSchema}.${quoted(viewName)}`,
+      "WHERE [_PermitStatus] = N'Active'; -- Draft, NotStarted, Active, Expired",
+    ].join('\n');
+  }
   return [
     'SELECT',
     columns.map((column) => `    ${column}`).join(',\n'),
     `FROM ${ViewSchema}.${quoted(viewName)}`,
+    ...(permits ? ['-- Permits have no project and no month: read them separately, WHERE [_PermitStatus] IS NOT NULL.'] : []),
     'WHERE [_ProjectCode] = @ProjectCode',
     '  AND [_PeriodKey] BETWEEN @PeriodFrom AND @PeriodTo -- yyyymm, e.g. 202601',
     '  AND [_IsArchived] = 0;',

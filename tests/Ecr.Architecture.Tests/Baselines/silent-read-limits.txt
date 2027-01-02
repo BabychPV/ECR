@@ -116,6 +116,7 @@ told|src/Ecr.Application/Registries/Nae/NaeTreeManualHandler.cs|Take(MaxIssues)|
 told|src/Ecr.Application/Registries/RegistryDefinitionHandlers.cs|FindFieldChainConsumersAsync(UsageResponse.PageSize)|1|the answer has a mark or the total
 told|src/Ecr.Application/Registries/RegistryDefinitionHandlers.cs|Take(Limit)|1|the part field of the answer says so
 told|src/Ecr.Application/RegistryImport/RegistryImportService.cs|Take(20)|1|the count stands beside the examples
+told|src/Ecr.Application/RegistryImport/RegistryImportService.cs|Take(NamedRows)|1|the count stands in the message, the keys are examples
 told|src/Ecr.Application/ReportDatasets/ReportDatasetCoverageRules.cs|Take(MaxNamedColumns)|1|examples in a message; the check itself reads everything
 told|src/Ecr.Application/Security/AdminBypass.cs|Take(MaxScopes)|1|the count stands beside the examples
 told|src/Ecr.Application/Sources/Deletion/SourceDeleteHandler.cs|Take(20)|1|the whole list goes with the refusal
@@ -187,6 +188,7 @@ told|src/Ecr.Infrastructure/Persistence/RegistryStore.cs|CountAsync(HardReferenc
 told|src/Ecr.Infrastructure/Persistence/Sql/03-archive-proc.sql|TOP(10)|1|examples in a message
 told|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(8)|1|names of the views that wait, in a message; it says "and N more", and the next run makes them all
 bounded|src/Ecr.Infrastructure/Persistence/CalculationResultStore.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order of the locks
+bounded|src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs|TOP(9223372036854775807)|1|the largest number there is: it cuts nothing, it only makes the server look for the window values table by table
 bounded|src/Ecr.Infrastructure/Persistence/DocumentSheetCopyStore.cs|TOP(2147483647)|1|the largest int: cuts nothing, only keeps the order of the locks
 bounded|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(2147483647)|1|the largest int: cuts nothing, it only keeps the count to the one table
 bounded|src/Ecr.Infrastructure/Persistence/Sql/05-rpt-views.sql|TOP(9223372036854775807)|3|the largest number there is: it cuts nothing, it only keeps the month before its results, and the states of rows grouped for each run
@@ -274,7 +276,7 @@ bounded|src/Ecr.Infrastructure/Persistence/UnitStore.cs|Take(MaxRawPairs)|1|beyo
 bounded|src/Ecr.Worker/Isolation/WorkerSupervisor.cs|loop<Max.Ticks|1|timing of a loop, not a read
 batch|src/Ecr.Application/Calculations/Scripting/ScriptDerivedRulesBackfill.cs|GetScriptVersionsWithoutRulesAsync(MaxVersions)|1|versions of scripts at start; the next start goes on
 batch|src/Ecr.Application/Calculations/Subjects/CalcSubjectSync/SyncProbe.cs|Take(map.Count - (MaxEntries * 3 / 4))|1|eviction from a cache
-batch|src/Ecr.Application/Documents/EditAssignments/EditAssignmentHandlers.cs|SearchCandidatesAsync(PageSize)|1|a page of a search; the next page follows
+batch|src/Ecr.Application/Documents/EditAssignments/EditAssignmentCandidateSearch.cs|SearchCandidatesAsync(PageSize)|1|a page of a search; the next page follows
 batch|src/Ecr.Application/Documents/EditAssignments/EditAssignmentIssuerHandlers.cs|ListAsync(ListOrphanedEditAssignmentsHandler.MaxItems)|1|a portion per press; the counter shows how many are left
 told|src/Ecr.Application/Integration/JobMonthsByRight.cs|loop<MaxRange|1|a longer range is not split into months and is shown as "…"
 batch|src/Ecr.Application/Integration/GapFinder.cs|break at MaxGaps|1|gaps collected in one go; the next look finds the rest
@@ -300,9 +302,9 @@ batch|src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs|Take(MaxActorCandidates)
 batch|src/Ecr.Infrastructure/Jobs/DocumentOpenWarmer.cs|Take(MaxWarmSlices)|1|warm-up of a cache; what is not warmed is read on demand
 batch|src/Ecr.Infrastructure/Jobs/DocumentRecalcMarkSweeper.cs|FindStaleAsync(BatchSize)|1|marks taken are removed; the pass of the next minute takes the others
 batch|src/Ecr.Infrastructure/Jobs/EmptiedWindowCells.cs|loop<MaxDraws|1|draws of one look, in random order; what is not drawn has its turn at the look of the next hour
+batch|src/Ecr.Infrastructure/Jobs/MaterializationScheduler.Windows.cs|TOP(2000)|1|a portion of the records taken off; the loop goes on until none is left
 batch|src/Ecr.Infrastructure/Jobs/PeriodStateJob.cs|Take(MaxExpiredDocumentReopens)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Jobs/ReportRetentionJob.cs|TOP(ValidationBatchSize)|1|a batch; the next pass or chunk goes on
-batch|src/Ecr.Infrastructure/Jobs/RowWindowRefetchJob.cs|Take(MaxInstances)|1|a batch; the next pass or chunk goes on
 batch|src/Ecr.Infrastructure/Jobs/RowWindowRefetchJob.cs|TablesAsync(MaxInstances)|1|the tables with emptied cells; the rest follows in the next hour
 batch|src/Ecr.Infrastructure/Jobs/WaitingValueSweep.cs|Take(DocumentsPerQuery)|1|page of the documents; the loop goes on until none is left
 batch|src/Ecr.Infrastructure/Persistence/ArchiveRestoreQueue.cs|Take(MaxPending)|1|a batch; the next pass or chunk goes on
@@ -330,3 +332,4 @@ told|src/Ecr.Application/Calculations/CompositionReads.cs|Take(MaxNamedPerTable)
 told|src/Ecr.Application/Calculations/Subjects/CalcSubjectCompositions.cs|Take(CompositionRead.MaxNamedPerTable)|1|the others are one more entry with their number
 told|src/Ecr.Application/Documents/VersionMigration/VersionMoveRecord.cs|Take(MaxColumns)|1|the record keeps the whole count and the history says that others are not named; the security event of the move keeps all
 told|src/Ecr.Infrastructure/Persistence/JobProgressStore.cs|Take(LatestRequests)|1|only the first page of own jobs, which shows at most 50: with more than 100 requests it is full and says that there are more
+told|src/Ecr.Application/Documents/StandIns/OwnerStandInReader.cs|Take(MaxItems)|3|one more is read; the answer says that it is a part (ListPart)

@@ -70,8 +70,13 @@ public sealed class LeaveAsApprovedHandler(
                     .ReopenDeniedAsync(documents, documentId, request.SheetDefId, request.SheetCopyId, decision, ct).ConfigureAwait(false);
         }
 
+        var inPlaceOf = await access.OwnerInWhosePlaceAsync(
+            profile, documentId,
+            own => ReopenDocumentHandler.MayReopenAsync(access, documents, own, documentId, (request.SheetDefId, request.SheetCopyId), period, ct))
+            .ConfigureAwait(false);
+
         var blocking = new WaitingBlockingPeriod(request.SheetDefId, request.SheetCopyId, period.Value);
-        await uow.ExecuteInTransactionAsync(
+        await uow.WriteDocumentAsync(access, profile, documentId,
             async innerCt =>
             {
                 var (match, seen, cells) = await issues
@@ -96,7 +101,8 @@ public sealed class LeaveAsApprovedHandler(
                     await workflow
                         .AddEventAsync(
                             ApprovalEvent.WaitingValuesDecided(
-                                documentId, sheet.Key.SheetDefId, own, sheet.Key.CopyId, request.Left, cells.Count, userId, now),
+                                documentId, sheet.Key.SheetDefId, own, sheet.Key.CopyId, request.Left, cells.Count, userId, now)
+                                .InPlaceOf(inPlaceOf),
                             innerCt)
                         .ConfigureAwait(false);
                 }

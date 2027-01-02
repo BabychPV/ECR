@@ -203,6 +203,10 @@ public sealed class SheetWorkflowMailStore(EcrDbContext db, IClock clock, IConfi
     }
 
     /// <inheritdoc />
+    public async Task<IReadOnlyList<DocumentStandIn>> CurrentStandInsAsync(long documentId, CancellationToken ct)
+        => await OwnerStandInQueries.OfDocumentsAsync(db, [documentId], clock.UtcNow, ct).ConfigureAwait(false);
+
+    /// <inheritdoc />
     public async Task<IReadOnlyList<int>> ParticipantsAsync(
         long documentId, string sheetCode, PeriodKey periodKey, IReadOnlyCollection<GrantLevel> levels,
         CancellationToken ct)

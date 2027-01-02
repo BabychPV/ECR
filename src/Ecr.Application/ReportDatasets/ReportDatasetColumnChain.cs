@@ -227,7 +227,7 @@ public sealed class ReportDatasetColumnChainHandler(
                 }
             }
 
-            IReadOnlyList<string> columns = joinKind is not null
+            IReadOnlyList<string> columns = joinKind is not null || ReportDatasetBaseRules.IsBase(source)
                 ? []
                 : map.Kind switch
                 {

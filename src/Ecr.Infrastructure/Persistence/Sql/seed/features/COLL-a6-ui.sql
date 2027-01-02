@@ -337,7 +337,7 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'sourceEvents.probeTitle',                     N'en', N'Test on recent events', 1),
     (N'sourceEvents.probeTruncated',                 N'en', N'There were more events than the limit: only the first ones are shown.', 1),
     (N'sourceEvents.probeUnmatched',                 N'en', N'Values of {attribute} without a pair:', 1),
-    (N'sourceEvents.probeWindow',                    N'en', N'Window {from} – {to} UTC: {count} events.', 1),
+    (N'sourceEvents.probeWindow',                    N'en', N'Window {from} – {to} UTC: {count} {count|event|events}.', 1),
     (N'sourceEvents.problem.documentRequired',       N'en', N'Choose the document.', 1),
     (N'sourceEvents.problem.duplicateColumn',        N'en', N'A column is mapped more than once.', 1),
     (N'sourceEvents.problem.fieldIncomplete',        N'en', N'Every row needs both a column and an attribute.', 1),

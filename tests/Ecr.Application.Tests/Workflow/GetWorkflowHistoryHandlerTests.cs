@@ -181,7 +181,7 @@ public sealed class GetWorkflowHistoryHandlerTests
 
         // The decision of the real service about a document of this project that belongs to another person.
         access.CanReadDocumentAsync(Arg.Any<AccessProfile>(), DocumentId, Arg.Any<CancellationToken>())
-              .Returns(call => call.Arg<AccessProfile>().SeesDocument(AccessBuilder.ProjectId, ownerUserId: 1)
+              .Returns(call => call.Arg<AccessProfile>().SeesDocument(AccessBuilder.ProjectId, ownerUserId: 1, documentId: 1)
                   ? EditDecision.Allow()
                   : EditDecision.Deny(EditDenyReason.NoGrant));
         access.DocumentProjectIdAsync(DocumentId, Arg.Any<CancellationToken>()).Returns((int?)AccessBuilder.ProjectId);

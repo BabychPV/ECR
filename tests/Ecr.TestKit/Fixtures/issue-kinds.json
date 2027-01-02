@@ -8,6 +8,7 @@
     {"kind": "InputsByMonth", "from": "row", "stored": "MissingInputs", "open": [0, 1], "submitted": [0, 0], "emptyCell": [1, 0], "formulaError": [1, 1]},
     {"kind": "StepError", "from": "row", "open": [1, 0], "submitted": [1, 0], "emptyCell": [2, 0], "formulaError": [1, 0]},
     {"kind": "RowInactive", "from": "row", "open": [0, 0], "submitted": [0, 0], "emptyCell": [1, 0], "formulaError": [1, 0]},
+    {"kind": "RegistryNote", "from": "note", "open": [0, 0], "submitted": [0, 0], "emptyCell": [1, 0], "formulaError": [1, 0]},
     {"kind": "YearResultHeld", "from": "row", "open": [0, 1], "submitted": [0, 1], "emptyCell": [1, 1], "formulaError": [1, 1]},
     {"kind": "CompositionSum", "from": "composition", "open": [0, 1], "submitted": [0, 1], "emptyCell": [1, 1], "formulaError": [1, 1]},
     {"kind": "YearResultMissing", "from": "row", "open": [0, 1], "submitted": [0, 1], "emptyCell": [1, 1], "formulaError": [1, 1], "list": {"test": "tests/Ecr.Api.Tests/YearResultInApprovedMonthTests.Marks.cs"}},

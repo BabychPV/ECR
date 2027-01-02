@@ -244,6 +244,60 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
         })];
     }
 
+    /// <inheritdoc />
+    public async Task<GasStreamMarks> ReadMarksAsync(GasRegistryIds ids, long streamEntryId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        const string ofStream = FlertCompositionSchema.CaseStream;
+        const string ofCase = FlertCompositionSchema.RowCase;
+        var rows = await db.Database.SqlQuery<MarkRow>($"""
+            WITH cases AS (
+                SELECT e.Id
+                  FROM cfg.RegistryFieldDef AS f
+                  JOIN dic.RegistryValue AS v ON v.RegistryFieldDefId = f.Id AND v.ValueRefEntryId = {streamEntryId}
+                  JOIN dic.RegistryEntry AS e ON e.Id = v.RegistryEntryId AND e.RegistryDefId = {ids.Case} AND e.IsDeleted = 0
+                 WHERE f.RegistryDefId = {ids.Case} AND f.Code = {ofStream}),
+            owned AS (
+                SELECT CAST(0 AS bigint) AS Owner, e.Id
+                  FROM dic.RegistryEntry AS e
+                 WHERE e.Id = {streamEntryId} AND e.RegistryDefId = {ids.Stream} AND e.IsDeleted = 0
+                UNION ALL
+                SELECT c.Id, c.Id FROM cases AS c
+                UNION ALL
+                SELECT c.Id, r.Id
+                  FROM cases AS c
+                  JOIN dic.RegistryValue AS v ON v.ValueRefEntryId = c.Id
+                  JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId AND f.RegistryDefId = {ids.Composition} AND f.Code = {ofCase}
+                  JOIN dic.RegistryEntry AS r ON r.Id = v.RegistryEntryId AND r.RegistryDefId = {ids.Composition} AND r.IsDeleted = 0)
+            SELECT x.Owner, COUNT_BIG(*) AS Items, MAX(x.Number) AS Last
+              FROM (SELECT o.Owner, ISNULL(CAST(e.RowVer AS bigint), 0) AS Number FROM owned AS o JOIN dic.RegistryEntry AS e ON e.Id = o.Id
+                    UNION ALL
+                    SELECT o.Owner, ISNULL(CAST(v.RowVer AS bigint), 0) FROM owned AS o JOIN dic.RegistryValue AS v ON v.RegistryEntryId = o.Id) AS x
+             GROUP BY x.Owner
+            """).ToListAsync(ct).ConfigureAwait(false);
+        var marks = rows.ToDictionary(r => r.Owner, r => new GasMark(r.Items, r.Last));
+        marks.Remove(0, out var stream);
+        return new GasStreamMarks(stream, marks);
+    }
+
+    /// <summary>State of the stream (<c>Owner</c> 0) or of a version.</summary>
+    private sealed record MarkRow(long Owner, long Items, long Last);
+
+    /// <inheritdoc />
+    public async Task<long?> FindStreamOfVersionAsync(GasRegistryIds ids, long versionId, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        return await (
+                from e in db.RegistryEntries.AsNoTracking()
+                where e.Id == versionId && e.RegistryDefId == ids.Case && !e.IsDeleted
+                join v in db.RegistryValues.AsNoTracking() on e.Id equals v.RegistryEntryId
+                join f in db.RegistryFieldDefs.AsNoTracking() on v.RegistryFieldDefId equals f.Id
+                where f.Code == FlertCompositionSchema.CaseStream
+                select v.ValueRefEntryId)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+    }
+
     /// <summary>
     /// Назва компонента за мовами — лише справжня: імпорт заводить запис із назвою, рівною коду FLERT (<c>MMercaptan</c>), і
     /// така «назва» нічого не каже; її відкидаємо, щоб клієнт показав типову з каталогу рядків.

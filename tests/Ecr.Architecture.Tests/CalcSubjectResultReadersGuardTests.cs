@@ -47,7 +47,9 @@ public sealed partial class CalcSubjectResultReadersGuardTests
     private static readonly Dictionary<string, (int Places, string Reason)> CodeExceptions = new(StringComparer.Ordinal)
     {
         ["src/Ecr.Application/Calculations/Subjects/CalcSubjectViewRefresh.cs"] = (1, "Log text about the generated views."),
-        ["src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs"] = (2, "Entity name of a finding; «a current run without results» — existence only."),
+        ["src/Ecr.Infrastructure/Jobs/CalculationConsistencyChecks.cs"] = (3,
+            "Entity name of a finding; «a current run without results» — existence only; which rows of a document have a result: only rows with a "
+            + "table instance, which a calc subject's result does not have, and no number is read."),
         ["src/Ecr.Infrastructure/Jobs/ConsistencyCheckJob.cs"] = (1, "Counts leftovers of superseded runs."),
         ["src/Ecr.Infrastructure/Jobs/RecalculationJob.VanishedResults.cs"] = (1,
             "ReplacedCellsAsync: which cells of a submitted month the new run fills, by run, month and table instance; a calc subject's result has no "

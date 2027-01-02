@@ -73,13 +73,24 @@ internal static class StaleFormulaRegistries
     /// <param name="project">SQL of the project of the document.</param>
     /// <param name="document">SQL of the document.</param>
     /// <param name="period">SQL of the month.</param>
+    /// <remarks>
+    /// ⛔ F423: a value with <c>TOP (1)</c>, not <c>NOT EXISTS</c>. The server makes a join of <c>NOT EXISTS</c>, also with a <c>TOP</c> in it, and read every
+    /// run ever made, once for each map of a month, also when the month had no entry at all. A <c>TOP</c> value is asked for each entry, and the whole key of
+    /// <c>IX_CalculationRun_Month</c> (<c>SR01RunMonthIndex</c>) is known then. No hint: SQL Server 2019 and a build of 2025
+    /// refused a named seek (8622), and people would have got an error in place of the document. The runs of the document and those of its whole project are
+    /// two questions: the second is asked only when the first has found none.
+    /// </remarks>
     public static string NoRunSince(string entry, string project, string document, string period) => $"""
-        NOT EXISTS (SELECT 1
-                      FROM calc.CalculationRun AS nr
-                     WHERE nr.ProjectId = {project} AND nr.PeriodKey = {period}
-                       AND (nr.DocumentId IS NULL OR nr.DocumentId = {document})
-                       AND nr.Status IN (N'Current', N'Superseded', N'Succeeded')
-                       AND nr.StartedAt > {entry}.ChangedAt)
+        {NoRunSince("later", $"= {document}", entry, project, period)}
+           AND {NoRunSince("laterWhole", "IS NULL", entry, project, period)}
+        """;
+
+    private static string NoRunSince(string run, string ofDocument, string entry, string project, string period) => $"""
+        (SELECT TOP (1) {run}.Id
+           FROM calc.CalculationRun AS {run}
+          WHERE {run}.ProjectId = {project} AND {run}.PeriodKey = {period} AND {run}.DocumentId {ofDocument}
+            AND {run}.Status IN (N'Current', N'Superseded', N'Succeeded')
+            AND {run}.StartedAt > {entry}.ChangedAt) IS NULL
         """;
 
     /// <summary>Lines "document, moment of the change" for the documents of the month: its map and the list.</summary>
@@ -91,7 +102,7 @@ internal static class StaleFormulaRegistries
     /// <param name="period">Period as it is written in the statement (a parameter).</param>
     public static string BranchOfMonth(string period) => $"""
         SELECT x.DocumentId AS DocumentId, reads.At AS At
-          FROM (SELECT tr.TableDefId AS TableDefId, rd.DataChangedAt AS At
+          FROM (SELECT tr.TableDefId AS TableDefId, tr.RegistryDefId AS RegistryDefId, rd.DataChangedAt AS At
                   FROM {TableReads} AS tr
                   JOIN cfg.RegistryDef AS rd ON rd.Id = tr.RegistryDefId
                  WHERE rd.DataChangedAt IS NOT NULL) AS reads
@@ -102,7 +113,7 @@ internal static class StaleFormulaRegistries
                                            FROM doc.TableInstance AS t WITH (FORCESEEK, INDEX(UQ_TableInstance))
                                           WHERE t.PeriodKey = {period} AND t.DocumentId = m.DocumentId) AS ti) AS x
             ON x.TableDefId = reads.TableDefId AND reads.At > x.Since
-         WHERE {NotCalculatedSince("reads.At", "x", "x", period)}
+         WHERE {NotCalculatedSince("reads.At", "reads.RegistryDefId", "x", "x", period)}
         """;
 
     /// <summary>The same lines for a few named documents: nothing is read until a registry is newer than their month.</summary>
@@ -122,9 +133,10 @@ internal static class StaleFormulaRegistries
     /// <param name="period">Period as it is written in the statement: a parameter or a column of an outer source.</param>
     public static string Json(string document, string period) => $"""
         (SELECT DISTINCT rd.Code AS Code, rd.DataChangedAt AS ChangedAt, reads.TableDefId AS TableDefId, reads.SheetCopyId AS SheetCopyId,
-                reads.SheetDefId AS SheetDefId
+                reads.SheetDefId AS SheetDefId, CAST(CASE WHEN verdict.Value = {KeptForApproved} THEN 1 ELSE 0 END AS bit) AS IsKept
            FROM {ReadersInMonth(document, period)}
-          WHERE {NotCalculatedSince("rd.DataChangedAt", "x", "reads", period, HeldRun)}
+          CROSS APPLY (SELECT {Verdict("rd.DataChangedAt", "rd.Id", "x", "reads", period, HeldRun)} AS Value) AS verdict
+          WHERE verdict.Value > 0
           ORDER BY rd.Code, reads.TableDefId, reads.SheetCopyId
             FOR JSON PATH)
         """;
@@ -167,7 +179,7 @@ internal static class StaleFormulaRegistries
         SELECT rd.Id AS RegistryDefId
           FROM {ChangedReaders(document, $"(SELECT CAST({period} AS int) AS PeriodKey)")} AS changed
          CROSS APPLY {ReadersInMonth(document, period)}
-         WHERE {NotCalculatedSince("rd.DataChangedAt", "x", "reads", period, HeldRun)}
+         WHERE {NotCalculatedSince("rd.DataChangedAt", "rd.Id", "x", "reads", period, HeldRun)}
            AND reads.TableDefId IN (SELECT CAST(j.value AS int) FROM OPENJSON({tables}) AS j)
         """;
 
@@ -242,7 +254,7 @@ internal static class StaleFormulaRegistries
     /// <summary>The lines of <see cref="ReadersOfChanged"/> whose table has not been calculated since. It ends with a condition: an <c>AND</c> may follow.</summary>
     private static string ChangedOf(string documents, string period) => $"""
         {ReadersOfChanged(documents, period)}
-         WHERE {NotCalculatedSince("rd.DataChangedAt", "x", "reads", period, HeldRun)}
+         WHERE {NotCalculatedSince("rd.DataChangedAt", "rd.Id", "x", "reads", period, HeldRun)}
         """;
 
     /// <summary>
@@ -373,17 +385,58 @@ internal static class StaleFormulaRegistries
     /// sheet but the one just calculated would be named after a run of the document followed by a run of one sheet.
     /// </para>
     /// <para>
+    /// F406: the first run of a month vouches for it since the earliest approval of a sheet that is behind. The other approved sheets are not named for it:
+    /// nobody could end their mark.
+    /// </para>
+    /// <para>
+    /// ⚠ Known limit: a COPY of a sheet that a partial run has calculated after the change and that was approved then is named by the NEXT partial run
+    /// (not before it), though its numbers are of after the change: <see cref="Ecr.Application.Calculations.NumbersSince"/> records sheets, not copies. To go on: an entry for each copy in that record of the run's
+    /// profile (no migration), and its reading here in place of <c>SheetCopyId IS NULL</c>.
+    /// Another one: where the template version changed during the year, the first month has the sheet of the former version, so the first run of a later month
+    /// does not find a common number there (<see cref="PartialRunInheritance"/>). To go on: pair the sheets and columns of the versions by their codes.
+    /// </para>
+    /// <para>
+    /// F419: a month returned to work and calculated while a later month is still approved is named as long as its common number is kept for the approved one
+    /// (<see cref="KeptYearNumbers"/>): the calculation has left the mark <c>#YEARAPPROVED</c> at the cell. It says so beside the other cases
+    /// (<see cref="KeptForApproved"/>), because no calculation can end it before the later month is returned, and it stands in nobody's way.
+    /// </para>
+    /// <para>
     /// ⛔ The approval is sought by its key. No index holds the moment of the approval, so while the table was small the server read all approvals of the
     /// database again for each table of a document (600 times for 200 documents) rather than look one line up.
     /// </para>
     /// <para>⛔ <c>CASE</c>, not <c>OR</c>: the sheet is looked up only for a change between the moment of the month and the start of its run.</para>
     /// </remarks>
     /// <param name="at">Moment of the change.</param>
+    /// <param name="registry">Id of the registry.</param>
     /// <param name="run">Source with <c>StartedAt</c> of the run; <c>x</c> has its id and the document.</param>
     /// <param name="table">Source with <c>TableDefId</c> and <c>SheetCopyId</c> of the table that reads the registry.</param>
     /// <param name="period">Period as it is written in the statement.</param>
     /// <param name="runs">Where the run is read: the table, or <see cref="HeldRun"/> where the statement has it.</param>
-    private static string NotCalculatedSince(string at, string run, string table, string period, string runs = "calc.CalculationRun") => $"""
+    private static string NotCalculatedSince(string at, string registry, string run, string table, string period, string runs = "calc.CalculationRun")
+        => $"{Verdict(at, registry, run, table, period, runs)} > 0";
+
+    /// <summary>Value of <see cref="Verdict"/>: calculated, but a number was kept for an approved later month.</summary>
+    private const int KeptForApproved = 2;
+
+    /// <summary>The value of <see cref="NotCalculatedSince"/>, with its parameters: 0 - calculated, 1 - not, or <see cref="KeptForApproved"/>.</summary>
+    private static string Verdict(string at, string registry, string run, string table, string period, string runs) => $"""
+        CASE WHEN {Left(at, run, table, period, runs)} THEN 1
+             WHEN EXISTS (SELECT 1
+                            FROM calc.FormulaError AS ke WITH (FORCESEEK (IX_FormulaError_Document (DocumentId, PeriodKey)))
+                            JOIN cfg.RegistryUse AS ku ON ku.SourceKind = 0 AND ku.SourceId = ke.FormulaDefId AND ku.RegistryDefId = {registry}
+                            JOIN cfg.TableDef AS kt ON kt.Id = ke.TableDefId
+                           WHERE ke.DocumentId = x.DocumentId AND ke.PeriodKey = {period} AND ke.TableDefId = {table}.TableDefId
+                             AND (ke.SheetCopyId = {table}.SheetCopyId OR (ke.SheetCopyId IS NULL AND {table}.SheetCopyId IS NULL))
+                             AND ke.ErrorCode = N'{Domain.Entities.Calculations.FormulaError.YearApprovedCode}'
+                             AND NOT EXISTS (SELECT 1
+                                               FROM wf.ApprovalState AS ks WITH (FORCESEEK, INDEX(UQ_ApprovalState))
+                                              WHERE ks.DocumentId = x.DocumentId AND ks.SheetDefId = kt.SheetDefId AND ks.PeriodKey = {period} AND ks.Status = 2
+                                                AND (ks.SheetCopyId = ke.SheetCopyId OR (ks.SheetCopyId IS NULL AND ke.SheetCopyId IS NULL)))) THEN {KeptForApproved}
+             ELSE 0 END
+        """;
+
+    /// <summary>The condition of <see cref="NotCalculatedSince"/> without the kept numbers.</summary>
+    private static string Left(string at, string run, string table, string period, string runs) => $"""
         CASE WHEN {at} > {run}.StartedAt THEN 1
              WHEN {table}.SheetCopyId IS NULL
                   AND EXISTS (SELECT 1
@@ -405,7 +458,10 @@ internal static class StaleFormulaRegistries
                                        WHERE ev.DocumentId = x.DocumentId AND ev.PeriodKey = {period} AND ev.SheetDefId = ld.SheetDefId
                                          AND (ev.SheetCopyId = {table}.SheetCopyId OR (ev.SheetCopyId IS NULL AND {table}.SheetCopyId IS NULL))
                                          AND ev.At <= COALESCE(lr.FinishedAt, lr.StartedAt)
-                                       ORDER BY ev.At DESC, ev.Id DESC) = 2)) THEN 1
+                                       ORDER BY ev.At DESC, ev.Id DESC) = 2)
+                             AND CASE WHEN st.Status = 2 AND {FullCalculation.NotLeftBehindByFirst("lr", "st", at)} THEN 0
+                                      WHEN {FullCalculation.OnlyForKept("lr", at)} THEN 0
+                                      ELSE 1 END = 1) THEN 1
              ELSE 0 END = 1
         """;
 
