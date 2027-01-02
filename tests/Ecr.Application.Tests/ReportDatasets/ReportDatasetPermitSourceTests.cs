@@ -241,10 +241,10 @@ public sealed class ReportDatasetPermitSourceTests
 
     [Theory]
     [InlineData(ReportDatasetSourceShape.Permit, false)]
-    [InlineData(ReportDatasetSourceShape.PermitTable, true)]
-    [InlineData(ReportDatasetSourceShape.Registry, true)]
+    [InlineData(ReportDatasetSourceShape.PermitTable, false)]
+    [InlineData(ReportDatasetSourceShape.Registry, false)]
     [InlineData(ReportDatasetSourceShape.GasComposition, true)]
-    public async Task Only_a_permit_is_read_so_far(ReportDatasetSourceShape shape, bool refused)
+    public async Task Only_the_gas_composition_is_not_read_yet(ReportDatasetSourceShape shape, bool refused)
     {
         var start = shape switch
         {

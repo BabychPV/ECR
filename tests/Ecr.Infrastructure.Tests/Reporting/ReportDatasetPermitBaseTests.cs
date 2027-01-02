@@ -17,7 +17,7 @@ namespace Ecr.Infrastructure.Tests.Reporting;
 /// </summary>
 [Trait(TestCategories.Category, TestCategories.Integration)]
 [Trait("Requirement", "F399")]
-public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
+public sealed partial class ReportDatasetPermitBaseTests : IAsyncLifetime
 {
     /// <summary>A code with signs that end a string and a name in SQL; its view is <c>rpt.pt_W_1_x</c>.</summary>
     private const string HostileType = "W'1]x";
@@ -136,7 +136,11 @@ public sealed class ReportDatasetPermitBaseTests : IAsyncLifetime
         await RefusedAsync("NoAnswer", good with { Base = good.Base! with { Drafts = null } }, "drafts");
         await RefusedAsync("NoDay", good with { Base = good.Base! with { NotInForce = DatasetRowsAnswer.LeaveOut } }, "which day");
         await RefusedAsync("NoField", good with { Map = new Dictionary<string, DatasetMapSpec> { ["Code"] = new(ReportDatasetMapKind.Column, Column: "Renamed") } }, "Renamed");
-        await RefusedAsync("Later", good with { Shape = ReportDatasetSourceShape.PermitTable, Base = good.Base! with { Table = "LIMITS" } }, "cannot read");
+        await RefusedAsync("Later", good with { Shape = ReportDatasetSourceShape.PermitTable, Base = good.Base! with { Table = "LIMITS" } }, "table LIMITS");
+        await RefusedAsync(
+            "NoRegistry", good with { Shape = ReportDatasetSourceShape.Registry, Base = good.Base! with { PermitType = null, Registry = "NOWHERE" } }, "registry NOWHERE");
+        await RefusedAsync(
+            "Gas", good with { Shape = ReportDatasetSourceShape.GasComposition, Base = good.Base! with { PermitType = null, GasLevel = DatasetGasLevel.Flow } }, "cannot read");
 
         var id = await PublishedAsync("Shared", good);
         Assert.Equal("Created", (await GenerateAsync(id)).Action);

@@ -257,12 +257,12 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
                 continue;
             }
 
-            // F399: a permit is read from the same view as a join by its type.
-            if (s.Shape == ReportDatasetSourceShape.Permit && !string.IsNullOrWhiteSpace(s.Base?.PermitType))
+            // F399: a permit, its table and a registry are read from the same view as a join by their codes.
+            if (ReportDatasetBaseRules.ViewOf(s) is { } start)
             {
                 schemas[i + 1] = notKnown.Contains((i + 1, null))
                     ? new DatasetSourceSchema(string.Empty, Exists: false, [])
-                    : await Cached(ReportDatasetJoinKind.PermitHeader, s.Base.PermitType.Trim(), null).ConfigureAwait(false);
+                    : await Cached(start.Kind, start.Code, start.Table).ConfigureAwait(false);
             }
 
             // Потік розрахунку не має шапки документа й інших таблиць шаблону — лише дозвіл і реєстри (про решту скаже перевірка).
@@ -334,7 +334,7 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
     /// <summary>F399: the sources whose rows this version cannot read yet, so the dataset can be neither published nor previewed.</summary>
     private static IEnumerable<DatasetDiagnostic> NotBuilt(ReportDatasetSpec spec)
         => (spec.Sources ?? []).Select((s, i) => (Source: s, Ordinal: i + 1))
-            .Where(x => ReportDatasetBaseRules.IsBase(x.Source) && x.Source.Shape != ReportDatasetSourceShape.Permit)
+            .Where(x => x.Source.Shape == ReportDatasetSourceShape.GasComposition)
             .Select(x => ReportDatasetBaseRules.NotBuilt(x.Ordinal));
 
     /// <summary>
@@ -349,9 +349,16 @@ public sealed class ReportDatasetChecker(IReportDatasetStore store, IReportDatas
         var refused = new List<(int Ordinal, string? Alias)>();
         foreach (var (source, ordinal) in (spec.Sources ?? []).Select((s, i) => (s, i + 1)))
         {
-            if (source.Shape == ReportDatasetSourceShape.Permit && !string.IsNullOrWhiteSpace(source.Base?.PermitType))
+            if (ReportDatasetBaseRules.ViewOf(source) is { } start)
             {
-                types.Add((ordinal, null, source.Base.PermitType.Trim(), null));
+                if (start.Kind == ReportDatasetJoinKind.Registry)
+                {
+                    registries.Add((ordinal, null, start.Code));
+                }
+                else
+                {
+                    types.Add((ordinal, null, start.Code, start.Table));
+                }
             }
 
             // A join is read only when it is known: one that names nothing to ask about, or is of a kind these rows cannot have, is refused.
