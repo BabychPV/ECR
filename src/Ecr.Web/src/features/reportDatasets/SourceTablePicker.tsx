@@ -188,7 +188,7 @@ export function SourceTablePicker({
   const shapeSelect = (
     <Select
       label={t('reportDatasets.pick.shape')}
-      description={t('reportDatasets.pick.shapeHint')}
+      description={isBaseShape(value.shape) ? undefined : t('reportDatasets.pick.shapeHint')}
       inputWrapperOrder={['label', 'input', 'description', 'error']}
       allowDeselect={false}
       data={[
