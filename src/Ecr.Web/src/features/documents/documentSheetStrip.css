@@ -28,6 +28,11 @@
   border-right: 1px solid var(--mantine-color-default-border);
 }
 
+.doc-sheet-state-pending {
+  display: inline-block;
+  width: 4.5rem;
+}
+
 .doc-sheet-nav {
   flex: none;
   display: inline-grid;

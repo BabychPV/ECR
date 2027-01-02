@@ -20,6 +20,8 @@ export interface GridDialogsProps {
   readonly showRounded: boolean;
   readonly onCloseRounded: () => void;
   readonly rejected: readonly PasteRejection[];
+  /** What of the same paste would not have fitted in the table anyway: said at once, not after the next attempt. */
+  readonly rejectedClipped: { readonly rows: number; readonly columns: number };
   readonly onCloseRejected: () => void;
   readonly confirmHint: string | null;
   readonly onCancelConfirm: () => void;
@@ -35,6 +37,7 @@ export default function GridDialogs({
   showRounded,
   onCloseRounded,
   rejected,
+  rejectedClipped,
   onCloseRejected,
   confirmHint,
   onCancelConfirm,
@@ -83,6 +86,11 @@ export default function GridDialogs({
             </List.Item>
           ))}
         </List>
+        {(rejectedClipped.rows > 0 || rejectedClipped.columns > 0) && (
+          <Text size="sm" mt="sm">
+            {t('grid.pasteClipped', { rows: rejectedClipped.rows, columns: rejectedClipped.columns })}
+          </Text>
+        )}
       </Modal>
 
       {/*

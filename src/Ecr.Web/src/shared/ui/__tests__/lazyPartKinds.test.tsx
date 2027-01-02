@@ -46,7 +46,7 @@ it.each(['onCancel', 'onOpenedChange'])('a dialog that closes itself through %s 
 
 it('the rare dialogs of the grid: silent while none is open; an edit that waits for a confirmation is given up only by «Close»', () => {
   const none = {
-    data: undefined, rounded: [], showRounded: false, onCloseRounded: vi.fn(), rejected: [], onCloseRejected: vi.fn(),
+    data: undefined, rounded: [], showRounded: false, onCloseRounded: vi.fn(), rejected: [], rejectedClipped: { rows: 0, columns: 0 }, onCloseRejected: vi.fn(),
     confirmHint: null, onCancelConfirm: vi.fn(), onConfirmEdit: vi.fn(), batchCount: null, onCancelBatch: vi.fn(), onConfirmBatch: vi.fn(),
   } satisfies GridDialogsProps;
   const view = (part: GridDialogsProps): JSX.Element => <MantineProvider><GridDialogsNotLoaded onRetry={() => undefined} part={part} /></MantineProvider>;
