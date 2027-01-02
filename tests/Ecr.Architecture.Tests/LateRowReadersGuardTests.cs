@@ -120,7 +120,7 @@ public sealed class LateRowReadersGuardTests
         ["src/Ecr.Infrastructure/Persistence/ConsistencyIssueReader.cs"] = (Use.Known, 2, "Where the row of a finding is."),
         ["src/Ecr.Infrastructure/Persistence/DocumentDeletionStore.cs"] = (Use.Whole, 5, "Counts and deletes the rows of a document."),
         ["src/Ecr.Infrastructure/Persistence/DocumentPurgeStore.cs"] = (Use.Whole, 1, "Deletes a document."),
-        ["src/Ecr.Infrastructure/Persistence/DocumentSheetCopyStore.cs"] = (Use.Whole, 1, "Deletes a sheet copy."),
+        ["src/Ecr.Infrastructure/Persistence/DocumentSheetCopyStore.cs"] = (Use.Whole, 2, "Deletes a sheet copy: the rows are listed, then deleted in portions."),
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.MonthCopies.cs"] = (Use.Known, 4, "Values of month columns kept in the first month, as SourceDocumentCompositionReader takes them; an approved month takes none for a late row. Three places are one read of a page: its first and last row, the rows as one range, or row by row."),
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.Planned.cs"] = (Use.Whole, 1, "Whether a page of a source has a row of the template: a move gives it another stamp, late or not, and the state of the source counts them all."),
         ["src/Ecr.Infrastructure/Persistence/DocumentSourceIssues.States.cs"] = (Use.Open, 7, "State of a source month. Still reads the late rows of the first month. Six places are two reads of an instance, three each: its first and last row, the rows as one range, or row by row."),

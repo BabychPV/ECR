@@ -122,6 +122,9 @@ public sealed partial class ReaderMonthMarkWritersGuardTests
 
     [Theory]
     [InlineData("MERGE doc.CellValue WITH (HOLDLOCK) AS t", true)]
+    [InlineData("DELETE TOP (@most) x FROM #rows o JOIN doc.CellValue x WITH (ROWLOCK) ON x.TableRowId = o.Id", true)]
+    [InlineData("DELETE TOP (@most) FROM doc.CellValue WHERE 1 = 1", true)]
+    [InlineData("DELETE TOP (@most) x FROM doc.CellValue o JOIN doc.CellStyle x ON x.TableRowId = o.Id", false)]
     [InlineData("DELETE c\n FROM doc.CellValue AS c WHERE 1 = 1", true)]
     [InlineData("UPDATE v SET v.IsEmpty = 1 FROM @x AS x JOIN doc.CellValue AS v ON v.Id = x.Id", true)]
     [InlineData("db.CellValues.Where(c => c.X == 1).ExecuteDeleteAsync(ct);", true)]
@@ -137,10 +140,10 @@ public sealed partial class ReaderMonthMarkWritersGuardTests
     [GeneratedRegex(@"\bclass\s+\w+[^{;]*?:\s*(\w+,\s*)*ICellStore\b")]
     private static partial Regex IsStore();
 
-    [GeneratedRegex(@"\b(MERGE|INSERT(\s+INTO)?|UPDATE|DELETE(\s+FROM)?|TRUNCATE\s+TABLE)\s+doc\.CellValue\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(MERGE|INSERT(\s+INTO)?|UPDATE|DELETE(\s+FROM)?|TRUNCATE\s+TABLE)\s+(?:(?:TOP\s*\([^)]*\)|FROM)\s+)*doc\.CellValue\b", RegexOptions.IgnoreCase)]
     private static partial Regex Direct();
 
-    [GeneratedRegex(@"\b(UPDATE|DELETE)\s+(\w+)\b[^;]{0,1500}?\bdoc\.CellValue\s+(AS\s+)?\2\b", RegexOptions.IgnoreCase)]
+    [GeneratedRegex(@"\b(UPDATE|DELETE)\s+(?:TOP\s*\([^)]*\)\s+)?(\w+)\b[^;]{0,1500}?\bdoc\.CellValue\s+(AS\s+)?\2\b", RegexOptions.IgnoreCase)]
     private static partial Regex ByAlias();
 
     [GeneratedRegex(@"\bCellValues\s*\.\s*(Add|Update|Remove|Attach)|\bCellValues\b[^;]{0,1500}?\.Execute(Update|Delete)|DestinationTableName\s*=\s*""doc\.CellValue""")]
