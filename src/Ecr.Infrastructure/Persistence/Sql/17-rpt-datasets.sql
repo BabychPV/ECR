@@ -1424,12 +1424,15 @@ N'SELECT ', @svcList, N',
             REPLACE(CASE @shape WHEN 3 THEN @calc WHEN 4 THEN @permitType ELSE @tbl END, N'''', N''''''), N''' AS nvarchar(100)) AS [_SourceTable],
        CAST(', COALESCE(N'N''' + @permitSource + N'''', N'NULL'), N' AS nvarchar(10)) AS [_PermitSource],
        ', @colList,
+            -- The field of the actual end is found by its registry: a permit of a type without such a field reads none of its values for it.
             CASE WHEN @hasPermit = 0 THEN N''
                  WHEN @shape = 4 THEN CONCAT(N',
        CAST(CASE WHEN s.[_IsActive] = 1
                  THEN CASE WHEN s.[_ValidTo] <= ', @statusDay, N'
-                             OR (SELECT MAX(av.ValueDate) FROM dic.RegistryValue AS av JOIN cfg.RegistryFieldDef AS af ON af.Id = av.RegistryFieldDefId AND af.SystemRole = N''permit.actualEnd''
-                                  WHERE av.RegistryEntryId = s.[_EntryId]) <= ', @statusDay, N' THEN N''Expired''
+                             OR (SELECT MAX(av.ValueDate) FROM dic.RegistryValue AS av
+                                  WHERE av.RegistryEntryId = s.[_EntryId]
+                                    AND av.RegistryFieldDefId = (SELECT af.Id FROM cfg.RegistryFieldDef AS af WHERE af.RegistryDefId = ',
+                                  (SELECT TOP (1) pt.HeaderRegistryDefId FROM cfg.PermitTypeDef AS pt WHERE pt.Code = @permitType ORDER BY pt.Id), N' AND af.SystemRole = N''permit.actualEnd'')) <= ', @statusDay, N' THEN N''Expired''
                            WHEN s.[_ValidFrom] > ', @statusLastDay, N' THEN N''NotStarted'' ELSE N''Active'' END
                  ELSE N''Draft'' END AS nvarchar(10)) AS [_PermitStatus]')
                  ELSE N',
