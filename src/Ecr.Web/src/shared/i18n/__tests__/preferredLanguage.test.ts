@@ -1,5 +1,5 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
-import { DefaultLanguage, preferredLanguage } from '@/shared/i18n';
+import { DefaultLanguage, loadCatalog, preferredLanguage, setLanguage, storedLanguage } from '@/shared/i18n';
 
 /**
  * Мова браузера → внутрішній код мови продукту.
@@ -72,6 +72,25 @@ describe('preferredLanguage(): мова браузера приводиться 
   it("збережений вручну вибір 'kz' має перевагу над мовою браузера", () => {
     localStorage.setItem('uiLanguage', 'kz');
     withNavigatorLanguage('en-US');
+
+    expect(preferredLanguage()).toBe('kz');
+  });
+
+  it.each(['ru', 'kz', 'en'])('after a session in the language of the profile (%s) the sign-in page speaks it, and it is no choice of a person', async (lang) => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })));
+    withNavigatorLanguage(lang === 'en' ? 'ru-RU' : 'en-US');
+
+    await loadCatalog(lang, 'private');
+
+    expect(preferredLanguage()).toBe(lang);
+    expect(storedLanguage()).toBeNull();
+  });
+
+  it('a choice made later wins over the language of the last session', async () => {
+    vi.stubGlobal('fetch', vi.fn(async () => new Response('{}', { status: 200, headers: { 'Content-Type': 'application/json' } })));
+    await loadCatalog('ru', 'private');
+
+    setLanguage('kz');
 
     expect(preferredLanguage()).toBe('kz');
   });
