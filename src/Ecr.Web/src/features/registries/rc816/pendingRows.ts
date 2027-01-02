@@ -1,5 +1,6 @@
 import { normalizeUserDecimal } from '@/shared/format/userDecimal';
 import type { RegistryBatchItem, RegistryBatchResult, RegistryRow } from '../rows/api';
+import { keepTyped } from '../rows/changedMeanwhile';
 
 /**
  * Unsaved changes of one master-detail panel (`FR-8.16`): server rows plus edits,
@@ -97,6 +98,14 @@ export function toggleDelete(rows: readonly PendingRow[], key: string): PendingR
 export function changedFields(row: PendingRow): string[] {
   const fields = new Set([...Object.keys(row.values), ...Object.keys(row.original)]);
   return [...fields].filter((field) => (row.values[field] ?? '') !== (row.original[field] ?? ''));
+}
+
+/** The edited row over the entry as it is stored now (F445). `both` - fields where the save would write over somebody else's value. */
+export function rebase(row: PendingRow, now: RegistryRow): { readonly row: PendingRow; readonly both: readonly string[] } {
+  const fresh = fromServer(now);
+  const typed = Object.fromEntries(changedFields(row).map((field) => [field, row.values[field] ?? '']));
+  const { values, both } = keepTyped(row.original, typed, fresh.values);
+  return { row: { ...fresh, values: { ...fresh.values, ...values }, deleted: row.deleted }, both };
 }
 
 /** Whether the row has an unsaved change. */

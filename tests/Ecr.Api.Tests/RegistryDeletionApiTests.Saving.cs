@@ -12,8 +12,8 @@ namespace Ecr.Api.Tests;
 public sealed partial class RegistryDeletionApiTests
 {
     /// <summary>
-    /// F424: a person saves a record while the registry is being archived. The save waits, then says that the registry was changed, and nothing
-    /// is written; the next try says that it is archived.
+    /// F424: a person saves a record while the registry is being archived. The save waits, then says that the registry is archived, and nothing
+    /// is written; the next try says the same.
     /// </summary>
     /// <remarks>Mutation: in <c>RegistryDeletionStore.SetArchivedAsync</c> leave the version as it is - the record gets into the archived registry.</remarks>
     [Fact]
@@ -47,7 +47,7 @@ public sealed partial class RegistryDeletionApiTests
         await store.SetArchivedAsync(target.Id, archived: true, default);
         await archiving.CommitAsync();
 
-        await AssertProblemAsync(await save, HttpStatusCode.Conflict, "err.ECR-REG-0409.definitionChanged", app);
+        await AssertProblemAsync(await save, HttpStatusCode.Conflict, "err.ECR-REG-0409.registryArchived", app);
         Assert.True(waits, "The save did not wait for the archiving.");
         await using (var check = Context())
         {

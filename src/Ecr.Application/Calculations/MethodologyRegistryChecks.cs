@@ -158,23 +158,19 @@ public static class MethodologyRegistryChecks
     }
 
     /// <summary>
-    /// Перевірки 15–19 над формулами версії; відмовляє переліком усіх знахідок з позиціями.
+    /// Checks 15-19 over the formulas of a version: all findings with their positions.
     /// </summary>
     /// <param name="formulas">Розібрані формули версії.</param>
     /// <param name="shapes">Форми довідників.</param>
     /// <param name="warnings">Куди складати попередження 21а; <c>null</c> — нікуди.</param>
     /// <param name="argumentRegistries">Код Lookup-колонки → код довідника для аргументів <c>@Col</c> (RC14); <c>null</c> — невідомо.</param>
     /// <param name="strings">Каталог текстів мовою читача; <c>null</c> — англійський запас.</param>
-    /// <exception cref="BusinessRuleException">
-    /// Код першої знахідки: <c>ECR-TMPL-4222</c> (15, 16, 19) або <c>ECR-TMPL-0422</c> (17),
-    /// обидва — 422. <c>messageKey</c> і підстановки — першої знахідки, <c>formula</c>,
-    /// <c>position</c>, <c>length</c> — її місце; <c>diagnostics</c> — усі.
-    /// </exception>
+    /// <returns>Findings; empty - nothing to refuse (the refusal is <see cref="InvalidReferences"/>).</returns>
     /// <remarks>
     /// ⚠ Перелік, а не перша знахідка — як і решта перевірок публікації: методолог, що
     /// виправляє описки по одній за прогін, робить стільки прогонів, скільки описок.
     /// </remarks>
-    public static void RequireValidReferences(
+    public static IReadOnlyList<(string Formula, ExpressionDiagnostic Diagnostic)> FindInvalidReferences(
         IReadOnlyList<ParsedFormula> formulas,
         IRegistryShapeSource shapes,
         ICollection<string>? warnings = null,
@@ -209,10 +205,93 @@ public static class MethodologyRegistryChecks
             }
         }
 
-        if (found.Count == 0)
+        return found;
+    }
+
+    /// <summary>
+    /// The findings as the publisher may read them: without the codes and the key fields of registries the publisher may not see. The
+    /// formula and the position stay. A code that does not exist and is written in a formula stays too: it is a slip of the pen.
+    /// </summary>
+    /// <param name="found">Findings of <see cref="FindInvalidReferences"/>.</param>
+    /// <param name="formulas">Formulas they were found in.</param>
+    /// <param name="shapes">Registries by code.</param>
+    /// <param name="sees">Whether the publisher may see the registry with this id.</param>
+    public static IReadOnlyList<(string Formula, ExpressionDiagnostic Diagnostic)> ToldTo(
+        IReadOnlyList<(string Formula, ExpressionDiagnostic Diagnostic)> found,
+        IReadOnlyList<ParsedFormula> formulas,
+        RegistryShapeCatalog shapes,
+        Func<int, bool> sees)
+    {
+        ArgumentNullException.ThrowIfNull(found);
+        ArgumentNullException.ThrowIfNull(formulas);
+        ArgumentNullException.ThrowIfNull(shapes);
+        ArgumentNullException.ThrowIfNull(sees);
+
+        var written = new HashSet<string>(
+            formulas.Where(f => f.Root is not null).SelectMany(f => LiteralCodes(f.Root!)), StringComparer.OrdinalIgnoreCase);
+        bool Names(string code) => shapes.IdOf(code) is { } id ? sees(id) : written.Contains(code);
+        return [.. found.Select(f => (f.Formula, Told(f.Diagnostic, Names)))];
+    }
+
+    private static ExpressionDiagnostic Told(ExpressionDiagnostic diagnostic, Func<string, bool> names)
+    {
+        if (diagnostic.MessageParams is not { } given)
         {
-            return;
+            return diagnostic;
         }
+
+        // The type of a key part that is a reference: EntryRef<code>.
+        string WithoutEntryCode(string value)
+            => value.StartsWith(EntryType, StringComparison.Ordinal) && !names(value[EntryType.Length..^1]) ? "EntryRef" : value;
+
+        var values = given.ToDictionary(p => p.Key, p => WithoutEntryCode(p.Value), StringComparer.Ordinal);
+        if (!given.TryGetValue("registry", out var registry) || names(registry))
+        {
+            var message = given.Values.Where(v => WithoutEntryCode(v) != v)
+                .Aggregate(diagnostic.Message, (text, v) => text.Replace(v, "EntryRef", StringComparison.Ordinal));
+            return diagnostic with { Message = message, MessageParams = values };
+        }
+
+        values.Remove("registry");
+        values.Remove("key");
+        switch (diagnostic.MessageKey)
+        {
+            case "expr.registryUnknown":
+                return Hidden("expr.registryUnknownHidden", "The registry behind the reference does not exist.");
+            case "expr.registryFieldUnknown":
+                return Hidden(
+                    "expr.registryFieldUnknownHidden", $"The registry behind the reference has no field \"{values["field"]}\".");
+            case "expr.registryFieldNotLookup":
+                return Hidden(
+                    "expr.registryFieldNotLookupHidden",
+                    $"Field \"{values["field"]}\" is not a Lookup field: a field path can continue only through Lookup fields.");
+            case "expr.registryKeyArity":
+                return Hidden(
+                    "expr.registryKeyArityHidden", $"REGFIND needs {values["expected"]} key part(s), but {values["actual"]} were given.");
+            case "expr.registryKeyPartType":
+                values.Remove("field");
+                return Hidden(
+                    "expr.registryKeyPartTypeHidden",
+                    $"Key part {values["index"]} of REGFIND must be {values["expected"]}, but it is {values["actual"]}.");
+            default:
+                return Hidden(
+                    "expr.entryRefMisuseHidden",
+                    "A reference to an entry of a registry cannot take part in arithmetic or be compared with a number.");
+        }
+
+        ExpressionDiagnostic Hidden(string key, string message)
+            => diagnostic with { Message = message, MessageKey = key, MessageParams = values };
+    }
+
+    /// <summary>
+    /// The refusal with the list of findings. The code is that of the first one: <c>ECR-TMPL-4222</c> (15, 16, 19) or <c>ECR-TMPL-0422</c> (17),
+    /// both are 422. <c>messageKey</c> and its values are of the first finding, <c>formula</c>, <c>position</c>, <c>length</c> are its
+    /// place; <c>diagnostics</c> are all of them.
+    /// </summary>
+    /// <param name="found">Findings, at least one.</param>
+    public static BusinessRuleException InvalidReferences(IReadOnlyList<(string Formula, ExpressionDiagnostic Diagnostic)> found)
+    {
+        ArgumentNullException.ThrowIfNull(found);
 
         var (first, diagnostic) = found[0];
         var details = new Dictionary<string, object?>(StringComparer.Ordinal);
@@ -239,7 +318,7 @@ public static class MethodologyRegistryChecks
             })
             .ToList();
 
-        throw new BusinessRuleException(
+        return new BusinessRuleException(
             diagnostic.Code,
             "Формули версії посилаються на довідники, поля чи ключі, яких немає або які вжито "
             + "неправильно; у розрахунку кожне таке посилання дало б #REF: "
@@ -433,6 +512,8 @@ public static class MethodologyRegistryChecks
                 ["message"] = message,
             });
     }
+
+    private const string EntryType = "EntryRef<";
 
     private static bool IsRegistryDiagnostic(ExpressionDiagnostic diagnostic)
         => diagnostic.MessageKey is { } key && BlockingKeys.Contains(key);

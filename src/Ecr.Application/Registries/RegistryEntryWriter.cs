@@ -783,7 +783,7 @@ public sealed class RegistryEntryWriter(
     {
         if (await registries.LockDefinitionIsStaleAsync(definition.Id, definition.DefinitionVersion, ct).ConfigureAwait(false))
         {
-            throw SaveRegistryDefinitionHandler.DefinitionChanged(definition);
+            throw await ExternalRegistryGuard.ChangedMeanwhileAsync(registries, definition, ct).ConfigureAwait(false);
         }
     }
 

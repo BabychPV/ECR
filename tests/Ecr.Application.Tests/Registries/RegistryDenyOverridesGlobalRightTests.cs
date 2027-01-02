@@ -403,6 +403,11 @@ public sealed class RegistryDenyOverridesGlobalRightTests
         var plainRelation = plain.Relations.Single(r => r.FieldCode == "TO_DENIED");
         Assert.Equal(DeniedId, plainRelation.TargetRegistryDefId);
         Assert.Equal(DeniedCode, plainRelation.TargetRegistryCode);
+
+        // F445: the description says whether the registry is archived, the list leaves such a registry out.
+        Assert.False(plain.IsArchived);
+        referrer.SetActive(false);
+        Assert.True((await new GetRegistryDefinitionHandler(_registries, keys, _access, _user).HandleAsync("REFERRER", default)).IsArchived);
     }
 
     [Fact]

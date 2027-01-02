@@ -350,11 +350,11 @@ public sealed partial class PublishTemplateVersionHandler(
             var missing = FormulaAttributeCheck.Run(version, formulaEngine, definitions);
             if (missing.Count > 0)
             {
-                var profile = await access.BuildProfileAsync(userId, ct).ConfigureAwait(false);
+                var sees = await Registries.RegistrySight.OfAsync(access, userId, ct).ConfigureAwait(false);
                 missing = FormulaAttributeCheck.ToldTo(
                     missing,
                     code => definitions.Any(d => string.Equals(d.Code, code, StringComparison.OrdinalIgnoreCase)
-                                                 && Registries.RegistryAccess.CanAccess(profile, "Registry.View", GrantLevel.Read, d.Id)));
+                                                 && sees(d.Id)));
             }
 
             diagnostics = [.. diagnostics, .. missing];

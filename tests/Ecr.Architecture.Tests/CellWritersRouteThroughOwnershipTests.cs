@@ -49,7 +49,7 @@ public sealed class CellWritersRouteThroughOwnershipTests
     {
         var writers = SourceTree.Production()
             .Where(file => Regex.IsMatch(
-                file.Text, @"\b(cellStore|cells|inner)\.Apply(Batch)?Async\(", RegexOptions.None, TimeSpan.FromSeconds(5)))
+                file.Text, @"\b(cellStore|cells|inner)\.Apply(Batch)?Async\(", RegexOptions.NonBacktracking, Regex.InfiniteMatchTimeout))
             .Select(file => Path.GetFileName(file.Path))
             .Order(StringComparer.Ordinal)
             .ToList();

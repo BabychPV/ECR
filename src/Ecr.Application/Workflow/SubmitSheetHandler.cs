@@ -809,10 +809,12 @@ public sealed class SubmitSheetHandler(
             if (!onlyHidden)
             {
                 // ✎ Огляд H4: лічильник — усіх (і тих, що не потрапили в перелік через стелю); `truncated` — перелік обрізано.
+                // What is not listed is counted over all columns, so a reader with a closed one is told only that there is more.
                 var hiddenByCap = requiredInputsTotal - requiredInputsListed + unitLimits.Unlisted;
-                var count = shown.Count + hiddenByCap;
+                var toldAll = !readable.HidesTableOrColumn();
+                var count = shown.Count + (toldAll ? hiddenByCap : 0);
                 details["messageCount"] = count.ToString(System.Globalization.CultureInfo.InvariantCulture);
-                if (count > Math.Min(shown.Count, MaxRequiredInputMessages))
+                if (count > Math.Min(shown.Count, MaxRequiredInputMessages) || (!toldAll && hiddenByCap > 0))
                 {
                     details["truncated"] = "true";
                 }

@@ -1,10 +1,16 @@
 // tests/Ecr.Application.Tests/Templates/TemplateImportPlannerTests.cs
+using Ecr.Application.Common;
 using Ecr.Application.Errors;
+using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Application.Templates.Package;
 using Ecr.Application.Templates.Package.Import;
+using Ecr.Domain.Abstractions;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
 using Ecr.TestKit;
+using NSubstitute;
 using Xunit;
 
 namespace Ecr.Application.Tests.Templates;
@@ -698,6 +704,144 @@ public sealed class TemplateImportPlannerTests
         Assert.True(reason.Params.ContainsKey("field") && reason.Params.ContainsKey("existing") && reason.Params.ContainsKey("package"));
         Assert.DoesNotContain('', dependency.Reason!);
         Assert.Contains("поле", dependency.Reason!, StringComparison.Ordinal);
+    }
+
+    // ── F228: texts of the reasons ────────────────────────────────────────
+
+    /// <summary>The field of the database refers to another registry than the field of the package.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task F228_text_of_a_field_that_refers_elsewhere(bool sees)
+    {
+        var package = WithField("PARENTA");
+        var state = SameState(WithField("PARENTB"));
+
+        var text = Text(await DryRunAsync(package, state, "PARENTB", sees));
+
+        Assert.Contains(sees ? "registryFieldRefDiffers\"" : "registryFieldRefDiffersHidden\"", text, StringComparison.Ordinal);
+        Assert.Contains("PARENTA", text, StringComparison.Ordinal);
+        Assert.Equal(sees, text.Contains("PARENTB", StringComparison.Ordinal));
+    }
+
+    /// <summary>The table of the permit type in the database has another registry than in the package.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task F228_text_of_a_table_with_another_registry(bool sees)
+    {
+        var package = Package();
+        var same = SameState(package);
+        var state = same with
+        {
+            Registries = [.. same.Registries, same.Registries.Single(r => r.Code == "PRM_PT1_TBL") with { Code = "OTHERTBL" }],
+            PermitTypes = [.. same.PermitTypes.Select(t => t with { Tables = [.. t.Tables.Select(x => x with { Registry = "OTHERTBL" })] })],
+        };
+
+        var text = Text(await DryRunAsync(package, state, "OTHERTBL", sees));
+
+        Assert.Contains(sees ? "permitRegistryCodeMismatch\"" : "permitRegistryCodeMismatchHidden\"", text, StringComparison.Ordinal);
+        Assert.Equal(sees, text.Contains("OTHERTBL", StringComparison.Ordinal));
+    }
+
+    /// <summary>Entries of the list that the database lacks are told only with the list itself; without it the import stays blocked.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [InlineData(true)]
+    [InlineData(false)]
+    public async Task F228_text_of_a_list_without_an_entry(bool sees)
+    {
+        const string list = "PRM_PT1_TBL_KIND";
+        var package = Package();
+        var sheet = package.TemplateVersion.Sheets.Single();
+        package = package with
+        {
+            TemplateVersion = package.TemplateVersion with
+            {
+                Sheets = [sheet with
+                {
+                    Tables = [.. sheet.Tables.Select(t => t.RowExclusion is null
+                        ? t
+                        : t with { RowExclusion = t.RowExclusion with { CountedEntries = [.. t.RowExclusion.CountedEntries, new(list, "V001")] } })],
+                }],
+            },
+        };
+        var same = SameState(package);
+        var state = same with { Registries = [.. same.Registries.Select(r => r.Code == list ? r with { Entries = [] } : r)] };
+
+        var report = await DryRunAsync(package, state, list, sees);
+
+        Assert.Equal(sees, Text(report).Contains("permitChoiceMissingInBase", StringComparison.Ordinal));
+        Assert.Equal("blocked", report.Outcome);
+        Assert.Equal(!sees, report.Blockers.Any(b => b is { Kind: "dependencyInaccessible", Location: list }));
+    }
+
+    /// <summary>F427: which values the list of the database lacks or has switched off is told only with the list itself.</summary>
+    [Theory]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [InlineData(true, true)]
+    [InlineData(true, false)]
+    [InlineData(false, true)]
+    [InlineData(false, false)]
+    public async Task F427_values_of_a_list_are_told_with_the_list_only(bool sees, bool switchedOff)
+    {
+        const string list = "PRM_PT1_TBL_KIND";
+        var package = Package();
+        var same = SameState(package);
+        var state = same with
+        {
+            Registries = [.. same.Registries.Select(r => r.Code != list
+                ? r
+                : r with { Entries = switchedOff ? [.. r.Entries.Select(e => e with { IsActive = false })] : [] })],
+        };
+
+        var report = await DryRunAsync(package, state, list, sees);
+
+        Assert.Equal(sees, Text(report).Contains("choice:TBL.KIND=", StringComparison.Ordinal));
+        Assert.Equal(!sees, report.Blockers.Any(b => b is { Kind: "dependencyInaccessible", Location: list }));
+    }
+
+    private static TemplatePackageDto WithField(string refRegistry)
+    {
+        var package = Package();
+        return package with
+        {
+            Dependencies = package.Dependencies with
+            {
+                Registries = [.. package.Dependencies.Registries.Select(r => r.Code != "STATUSES"
+                    ? r
+                    : r with { Fields = [.. r.Fields, Field("OWNER", CellDataType.Lookup, 90, refRegistry: refRegistry)] })],
+            },
+        };
+    }
+
+    private static string Text(TemplateImportReportDto report) => System.Text.Json.JsonSerializer.Serialize(report);
+
+    /// <summary>A dry run by a person who may or may not see the registry <paramref name="code"/>.</summary>
+    private static Task<TemplateImportReportDto> DryRunAsync(
+        TemplatePackageDto package, TemplateImportState state, string code, bool sees)
+    {
+        const int registryId = 71;
+        var reader = Substitute.For<ITemplateImportStateReader>();
+        reader.ReadAsync(package, Arg.Any<CancellationToken>()).Returns(state);
+        var definition = new RegistryDef(EcrCode.Create(code), L(code), isTemporal: false);
+        typeof(Entity<int>).GetProperty(nameof(Entity<int>.Id))!.SetValue(definition, registryId);
+        var registries = Substitute.For<IRegistryStore>();
+        registries.FindDefinitionAsync(code, Arg.Any<CancellationToken>()).Returns(definition);
+        var user = Substitute.For<ICurrentUser>();
+        user.UserId.Returns(9);
+        var profile = new AccessBuilder { UserId = 9 }.Permission("Template.Import").Permission("Registry.View");
+        var access = Substitute.For<IAccessDecisionService>();
+        access.BuildProfileAsync(9, Arg.Any<CancellationToken>())
+            .Returns((sees ? profile : profile.Deny(ResourceKind.Registry, registryId)).Build());
+
+        // A dry run writes nothing, so it touches none of the writers.
+        return new ImportTemplatePackageHandler(
+            reader, null!, null!, null!, registries, Substitute.For<IPermitTypeStore>(), Substitute.For<IPermitGroupStore>(), null!, null!,
+            null!, null!, null!, access, user, null!, Engine)
+            .HandleAsync(new TemplateImportRequest(package, AcceptAll, null), dryRun: true, CancellationToken.None);
     }
 
     // ── Опора ─────────────────────────────────────────────────────────────
