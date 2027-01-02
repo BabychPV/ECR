@@ -1,5 +1,5 @@
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
-import { createMultiSheetDocument, signIn } from './multiSheet';
+import { createMultiSheetDocument, lockedMonthOf, restoreYearEnd, signIn, yearWithLockedMonth } from './multiSheet';
 
 /**
  * Приймальна 08.11 (i) проти РЕАЛЬНОГО стенда (`tools/e2e-stand.ps1`, workflow `e2e-stand`, `-Grep "Doc reopen:"`):
@@ -22,11 +22,6 @@ interface DocumentTable {
   sheetDefId: number;
 }
 
-interface CalendarPeriod {
-  periodKey: number;
-  state: string;
-}
-
 async function ok<T>(response: APIResponse, what: string): Promise<T> {
   const body = await response.text();
   expect(response.status(), `${what}: ${String(response.status())} ${body.slice(0, 1500)}`).toBeLessThan(300);
@@ -36,17 +31,12 @@ async function ok<T>(response: APIResponse, what: string): Promise<T> {
 
 /** Два документи одного проєкту і закритий місяць цього проєкту. */
 async function twoDocumentsInClosedMonth(page: Page): Promise<{ first: number; second: number; periodKey: number }> {
-  const { documentId, periodKey: openKey } = await createMultiSheetDocument(page, 1, 1);
+  const { documentId, periodKey: openKey } = await createMultiSheetDocument(page, 1, 1, undefined, await yearWithLockedMonth(page));
   const card = await ok<{ projectId: number }>(
     await page.request.get(`/api/v1/documents/${String(documentId)}?periodKey=${String(openKey)}`),
     'GET document',
   );
-  const calendar = await ok<{ periods: CalendarPeriod[] }>(
-    await page.request.get(`/api/v1/projects/${String(card.projectId)}/periods`),
-    'календар проєкту',
-  );
-  const closed = calendar.periods.find((period) => period.state === 'Closed');
-  expect(closed, 'у проєкту поточного року немає закритого місяця (січень мав бути закритий)').toBeDefined();
+  const closed = await lockedMonthOf(page, card.projectId);
 
   const tables = await ok<DocumentTable[]>(
     await page.request.get(`/api/v1/documents/${String(documentId)}/tables?periodKey=${String(openKey)}`),
@@ -59,10 +49,12 @@ async function twoDocumentsInClosedMonth(page: Page): Promise<{ first: number; s
     'другий документ',
   );
 
-  return { first: documentId, second: second.documentId, periodKey: closed?.periodKey ?? 0 };
+  return { first: documentId, second: second.documentId, periodKey: closed };
 }
 
 test.describe('Doc reopen', () => {
+  test.afterEach(restoreYearEnd);
+
   test.describe.configure({ mode: 'serial', timeout: 300_000 });
 
   test('Doc reopen: a locked month opens for one document only, the other stays locked, and the audit has it', async ({ page }) => {

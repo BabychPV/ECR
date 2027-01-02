@@ -272,7 +272,11 @@ test('C-1 formula errors (помилка формули): value kept, dependents
     await page.request.get(cellChangesUrl(arranged.documentId, 'CalcError')),
     'журнал змін комірок',
   );
-  expect(audit.items, 'одна подія «Помилка розрахунку»').toHaveLength(1);
+  // F441: a month is calculated when it is opened for the first time; that run may meet the row while it is still empty and records `A=∅; B=∅`.
+  // The numbers typed here make exactly one event.
+  const typed = audit.items.filter((item) => item.reason !== '#DIV/0 · A=∅; B=∅');
+  expect(typed, 'одна подія «Помилка розрахунку»').toHaveLength(1);
+  expect(typed[0]?.reason).toBe('#DIV/0 · A=10; B=0');
 
   const blocked = await page.request.post(`${documentUrl}/submit`, {
     data: { sheetDefId: arranged.sheetDefId, periodKey: arranged.periodKey, acknowledgeWarnings: true },
@@ -321,6 +325,15 @@ test('C-1 formula errors (помилка формули): value kept, dependents
   await expect(page.locator('.ecr-cell-nav-target'), 'підсвічена комірка').toHaveCount(1, { timeout: 30_000 });
 
   // 4. Виправлення: B = 2 → D = 5*2 + 2 = 12, позначки й група зникають, у журналі — усунення, подання проходить.
+  // The error of the row that was still empty may have been resolved already (F441), so the events are counted from here.
+  const resolvedEvents = async (): Promise<number> =>
+    (
+      await ok<{ items: unknown[] }>(
+        await page.request.get(cellChangesUrl(arranged.documentId, 'CalcErrorResolved')),
+        'журнал усунення',
+      )
+    ).items.length;
+  const resolvedBefore = await resolvedEvents();
   await patch(page, arranged, { B: '2' });
   await expect
     .poll(async () => (await valuesOf(page, arranged)).d, { timeout: 120_000, message: 'D не перерахувалась після виправлення' })
@@ -328,11 +341,7 @@ test('C-1 formula errors (помилка формули): value kept, dependents
   expect((await valuesOf(page, arranged)).errors ?? null).toBeNull();
   const cleared = await ok<{ formulaErrors: unknown[] | null }>(await page.request.get(issuesUrl), 'проблеми після виправлення');
   expect(cleared.formulaErrors ?? null).toBeNull();
-  const resolved = await ok<{ items: unknown[] }>(
-    await page.request.get(cellChangesUrl(arranged.documentId, 'CalcErrorResolved')),
-    'журнал усунення',
-  );
-  expect(resolved.items).toHaveLength(1);
+  expect(await resolvedEvents(), 'one more event «resolved»').toBe(resolvedBefore + 1);
   const submit = await submitWhenRecalcDone(page.request, arranged.documentId, { sheetDefId: arranged.sheetDefId, periodKey: arranged.periodKey, acknowledgeWarnings: true });
   expect(submit.status(), `submit: ${await submit.text()}`).toBe(204);
 });

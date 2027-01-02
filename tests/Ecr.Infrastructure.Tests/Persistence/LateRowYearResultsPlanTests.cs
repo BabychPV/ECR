@@ -72,7 +72,10 @@ public sealed class LateRowYearResultsPlanTests(ITestOutputHelper output)
                 Assert.True(ofYear || ofMany is { Commands: 1, Pages: <= PagesOfNothing }, report[^1]);
             }
 
-            Assert.True(prices.Distinct().Count() == 1, string.Join('\n', report));
+            // Another plan costs many times as much; a few pages of 7,400 are the server's own (11 once on SQL Server 2019).
+            Assert.True(IsOnePrice(prices.Select(p => p.Few)) && IsOnePrice(prices.Select(p => p.Many)), string.Join('\n', report));
+
+            static bool IsOnePrice(IEnumerable<long> pages) => pages.Max() <= pages.Min() + 2 + (pages.Min() / 100);
 
             // One month and a year: the same commands.
             Assert.Equal((await MeasureAsync(many, [First])).Commands, (await MeasureAsync(many, Year)).Commands);

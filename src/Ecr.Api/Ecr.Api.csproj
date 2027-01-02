@@ -32,4 +32,14 @@
     <PackageReference Include="OpenTelemetry.Exporter.OpenTelemetryProtocol" />
   </ItemGroup>
 
+  <!-- The descriptions of the contract come from the types a request or an answer has: Ecr.Api, Ecr.Application, Ecr.Domain and
+       Ecr.Expressions. The generator turns every comment of every referenced project into a string, and one assembly holds 16 MB of them (CS8103): without the others there is room. -->
+  <Target Name="KeepContractXmlOnly" AfterTargets="GenerateAdditionalXmlFilesForOpenApi">
+    <ItemGroup>
+      <ContractXml Include="@(AdditionalFiles)" Condition="'%(AdditionalFiles.Extension)' == '.xml'" />
+      <ContractXml Remove="@(ContractXml)" Condition="'%(ContractXml.Filename)' == 'Ecr.Application' OR '%(ContractXml.Filename)' == 'Ecr.Domain' OR '%(ContractXml.Filename)' == 'Ecr.Expressions'" />
+      <AdditionalFiles Remove="@(ContractXml)" />
+    </ItemGroup>
+  </Target>
+
 </Project>

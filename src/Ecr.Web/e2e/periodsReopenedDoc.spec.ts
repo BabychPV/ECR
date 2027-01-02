@@ -1,5 +1,5 @@
 import { expect, test, type APIResponse } from '@playwright/test';
-import { createMultiSheetDocument, signIn } from './multiSheet';
+import { createMultiSheetDocument, lockedMonthOf, restoreYearEnd, signIn, yearWithLockedMonth } from './multiSheet';
 
 /**
  * Приймальна i4 проти РЕАЛЬНОГО стенда (`tools/e2e-stand.ps1`, workflow `e2e-stand`, `-Grep "Periods reopened doc:"`):
@@ -11,11 +11,6 @@ import { createMultiSheetDocument, signIn } from './multiSheet';
  * ⛔ Без стенда файл ПАДАЄ (`globalSetup.ts`), а не пропускається (honesty-guard).
  */
 
-interface CalendarPeriod {
-  periodKey: number;
-  state: string;
-}
-
 async function ok<T>(response: APIResponse, what: string): Promise<T> {
   const body = await response.text();
   expect(response.status(), `${what}: ${String(response.status())} ${body.slice(0, 1500)}`).toBeLessThan(300);
@@ -24,22 +19,18 @@ async function ok<T>(response: APIResponse, what: string): Promise<T> {
 }
 
 test.describe('Periods reopened doc', () => {
+  test.afterEach(restoreYearEnd);
+
   test.describe.configure({ mode: 'serial', timeout: 300_000 });
 
   test('Periods reopened doc: a locked month shows the reopened document and Close now locks it again', async ({ page }) => {
     await signIn(page);
-    const { documentId, periodKey: openKey } = await createMultiSheetDocument(page, 1, 1);
+    const { documentId, periodKey: openKey } = await createMultiSheetDocument(page, 1, 1, undefined, await yearWithLockedMonth(page));
     const card = await ok<{ projectId: number }>(
       await page.request.get(`/api/v1/documents/${String(documentId)}?periodKey=${String(openKey)}`),
       'GET document',
     );
-    const calendar = await ok<{ periods: CalendarPeriod[] }>(
-      await page.request.get(`/api/v1/projects/${String(card.projectId)}/periods`),
-      'календар проєкту',
-    );
-    const closed = calendar.periods.find((period) => period.state === 'Closed');
-    expect(closed, 'у проєкту поточного року немає закритого місяця (січень мав бути закритий)').toBeDefined();
-    const periodKey = closed?.periodKey ?? 0;
+    const periodKey = await lockedMonthOf(page, card.projectId);
 
     await ok(
       await page.request.post(`/api/v1/documents/${String(documentId)}/period-reopen`, {

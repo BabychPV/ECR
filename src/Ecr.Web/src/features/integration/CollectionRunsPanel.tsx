@@ -289,9 +289,10 @@ export function CollectionRunsPanel({ scope = Everything }: { readonly scope?: R
             render: (run) => (
               <>
                 <span className="ecr-src-nowrap">
-                  <ShortTime value={run.startedAt} time />
+                  <ShortTime value={run.startedAt} time={isThisYear(run.startedAt)} />
                 </span>
                 <span className="ecr-src-two" title={t('collectionRuns.duration')}>
+                  {isThisYear(run.startedAt) ? '' : `${formatDate(run.startedAt, { hour: '2-digit', minute: '2-digit' })} · `}
                   <VisuallyHidden>{t('collectionRuns.duration')}: </VisuallyHidden>
                   {formatDurationMs(run.durationMs)}
                 </span>
@@ -303,8 +304,11 @@ export function CollectionRunsPanel({ scope = Everything }: { readonly scope?: R
             label: t('collectionRuns.range'),
             render: (run) => (
               <>
+                {/* A date of another year has its year: two such dates in one line take the place of the last column at 1366. */}
                 <span className="ecr-src-nowrap">
-                  <ShortTime value={run.rangeFrom} /> – <ShortTime value={run.rangeTo} />
+                  <ShortTime value={run.rangeFrom} /> –{' '}
+                  {isThisYear(run.rangeFrom) && isThisYear(run.rangeTo) ? null : <br />}
+                  <ShortTime value={run.rangeTo} />
                 </span>
                 {run.isCatchUp && <span className="ecr-src-two">{t('collectionRuns.catchUp')}</span>}
               </>
@@ -370,10 +374,12 @@ export function CollectionRunsPanel({ scope = Everything }: { readonly scope?: R
   );
 }
 
+const isThisYear = (value: string): boolean => new Date(value).getFullYear() === new Date().getFullYear();
+
 /** A date without the year while it is this year's: the seven things of a read must stand in a row at 1366. The hint has it whole. */
 function ShortTime({ value, time = false }: { readonly value: string; readonly time?: boolean }): JSX.Element {
   const whole = time ? formatDateTime(value) : formatDate(value);
-  if (new Date(value).getFullYear() !== new Date().getFullYear()) {
+  if (!isThisYear(value)) {
     return <time dateTime={value}>{whole === '' ? value : whole}</time>;
   }
   const options: Intl.DateTimeFormatOptions = { day: 'numeric', month: 'short', ...(time ? { hour: '2-digit', minute: '2-digit' } : {}) };
