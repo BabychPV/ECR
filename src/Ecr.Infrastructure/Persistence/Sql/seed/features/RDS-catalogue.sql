@@ -1,0 +1,86 @@
+-- RDS:catalogue -- F448: everything a source of a dataset can start from, and what one row of it is (kz to be checked)
+INSERT INTO #I18N ([Key], Lang, Val)
+SELECT v.[Key], v.Lang, v.Val
+  FROM (VALUES
+    (N'rds.catalogue.title', N'ru', N'Что есть в системе'),
+    (N'rds.catalogue.title', N'kz', N'Жүйеде не бар'),
+    (N'rds.catalogue.search', N'ru', N'Название или код'),
+    (N'rds.catalogue.search', N'kz', N'Атауы немесе коды'),
+    (N'rds.catalogue.nothing', N'ru', N'Такого названия или кода нет. Код можно ввести справа.'),
+    (N'rds.catalogue.nothing', N'kz', N'Мұндай атау немесе код жоқ. Кодты оң жақта енгізуге болады.'),
+    (N'rds.catalogue.documents', N'ru', N'Таблицы документов'),
+    (N'rds.catalogue.documents', N'kz', N'Құжат кестелері'),
+    (N'rds.catalogue.chooseTemplate', N'ru', N'Выберите шаблон, чтобы увидеть его таблицы.'),
+    (N'rds.catalogue.chooseTemplate', N'kz', N'Кестелерін көру үшін үлгіні таңдаңыз.'),
+    (N'rds.catalogue.permits', N'ru', N'Разрешения'),
+    (N'rds.catalogue.permits', N'kz', N'Рұқсаттар'),
+    (N'rds.catalogue.registries', N'ru', N'Справочники'),
+    (N'rds.catalogue.registries', N'kz', N'Анықтамалықтар'),
+    (N'rds.catalogue.streams', N'ru', N'Внешние расчёты'),
+    (N'rds.catalogue.streams', N'kz', N'Сыртқы есептеулер'),
+    (N'rds.catalogue.choose', N'ru', N'Выберите, что такое одна строка набора'),
+    (N'rds.catalogue.choose', N'kz', N'Жинақтың бір жолы не екенін таңдаңыз'),
+    (N'rds.catalogue.row.table', N'ru', N'Одна строка — строка таблицы «{name}» за месяц'),
+    (N'rds.catalogue.row.table', N'kz', N'Бір жол — «{name}» кестесінің бір айдағы жолы'),
+    (N'rds.catalogue.row.month', N'ru', N'Одна строка — месяц строки таблицы «{name}»'),
+    (N'rds.catalogue.row.month', N'kz', N'Бір жол — «{name}» кестесі жолының бір айы'),
+    (N'rds.catalogue.row.fact', N'ru', N'Одна строка — ячейка таблицы «{name}» и её разрешение'),
+    (N'rds.catalogue.row.fact', N'kz', N'Бір жол — «{name}» кестесінің ұяшығы мен оның рұқсаты'),
+    (N'rds.catalogue.row.permit', N'ru', N'Одна строка — разрешение типа «{name}»'),
+    (N'rds.catalogue.row.permit', N'kz', N'Бір жол — «{name}» түріндегі рұқсат'),
+    (N'rds.catalogue.row.permitTable', N'ru', N'Одна строка — строка таблицы «{table}» разрешения «{name}»'),
+    (N'rds.catalogue.row.permitTable', N'kz', N'Бір жол — «{name}» рұқсатының «{table}» кестесіндегі жол'),
+    (N'rds.catalogue.row.registry', N'ru', N'Одна строка — запись справочника «{name}»'),
+    (N'rds.catalogue.row.registry', N'kz', N'Бір жол — «{name}» анықтамалығының жазбасы'),
+    (N'rds.catalogue.row.stream', N'ru', N'Одна строка — строка результата внешнего расчёта «{name}»'),
+    (N'rds.catalogue.row.stream', N'kz', N'Бір жол — «{name}» сыртқы есептеуінің нәтиже жолы'),
+    (N'rds.catalogue.row.flow', N'ru', N'Одна строка — поток газа'),
+    (N'rds.catalogue.row.flow', N'kz', N'Бір жол — газ ағыны'),
+    (N'rds.catalogue.row.variant', N'ru', N'Одна строка — вариант потока газа с его датами'),
+    (N'rds.catalogue.row.variant', N'kz', N'Бір жол — газ ағынының күндері бар нұсқасы'),
+    (N'rds.catalogue.row.component', N'ru', N'Одна строка — компонент варианта потока газа'),
+    (N'rds.catalogue.row.component', N'kz', N'Бір жол — газ ағыны нұсқасының компоненті'),
+    (N'rds.catalogue.more.month', N'ru', N'Строка таблицы встречается столько раз, сколько у неё месяцев.'),
+    (N'rds.catalogue.more.month', N'kz', N'Кесте жолы неше айы болса, сонша рет кездеседі.'),
+    (N'rds.catalogue.more.fact', N'ru', N'Ячейка, разделённая между разрешениями, занимает строку на каждое из них.'),
+    (N'rds.catalogue.more.fact', N'kz', N'Рұқсаттар арасында бөлінген ұяшық олардың әрқайсысына бір жол алады.'),
+    (N'rds.catalogue.more.permitTable', N'ru', N'Разрешение встречается столько раз, сколько строк в его таблице.'),
+    (N'rds.catalogue.more.permitTable', N'kz', N'Рұқсат кестесінде неше жол болса, сонша рет кездеседі.'),
+    (N'rds.catalogue.more.variant', N'ru', N'Поток встречается столько раз, сколько у него вариантов.'),
+    (N'rds.catalogue.more.variant', N'kz', N'Ағын неше нұсқасы болса, сонша рет кездеседі.'),
+    (N'rds.catalogue.more.component', N'ru', N'Поток встречается столько раз, сколько компонентов у его вариантов.'),
+    (N'rds.catalogue.more.component', N'kz', N'Ағын нұсқаларында неше компонент болса, сонша рет кездеседі.')
+       ) AS v ([Key], Lang, Val)
+OPTION (RECOMPILE);
+GO
+INSERT INTO #UiEn ([Key], Lang, Val, Scope)
+SELECT v.[Key], v.Lang, v.Val, v.Scope
+  FROM (VALUES
+    (N'rds.catalogue.title', N'en', N'What the system has', 1),
+    (N'rds.catalogue.search', N'en', N'Name or code', 1),
+    (N'rds.catalogue.nothing', N'en', N'Nothing has this name or code. You can type a code on the right.', 1),
+    (N'rds.catalogue.documents', N'en', N'Tables of documents', 1),
+    (N'rds.catalogue.chooseTemplate', N'en', N'Choose a template to see its tables.', 1),
+    (N'rds.catalogue.permits', N'en', N'Permits', 1),
+    (N'rds.catalogue.registries', N'en', N'Registries', 1),
+    (N'rds.catalogue.streams', N'en', N'External calculations', 1),
+    (N'rds.catalogue.choose', N'en', N'Choose what one row of the dataset is', 1),
+    (N'rds.catalogue.row.table', N'en', N'One row is a row of the table «{name}» for a month', 1),
+    (N'rds.catalogue.row.month', N'en', N'One row is a month of a row of the table «{name}»', 1),
+    (N'rds.catalogue.row.fact', N'en', N'One row is a cell of the table «{name}» and its permit', 1),
+    (N'rds.catalogue.row.permit', N'en', N'One row is a permit of the type «{name}»', 1),
+    (N'rds.catalogue.row.permitTable', N'en', N'One row is a row of the table «{table}» of a permit «{name}»', 1),
+    (N'rds.catalogue.row.registry', N'en', N'One row is an entry of the registry «{name}»', 1),
+    (N'rds.catalogue.row.stream', N'en', N'One row is a result row of the external calculation «{name}»', 1),
+    (N'rds.catalogue.row.flow', N'en', N'One row is a gas flow', 1),
+    (N'rds.catalogue.row.variant', N'en', N'One row is a variant of a gas flow with its dates', 1),
+    (N'rds.catalogue.row.component', N'en', N'One row is a component of a variant of a gas flow', 1),
+    (N'rds.catalogue.more.month', N'en', N'A row of the table stands in as many rows as it has months.', 1),
+    (N'rds.catalogue.more.fact', N'en', N'A cell divided between permits stands in a row for each of them.', 1),
+    (N'rds.catalogue.more.permitTable', N'en', N'A permit stands in as many rows as its table has.', 1),
+    (N'rds.catalogue.more.variant', N'en', N'A flow stands in as many rows as it has variants.', 1),
+    (N'rds.catalogue.more.component', N'en', N'A flow stands in as many rows as its variants have components.', 1)
+       ) AS v ([Key], Lang, Val, Scope)
+OPTION (RECOMPILE);
+GO
+-- RDS:catalogue -- end --

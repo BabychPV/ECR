@@ -32,7 +32,7 @@ vi.mock('@/api/client', async (importOriginal) => ({
               { name: '_EntryId', kind: 'Number', sqlType: 'int', isService: true, isCompanion: false },
             ],
           }
-        : url.startsWith('/api/v1/registries')
+        : url.startsWith('/api/v1/registries') || url.endsWith('/calc-subjects')
           ? []
           : { items: [], total: 0 },
     ),

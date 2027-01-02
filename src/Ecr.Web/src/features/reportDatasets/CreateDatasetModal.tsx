@@ -144,7 +144,7 @@ export function CreateDatasetModal({
   const viewHint = code.trim().length > 0 ? code.trim() : '…';
 
   return (
-    <FormModal opened={opened} onClose={onClose} returnFocus={false} title={t('reportDatasets.create.title')} size="lg">
+    <FormModal opened={opened} onClose={onClose} returnFocus={false} title={t('reportDatasets.create.title')} size={mode === 'table' ? 980 : 'lg'}>
       <Stack gap="sm">
         <SegmentedControl
           aria-label={t('reportDatasets.create.mode')}

@@ -1,5 +1,5 @@
 import { useEffect, type JSX } from 'react';
-import { Select, SimpleGrid, Stack } from '@mantine/core';
+import { Box, Group, Select, SimpleGrid, Stack, Text } from '@mantine/core';
 import { useQuery } from '@tanstack/react-query';
 import { apiFetch, EcrApiError } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
@@ -10,6 +10,8 @@ import { localized } from '@/shared/i18n/localized';
 import { truncatedOption } from '@/shared/ui/truncatedOption';
 import { calcSubjectsQuery } from './api';
 import { baseMissing, BaseSourceFields } from './BaseSourceFields';
+import { useJoinTargetLists } from './joinTargets';
+import { rowSentence, SourceCatalogue, type CatalogueContent } from './SourceCatalogue';
 import { calcSubjectRef, isBaseShape, newBaseSource, newSource, type DatasetBase, type DatasetSourceShape, type DatasetSourceSpec, type SourceRef } from './draftModel';
 
 /**
@@ -156,7 +158,7 @@ function CalcSubjectPicker({
 }
 
 /**
- * Dataset source choice: the row form, then template → sheet → table or — for «External calculation» — the calculation
+ * Dataset source choice: on the left everything the system has, on the right what is chosen and the answers the author gives. The row form, then template → sheet → table or — for «External calculation» — the calculation
  * flow. Sheets and tables come from the last published template version: the table view (`rpt.tbl_…`) exists only for a
  * published one. Requires `Template.View`.
  */
@@ -183,6 +185,20 @@ export function SourceTablePicker({
 
   const sheets = structure.data?.sheets ?? [];
   const sheet = sheets.find((item) => item.code === value.sheetCode);
+  const lists = useJoinTargetLists(true);
+  const subjects = useQuery(calcSubjectsQuery);
+  const content: CatalogueContent = {
+    ...lists,
+    templates: (templates.data?.items ?? []).filter((item) => !item.isArchived).map((item) => ({ code: item.code, name: localized(item.nameL10n) })),
+    sheets: sheets.map((item) => ({
+      code: item.code,
+      name: localized(item.nameL10n),
+      tables: item.tables.map((table) => ({ code: table.code, name: localized(table.nameL10n) })),
+    })),
+    streams: (subjects.data ?? [])
+      .filter((item) => item.isActive)
+      .map((item) => ({ code: item.code, name: item.name, permitType: item.permitTypeCode ?? null })),
+  };
   const noPublished = template !== undefined && versions.data !== undefined && versionId === null;
 
   const shapeSelect = (
@@ -211,27 +227,45 @@ export function SourceTablePicker({
     />
   );
 
-  if (isBaseShape(value.shape)) {
+  const beside = (fields: JSX.Element): JSX.Element => {
+    const row = rowSentence(content, value);
     return (
+      <Group gap="md" align="flex-start">
+        <Box w={{ base: '100%', sm: 300 }} style={{ flex: 'none' }}>
+          <SourceCatalogue content={content} value={value} onChange={onChange} />
+        </Box>
+        <Stack gap="sm" style={{ flex: '1 1 320px', minWidth: 0 }}>
+          <div role="status" data-dataset-row>
+            <Text fw={600}>{row?.row ?? t('rds.catalogue.choose')}</Text>
+            {row !== null && row.more !== null && <Text size="sm">{row.more}</Text>}
+          </div>
+          {fields}
+        </Stack>
+      </Group>
+    );
+  };
+
+  if (isBaseShape(value.shape)) {
+    return beside(
       <Stack gap="sm">
         <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
           {shapeSelect}
         </SimpleGrid>
         <BaseSourceFields shape={value.shape} base={value.base ?? {}} onChange={(base) => onChange({ ...value, base })} />
-      </Stack>
+      </Stack>,
     );
   }
 
   if (value.shape === 'CalcSubject') {
-    return (
+    return beside(
       <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
         <CalcSubjectPicker value={value} onChange={onChange} />
         {shapeSelect}
-      </SimpleGrid>
+      </SimpleGrid>,
     );
   }
 
-  return (
+  return beside(
     <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
       <Select
         label={t('reportDatasets.pick.template')}
@@ -267,6 +301,6 @@ export function SourceTablePicker({
         onChange={(code) => onChange({ ...value, tableCode: code })}
       />
       {shapeSelect}
-    </SimpleGrid>
+    </SimpleGrid>,
   );
 }

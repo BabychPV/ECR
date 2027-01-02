@@ -20,7 +20,7 @@ const Subjects = [
 
 vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
-  apiFetch: vi.fn((url: string) => Promise.resolve(url.endsWith('/calc-subjects') ? Subjects : { items: [] })),
+  apiFetch: vi.fn((url: string) => Promise.resolve(url.endsWith('/calc-subjects') ? Subjects : url.startsWith('/api/v1/registries') ? [] : { items: [] })),
 }));
 
 afterEach(cleanup);

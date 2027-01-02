@@ -81,7 +81,7 @@ export function AddSourceModal({
   }
 
   return (
-    <Modal opened={opened} onClose={onClose} returnFocus={false} title={t('reportDatasets.sources.addTitle')} size="lg">
+    <Modal opened={opened} onClose={onClose} returnFocus={false} title={t('reportDatasets.sources.addTitle')} size={980}>
       <Stack gap="sm">
         <SourceTablePicker
           value={pick}
