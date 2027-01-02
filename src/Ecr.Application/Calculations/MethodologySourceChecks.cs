@@ -17,7 +17,7 @@ namespace Ecr.Application.Calculations;
 /// <remarks>
 /// ⚠ Без цієї перевірки описка в коді таблиці чи рядка в методології публікувалась і в розрахунку давала мовчазне
 /// «немає даних» (#N/A) на кожному рядку. Відмова — <c>422</c> з першою знахідкою (<c>messageKey</c>, позиція) і переліком
-/// усіх (<c>diagnostics</c>), як у перевірці довідників (<see cref="MethodologyRegistryChecks.RequireValidReferences"/>).
+/// усіх (<c>diagnostics</c>), як у перевірці довідників (<see cref="MethodologyRegistryChecks.FindInvalidReferences"/>).
 /// </remarks>
 public static class MethodologySourceChecks
 {

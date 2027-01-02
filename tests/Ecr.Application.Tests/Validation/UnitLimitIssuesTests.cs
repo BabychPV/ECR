@@ -1,5 +1,6 @@
 using Ecr.Application.Documents.CellSources;
 using Ecr.Application.Ports;
+using Ecr.Application.Security;
 using Ecr.Application.Validation;
 using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
@@ -321,6 +322,30 @@ public sealed class UnitLimitIssuesTests
         var more = limits.More(snapshot, "en")!;
         Assert.Equal((tables[1].Id, ValidationSeverity.Error, "6"), (more.TableDefId, more.Severity, more.Params!["count"]));
         Assert.StartsWith("6 more numbers outside the limits", more.Message, StringComparison.Ordinal);
+    }
+
+    /// <summary>
+    /// F427: the line counts the numbers of all columns, so a reader who does not see one of them gets no such line, wherever the column is.
+    /// </summary>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
+    public void The_rest_is_counted_only_for_who_sees_every_column(bool closed)
+    {
+        var sheet = _builder.Sheet("Lab");
+        var table = _builder.Table(sheet, "First");
+        _builder.Column(table, "Value", unitId: Percent);
+        var other = _builder.Column(_builder.Table(sheet, "Second"), "Value", unitId: Percent);
+        var rights = new AccessBuilder { UserId = 9 }.Permission("Document.View")
+            .Grant(ResourceKind.Project, AccessBuilder.ProjectId, GrantLevel.Read);
+        var scope = DocumentReadScope.For(
+            (closed ? rights.Deny(ResourceKind.Column, other.Id) : rights).Build(), AccessBuilder.ProjectId, _builder.Build());
+        var more = new ValidationMessage(
+            ValidationSeverity.Error, "RULE", "6 more", table.Id, RowKey: null, ColumnCode: null, BlocksSave: false,
+            MessageKey: ValidationMessageTemplates.UnitMore);
+
+        Assert.Equal(!closed, HiddenValidationIssues.CanSee(scope, more));
+        Assert.True(HiddenValidationIssues.CanSee(scope, more with { MessageKey = null }));
     }
 
     /// <summary>A template without units costs nothing: the catalogue is not read.</summary>

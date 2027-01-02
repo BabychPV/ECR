@@ -110,7 +110,7 @@ const StreamCaseRows = [
   row(79, 'E79', { STREAM: '12', CASE_NAME: '370 Winter' }, '370 Winter'),
 ];
 const StreamRows = [row(11, 'S1', {}, 'Stream 1'), row(12, 'S2', {}, 'Stream 2')];
-const PartRows = [row(501, 'E501', { CASE: '77', COMPONENT: '3', MOL_PCT: '60' }), row(502, 'E502', { CASE: '77', COMPONENT: '5', MOL_PCT: '39.8' })];
+export const PartRows = [row(501, 'E501', { CASE: '77', COMPONENT: '3', MOL_PCT: '60' }), row(502, 'E502', { CASE: '77', COMPONENT: '5', MOL_PCT: '39.8' })];
 const ComponentRows = [row(3, 'N2', {}, 'Nitrogen'), row(5, 'CH4', {}, 'Methane'), row(6, 'C2H6', {}, 'Ethane')];
 
 function json(body: unknown, status = 200): Response {
@@ -145,6 +145,12 @@ export interface ServerOptions {
   readonly pagedCases?: boolean;
   /** A "through the user's eyes" simulation session (`/me.isSimulation`). */
   readonly simulation?: boolean;
+  /** The report of a batch instead of "everything passed" (F445). */
+  readonly batch?: (body: RegistryBatchRequest) => unknown;
+  /** The registry of the parts is archived (F445). */
+  readonly partsArchived?: boolean;
+  /** Parts stored now instead of the ones at the opening (F445). */
+  readonly partsNow?: () => typeof PartRows;
   /** How many formulas and scripts read the changed values (F246). */
   readonly readers?: number;
 }
@@ -187,7 +193,9 @@ export function mockServer(permissions: string[], options: ServerOptions = {}): 
         return json({ total: options.readers ?? 0, mayRead: 0, namesShown: false, items: [] });
       }
 
-      if (match?.[2] === 'definition') return json(definitions[code]);
+      if (match?.[2] === 'definition') {
+        return json({ ...definitions[code], isArchived: options.partsArchived === true && code === 'GAS_COMPOSITION' });
+      }
 
       if (match?.[2] === 'rows') {
         server.rowQueries.push(`${code}?${url.searchParams.toString()}`);
@@ -204,13 +212,18 @@ export function mockServer(permissions: string[], options: ServerOptions = {}): 
           return json(page(options.threeLevels === true ? StreamCaseRows.filter((item) => item.values['STREAM']?.value === parent) : CaseRows));
         }
         if (code === 'COMPONENT') return json(page(ComponentRows));
-        return json(page(PartRows.filter((part) => part.values['CASE']?.value === parent)));
+        const ids = url.searchParams.getAll('id');
+        return json(
+          page((options.partsNow?.() ?? PartRows).filter((part) => (ids.length > 0 ? ids.includes(String(part.id)) : part.values['CASE']?.value === parent))),
+        );
       }
 
       if (match?.[2] === 'entries/batch') {
         const body = JSON.parse(String(init?.body)) as RegistryBatchRequest;
         server.batches.push({ code, dryRun: url.searchParams.get('dryRun'), body });
         if (url.searchParams.get('dryRun') === 'false' && options.holdCommit !== undefined) await options.holdCommit;
+        const report = options.batch?.(body);
+        if (report !== undefined) return json(report);
         return json({
           added: 1,
           applied: url.searchParams.get('dryRun') === 'false',

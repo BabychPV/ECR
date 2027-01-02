@@ -22,7 +22,8 @@ public sealed class ListEditAssignmentsHandler(
     IEditAssignmentManagementStore store,
     IAccessDecisionService access,
     Common.ICurrentUser currentUser,
-    Domain.Abstractions.IClock clock)
+    Domain.Abstractions.IClock clock,
+    IDocumentStore? documents = null)    // `null` - tests.
 {
     /// <summary>Стеля профілів виконавців, які перелік будує для позначки видимості (решта — <c>Unknown</c>).</summary>
     private const int MaxVisibilityProfiles = 200;
@@ -44,10 +45,13 @@ public sealed class ListEditAssignmentsHandler(
         var all = await assignments.ListByDocumentAsync(documentId, ct).ConfigureAwait(false);
 
         // A task of a month follows the limits of that month, with a sheet or without: limits without a period don't know a role that is
-        // limited to months.
+        // limited to months. Without a sheet it is asked of the sheets the document has.
+        var sheets = DocumentSheetVisibility.HasRestrictions(profile) && all.Any(a => a.SheetCode is null)
+            ? await NamedMonths.SheetsAsync(documents, documentId, ct).ConfigureAwait(false)
+            : null;
         bool CanSee(string? code, int? month)
             => code is null
-                ? month is not { } period || DocumentSheetVisibility.SeesMonth(scope, period, sheetCodes: null)
+                ? month is not { } period || NamedMonths.MonthOfSheets(scope, period, sheets)
                 : EditAssignmentAccess.CanReadSheetIn(scope, code, month);
 
         // A task of a month without a year: the month is asked in the years the limits speak of (the first and the last span lie outside them).

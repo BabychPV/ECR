@@ -71,7 +71,7 @@ public static class RegistryEntryVersionCheck
     {
         if (await registries.LockDefinitionIsStaleAsync(definition.Id, definition.DefinitionVersion, ct).ConfigureAwait(false))
         {
-            throw SaveRegistryDefinitionHandler.DefinitionChanged(definition);
+            throw await ExternalRegistryGuard.ChangedMeanwhileAsync(registries, definition, ct).ConfigureAwait(false);
         }
 
         long[] ids = [.. seen.Keys];

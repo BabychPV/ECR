@@ -131,7 +131,7 @@ public sealed partial class RegistryBatchHandler(
                         if (await registries.LockDefinitionIsStaleAsync(definition.Id, definition.DefinitionVersion, token)
                                 .ConfigureAwait(false))
                         {
-                            throw SaveRegistryDefinitionHandler.DefinitionChanged(definition);
+                            throw await ExternalRegistryGuard.ChangedMeanwhileAsync(registries, definition, token).ConfigureAwait(false);
                         }
 
                         var touched = states
