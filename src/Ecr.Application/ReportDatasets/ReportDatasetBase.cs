@@ -198,11 +198,24 @@ internal static class ReportDatasetBaseRules
         return true;
     }
 
+    /// <summary>The reference view a source starts from, named as a join by it would be; <c>null</c> - not such a source, or its codes are not set.</summary>
+    public static (ReportDatasetJoinKind Kind, string Code, string? Table)? ViewOf(DatasetSourceSpec source)
+    {
+        var (type, table, registry) = (source.Base?.PermitType?.Trim(), source.Base?.Table?.Trim(), source.Base?.Registry?.Trim());
+        return source.Shape switch
+        {
+            ReportDatasetSourceShape.Permit when !string.IsNullOrEmpty(type) => (ReportDatasetJoinKind.PermitHeader, type, null),
+            ReportDatasetSourceShape.PermitTable when !string.IsNullOrEmpty(type) && !string.IsNullOrEmpty(table) => (ReportDatasetJoinKind.PermitTable, type, table),
+            ReportDatasetSourceShape.Registry when !string.IsNullOrEmpty(registry) => (ReportDatasetJoinKind.Registry, registry, null),
+            _ => null,
+        };
+    }
+
     /// <summary>The refusal of a source whose view this version cannot build yet.</summary>
     public static DatasetDiagnostic NotBuilt(int ordinal)
         => Error(
             "rds.check.baseNotBuilt",
-            $"Source {ordinal}: this version cannot read the rows of a source that starts from a table of a permit, a registry or the gas composition yet. "
+            $"Source {ordinal}: this version cannot read the rows of a source that starts from the gas composition yet. "
             + "A draft may keep it until the next update; to publish or preview now, remove the source.",
             ordinal);
 
@@ -216,7 +229,13 @@ internal static class ReportDatasetBaseRules
 
     /// <summary>The same answer for the base of a source, whatever it starts from.</summary>
     public static DatasetDiagnostic BaseMissing(DatasetSourceSpec source, int ordinal)
-        => PermitTypeMissing(ordinal, source.Base?.PermitType?.Trim() ?? string.Empty);
+        => source.Shape == ReportDatasetSourceShape.Registry
+            ? Error(
+                "rds.check.registryMissing",
+                $"Source {ordinal}: there are no entries of registry '{source.Base?.Registry?.Trim()}' to read. Check the code and that you may view the "
+                + "registry; then check the dataset again.",
+                ordinal, parameters: ("registry", source.Base?.Registry?.Trim() ?? string.Empty))
+            : PermitTypeMissing(ordinal, string.Join(" / ", new[] { source.Base?.PermitType?.Trim(), source.Base?.Table?.Trim() }.Where(c => !string.IsNullOrEmpty(c))));
 
     /// <summary>There is nothing to join for the reader; the answer doesn't say more than that.</summary>
     public static DatasetDiagnostic JoinTargetMissing(int ordinal, string alias)

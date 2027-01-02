@@ -1,8 +1,10 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { cleanup, render, screen } from '@testing-library/react';
 import { TestProviders } from '@/test/render';
+import { apiFetch } from '@/api/client';
 import { Catalog } from '@/test/__tests__/a11yFixtures';
 import type { DatasetSpec } from '../draftModel';
+import { sourceSchemaQuery } from '../api';
 import { sourceTitle } from '../MappingMatrix';
 import { SourcesPanel } from '../SourcesPanel';
 
@@ -13,6 +15,11 @@ vi.mock('@/shared/i18n', async (importOriginal) => ({
     (Catalog[key] ?? `⟦${key}⟧`).replace(/\{(\w+)\}/g, (match, name: string) =>
       params !== undefined && name in params ? String(params[name]) : match,
     ),
+}));
+
+vi.mock('@/api/client', async (importOriginal) => ({
+  ...(await importOriginal<typeof import('@/api/client')>()),
+  apiFetch: vi.fn(() => Promise.resolve({ viewName: '', exists: true, columns: [] })),
 }));
 
 afterEach(cleanup);
@@ -46,6 +53,23 @@ describe('a source of a new base', () => {
     // The label of the author still comes first.
     const labelled = { ...spec, sources: spec.sources.map((s) => ({ ...s, label: 'Mine' })) };
     expect(sourceTitle(labelled, 1)).toBe('1. Mine');
+  });
+
+  it('asks for the columns of the view it starts from, and for none while that is not known', async () => {
+    const asked: string[] = [];
+    for (const one of [...spec.sources, { ...source, shape: 'Permit' as const, base: {} }, { ...source, shape: 'PermitTable' as const, base: { permitType: 'TYPE_A' } }]) {
+      const query = sourceSchemaQuery(one);
+      if (query.enabled) {
+        await query.queryFn();
+        asked.push(String(vi.mocked(apiFetch).mock.lastCall?.[0]).replace('/api/v1/report-datasets/', ''));
+      }
+    }
+
+    expect(asked).toEqual([
+      'join-columns?code=TYPE_A&kind=PermitHeader',
+      'join-columns?code=TYPE_A&kind=PermitTable&table=LIMITS',
+      'join-columns?code=PLACES&kind=Registry',
+    ]);
   });
 
   it('is not shown as rows of a table in the list of sources', () => {

@@ -11,6 +11,8 @@ export type DatasetSourceSchema = components['schemas']['DatasetSourceSchema'];
 export type DatasetSourceColumn = components['schemas']['DatasetSourceColumn'];
 export type DatasetMapProposal = components['schemas']['DatasetMapProposal'];
 export type DatasetJoinSpec = components['schemas']['DatasetJoinSpec'];
+/** What a source starts from when it is not a table of a document (F399), and the answers about its rows. */
+export type DatasetBase = components['schemas']['DatasetBaseSpec'];
 export type DatasetJoinKind = components['schemas']['ReportDatasetJoinKind'];
 
 /** The description format version the editor writes. */
@@ -121,6 +123,35 @@ export function newSource(ref: SourceRef, permitTypeCode: string | null = null):
   };
 }
 
+/** Whether the source starts from a permit, its table or a registry: it has no document, so neither months nor a predecessor. */
+export function isBaseShape(shape: DatasetSourceShape): boolean {
+  return shape === 'Permit' || shape === 'PermitTable' || shape === 'Registry';
+}
+
+/** A source that starts from a permit, its table or a registry; only the codes of its own shape are kept, without spaces around them. */
+export function newBaseSource(shape: DatasetSourceShape, base: DatasetBase): DatasetSourceSpec {
+  const code = (text: string | null | undefined): string | null => (text ?? '').trim() || null;
+  return {
+    ...newSource({ templateCode: '', sheetCode: '', tableCode: '', shape }),
+    base: {
+      ...base,
+      permitType: shape === 'Registry' ? null : code(base.permitType),
+      table: shape === 'PermitTable' ? code(base.table) : null,
+      registry: shape === 'Registry' ? code(base.registry) : null,
+    },
+  };
+}
+
+/** Columns of the data set that have a column of the same name in the source. */
+export function sameNameProposals(spec: DatasetSpec, schema: DatasetSourceSchema): DatasetMapProposal[] {
+  const names = new Map(dataColumns(schema).map((column) => [column.name.toLowerCase(), column.name]));
+  return spec.columns.map((column) => ({
+    columnCode: column.code,
+    sourceColumn: names.get(column.code.toLowerCase()) ?? null,
+    confidence: 'Exact',
+  }));
+}
+
 /** Project columns of the calculation flow view (`rpt.cs_<Code>`): service, though without «_» (in the dataset — `_ProjectId` / `_ProjectCode`). */
 const CALC_PROJECT_COLUMNS: readonly string[] = ['ProjectId', 'ProjectCode'];
 
@@ -144,8 +175,18 @@ export function specFromTable(
   schema: DatasetSourceSchema,
   permitTypeCode: string | null = null,
 ): DatasetSpec {
-  const columns = dataColumns(schema, ref.shape);
-  const source = newSource(ref, permitTypeCode);
+  return specFromSource(code, name, consumer, newSource(ref, permitTypeCode), schema);
+}
+
+/** The same for a source that is ready: every data column of its view becomes a column of the data set. */
+export function specFromSource(
+  code: string,
+  name: Record<string, string>,
+  consumer: string | null,
+  source: DatasetSourceSpec,
+  schema: DatasetSourceSchema,
+): DatasetSpec {
+  const columns = dataColumns(schema, source.shape);
   for (const column of columns) {
     source.map[column.name] = { kind: 'Column', column: column.name };
   }
@@ -479,6 +520,21 @@ export function timelineIssues(spec: DatasetSpec): TimelineIssue[] {
 }
 
 /** What will change for the report author after publishing the draft. Without an active revision all columns are new. */
+/** Whether two descriptions say the same: the order of keys and empty optional fields do not matter. */
+export function sameSpec(a: DatasetSpec, b: DatasetSpec): boolean {
+  return canonical(a) === canonical(b);
+}
+
+function canonical(value: unknown): string {
+  return JSON.stringify(value, (_, part: unknown) =>
+    part === null
+      ? undefined
+      : typeof part === 'object' && !Array.isArray(part)
+        ? Object.fromEntries(Object.entries(part as Record<string, unknown>).filter(([, v]) => v !== null).sort(([x], [y]) => (x < y ? -1 : 1)))
+        : part,
+  );
+}
+
 export function contractDiff(published: DatasetSpec | null, draft: DatasetSpec): ContractDiff {
   const before = new Map((published?.columns ?? []).map((column) => [column.code.toLowerCase(), column]));
   const after = new Map(draft.columns.map((column) => [column.code.toLowerCase(), column]));

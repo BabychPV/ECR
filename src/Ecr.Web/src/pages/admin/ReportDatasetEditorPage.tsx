@@ -15,7 +15,7 @@ import { PageHeader } from '@/shared/ui/PageHeader';
 import { saveBlob } from '@/shared/download/saveBlob';
 import {
   fetchDatasetExport,
-  sourceColumnsQuery,
+  sourceSchemaQuery,
   useReportDatasetEditor,
   type ReportDatasetEditor,
 } from '@/features/reportDatasets/api';
@@ -27,7 +27,6 @@ import {
   moveColumns,
   removeColumns,
   setMap,
-  sourceRefOf,
   unmappedCells,
   updateColumn,
   type CellRef,
@@ -181,7 +180,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
   const moveMatrixColumn = useCallback((code: string, toIndex: number) => changeNow((current) => moveColumn(current, code, toIndex)), [changeNow]);
 
   const schemas = useQueries({
-    queries: spec.sources.map((source) => sourceColumnsQuery(sourceRefOf(source))),
+    queries: spec.sources.map((source) => sourceSchemaQuery(source)),
   });
 
   const selectedColumn = editorCell === null ? undefined : spec.columns.find((column) => column.code === editorCell.column);
@@ -393,7 +392,7 @@ function EditorBody({ initial, onReload }: { readonly initial: ReportDatasetEdit
                         onChange={changeSelectedMap}
                       />
                     </Suspense>
-                    {schemas[editorCell.source - 1]?.isPending === true && <PartLoading />}
+                    {schemas[editorCell.source - 1]?.isLoading === true && <PartLoading />}
                     {selectedSchema?.exists === false && (
                       <Alert color="statusWarning">{t('reportDatasets.create.viewMissing', { view: `rpt.${selectedSchema.viewName}` })}</Alert>
                     )}

@@ -31,11 +31,31 @@ public sealed partial class ReportViewYearComputedTests
         });
 
     /// <summary>A read of one project or one document takes the results of that one only, however many other projects there are.</summary>
-    [Fact]
+    /// <remarks>F189: also while the server still counts the runs of before: they grew from 3 to 12, too few for it to count them again by itself.</remarks>
+    [Theory]
+    [InlineData(false)]
+    [InlineData(true)]
     [Trait("Requirement", "perf-report-view-own-run-join")]
-    public Task Results_of_other_projects_are_not_read()
-        => ReadsStayAsync("with three more, larger projects", async (v, _) =>
+    public async Task Results_of_other_projects_are_not_read(bool oldCount)
+    {
+        try
         {
+            await OthersAsync(oldCount);
+        }
+        finally
+        {
+            await ExecuteAsync("UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN;"); // and counted by the server itself again
+        }
+    }
+
+    private Task OthersAsync(bool oldCount)
+        => ReadsStayAsync($"with three more, larger projects, old count of runs: {oldCount}", async (v, _) =>
+        {
+            if (oldCount)
+            {
+                await ExecuteAsync("UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN, NORECOMPUTE;"); // three runs
+            }
+
             for (var other = 0; other < 3; other++)
             {
                 var (document, seed) = await DocumentWithResultsAsync(v);
@@ -52,9 +72,11 @@ public sealed partial class ReportViewYearComputedTests
                     """);
             }
 
-            // The runs grew from 3 to 12, too few for the server to count them again by itself: with the old count it scans all results.
-            // The test asks what the view reads, not how old the statistics are.
-            await ExecuteAsync("UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN; UPDATE STATISTICS calc.CalculationResult WITH FULLSCAN;");
+            await ExecuteAsync("UPDATE STATISTICS calc.CalculationResult WITH FULLSCAN;");
+            if (!oldCount)
+            {
+                await ExecuteAsync("UPDATE STATISTICS calc.CalculationRun WITH FULLSCAN;");
+            }
         });
 
     /// <summary>One document and its project are read, <paramref name="change"/> adds data that they don't need, and they are read again.</summary>

@@ -35,7 +35,7 @@ public sealed partial class ReportDatasetsApiTests
     }
 
     [Fact]
-    public async Task A_source_of_a_new_base_is_kept_whole_and_is_not_published_yet()
+    public async Task A_source_of_a_new_base_is_kept_whole_and_one_of_an_unknown_type_is_not_published()
     {
         using var app = new EcrApiFactory(sql);
         using var client = await SignedInAsync(app, Author).ConfigureAwait(true);
@@ -64,10 +64,10 @@ public sealed partial class ReportDatasetsApiTests
         var answers = card.GetProperty("spec").GetProperty("sources")[0].GetProperty("base");
         Assert.All(["drafts", "notInForce", "inForce", "inForceFrom", "inForceTo"], (string name) => Assert.NotEqual(JsonValueKind.Null, answers.GetProperty(name).ValueKind));
 
-        // The view of such a source cannot be built yet: the publication says so and leaves the draft.
+        // There is no such permit type: the publication says so and leaves the draft.
         var publish = await client.PostAsJsonAsync(
             At(id, "draft/publish"), new { rowVersion = created.GetProperty("rowVersion").GetString(), reason = "first" }).ConfigureAwait(true);
-        Assert.Contains("rds.check.baseNotBuilt", await RefusedAsync(publish).ConfigureAwait(true), StringComparison.Ordinal);
+        Assert.Contains("rds.check.permitTypeMissing", await RefusedAsync(publish).ConfigureAwait(true), StringComparison.Ordinal);
     }
 
     [Fact]
