@@ -1243,6 +1243,10 @@ function DocumentPageBody(): JSX.Element {
   // Вкладки аркушів — той самий стан, що й чип шапки (рік — за рік; копія на місяць — за місяць).
   const stripItems = (states: Readonly<Record<string, string>>) =>
     sheetItemsOf(sheets, states).map((item) => ({ ...item, state: yearStateByTab.get(item.code) ?? item.state }));
+  // F443: while the year of a sheet is on its way, its tab says nothing: the state of January would turn into another one in a moment.
+  const yearStatePending = new Set(
+    yearTargetsOn ? sheets.filter((_, index) => calendar.isPending || yearSheetTargets[index]?.isPending === true).map((group) => group.key) : [],
+  );
   const periodReopenedForDocument =
     !yearLayout &&
     calendar.data?.periods?.find((period) => period.periodKey === periodKey)?.state === 'Closed' &&
@@ -1870,7 +1874,9 @@ function DocumentPageBody(): JSX.Element {
 
         {/* The strip itself: under the page while the grid loads (or there is no sheet), then in the panel of the grid - the same elements (F397). */}
         <SheetStripHome nodes={stripNodes}>
-          <SheetStrip sheets={stripItems(document.sheetStates)} activeCode={active?.key} onSelect={setSheet}>
+          <SheetStrip
+            sheets={stripItems(document.sheetStates).map((item) => (yearStatePending.has(item.code) ? { ...item, state: null } : item))}
+            activeCode={active?.key} onSelect={setSheet}>
             {gridModule.component !== null && active !== undefined ? <StripScrollPlace nodes={stripNodes} /> : null}
           </SheetStrip>
         </SheetStripHome>

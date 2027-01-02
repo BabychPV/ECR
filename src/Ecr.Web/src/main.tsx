@@ -4,6 +4,7 @@ import { App } from './app/App';
 import { ErrorBoundary } from './app/ErrorBoundary';
 import { verifySessionOwner } from './api/client';
 import { listenSessionChange } from './shared/session/sessionChannel';
+import { closeMenusOnEscape } from './shared/theme/menuEscape';
 
 /*
  * ⛔ Шрифт САМОХОСТИНГОМ (`@fontsource`), не з CDN. Рішення замовника
@@ -75,6 +76,8 @@ window.addEventListener('pageshow', (event) => {
 listenSessionChange(() => {
   void verifySessionOwner();
 });
+
+closeMenusOnEscape();
 
 createRoot(container).render(
   <StrictMode>

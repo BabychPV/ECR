@@ -48,13 +48,13 @@ function column(code: string, ordinal: number): ColumnDto {
   };
 }
 
-function slice(): TableSliceDto {
+function slice(closedColumn: string | null = null): TableSliceDto {
   return {
     cellConfirmations: {},
     cellPermissions: {},
     periodKey: 202609,
     tableInstanceId: 1,
-    columns: [column('C1', 0), column('C2', 1)],
+    columns: [column('C1', 0), column('C2', 1)].map((c) => ({ ...c, isReadOnly: c.code === closedColumn })),
     rows: ['r1', 'r2'].map((rowKey, ordinal) => ({
       cells: { C1: 1, C2: 2 },
       isOrphaned: false,
@@ -67,13 +67,13 @@ function slice(): TableSliceDto {
   };
 }
 
-function show(): void {
+function show(closedColumn: string | null = null): void {
   vi.stubGlobal(
     'fetch',
     // A save on its way: these tests look at what the paste put into the store, before the server has it.
     vi.fn((_url: string, init?: RequestInit) =>
       init?.method === 'PATCH' ? new Promise<Response>(() => undefined) :
-      Promise.resolve(new Response(JSON.stringify(slice()), { status: 200, headers: { 'Content-Type': 'application/json' } })),
+      Promise.resolve(new Response(JSON.stringify(slice(closedColumn)), { status: 200, headers: { 'Content-Type': 'application/json' } })),
     ),
   );
 
@@ -127,6 +127,25 @@ describe('DocumentGrid: вставка, більша за таблицю (F6-03)
     expect(shown[0]).toContain('grid.pasteClipped');
     expect(shown[0]).toContain('rows=1');
     expect(shown[0]).toContain('columns=1');
+  });
+
+  // F443: the refusal named only the closed cells; that a column lies outside the table came out at the next attempt.
+  it.each([
+    ['1\t2\t3\n', 'rows=0', 'columns=1'],
+    ['1\t2\n3\t4\n5\t6\n', 'rows=1', 'columns=0'],
+  ])('a refused paste (%j) also says what would not have fitted', async (text, rows, columns) => {
+    show('C2');
+    await screen.findByTestId('revogrid-stub');
+    await act(async () => {
+      await new Promise((resolve) => setTimeout(resolve, 50));
+    });
+
+    await paste(text);
+
+    const note = await screen.findByText(/grid\.pasteClipped/);
+    expect(note.textContent).toContain(rows);
+    expect(note.textContent).toContain(columns);
+    expect(pendingSlice(1, 202609).size).toBe(0);
   });
 
   it('усе вмістилося — без попередження', async () => {
