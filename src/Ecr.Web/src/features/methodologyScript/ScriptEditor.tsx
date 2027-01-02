@@ -1,4 +1,4 @@
-import { Alert, Box, useComputedColorScheme } from '@mantine/core';
+import { Alert, Box, Text, useComputedColorScheme } from '@mantine/core';
 import {
   useEffect,
   useImperativeHandle,
@@ -11,14 +11,19 @@ import { t } from '@/shared/i18n';
 import type { MonacoModule } from '../expressions/monaco';
 import { loadScriptEditorModules } from './preloadScriptEditor';
 import {
+  isInsideStringOrComment,
   scriptCompletions,
   ScriptTriggerCharacters,
   type ScriptCompletionContext,
+  type ScriptCompletionItem,
   type ScriptCompletionKind,
 } from './scriptCompletion';
 import { registerScriptLanguage, ScriptLanguageId } from './scriptLanguage';
-import { scriptMarkers } from './scriptMarkers';
-import type { ScriptDiagnosticDto } from './types';
+import { scriptMarkers, type HintedDiagnostic } from './scriptMarkers';
+import { fullCard, scriptHoverAt, withFieldsAt } from './scriptHover';
+import { docMarkdown } from '../expressions/describe';
+import { keepCardOpen, tabLeavesAfterEscape } from './scriptEditorKeys';
+import './scriptEditor.css';
 
 /**
  * Methodology script editor on Monaco.
@@ -47,7 +52,7 @@ export interface ScriptEditorHandle {
 export interface ScriptEditorProps {
   readonly value: string;
   readonly onChange: (value: string) => void;
-  readonly diagnostics: readonly ScriptDiagnosticDto[];
+  readonly diagnostics: readonly HintedDiagnostic[];
   /** Read at the moment completion is requested, so it can change without recreating the editor. */
   readonly completion: () => ScriptCompletionBase;
   /** ⛔ Required: Monaco renders the field without a label (FR-14.16). */
@@ -94,38 +99,81 @@ function registerProvider(monaco: MonacoModule): void {
   if (providerRegistered.has(monaco)) return;
   providerRegistered.add(monaco);
 
+  // Where an entry of the list came from: Monaco gives the same object back when the person stops at it.
+  const shown = new WeakMap<object, { readonly item: ScriptCompletionItem; readonly base: ScriptCompletionBase }>();
+
   monaco.languages.registerCompletionItemProvider(ScriptLanguageId, {
     triggerCharacters: [...ScriptTriggerCharacters],
-    provideCompletionItems(model, position) {
-      const base = sources.get(model.uri.toString())?.();
-      if (base === undefined) return { suggestions: [] };
+    async provideCompletionItems(model, position) {
+      const known = sources.get(model.uri.toString())?.();
+      if (known === undefined) return { suggestions: [] };
 
-      const items = scriptCompletions({
-        ...base,
-        text: model.getValue(),
-        offset: model.getOffsetAt(position),
-      });
+      const text = model.getValue();
+      const offset = model.getOffsetAt(position);
+      const base = await withFieldsAt(text, offset, known);
+      if (model.isDisposed()) return { suggestions: [] };
+      const items = scriptCompletions({ ...base, text, offset });
       const word = model.getWordUntilPosition(position);
       const range = {
         startLineNumber: position.lineNumber,
         endLineNumber: position.lineNumber,
-        startColumn: word.startColumn,
+        startColumn: items.length > 0 && isInsideStringOrComment(text, offset)
+          // A name in a literal may have spaces and points: the whole beginning of it is replaced, not its last word.
+          ? position.column - (offset - 1 - Math.max(text.lastIndexOf('"', offset - 1), text.lastIndexOf("'", offset - 1)))
+          : word.startColumn,
         endColumn: word.endColumn,
       };
 
       return {
-        suggestions: items.map((item) => ({
-          label: item.label,
-          kind: kindOf(monaco, item.kind),
-          insertText: item.insertText,
-          ...(item.isSnippet
-            ? { insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet }
-            : {}),
-          ...(item.detail === undefined ? {} : { detail: item.detail }),
-          ...(item.documentation === undefined ? {} : { documentation: item.documentation }),
-          ...(item.sortText === undefined ? {} : { sortText: item.sortText }),
-          range,
-        })),
+        suggestions: items.map((item) => {
+          const suggestion = {
+            label: item.name === undefined ? item.label : { label: item.label, detail: `  ${item.name}` },
+            kind: kindOf(monaco, item.kind),
+            // ⛔ What cannot be used leaves the text as it is: an empty text would take away what is typed.
+            insertText: item.unusable === true ? word.word : item.insertText,
+            ...(item.filterText === undefined ? {} : { filterText: item.filterText }),
+            ...(item.unusable === true ? { tags: [monaco.languages.CompletionItemTag.Deprecated] } : {}),
+            ...(item.isSnippet
+              ? { insertTextRules: monaco.languages.CompletionItemInsertTextRule.InsertAsSnippet }
+              : {}),
+            ...(item.detail === undefined ? {} : { detail: item.detail }),
+            ...(item.documentation === undefined ? {} : { documentation: item.documentation }),
+            ...(item.sortText === undefined ? {} : { sortText: item.sortText }),
+            range,
+          };
+          if (item.address !== undefined) shown.set(suggestion, { item, base });
+          return suggestion;
+        }),
+      };
+    },
+    // The fields of a thing are read only when the person stops at it.
+    async resolveCompletionItem(suggestion) {
+      const from = shown.get(suggestion);
+      const documentation = from === undefined ? undefined : await fullCard(from.item, from.base);
+      return documentation === undefined ? suggestion : { ...suggestion, documentation };
+    },
+  });
+
+  monaco.languages.registerHoverProvider(ScriptLanguageId, {
+    async provideHover(model, position) {
+      const known = sources.get(model.uri.toString())?.();
+      if (known === undefined) return null;
+
+      const text = model.getValue();
+      const offset = model.getOffsetAt(position);
+      const base = await withFieldsAt(text, offset, known);
+      const found = scriptHoverAt(text, offset, base);
+      if (found === null) return null;
+
+      const documentation = await fullCard(found.item, base);
+      if (model.isDisposed()) return null;
+
+      const from = model.getPositionAt(found.from);
+      const to = model.getPositionAt(found.to);
+      const { label, detail, name } = found.item;
+      return {
+        range: { startLineNumber: from.lineNumber, startColumn: from.column, endLineNumber: to.lineNumber, endColumn: to.column },
+        contents: [{ value: docMarkdown({ title: label, lines: (documentation ?? detail ?? name ?? '').split('\n') }) }],
       };
     },
   });
@@ -240,6 +288,7 @@ export function ScriptEditor(props: ScriptEditorProps): JSX.Element {
           quickSuggestions: { other: true, comments: false, strings: false },
           suggestOnTriggerCharacters: true,
           wordBasedSuggestions: 'off',
+          hover: { enabled: 'on', delay: 300 },
         });
         editor.current = created;
 
@@ -262,6 +311,9 @@ export function ScriptEditor(props: ScriptEditorProps): JSX.Element {
         created.addCommand(monaco.KeyMod.CtrlCmd | monaco.KeyCode.KeyS, () => {
           onSaveRef.current?.();
         });
+
+        keepCardOpen(created);
+        tabLeavesAfterEscape(created, monaco.KeyCode.Escape);
 
         setReady(true);
       } catch {
@@ -334,5 +386,14 @@ export function ScriptEditor(props: ScriptEditorProps): JSX.Element {
     );
   }
 
-  return <Box ref={host} h={height} style={{ minHeight: 160 }} data-testid="script-editor" />;
+  return (
+    <Box h={height} className="ecr-script-editor">
+      <Box ref={host} className="ecr-script-editor-text" data-testid="script-editor" />
+      {!readOnly && (
+        <Text size="xs" c="dimmed" pt="xs" data-testid="script-editor-keys">
+          {t('methodologyScript.editorKeys')}
+        </Text>
+      )}
+    </Box>
+  );
 }

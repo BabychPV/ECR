@@ -904,6 +904,43 @@ public sealed partial class MethodologyScriptApiTests(SqlServerFixture sql)
             problem.RootElement.GetProperty("problems").EnumerateArray(),
             p => p.GetProperty("messageKey").GetString() == "script.headerNotAvailable");
     }
+
+    /// <summary>F446: a registry, a PI calculation or a source that does not exist is named when the script is saved, and the version is not published.</summary>
+    [Theory]
+    [InlineData("REGCOUNT(\"{0}\", true)", "script.unknownRegistry", "registry")]
+    [InlineData("STREAMVALUE(\"{0}\", \"V\", period.End)", "script.unknownStream", "stream")]
+    [InlineData("DOCVALUE(\"{0}\", \"T\", \"R\")", "expr.sourceTemplateUnknown", null)]
+    [Trait(TestCategories.Stage, TestCategories.Stage7)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F446")]
+    public async Task A_script_that_names_what_does_not_exist_is_not_published(string call, string key, string? param)
+    {
+        var stand = await ArrangeAsync().ConfigureAwait(true);
+        using var baseApp = new EcrApiFactory(sql);
+        using var app = baseApp.WithWebHostBuilder(b => b.ConfigureTestServices(s => { WithoutRealScriptModule(s); s.AddSingleton<ICalculationModule>(new FakeScriptModule()); }));
+        var (author, _) = await SignInAsync(app, Editor).ConfigureAwait(true);
+        var (publisher, _) = await SignInAsync(app, ["Calculation.View", "Calculation.Publish"]).ConfigureAwait(true);
+        var created = await CreateScriptVersionAsync(author).ConfigureAwait(true);
+
+        var missing = $"NONE_{Guid.NewGuid():N}"[..16].ToUpperInvariant();
+        var text = $"rows from {stand.TableCode};\nvar a = {call.Replace("{0}", missing, StringComparison.Ordinal)};\noutput OUT_A : t = a;";
+        using var saved = await JsonAsync(
+            await PutAsync(author, Script(created.MethodologyId, created.VersionId), new { text }).ConfigureAwait(true),
+            HttpStatusCode.OK).ConfigureAwait(true);
+        var finding = Assert.Single(
+            saved.RootElement.GetProperty("diagnostics").EnumerateArray(), d => d.GetProperty("messageKey").GetString() == key);
+        Assert.Equal(2, finding.GetProperty("line").GetInt32());
+        if (param is not null)
+        {
+            Assert.Equal(missing, finding.GetProperty("params").GetProperty(param).GetString());
+        }
+
+        using var response = await PostAsync(
+            publisher, $"/api/v1/methodologies/{created.MethodologyId}/versions/{created.VersionId}/publish",
+            new { changeReason = "F446", effectiveFrom = "2099-01-01" }).ConfigureAwait(true);
+        using var problem = await JsonAsync(response, HttpStatusCode.UnprocessableEntity).ConfigureAwait(true);
+        Assert.Contains(missing, problem.RootElement.GetRawText(), StringComparison.Ordinal);
+    }
 }
 
 internal static class ScriptApiTestExtensions

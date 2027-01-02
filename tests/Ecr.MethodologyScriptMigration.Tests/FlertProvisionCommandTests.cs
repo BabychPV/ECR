@@ -1,6 +1,7 @@
 // tests/Ecr.MethodologyScriptMigration.Tests/FlertProvisionCommandTests.cs
 using Ecr.Application.Ports;
 using Ecr.Domain.Entities.Calculations;
+using Ecr.Domain.Entities.Configuration;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Domain.ValueObjects;
@@ -514,6 +515,7 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
             await db.SaveChangesAsync();
         }
 
+        await SourceTemplatesAsync();
         await using var provider = SgfProvisionCommand.Build(sql.ConnectionString);
         await using var scope = provider.CreateAsyncScope();
         var services = scope.ServiceProvider;
@@ -522,6 +524,62 @@ public sealed class FlertProvisionCommandTests(SqlServerFixture sql) : IAsyncLif
             async tx => await services.GetRequiredService<FlertRegistryProvisioner>().EnsureAsync(SgfProvisionCommand.ProductionGasCodes, tx),
             CancellationToken.None);
         return document.ProjectId;
+    }
+
+    /// <summary>
+    /// The source templates the scripts of the catalogue name in <c>DOCVALUE</c>, with exactly the tables and rows they name:
+    /// a version that names a source the system does not have is refused. Made once in the shared test database.
+    /// </summary>
+    private async Task SourceTemplatesAsync()
+    {
+        var named = Example.Versions
+            .SelectMany(v => System.Text.RegularExpressions.Regex.Matches(v.Text, @"DOCVALUE\(\s*""([^""]+)""\s*,\s*""([^""]+)""\s*,\s*""([^""]+)""\s*\)"))
+            .Select(m => (Template: m.Groups[1].Value, Table: m.Groups[2].Value, Row: m.Groups[3].Value))
+            .Distinct()
+            .ToList();
+        Assert.NotEmpty(named);
+
+        await using var db = Context();
+        foreach (var ofTemplate in named.GroupBy(n => n.Template, StringComparer.Ordinal))
+        {
+            if (await db.Templates.AnyAsync(t => t.Code == ofTemplate.Key))
+            {
+                continue;
+            }
+
+            var now = new DateTime(2025, 1, 1, 0, 0, 0, DateTimeKind.Utc);
+            var template = new Template(EcrCode.Create(ofTemplate.Key), Name(ofTemplate.Key), 1, now);
+            template.SetSingleDocumentPerProject(true);
+            db.Templates.Add(template);
+            await db.SaveChangesAsync();
+            var version = new TemplateVersion(template.Id, "1.0", 1, now);
+            db.TemplateVersions.Add(version);
+            await db.SaveChangesAsync();
+            var sheet = new SheetDef(version.Id, EcrCode.Create("Composition"), Name("Composition"), 1);
+            db.SheetDefs.Add(sheet);
+            await db.SaveChangesAsync();
+            var ordinal = 0;
+            foreach (var ofTable in ofTemplate.GroupBy(n => n.Table, StringComparer.Ordinal))
+            {
+                var table = new TableDef(
+                    sheet.Id, EcrCode.Create(ofTable.Key), Name(ofTable.Key), ++ordinal, TableLayoutKind.PerPeriodInstance, TableRowMode.Fixed);
+                db.TableDefs.Add(table);
+                await db.SaveChangesAsync();
+                var month = new ColumnDef(table.Id, EcrCode.Create("M01"), Name("M01"), 1, CellDataType.Decimal);
+                month.SetMonth(true, 1);
+                db.ColumnDefs.Add(month);
+                var row = 0;
+                foreach (var key in ofTable.Select(n => n.Row))
+                {
+                    db.RowDefs.Add(new RowDef(table.Id, RowKey.Create(key), ++row, Name(key), RowKind.Item));
+                }
+
+                await db.SaveChangesAsync();
+            }
+
+            version.Publish(1, now);
+            await db.SaveChangesAsync();
+        }
     }
 
     [Fact]

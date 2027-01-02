@@ -445,6 +445,10 @@ public sealed class MethodologyScriptMigrationApiTests(SqlServerFixture sql)
             var density = new RowDef(stream.Id, RowKey.Create("Density_20"), 1, Name("Density_20"), RowKind.Item);
             density.SetExportName("Density20");
             db.RowDefs.Add(density);
+            // A source table is one with months in columns (SourceLinks.ReadableTableIds); DOCVALUE of another is refused before the cycle is looked for.
+            var month = new ColumnDef(stream.Id, EcrCode.Create("M01"), Name("M01"), 1, CellDataType.Decimal);
+            month.SetMonth(true, 1);
+            db.ColumnDefs.Add(month);
             await db.SaveChangesAsync().ConfigureAwait(true);
             await db.TemplateVersions.Where(v => v.Id == s.Document.TemplateVersionId)
                 .ExecuteUpdateAsync(x => x
