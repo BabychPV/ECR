@@ -34,7 +34,7 @@ const Grains: readonly ScriptCatalogueGrain[] = [
   'piEvent', 'piDay', 'piMonth', 'result', 'substanceResult',
 ];
 const Times: readonly ScriptCatalogueTime[] = ['month', 'inForce', 'none'];
-const Reasons: readonly ScriptCatalogueReason[] = ['noReader', 'codeNotSingle', 'noInput'];
+const Reasons: readonly ScriptCatalogueReason[] = ['noReader', 'codeNotSingle', 'noInput', 'eventEnd', 'newestOfAnyKey'];
 
 function known<T extends string>(values: readonly T[], value: string | null): T | null {
   return values.find((candidate) => candidate === value) ?? null;
@@ -112,11 +112,11 @@ export function useScriptCatalogue(text: string): ScriptCatalogue {
   const list = useQuery({ queryKey: scriptKeys.catalogue(), queryFn: readAll, staleTime: StaleMs });
   const all = list.data ?? Nothing;
 
-  const named = namedRegistries(text).join(' ');
-  const streams = namedStreams(text).join(' ');
+  const named = namedRegistries(text).join('\n');
+  const streams = namedStreams(text).join('\n');
   const addresses = useMemo(() => {
-    const codes = new Set(named.split(' '));
-    const streamCodes = new Set(streams.split(' '));
+    const codes = new Set(named.split('\n'));
+    const streamCodes = new Set(streams.split('\n'));
     return all
       .filter((entry) => (entry.registryCode !== null && codes.has(entry.registryCode)) || (entry.kind === 'pi' && streamCodes.has(entry.code)))
       .map((entry) => entry.address);

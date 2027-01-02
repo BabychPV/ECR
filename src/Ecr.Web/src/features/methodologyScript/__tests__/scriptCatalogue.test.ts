@@ -144,6 +144,26 @@ describe('a registry inside a call', () => {
   });
 });
 
+describe('whatever is created in the system', () => {
+  const kinds = ['table', 'registry', 'permit', 'permitTable', 'gas', 'pi', 'result'] as const;
+  it.each(kinds)('%s with any code and name is offered, found by its name and explained', (kind) => {
+    const stamp = Math.random().toString(36).slice(2, 8).toUpperCase();
+    const entry: ScriptCatalogueEntry = {
+      ...Flow, kind, address: `${kind}/X_${stamp}`, code: `X_${stamp}`, names: { en: `Thing ${stamp}` }, use: `USE_${stamp}`, whyNot: null, fields: [field(`F_${stamp}`)],
+    };
+    const item = at('|', { catalogue: [entry] }).find((candidate) => candidate.label === entry.code);
+    expect(item).toMatchObject({ insertText: `USE_${stamp}`, name: `Thing ${stamp}` });
+    expect(item?.filterText).toContain(`Thing ${stamp}`);
+    expect(item?.documentation).toContain(`F_${stamp}`);
+  });
+
+  it('what can be used and needs care says so', () => {
+    const card = catalogueCard({ ...Flow, use: 'STREAMVALUE("DEMO_FLOW", "X", period.End)', whyNot: 'newestOfAnyKey' });
+    expect(card).toContain('newest row of any object');
+    expect(card).not.toContain('cannot use');
+  });
+});
+
 describe('a PI calculation inside STREAMVALUE', () => {
   const Daily: ScriptCatalogueEntry = {
     ...Flow, address: 'pi/DEMO_DAILY', code: 'DEMO_DAILY', names: { en: 'Demo daily' }, whyNot: null,
@@ -168,7 +188,11 @@ describe('a PI calculation inside STREAMVALUE', () => {
   });
 
   it('the first literal takes the code of what a script can read, the others the columns of the source', () => {
-    expect(at('var a = STREAMVALUE("|', { catalogue }).map((item) => item.insertText)).toEqual(['DEMO_DAILY']);
+    const Events: ScriptCatalogueEntry = { ...Flow, address: 'pi/DEMO_EVENTS', code: 'DEMO_EVENTS', whyNot: 'eventEnd' };
+    const offered = at('var a = STREAMVALUE("|', { catalogue: [...catalogue, Events] });
+    expect(offered.map((item) => item.insertText)).toEqual(['DEMO_DAILY', 'DEMO_EVENTS']);
+    expect(offered.some((item) => item.unusable === true)).toBe(false);
+    expect(offered[1]?.documentation).toContain('events of that day would be missed');
     expect(labels(at('var a = STREAMVALUE("DEMO_DAILY", "|', { catalogue }))).toEqual(['Flow rate', 'Tag']);
     expect(labels(at('var a = STREAMVALUE("DEMO_DAILY", "Tag", period.End, "|', { catalogue }))).toEqual(['Flow rate', 'Tag']);
     expect(at('var a = STREAMVALUE("UNKNOWN", "|', { catalogue })).toEqual([]);
@@ -235,6 +259,13 @@ describe('the answer of the server', () => {
   it('gives the text to insert only when the state is yes', () => {
     expect(catalogueEntry(item({}))?.use).toBe('STREAMVALUE("DEMO", "Flow", period.End)');
     expect(catalogueEntry(item({ script: { state: 'later', insert: 'SOMETHING()', reason: null } }))?.use).toBeNull();
+  });
+
+  it.each(['noReader', 'codeNotSingle', 'noInput', 'eventEnd', 'newestOfAnyKey'])('the reason %s reaches the card as a text', (reason) => {
+    const entry = catalogueEntry(item({ script: { state: 'notYet', insert: null, reason } }));
+    expect(entry?.whyNot).toBe(reason);
+    expect(catalogueCard(entry!)).not.toContain('methodologyScript.');
+    expect(catalogueCard(entry!)).not.toMatch(/cannot use this yet$/m);
   });
 
   it('a value this client does not know is left out, an unknown kind too', () => {

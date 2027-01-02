@@ -27,7 +27,7 @@ export interface ScriptCatalogueField {
   readonly isKey: boolean;
 }
 
-export type ScriptCatalogueReason = 'noReader' | 'codeNotSingle' | 'noInput';
+export type ScriptCatalogueReason = 'noReader' | 'codeNotSingle' | 'noInput' | 'eventEnd' | 'newestOfAnyKey';
 
 export interface ScriptCatalogueEntry {
   /** Address in the catalogue, for asking about its fields. */
@@ -45,6 +45,7 @@ export interface ScriptCatalogueEntry {
   /** Text that compiles today; `null` - a script cannot use the thing yet. */
   readonly use: string | null;
   /** Why it cannot be used; `null` - it can, or the reason is not known here. */
+  /** Why a script cannot use it, or what to mind when it does. */
   readonly whyNot: ScriptCatalogueReason | null;
   /** Empty - the fields are not read. */
   readonly fields: readonly ScriptCatalogueField[];
@@ -77,12 +78,10 @@ export function catalogueFilterText(code: string, names: ScriptCatalogueNames, m
 export function catalogueCard(entry: ScriptCatalogueEntry): string {
   const lines = [fullName(entry)];
 
-  if (entry.use === null) {
-    // A permit is kept in a registry, and a registry has functions: the way round is worth more than the refusal.
-    if (entry.registryCode !== null) lines.push(t('methodologyScript.card.asRegistry', { code: entry.registryCode }));
-    else if (entry.whyNot === null) lines.push(t('methodologyScript.card.notYet'));
-    else lines.push(t(`methodologyScript.card.reason.${entry.whyNot}`));
-  }
+  // A permit is kept in a registry, and a registry has functions: the way round is worth more than the refusal.
+  if (entry.use === null && entry.registryCode !== null) lines.push(t('methodologyScript.card.asRegistry', { code: entry.registryCode }));
+  else if (entry.whyNot !== null) lines.push(t(`methodologyScript.card.reason.${entry.whyNot}`));
+  else if (entry.use === null) lines.push(t('methodologyScript.card.notYet'));
   if (entry.grain !== null) lines.push(t('methodologyScript.card.oneRow', { grain: t(`methodologyScript.card.grain.${entry.grain}`) }));
   if (entry.time !== null) lines.push(t(`methodologyScript.card.time.${entry.time}`));
 
@@ -246,9 +245,11 @@ export function streamArgumentAt(before: string): StreamArgument | null {
   return null;
 }
 
-/** PI calculations for the first literal of STREAMVALUE; those a script cannot read are not offered there. */
+/** PI calculations for the first literal of STREAMVALUE. Events too: there the person writes the moment, and the card says what to mind. */
 export function streamItems(catalogue: readonly ScriptCatalogueEntry[]): ScriptCompletionItem[] {
-  return catalogueItems(catalogue.filter((entry) => entry.kind === 'pi' && entry.use !== null)).map((item) => ({ ...item, insertText: item.label }));
+  return catalogueItems(
+    catalogue.filter((entry) => entry.kind === 'pi' && (entry.use !== null || entry.whyNot === 'eventEnd')).map((entry) => ({ ...entry, use: entry.code })),
+  );
 }
 
 /** Whether the bracket opened before the text is still open at its end; brackets inside strings do not count. */

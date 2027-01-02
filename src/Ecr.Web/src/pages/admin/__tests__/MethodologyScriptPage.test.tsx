@@ -22,12 +22,15 @@ interface EditorProps {
   readonly readOnly?: boolean;
   readonly ariaLabel: string;
   readonly ref?: Ref<unknown>;
+  readonly completion: () => { readonly catalogue?: readonly { readonly code: string }[] };
 }
 
 let cursorAt = 0;
+let offered: () => readonly string[] = () => [];
 
 vi.mock('@/features/methodologyScript/ScriptEditor', () => ({
   ScriptEditor: function MockEditor(props: EditorProps) {
+    offered = () => (props.completion().catalogue ?? []).map((entry) => entry.code);
     useImperativeHandle(props.ref, () => ({
       reveal: () => undefined,
       cursorOffset: () => cursorAt,
@@ -72,8 +75,10 @@ function server(setup: Setup = {}): {
   readonly sent: string[];
   readonly release: () => void;
   readonly scriptGets: () => number;
+  readonly catalogueGets: () => number;
 } {
   let scriptGets = 0;
+  let catalogueGets = 0;
   const version = {
     id: 12,
     versionNumber: '2.0',
@@ -110,6 +115,15 @@ function server(setup: Setup = {}): {
       if (url.endsWith('/api/v1/methodologies')) {
         return [{ id: 1, code: 'M1', nameL10n: { values: { en: 'Method' } } }];
       }
+      if (url.endsWith('/api/v1/catalogue')) {
+        catalogueGets++;
+        const names = { en: 'Wells' };
+        const use = { state: 'yes', insert: 'REGCOUNT("MADE_TODAY", true)', reason: null };
+        return {
+          items: [{ address: 'registry/MADE_TODAY', kind: 'registry', code: 'MADE_TODAY', names, ownerNames: null, grain: 'entry', time: 'none', registryCode: 'MADE_TODAY', script: use, dataset: use }],
+          nextCursor: null, total: 1, notShown: 0, incomplete: false,
+        };
+      }
       if (url.endsWith('/versions/12/script')) {
         scriptGets++;
         return {
@@ -133,7 +147,7 @@ function server(setup: Setup = {}): {
     },
   });
 
-  return { sent: held.sent, release: held.release, scriptGets: () => scriptGets };
+  return { sent: held.sent, release: held.release, scriptGets: () => scriptGets, catalogueGets: () => catalogueGets };
 }
 
 function show(): ReturnType<typeof renderKeepMounted> {
@@ -165,6 +179,21 @@ afterEach(() => {
 configure({ asyncUtilTimeout: 10_000 });
 
 describe('MethodologyScriptPage', { timeout: 30_000 }, () => {
+  it('F400: the editor is given what the system has, read once however much is typed', async () => {
+    const { catalogueGets } = server();
+    show();
+    const field = await loaded();
+    await waitFor(() => {
+      expect(offered()).toEqual(['MADE_TODAY']);
+    });
+    for (let typed = 1; typed <= 20; typed++) fireEvent.change(field, { target: { value: ServerText + 'x'.repeat(typed) } });
+    await waitFor(() => {
+      expect(editor().value).toHaveLength(ServerText.length + 20);
+    });
+    expect(offered()).toEqual(['MADE_TODAY']);
+    expect(catalogueGets()).toBe(1);
+  });
+
   it('«Перезавантажити» за ідентичних даних повертає серверний текст і не лишає прапорця перезапису', async () => {
     const api = server();
     const view = show();
