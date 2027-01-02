@@ -27,13 +27,13 @@ public static class JobAsking
         [typeof(IExcelExportJob)] = JobAsker.Person,
         [typeof(IExcelImportJob)] = JobAsker.Person,
         [typeof(IMigrateDocumentVersionJob)] = JobAsker.Person,
-        [typeof(ISourceRefreshJob)] = JobAsker.Person,
         [typeof(IUnarchiveProjectJob)] = JobAsker.Person,
 
         [typeof(IRecalculationJob)] = JobAsker.Both, // a save, a header, opening a month, the night
         [typeof(IFormulaRecalculationJob)] = JobAsker.Both, // every save; asked for by "refresh permit rows"
         [typeof(IRegistryImpactRecalculationJob)] = JobAsker.Both, // a registry or a source has changed
         [typeof(ICollectionJob)] = JobAsker.Both, // the schedule
+        [typeof(ISourceRefreshJob)] = JobAsker.Both, // a sheet returned, a month opened (F425)
         [typeof(ISourceEventSyncJob)] = JobAsker.Both, // the schedule, a changed map
         [typeof(ICalcSubjectSyncJob)] = JobAsker.Both, // the schedule, a changed link
         [typeof(ICalcSubjectRunJob)] = JobAsker.Both,

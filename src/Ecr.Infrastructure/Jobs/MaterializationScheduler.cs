@@ -1,6 +1,7 @@
 // src/Ecr.Infrastructure/Jobs/MaterializationScheduler.cs
 using Ecr.Application.Permits.Bindings;
 using Ecr.Application.Ports;
+using Ecr.Domain.Abstractions;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Enums;
 using Ecr.Infrastructure.Persistence;
@@ -30,9 +31,12 @@ public sealed partial class MaterializationScheduler(
     // Whether the installation keeps the values of ALL tables with months in columns once a year (the old flag).
     IMonthColumnRouter? monthRouter = null,
     IPermitBindingService? permits = null,
-    ILogger<MaterializationScheduler>? logger = null) : IMaterializationScheduler
+    ILogger<MaterializationScheduler>? logger = null,
+    IClock? clock = null) : IMaterializationScheduler
 {
     private readonly ILogger _logger = (ILogger?)logger ?? NullLogger.Instance;
+
+    private DateTime Now => (clock ?? new SystemClock()).UtcNow;
 
     /// <inheritdoc />
     public bool EnlistsInCallerTransaction => jobs.EnlistsInCallerTransaction;
@@ -78,7 +82,7 @@ public sealed partial class MaterializationScheduler(
         // D-464: мапінги подій документів проєкту — негайний синк (правило — SourceEventSyncTrigger).
         // The events come first, as after the return of a sheet: both hold the locks of the job targets to the end of their transactions.
         await SourceEventSyncTrigger.EnqueueForPeriodsAsync(db, jobs, projectId, periodKeys, ct).ConfigureAwait(false);
-        await EnqueueWindowsOfOpenedAsync(projectId, periodKeys, ct).ConfigureAwait(false);
+        await EnqueueWindowsOfOpenedAsync(projectId, periodKeys, documentId: null, ct).ConfigureAwait(false);
         await MaterializationTargets.EnqueueAsync(jobs, targets, range: null, ct).ConfigureAwait(false);
     }
 
@@ -119,13 +123,15 @@ public sealed partial class MaterializationScheduler(
         // The other months of the year: only the open ones, nothing can be written into the rest.
         var yearFirst = (periodKey / 100 * 100) + 1;
         var yearLast = (periodKey / 100 * 100) + 12;
+        var open = db.OpenForDocument(Now).Where(x => x.DocumentId == documentId);
         var otherMonths = yearSheets.Count == 0
             ? []
             : await db.Periods
                 .AsNoTracking()
                 .Where(p => p.ProjectId == projectId && p.PeriodKeyValue != periodKey
                             && p.PeriodKeyValue >= yearFirst && p.PeriodKeyValue <= yearLast
-                            && (p.State == PeriodState.Open || p.State == PeriodState.Grace))
+                            && (p.State == PeriodState.Open || p.State == PeriodState.Grace
+                                || open.Any(x => x.PeriodKeyValue == p.PeriodKeyValue)))
                 .Select(p => p.PeriodKeyValue)
                 .ToListAsync(ct)
                 .ConfigureAwait(false);
@@ -144,7 +150,7 @@ public sealed partial class MaterializationScheduler(
                 .ConfigureAwait(false))
             .ToHashSet();
 
-        await EnqueueRefusedWindowsAsync(projectId.Value, months, instances, ct).ConfigureAwait(false);
+        await EnqueueRefusedWindowsAsync(projectId.Value, documentId, months, instances, ct).ConfigureAwait(false);
 
         var targets = await MaterializationTargets
             .FindAsync(db, sourceEntityId: null, projectId, months, null, null, ct)
@@ -177,6 +183,70 @@ public sealed partial class MaterializationScheduler(
     }
 
     /// <inheritdoc />
+    public async Task EnqueueAfterDocumentOpenedAsync(long documentId, int periodKey, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is not null && !EnlistsInCallerTransaction)
+        {
+            throw new InvalidOperationException(
+                "Materialization after the opening of a month for a document is enqueued only after the opening commits: the transaction is still open.");
+        }
+
+        var projectId = await db.Documents
+            .AsNoTracking()
+            .Where(d => d.Id == documentId)
+            .Select(d => (int?)d.ProjectId)
+            .FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (projectId is not { } project)
+        {
+            return;
+        }
+
+        // The steps and their order are those of a month opened for all (EnqueueAfterTransitionAsync).
+        int[] months = [periodKey];
+        await MaterializationTargets
+            .EnsureInstancesAsync(db, rowStore, sourceEntityId: null, project, months, null, null, ct, openedForDocumentId: documentId)
+            .ConfigureAwait(false);
+        var targets = await MaterializationTargets
+            .FindAsync(db, sourceEntityId: null, project, months, null, null, ct, documentId)
+            .ConfigureAwait(false);
+        targets = await MaterializationTargets.KeepClosedWithRawPointsAsync(db, targets, ct).ConfigureAwait(false);
+
+        await SourceEventSyncTrigger.EnqueueForDocumentAsync(db, jobs, documentId, ct).ConfigureAwait(false);
+        await EnqueueWindowsOfOpenedAsync(project, months, documentId, ct).ConfigureAwait(false);
+        await MaterializationTargets.EnqueueAsync(jobs, targets, range: null, ct).ConfigureAwait(false);
+        await EnqueueNewestValuesAsync(project, documentId, periodKey, ct).ConfigureAwait(false);
+    }
+
+    /// <inheritdoc />
+    public async Task EnqueueNewestValuesAsync(long documentId, int periodKey, CancellationToken ct)
+    {
+        if (db.Database.CurrentTransaction is not null && !EnlistsInCallerTransaction)
+        {
+            throw new InvalidOperationException(
+                "The newest values of the sources are asked for only after the change commits: the transaction is still open.");
+        }
+
+        var projectId = await db.Documents.AsNoTracking().Where(d => d.Id == documentId).Select(d => (int?)d.ProjectId).FirstOrDefaultAsync(ct)
+            .ConfigureAwait(false);
+        if (projectId is { } project)
+        {
+            await EnqueueNewestValuesAsync(project, documentId, periodKey, ct).ConfigureAwait(false);
+        }
+    }
+
+    private async Task EnqueueNewestValuesAsync(int projectId, long documentId, int periodKey, CancellationToken ct)
+    {
+        if ((await SourceFeeds.OfAsync(db, projectId, documentId, periodKey, ct).ConfigureAwait(false)).Any)
+        {
+            await jobs
+                .EnqueueCoalescedAsync<ISourceRefreshJob>(
+                    SourceRefreshTarget.Of(documentId, periodKey), new SourceRefreshRequest(documentId, periodKey, Now), ct)
+                .ConfigureAwait(false);
+        }
+    }
+
+    /// <inheritdoc />
     /// <remarks>
     /// One job per project and month, as after a collection. A month whose document has no instance of the table shows no number yet, so
     /// nothing old can stay there. An approved sheet keeps its number: the job records the refusal.
@@ -196,7 +266,7 @@ public sealed partial class MaterializationScheduler(
             return;
         }
 
-        var targets = await MaterializationTargets.FindOpenOfBindingsAsync(db, bindingIds, ct).ConfigureAwait(false);
+        var targets = await MaterializationTargets.FindOpenOfBindingsAsync(db, bindingIds, Now, ct).ConfigureAwait(false);
         await MaterializationTargets.EnqueueAsync(jobs, targets, range: null, ct).ConfigureAwait(false);
     }
 
@@ -209,7 +279,7 @@ public sealed partial class MaterializationScheduler(
                 "Materialization after a declared unit is enqueued only after the change commits: the transaction is still open.");
         }
 
-        var targets = await MaterializationTargets.FindOpenOfFieldMapAsync(db, fieldMapId, collectedInItOnly, ct).ConfigureAwait(false);
+        var targets = await MaterializationTargets.FindOpenOfFieldMapAsync(db, fieldMapId, collectedInItOnly, Now, ct).ConfigureAwait(false);
         await MaterializationTargets.EnqueueAsync(jobs, targets, range: null, ct).ConfigureAwait(false);
     }
 

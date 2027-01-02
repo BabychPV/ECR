@@ -100,6 +100,25 @@ internal static class SourceEventSyncTrigger
         await EnqueueAsync(jobs, entities, ct).ConfigureAwait(false);
     }
 
+    /// <summary>A closed month was opened for the document: the entities whose active mappings write its events.</summary>
+    /// <param name="db">Context.</param>
+    /// <param name="jobs">Queue.</param>
+    /// <param name="documentId">Document.</param>
+    /// <param name="ct">Cancellation token.</param>
+    public static async Task EnqueueForDocumentAsync(EcrDbContext db, IBackgroundJobScheduler jobs, long documentId, CancellationToken ct)
+    {
+        var entities = await (
+                from m in db.SourceEventMaps.AsNoTracking()
+                join e in db.SourceEntities.AsNoTracking() on m.SourceEntityId equals e.Id
+                where m.IsActive && e.IsActive && m.DocumentId == documentId
+                select m.SourceEntityId)
+            .Distinct()
+            .ToListAsync(ct)
+            .ConfigureAwait(false);
+
+        await EnqueueAsync(jobs, entities, ct).ConfigureAwait(false);
+    }
+
     private static async Task EnqueueAsync(IBackgroundJobScheduler jobs, IEnumerable<int> entities, CancellationToken ct)
     {
         // ⚠ Без вікна: задача сама бере повну звірку (усі відкриті періоди документів мапінгів), а не lookback.

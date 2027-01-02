@@ -214,6 +214,43 @@ public sealed class DocumentSheetCopyStoreTests(SqlServerFixture sql)
     }
 
     /// <summary>Документ із оригіналом аркуша у складі (як після створення документа).</summary>
+    /// <summary>F436: one statement with about 5,000 locks would lock the whole table for everybody who enters numbers.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Card", "F436")]
+    public async Task Deleting_a_large_copy_does_not_lock_the_tables_of_the_cells()
+    {
+        const int many = 6_000;
+        var (builder, chain) = await ArrangeAsync();
+        await using var db = builder.CreateContext();
+        var store = new DocumentSheetCopyStore(db);
+        var copy = (await store.AddCopyAsync(chain.DocumentId, chain.SheetDefId, default)).SheetCopyId;
+        var loader = new BulkCellLoader(sql.ConnectionString, 1000);
+        await new RowStore(db, loader, new TestClock(Now)).EnsureTableInstancesAsync(chain.DocumentId, chain.PeriodKey, default);
+        var period = chain.PeriodKey.Value;
+        var instance = await db.TableInstances.Where(i => i.DocumentId == chain.DocumentId && i.PeriodKeyValue == period && i.SheetCopyId == copy)
+            .Select(i => i.Id).FirstAsync();
+        var first = await loader.ReserveIdsAsync("doc.TableRowSeq", many, CancellationToken.None);
+        await db.Database.ExecuteSqlAsync($"""
+            SELECT TOP ({many}) ROW_NUMBER() OVER (ORDER BY (SELECT 1)) - 1 AS n INTO #n FROM sys.all_columns a CROSS JOIN sys.all_columns b;
+            INSERT doc.TableRow (PeriodKey, Id, TableInstanceId, RowKey, Ordinal, IsDeleted, IsOrphaned, ModifiedAt)
+            SELECT {period}, {first} + n, {instance}, CONCAT(N'M', n), 100 + n, 0, 0, SYSUTCDATETIME() FROM #n;
+            INSERT doc.CellValue (PeriodKey, TableRowId, ColumnDefId, TableDefId, ValueNumeric, IsCalculated, IsEmpty)
+            SELECT {period}, {first} + n, {chain.ColumnDefIds[0]}, {chain.TableDefId}, 3, 0, 0 FROM #n;
+            """);
+
+        await using var transaction = await db.Database.BeginTransactionAsync();
+        var removed = await store.DeleteCopyAsync(chain.DocumentId, copy, default);
+
+        Assert.Equal(many, removed);
+        Assert.Empty(await db.Database.SqlQuery<string>($"""
+            SELECT OBJECT_NAME(resource_associated_entity_id) AS Value FROM sys.dm_tran_locks
+            WHERE request_session_id = @@SPID AND resource_type = 'OBJECT' AND resource_database_id = DB_ID() AND request_mode IN ('S', 'U', 'X', 'SIX')
+              AND resource_associated_entity_id IN (OBJECT_ID(N'doc.CellValue'), OBJECT_ID(N'doc.TableRow'))
+            """).ToListAsync());
+    }
+
     private async Task<(TestDocumentBuilder Builder, TestDocument Chain)> ArrangeAsync()
     {
         var builder = new TestDocumentBuilder(sql.ConnectionString);

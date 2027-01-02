@@ -76,6 +76,7 @@ internal static class MaterializationTargets
     /// <param name="periodEndNotBefore">Грубий фільтр: період кінчається не раніше цієї дати.</param>
     /// <param name="periodStartNotAfter">Грубий фільтр: період починається не пізніше цієї дати.</param>
     /// <param name="ct">Токен скасування.</param>
+    /// <param name="openedForDocumentId">Only this document, in closed months that were opened for it.</param>
     /// <remarks>
     /// ⛔ RC14B P3-2: екземпляри (<c>doc.TableInstance</c>) створюються ліниво - першим читанням таблиць
     /// документа, а <see cref="FindAsync"/> добирає адресатів лише за ІСНУЮЧИМИ екземплярами. Перший збір
@@ -92,13 +93,26 @@ internal static class MaterializationTargets
         IReadOnlyCollection<int>? periodKeys,
         DateOnly? periodEndNotBefore,
         DateOnly? periodStartNotAfter,
-        CancellationToken ct)
+        CancellationToken ct,
+        long? openedForDocumentId = null)
     {
         ArgumentNullException.ThrowIfNull(db);
 
         if (rowStore is null)
         {
             return;
+        }
+
+        // F425: the months asked for are closed, but have been opened for this document.
+        var months = db.Periods.AsNoTracking();
+        var documents = db.Documents.AsNoTracking();
+        if (openedForDocumentId is { } only)
+        {
+            documents = documents.Where(d => d.Id == only);
+        }
+        else
+        {
+            months = months.Where(p => p.State == Domain.Enums.PeriodState.Open || p.State == Domain.Enums.PeriodState.Grace);
         }
 
         // ✎ D-603: таблиці, у які пише сутність, — мапінгами (колонка мапінгу) АБО прив'язками комірок (таблиця прив'язки,
@@ -123,12 +137,11 @@ internal static class MaterializationTargets
             join td in db.TableDefs.AsNoTracking() on m.TableDefId equals td.Id
             join sd in db.SheetDefs.AsNoTracking() on td.SheetDefId equals sd.Id
             join s in db.DocumentSheets.AsNoTracking() on td.SheetDefId equals s.SheetDefId
-            join d in db.Documents.AsNoTracking() on s.DocumentId equals d.Id
-            join p in db.Periods.AsNoTracking() on d.ProjectId equals p.ProjectId
+            join d in documents on s.DocumentId equals d.Id
+            join p in months on d.ProjectId equals p.ProjectId
             where !td.IsDeleted
                   && s.IsIncluded
                   && s.CopyOfId == null // RS (Q5): збір пише лише в оригінал аркуша
-                  && (p.State == Domain.Enums.PeriodState.Open || p.State == Domain.Enums.PeriodState.Grace)
                   && !db.TableInstances.Any(t => t.SheetCopyId == null
                                                  && t.DocumentId == d.Id
                                                  && t.TableDefId == td.Id
@@ -537,12 +550,38 @@ internal static class MaterializationTargets
         }
     }
 
+    /// <summary>The targets of open months, and of closed ones open for some document: the job itself leaves the other documents alone (F425).</summary>
+    private static async Task<List<MaterializationTarget>> KeepOpenAsync(
+        EcrDbContext db, List<MaterializationTarget> targets, DateTime now, CancellationToken ct)
+    {
+        var closed = targets.Where(t => t.State == PeriodState.Closed).ToList();
+        HashSet<(int, int)> open = [];
+        if (closed.Count > 0)
+        {
+            var projects = closed.Select(t => t.ProjectId).Distinct().ToList();
+            open = (await (
+                        from x in db.OpenForDocument(now)
+                        join d in db.Documents.AsNoTracking() on x.DocumentId equals d.Id
+                        where projects.Contains(d.ProjectId)
+                        select new { d.ProjectId, x.PeriodKeyValue })
+                    .Distinct()
+                    .ToListAsync(ct)
+                    .ConfigureAwait(false))
+                .Select(x => (x.ProjectId, x.PeriodKeyValue))
+                .ToHashSet();
+        }
+
+        return targets.FindAll(t => t.State is PeriodState.Open or PeriodState.Grace
+                                    || (t.State == PeriodState.Closed && open.Contains((t.ProjectId, t.PeriodKey))));
+    }
+
     /// <summary>The open months in which these cell bindings of one table have a window, the newest first.</summary>
     /// <param name="db">Context.</param>
     /// <param name="bindingIds">Bindings.</param>
+    /// <param name="now">Now.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<List<MaterializationTarget>> FindOpenOfBindingsAsync(
-        EcrDbContext db, IReadOnlyCollection<int> bindingIds, CancellationToken ct)
+        EcrDbContext db, IReadOnlyCollection<int> bindingIds, DateTime now, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
         ArgumentNullException.ThrowIfNull(bindingIds);
@@ -561,9 +600,8 @@ internal static class MaterializationTargets
         await AddBindingTargetsAsync(db, targets, null, null, null, null, null, documentId: null, ct, ids).ConfigureAwait(false);
 
         // A month column outside the period has no window there: the rule of the job itself.
-        return [.. targets
-            .Where(t => t.State is PeriodState.Open or PeriodState.Grace
-                        && months.Exists(m => CellWindowRule.Resolve(t.PeriodStart, t.PeriodEnd, m, spec: null, TimeZoneInfo.Utc) is not null))
+        return [.. (await KeepOpenAsync(db, targets, now, ct).ConfigureAwait(false))
+            .Where(t => months.Exists(m => CellWindowRule.Resolve(t.PeriodStart, t.PeriodEnd, m, spec: null, TimeZoneInfo.Utc) is not null))
             .OrderByDescending(t => t.PeriodKey)];
     }
 
@@ -574,14 +612,15 @@ internal static class MaterializationTargets
     /// Only the months whose window reaches between the first and the last point in the declared unit of the source. The window is that of the
     /// binding: one from the 26th to the 26th has points of the month before.
     /// </param>
+    /// <param name="now">Now.</param>
     /// <param name="ct">Cancellation token.</param>
     public static async Task<List<MaterializationTarget>> FindOpenOfFieldMapAsync(
-        EcrDbContext db, int fieldMapId, bool collectedInItOnly, CancellationToken ct)
+        EcrDbContext db, int fieldMapId, bool collectedInItOnly, DateTime now, CancellationToken ct)
     {
         ArgumentNullException.ThrowIfNull(db);
 
-        var found = (await FindAsync(db, null, null, null, null, null, ct, fieldMapId: fieldMapId).ConfigureAwait(false))
-            .FindAll(t => t.State is PeriodState.Open or PeriodState.Grace);
+        var all = await FindAsync(db, null, null, null, null, null, ct, fieldMapId: fieldMapId).ConfigureAwait(false);
+        var found = await KeepOpenAsync(db, all, now, ct).ConfigureAwait(false);
         var reads = found.ConvertAll(t => (Target: t, Window: t.UtcBounds()));
         var bindings = await (
                 from b in db.CellSourceBindings.AsNoTracking()
@@ -592,7 +631,7 @@ internal static class MaterializationTargets
             .ConfigureAwait(false);
         if (bindings.Count > 0)
         {
-            var bound = await FindOpenOfBindingsAsync(db, [.. bindings.Select(b => b.Binding.Id)], ct).ConfigureAwait(false);
+            var bound = await FindOpenOfBindingsAsync(db, [.. bindings.Select(b => b.Binding.Id)], now, ct).ConfigureAwait(false);
             found.AddRange(bound);
             reads.AddRange(
                 from t in bound
