@@ -243,3 +243,8 @@ ol.mantine-List-root > .mantine-List-item > .mantine-List-itemWrapper {
   -webkit-mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent);
   mask-image: linear-gradient(90deg, transparent, #000 28px, #000 calc(100% - 28px), transparent);
 }
+
+/* A link that is a button: its text in several lines stands where the text around it stands (the browser centres the text of buttons). */
+button.mantine-Anchor-root {
+  text-align: inherit;
+}
