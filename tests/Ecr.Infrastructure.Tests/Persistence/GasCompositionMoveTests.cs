@@ -1,0 +1,157 @@
+// tests/Ecr.Infrastructure.Tests/Persistence/GasCompositionMoveTests.cs
+using Ecr.Domain.Entities.Configuration;
+using Ecr.Domain.Entities.Dictionaries;
+using Ecr.Domain.Enums;
+using Ecr.Domain.ValueObjects;
+using Ecr.Infrastructure.Persistence;
+using Ecr.TestKit;
+using Microsoft.Data.SqlClient;
+using Microsoft.EntityFrameworkCore;
+using Xunit;
+
+namespace Ecr.Infrastructure.Tests.Persistence;
+
+/// <summary>
+/// E05: the move of the gas composition from the registries into its own tables (<see cref="GasCompositionMigrationSql"/>). A database of its own: the
+/// roles of the registries are unique in a database, other tests use them too.
+/// </summary>
+public sealed class GasCompositionMoveTests : IAsyncLifetime
+{
+    private readonly SqlServerFixture _sql = SqlServerFixture.WithOwnDatabase("_gasmove");
+
+    private readonly Dictionary<string, int> _fields = new(StringComparer.Ordinal);
+
+    private RegistryDef _streams = null!;
+    private RegistryDef _cases = null!;
+    private RegistryDef _rows = null!;
+    private RegistryDef _components = null!;
+
+    /// <inheritdoc />
+    public async Task InitializeAsync()
+    {
+        await _sql.InitializeAsync();
+        await using var db = _sql.CreateContext();
+        // The codes of the registries are data: here they aren't the usual ones.
+        _streams = await RegistryAsync(db, "MV_PIPES", "gas.stream", ("LEGACY_ID", CellDataType.Int), ("NUMBER", CellDataType.String), ("NAME", CellDataType.String), ("IS_ONSHORE", CellDataType.Bool));
+        _cases = await RegistryAsync(db, "MV_STATES", "gas.case", ("STREAM", CellDataType.Lookup), ("CASE_NAME", CellDataType.String), ("T_C", CellDataType.Decimal), ("NO_COMPOSITION", CellDataType.Bool));
+        _rows = await RegistryAsync(db, "MV_SHARES", "gas.composition", ("CASE", CellDataType.Lookup), ("COMPONENT", CellDataType.Lookup), ("MOL_PCT", CellDataType.Decimal));
+        _components = await RegistryAsync(db, "MV_PARTS", "gas.component");
+    }
+
+    /// <inheritdoc />
+    public Task DisposeAsync() => _sql.DisposeAsync();
+
+    /// <summary>Mutation: leave out <c>NOT EXISTS</c> of the versions - the second run fails; round <c>MolPct</c> - the number differs.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task Everything_moves_once_with_its_days_and_exact_numbers()
+    {
+        const decimal exact = 12.3456789012345678m;
+        await using (var db = _sql.CreateContext())
+        {
+            var methane = await EntryAsync(db, _components, "P1");
+            var ethane = await EntryAsync(db, _components, "P2");
+            var north = await EntryAsync(db, _streams, "A41", null, null, ("LEGACY_ID", 41), ("NAME", "North"), ("IS_ONSHORE", true), ("NUMBER", "N-1"));
+            var unnumbered = await EntryAsync(db, _streams, "B", null, null, ("NAME", "North"), ("IS_ONSHORE", false));
+            var first = await EntryAsync(db, _cases, "V1", new DateOnly(2026, 1, 1), new DateOnly(2026, 7, 1), ("STREAM", north), ("CASE_NAME", "Design"), ("T_C", 15.5m));
+            var second = await EntryAsync(db, _cases, "V2", new DateOnly(2026, 7, 1), null, ("STREAM", north), ("CASE_NAME", "Design"), ("NO_COMPOSITION", true));
+            await EntryAsync(db, _cases, "V3", null, null, ("STREAM", unnumbered), ("CASE_NAME", "Design"));
+            await EntryAsync(db, _rows, "R1", null, null, ("CASE", first), ("COMPONENT", methane), ("MOL_PCT", exact));
+            await EntryAsync(db, _rows, "R2", null, null, ("CASE", first), ("COMPONENT", ethane));
+            var off = await EntryAsync(db, _rows, "R3", null, null, ("CASE", second), ("COMPONENT", methane), ("MOL_PCT", 5m));
+            await db.RegistryEntries.Where(e => e.Id == off).ExecuteUpdateAsync(s => s.SetProperty(e => e.IsActive, false));
+        }
+
+        await MoveAsync();
+        await MoveAsync();
+
+        await using var read = _sql.CreateContext();
+        var streams = await read.GasStreams.AsNoTracking().OrderBy(s => s.Id).ToListAsync();
+        Assert.Equal([(41, "A41", "N-1", true), (42, "B", null, false)], streams.Select(s => (s.Id, s.Code, s.Number, s.IsOnshore)));
+        var cases = await read.GasCases.AsNoTracking().OrderBy(c => c.StreamId).ToListAsync();
+        Assert.Equal([(41, "Design"), (42, "Design")], cases.Select(c => (c.StreamId, c.Name)));
+        var versions = await read.GasCompositionVersions.AsNoTracking().OrderBy(v => v.Code).ToListAsync();
+        Assert.Equal(
+            [
+                ("V1", cases[0].Id, new DateOnly(2026, 1, 1), new DateOnly(2026, 7, 1), 15.5m, false),
+                ("V2", cases[0].Id, new DateOnly(2026, 7, 1), null, null, true),
+                ("V3", cases[1].Id, (DateOnly?)null, (DateOnly?)null, (decimal?)null, false),
+            ],
+            versions.Select(v => (v.Code, v.CaseId, v.ValidFrom, v.ValidTo, v.TemperatureC, v.NoComposition)));
+        var values = await read.GasCompositionValues.AsNoTracking().ToListAsync();
+        Assert.Equal([exact, null], values.OrderBy(v => v.ComponentEntryId).Select(v => v.MolPct));
+        Assert.All(values, v => Assert.Equal(versions[0].Id, v.VersionId));
+        Assert.Equal([43], await read.Database.SqlQueryRaw<int>("SELECT NEXT VALUE FOR gas.StreamIdSeq AS Value").ToListAsync());
+    }
+
+    /// <summary>Mutation: take the check of two versions from one day out - the update ends with a message of the index, not with the codes.</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task What_would_be_lost_stops_the_update_and_is_named()
+    {
+        await using (var db = _sql.CreateContext())
+        {
+            var stream = await EntryAsync(db, _streams, "S1", null, null, ("LEGACY_ID", 1), ("NAME", "One"));
+            await EntryAsync(db, _cases, "GOOD", new DateOnly(2026, 1, 1), null, ("STREAM", stream), ("CASE_NAME", "a"));
+            await EntryAsync(db, _cases, "TWIN1", new DateOnly(2026, 1, 1), null, ("STREAM", stream), ("CASE_NAME", "b"));
+            await EntryAsync(db, _cases, "TWIN2", new DateOnly(2026, 1, 1), null, ("STREAM", stream), ("CASE_NAME", "b"));
+            await EntryAsync(db, _cases, "LONELY", null, null, ("CASE_NAME", "c"));
+        }
+
+        var refused = await Assert.ThrowsAsync<SqlException>(MoveAsync);
+
+        Assert.Equal(50440, refused.Number);
+        Assert.Contains(": LONELY, TWIN1, TWIN2", refused.Message, StringComparison.Ordinal);
+        await using var read = _sql.CreateContext();
+        Assert.False(await read.GasStreams.AnyAsync());
+    }
+
+    private async Task MoveAsync()
+    {
+        await using var connection = new SqlConnection(_sql.ConnectionString);
+        await connection.OpenAsync();
+        await using var command = new SqlCommand(GasCompositionMigrationSql.Move, connection);
+        await command.ExecuteNonQueryAsync();
+    }
+
+    private async Task<RegistryDef> RegistryAsync(EcrDbContext db, string code, string role, params (string Code, CellDataType Type)[] fields)
+    {
+        var registry = new RegistryDef(EcrCode.Create(code), Text(code), true);
+        db.RegistryDefs.Add(registry);
+        await db.SaveChangesAsync();
+        await db.RegistryDefs.Where(r => r.Id == registry.Id).ExecuteUpdateAsync(s => s.SetProperty(r => r.SystemRole, role));
+        foreach (var (name, type) in fields)
+        {
+            var field = new RegistryFieldDef(registry.Id, EcrCode.Create(name), Text(name), type, 0);
+            db.RegistryFieldDefs.Add(field);
+            await db.SaveChangesAsync();
+            _fields[code + name] = field.Id;
+        }
+
+        return registry;
+    }
+
+    private async Task<long> EntryAsync(EcrDbContext db, RegistryDef registry, string code, DateOnly? from = null, DateOnly? to = null, params (string Field, object Value)[] values)
+    {
+        var entry = new RegistryEntry(registry.Id, EcrCode.Create(code), Text(code), 0, new DateTime(2026, 1, 1, 0, 0, 0, DateTimeKind.Utc));
+        entry.SetValidity(from, to);
+        db.RegistryEntries.Add(entry);
+        await db.SaveChangesAsync();
+        foreach (var (field, value) in values)
+        {
+            var cell = new RegistryValue(entry.Id, _fields[registry.Code + field]);
+            cell.Set(
+                value switch { long => CellDataType.Lookup, int => CellDataType.Int, decimal => CellDataType.Decimal, bool => CellDataType.Bool, _ => CellDataType.String },
+                value is int whole ? (decimal)whole : value,
+                null);
+            db.RegistryValues.Add(cell);
+        }
+
+        await db.SaveChangesAsync();
+        return entry.Id;
+    }
+
+    private static LocalizedText Text(string en) => new(new Dictionary<string, string> { ["en"] = en });
+}
