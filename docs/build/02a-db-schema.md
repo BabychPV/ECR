@@ -351,6 +351,7 @@ CREATE SCHEMA sec;  GO
 CREATE SCHEMA aud;  GO
 CREATE SCHEMA itg;  GO
 CREATE SCHEMA arc;  GO
+CREATE SCHEMA gas;  GO  -- E05: the gas composition: Stream, Case, CompositionVersion, CompositionValue and the history of each (migration GAS01, 02-contracts.md)
 ```
 
 > ⚠ **`sys` зарезервована SQL Server.** Фізична назва схеми — **`sys_ecr`**;
