@@ -106,7 +106,17 @@ public sealed class ValidateDocumentHandler(
             .RequireVisibleInPeriodAsync(access, profile, documentId, periodKey.Value, "Document.View", ct)
             .ConfigureAwait(false);
 
-        var (messages, instances) = await ComputeAndSaveAsync(documentId, periodKey, profile, ct).ConfigureAwait(false);
+        var (messages, instances, awaited) = await ComputeAndSaveAsync(documentId, periodKey, profile, ct).ConfigureAwait(false);
+        if (awaited && jobs is not null)
+        {
+            // F96: made while a recalculation runs; the quiet check after it gives the list the exact number.
+            await jobs.EnqueueCoalescedAsync<IRevalidateDocumentJob>(
+                    RevalidateDocumentTarget.Of(documentId, periodKey.Value),
+                    new RevalidateDocumentRequest(documentId, periodKey.Value, clock.UtcNow),
+                    ct,
+                    createdByUserId: null)
+                .ConfigureAwait(false);
+        }
 
         // ⛔ S6 (ФВ-6.6): ЗБЕРІГАЄТЬСЯ підсумок цілком — подання питає його про
         // помилки на весь документ, а не на те, що бачить запускач. ВІДДАЮТЬСЯ ж
@@ -182,7 +192,7 @@ public sealed class ValidateDocumentHandler(
     }
 
     /// <summary>Повна перевірка документа за місяць і збереження підсумку; без фільтра читача.</summary>
-    private async Task<(List<ValidationMessage> Messages, List<TableInstanceRef> Instances)> ComputeAndSaveAsync(
+    private async Task<(List<ValidationMessage> Messages, List<TableInstanceRef> Instances, bool Awaited)> ComputeAndSaveAsync(
         long documentId, PeriodKey periodKey, Security.AccessProfile profile, CancellationToken ct)
     {
         await SheetNameRecalculation
@@ -475,7 +485,7 @@ public sealed class ValidateDocumentHandler(
         // (SubmitSheetHandler / ApproveSheetHandler -> SourceCascadePendingCheck.EnsureNotPendingAsync).
         await results.SaveAsync(summary, ct).ConfigureAwait(false);
         await uow.SaveChangesAsync(ct).ConfigureAwait(false);
-        return (messages, instances);
+        return (messages, instances, summary.IssueCounts?.Source?.RunId == Issues.CheckSourceNote.Awaited);
     }
 
     /// <summary>
