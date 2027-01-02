@@ -56,8 +56,9 @@ public sealed partial class MethodologyScriptEndToEndTests
         Assert.Contains(older!, refused.Body, StringComparison.Ordinal);
 
         await PatchCellAsync(app, u.Worker, b, rowIndex: 0, 7m).ConfigureAwait(true);
+        await NothingQueuedAsync(app, u, s).ConfigureAwait(true);
         var changed = await ApproveAsync(approver, s, older).ConfigureAwait(true);
-        Assert.Equal(HttpStatusCode.Conflict, changed.Status);
+        Assert.True(changed.Status == HttpStatusCode.Conflict, $"{(int)changed.Status} {changed.Body}");
         Assert.Contains("err.ECR-DOC-0409.approvalOutOfDateChanged", changed.Body, StringComparison.Ordinal);
 
         var now = (await OutOfDateAsync(approver, s).ConfigureAwait(true)).GetProperty("hash").GetString();

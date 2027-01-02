@@ -1,5 +1,5 @@
 import { expect, test, type APIResponse, type Page } from '@playwright/test';
-import { addDocument, createMultiSheetDocument, signIn } from './multiSheet';
+import { addDocument, createMultiSheetDocument, lockedMonthOf, restoreYearEnd, signIn, yearWithLockedMonth } from './multiSheet';
 
 /**
  * ✎ 10.11 (слово людини через координатора): закритий місяць, відкритий для ОДНОГО документа, — у переліку документів.
@@ -29,6 +29,8 @@ async function businessKeyOf(page: Page, documentId: number, periodKey: number):
 }
 
 test.describe('Documents list reopened', () => {
+  test.afterEach(restoreYearEnd);
+
   test.describe.configure({ mode: 'serial', timeout: 300_000 });
 
   for (const scheme of ['light', 'dark'] as const) {
@@ -37,15 +39,9 @@ test.describe('Documents list reopened', () => {
     }) => {
       await page.emulateMedia({ colorScheme: scheme });
       await signIn(page);
-      const a = await createMultiSheetDocument(page, 1, 1);
+      const a = await createMultiSheetDocument(page, 1, 1, undefined, await yearWithLockedMonth(page));
       const bId = await addDocument(page, a);
-      const calendar = await ok<{ periods: { periodKey: number; state: string }[] }>(
-        await page.request.get(`/api/v1/projects/${String(a.projectId)}/periods`),
-        'календар проєкту',
-      );
-      const closed = calendar.periods.find((period) => period.state === 'Closed');
-      expect(closed, 'у проєкту поточного року немає закритого місяця (січень мав бути закритий)').toBeDefined();
-      const month = closed?.periodKey ?? 0;
+      const month = await lockedMonthOf(page, a.projectId);
       const year = Math.trunc(month / 100);
       const keyA = await businessKeyOf(page, a.documentId, a.periodKey);
       const keyB = await businessKeyOf(page, bId, a.periodKey);

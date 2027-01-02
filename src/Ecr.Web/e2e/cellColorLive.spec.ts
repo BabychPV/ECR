@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Locator, type Page, type Response } fr
 import { chooseSubmitPeriod, submitAndConfirm } from './submitPeriod';
 import { SlicePath, sliceBody } from './sliceWire';
 import { firstDataCell } from './gridCells';
+import { restoreYearEnd, rowInClosedMonth } from './multiSheet';
 
 /**
  * CELL-STYLE L4: колір комірки «як в Excel» проти РЕАЛЬНОГО сервера стенда (`tools/e2e-stand.ps1`, workflow
@@ -49,6 +50,8 @@ interface SliceRef {
 const touched: SliceRef[] = [];
 
 test.describe('cellColor: колір комірки на реальному стенді (CELL-STYLE L4)', () => {
+  test.afterEach(restoreYearEnd);
+
   // ⛔ Без стенда файл ПАДАЄ, а не пропускається (honesty-guard: пропуск червонить Evidence; те саме робить
   // `globalSetup.ts` для всього набору). Стенд: `tools/e2e-stand.ps1`.
   test.beforeAll(() => {
@@ -267,24 +270,23 @@ test.describe('cellColor: колір комірки на реальному ст
   test('cellColor: закритий період - меню вимкнене, сервер відхиляє PeriodClosed (якщо стенд має такий період)', async ({
     browser,
   }) => {
-    await ensureOperatorLevel(browser, 'Write');
-    const { page, context } = await openAs(browser, Operator, 'light');
+    const { page, context } = await openAs(browser, Admin, 'light');
 
     try {
       // Стенд не вміє закрити період з e2e (стан періоду - `PeriodStateJob`, ручного «закрити» немає), тож шукаємо
       // вже закритий у календарі проєкту. Немає - червоне з «не доведено» (honesty-guard).
-      const closed = await findClosedPeriod(page);
-      if (closed === null) throw new Error('не доведено: у календарі стенда немає періоду зі станом Closed');
+      // A document of its own: the stand's project is of this year, which has no locked month until the middle of March.
+      const { documentId, periodKey: closed } = await rowInClosedMonth(page);
 
       const watch = watchSlice(page);
-      await page.goto(`/documents/${DocumentId}?periodKey=${String(closed)}`);
+      await page.goto(`/documents/${String(documentId)}?periodKey=${String(closed)}`);
       await expect(page.getByRole('heading').first()).toBeVisible({ timeout: 30_000 });
       const slice = await watch().catch(() => null);
       if (slice === null) {
         throw new Error(`не доведено: документ не має зрізу таблиці в закритому періоді ${String(closed)}`);
       }
 
-      const status = await patchStyles(page, slice, { backgroundHex: Yellow });
+      const status = await patchStyles(page, slice, { backgroundHex: Yellow }, String(documentId));
       expect(status.status, 'закритий період мав відмовити').toBe(403);
       expect(status.text).toMatch(/ECR-ACCS-0403|PeriodClosed/);
       expect(status.text).toMatch(/PeriodClosed/);
@@ -638,9 +640,10 @@ async function patchStyles(
   page: Page,
   slice: SliceRef,
   change: { backgroundHex: string },
+  documentId = DocumentId,
 ): Promise<{ status: number; text: string }> {
   const response = await page.request.patch(
-    `/api/v1/documents/${DocumentId}/tables/${String(slice.tableInstanceId)}/cell-styles`,
+    `/api/v1/documents/${documentId}/tables/${String(slice.tableInstanceId)}/cell-styles`,
     {
       data: {
         periodKey: slice.periodKey,
@@ -650,22 +653,6 @@ async function patchStyles(
   );
 
   return { status: response.status(), text: await response.text() };
-}
-
-/** Період зі станом `Closed` із календаря першого проєкту; `null` - такого немає. */
-async function findClosedPeriod(page: Page): Promise<number | null> {
-  const projects = await page.request.get('/api/v1/projects');
-  if (!projects.ok()) return null;
-
-  const first = ((await projects.json()) as { items?: { id: number }[] }).items?.[0];
-  if (first === undefined) return null;
-
-  const calendar = await page.request.get(`/api/v1/projects/${String(first.id)}/periods`);
-  if (!calendar.ok()) return null;
-
-  const periods = ((await calendar.json()) as { periods?: { periodKey: number; state: string }[] }).periods ?? [];
-
-  return periods.find((period) => period.state === 'Closed')?.periodKey ?? null;
 }
 
 /** Повертає аркуш у `Draft` (законна дія `Document.Reopen`), ідемпотентно - як у `security.spec.ts`. */

@@ -1,4 +1,4 @@
-import { expect, type APIResponse, type Page } from '@playwright/test';
+import { expect, type Browser, type APIResponse, type Page } from '@playwright/test';
 
 /**
  * Спільні фікстури для e2e «нижній рядок під таблицею» (ui-sheet-bottom): вхід оператора і документ із кількома
@@ -52,6 +52,60 @@ export interface MultiSheetDocument {
   readonly sheetDefIds: readonly number[];
 }
 
+const WindowSettings = '/api/v1/settings/project-window';
+
+/** January is locked in the middle of March; until then only last year has locked months. */
+const isBeforeFirstLock = (): boolean => {
+  const today = new Date();
+
+  return today.getUTCMonth() < 2 || (today.getUTCMonth() === 2 && today.getUTCDate() < 20);
+};
+
+async function letYearEndOpenMonths(page: Page, yearEndAutoReopen: boolean): Promise<void> {
+  const { offsetDays } = await ok<{ offsetDays: number }>(await page.request.get(WindowSettings), 'settings of the project window');
+  await ok(
+    await page.request.put(WindowSettings, { data: { offsetDays, yearEndAutoReopen, reason: 'e2e: a locked month of last year' } }),
+    'settings of the project window saved',
+  );
+}
+
+/**
+ * A year whose project has a locked month that may be opened again. Until the middle of March it is last year, and the end of the year must not
+ * hold its months open: the test gives the setting back with `restoreYearEnd`.
+ */
+export async function yearWithLockedMonth(page: Page): Promise<number> {
+  const year = new Date().getUTCFullYear();
+  if (!isBeforeFirstLock()) return year;
+  await letYearEndOpenMonths(page, false);
+
+  return year - 1;
+}
+
+/** For `test.afterEach` of whoever uses `yearWithLockedMonth` or `rowInClosedMonth`. */
+export async function restoreYearEnd({ browser }: { browser: Browser }): Promise<void> {
+  if (!isBeforeFirstLock()) return;
+  const context = await browser.newContext();
+  try {
+    const page = await context.newPage();
+    await signIn(page);
+    await letYearEndOpenMonths(page, true);
+  } finally {
+    await context.close();
+  }
+}
+
+/** The first locked month of a project. */
+export async function lockedMonthOf(page: Page, projectId: number): Promise<number> {
+  const { periods } = await ok<{ periods: { periodKey: number; state: string }[] }>(
+    await page.request.get(`/api/v1/projects/${String(projectId)}/periods`),
+    'calendar of the project',
+  );
+  const locked = periods.find((period) => period.state === 'Closed');
+  expect(locked, 'the project has no locked month').toBeDefined();
+
+  return locked?.periodKey ?? 0;
+}
+
 /** ✎ 10.11: ще один документ того самого проєкту й версії (для порівняння двох рядків переліку). */
 export async function addDocument(page: Page, from: MultiSheetDocument): Promise<number> {
   const document = await ok<{ documentId: number }>(
@@ -70,6 +124,7 @@ export async function createMultiSheetDocument(
   sheetCount: number,
   wideColumns: number,
   documentName?: string,
+  year: number = new Date().getUTCFullYear(),
 ): Promise<MultiSheetDocument> {
   const stamp = String(Date.now());
   const template = await ok<{ templateId: number }>(
@@ -122,7 +177,7 @@ export async function createMultiSheetDocument(
         timeZoneId: 'UTC',
         templateVersionId: version.versionId,
         periodPolicyId: policy?.id,
-        year: new Date().getUTCFullYear(),
+        year,
       },
     }),
     'проєкт',
@@ -155,4 +210,51 @@ export async function createMultiSheetDocument(
     templateVersionId: version.versionId,
     sheetDefIds: structure.sheets.map((sheet) => sheet.id),
   };
+}
+
+/** A document with a row in a locked month: the month is opened for it, the row is written, the month is locked again. */
+export async function rowInClosedMonth(page: Page): Promise<{ documentId: number; periodKey: number; rowKey: string }> {
+  const { documentId, projectId } = await createMultiSheetDocument(page, 1, 1, undefined, await yearWithLockedMonth(page));
+  const periodKey = await lockedMonthOf(page, projectId);
+
+  // Місяць — тимчасово відкритий лише для цього документа: рядок і значення в ньому.
+  await ok(
+    await page.request.post(`/api/v1/documents/${String(documentId)}/period-reopen`, {
+      data: { periodKey, reason: 'e2e locked rows: arrange a row in a locked month', openUntil: null },
+    }),
+    'тимчасове відкриття місяця',
+  );
+  const tables = await ok<{ tableInstanceId: number }[]>(
+    await page.request.get(`/api/v1/documents/${String(documentId)}/tables?periodKey=${String(periodKey)}`),
+    'таблиці документа',
+  );
+  const tableInstanceId = tables[0]?.tableInstanceId ?? 0;
+  await ok(
+    await page.request.post(`/api/v1/documents/${String(documentId)}/rows`, { data: { tableInstanceId, rowKey: null } }),
+    'рядок',
+  );
+  const slice = await ok<{ rows: { rowKey: string; rowVersion: string }[] }>(
+    await page.request.get(`/api/v1/documents/${String(documentId)}/tables/${String(tableInstanceId)}`),
+    'зріз',
+  );
+  const row = slice.rows[0];
+  expect(row, 'рядок не з’явився у зрізі').toBeDefined();
+  await ok(
+    await page.request.patch(`/api/v1/documents/${String(documentId)}/cells`, {
+      data: {
+        tableInstanceId,
+        periodKey,
+        origin: 'UserEdit',
+        rows: [{ rowKey: row?.rowKey ?? '', baseVersion: row?.rowVersion ?? '', cells: [{ columnCode: 'C1', value: 'e2e', isEmpty: false }] }],
+      },
+    }),
+    'значення рядка',
+  );
+  // Виняток закрито — місяць знову закритий, рядок у ньому лишається.
+  await ok(
+    await page.request.delete(`/api/v1/documents/${String(documentId)}/period-reopen?periodKey=${String(periodKey)}`),
+    'закриття винятку',
+  );
+
+  return { documentId, periodKey, rowKey: row?.rowKey ?? '' };
 }

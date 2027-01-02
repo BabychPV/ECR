@@ -2,6 +2,7 @@ import { expect, test, type Browser, type Page } from '@playwright/test';
 import { chooseSubmitPeriod, submitAndConfirm } from './submitPeriod';
 import { SlicePath, sliceBody } from './sliceWire';
 import { firstDataCell } from './gridCells';
+import { restoreYearEnd, rowInClosedMonth } from './multiSheet';
 
 /**
  * CELL-STYLE P1A: ознака «можна фарбувати» (`styleAccess` у зрізі) РІВНА рішенню запису `PATCH …/cell-styles` на
@@ -46,6 +47,8 @@ interface Slice {
 }
 
 test.describe('cellStyleCanStyleLive: ознака «можна фарбувати» = рішення запису (CELL-STYLE P1A)', () => {
+  test.afterEach(restoreYearEnd);
+
   // ⛔ Без стенда файл ПАДАЄ, а не пропускається (honesty-guard).
   test.beforeAll(() => {
     if (PeriodKey === '' || DocumentId === '') {
@@ -114,21 +117,20 @@ test.describe('cellStyleCanStyleLive: ознака «можна фарбуват
   test('cellStyleCanStyleLive: закритий період - заборонено (PeriodClosed), якщо стенд має такий період', async ({
     browser,
   }) => {
-    await ensureOperatorLevel(browser, 'Write');
-    const { page, context } = await openAs(browser, Operator);
+    const { page, context } = await openAs(browser, Admin);
 
     try {
-      const closed = await findClosedPeriod(page);
-      if (closed === null) throw new Error('не доведено: у календарі стенда немає періоду зі станом Closed');
+      // A document of its own: the stand's project is of this year, which has no locked month until the middle of March.
+      const { documentId, periodKey: closed } = await rowInClosedMonth(page);
 
-      const slice = await openSlice(page, closed).catch(() => null);
+      const slice = await openSlice(page, closed, String(documentId)).catch(() => null);
       if (slice === null) {
         throw new Error(`не доведено: документ не має зрізу таблиці в закритому періоді ${String(closed)}`);
       }
 
       expect(slice.styleAccess.canStyle, 'закритий період не можна фарбувати').toBe(false);
       expect(slice.styleAccess.deniedReason).toBe('PeriodClosed');
-      await expectConsistent(page, slice);
+      await expectConsistent(page, slice, String(documentId));
     } finally {
       await context.close();
     }
@@ -206,7 +208,7 @@ test.describe('cellStyleCanStyleLive: ознака «можна фарбуват
  * Для вибірки комірок зрізу: передбачення зі `styleAccess` проти реального PATCH (200 / 403). Лише ті, що прийняті,
  * знімаються `reset`, тож стенд лишається без кольору.
  */
-async function expectConsistent(page: Page, slice: Slice): Promise<void> {
+async function expectConsistent(page: Page, slice: Slice, documentId = DocumentId): Promise<void> {
   const access = slice.styleAccess;
   expect(access.truncated, 'переліки обрізано - вибірка неточна').toBe(false);
 
@@ -224,7 +226,7 @@ async function expectConsistent(page: Page, slice: Slice): Promise<void> {
         !(`${rowKey}:${columnCode}` in access.styleDeniedCells);
 
       const response = await page.request.patch(
-        `/api/v1/documents/${DocumentId}/tables/${String(slice.tableInstanceId)}/cell-styles`,
+        `/api/v1/documents/${documentId}/tables/${String(slice.tableInstanceId)}/cell-styles`,
         { data: { periodKey: slice.periodKey, items: [{ rowKey, columnCode, backgroundHex: '#112233' }] } },
       );
       const status = response.status();
@@ -235,7 +237,7 @@ async function expectConsistent(page: Page, slice: Slice): Promise<void> {
 
       if (status === 200) {
         await page.request.patch(
-          `/api/v1/documents/${DocumentId}/tables/${String(slice.tableInstanceId)}/cell-styles`,
+          `/api/v1/documents/${documentId}/tables/${String(slice.tableInstanceId)}/cell-styles`,
           { data: { periodKey: slice.periodKey, items: [{ rowKey, columnCode }], reset: true } },
         );
       }
@@ -244,7 +246,7 @@ async function expectConsistent(page: Page, slice: Slice): Promise<void> {
 }
 
 /** Відкриває документ у (за потреби іншому) періоді й повертає відповідь зрізу з `styleAccess`. */
-async function openSlice(page: Page, periodKey?: number): Promise<Slice> {
+async function openSlice(page: Page, periodKey?: number, documentId = DocumentId): Promise<Slice> {
   const pending = page
     .waitForResponse(
       (response) =>
@@ -260,7 +262,7 @@ async function openSlice(page: Page, periodKey?: number): Promise<Slice> {
     )
     .catch(() => null);
 
-  await page.goto(periodKey === undefined ? DocumentUrl : `/documents/${DocumentId}?periodKey=${String(periodKey)}`);
+  await page.goto(periodKey === undefined ? DocumentUrl : `/documents/${documentId}?periodKey=${String(periodKey)}`);
   await expect(page.getByRole('heading').first(), 'документ не відрендерився').toBeVisible({ timeout: 30_000 });
 
   const raw = await pending;
@@ -354,22 +356,6 @@ async function candidateId(page: Page, name: RegExp): Promise<number> {
   if (found === undefined) throw new Error('не доведено: серед кандидатів передачі немає e2e-operator');
 
   return found.userId;
-}
-
-/** Період зі станом `Closed` із календаря першого проєкту; `null` - такого немає. */
-async function findClosedPeriod(page: Page): Promise<number | null> {
-  const projects = await page.request.get('/api/v1/projects');
-  if (!projects.ok()) return null;
-
-  const first = ((await projects.json()) as { items?: { id: number }[] }).items?.[0];
-  if (first === undefined) return null;
-
-  const calendar = await page.request.get(`/api/v1/projects/${String(first.id)}/periods`);
-  if (!calendar.ok()) return null;
-
-  const periods = ((await calendar.json()) as { periods?: { periodKey: number; state: string }[] }).periods ?? [];
-
-  return periods.find((period) => period.state === 'Closed')?.periodKey ?? null;
 }
 
 /** Повертає аркуш у `Draft` (законна дія `Document.Reopen`), ідемпотентно. */
