@@ -240,6 +240,7 @@ describe('the nearest names after a mistake', () => {
     ['unknownFunction', 'var a = REGSUN("A", 1, 1);', 'REGSUN', ['REGSUM']],
     ['unknownColumn', 'output X : t = row.Something;', 'Something', []],
     ['unknownName', 'var a = DEMO_FLO;', 'DEMO_FLO', []],
+    ['unknownRegistry', 'var a = REGSUM("DEMO_WELL", 1, 1);', '"DEMO_WELL"', ['DEMO_WELLS']],
     ['typeMismatch', 'output X : t = row.Fuel_Mas;', 'Fuel_Mas', []],
   ])('%s: %s', (code, text, name, expected) => {
     expect(nearestNames(mistake(code, text, name), text, base)).toEqual(expected);

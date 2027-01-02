@@ -34,7 +34,10 @@ SELECT v.[Key], v.Lang, v.Val, v.Scope
     (N'methodologyScript.card.watched', N'en', N'A change recalculates the documents that read it', 1),
     (N'methodologyScript.card.byMonth', N'en', N'Read by period: {name}[1] is the first period of the year', 1),
     (N'methodologyScript.example.registrySum', N'en', N'Example: sum over the registry «{registry}»', 1),
-    (N'methodologyScript.example.documentValue', N'en', N'Example: value of another document, {template}', 1)
+    (N'methodologyScript.example.documentValue', N'en', N'Example: value of another document, {template}', 1),
+    (N'script.unknownRegistry', N'en', N'Registry {registry} does not exist.', 1),
+    (N'script.unknownStream', N'en', N'PI calculation {stream} does not exist.', 1),
+    (N'script.unknownSource', N'en', N'DOCVALUE names a template, a table or a row that does not exist.', 1)
        ) AS v ([Key], Lang, Val, Scope)
 OPTION (RECOMPILE);
 GO
@@ -44,6 +47,12 @@ SELECT v.[Key], v.Lang, v.Val
   FROM (VALUES
     (N'methodologyScript.editorKeys', N'ru', N'Ctrl+Space открывает подсказки, ↑ ↓ выбирают, Enter или Tab вставляет, Esc закрывает. После Esc клавиша Tab выходит из редактора.'),
     (N'methodologyScript.editorKeys', N'kz', N'Ctrl+Space ұсыныстарды ашады, ↑ ↓ таңдайды, Enter немесе Tab кірістіреді, Esc жабады. Esc басқаннан кейін Tab редактордан шығарады.'),
+    (N'script.unknownRegistry', N'ru', N'Справочника {registry} не существует.'),
+    (N'script.unknownRegistry', N'kz', N'{registry} анықтамалығы жоқ.'),
+    (N'script.unknownStream', N'ru', N'Расчёта PI {stream} не существует.'),
+    (N'script.unknownStream', N'kz', N'{stream} PI есептеуі жоқ.'),
+    (N'script.unknownSource', N'ru', N'DOCVALUE называет шаблон, таблицу или строку, которых нет.'),
+    (N'script.unknownSource', N'kz', N'DOCVALUE жоқ үлгіні, кестені немесе жолды атайды.'),
     (N'methodologyScript.didYouMean', N'ru', N'Возможно, имелось в виду: {names}?'),
     (N'methodologyScript.didYouMean', N'kz', N'Мүмкін, мынаны айтқыңыз келді: {names}?'),
     (N'methodologyScript.card.notYet', N'ru', N'В скрипте этим пока нельзя пользоваться'),

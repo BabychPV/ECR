@@ -57,7 +57,7 @@ export async function fullCard(item: ScriptCompletionItem, base: Base): Promise<
 
 /** Codes of diagnostics that mean "there is no such name". */
 const NameMistakes: ReadonlySet<string> = new Set([
-  'unknownName', 'unknownFunction', 'unknownTableAlias', 'unknownColumn', 'registryFieldUnknown',
+  'unknownName', 'unknownFunction', 'unknownTableAlias', 'unknownColumn', 'registryFieldUnknown', 'unknownRegistry', 'unknownStream',
 ]);
 
 interface Mistake {
