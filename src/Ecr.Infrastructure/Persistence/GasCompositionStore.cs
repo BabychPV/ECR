@@ -108,171 +108,79 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
             return [];
         }
 
-        var found = await (
-                from e in db.RegistryEntries.AsNoTracking()
-                where ids.Contains(e.Id)
-                join d in db.RegistryDefs.AsNoTracking() on e.RegistryDefId equals d.Id
-                where d.SystemRole == FlertCompositionSchema.CaseRole
-                select new
-                {
-                    e.Id,
-                    e.Code,
-                    e.ValidFrom,
-                    Name = (from v in db.RegistryValues
-                            join f in db.RegistryFieldDefs on v.RegistryFieldDefId equals f.Id
-                            where v.RegistryEntryId == e.Id && f.Code == FlertCompositionSchema.CaseName
-                            select v.ValueString).FirstOrDefault(),
-                    Stream = (from link in db.RegistryValues
-                              join f in db.RegistryFieldDefs on link.RegistryFieldDefId equals f.Id
-                              where link.RegistryEntryId == e.Id && f.Code == FlertCompositionSchema.CaseStream
-                              join v in db.RegistryValues on link.ValueRefEntryId equals (long?)v.RegistryEntryId
-                              join of in db.RegistryFieldDefs on v.RegistryFieldDefId equals of.Id
-                              where of.Code == FlertCompositionSchema.StreamName
-                              select v.ValueString).FirstOrDefault(),
-                })
+        // A deleted version too: a finding of an approved month still names it.
+        return await (
+                from v in db.GasCompositionVersions.AsNoTracking()
+                where ids.Contains(v.Id)
+                join c in db.GasCases on v.CaseId equals c.Id
+                join s in db.GasStreams on c.StreamId equals s.Id
+                select new GasCaseName(v.Id, s.Name, c.Name, v.ValidFrom))
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        return [.. found.Select(e => new GasCaseName(
-            e.Id, string.IsNullOrWhiteSpace(e.Stream) ? null : e.Stream, string.IsNullOrWhiteSpace(e.Name) ? e.Code : e.Name, e.ValidFrom))];
     }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<GasStreamRecord>> ListStreamsAsync(GasRegistryIds ids, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(ids);
-        var fields = await FieldsAsync(ids.Stream, ct).ConfigureAwait(false);
-        var entries = await db.RegistryEntries.AsNoTracking()
-            .Where(e => e.RegistryDefId == ids.Stream && !e.IsDeleted)
-            .Select(e => e.Id)
+        => await db.GasStreams.AsNoTracking()
+            .Where(s => !s.IsDeleted)
+            .Select(s => new GasStreamRecord(
+                s.Id, s.StreamId, s.Number, s.Name, s.IsOnshore, s.IsSour, s.IsHmb, s.HmbDoc, s.StreamGroup, s.IsHidden))
             .ToListAsync(ct)
             .ConfigureAwait(false);
-        var values = await ValuesAsync(ids.Stream, ct).ConfigureAwait(false);
-
-        return [.. entries.Select(id =>
-        {
-            var v = new Row(values, fields, id);
-            return new GasStreamRecord(
-                id,
-                (int)(v.Number(FlertCompositionSchema.StreamLegacyId) ?? 0),
-                v.Text(FlertCompositionSchema.StreamNumber),
-                v.Text(FlertCompositionSchema.StreamName),
-                v.Bool(FlertCompositionSchema.StreamIsOnshore) ?? false,
-                v.Bool(FlertCompositionSchema.StreamIsSour) ?? false,
-                v.Bool(FlertCompositionSchema.StreamIsHmb) ?? false,
-                v.Text(FlertCompositionSchema.StreamHmbDoc),
-                v.Number(FlertCompositionSchema.StreamGroup) is { } g ? (int)g : null,
-                v.Bool(FlertCompositionSchema.StreamExcludeInList) ?? false);
-        })];
-    }
 
     /// <inheritdoc />
     public async Task<IReadOnlyList<GasVersionRecord>> ListVersionsAsync(GasRegistryIds ids, long? streamEntryId, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(ids);
-        var caseFields = await FieldsAsync(ids.Case, ct).ConfigureAwait(false);
-        var rowFields = await FieldsAsync(ids.Composition, ct).ConfigureAwait(false);
-        var streamField = caseFields.GetValueOrDefault(FlertCompositionSchema.CaseStream);
+        var versions = from v in db.GasCompositionVersions.AsNoTracking()
+                       where !v.IsDeleted
+                       join c in db.GasCases on v.CaseId equals c.Id
+                       where streamEntryId == null || c.StreamId == streamEntryId
+                       select new { Version = v, c.StreamId, c.Name };
+        var found = await versions.ToListAsync(ct).ConfigureAwait(false);
+        var shares = (await (
+                    from v in versions
+                    join s in db.GasCompositionValues on v.Version.Id equals s.VersionId
+                    join e in db.RegistryEntries on s.ComponentEntryId equals e.Id
+                    select new { s.VersionId, s.ComponentEntryId, Component = e.Code, MolPct = s.MolPct ?? 0m })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .ToLookup(s => s.VersionId);
 
-        var cases = db.RegistryEntries.AsNoTracking().Where(e => e.RegistryDefId == ids.Case && !e.IsDeleted);
-        if (streamEntryId is { } streamId)
-        {
-            cases = cases.Where(e => db.RegistryValues.Any(v =>
-                v.RegistryEntryId == e.Id && v.RegistryFieldDefId == streamField && v.ValueRefEntryId == streamId));
-        }
-
-        var entries = await cases
-            .Select(e => new { e.Id, e.Code, e.ValidFrom, e.ValidTo })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        var caseIds = entries.Select(e => e.Id).ToList();
-
-        var caseValues = await (
-                from v in db.RegistryValues.AsNoTracking()
-                join e in cases on v.RegistryEntryId equals e.Id
-                where e.RegistryDefId == ids.Case
-                select v)
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        var caseLookup = caseValues.ToLookup(v => v.RegistryEntryId);
-
-        var caseField = rowFields.GetValueOrDefault(FlertCompositionSchema.RowCase);
-        var componentField = rowFields.GetValueOrDefault(FlertCompositionSchema.RowComponent);
-        var molField = rowFields.GetValueOrDefault(FlertCompositionSchema.RowMolPct);
-        var rows = await (
-                from row in db.RegistryEntries.AsNoTracking()
-                where row.RegistryDefId == ids.Composition && !row.IsDeleted
-                join caseValue in db.RegistryValues.AsNoTracking() on row.Id equals caseValue.RegistryEntryId
-                where caseValue.RegistryFieldDefId == caseField
-                join parent in cases on caseValue.ValueRefEntryId equals parent.Id
-                join componentValue in db.RegistryValues.AsNoTracking() on row.Id equals componentValue.RegistryEntryId
-                where componentValue.RegistryFieldDefId == componentField
-                join component in db.RegistryEntries.AsNoTracking() on componentValue.ValueRefEntryId equals component.Id
-                join molValue in db.RegistryValues.AsNoTracking() on row.Id equals molValue.RegistryEntryId
-                where molValue.RegistryFieldDefId == molField
-                select new
-                {
-                    CaseId = parent.Id,
-                    row.Id,
-                    row.Code,
-                    Component = component.Code,
-                    MolPct = molValue.ValueNumeric ?? 0m,
-                    row.IsActive,
-                })
-            .ToListAsync(ct)
-            .ConfigureAwait(false);
-        var rowLookup = rows.ToLookup(r => r.CaseId);
-
-        return [.. entries.Select(e =>
-        {
-            var v = new Row(caseLookup[e.Id], caseFields);
-            return new GasVersionRecord(
-                e.Id,
-                e.Code,
-                (long)(v.Ref(FlertCompositionSchema.CaseStream) ?? 0),
-                v.Text(FlertCompositionSchema.CaseName) ?? e.Code,
-                e.ValidFrom,
-                e.ValidTo,
-                v.Number(FlertCompositionSchema.CaseTemperature),
-                v.Number(FlertCompositionSchema.CaseDensityOp),
-                v.Number(FlertCompositionSchema.CaseMwHysys),
-                v.Number(FlertCompositionSchema.CaseZ),
-                v.Text(FlertCompositionSchema.CaseRuleParse),
-                v.Number(FlertCompositionSchema.CaseLegacyTypeId) is { } t ? (int)t : null,
-                v.Number(FlertCompositionSchema.CaseLegacyCompositionId) is { } c ? (int)c : null,
-                v.Text(FlertCompositionSchema.CaseFlertAliases),
-                [.. rowLookup[e.Id].Select(r => new GasRowRecord(r.Id, r.Code, r.Component, r.MolPct, r.IsActive))]);
-        })];
+        return [.. found.Select(f => new GasVersionRecord(
+            f.Version.Id,
+            f.Version.Code,
+            f.StreamId,
+            f.Name,
+            f.Version.ValidFrom,
+            f.Version.ValidTo,
+            f.Version.TemperatureC,
+            f.Version.DensityOp,
+            f.Version.MwHysys,
+            f.Version.Z,
+            f.Version.RuleParse,
+            (int?)f.Version.LegacyTypeId,
+            (int?)f.Version.LegacyCompositionId,
+            f.Version.SourceAliases,
+            [.. shares[f.Version.Id].Select(s => new GasRowRecord(s.ComponentEntryId, s.Component, s.MolPct))]))];
     }
 
     /// <inheritdoc />
     public async Task<GasStreamMarks> ReadMarksAsync(GasRegistryIds ids, long streamEntryId, CancellationToken ct)
     {
-        ArgumentNullException.ThrowIfNull(ids);
-        const string ofStream = FlertCompositionSchema.CaseStream;
-        const string ofCase = FlertCompositionSchema.RowCase;
         var rows = await db.Database.SqlQuery<MarkRow>($"""
-            WITH cases AS (
-                SELECT e.Id
-                  FROM cfg.RegistryFieldDef AS f
-                  JOIN dic.RegistryValue AS v ON v.RegistryFieldDefId = f.Id AND v.ValueRefEntryId = {streamEntryId}
-                  JOIN dic.RegistryEntry AS e ON e.Id = v.RegistryEntryId AND e.RegistryDefId = {ids.Case} AND e.IsDeleted = 0
-                 WHERE f.RegistryDefId = {ids.Case} AND f.Code = {ofStream}),
-            owned AS (
-                SELECT CAST(0 AS bigint) AS Owner, e.Id
-                  FROM dic.RegistryEntry AS e
-                 WHERE e.Id = {streamEntryId} AND e.RegistryDefId = {ids.Stream} AND e.IsDeleted = 0
-                UNION ALL
-                SELECT c.Id, c.Id FROM cases AS c
-                UNION ALL
-                SELECT c.Id, r.Id
-                  FROM cases AS c
-                  JOIN dic.RegistryValue AS v ON v.ValueRefEntryId = c.Id
-                  JOIN cfg.RegistryFieldDef AS f ON f.Id = v.RegistryFieldDefId AND f.RegistryDefId = {ids.Composition} AND f.Code = {ofCase}
-                  JOIN dic.RegistryEntry AS r ON r.Id = v.RegistryEntryId AND r.RegistryDefId = {ids.Composition} AND r.IsDeleted = 0)
-            SELECT x.Owner, COUNT_BIG(*) AS Items, MAX(x.Number) AS Last
-              FROM (SELECT o.Owner, ISNULL(CAST(e.RowVer AS bigint), 0) AS Number FROM owned AS o JOIN dic.RegistryEntry AS e ON e.Id = o.Id
+            WITH versions AS (
+                SELECT v.Id, CAST(v.RowVer AS bigint) AS Written, CAST(c.RowVer AS bigint) AS CaseWritten
+                  FROM gas.[Case] AS c
+                  JOIN gas.CompositionVersion AS v ON v.CaseId = c.Id AND v.IsDeleted = 0
+                 WHERE c.StreamId = {streamEntryId})
+            SELECT x.Owner, COUNT_BIG(*) AS Items, MAX(x.Written) AS Last
+              FROM (SELECT CAST(0 AS bigint) AS Owner, CAST(s.RowVer AS bigint) AS Written FROM gas.Stream AS s WHERE s.Id = {streamEntryId} AND s.IsDeleted = 0
                     UNION ALL
-                    SELECT o.Owner, ISNULL(CAST(v.RowVer AS bigint), 0) FROM owned AS o JOIN dic.RegistryValue AS v ON v.RegistryEntryId = o.Id) AS x
+                    SELECT v.Id, v.Written FROM versions AS v
+                    UNION ALL
+                    SELECT v.Id, v.CaseWritten FROM versions AS v
+                    UNION ALL
+                    SELECT v.Id, CAST(r.RowVer AS bigint) FROM versions AS v JOIN gas.CompositionValue AS r ON r.VersionId = v.Id) AS x
              GROUP BY x.Owner
             """).ToListAsync(ct).ConfigureAwait(false);
         var marks = rows.ToDictionary(r => r.Owner, r => new GasMark(r.Items, r.Last));
@@ -285,18 +193,11 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
 
     /// <inheritdoc />
     public async Task<long?> FindStreamOfVersionAsync(GasRegistryIds ids, long versionId, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(ids);
-        return await (
-                from e in db.RegistryEntries.AsNoTracking()
-                where e.Id == versionId && e.RegistryDefId == ids.Case && !e.IsDeleted
-                join v in db.RegistryValues.AsNoTracking() on e.Id equals v.RegistryEntryId
-                join f in db.RegistryFieldDefs.AsNoTracking() on v.RegistryFieldDefId equals f.Id
-                where f.Code == FlertCompositionSchema.CaseStream
-                select v.ValueRefEntryId)
+        => await db.GasCompositionVersions.AsNoTracking()
+            .Where(v => v.Id == versionId && !v.IsDeleted)
+            .Join(db.GasCases, v => v.CaseId, c => c.Id, (v, c) => (long?)c.StreamId)
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
-    }
 
     /// <summary>
     /// Назва компонента за мовами — лише справжня: імпорт заводить запис із назвою, рівною коду FLERT (<c>MMercaptan</c>), і
@@ -789,29 +690,24 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
     }
 
     /// <inheritdoc />
-    public async Task<int> MaxStreamIdAsync(GasRegistryIds ids, CancellationToken ct)
-    {
-        ArgumentNullException.ThrowIfNull(ids);
-        var fields = await FieldsAsync(ids.Stream, ct).ConfigureAwait(false);
-        var field = fields.GetValueOrDefault(FlertCompositionSchema.StreamLegacyId);
-        var max = await (
-                from v in db.RegistryValues.AsNoTracking()
-                where v.RegistryFieldDefId == field
-                join e in db.RegistryEntries.AsNoTracking() on v.RegistryEntryId equals e.Id
-                where e.RegistryDefId == ids.Stream
-                select v.ValueNumeric)
-            .MaxAsync(ct)
-            .ConfigureAwait(false);
-        return (int)(max ?? 0m);
-    }
+    public async Task<IReadOnlyList<string>> ListVersionCodesAsync(CancellationToken ct)
+        => await db.GasCompositionVersions.AsNoTracking().Select(v => v.Code).ToListAsync(ct).ConfigureAwait(false);
 
     /// <inheritdoc />
-    public async Task<IReadOnlyList<string>> ListCodesAsync(int registryDefId, string prefix, CancellationToken ct)
-        => await db.RegistryEntries.AsNoTracking()
-            .Where(e => e.RegistryDefId == registryDefId && e.Code.StartsWith(prefix))
-            .Select(e => e.Code)
+    public async Task<IReadOnlyList<long>> ListMovedPartsAsync(GasRegistryIds ids, IReadOnlyCollection<long> owners, CancellationToken ct)
+    {
+        ArgumentNullException.ThrowIfNull(ids);
+        int[] parts = [ids.Case, ids.Composition];
+        return await (
+                from v in db.RegistryValues.AsNoTracking()
+                where v.ValueRefEntryId != null && owners.Contains(v.ValueRefEntryId.Value)
+                join e in db.RegistryEntries on v.RegistryEntryId equals e.Id
+                where parts.Contains(e.RegistryDefId)
+                select e.Id)
+            .Distinct()
             .ToListAsync(ct)
             .ConfigureAwait(false);
+    }
 
     private async Task<Dictionary<string, int>> FieldsAsync(int registryDefId, CancellationToken ct)
         => (await db.RegistryFieldDefs.AsNoTracking()

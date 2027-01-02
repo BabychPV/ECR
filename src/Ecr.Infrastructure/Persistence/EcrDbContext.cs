@@ -61,6 +61,18 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>Типи дозволів, їхні таблиці, надбудова полів і прив'язки аркушів (Permits, PM-02).</summary>
     public DbSet<PermitTypeDef> PermitTypeDefs => Set<PermitTypeDef>();
     public DbSet<PermitTypeTable> PermitTypeTables => Set<PermitTypeTable>();
+
+    /// <summary>Gas streams (<c>gas.Stream</c>).</summary>
+    public DbSet<Domain.Entities.GasComposition.GasStream> GasStreams => Set<Domain.Entities.GasComposition.GasStream>();
+
+    /// <summary>Cases of gas streams (<c>gas.Case</c>).</summary>
+    public DbSet<Domain.Entities.GasComposition.GasCase> GasCases => Set<Domain.Entities.GasComposition.GasCase>();
+
+    /// <summary>Versions of compositions (<c>gas.CompositionVersion</c>).</summary>
+    public DbSet<Domain.Entities.GasComposition.GasCompositionVersion> GasCompositionVersions => Set<Domain.Entities.GasComposition.GasCompositionVersion>();
+
+    /// <summary>Shares of components (<c>gas.CompositionValue</c>).</summary>
+    public DbSet<Domain.Entities.GasComposition.GasCompositionValue> GasCompositionValues => Set<Domain.Entities.GasComposition.GasCompositionValue>();
     public DbSet<PermitFieldMeta> PermitFieldMetas => Set<PermitFieldMeta>();
     public DbSet<PermitSheetBinding> PermitSheetBindings => Set<PermitSheetBinding>();
     public DbSet<PermitSheetBindingColumn> PermitSheetBindingColumns => Set<PermitSheetBindingColumn>();

@@ -3,7 +3,6 @@ import { Anchor, Badge, Button, Group, Stack, Text, TextInput, VisuallyHidden } 
 import { useDebouncedValue } from '@mantine/hooks';
 import { useMutation, useQueryClient } from '@tanstack/react-query';
 import { Link, useParams } from 'react-router-dom';
-import { EcrApiError } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import { isExternalRegistry, isGasCompositionRegistryCode } from '@/features/registries/externalRegistry';
 import { unitTextsOf } from '@/features/units/unitTexts';
@@ -104,7 +103,8 @@ export function RegistryDataPage(): JSX.Element {
   const gasCode = isGasCompositionRegistryCode(code, systemCodes.data);
   // ✎ #1242 review: the codes are unknown (still loading or the server refused) — we do not ask for the description: a gas composition registry that does not exist yet
   // would give 404; a refusal of the codes is shown as an error with a retry.
-  const definition = useRegistryDefinition(code, systemCodes.isSuccess && (!gasCode || (list.isSuccess && registry !== undefined)));
+  // E05: the composition is kept in its own tables. The entries of these registries hold only what others refer to, so no rows are asked or shown.
+  const definition = useRegistryDefinition(code, systemCodes.isSuccess && !gasCode);
   const temporal = definition.data?.isTemporal ?? registry?.isTemporal ?? false;
 
   const [asOfParam, setAsOf] = useUrlState('asOf');
@@ -141,8 +141,6 @@ export function RegistryDataPage(): JSX.Element {
   // D-610 (human 24.11): gas composition registries (`STREAM`, `STREAM_CASE`, `GAS_COMPOSITION`) are written only by the "Gas composition" page
   // (version timeline, closed periods, Σ) — here they are read-only, with a link there. Before the import from FLERT or the first stream the
   // registry does not exist — this is an expected state, not an error: neutral text instead of a red "not found" and no "New entry".
-  const definitionMissing = definition.error instanceof EcrApiError && definition.error.problem.status === 404;
-  const gasMissing = gasCode && ((list.isSuccess && registry === undefined) || definitionMissing);
   const canOpenGas = can(session.data, 'GasComposition.View');
   // The list leaves an archived registry out, so the description tells it: its entries are read, the server refuses every change.
   const archived = definition.data?.isArchived === true;
@@ -439,10 +437,10 @@ export function RegistryDataPage(): JSX.Element {
             </Group>
           )
         }
-        count={gasMissing || (gasCode && registry === undefined) ? undefined : totalCount}
+        count={gasCode ? undefined : totalCount}
         back={{ label: t('registries.data.back'), href: `/admin/registries?code=${encodeURIComponent(code)}` }}
         secondary={
-          gasMissing
+          gasCode && registry === undefined
             ? []
             : [{ label: t('registries.constructor'), href: `/admin/registries/${encodeURIComponent(code)}/definition` }]
         }
@@ -514,8 +512,8 @@ export function RegistryDataPage(): JSX.Element {
 
       <ReadersQuestionAlert question={checked.question} />
 
-      {gasMissing ? (
-        // The gas composition registry does not exist yet: the "managed by the Gas composition page" strip above already explains what to do.
+      {gasCode ? (
+        // The strip above already says where the composition is kept.
         null
       ) : (
         <>

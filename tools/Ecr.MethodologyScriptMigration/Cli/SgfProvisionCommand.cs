@@ -148,7 +148,7 @@ public static class SgfProvisionCommand
                 : d.Code == gas.Stream || d.Code == gas.Case)
             .ToDictionaryAsync(d => streamRole != null ? d.SystemRole! : d.Code, d => d.Id, ct)
             .ConfigureAwait(false);
-        if (!ids.TryGetValue(streamRole ?? gas.Stream, out var stream) || !ids.TryGetValue(caseRole ?? gas.Case, out var @case))
+        if (!ids.TryGetValue(streamRole ?? gas.Stream, out var stream) || !ids.ContainsKey(caseRole ?? gas.Case))
         {
             return null;
         }
@@ -161,7 +161,7 @@ public static class SgfProvisionCommand
                 async tx =>
                 {
                     report = await services.GetRequiredService<FlaringRegistryProvisioner>()
-                        .EnsureAsync(FlertCompositionSyncJob.FlaringCodes(gas, SystemRegistriesConfiguration), stream, @case, tx).ConfigureAwait(false);
+                        .EnsureAsync(FlertCompositionSyncJob.FlaringCodes(gas, SystemRegistriesConfiguration), stream, tx).ConfigureAwait(false);
                     if (!apply)
                     {
                         throw new DryRunRollback();
