@@ -87,6 +87,39 @@ public sealed class GasCompositionMoveTests : IAsyncLifetime
         Assert.All(values, v => Assert.Equal(versions[0].Id, v.VersionId));
     }
 
+    /// <summary>Mutation: leave <c>@own</c> empty in <c>rpt.usp_GenerateRegistryViews</c> - a report goes on showing 90 and "Design".</summary>
+    [Fact]
+    [Trait(TestCategories.Stage, TestCategories.Stage8)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    public async Task A_report_reads_what_the_page_stores_in_the_columns_it_had()
+    {
+        await using (var db = _sql.CreateContext())
+        {
+            var methane = await EntryAsync(db, _components, "P1");
+            var north = await EntryAsync(db, _streams, "A41", null, null, ("LEGACY_ID", 41), ("NAME", "North"), ("IS_ONSHORE", true));
+            var version = await EntryAsync(db, _cases, "V1", new DateOnly(2026, 1, 1), null, ("STREAM", north), ("CASE_NAME", "Design"), ("T_C", 15.5m));
+            await EntryAsync(db, _rows, "V1_P1", null, null, ("CASE", version), ("COMPONENT", methane), ("MOL_PCT", 90m));
+        }
+
+        await MoveAsync();
+        await using var read = _sql.CreateContext();
+        foreach (var registry in new[] { _streams.Id, _cases.Id, _rows.Id })
+        {
+            await read.Database.ExecuteSqlAsync($"EXEC rpt.usp_GenerateRegistryViews @RegistryDefId = {registry}, @Quiet = 1, @Throw = 1");
+        }
+
+        const string Report = """
+            SELECT CONCAT_WS('|', r.[_EntryCode], r.COMPONENT_Code, CAST(r.MOL_PCT AS float), c.[_EntryCode], c.CASE_NAME, CAST(c.T_C AS float), c.[_ValidFrom], c.STREAM_Code,
+                                  s.NAME, CAST(s.LEGACY_ID AS int), s.IS_ONSHORE) AS Value
+              FROM rpt.reg_MV_SHARES AS r JOIN rpt.reg_MV_STATES AS c ON c.[_EntryId] = r.[CASE] JOIN rpt.reg_MV_PIPES AS s ON s.[_EntryId] = c.STREAM
+            """;
+        Assert.Equal(["V1_P1|P1|90|V1|Design|15.5|2026-01-01|A41|North|41|1"], await read.Database.SqlQueryRaw<string>(Report).ToListAsync());
+
+        await read.GasCompositionValues.ExecuteUpdateAsync(s => s.SetProperty(v => v.MolPct, 80m));
+        await read.GasCases.ExecuteUpdateAsync(s => s.SetProperty(c => c.Name, "Winter"));
+        Assert.Equal(["V1_P1|P1|80|V1|Winter|15.5|2026-01-01|A41|North|41|1"], await read.Database.SqlQueryRaw<string>(Report).ToListAsync());
+    }
+
     /// <summary>Mutation: take the check of two versions from one day out - the update ends with a message of the index, not with the codes.</summary>
     [Fact]
     [Trait(TestCategories.Stage, TestCategories.Stage8)]

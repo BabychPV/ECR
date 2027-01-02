@@ -35,7 +35,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     PeriodEnd = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: false)
                         .Annotation("SqlServer:TemporalIsPeriodEndColumn", true),
                     PeriodStart = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: false)
-                        .Annotation("SqlServer:TemporalIsPeriodStartColumn", true)
+                        .Annotation("SqlServer:TemporalIsPeriodStartColumn", true),
+                    RowVer = table.Column<byte[]>(type: "rowversion", rowVersion: true, nullable: true)
                 },
                 constraints: table =>
                 {
@@ -61,7 +62,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     PeriodEnd = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: false)
                         .Annotation("SqlServer:TemporalIsPeriodEndColumn", true),
                     PeriodStart = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: false)
-                        .Annotation("SqlServer:TemporalIsPeriodStartColumn", true)
+                        .Annotation("SqlServer:TemporalIsPeriodStartColumn", true),
+                    RowVer = table.Column<byte[]>(type: "rowversion", rowVersion: true, nullable: true)
                 },
                 constraints: table =>
                 {
@@ -105,7 +107,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     PeriodEnd = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: false)
                         .Annotation("SqlServer:TemporalIsPeriodEndColumn", true),
                     PeriodStart = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: false)
-                        .Annotation("SqlServer:TemporalIsPeriodStartColumn", true)
+                        .Annotation("SqlServer:TemporalIsPeriodStartColumn", true),
+                    RowVer = table.Column<byte[]>(type: "rowversion", rowVersion: true, nullable: true)
                 },
                 constraints: table =>
                 {
@@ -136,7 +139,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                     PeriodEnd = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: false)
                         .Annotation("SqlServer:TemporalIsPeriodEndColumn", true),
                     PeriodStart = table.Column<DateTime>(type: "datetime2(3)", precision: 3, nullable: false)
-                        .Annotation("SqlServer:TemporalIsPeriodStartColumn", true)
+                        .Annotation("SqlServer:TemporalIsPeriodStartColumn", true),
+                    RowVer = table.Column<byte[]>(type: "rowversion", rowVersion: true, nullable: true)
                 },
                 constraints: table =>
                 {

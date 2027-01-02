@@ -2449,7 +2449,7 @@ BEGIN
     DECLARE @names nvarchar(max), @part nvarchar(max);
     DECLARE @seq int, @reg int, @view sysname, @kind tinyint, @oid int, @body nvarchar(max), @sql nvarchar(max), @existing nvarchar(max),
             @objType char(2), @pos int, @lockRes nvarchar(255), @lockRc int, @warn nvarchar(2000),
-            @inner nvarchar(max), @outer nvarchar(max), @joins nvarchar(max);
+            @inner nvarchar(max), @outer nvarchar(max), @joins nvarchar(max), @own nvarchar(100);
 
     DECLARE cur_reg CURSOR LOCAL STATIC FOR SELECT Seq, RegistryDefId, ViewName, Kind FROM @target ORDER BY Seq;
     OPEN cur_reg;
@@ -2494,6 +2494,9 @@ BEGIN
             DELETE FROM @col;
             DELETE FROM @name;
             SET @warn = NULL;
+            -- E05: the gas composition is kept in its own tables; a view of schema gas gives them in the shape of the registry, a column for every field.
+            SET @own = (SELECT CASE d.SystemRole WHEN N'gas.stream' THEN N'gas.v_StreamEntry' WHEN N'gas.case' THEN N'gas.v_CaseEntry'
+                                                 WHEN N'gas.composition' THEN N'gas.v_CompositionEntry' END FROM cfg.RegistryDef AS d WHERE d.Id = @reg);
 
             INSERT INTO @name (Name, Ord, LangOrd, Sql, OldId)
             SELECT n.Name, n.Ord, l.Ordinal, rpt.fn_LinkNameSql(5, n.Value, l.Language, l.DefaultLanguage), o.column_id
@@ -2551,6 +2554,16 @@ BEGIN
                AND NOT EXISTS (SELECT 1 FROM @svc AS s WHERE s.Name = f.Code)
              ORDER BY f.Ordinal, f.Id, x.Part;
 
+            -- A field of the composition is a column of its view; one the product doesn't know keeps the value of the entry.
+            IF @own IS NOT NULL
+                UPDATE c SET InnerSql = CASE WHEN f.Id IS NOT NULL AND EXISTS (SELECT 1 FROM sys.columns AS o WHERE o.object_id = OBJECT_ID(@own) AND o.name COLLATE DATABASE_DEFAULT = f.Code)
+                                             THEN N'e.' + QUOTENAME(f.Code) + N' AS ' + QUOTENAME(f.Code)
+                                             ELSE CONCAT(N'(SELECT ', LEFT(c.InnerSql, LEN(c.InnerSql) - LEN(QUOTENAME(c.Name)) - 4),
+                                                         N' FROM dic.RegistryValue AS v WHERE v.RegistryEntryId = e.Id) AS ', QUOTENAME(c.Name)) END
+                  FROM @col AS c
+                  LEFT JOIN cfg.RegistryFieldDef AS f ON f.RegistryDefId = @reg AND f.Code = c.Name
+                 WHERE c.InnerSql IS NOT NULL;
+
             -- A column of a field keeps its name (the code or the unit beside a field may have the name of one of ours).
             DELETE n FROM @name AS n WHERE EXISTS (SELECT 1 FROM @col AS c WHERE c.Name = n.Name);
 
@@ -2597,11 +2610,12 @@ N'SELECT e.Id AS [_EntryId], e.Code AS [_EntryCode], e.ValidFrom AS [_ValidFrom]
                            WHERE @kind = 2 AND f.RegistryDefId = @reg AND f.RelationKind = 1 AND f.DataType = 5   -- the parent permit
                            ORDER BY f.Id), N'CAST(NULL AS int)'), N' AS [_PermitId]', @outer, N',
        CAST(NULL AS int) AS [_ProjectId], CAST(NULL AS nvarchar(64)) AS [_ProjectCode]', @names, N'
-  FROM dic.RegistryEntry AS e', CASE WHEN @inner IS NULL THEN N'' ELSE N'
- OUTER APPLY (SELECT ' + @inner + N'
+  FROM ', COALESCE(@own, N'dic.RegistryEntry'), N' AS e', CASE WHEN @inner IS NULL THEN N'' ELSE N'
+ OUTER APPLY (SELECT ' + @inner + CASE WHEN @own IS NULL THEN N'
                 FROM dic.RegistryValue AS v
-               WHERE v.RegistryEntryId = e.Id) AS a' END, @joins, N'
- WHERE e.RegistryDefId = ', @reg, N' AND e.IsDeleted = 0');
+               WHERE v.RegistryEntryId = e.Id' ELSE N'' END + N') AS a' END, @joins,
+CASE WHEN @own IS NULL THEN CONCAT(N'
+ WHERE e.RegistryDefId = ', @reg, N' AND e.IsDeleted = 0') ELSE N'' END);
 
             SET @sql = CONCAT(N'CREATE OR ALTER VIEW rpt.', QUOTENAME(@view), N'
 AS

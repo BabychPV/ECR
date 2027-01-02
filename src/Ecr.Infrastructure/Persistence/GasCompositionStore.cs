@@ -167,30 +167,29 @@ public sealed class GasCompositionStore(EcrDbContext db, SheetEditGatePolicy? po
     /// <inheritdoc />
     public async Task<GasStreamMarks> ReadMarksAsync(GasRegistryIds ids, long streamEntryId, CancellationToken ct)
     {
-        // The start of the period of a row is the time of the transaction that wrote it: writers of the composition follow one another.
         var rows = await db.Database.SqlQuery<MarkRow>($"""
             WITH versions AS (
-                SELECT v.Id, v.PeriodStart, c.PeriodStart AS CaseStart
+                SELECT v.Id, CAST(v.RowVer AS bigint) AS Written, CAST(c.RowVer AS bigint) AS CaseWritten
                   FROM gas.[Case] AS c
                   JOIN gas.CompositionVersion AS v ON v.CaseId = c.Id AND v.IsDeleted = 0
                  WHERE c.StreamId = {streamEntryId})
             SELECT x.Owner, COUNT_BIG(*) AS Items, MAX(x.Written) AS Last
-              FROM (SELECT CAST(0 AS bigint) AS Owner, s.PeriodStart AS Written FROM gas.Stream AS s WHERE s.Id = {streamEntryId} AND s.IsDeleted = 0
+              FROM (SELECT CAST(0 AS bigint) AS Owner, CAST(s.RowVer AS bigint) AS Written FROM gas.Stream AS s WHERE s.Id = {streamEntryId} AND s.IsDeleted = 0
                     UNION ALL
-                    SELECT v.Id, v.PeriodStart FROM versions AS v
+                    SELECT v.Id, v.Written FROM versions AS v
                     UNION ALL
-                    SELECT v.Id, v.CaseStart FROM versions AS v
+                    SELECT v.Id, v.CaseWritten FROM versions AS v
                     UNION ALL
-                    SELECT v.Id, r.PeriodStart FROM versions AS v JOIN gas.CompositionValue AS r ON r.VersionId = v.Id) AS x
+                    SELECT v.Id, CAST(r.RowVer AS bigint) FROM versions AS v JOIN gas.CompositionValue AS r ON r.VersionId = v.Id) AS x
              GROUP BY x.Owner
             """).ToListAsync(ct).ConfigureAwait(false);
-        var marks = rows.ToDictionary(r => r.Owner, r => new GasMark(r.Items, r.Last.Ticks));
+        var marks = rows.ToDictionary(r => r.Owner, r => new GasMark(r.Items, r.Last));
         marks.Remove(0, out var stream);
         return new GasStreamMarks(stream, marks);
     }
 
     /// <summary>State of the stream (<c>Owner</c> 0) or of a version.</summary>
-    private sealed record MarkRow(long Owner, long Items, DateTime Last);
+    private sealed record MarkRow(long Owner, long Items, long Last);
 
     /// <inheritdoc />
     public async Task<long?> FindStreamOfVersionAsync(GasRegistryIds ids, long versionId, CancellationToken ct)

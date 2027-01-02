@@ -37,6 +37,9 @@ internal static class GasSchema
             });
         });
         RegistryEntryConfiguration.TemporalPeriod(builder);
+
+        // What the page compares before it writes: it differs after any change, even one within the same millisecond.
+        builder.Property<byte[]>("RowVer").IsRowVersion();
     }
 }
 

@@ -379,21 +379,6 @@ public sealed partial class FlertCompositionSyncJob(
                     await uow.SaveChangesAsync(tx).ConfigureAwait(false);
                     counts.Add("compositions", rowResult);
 
-                    // ✎ SGF-flaring (DESIGN-sg-flaring §5.7): довідники факелів — разом зі складом, коли потоки й кейси вже є.
-                    // Лише створення відсутніх; наявні веде адміністратор. Закріплення без потоку/кейсу — зауваження, не відмова.
-                    // ✎ fx-flert-stream-ids: без локального файла рядків факелів провізія відмовляє ДО запису — склад газу
-                    // імпортується, довідники факелів не заводяться (зауваження; далі — sgf-provision, коли файл з'явиться).
-                    try
-                    {
-                        var flaring = await services.GetRequiredService<FlaringRegistryProvisioner>()
-                            .EnsureAsync(FlaringCodes(codes, configuration), set.Stream.Id, set.Case.Id, tx).ConfigureAwait(false);
-                        issues.AddRange(flaring.Warnings.Select(w => new FlertMappingIssue(FlertIssueSeverity.Warning, "flaringRegistry", w, w)));
-                    }
-                    catch (FlaringRegistrySeedMissingException ex)
-                    {
-                        issues.Add(new FlertMappingIssue(FlertIssueSeverity.Warning, "flaringRegistry", FlaringRegistrySeed.FileName, ex.Message));
-                    }
-
                     // 4. Вимкнення відсутніх і ввімкнення повернутих. «Присутнє» — усе, що є у ЗНІМКУ FLERT, зокрема
                     // відхилене writer'ом і склад відхилених кейсів: його стан лишається попереднім, а не вимикається.
                     var present = mirror.Streams.Select(s => s.Code)
@@ -410,6 +395,21 @@ public sealed partial class FlertCompositionSyncJob(
 
                     // E05: what has been read goes into the tables of the composition at once; the registries keep the entries others refer to.
                     await scoped.Database.ExecuteSqlRawAsync(GasCompositionMigrationSql.Move, tx).ConfigureAwait(false);
+
+                    // ✎ SGF-flaring (DESIGN-sg-flaring §5.7): довідники факелів — разом зі складом, коли потоки й кейси вже є.
+                    // Лише створення відсутніх; наявні веде адміністратор. Закріплення без потоку/кейсу — зауваження, не відмова.
+                    // ✎ fx-flert-stream-ids: без локального файла рядків факелів провізія відмовляє ДО запису — склад газу
+                    // імпортується, довідники факелів не заводяться (зауваження; далі — sgf-provision, коли файл з'явиться).
+                    try
+                    {
+                        var flaring = await services.GetRequiredService<FlaringRegistryProvisioner>()
+                            .EnsureAsync(FlaringCodes(codes, configuration), set.Stream.Id, tx).ConfigureAwait(false);
+                        issues.AddRange(flaring.Warnings.Select(w => new FlertMappingIssue(FlertIssueSeverity.Warning, "flaringRegistry", w, w)));
+                    }
+                    catch (FlaringRegistrySeedMissingException ex)
+                    {
+                        issues.Add(new FlertMappingIssue(FlertIssueSeverity.Warning, "flaringRegistry", FlaringRegistrySeed.FileName, ex.Message));
+                    }
 
                     // D-610: «registrySource» (колишнє дзеркало перейшло у власність ECR) — довідкове, не погіршення.
                     var status = excluded.Count > 0 || issues.Any(i => i.Severity == FlertIssueSeverity.Warning && i.Kind is "componentMissing")

@@ -60,8 +60,10 @@ public sealed class ExternalRegistryManualEditGuardTests
             "Разовий імпорт складу газу з FLERT у STREAM/STREAM_CASE/GAS_COMPOSITION (D-476; D-610: лише в порожню базу).",
         ["Ecr.Infrastructure.Jobs.FlaringRegistryProvisioner"] =
             "SGF-flaring §5.7: системна провізія FLARE_LOCATION/LP_SOUR_SPLIT/TOX_GAS_STREAM (Local) у транзакції імпорту; пише лише в довідник, щойно створений цим викликом.",
-        ["Ecr.Application.GasComposition.GasCompositionService"] =
-            "D-610: сторінка «Склад газу» — єдиний шлях запису складу газу (шкала версій, замкнені періоди, Σ); гард відмовляє саме ЗАГАЛЬНИМ редакторам цих довідників.",
+        ["Ecr.Infrastructure.Persistence.GasCompositionWriter"] =
+            "D-610, E05: the page «Gas composition» is the only way to write a composition; of a registry it changes the code, name and days of the entry others refer to, never a value.",
+        ["Ecr.Infrastructure.Persistence.GasCompositionSnapshot"] =
+            "E05: entries of a snapshot in memory, read from gas.*; nothing is stored.",
     };
 
     /// <summary>Типи, що містять самі стоки (writer), — не писачі, а точка запису.</summary>
