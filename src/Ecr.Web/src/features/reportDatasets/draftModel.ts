@@ -125,7 +125,7 @@ export function newSource(ref: SourceRef, permitTypeCode: string | null = null):
 
 /** Whether the source starts from a permit, its table or a registry: it has no document, so neither months nor a predecessor. */
 export function isBaseShape(shape: DatasetSourceShape): boolean {
-  return shape === 'Permit' || shape === 'PermitTable' || shape === 'Registry';
+  return shape === 'Permit' || shape === 'PermitTable' || shape === 'Registry' || shape === 'GasComposition';
 }
 
 /** A source that starts from a permit, its table or a registry; only the codes of its own shape are kept, without spaces around them. */
@@ -135,9 +135,10 @@ export function newBaseSource(shape: DatasetSourceShape, base: DatasetBase): Dat
     ...newSource({ templateCode: '', sheetCode: '', tableCode: '', shape }),
     base: {
       ...base,
-      permitType: shape === 'Registry' ? null : code(base.permitType),
+      permitType: shape === 'Permit' || shape === 'PermitTable' ? code(base.permitType) : null,
       table: shape === 'PermitTable' ? code(base.table) : null,
       registry: shape === 'Registry' ? code(base.registry) : null,
+      gasLevel: shape === 'GasComposition' ? (base.gasLevel ?? null) : null,
     },
   };
 }

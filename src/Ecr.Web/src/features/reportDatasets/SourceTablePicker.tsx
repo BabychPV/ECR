@@ -89,7 +89,7 @@ export function pickMissing(pick: SourcePick): string[] {
   return needed;
 }
 
-const SHAPES: readonly DatasetSourceShape[] = ['Wide', 'MonthRows', 'PermitFact', 'CalcSubject', 'Permit', 'PermitTable', 'Registry'];
+const SHAPES: readonly DatasetSourceShape[] = ['Wide', 'MonthRows', 'PermitFact', 'CalcSubject', 'Permit', 'PermitTable', 'Registry', 'GasComposition'];
 
 function nameWithCode(name: string, code: string): string {
   return name.length > 0 && name !== code ? `${name} (${code})` : code;
@@ -199,6 +199,7 @@ export function SourceTablePicker({
         { value: 'Permit', label: t('reportDatasets.shape.permit') },
         { value: 'PermitTable', label: t('reportDatasets.shape.permitTable') },
         { value: 'Registry', label: t('reportDatasets.shape.registry') },
+        { value: 'GasComposition', label: t('reportDatasets.shape.gasComposition') },
       ]}
       value={value.shape}
       onChange={(shape) => {

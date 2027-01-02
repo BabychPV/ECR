@@ -119,6 +119,18 @@ BEGIN
 END;
 GO
 
+-- F448: the registry a source of the gas composition starts from, by the role of its level (DatasetGasLevel: 0 flow, 1 variant, 2 component). Its view,
+-- rpt.reg_<Registry>, takes the rows from the tables of the composition. NULL - the composition is not set up, or the level is not one of these.
+CREATE OR ALTER FUNCTION rpt.fn_GasLevelRegistry (@Base nvarchar(max))
+RETURNS nvarchar(100)
+AS
+BEGIN
+    RETURN (SELECT MIN(d.Code) FROM cfg.RegistryDef AS d
+             WHERE ISJSON(@Base) = 1
+               AND d.SystemRole = CASE JSON_VALUE(@Base, N'$.gasLevel') WHEN N'0' THEN N'gas.stream' WHEN N'1' THEN N'gas.case' WHEN N'2' THEN N'gas.composition' END);
+END;
+GO
+
 -- F399: whether another PUBLISHED permit type or table gives the name of the view of this type or, when a table is given, of that table alone. Codes that differ
 -- only in signs a view name cannot have share one name, and the view may then be the other's. A draft has no view, so it takes no name.
 CREATE OR ALTER FUNCTION rpt.fn_PermitViewShared (@Type nvarchar(100), @Table nvarchar(100))
@@ -148,7 +160,8 @@ RETURN
                     FROM OPENJSON(CASE WHEN ISJSON(s.JoinsJson) = 1 THEN s.JoinsJson END)
                          WITH (alias nvarchar(64) N'$.alias', kind nvarchar(20) N'$.kind', registry nvarchar(100) N'$.target.registry') AS o
                   UNION ALL   -- F399: the registry a source starts from
-                  SELECT NULL, N'2', JSON_VALUE(s.BaseJson, N'$.registry') WHERE s.Shape = 6 AND ISJSON(s.BaseJson) = 1) AS a
+                  SELECT NULL, N'2', CASE WHEN s.Shape = 7 THEN rpt.fn_GasLevelRegistry(s.BaseJson) ELSE JSON_VALUE(s.BaseJson, N'$.registry') END
+                   WHERE s.Shape IN (6, 7) AND ISJSON(s.BaseJson) = 1) AS a
       JOIN cfg.RegistryDef AS r ON r.Code = a.registry
      CROSS APPLY (SELECT rpt.fn_DatasetJoinView(2, r.Code, NULL) AS V) AS x
      WHERE s.RevisionId = @RevisionId AND a.kind = N'2'
@@ -884,7 +897,9 @@ BEGIN
         -- F399: a source that starts from a permit (shape 4) reads the view of its permit type, rpt.pt_<Type>: one row is one permit, deleted ones are
         -- not in it. Shape 5 - a table of the type, rpt.pt_<Type>_<Table>: a row is asked about together with its permit (alias own), whose draft or end
         -- is that of the row too. Shape 6 - a registry, rpt.reg_<Registry>; @permitType then holds its code. ⚠ These numbers are not for
-        -- rpt.fn_DatasetSourceView, whose own 4 is another view. The gas composition (7) has no reader yet.
+        -- rpt.fn_DatasetSourceView, whose own 4 is another view. Shape 7 - a level of the gas composition - is the registry with its role, read as shape 6.
+        IF @shape = 7
+            SELECT @shape = 6, @base = JSON_MODIFY(CASE WHEN ISJSON(@base) = 1 THEN @base ELSE N'{}' END, N'$.registry', rpt.fn_GasLevelRegistry(@base));
         SELECT @permitType = NULL, @permitTable = NULL, @inForce = N'', @owner = CASE WHEN @shape = 5 THEN N'own' ELSE N's' END;
         IF @shape >= 4
         BEGIN
@@ -894,7 +909,7 @@ BEGIN
             IF @permitType IS NULL OR (@shape = 5 AND @permitTable IS NULL)
             BEGIN
                 SET @Error = CONCAT(N'source ', @ord, CASE @shape WHEN 4 THEN N': the permit type is not set' WHEN 5 THEN N': the permit type or its table is not set'
-                                                                  WHEN 6 THEN N': the registry is not set' ELSE N': this version cannot read a source of this kind' END);
+                                                                  WHEN 6 THEN CASE WHEN JSON_VALUE(@base, N'$.gasLevel') IS NULL THEN N': the registry is not set' ELSE N': the gas composition is not set up' END ELSE N': this version cannot read a source of this kind' END);
                 BREAK;
             END
             -- The answers are numbers: drafts and notInForce 0 leave out, 1 show; inForce 0 today, 1 a date, 2 a range. None of them is guessed.
@@ -2058,7 +2073,7 @@ BEGIN
    AND (@so IS NULL OR q.[_SourceOrdinal] = @so)';
 
     -- F399: rows that start from a permit have no month; the chosen months do not hide them.
-    DECLARE @noMonth nvarchar(max) = STUFF((SELECT CONCAT(N', ', s.Ordinal) FROM cfg.ReportDatasetSource AS s WHERE s.RevisionId = @RevisionId AND s.Shape IN (4, 5, 6)
+    DECLARE @noMonth nvarchar(max) = STUFF((SELECT CONCAT(N', ', s.Ordinal) FROM cfg.ReportDatasetSource AS s WHERE s.RevisionId = @RevisionId AND s.Shape IN (4, 5, 6, 7)
                                              ORDER BY s.Ordinal FOR XML PATH('')), 1, 2, N'');
     IF @noMonth IS NOT NULL
         SELECT @where = REPLACE(@where, N'AND (@pf IS NULL OR q.[_PeriodKey] >= @pf) AND (@pt IS NULL OR q.[_PeriodKey] <= @pt)',

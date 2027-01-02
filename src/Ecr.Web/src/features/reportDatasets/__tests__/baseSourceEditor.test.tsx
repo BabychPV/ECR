@@ -23,7 +23,7 @@ vi.mock('@/api/client', async (importOriginal) => ({
   ...(await importOriginal<typeof import('@/api/client')>()),
   apiFetch: vi.fn((url: string) =>
     Promise.resolve(
-      url.includes('/join-columns')
+      url.includes('/join-columns') || url.includes('shape=GasComposition')
         ? {
             viewName: 'pt_TYPE_A_LIMITS',
             exists: exists.value,
@@ -106,6 +106,30 @@ describe('adding a source that starts from a table of a permit', () => {
 
     expect(await screen.findByText(catalogText('reportDatasets.base.viewMissing'))).toBeTruthy();
     expect(onAdd).not.toHaveBeenCalled();
+  });
+});
+
+describe('adding a source that starts from the gas composition', () => {
+  it('asks what one row is and keeps the level, not a code of a registry', async () => {
+    const user = userEvent.setup();
+    const onAdd = vi.fn<(next: DatasetSpec) => void>();
+    shown(<AddSourceModal spec={dataset()} opened onClose={vi.fn()} onAdd={onAdd} />);
+
+    await choose(user, 'Row shape', 'Gas composition');
+    await choose(user, 'Drafts', 'Leave out');
+    await choose(user, 'Not in force', 'Show');
+    const add = screen.getByRole('button', { name: 'Add source' });
+    expect((add as HTMLButtonElement).disabled).toBe(true); // it is not said what one row is
+    await choose(user, 'One row is', 'component');
+    await user.click(add);
+
+    await waitFor(() => expect(onAdd).toHaveBeenCalledTimes(1));
+    expect(onAdd.mock.lastCall?.[0].sources[0]).toMatchObject({
+      shape: 'GasComposition',
+      base: { gasLevel: 'Component', permitType: null, table: null, registry: null, drafts: 'LeaveOut', notInForce: 'Show' },
+      map: { Volume: { kind: 'Column', column: 'volume' } },
+    });
+    expect(vi.mocked(apiFetch).mock.calls.map(([url]) => url)).toContain('/api/v1/report-datasets/source-columns?shape=GasComposition&gasLevel=Component');
   });
 });
 

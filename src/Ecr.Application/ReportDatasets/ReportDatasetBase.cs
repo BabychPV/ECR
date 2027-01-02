@@ -198,8 +198,12 @@ internal static class ReportDatasetBaseRules
         return true;
     }
 
-    /// <summary>The reference view a source starts from, named as a join by it would be; <c>null</c> - not such a source, or its codes are not set.</summary>
-    public static (ReportDatasetJoinKind Kind, string Code, string? Table)? ViewOf(DatasetSourceSpec source)
+    /// <summary>
+    /// The reference view a source starts from, named as a join by it would be; <c>null</c> - not such a source, or its codes are not set. A level of the gas
+    /// composition is the registry with its role (<paramref name="gasLevels"/>); without one the code is empty: there is nothing of that name to read.
+    /// </summary>
+    public static (ReportDatasetJoinKind Kind, string Code, string? Table)? ViewOf(
+        DatasetSourceSpec source, IReadOnlyDictionary<DatasetGasLevel, string> gasLevels)
     {
         var (type, table, registry) = (source.Base?.PermitType?.Trim(), source.Base?.Table?.Trim(), source.Base?.Registry?.Trim());
         return source.Shape switch
@@ -207,16 +211,20 @@ internal static class ReportDatasetBaseRules
             ReportDatasetSourceShape.Permit when !string.IsNullOrEmpty(type) => (ReportDatasetJoinKind.PermitHeader, type, null),
             ReportDatasetSourceShape.PermitTable when !string.IsNullOrEmpty(type) && !string.IsNullOrEmpty(table) => (ReportDatasetJoinKind.PermitTable, type, table),
             ReportDatasetSourceShape.Registry when !string.IsNullOrEmpty(registry) => (ReportDatasetJoinKind.Registry, registry, null),
+            ReportDatasetSourceShape.GasComposition when source.Base?.GasLevel is { } level
+                => (ReportDatasetJoinKind.Registry, gasLevels.GetValueOrDefault(level, string.Empty), null),
             _ => null,
         };
     }
 
-    /// <summary>The refusal of a source whose view this version cannot build yet.</summary>
+    /// <summary>Whether the description has a source of the gas composition, so the registries of its levels are worth asking for.</summary>
+    public static bool AsksGas(ReportDatasetSpec spec) => (spec.Sources ?? []).Any(s => s.Shape == ReportDatasetSourceShape.GasComposition);
+
+    /// <summary>The refusal of a question about columns that names a source with a base by its shape alone.</summary>
     public static DatasetDiagnostic NotBuilt(int ordinal)
         => Error(
             "rds.check.baseNotBuilt",
-            $"Source {ordinal}: this version cannot read the rows of a source that starts from the gas composition yet. "
-            + "A draft may keep it until the next update; to publish or preview now, remove the source.",
+            $"Source {ordinal}: ask for the columns of what it starts from: a permit type, a table of a permit type or a registry.",
             ordinal);
 
     /// <summary>There are no rows of this permit type for the reader; the answer doesn't say more than that.</summary>
@@ -229,7 +237,13 @@ internal static class ReportDatasetBaseRules
 
     /// <summary>The same answer for the base of a source, whatever it starts from.</summary>
     public static DatasetDiagnostic BaseMissing(DatasetSourceSpec source, int ordinal)
-        => source.Shape == ReportDatasetSourceShape.Registry
+        => source.Shape == ReportDatasetSourceShape.GasComposition
+            ? Error(
+                "rds.check.gasMissing",
+                $"Source {ordinal}: there is no gas composition to read. Check that it is set up on the page 'Gas composition' and that you may view its "
+                + "registries; then check the dataset again.",
+                ordinal)
+            : source.Shape == ReportDatasetSourceShape.Registry
             ? Error(
                 "rds.check.registryMissing",
                 $"Source {ordinal}: there are no entries of registry '{source.Base?.Registry?.Trim()}' to read. Check the code and that you may view the "

@@ -140,7 +140,7 @@ public sealed partial class ReportDatasetPermitBaseTests : IAsyncLifetime
         await RefusedAsync(
             "NoRegistry", good with { Shape = ReportDatasetSourceShape.Registry, Base = good.Base! with { PermitType = null, Registry = "NOWHERE" } }, "registry NOWHERE");
         await RefusedAsync(
-            "Gas", good with { Shape = ReportDatasetSourceShape.GasComposition, Base = good.Base! with { PermitType = null, GasLevel = DatasetGasLevel.Flow } }, "cannot read");
+            "Gas", good with { Shape = ReportDatasetSourceShape.GasComposition, Base = good.Base! with { PermitType = null, GasLevel = DatasetGasLevel.Flow } }, "not set up");
 
         var id = await PublishedAsync("Shared", good);
         Assert.Equal("Created", (await GenerateAsync(id)).Action);

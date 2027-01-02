@@ -57,7 +57,8 @@ describe('a source of a new base', () => {
 
   it('asks for the columns of the view it starts from, and for none while that is not known', async () => {
     const asked: string[] = [];
-    for (const one of [...spec.sources, { ...source, shape: 'Permit' as const, base: {} }, { ...source, shape: 'PermitTable' as const, base: { permitType: 'TYPE_A' } }]) {
+    for (const one of [...spec.sources, { ...source, shape: 'Permit' as const, base: {} }, { ...source, shape: 'PermitTable' as const, base: { permitType: 'TYPE_A' } },
+      { ...source, shape: 'GasComposition' as const, base: {} }]) {
       const query = sourceSchemaQuery(one);
       if (query.enabled) {
         await query.queryFn();
@@ -69,6 +70,7 @@ describe('a source of a new base', () => {
       'join-columns?code=TYPE_A&kind=PermitHeader',
       'join-columns?code=TYPE_A&kind=PermitTable&table=LIMITS',
       'join-columns?code=PLACES&kind=Registry',
+      'source-columns?shape=GasComposition&gasLevel=Component',
     ]);
   });
 

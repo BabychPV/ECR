@@ -3,6 +3,7 @@ import { apiFetch, apiFetchResponse } from '@/api/client';
 import { queryKeys } from '@/api/queryKeys';
 import type { components } from '@/api/schema';
 import { sourceRefOf } from './draftModel';
+import type { DatasetGasLevel } from './sourceBase';
 import type {
   DatasetCalcSubject,
   DatasetJoinKind,
@@ -251,7 +252,7 @@ export function sourceSchemaQuery(
 ): { queryKey: readonly unknown[]; queryFn: () => Promise<DatasetSourceSchema>; enabled: boolean } {
   const kind = BASE_VIEW[source.shape];
   if (kind === undefined) {
-    return { ...sourceColumnsQuery(sourceRefOf(source)), enabled: source.shape !== 'GasComposition' };
+    return source.shape === 'GasComposition' ? gasColumnsQuery(source.base?.gasLevel ?? null) : { ...sourceColumnsQuery(sourceRefOf(source)), enabled: true };
   }
 
   const code = ((kind === 'Registry' ? source.base?.registry : source.base?.permitType) ?? '').trim();
@@ -260,6 +261,18 @@ export function sourceSchemaQuery(
     queryKey: queryKeys.reportDatasets.joinColumns(kind, code, table),
     queryFn: () => fetchJoinColumns(kind, code, table),
     enabled: code.length > 0 && table !== '',
+  };
+}
+
+/** Columns of a level of the gas composition; the server knows which registry has the role of the level. */
+function gasColumnsQuery(level: DatasetGasLevel | null): ReturnType<typeof sourceSchemaQuery> {
+  return {
+    queryKey: queryKeys.reportDatasets.sourceColumns('', '', level ?? '', 'GasComposition'),
+    queryFn: () =>
+      apiFetch<DatasetSourceSchema>(
+        `/api/v1/report-datasets/source-columns?${new URLSearchParams({ shape: 'GasComposition', gasLevel: level ?? '' }).toString()}`,
+      ),
+    enabled: level !== null,
   };
 }
 

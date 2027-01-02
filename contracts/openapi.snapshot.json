@@ -99307,6 +99307,13 @@
             "schema": {
               "type": "string"
             }
+          },
+          {
+            "in": "query",
+            "name": "gasLevel",
+            "schema": {
+              "$ref": "#/components/schemas/DatasetGasLevel"
+            }
           }
         ],
         "responses": {
@@ -99351,7 +99358,7 @@
             "description": "Unprocessable Entity"
           }
         },
-        "summary": "Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі; для форми `CalcSubject` — колонки\nвʼюхи потоку розрахунку `rpt.cs_&lt;Код&gt;` (calcSubjectCode, коди таблиці не потрібні). Лише метадані.",
+        "summary": "Колонки стабільної вʼюхи таблиці шаблону — для вибору джерела в редакторі; для форми `CalcSubject` — колонки\nвʼюхи потоку розрахунку `rpt.cs_&lt;Код&gt;` (calcSubjectCode, коди таблиці не потрібні). Лише метадані.\nFor `GasComposition` - the columns of a level of the gas composition (gasLevel).",
         "tags": [
           "ReportDatasets"
         ]

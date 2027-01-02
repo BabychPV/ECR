@@ -119,7 +119,7 @@ export function AddSourceModal({
             {pick.shape === 'CalcSubject'
               ? t('reportDatasets.create.calcViewMissing', { view: `rpt.${viewMissing}` })
               : isBase
-                ? t('reportDatasets.base.viewMissing')
+                ? t(pick.shape === 'GasComposition' ? 'rds.check.gasMissing' : 'reportDatasets.base.viewMissing')
                 : t('reportDatasets.create.viewMissing', { view: `rpt.${viewMissing}` })}
           </Alert>
         )}

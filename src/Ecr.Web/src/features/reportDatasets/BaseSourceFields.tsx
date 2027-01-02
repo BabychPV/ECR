@@ -3,14 +3,17 @@ import { Autocomplete, Select, SimpleGrid } from '@mantine/core';
 import { DateField } from '@/features/permits/permit/DateField';
 import { t } from '@/shared/i18n';
 import type { DatasetBase, DatasetSourceShape } from './draftModel';
+import { GasLevels, gasLevelText } from './sourceBase';
 import { permitTableOptions, useJoinTargetLists, type JoinTargetOption } from './joinTargets';
 
-/** Labels of what is still not said about a source that starts from a permit, its table or a registry (the rule of `ReportDatasetBase.Check`). */
+/** Labels of what is still not said about a source that starts from a permit, its table, a registry or the gas composition (the rule of `ReportDatasetBase.Check`). */
 export function baseMissing(shape: DatasetSourceShape, base: DatasetBase): string[] {
   const needed: string[] = [];
   const empty = (text: string | null | undefined): boolean => (text ?? '').trim() === '';
   if (shape === 'Registry') {
     if (empty(base.registry)) needed.push(t('reportDatasets.joins.registry'));
+  } else if (shape === 'GasComposition') {
+    if (base.gasLevel === null || base.gasLevel === undefined) needed.push(t('reportDatasets.base.gasLevel'));
   } else {
     if (empty(base.permitType)) needed.push(t('reportDatasets.joins.permitType'));
     if (shape === 'PermitTable' && empty(base.table)) needed.push(t('reportDatasets.joins.table'));
@@ -60,7 +63,17 @@ export function BaseSourceFields({
 
   return (
     <SimpleGrid cols={{ base: 1, sm: 2 }} spacing="sm">
-      {shape === 'Registry' ? (
+      {shape === 'GasComposition' ? (
+        <Select
+          label={t('reportDatasets.base.gasLevel')}
+          placeholder={t('reportDatasets.base.choose')}
+          readOnly={readOnly}
+          allowDeselect={false}
+          data={GasLevels.map((level) => ({ value: level, label: gasLevelText(level) }))}
+          value={base.gasLevel ?? null}
+          onChange={(value) => onChange({ ...base, gasLevel: GasLevels.find((level) => level === value) ?? null })}
+        />
+      ) : shape === 'Registry' ? (
         <Autocomplete
           label={t('reportDatasets.joins.registry')}
           readOnly={readOnly}
