@@ -1,4 +1,5 @@
 using Ecr.Application.Ports;
+using Ecr.Domain.ValueObjects;
 using Ecr.Infrastructure.Jobs;
 using Ecr.Infrastructure.Persistence;
 using Ecr.TestKit;
@@ -81,12 +82,97 @@ public sealed partial class RecalcOutboxTests
         }
         else
         {
-            Assert.Empty(await StoreAsync(db, outbox, [], "a"));
+            Assert.Single(await StoreAsync(db, outbox, [], "a"));
         }
 
         await outbox.DoneByCallerAsync(first, CancellationToken.None);
 
         Assert.Equal(1, await CountAsync("DispatchedAt IS NULL"));
+    }
+
+    /// <summary>
+    /// F439: two changes one after the other ask for the same work. The recalculation of the second does the work of both, so the second closes the
+    /// intent. Nobody could close it before, and a minute later everything was calculated once more.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F439")]
+    public async Task The_second_caller_with_the_same_work_closes_the_intent_of_both()
+    {
+        await ClearAsync();
+        var clock = new TestClock(Start);
+        var handler = new CountingHandler();
+        await using var db = Context();
+        var outbox = Outbox(db, clock, enlist: true, handler);
+
+        var first = await StoreAsync(db, outbox, [], "a");
+        var second = await StoreAsync(db, outbox, [], "a");
+        var third = await StoreAsync(db, outbox, [], "a");
+        await outbox.DoneByCallerAsync(first, CancellationToken.None);
+        await outbox.DoneByCallerAsync(second, CancellationToken.None);
+        Assert.Equal(1, await CountAsync("DispatchedAt IS NULL"));
+        await outbox.DoneByCallerAsync(third, CancellationToken.None);
+
+        Assert.Equal(0, await CountAsync("DispatchedAt IS NULL"));
+        clock.Advance(RecalcOutbox.CallerGrace);
+        Assert.Equal(0, await outbox.DispatchOnceAsync(CancellationToken.None));
+        Assert.Equal(0, handler.Calls);
+    }
+
+    /// <summary>
+    /// F439: two people edit different cells of one month, and the job of the first could not be queued. The intents are the same, document and month, but
+    /// the job of the second calculates only its own cells: the intent of the first stays for the dispatcher.
+    /// </summary>
+    [Fact]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F439")]
+    public async Task An_edit_does_not_close_the_intent_of_an_edit_of_other_cells()
+    {
+        await ClearAsync();
+        var builder = new TestDocumentBuilder(sql.ConnectionString);
+        var document = await builder.BuildAsync(202601, columnCount: 2, rowCount: 2);
+        CalculationTarget[] month = [new(document.DocumentId, new PeriodKey(202601))];
+        await using var db = Context();
+        var outbox = Outbox(db, new TestClock(Start), enlist: true, new CountingHandler());
+
+        IReadOnlyList<RecalcIntentTicket> first = [], second = [];
+        await new UnitOfWork(db).ExecuteInTransactionAsync(async t => first = await outbox.HoldForCallerAsync(month, t), CancellationToken.None);
+        await new UnitOfWork(db).ExecuteInTransactionAsync(async t => second = await outbox.HoldForCallerAsync(month, t), CancellationToken.None);
+        await outbox.DoneByCallerAsync(second, CancellationToken.None);
+
+        Assert.Single(first);
+        Assert.Equal(1, await CountAsync("DispatchedAt IS NULL"));
+        await ClearAsync();
+    }
+
+    /// <summary>F439: what the dispatcher is to do itself, or what asked for other work under the same key, is not closed by a later caller.</summary>
+    /// <param name="due">The earlier part is the dispatcher's own; otherwise a caller stored other work.</param>
+    [Theory]
+    [InlineData(true)]
+    [InlineData(false)]
+    [Trait(TestCategories.Category, TestCategories.Integration)]
+    [Trait("Finding", "F439")]
+    public async Task A_caller_does_not_close_what_it_took_over_from_the_dispatcher_or_from_other_work(bool due)
+    {
+        await ClearAsync();
+        await using var db = Context();
+        var outbox = Outbox(db, new TestClock(Start), enlist: true, new CountingHandler());
+        var earlier = Work("a") with { PayloadJson = due ? Work("a").PayloadJson : """{"work":"other"}""" };
+        await new UnitOfWork(db).ExecuteInTransactionAsync(
+            async t =>
+            {
+                if (due)
+                {
+                    await outbox.AddDueAsync(CountingHandler.TestKind, [earlier], t);
+                }
+                else
+                {
+                    await outbox.AddForCallerAsync(CountingHandler.TestKind, [earlier], [], t);
+                }
+            },
+            CancellationToken.None);
+
+        Assert.Empty(await StoreAsync(db, outbox, [], "a"));
     }
 
     /// <summary>

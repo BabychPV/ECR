@@ -128,6 +128,7 @@ internal static class ChildComposition
 
             // ✎ CALC-ENGINE-PERF (черга в БД): запасне опитування (Jobs:Queue:PollIntervalMs, типово 1 с).
             PollInterval = JobWorkerOptions.ReadPollInterval(configuration),
+            MustEndBeforeJob = ChildNumberSettings.EndWhenChanged(configuration),
         });
         services.AddHostedService<JobWorker>();
     }

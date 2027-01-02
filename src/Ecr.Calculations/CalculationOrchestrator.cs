@@ -1003,6 +1003,8 @@ public sealed class CalculationOrchestrator(
                 g => g.Key,
                 g => $"методологія {g.First().Descriptor.MethodologyId} (версія {g.First().Descriptor.Code})");
 
+        await module.PrefetchInstancesAsync([.. scripts.Select(s => s.TableInstanceId).Distinct()], ct).ConfigureAwait(false);
+
         var graph = new SortedDictionary<(int Version, long Instance), SortedSet<(int Version, long Instance)>>();
         foreach (var binding in scripts)
         {

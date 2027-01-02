@@ -634,7 +634,7 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests(SqlServerFixture
 
         for (var m = 1; m <= 12; m++)
         {
-            AddFormula(table, MonthFormulaBase + m, world.CalcMonth[m], world.Chain && m > 1 ? $"[M{m}] + [CM{m - 1}]" : $"[M{m}] * [IN]");
+            AddFormula(table, MonthFormulaBase + m, world.CalcMonth[m], world.Doubled && m > 1 ? $"[CM{m - 1}] * 2" : world.Chain && m > 1 ? $"[M{m}] + [CM{m - 1}]" : $"[M{m}] * [IN]");
         }
 
         AddFormula(table, TotalFormulaId, world.Total, "[CM9]");
@@ -717,5 +717,6 @@ public sealed partial class YearLayoutCalculatedRoutingSqlTests(SqlServerFixture
         Dictionary<int, int> CalcMonth,
         int Total,
         IMetadataCache Metadata,
-        bool Chain = false);
+        bool Chain = false,
+        bool Doubled = false);
 }

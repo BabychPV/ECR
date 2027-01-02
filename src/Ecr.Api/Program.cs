@@ -204,6 +204,7 @@ builder.Services.AddHostedService<Ecr.Api.Startup.RecurringScheduleService>();
 builder.Services.AddScoped<Ecr.Application.Ports.INightlyRecalculationRegistrar, Ecr.Api.Startup.NightlyRecalculationRegistrar>();
 // Фоновий прогрів знімка /health/facts після старту (не блокує; Health:WarmupOnStart=false вимикає).
 builder.Services.AddHostedService<Ecr.Api.Startup.HealthFactsWarmupService>();
+builder.Services.AddHostedService<Ecr.Api.Startup.SharedNumberSettingsService>();
 // AN-190: фоновий прогрів шляху першої правки (метадані версій відкритих періодів, граф формул, перший прогін Quartz);
 // Startup:WarmEditPath=false вимикає. Quartz гріється лише тоді, коли разові задачі йдуть у нього (режим черги Quartz).
 // AN-194: тут же — перше читання зрізу й перший PATCH (EF-запити «порожняками», JIT обробників); Startup:WarmFirstEdit=false вимикає.

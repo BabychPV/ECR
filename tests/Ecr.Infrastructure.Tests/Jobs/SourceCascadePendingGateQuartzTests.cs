@@ -227,6 +227,43 @@ public sealed class SourceCascadePendingGateQuartzTests(SqlServerFixture sql)
         Task<bool> AskAsync() => PendingAsync(w, w.Consumer, context: db);
     }
 
+    /// <summary>
+    /// F431: the live jobs of other documents are told apart by their id, which the index has: the row of none of them is opened.
+    /// </summary>
+    /// <remarks>Mutation: without the condition on the id every live job is opened three times, some ten pages each: red.</remarks>
+    [Theory]
+    [Trait("Finding", "F431")]
+    [InlineData("Queued")]
+    [InlineData("Running")]
+    public async Task Two_thousand_live_jobs_of_others_cost_the_gate_the_pages_of_the_index(string state)
+    {
+        const int count = 2000;
+        var w = await ArrangeAsync();
+        await using var db = Context();
+        var start = $"{nameof(IRecalculationJob)}~doc{w.Other.DocumentId}-p202601-auto~";
+        try
+        {
+            var (before, waits) = await PagesOf.SmallestAsync(db, AskAsync);
+            Assert.False(waits);
+            await db.Database.ExecuteSqlAsync(
+                $"""
+                INSERT INTO itg.JobProgress (JobId, JobCode, [State], [Percent], DocumentId, CreatedAt, UpdatedAt, StartedAt, HeartbeatAt)
+                SELECT TOP ({count}) {start} + REPLACE(LOWER(CONVERT(nvarchar(36), NEWID())), N'-', N''), {JobListKinds.RecalculationJobCode}, {state}, 0, {w.Other.DocumentId},
+                       SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME(), SYSUTCDATETIME()
+                  FROM sys.all_columns AS a;
+                """);
+            (var pages, waits) = await PagesOf.SmallestAsync(db, AskAsync);
+            Assert.False(waits);
+            Assert.True(pages - before < 400, $"{pages - before} pages more for {count} live jobs of others ({before} without them).");
+        }
+        finally
+        {
+            await db.JobProgresses.Where(p => p.DocumentId == w.Other.DocumentId).ExecuteDeleteAsync();
+        }
+
+        Task<bool> AskAsync() => PendingAsync(w, w.Consumer, context: db);
+    }
+
     /// <summary>The stored jobs of other kinds, on both sides of the recalculations by name, cost the gate nothing: their payloads are long.</summary>
     /// <remarks>Mutation: the names without a document are not narrowed to recalculations - every page of these rows is read: red.</remarks>
     [Fact]

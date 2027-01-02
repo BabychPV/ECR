@@ -634,6 +634,24 @@ public sealed class ScriptCalculationModule(
     private Task<TableInstanceRef> InstanceOfAsync(long tableInstanceId, CancellationToken ct)
         => JobCachedAsync(Key("instance", tableInstanceId), () => rows.ResolveTableInstanceAsync(tableInstanceId, ct));
 
+    /// <summary>F429: the same for all the instances of a run, in one command; outside of a job nothing is kept, so nothing is read.</summary>
+    /// <param name="tableInstanceIds">Table instances.</param>
+    /// <param name="ct">Cancellation token.</param>
+    internal async Task PrefetchInstancesAsync(IReadOnlyCollection<long> tableInstanceIds, CancellationToken ct)
+    {
+        if (CalculationJobCache.Current is null || tableInstanceIds.Count < 2)
+        {
+            return;
+        }
+
+        // Asked only when some instance is not known to the job yet.
+        var all = new Lazy<Task<IReadOnlyDictionary<long, TableInstanceRef>>>(() => rows.ResolveTableInstancesAsync(tableInstanceIds, ct));
+        foreach (var id in tableInstanceIds)
+        {
+            await JobCachedAsync(Key("instance", id), async () => (await all.Value.ConfigureAwait(false))[id]).ConfigureAwait(false);
+        }
+    }
+
     /// <summary>✎ DESIGN-calc-speedup P4: значення з кешу задачі перерахунку; поза задачею — прочитане щоразу, як до кроку.</summary>
     private static Task<T> JobCachedAsync<T>(string key, Func<Task<T>> load)
         => CalculationJobCache.Current is { } job ? job.GetOrAddAsync("script|" + key, load) : load();
