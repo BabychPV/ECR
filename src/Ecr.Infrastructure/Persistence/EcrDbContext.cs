@@ -61,6 +61,18 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
     /// <summary>Типи дозволів, їхні таблиці, надбудова полів і прив'язки аркушів (Permits, PM-02).</summary>
     public DbSet<PermitTypeDef> PermitTypeDefs => Set<PermitTypeDef>();
     public DbSet<PermitTypeTable> PermitTypeTables => Set<PermitTypeTable>();
+
+    /// <summary>Gas streams (<c>gas.Stream</c>).</summary>
+    public DbSet<Domain.Entities.GasComposition.GasStream> GasStreams => Set<Domain.Entities.GasComposition.GasStream>();
+
+    /// <summary>Cases of gas streams (<c>gas.Case</c>).</summary>
+    public DbSet<Domain.Entities.GasComposition.GasCase> GasCases => Set<Domain.Entities.GasComposition.GasCase>();
+
+    /// <summary>Versions of compositions (<c>gas.CompositionVersion</c>).</summary>
+    public DbSet<Domain.Entities.GasComposition.GasCompositionVersion> GasCompositionVersions => Set<Domain.Entities.GasComposition.GasCompositionVersion>();
+
+    /// <summary>Shares of components (<c>gas.CompositionValue</c>).</summary>
+    public DbSet<Domain.Entities.GasComposition.GasCompositionValue> GasCompositionValues => Set<Domain.Entities.GasComposition.GasCompositionValue>();
     public DbSet<PermitFieldMeta> PermitFieldMetas => Set<PermitFieldMeta>();
     public DbSet<PermitSheetBinding> PermitSheetBindings => Set<PermitSheetBinding>();
     public DbSet<PermitSheetBindingColumn> PermitSheetBindingColumns => Set<PermitSheetBindingColumn>();
@@ -514,6 +526,9 @@ public sealed class EcrDbContext(DbContextOptions<EcrDbContext> options)
             // «Invalid object name 'calc.CalculationResultSeq'» — уже після
             // того, як усі числа пораховані.
             modelBuilder.HasSequence<long>("CalculationResultSeq", "calc").StartsAt(1).IncrementsBy(1);
+
+            // Number of a new gas stream: two people who create streams at once must not get the same one (it was MAX + 1).
+            modelBuilder.HasSequence<int>("StreamIdSeq", "gas").StartsAt(1).IncrementsBy(1);
 
             // ✎ JQ-FIFO (b10): порядок вставки рядка черги — розв'язує рівність AvailableAt у claim (DbJobQueue). DEFAULT ставить
             // база: і сирий INSERT черги, і дзеркало Quartz (EF) отримують значення, не називаючи стовпця.

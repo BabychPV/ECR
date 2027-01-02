@@ -28,6 +28,8 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
             modelBuilder.HasSequence("RegistryEntryCodeSeq", "dic");
 
+            modelBuilder.HasSequence<int>("StreamIdSeq", "gas");
+
             modelBuilder.HasSequence("TableInstanceSeq", "doc");
 
             modelBuilder.HasSequence("TableRowSeq", "doc");
@@ -888,13 +890,13 @@ namespace Ecr.Infrastructure.Persistence.Migrations
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "PeriodKey", "ProjectId", "DocumentId", "CalcSubjectId" }, "IX_CalculationRun_CurrentMonth"), new[] { "FinishedAt" });
 
-                    b.HasIndex(new[] { "ProjectId", "FinishedAt" }, "IX_CalculationRun_Project_FinishedAt");
-
-                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "ProjectId", "FinishedAt" }, "IX_CalculationRun_Project_FinishedAt"), new[] { "PeriodKey", "Status", "ErrorMessage" });
-
                     b.HasIndex(new[] { "ProjectId", "PeriodKey", "DocumentId" }, "IX_CalculationRun_Month");
 
                     SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "ProjectId", "PeriodKey", "DocumentId" }, "IX_CalculationRun_Month"), new[] { "Status", "StartedAt" });
+
+                    b.HasIndex(new[] { "ProjectId", "FinishedAt" }, "IX_CalculationRun_Project_FinishedAt");
+
+                    SqlServerIndexBuilderExtensions.IncludeProperties(b.HasIndex(new[] { "ProjectId", "FinishedAt" }, "IX_CalculationRun_Project_FinishedAt"), new[] { "PeriodKey", "Status", "ErrorMessage" });
 
                     b.HasIndex(new[] { "StartedAt" }, "IX_CalculationRun_Running")
                         .HasFilter("[Status] = 'Running'");
@@ -7306,6 +7308,310 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         });
                 });
 
+            modelBuilder.Entity("Ecr.Domain.Entities.GasComposition.GasCase", b =>
+                {
+                    b.Property<int>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("int");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<int>("Id"));
+
+                    b.Property<int?>("ChangedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<DateTime>("PeriodEnd")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("PeriodEnd");
+
+                    b.Property<DateTime>("PeriodStart")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("PeriodStart");
+
+                    b.Property<int>("StreamId")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id")
+                        .HasName("PK_GasCase");
+
+                    b.HasIndex("StreamId", "Name")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_GasCase_Name")
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.ToTable("Case", "gas");
+
+                    b.ToTable(tb => tb.IsTemporal(ttb =>
+                            {
+                                ttb.UseHistoryTable("CaseHistory", "gas");
+                                ttb
+                                    .HasPeriodStart("PeriodStart")
+                                    .HasColumnName("PeriodStart");
+                                ttb
+                                    .HasPeriodEnd("PeriodEnd")
+                                    .HasColumnName("PeriodEnd");
+                            }));
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.GasComposition.GasCompositionValue", b =>
+                {
+                    b.Property<long>("VersionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<int>("ComponentEntryId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("MolPct")
+                        .HasPrecision(34, 16)
+                        .HasColumnType("decimal(34,16)");
+
+                    b.Property<DateTime>("PeriodEnd")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("PeriodEnd");
+
+                    b.Property<DateTime>("PeriodStart")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("PeriodStart");
+
+                    b.HasKey("VersionId", "ComponentEntryId")
+                        .HasName("PK_GasCompositionValue");
+
+                    b.HasIndex("ComponentEntryId")
+                        .HasDatabaseName("IX_GasCompositionValue_Component");
+
+                    b.ToTable("CompositionValue", "gas");
+
+                    b.ToTable(tb => tb.IsTemporal(ttb =>
+                            {
+                                ttb.UseHistoryTable("CompositionValueHistory", "gas");
+                                ttb
+                                    .HasPeriodStart("PeriodStart")
+                                    .HasColumnName("PeriodStart");
+                                ttb
+                                    .HasPeriodEnd("PeriodEnd")
+                                    .HasColumnName("PeriodEnd");
+                            }));
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.GasComposition.GasCompositionVersion", b =>
+                {
+                    b.Property<long>("Id")
+                        .ValueGeneratedOnAdd()
+                        .HasColumnType("bigint");
+
+                    SqlServerPropertyBuilderExtensions.UseIdentityColumn(b.Property<long>("Id"));
+
+                    b.Property<int>("CaseId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ChangedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<decimal?>("DensityOp")
+                        .HasPrecision(34, 16)
+                        .HasColumnType("decimal(34,16)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<long?>("LegacyCompositionId")
+                        .HasColumnType("bigint");
+
+                    b.Property<long?>("LegacyTypeId")
+                        .HasColumnType("bigint");
+
+                    b.Property<decimal?>("MwHysys")
+                        .HasPrecision(34, 16)
+                        .HasColumnType("decimal(34,16)");
+
+                    b.Property<bool>("NoComposition")
+                        .HasColumnType("bit");
+
+                    b.Property<DateTime>("PeriodEnd")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("PeriodEnd");
+
+                    b.Property<DateTime>("PeriodStart")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("PeriodStart");
+
+                    b.Property<int>("Revision")
+                        .IsConcurrencyToken()
+                        .HasColumnType("int");
+
+                    b.Property<string>("RuleParse")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<string>("SourceAliases")
+                        .HasMaxLength(2000)
+                        .HasColumnType("nvarchar(2000)");
+
+                    b.Property<int?>("SourceEntryId")
+                        .HasColumnType("int");
+
+                    b.Property<decimal?>("TemperatureC")
+                        .HasPrecision(34, 16)
+                        .HasColumnType("decimal(34,16)");
+
+                    b.Property<DateOnly?>("ValidFrom")
+                        .HasColumnType("date");
+
+                    b.Property<DateOnly?>("ValidTo")
+                        .HasColumnType("date");
+
+                    b.Property<decimal?>("Z")
+                        .HasPrecision(34, 16)
+                        .HasColumnType("decimal(34,16)");
+
+                    b.HasKey("Id")
+                        .HasName("PK_GasCompositionVersion");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_GasCompositionVersion_Code");
+
+                    b.HasIndex("SourceEntryId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_GasCompositionVersion_Source")
+                        .HasFilter("[SourceEntryId] IS NOT NULL");
+
+                    b.HasIndex("CaseId", "ValidFrom")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_GasCompositionVersion_From")
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.ToTable("CompositionVersion", "gas", t =>
+                        {
+                            t.HasCheckConstraint("CK_GasCompositionVersion_Period", "ValidFrom IS NULL OR ValidTo IS NULL OR ValidFrom < ValidTo");
+                        });
+
+                    b.ToTable(tb => tb.IsTemporal(ttb =>
+                            {
+                                ttb.UseHistoryTable("CompositionVersionHistory", "gas");
+                                ttb
+                                    .HasPeriodStart("PeriodStart")
+                                    .HasColumnName("PeriodStart");
+                                ttb
+                                    .HasPeriodEnd("PeriodEnd")
+                                    .HasColumnName("PeriodEnd");
+                            }));
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.GasComposition.GasStream", b =>
+                {
+                    b.Property<int>("Id")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("ChangedByUserId")
+                        .HasColumnType("int");
+
+                    b.Property<string>("Code")
+                        .IsRequired()
+                        .HasMaxLength(100)
+                        .HasColumnType("nvarchar(100)");
+
+                    b.Property<string>("HmbDoc")
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<bool>("IsDeleted")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsHidden")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsHmb")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsOnshore")
+                        .HasColumnType("bit");
+
+                    b.Property<bool>("IsSour")
+                        .HasColumnType("bit");
+
+                    b.Property<string>("Name")
+                        .IsRequired()
+                        .HasMaxLength(400)
+                        .HasColumnType("nvarchar(400)");
+
+                    b.Property<string>("Number")
+                        .HasMaxLength(200)
+                        .HasColumnType("nvarchar(200)");
+
+                    b.Property<DateTime>("PeriodEnd")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("PeriodEnd");
+
+                    b.Property<DateTime>("PeriodStart")
+                        .ValueGeneratedOnAddOrUpdate()
+                        .HasPrecision(3)
+                        .HasColumnType("datetime2(3)")
+                        .HasColumnName("PeriodStart");
+
+                    b.Property<int?>("SourceEntryId")
+                        .HasColumnType("int");
+
+                    b.Property<int?>("StreamGroup")
+                        .HasColumnType("int");
+
+                    b.HasKey("Id")
+                        .HasName("PK_GasStream");
+
+                    b.HasIndex("Code")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_GasStream_Code");
+
+                    b.HasIndex("SourceEntryId")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_GasStream_Source")
+                        .HasFilter("[SourceEntryId] IS NOT NULL");
+
+                    b.HasIndex("Name", "IsOnshore")
+                        .IsUnique()
+                        .HasDatabaseName("UQ_GasStream_Name")
+                        .HasFilter("[IsDeleted] = 0");
+
+                    b.ToTable("Stream", "gas");
+
+                    b.ToTable(tb => tb.IsTemporal(ttb =>
+                            {
+                                ttb.UseHistoryTable("StreamHistory", "gas");
+                                ttb
+                                    .HasPeriodStart("PeriodStart")
+                                    .HasColumnName("PeriodStart");
+                                ttb
+                                    .HasPeriodEnd("PeriodEnd")
+                                    .HasColumnName("PeriodEnd");
+                            }));
+                });
+
             modelBuilder.Entity("Ecr.Domain.Entities.Integration.ArchiveRun", b =>
                 {
                     b.Property<long>("Id")
@@ -11513,6 +11819,43 @@ namespace Ecr.Infrastructure.Persistence.Migrations
                         .OnDelete(DeleteBehavior.Restrict)
                         .IsRequired()
                         .HasConstraintName("FK_SEVM_Field");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.GasComposition.GasCase", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.GasComposition.GasStream", null)
+                        .WithMany()
+                        .HasForeignKey("StreamId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_GasCase_Stream");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.GasComposition.GasCompositionValue", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.Dictionaries.RegistryEntry", null)
+                        .WithMany()
+                        .HasForeignKey("ComponentEntryId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_GasCompositionValue_Component");
+
+                    b.HasOne("Ecr.Domain.Entities.GasComposition.GasCompositionVersion", null)
+                        .WithMany()
+                        .HasForeignKey("VersionId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_GasCompositionValue_Version");
+                });
+
+            modelBuilder.Entity("Ecr.Domain.Entities.GasComposition.GasCompositionVersion", b =>
+                {
+                    b.HasOne("Ecr.Domain.Entities.GasComposition.GasCase", null)
+                        .WithMany()
+                        .HasForeignKey("CaseId")
+                        .OnDelete(DeleteBehavior.Restrict)
+                        .IsRequired()
+                        .HasConstraintName("FK_GasCompositionVersion_Case");
                 });
 
             modelBuilder.Entity("Ecr.Domain.Entities.Integration.ArchiveRun", b =>
