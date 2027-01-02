@@ -413,7 +413,7 @@ public sealed partial class OtherPeoplesDataCostTests(SqlServerFixture sql, ITes
             () => Task.CompletedTask,
             count: () => PagesOfTableAsync(
                 w.Db, "RowWindowValue", MaterializationScheduler.OpenedSql,
-                [.. MaterializationScheduler.OpenedParameters(w.Doc.ProjectId, [period], [(w.Doc.TableDefId, int.MaxValue)]).Cast<SqlParameter>()]));
+                [.. MaterializationScheduler.OpenedParameters(w.Doc.ProjectId, [period], [(w.Doc.TableDefId, int.MaxValue)], documentId: null, At).Cast<SqlParameter>()]));
     }
 
     /// <summary>The month of the document is open, the oldest ones are closed.</summary>

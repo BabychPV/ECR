@@ -8,6 +8,7 @@ using Ecr.Domain.Entities.Documents;
 using Ecr.Domain.Entities.External;
 using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
+using Ecr.Domain.Services;
 using Ecr.Domain.ValueObjects;
 using Ecr.Domain.Errors;
 using Ecr.Infrastructure.Persistence;
@@ -145,18 +146,20 @@ public sealed partial class RowWindowFetchJob(
             .FirstOrDefaultAsync(ct)
             .ConfigureAwait(false);
 
-        var state = project is null
-            ? (PeriodState?)null
+        var open = db.OpenForDocument(clock.UtcNow);
+        var month = project is null
+            ? null
             : await db.Periods
                 .AsNoTracking()
                 .Where(p => p.ProjectId == project.Id && p.PeriodKeyValue == request.PeriodKey)
-                .Select(p => (PeriodState?)p.State)
+                .Select(p => new { p.State, ForDocument = open.Any(x => x.DocumentId == instance.DocumentId && x.PeriodKeyValue == request.PeriodKey) })
                 .FirstOrDefaultAsync(ct)
                 .ConfigureAwait(false);
+        var state = month is null ? (PeriodState?)null : DocumentPeriodReopenRule.Apply(month.State, month.ForDocument);
 
         // ⛔ Пишемо лише в Open/Grace: закритий період не змінюється, а Scheduled ще не має що рахувати
         // (так само, як матеріалізація збору й перерахунок).
-        if (project is null || state is not (PeriodState.Open or PeriodState.Grace))
+        if (project is null || !MonthsOpenForDocument.TakesNumbers(state))
         {
             await progress.ReportKeyAsync(100, "jobs.rowWindowSkipped", ct).ConfigureAwait(false);
             return [];
@@ -1134,6 +1137,17 @@ public sealed partial class RowWindowFetchJob(
                         }
                     }
 
+                    // F436: the source has answered the same, so the new record takes the place of the last one. The hourly run asks for a window again
+                    // for a month after its end: a record of every time would be hundreds for one cell, and nobody reads them.
+                    var unchanged = values.Where(v => v.Key.Previous is { } last && IsSameAnswer(last, v.Value)).Select(v => v.Key.Previous!.Id).ToList();
+                    if (unchanged.Count > 0)
+                    {
+                        await db.RowWindowValues
+                            .Where(v => v.PeriodKey == instance.PeriodKeyValue && unchanged.Contains(v.Id))
+                            .ExecuteDeleteAsync(token)
+                            .ConfigureAwait(false);
+                    }
+
                     await db.RowWindowValues
                         .Where(v => v.PeriodKey == instance.PeriodKeyValue && v.TableInstanceId == instance.Id && v.IsCurrent
                                     && (superseded.Contains(v.Id) || (v.ColumnDefId == view.Target && rowKeys.Contains(v.RowKey))))
@@ -1185,6 +1199,16 @@ public sealed partial class RowWindowFetchJob(
             => one.FromUtc == two.FromUtc && one.ToUtc == two.ToUtc && one.RowWindowMapId == two.RowWindowMapId
                && one.SourceEntityId == two.SourceEntityId && string.Equals(one.SourceField, two.SourceField, StringComparison.OrdinalIgnoreCase)
                && one.Summary == two.Summary && one.TargetUnitId == two.TargetUnitId;
+
+        static bool IsSameAnswer(RowWindowValue last, RowWindowValue own)
+            => last.ColumnDefId == own.ColumnDefId && IsOfTheSame(last, own) && last.Status == own.Status && last.ErrorCode == own.ErrorCode
+               && Same(last.ValueSource, own.ValueSource) && Same(last.ValueTarget, own.ValueTarget) && Same(last.ConversionFactor, own.ConversionFactor)
+               && string.Equals(last.SourceUnitSymbol, own.SourceUnitSymbol, StringComparison.Ordinal) && last.PointCount == own.PointCount
+               && last.ComputedBy == own.ComputedBy && decimal.Round(last.PercentGood ?? -1, 2) == decimal.Round(own.PercentGood ?? -1, 2);
+
+        // The table keeps 16 digits after the point.
+        static bool Same(decimal? one, decimal? two)
+            => one is { } a && two is { } b ? decimal.Round(a, 16) == decimal.Round(b, 16) : one is null && two is null;
 
         // A number of a person stays whatever the source has answered to either of them.
         static bool HasAnotherNumber(RowWindowValue other, RowWindowValue own)

@@ -423,6 +423,7 @@ public sealed partial class SourceEventSyncJob(
         IReadOnlyList<SourceEventMap> maps, DateTime lookbackFrom, DateTime to, string entityCode, CancellationToken ct)
     {
         var from = lookbackFrom;
+        var open = db.OpenForDocument(clock.UtcNow);
         var pairs = maps.Select(m => (m.DocumentId, m.TableDefId)).ToHashSet();
         var documentIds = pairs.Select(p => p.DocumentId).Distinct().ToList();
         var tableIds = pairs.Select(p => p.TableDefId).Distinct().ToList();
@@ -435,7 +436,8 @@ public sealed partial class SourceEventSyncJob(
             join project in db.Projects.AsNoTracking() on d.ProjectId equals project.Id
             where documentIds.Contains(i.DocumentId)
                   && tableIds.Contains(i.TableDefId)
-                  && (p.State == PeriodState.Open || p.State == PeriodState.Grace)
+                  && (p.State == PeriodState.Open || p.State == PeriodState.Grace
+                      || open.Any(x => x.DocumentId == i.DocumentId && x.PeriodKeyValue == i.PeriodKeyValue))
             select new { i.DocumentId, i.TableDefId, p.PeriodStart, p.PeriodEnd, project.TimeZoneId };
 
         // ⛔ B2 (знахідка 16): відкритий період «до X» живе на таблиці СТАРОЇ версії — його екземпляр теж розширює вікно
@@ -449,7 +451,8 @@ public sealed partial class SourceEventSyncJob(
                 on new { d.ProjectId, i.PeriodKeyValue } equals new { p.ProjectId, p.PeriodKeyValue }
             join project in db.Projects.AsNoTracking() on d.ProjectId equals project.Id
             where documentIds.Contains(i.DocumentId)
-                  && (p.State == PeriodState.Open || p.State == PeriodState.Grace)
+                  && (p.State == PeriodState.Open || p.State == PeriodState.Grace
+                      || open.Any(x => x.DocumentId == i.DocumentId && x.PeriodKeyValue == i.PeriodKeyValue))
                   && db.ProjectTemplateVersions.Any(v => v.ProjectId == d.ProjectId
                                                          && v.TemplateVersionId == k.MapVersionId
                                                          && v.FromPeriodKey > i.PeriodKeyValue)
@@ -891,13 +894,16 @@ public sealed partial class SourceEventSyncJob(
             .ConfigureAwait(false);
         var tz = SiteTimeZone.Create(timeZoneId).ToTimeZoneInfo();
 
+        var open = db.OpenForDocument(clock.UtcNow).Where(x => x.DocumentId == map.DocumentId);
         var periods = (await db.Periods
                 .AsNoTracking()
                 .Where(p => p.ProjectId == projectId)
+                .Select(p => new { p.PeriodKeyValue, p.State, p.PeriodStart, p.PeriodEnd, ForDocument = open.Any(x => x.PeriodKeyValue == p.PeriodKeyValue) })
                 .ToListAsync(ct)
                 .ConfigureAwait(false))
             .Select(p => new SourceEventPeriod(
-                p.PeriodKeyValue, p.State, Domain.Entities.Documents.Period.UtcBounds(p.PeriodStart, p.PeriodEnd, tz)))
+                p.PeriodKeyValue, Domain.Services.DocumentPeriodReopenRule.Apply(p.State, p.ForDocument),
+                Domain.Entities.Documents.Period.UtcBounds(p.PeriodStart, p.PeriodEnd, tz)))
             .ToList();
 
         // RS (Q5): лише оригінал аркуша — інакше ToDictionary за періодом падав би на копії.
@@ -1519,7 +1525,7 @@ public sealed partial class SourceEventSyncJob(
                         continue;
                     }
 
-                    if (await RecheckRemovalAsync(connection, tx, map, periodSheet, item, monthRouter?.AllVersions == true, innerCt).ConfigureAwait(false) is { } refusal)
+                    if (await RecheckRemovalAsync(connection, tx, map, periodSheet, item, monthRouter?.AllVersions == true, clock.UtcNow, innerCt).ConfigureAwait(false) is { } refusal)
                     {
                         refused.Add(refusal);
                         skipped++;
@@ -1709,6 +1715,7 @@ public sealed partial class SourceEventSyncJob(
         int? sheetDefId,
         PendingRemoval item,
         bool allMonthTablesAreYear,
+        DateTime now,
         CancellationToken ct)
     {
         var state = item.State;
@@ -1724,7 +1731,10 @@ public sealed partial class SourceEventSyncJob(
               FROM doc.Period AS p WITH (HOLDLOCK)
               JOIN doc.Document AS d ON d.ProjectId = p.ProjectId
              WHERE d.Id = @document AND p.PeriodKey = @period
-               AND p.State NOT IN (@open, @grace);
+               AND p.State NOT IN (@open, @grace)
+               AND NOT (p.State = @closed AND EXISTS (
+                    SELECT 1 FROM doc.DocumentPeriodReopen AS x WITH (HOLDLOCK)
+                     WHERE x.DocumentId = @document AND x.PeriodKey = @period AND x.ClosedAt IS NULL AND x.OpenUntil > @now));
 
             -- fx-integration-approved-month: the row of a YEAR sheet holds shared values of all months, so an approved month of
             -- the sheet, or of a sheet whose formula reads a value of the row, keeps the row too. An approval older than the row
@@ -1804,6 +1814,8 @@ public sealed partial class SourceEventSyncJob(
         command.Parameters.Add("@added", System.Data.SqlDbType.TinyInt).Value = (byte)RowChangeAction.Added;
         command.Parameters.Add("@open", System.Data.SqlDbType.TinyInt).Value = (byte)PeriodState.Open;
         command.Parameters.Add("@grace", System.Data.SqlDbType.TinyInt).Value = (byte)PeriodState.Grace;
+        command.Parameters.Add("@closed", System.Data.SqlDbType.TinyInt).Value = (byte)PeriodState.Closed;
+        command.Parameters.Add("@now", System.Data.SqlDbType.DateTime2).Value = now;
         command.Parameters.Add("@approved", System.Data.SqlDbType.TinyInt).Value = (byte)DocumentStatus.Approved;
 
         await using var reader = await command.ExecuteReaderAsync(ct).ConfigureAwait(false);

@@ -9,6 +9,7 @@ using Ecr.Domain.Entities.Integration;
 using Ecr.Domain.Enums;
 using Ecr.Domain.Errors;
 using Ecr.Domain.ValueObjects;
+using Ecr.Domain.Services;
 using Ecr.Infrastructure.Persistence;
 using Microsoft.EntityFrameworkCore;
 using Microsoft.Extensions.Logging;
@@ -212,6 +213,9 @@ public sealed partial class MaterializeCollectedDataJob(
 
         var state = period?.State;
 
+        // F425: a closed month may be open for some documents of the project; the others stay as they are.
+        var openFor = state == PeriodState.Closed ? await DocumentsOpenForAsync(task.ProjectId, [task.PeriodKey], ct).ConfigureAwait(false) : null;
+
         if (period is not null
             && Application.Calculations.RecalculationWritePolicy.CheckProject(
                 period.Status, period.IsArchiving, period.LastArchiveDirection == ArchiveRun.ToArchive)
@@ -362,7 +366,18 @@ public sealed partial class MaterializeCollectedDataJob(
             return;
         }
 
-        if (period is null || state is not (PeriodState.Open or PeriodState.Grace))
+        if (openFor?.GetValueOrDefault(task.PeriodKey) is { } documents)
+        {
+            var open = (instances ?? [new BoundInstance(task.TableInstanceId, task.DocumentId, task.PeriodKey)]).FindAll(i => documents.Contains(i.DocumentId));
+            if (open.Count > 0)
+            {
+                state = DocumentPeriodReopenRule.Apply(PeriodState.Closed, documentReopened: true);
+                instances = instances is null ? null : open;
+                task = task with { DocumentId = open[0].DocumentId, TableInstanceId = open[0].Id };
+            }
+        }
+
+        if (period is null || !MonthsOpenForDocument.TakesNumbers(state))
         {
             // ✎ D-603: рядок за цей період уже лишила гілка прив'язок — другий був би дублем.
             if (!bound.PeriodClosedRecorded)
@@ -593,6 +608,18 @@ public sealed partial class MaterializeCollectedDataJob(
                 ct)
             .ConfigureAwait(false);
     }
+
+    /// <summary>The documents for which closed months are open, by month; a month without any is not there.</summary>
+    private async Task<Dictionary<int, HashSet<long>>> DocumentsOpenForAsync(int projectId, List<int> closed, CancellationToken ct)
+        => closed.Count == 0
+            ? []
+            : (await db.OpenForDocument((clock ?? new SystemClock()).UtcNow)
+                .Where(x => closed.Contains(x.PeriodKeyValue) && db.Documents.Any(d => d.Id == x.DocumentId && d.ProjectId == projectId))
+                .Select(x => new { x.PeriodKeyValue, x.DocumentId })
+                .ToListAsync(ct)
+                .ConfigureAwait(false))
+            .GroupBy(x => x.PeriodKeyValue)
+            .ToDictionary(g => g.Key, g => g.Select(x => x.DocumentId).ToHashSet());
 
     /// <summary>Table instances of all documents of the project and period, sheet originals only (RS, Q5).</summary>
     private async Task<List<BoundInstance>> InstancesOfTableAsync(MaterializeTask task, int tableDefId, CancellationToken ct)
