@@ -190,5 +190,8 @@ No new rights: the new function `rpt.fn_ReportViewRebuilds` is read through `db_
   one row is one flow, one variant or one component; its registries are found by their roles, so their codes don't matter, and the rows come from the
   tables of the composition. To check, preview or publish such a dataset a person must be able to view the registry of that level. Datasets and files made
   before are not changed.
+- On the left of "New source" and "New dataset" is everything a source can start from, with a search by name and code: the tables of
+  documents, permits with their tables, registries, the levels of the gas composition and external calculations. The heading says what one
+  row is. An author who may not read one of the lists types the code on the right, as before.
 - **Migration `RDS04DatasetBases`** adds the column `cfg.ReportDatasetSource.BaseJson` and widens the checks of the table; no row is changed. The way back
   refuses while a dataset has such a source and names the datasets.
